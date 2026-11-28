@@ -790,17 +790,28 @@ function BusinessWorkspaceContent({
     ? t("business.composer.placeholder_ask", "Ask about your saved expenses")
     : t("business.composer.placeholder", "Write a message");
   // From the email link the person goes straight into that Business, and its access line is the one confirmation.
-  // From the bell they stay where they are and the toast offers the way in. A person with no Business has nowhere
-  // to stay, so they go in too.
+  // From the bell they stay where they are, and once the listing names the new grant the toast says that same line
+  // and offers the way in. A person with no Business has nowhere to stay, so they go in too.
+  const acceptedFromBell = useRef<string | null>(null);
   const acceptedInvitation = useCallback((grantId: string, via: AcceptedVia) => {
     if (via === "link" || !chosen) {
       chooseBusiness(grantId);
       reload();
       return;
     }
+    acceptedFromBell.current = grantId;
     reload();
-    showToast({ kind: "success", text: t("business_access.invitation_accepted"), action: { label: t("business.notifications.go_to_business"), run: () => enterBusiness.current(grantId) } });
-  }, [chosen, chooseBusiness, reload, t]);
+  }, [chosen, chooseBusiness, reload]);
+  useEffect(() => {
+    const grantId = acceptedFromBell.current;
+    if (!grantId || directoryStatus !== "ready") return;
+    acceptedFromBell.current = null;
+    const granted = spaces?.find((space) => space.grant_id === grantId);
+    if (!granted) return;
+    const name = formatBusinessName(granted.name, t("business.overview.title", "My business"));
+    const role = granted.business_role ? t(`workspace_setup_preview.permission_${granted.business_role}`) : "";
+    showToast({ kind: "success", text: t("business.switcher.access_line", { name, role }), action: { label: t("business.notifications.go_to_business"), run: () => enterBusiness.current(grantId) } });
+  }, [directoryStatus, spaces, t]);
   const workspace = useMemo<ChatWorkspace>(() => {
     const island = (phone = false) => closedAccessName ? null : <ReceiptUploadIsland key={chosenGrant} phone={phone} drawer={recordDrawer}
       queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget)} onOpen={target => {

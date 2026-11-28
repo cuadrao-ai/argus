@@ -90,23 +90,6 @@ ConversationAttentionStatus = Literal[
     "needs_attention",
 ]
 
-CHAT_STREAM_MAX_BODY_BYTES = 65_536
-CHAT_STREAM_MAX_CONVERSATION_ID_LENGTH = 128
-CHAT_STREAM_MAX_MESSAGE_LENGTH = 16_000
-CHAT_STREAM_MAX_MENTIONS = 10
-CHAT_STREAM_MAX_MENTION_ID_LENGTH = 128
-CHAT_STREAM_MAX_MENTION_LABEL_LENGTH = 120
-CHAT_STREAM_MAX_MENTION_SYMBOL_LENGTH = 32
-CHAT_STREAM_MAX_MENTION_DESCRIPTION_LENGTH = 256
-CHAT_STREAM_MAX_MENTION_INSERT_TEXT_LENGTH = 64
-CHAT_STREAM_MAX_MENTION_PROVIDER_LENGTH = 64
-CHAT_STREAM_MAX_ACTION_LABEL_LENGTH = 120
-CHAT_STREAM_MAX_ACTION_LABEL_KEY_LENGTH = 160
-CHAT_STREAM_MAX_ACTION_PAYLOAD_BYTES = 16_384
-CHAT_STREAM_MAX_ACTION_PAYLOAD_DEPTH = 6
-CHAT_STREAM_MAX_ACTION_PAYLOAD_CONTAINER_ITEMS = 50
-CHAT_STREAM_MAX_ACTION_PAYLOAD_STRING_LENGTH = 4_096
-
 
 class OnboardingState(BaseModel):
     """Legacy compatibility state from the removed onboarding flow.
@@ -778,128 +761,6 @@ class PaginatedSearch(BaseModel):
     ledger_groups: list[SearchLedgerGroup] | None = None
 
 
-ChatActionType = Literal[
-    "run_backtest",
-    "change_dates",
-    "change_asset",
-    "adjust_assumptions",
-    "cancel_confirmation",
-    "show_breakdown",
-    "refine_strategy",
-    "save_strategy",
-    "retry_failed_action",
-    "select_response_option",
-    "select_discovery_candidate",
-    "retest_run",
-    "calculation_offer",
-]
-
-
-class ChatActionPayload(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
-
-    type: ChatActionType
-    label: str | None = Field(
-        default=None, max_length=CHAT_STREAM_MAX_ACTION_LABEL_LENGTH
-    )
-    label_key: str | None = Field(
-        default=None,
-        alias="labelKey",
-        max_length=CHAT_STREAM_MAX_ACTION_LABEL_KEY_LENGTH,
-    )
-    payload: dict[str, Any] = Field(default_factory=dict)
-    presentation: Literal["confirmation", "result"] | None = None
-
-    @field_validator("payload")
-    @classmethod
-    def validate_payload_bounds(cls, payload: dict[str, Any]) -> dict[str, Any]:
-        serialized = json.dumps(
-            payload,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
-        if len(serialized) > CHAT_STREAM_MAX_ACTION_PAYLOAD_BYTES:
-            raise ValueError("action_payload_serialized_size_exceeded")
-        _validate_chat_action_payload_value(payload, depth=1)
-        return payload
-
-
-class ChatMentionTextRange(BaseModel):
-    start: int
-    end: int
-
-
-class ChatMentionPayload(BaseModel):
-    id: str = Field(max_length=CHAT_STREAM_MAX_MENTION_ID_LENGTH)
-    type: Literal["asset", "indicator"]
-    label: str = Field(max_length=CHAT_STREAM_MAX_MENTION_LABEL_LENGTH)
-    symbol: str | None = Field(
-        default=None,
-        max_length=CHAT_STREAM_MAX_MENTION_SYMBOL_LENGTH,
-    )
-    asset_class: AssetClass | None = None
-    description: str | None = Field(
-        default=None,
-        max_length=CHAT_STREAM_MAX_MENTION_DESCRIPTION_LENGTH,
-    )
-    insert_text: str = Field(max_length=CHAT_STREAM_MAX_MENTION_INSERT_TEXT_LENGTH)
-    provider: str | None = Field(
-        default=None,
-        max_length=CHAT_STREAM_MAX_MENTION_PROVIDER_LENGTH,
-    )
-    message_range: ChatMentionTextRange | None = None
-    support_status: Literal["supported", "draft_only", "unavailable"] = "supported"
-
-    @field_validator("message_range", mode="before")
-    @classmethod
-    def discard_malformed_message_range(cls, value: Any) -> Any:
-        if isinstance(value, ChatMentionTextRange):
-            start, end = value.start, value.end
-        elif isinstance(value, dict):
-            start, end = value.get("start"), value.get("end")
-        else:
-            return None
-        if (
-            not isinstance(start, int)
-            or isinstance(start, bool)
-            or not isinstance(end, int)
-            or isinstance(end, bool)
-            or start < 0
-            or end < start
-        ):
-            return None
-        return {"start": start, "end": end}
-
-
-class ChatStreamRequest(BaseModel):
-    conversation_id: str = Field(max_length=CHAT_STREAM_MAX_CONVERSATION_ID_LENGTH)
-    message: str | None = Field(default=None, max_length=CHAT_STREAM_MAX_MESSAGE_LENGTH)
-    action: ChatActionPayload | None = None
-    failed_assistant_id: str | None = Field(
-        default=None, min_length=1, max_length=CHAT_STREAM_MAX_CONVERSATION_ID_LENGTH
-    )
-    mentions: list[ChatMentionPayload] = Field(
-        default_factory=list,
-        max_length=CHAT_STREAM_MAX_MENTIONS,
-    )
-    language: Language | None = None
-    # Temporary chat: the client may opt a conversation out of memory. Opting
-    # out only ever disables recall and proposals; it grants nothing.
-    memory_opt_out: bool = False
-    # Width band the turn was sent from. Narrow shortens generated titles at
-    # the point of generation; the client never clips what it is given.
-    viewport: Literal["narrow", "wide"] | None = None
-
-    @model_validator(mode="after")
-    def require_message_or_action(self) -> "ChatStreamRequest":
-        if self.action is not None:
-            return self
-        if self.message is not None and self.message.strip():
-            return self
-        raise ValueError("message_or_action_required")
-
-
 from argus.api.confirmation_schemas import (  # noqa: E402, F401 — re-exported API surface
     ConfirmationDirectEditRequest,
     ConfirmationDirectEditWindow,
@@ -913,30 +774,6 @@ class ConfirmationPeerAssetsResponse(BaseModel):
 
 class ConfirmationDirectEditResponse(BaseModel):
     message: Message
-
-
-def _validate_chat_action_payload_value(value: Any, *, depth: int) -> None:
-    if isinstance(value, dict):
-        if depth > CHAT_STREAM_MAX_ACTION_PAYLOAD_DEPTH:
-            raise ValueError("action_payload_depth_exceeded")
-        if len(value) > CHAT_STREAM_MAX_ACTION_PAYLOAD_CONTAINER_ITEMS:
-            raise ValueError("action_payload_object_keys_exceeded")
-        for nested in value.values():
-            _validate_chat_action_payload_value(nested, depth=depth + 1)
-        return
-    if isinstance(value, list):
-        if depth > CHAT_STREAM_MAX_ACTION_PAYLOAD_DEPTH:
-            raise ValueError("action_payload_depth_exceeded")
-        if len(value) > CHAT_STREAM_MAX_ACTION_PAYLOAD_CONTAINER_ITEMS:
-            raise ValueError("action_payload_array_items_exceeded")
-        for nested in value:
-            _validate_chat_action_payload_value(nested, depth=depth + 1)
-        return
-    if (
-        isinstance(value, str)
-        and len(value) > CHAT_STREAM_MAX_ACTION_PAYLOAD_STRING_LENGTH
-    ):
-        raise ValueError("action_payload_string_length_exceeded")
 
 
 class DiscoveryItem(BaseModel):

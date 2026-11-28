@@ -208,6 +208,32 @@ test("before the server counts, the button names no number and cannot start", as
   await page.settle(() => downloadButton()!.textContent!.trim() === "Exportar 63 registros");
 });
 
+test("while the server counts, the panel already holds the rows it will show, turned off and with no count", async () => {
+  const page = await mount({ width: 390 });
+  const live = globalThis.fetch;
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/reports/export/preview")) await held;
+    return live(input, init);
+  }) as typeof fetch;
+  const rows = ["records-export-mode-table", "records-export-edit-columns", "records-export-currencies", "records-export-format"];
+  const present = () => rows.filter((row) => document.querySelector(`[data-testid="${row}"]`));
+  const controls = (row: string) => [...document.querySelectorAll<HTMLButtonElement>(`[data-testid="${row}"] button, button[data-testid="${row}"]`)];
+  await page.click(document.querySelector('[data-testid="records-export"]'));
+  await page.settle(() => downloadButton() !== null);
+  assert.equal(panel()!.getAttribute("aria-busy"), "true");
+  assert.deepEqual(present(), rows);
+  for (const row of rows.slice(1)) assert.ok(controls(row).length && controls(row).every((control) => control.disabled), `${row} is off while loading`);
+  assert.doesNotMatch(dialogText(), /Columnas de tu tabla/);
+  release();
+  await page.settle(() => downloadButton()!.textContent!.trim() === "Exportar 63 registros");
+  assert.deepEqual(present(), rows);
+  assert.match(dialogText(), /Columnas de tu tabla \(\d+\)/);
+  assert.equal(controls("records-export-edit-columns")[0].disabled, false);
+  assert.ok(controls("records-export-format").every((control) => !control.disabled));
+});
+
 test("DGII notice ignores table filters and Revisar clears them for the form currency", async () => {
   const initial = reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["purchase"], currencies: ["DOP"], q: "Proveedor 9", has_document: false, ready: false } });
   const page = await mount({ edit: fiscalBooks, initial });

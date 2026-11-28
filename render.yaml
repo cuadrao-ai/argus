@@ -329,11 +329,11 @@ services:
       - key: CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY
         value: "20"
       - key: CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED
-        value: "true"
+        value: "false"
       - key: CUADRAO_BUSINESS_EMAIL_DOMAIN
         sync: false
       - key: CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED
-        value: "true"
+        value: "false"
       - key: CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
         value: "true"
       - key: CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED
