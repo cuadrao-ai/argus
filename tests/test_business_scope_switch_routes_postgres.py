@@ -654,10 +654,6 @@ def test_default_business_bootstrap_rechecks_live_membership(web, state):
     access = business_access()
     space = web.alice.space_id
     access.change_role(space, web.alice.id, web.grant_a, "owner")
-    invitation = next(
-        i for i in access.list(space, web.alice.id).invites if i.requested_role == "owner"
-    )
-    access.accept_invite(web.bob.id, space, invitation.id)
     owner = next(
         g.id
         for g in access.list(space, web.bob.id).grants
@@ -722,13 +718,7 @@ def test_admin_changes_reading_and_former_owner_loses_controls_after_transfer(
         headers=alice.headers,
     )
     assert promotion.status_code == 200, promotion.text
-    invitation = promotion.json()["invites"][0]["id"]
-    joined = web.client.post(
-        f"{route}/invitations/{invitation}/accept",
-        json={"space_id": alice.space_id},
-        headers=new_owner.headers,
-    )
-    assert joined.status_code == 200, joined.text
+    assert promotion.json()["invites"] == []
     admin = _as(new_owner, web.grant_d)
     workspace = web.client.get(f"{route}/workspace", headers=admin)
     assert workspace.status_code == 200, workspace.text

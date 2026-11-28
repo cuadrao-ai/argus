@@ -159,10 +159,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: fixturePort, async fetch
   if (path.startsWith("/business/access/grants/") && request.method === "PATCH") {
     const body = await request.json();
     const person = access.grants.find((person) => person.id === path.split("/").at(-1));
-    if (["owner", "admin"].includes(body.role))
-      access.invites.push({ id: crypto.randomUUID(), email: person.email, requested_role: body.role, state: "pending", created_at: "2026-10-26T12:00:00Z", expires_at: "2026-11-02T12:00:00Z" });
-    else
-      person.business_role = body.role;
+    person.business_role = body.role;
     return json(access);
   }
   if (path.startsWith("/business/access/") && request.method === "DELETE") {
@@ -270,9 +267,9 @@ try{
  await expect(members.getByText("equipo@example.test",{exact:true})).toBeVisible();
  for(const width of [390,768,1440]){await page.setViewportSize({width,height:1000});await page.waitForTimeout(180);await capture(`MOCK-access-${width}`);}
  await page.getByRole("combobox",{name:/Acceso de equipo@example.test/}).click();await page.getByRole("option",{name:/Administrador/}).click();
- await expect(page.getByText("Invitación creada. Todavía no tiene acceso; falta que acepte la invitación.",{exact:true})).toBeVisible();
- await expect(members.getByRole("combobox",{name:/Acceso de equipo@example.test/})).toContainText("Editor");
- record("Admin promotion keeps the existing membership pending recipient acceptance");
+ await expect(members.getByRole("combobox",{name:/Acceso de equipo@example.test/})).toContainText("Administrador");
+ await expect(page.getByTestId("business-access-preview").locator("details")).toHaveCount(0);
+ record("the existing member has the selected role immediately and no new invitation");
  await page.getByRole("button",{name:"Invita a un colaborador",exact:true}).click();await page.getByLabel("Correo electrónico",{exact:true}).fill("nueva@example.test");
  await page.getByRole("combobox",{name:/Acceso Editor/}).click();await page.getByRole("option",{name:/Lector/}).click();await page.getByRole("button",{name:"Enviar invitaciones",exact:true}).click();
  await expect(page.getByText("No pudimos confirmar el envío del correo. Revisa su estado antes de volver a intentarlo.",{exact:true})).toBeVisible();await capture("MOCK-invitation-uncertain-1440");

@@ -10241,11 +10241,13 @@ person starts their space, every route below except POST `/space` answers 404
     days, including confirmed accounts. It confers no access until explicit
     acceptance. An optional `Idempotency-Key` binds the actor, Business,
     normalized email and requested role. Exact replay converges; changed input
-    with the same key is refused. New invitation returns 201, replay 200.
+    with the same key is refused. A live member keeps their grant and role for
+    every requested role. An existing membership or replay returns 200, a new invitation 201.
   - POST `/api/v1/business/access/invitations` takes `recipients` (1–50 entries),
     each `{email, role, command_key}`. Results are per recipient and include
     `command_key`, `email`, `invite_id`, `state`, and `delivery`, or a refusal
-    code. Successful entries are not rolled back by another person's failure.
+    code. A new command for a live member returns `already_member` with null
+    `invite_id` and `delivery`. Successful entries are not rolled back by another person's failure.
     A canceled/expired/accepted command replay cannot create another membership
     or invitation. Clients retry the same key for the same intent.
   - GET `/api/v1/business/notifications` is the one list of the invitations
@@ -10276,7 +10278,8 @@ person starts their space, every route below except POST `/space` answers 404
     one `business_invite_email_send` log line with the invitation and Business
     ids, the send number and the outcome, and no address or link. An
     invitation that is not alive becomes terminal and a new
-    seven-day generation gets a new ID. Repeating the old resend converges on
+    seven-day generation gets a new ID for a non-member. An expired historical
+    role-change invitation cannot issue a replacement. Repeating the old resend converges on
     that replacement; the old ID can never accept. Missing, canceled and
     accepted invitations return 404 `business_access_not_found`.
   - Email activation remains separate and off unless configured. Delivery is
@@ -10291,17 +10294,18 @@ person starts their space, every route below except POST `/space` answers 404
     send claim precedes transport. This avoids automatic duplicates after an
     uncertain result but may conservatively leave an unsent message uncertain;
     it is not an exactly-once delivery guarantee. Reads never send email.
-  - PATCH `/api/v1/business/access/grants/{id}` takes `{role}`. Promotion to Owner
-    or Admin creates a pending invitation and preserves the current membership
-    until recipient acceptance. Viewer-to-Editor promotion is immediate.
-    All demotions, including Owner-to-Admin, are immediate. The invitation pins the membership version, so a
-    later removal or role change invalidates the old upgrade. Self-demotion and
-    self-removal are refused. The final live Owner cannot be removed or demoted.
+  - PATCH `/api/v1/business/access/grants/{id}` takes `{role}`. For a live member,
+    the command updates the grant's `business_role` immediately and returns the
+    updated access list. It creates no invitation or bell notice. An Owner or
+    Admin can change a non-Owner member to any role, including Owner. Only an
+    Owner can change another Owner. Self-changes and self-removal are refused.
+    The final live Owner cannot be removed or demoted. Becoming Owner preserves
+    ownership admission checks and clears any expiry on the grant.
   - DELETE `/api/v1/business/access/grants/{id}` revokes immediately; 409
     `owner_grant_required` for the caller's own grant and 404
     `business_access_not_found` for a missing grant. DELETE
     `/api/v1/business/access/invites/{id}` cancels a pending invitation.
-    Admin cannot grant Owner, change/remove an Owner, or approve an Owner invite.
+    Only an Owner can invite a new Owner or change or remove an existing Owner.
   - Access changes retain the existing action ledger and add `change_role` with
     the canonical role and membership version. Old action receipts stay intact.
 
