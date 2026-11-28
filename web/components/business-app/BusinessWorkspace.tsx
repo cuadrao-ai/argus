@@ -493,7 +493,8 @@ function BusinessWorkspaceContent({
     else if (chosen?.space_id) clearInvitationDraft(chosen.space_id);
     setInvitationBusiness(null);
     setCreatingBusiness(false);
-    if (!canEnterBusiness(consent.accepted, grantId)) {
+    // While a closed Business shows, the consent gate stands aside and asks again once an open one is chosen.
+    if (!closedAccess && !canEnterBusiness(consent.accepted, grantId)) {
       consent.reopen();
       return;
     }
@@ -514,7 +515,7 @@ function BusinessWorkspaceContent({
     };
     if (panelGuard.current) panelGuard.current({ kind: "overview" }, choose);
     else choose();
-  }, [consent, chosen, invitationBusiness]);
+  }, [consent, chosen, invitationBusiness, closedAccess]);
   const enterBusiness = useRef(chooseBusiness);
   useEffect(() => { enterBusiness.current = chooseBusiness; }, [chooseBusiness]);
   const drafts = useRef(new Map<string, string>());

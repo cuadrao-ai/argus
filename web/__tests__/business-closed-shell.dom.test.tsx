@@ -34,7 +34,7 @@ const held = (overrides: Partial<ClosedGrantedSpace> = {}): ClosedGrantedSpace =
 
 type Mounted = Awaited<ReturnType<typeof mount>>;
 
-async function mount({ spaces = [], closed, remembered = null, width = 1440, reopen }: { spaces?: GrantedSpace[]; closed: ClosedGrantedSpace[]; remembered?: string | null; width?: number; reopen?: () => Promise<Response> }) {
+async function mount({ spaces = [], closed, remembered = null, width = 1440, reopen, consented = true }: { spaces?: GrantedSpace[]; closed: ClosedGrantedSpace[]; remembered?: string | null; width?: number; reopen?: () => Promise<Response>; consented?: boolean }) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act, useEffect } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -73,7 +73,7 @@ async function mount({ spaces = [], closed, remembered = null, width = 1440, reo
   document.body.appendChild(host);
   const root = createRoot(host);
   await act(async () => {
-    root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source as never}><Shell /></BusinessWorkspaceProvider></BusinessConsentTestProvider></I18nextProvider>);
+    root.render(<I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted={consented}><BusinessWorkspaceProvider source={source as never}><Shell /></BusinessWorkspaceProvider></BusinessConsentTestProvider></I18nextProvider>);
   });
   const settle = async (done: () => boolean) => {
     for (let i = 0; i < 80 && !done(); i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
@@ -218,5 +218,23 @@ test("an open Business shows no closed notice, and choosing a Cerrados row opens
     await page.settle(() => page.view() !== null);
     assert.equal(page.text('[data-testid="business-closed-lead"]'), deadline(space));
     assert.equal(page.host.querySelector('[data-testid="business-current-name"]')?.textContent, space.name);
+  } finally { await page.close(); }
+});
+
+test("before consent, a closed Business still lets the person choose another; the consent gate asks at an open one", async () => {
+  const first = held();
+  const second = held({ space_id: "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a", grant_id: "8e9f0a1b-2c3d-4e4f-9a5b-6c7d8e9f0a1b", name: "Panadería Sol" });
+  const page = await mount({ spaces: [OPEN], closed: [first, second], remembered: first.grant_id, consented: false });
+  const { getChosenGrant } = await import("@/lib/business-grant");
+  const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="option"]')].find((item) => item.textContent?.startsWith(text));
+  try {
+    assert.ok(page.view());
+    await page.click(page.host.querySelector('[data-testid="business-switcher"] button[aria-haspopup="menu"]')!);
+    await page.click(menuItem(second.name!)!);
+    assert.equal(getChosenGrant(), second.grant_id, "a Cerrados row opens with no consent asked");
+    await page.click(page.host.querySelector('[data-testid="business-switcher"] button[aria-haspopup="menu"]')!);
+    await page.click(menuItem(spanish.business.switcher.change)!);
+    await page.click(menuItem(OPEN.name!)!);
+    assert.equal(getChosenGrant(), OPEN.grant_id, "the open Business is chosen, so the gate asks for consent before it shows");
   } finally { await page.close(); }
 });

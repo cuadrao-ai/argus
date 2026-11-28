@@ -116,7 +116,9 @@ try {
         await expect(page.getByTestId("business-sidebar-nav")).toHaveCount(0);
         await expect(page.getByTestId("stable-search")).toHaveCount(0);
         await expect(page.getByTestId("amounts-toggle")).toBeVisible();
-        await expect(page.getByTestId("business-notifications-trigger")).toBeVisible();
+        // The bell waits for consent, like every Business notice.
+        if (state === "closed-consent-outdated") await expect(page.getByTestId("business-notifications-trigger")).toHaveCount(0);
+        else await expect(page.getByTestId("business-notifications-trigger")).toBeVisible();
         if (state === "closed-owner") { await expect(reopen).toBeVisible(); await expect(view.getByTestId("business-closed-lead")).toContainText("Podrás reabrirlo hasta el"); expect(new URL(page.url()).search).toBe(""); }
         if (state === "closed-reopening") { await reopen.click(); await expect(view.getByRole("button", { name: "Cargando...", exact: true })).toBeDisabled(); }
         if (state === "closed-refused" || state === "closed-uncertain") {
