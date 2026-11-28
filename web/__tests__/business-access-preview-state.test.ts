@@ -34,13 +34,13 @@ test("accepted and pending role changes preserve row order and do not grant pend
   expect(view.members.find(person=>person.email==="assistant@example.test")?.permission).toBe("admin");
   expect(view.pending[0]).toMatchObject({permission:"editor",status:"pending"});
 });
-test("only owners assign owner; last owner and signed-in user remain protected", () => {
+test("a manager can promote a member while the last owner and signed-in user stay protected", () => {
   const {store}=fixture();seedAccessPreview(store,"fixture-space");
   const admin={email:"accountant@example.test",permission:"admin" as const};
-  expect(changeAccessPreview(store,"fixture-space",admin,{kind:"role",email:"assistant@example.test",permission:"owner"})).toBe("owner_only");
   expect(changeAccessPreview(store,"fixture-space",actor,{kind:"remove",email:actor.email})).toBe("last_owner");
   expect(changeAccessPreview(store,"fixture-space",actor,{kind:"role",email:actor.email,permission:"editor"})).toBe("last_owner");
-  changeAccessPreview(store,"fixture-space",actor,{kind:"role",email:"assistant@example.test",permission:"owner"});
+  expect(changeAccessPreview(store,"fixture-space",admin,{kind:"role",email:"assistant@example.test",permission:"owner"})).toBeNull();
+  expect(changeAccessPreview(store,"fixture-space",admin,{kind:"role",email:"assistant@example.test",permission:"editor"})).toBe("owner_only");
   expect(changeAccessPreview(store,"fixture-space",actor,{kind:"remove",email:actor.email})).toBe("self");
   expect(accessActionGuard(readAccessPreview(store,"fixture-space",null),{email:"external@example.test",permission:"owner"},{kind:"remove",email:"assistant@example.test"})).toBe("last_owner");
 });

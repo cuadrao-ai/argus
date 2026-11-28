@@ -497,15 +497,7 @@ def test_an_invited_person_starts_no_business_and_invites_by_role(world) -> None
         headers=owner.headers,
     )
     assert promoted.status_code == 200, promoted.text
-    upgrade = _waiting(world, invitee)
-    assert (
-        client.post(
-            f"{API}/business/invitations/{upgrade['id']}/accept",
-            headers=invitee.headers,
-            json={"space_id": world.space_id},
-        ).status_code
-        == 200
-    )
+    assert promoted.json()["invites"] == []
     acting = {**invitee.headers, GRANT: membership["grant_id"]}
     assert client.get(f"{API}/business/access", headers=acting).status_code == 200
 
@@ -670,15 +662,7 @@ def test_with_the_switch_off_only_the_allowlist_admits_the_invited_accountant(
         headers=owner.headers,
     )
     assert promoted.status_code == 200, promoted.text
-    upgrade = _waiting(world, accountant)
-    assert (
-        client.post(
-            f"{API}/business/invitations/{upgrade['id']}/accept",
-            headers=accountant.headers,
-            json={"space_id": world.space_id},
-        ).status_code
-        == 200
-    )
+    assert promoted.json()["invites"] == []
     acting = {**accountant.headers, GRANT: membership["grant_id"]}
     invited_by_admin = _credentials(world, "colega")
     invite_one = client.post(

@@ -253,14 +253,7 @@ def test_an_invited_person_starts_no_business_and_invites_by_role(
         headers=alice.auth,
     )
     assert promoted.status_code == 200, promoted.text
-    [upgrade] = bob.get("/notifications").json()["items"]
-    assert (
-        bob.post(
-            f"/invitations/{upgrade['id']}/accept",
-            {"space_id": alice.scope().owner.space_id},
-        ).status_code
-        == 200
-    )
+    assert bob.get("/notifications").json()["items"] == []
     acting = {"X-Business-Grant": membership["grant_id"]}
     assert biz.get(f"{BASE}/access", headers={**bob.auth, **acting}).status_code == 200
     stranger = fake.email().lower()

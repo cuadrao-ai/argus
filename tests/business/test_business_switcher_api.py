@@ -506,10 +506,7 @@ def test_accepted_membership_survives_issuer_loss_and_cannot_heal_issuer(
     grant = _grant(alice, bob)
     store = business_access()
     space = alice.scope().owner.space_id
-    upgrade = store.give(space, alice.person, "bob@example.test", BusinessRole.OWNER)[
-        1
-    ].invites[0]
-    store.accept_invite(bob.person, space, upgrade.id)
+    store.change_role(space, alice.person, grant, BusinessRole.OWNER)
     original = next(g for g in store._grants if g["grantee_id"] == alice.person)
     assert store.revoke_grant(space, bob.person, original["id"]) == "revoked"
     assert get_as(bob, "/receipts", grant).status_code == 200

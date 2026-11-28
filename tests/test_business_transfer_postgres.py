@@ -192,8 +192,7 @@ def test_a_waiting_request_cannot_be_accepted_once_another_owner_holds_the_busin
 
 def test_admin_can_receive_ownership_but_cannot_transfer_or_close(world):
     pool, space, people, access, member = world
-    upgrade = access.change_role(space.id, people["owner"], member.id, BusinessRole.ADMIN)
-    access.accept_invite(people["other"], space.id, upgrade.invites[0].id)
+    access.change_role(space.id, people["owner"], member.id, BusinessRole.ADMIN)
     with pytest.raises(BusinessLifecycleError, match="business_record_not_found"):
         _request(world, owner_id=people["other"])
     with pytest.raises(BusinessLifecycleError, match="business_record_not_found"):

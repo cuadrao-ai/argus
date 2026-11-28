@@ -12,6 +12,23 @@ from argus.domain.business.contracts.authority import TrustedActor
 if TYPE_CHECKING:
     from argus.domain.business.actions import BusinessActions
     from argus.domain.business.authority import ActionContext
+    from argus.domain.business.roles import BusinessRole
+    from psycopg_pool import ConnectionPool
+
+
+def legacy_promotion_invite(
+    pool: ConnectionPool, grant_id: str, issuer_id: str, role: BusinessRole
+) -> str:
+    """Seed an invitation issued before role changes applied directly to the grant."""
+    with pool.connection() as db:
+        return db.execute(
+            "insert into public.business_access_invites"
+            " (space_id,issuer_id,email,requested_role,recipient_id,target_grant_id,target_version)"
+            " select g.space_id,%s,lower(u.email),%s,g.grantee_id,g.id,g.membership_version"
+            " from public.business_client_grants g join auth.users u on u.id=g.grantee_id"
+            " where g.id=%s returning id::text",
+            (issuer_id, role.value, grant_id),
+        ).fetchone()[0]
 
 
 def grant_member(
