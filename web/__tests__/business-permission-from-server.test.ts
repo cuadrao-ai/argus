@@ -35,11 +35,8 @@ const ALLOWED: Record<string, Record<string, string>> = {
   "app/design-workspace/WorkspaceSetupPreview.tsx": {
     'shared: chosen.role !== "owner"': "whether the Business is someone else's, for the preview's wording",
   },
-  "components/business-app/BusinessApp.tsx": {
-    'closed.some(space => space.role === "owner")': "a closed Business the person owns, which only its owner may reopen",
-  },
-  "components/business-app/BusinessLifecycleControls.tsx": {
-    'business.role === "owner" && !dismissed': "the closed Businesses the person owns, which only its owner may reopen",
+  "components/business-app/BusinessClosedView.tsx": {
+    'const owner = space.role === "owner"': "only a closed Business's owner may reopen it; the server checks ownership on reopen",
   },
   "components/business-app/BusinessSettingsPanel.tsx": {
     'const owner = chosen?.role === "owner"': "closing the Business is its owner's alone; the server checks ownership, not a permission",
@@ -54,7 +51,6 @@ const ALLOWED: Record<string, Record<string, string>> = {
     'chosenGrant ? space.grant_id === chosenGrant : space.role === "owner"': "with no grant chosen, the person's own Business",
     'listed.find(space => space.role === "owner")?.grant_id': "the person's own Business opens first",
     'if (!chosen || chosen.role === "owner") return;': "the owner holds no grant whose access notice to mark seen",
-    'spaces.find(space => space.role === "owner") ? null': "return to the person's own Business",
   },
   "components/business-app/ReceiptMarksCard.tsx": {
     'const owner = !chosen || chosen.role === "owner"': "the owner reads who answered; the answer itself is gated on the dossier's capabilities",
@@ -67,6 +63,7 @@ const ALLOWED: Record<string, Record<string, string>> = {
   },
   "lib/business-grant.ts": {
     'spaces[0].role === "owner"': "a lone grant on someone else's Business opens by default",
+    'closed.find(space => space.role === "owner")': "with no open Business, the person's own closed one shows first",
   },
 };
 

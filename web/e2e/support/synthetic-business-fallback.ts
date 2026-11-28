@@ -119,7 +119,7 @@ export async function fulfillSyntheticBusinessFallback(
     if (method !== "GET") throw new Error("Synthetic email requires GET");
     return route.fulfill({ json: { enabled: true, receiving_address: "receipts@example.test" } });
   }
-  if (["captures", "email/deliveries", "email/senders", "ownership-transfers", "closed-spaces", "owned-spaces"].includes(path ?? "")) {
+  if (["captures", "email/deliveries", "email/senders", "ownership-transfers", "owned-spaces"].includes(path ?? "")) {
     if (method !== "GET") throw new Error(`Synthetic ${path} requires GET`);
     return route.fulfill({ json: { items: [], spaces: [], transfers: [] } });
   }

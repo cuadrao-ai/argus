@@ -79,10 +79,6 @@ class OwnedBusinesses(BaseModel):
     spaces: list[OwnedBusiness]
 
 
-class ClosedBusinesses(BaseModel):
-    spaces: list[BusinessLifecycleResponse]
-
-
 def require_lifecycle(request: Request) -> PostgresBusinessLifecycle:
     pool = getattr(request.app.state, "financial_accounts_pool", None)
     if pool is None:
@@ -135,13 +131,6 @@ def owned_businesses(person: Person, service: Lifecycle) -> OwnedBusinesses:
             OwnedBusiness.model_validate(row)
             for row in service.owned_spaces(person.person_id)
         ]
-    )
-
-
-@router.get("/closed-spaces", response_model=ClosedBusinesses)
-def closed_businesses(person: Person, service: Lifecycle) -> ClosedBusinesses:
-    return ClosedBusinesses(
-        spaces=[response(row) for row in service.closed_spaces(person.person_id)]
     )
 
 

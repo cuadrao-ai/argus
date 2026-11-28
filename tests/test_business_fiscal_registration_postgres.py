@@ -180,8 +180,8 @@ def test_reopen_refuses_reclaimed_number_and_preserves_closed_business(
     assert "context" not in refused.json()
     for private in (holder.id, holder.email, holder.space_id, reclaimed.json()["name"], number):
         assert private not in refused.text
-    waiting = web.client.get(f"{API}/business/closed-spaces", headers=owner.headers)
-    assert waiting.json()["spaces"] == [closed.json()]
+    directory = web.client.get(f"{API}/business/spaces", headers=owner.headers).json()
+    assert [space["space_id"] for space in directory["closed_spaces"]] == [owner.space_id]
 
     # After the holder releases the number, even an owner with another open
     # Business can retry the same reopen command.

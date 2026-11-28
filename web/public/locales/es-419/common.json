@@ -4147,9 +4147,7 @@
         "reopen_until": "Podrás reabrirlo hasta el {{purgeDate}}."
       },
       "closed_group": "Cerrados",
-      "closed_owner": "Para descargar comprobantes, primero debes reabrir el negocio.",
       "closed_status": "Cerrado",
-      "deadline": "Puedes reabrirlo antes del {{purgeDate}} a las {{purgeTime}} (hora de RD).",
       "deletion": {
         "closed_warning": "{{businessName}} está cerrado. Si borras tu cuenta, nadie podrá reabrirlo y sus datos y comprobantes se borrarán el {{purgeDate}} a las {{purgeTime}} (hora de RD).",
         "failed": "No pudimos revisar tus negocios. Intenta otra vez.",
@@ -4191,7 +4189,6 @@
       "reopen": {
         "action": "Reabrir negocio"
       },
-      "reopen_access": "Al reabrirlo, recuperan el acceso los miembros cuyos permisos siguen vigentes.",
       "transfer": {
         "accept": "Aceptar transferencia",
         "accept_body": "Serás el dueño. Solo tú podrás cerrar o transferir el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.",

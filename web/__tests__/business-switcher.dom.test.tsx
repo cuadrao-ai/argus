@@ -33,7 +33,7 @@ async function setup() {
   return { act, root, host, settle, I18nextProvider, i18n };
 }
 
-async function mountSwitcher(spaces: GrantedSpace[] | null, chosen: GrantedSpace | null, collapsed = false, closedSpaces: ClosedGrantedSpace[] = [], invite = false) {
+async function mountSwitcher(spaces: GrantedSpace[] | null, chosen: GrantedSpace | null, collapsed = false, closedSpaces: ClosedGrantedSpace[] = [], invite = false, chosenClosed: ClosedGrantedSpace | null = null) {
   const env = await setup();
   const { default: BusinessSwitcher } = await import("@/components/business-app/BusinessSwitcher");
   const chosenIds: (string | null)[] = [];
@@ -41,7 +41,7 @@ async function mountSwitcher(spaces: GrantedSpace[] | null, chosen: GrantedSpace
   await env.act(async () => {
     env.root.render(
       <env.I18nextProvider i18n={env.i18n}>
-        <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} collapsed={collapsed} onChoose={(id) => chosenIds.push(id)} onOpenSettings={() => opened.push("settings")} onInvite={invite ? () => opened.push("access") : undefined} memberEmail="member@example.test" />
+        <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={chosenClosed} collapsed={collapsed} onChoose={(id) => chosenIds.push(id)} onOpenSettings={() => opened.push("settings")} onInvite={invite ? () => opened.push("access") : undefined} memberEmail="member@example.test" />
       </env.I18nextProvider>,
     );
   });
@@ -323,15 +323,27 @@ for (const [capabilities, label] of [[["read", "prepare"], "Editar"], [["read"],
   });
 }
 
-test("closed owner Businesses link to recovery and never join live switch options", async () => {
-  const closed = { space_id: "closed-business", name: "Taller Cerrado", grant_id: "closed-grant", role: "owner" as const, closed_at: "2026-10-21T17:45:00Z", reopen_until: "2026-11-20T17:45:00Z" };
+test("a closed owner Business is a Cerrados row that opens in the shell and never joins live switch options", async () => {
+  const closed = { space_id: "closed-business", name: "Taller Cerrado", grant_id: "closed-grant", role: "owner" as const, closed_at: "2026-10-21T17:45:00Z", reopen_until: "2999-11-20T17:45:00Z" };
   const page = await mountSwitcher([OWN], OWN, false, [closed]);
   try {
     await page.act(async () => page.host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
     assert.ok(document.body.textContent?.includes("Cerrados"));
-    const link = document.querySelector<HTMLAnchorElement>('a[href="/biz?lifecycle=manage&business=closed-business"]'); assert.ok(link);
-    assert.ok(link.textContent?.includes("Taller Cerrado"));
+    assert.equal(document.querySelector('a[href*="lifecycle=manage"]'), null);
+    const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.startsWith("Taller Cerrado")); assert.ok(row);
+    assert.ok(row.textContent?.includes("Podrás reabrirlo hasta el 20 de noviembre de 2999."));
     assert.equal(document.querySelector('[role="option"]'), null);
-    assert.deepEqual(page.chosenIds, []);
+    await page.act(async () => row.click());
+    assert.deepEqual(page.chosenIds, ["closed-grant"]);
+  } finally { await page.act(async () => page.root.unmount()); }
+});
+
+test("inside a closed Business the menu names the person but claims no access", async () => {
+  const closed = { space_id: "closed-business", name: "Taller Cerrado", grant_id: "closed-grant", role: "owner" as const, closed_at: "2026-10-21T17:45:00Z", reopen_until: "2999-11-20T17:45:00Z" };
+  const page = await mountSwitcher([OWN], OWN, false, [closed], false, closed);
+  try {
+    await page.act(async () => page.host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    assert.equal(document.querySelector('[data-testid="business-member-email"]')?.textContent, "member@example.test");
+    assert.equal(document.querySelector('[data-testid="business-member-access"]'), null, "no «Tu acceso · -» for a Business that cannot be entered");
   } finally { await page.act(async () => page.root.unmount()); }
 });
