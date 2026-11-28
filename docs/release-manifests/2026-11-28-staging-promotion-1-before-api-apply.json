@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-11-28-promotion-1-before-api",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "8207af535a99f4911e3298d722e265109d14046b",
+  "versions_sha256": "9d9c15798b0bd97e90873efd5a5180853f9f0a450b3dd5d5589a5fb0ceb1c9dc",
+  "issued_at": "2026-11-28T16:11:49Z",
+  "expires_at": "2026-11-29T16:11:49Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-11-27 (\"migrations have my yes once we get to the promotion point\") and on 2026-11-28 (\"merge it ... migrate and promote and walk\") the staging promotion of integration 8207af535a99f4911e3298d722e265109d14046b. Batch 1 of 2, applied before the staging API deploy: 20261125001000 (W7 held files), 20261125204143 (admin approve, PR 2494), 20261125205442 (WhatsApp person links), 20261126224931 (link code disclosure), 20261127074336 (invite sends, PR 2502), 20261127155619 (adopt capture, PR 2509). Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
