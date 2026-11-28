@@ -108,7 +108,7 @@ export default function BusinessInvitationNotices({ notices, fresh, linked, gone
           </div>
         </li>;
       })}
-    </ul> : <div className={styles.empty} data-notification-state="empty-all">
+    </ul> : gone ? null : <div className={styles.empty} data-notification-state="empty-all">
       <div className={styles.emptyArt}><Image src="/images/notifications/quiet-bell.png" alt="" width={88} height={88} sizes="88px" /></div>
       <h3 ref={emptyHeading} tabIndex={-1} className={styles.emptyTitle}>{t("business.notifications.empty_all_title")}</h3>
       <p className={styles.emptyDescription}>{t("business.notifications.empty_all_body")}</p>

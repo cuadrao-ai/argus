@@ -54,7 +54,10 @@ export default function BusinessLifecycleControls({ spaceId }: { spaceId?: strin
     } catch (error) {
       if (browserAuthGeneration() !== generation) return;
       pending.current = false; setBusy(null);
-      setFailure({ spaceId: business.space_id, message: t(businessLifecycleErrorKey(error, "reopen_uncertain")), reference: serverRequestReference(error) });
+      const key = businessLifecycleErrorKey(error, "reopen_uncertain");
+      // A refusal with its own words is expected; only the fallback is a fault worth a reference.
+      const fault = key === businessLifecycleErrorKey(null, "reopen_uncertain");
+      setFailure({ spaceId: business.space_id, message: t(key), reference: fault ? serverRequestReference(error) : null });
     }
   };
   if (listed.kind === "hidden") return null;
