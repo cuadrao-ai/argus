@@ -621,6 +621,12 @@ paths:
       tags:
       - financial-accounts
       - business
+      description: 'Update a live grant immediately without an invitation or notification.
+
+
+        An Owner or Admin may assign any role to another non-Owner member.
+
+        Only an Owner may change another Owner. Self-changes and last-Owner demotion are refused.'
       parameters:
       - name: grant_id
         in: path
@@ -722,6 +728,8 @@ paths:
       tags:
       - financial-accounts
       - business
+      description: Invite people without live grants. A live member returns already_member
+        with no delivery.
       parameters:
       - name: X-Business-Grant
         in: header
@@ -5659,7 +5667,8 @@ paths:
           a live grant on a closed Business answers 403 business_closed.
       responses:
         '200':
-          description: Successful Response
+          description: The confirmed, active Administrador accepted the transfer, including
+            when admitted only by Business invitation.
           content:
             application/json:
               schema:

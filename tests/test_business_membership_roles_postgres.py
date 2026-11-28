@@ -15,7 +15,7 @@ from psycopg_pool import ConnectionPool
 
 from tests import test_business_actions_postgres as action_fixtures
 from tests import test_financial_accounts_postgres as shared
-from tests.business_accept_support import seen_gaps
+from tests.business_accept_support import legacy_promotion_invite, seen_gaps
 
 actions = action_fixtures.actions
 
@@ -83,7 +83,7 @@ def test_revoke_is_immediate_and_accept_replay_cannot_restore(pool, users):
     assert not access.ensure_owner_grant(space.id, users["other"])
 
 
-def test_admin_cannot_assign_owner_or_modify_an_owner(pool, users):
+def test_admin_cannot_invite_new_owner_or_modify_an_owner(pool, users):
     access, space, invite = invite_member(pool, users, BusinessRole.ADMIN)
     access.accept_invite(users["other"], space.id, invite.id)
     with pytest.raises(MembershipError):
@@ -91,6 +91,8 @@ def test_admin_cannot_assign_owner_or_modify_an_owner(pool, users):
     owner_grant = next(
         g.id for g in access.list(space.id, users["owner"]).grants if g.owner
     )
+    with pytest.raises(MembershipError, match="business_permission_denied"):
+        access.change_role(space.id, users["other"], owner_grant, BusinessRole.EDITOR)
     with pytest.raises(MembershipError):
         access.revoke_grant(space.id, users["other"], owner_grant)
 
@@ -309,26 +311,22 @@ def test_actor_is_rechecked_after_waiting_for_business_lock(pool, users, monkeyp
     assert access.granted(users["owner"], owner).business_role == BusinessRole.OWNER
 
 
-def test_owner_promotion_preserves_membership_until_recipient_accepts(pool, users):
+def test_preexisting_owner_invitation_still_accepts_on_the_same_grant(pool, users):
     access, space, invitation = invite_member(pool, users, BusinessRole.EDITOR)
     grant = access.accept_invite(users["other"], space.id, invitation.id)
-    listing = access.change_role(space.id, users["owner"], grant, BusinessRole.OWNER)
-    upgrade = listing.invites[0]
-    assert upgrade.requested_role == BusinessRole.OWNER
+    upgrade = legacy_promotion_invite(pool, grant, users["owner"], BusinessRole.OWNER)
     assert access.granted(users["other"], grant).business_role == BusinessRole.EDITOR
-    assert access.accept_invite(users["other"], space.id, upgrade.id) == grant
+    assert access.accept_invite(users["other"], space.id, upgrade) == grant
     assert access.granted(users["other"], grant).business_role == BusinessRole.OWNER
 
 
 def test_stale_owner_promotion_cannot_restore_removed_membership(pool, users):
     access, space, invitation = invite_member(pool, users, BusinessRole.EDITOR)
     grant = access.accept_invite(users["other"], space.id, invitation.id)
-    upgrade = access.change_role(
-        space.id, users["owner"], grant, BusinessRole.OWNER
-    ).invites[0]
+    upgrade = legacy_promotion_invite(pool, grant, users["owner"], BusinessRole.OWNER)
     access.revoke_grant(space.id, users["owner"], grant)
     with pytest.raises(MembershipError, match="business_invite_membership_changed"):
-        access.accept_invite(users["other"], space.id, upgrade.id)
+        access.accept_invite(users["other"], space.id, upgrade)
     assert access.spaces_for(users["other"]) == ()
 
 
@@ -525,32 +523,94 @@ def test_both_owners_approve_shared_records_without_moving_custody(actions, user
 
 
 @pytest.mark.parametrize(
-    "current,requested,pending",
+    "current,requested",
     [
-        (BusinessRole.VIEWER, BusinessRole.ADMIN, True),
-        (BusinessRole.EDITOR, BusinessRole.ADMIN, True),
-        (BusinessRole.ADMIN, BusinessRole.OWNER, True),
-        (BusinessRole.OWNER, BusinessRole.ADMIN, False),
-        (BusinessRole.VIEWER, BusinessRole.EDITOR, False),
+        (BusinessRole.EDITOR, BusinessRole.ADMIN),
+        (BusinessRole.VIEWER, BusinessRole.OWNER),
     ],
 )
-def test_promotion_and_demotion_acceptance_boundary(
-    pool, users, current, requested, pending
+def test_admin_changes_live_grant_without_invitation_or_bell(
+    pool, users, monkeypatch, current, requested
 ):
+    monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "true")
     access, space, invitation = invite_member(pool, users, current)
     grant = access.accept_invite(users["other"], space.id, invitation.id)
-    listing = access.change_role(space.id, users["owner"], grant, requested)
-    assert access.granted(users["other"], grant).business_role == (
-        current if pending else requested
-    )
-    if pending:
-        assert listing.invites[0].requested_role == requested
-        assert (
-            access.accept_invite(users["other"], space.id, listing.invites[0].id) == grant
+    admin = users["guest"]
+    with pool.connection() as db:
+        db.execute("update auth.users set is_anonymous=false where id=%s", (admin,))
+        db.execute(
+            "insert into public.business_client_grants(space_id,grantee_id,issuer_id,business_role)"
+            " values(%s,%s,%s,'admin')",
+            (space.id, admin, users["owner"]),
         )
-        assert access.granted(users["other"], grant).business_role == requested
-    else:
-        assert listing.invites == ()
+        expires = db.execute(
+            "update public.business_client_grants set expires_at=now()+interval '1 day'"
+            " where id=%s returning expires_at",
+            (grant,),
+        ).fetchone()[0]
+    listing = access.change_role(space.id, admin, grant, requested)
+    assert next(g.business_role for g in listing.grants if g.id == grant) == requested
+    assert listing.invites == ()
+    assert access.granted(users["other"], grant).business_role == requested
+    with pool.connection() as db:
+        deadline = db.execute(
+            "select expires_at from public.business_client_grants where id=%s", (grant,)
+        ).fetchone()[0]
+        assert deadline == (None if requested == BusinessRole.OWNER else expires)
+        assert db.execute(
+            "select id::text from public.business_access_invites where space_id=%s",
+            (space.id,),
+        ).fetchall() == [(invitation.id,)]
+        assert db.execute(
+            "select subject_id::text from public.business_notifications where business_id=%s",
+            (space.id,),
+        ).fetchall() == [(invitation.id,)]
+
+
+def test_member_in_account_deletion_cannot_be_made_owner(pool, users, faker):
+    access, space, invitation = invite_member(pool, users, BusinessRole.VIEWER)
+    member = users["other"]
+    grant = access.accept_invite(member, space.id, invitation.id)
+    with pool.connection() as db:
+        db.execute(
+            "insert into argus_private.account_deletion_runs"
+            " (user_id,subject_hash,analytics_distinct_id) values(%s,%s,%s)",
+            (member, faker.sha256(), member),
+        )
+    try:
+        with pytest.raises(MembershipError, match="business_access_not_found"):
+            access.change_role(space.id, users["owner"], grant, BusinessRole.OWNER)
+        assert (
+            next(
+                g.business_role
+                for g in access.list(space.id, users["owner"]).grants
+                if g.id == grant
+            )
+            == BusinessRole.VIEWER
+        )
+    finally:
+        with pool.connection() as db:
+            db.execute(
+                "delete from argus_private.account_deletion_runs where user_id=%s",
+                (member,),
+            )
+
+
+@pytest.mark.parametrize("requested", [BusinessRole.EDITOR, BusinessRole.ADMIN])
+def test_inviting_live_member_returns_already_member(pool, users, requested):
+    access, space, invitation = invite_member(pool, users, BusinessRole.EDITOR)
+    grant = access.accept_invite(users["other"], space.id, invitation.id)
+    for _ in range(2):
+        created, listing = access.give(
+            space.id, users["owner"], invitation.email, requested, "member-invite"
+        )
+        assert not created and not listing.invites
+        assert access.invitation_command(space.id, users["owner"], "member-invite") == {
+            "invite_id": None,
+            "state": "already_member",
+            "delivery": None,
+        }
+    assert access.granted(users["other"], grant).business_role == BusinessRole.EDITOR
 
 
 def test_pending_admin_upgrade_cannot_restore_membership_after_immediate_role_change(
@@ -558,12 +618,10 @@ def test_pending_admin_upgrade_cannot_restore_membership_after_immediate_role_ch
 ):
     access, space, invitation = invite_member(pool, users, BusinessRole.VIEWER)
     grant = access.accept_invite(users["other"], space.id, invitation.id)
-    upgrade = access.change_role(
-        space.id, users["owner"], grant, BusinessRole.ADMIN
-    ).invites[0]
+    upgrade = legacy_promotion_invite(pool, grant, users["owner"], BusinessRole.ADMIN)
     access.change_role(space.id, users["owner"], grant, BusinessRole.EDITOR)
     with pytest.raises(MembershipError, match="business_invite_membership_changed"):
-        access.accept_invite(users["other"], space.id, upgrade.id)
+        access.accept_invite(users["other"], space.id, upgrade)
     assert access.granted(users["other"], grant).business_role == BusinessRole.EDITOR
 
 
@@ -672,42 +730,35 @@ def test_pending_invitation_issuer_and_recipient_cannot_be_rebound(pool, users):
                 db.execute("delete from auth.users where id=%s", (users["other"],))
 
 
-def test_each_accepted_upgrade_keeps_a_distinct_audit_receipt(pool, users):
+def test_each_role_change_writes_one_audit_receipt(pool, users):
     access, space, invitation = invite_member(pool, users, BusinessRole.EDITOR)
     grant = access.accept_invite(users["other"], space.id, invitation.id)
-    first = access.change_role(
-        space.id, users["owner"], grant, BusinessRole.ADMIN
-    ).invites[0]
-    access.accept_invite(users["other"], space.id, first.id)
-    second = access.change_role(
-        space.id, users["owner"], grant, BusinessRole.OWNER
-    ).invites[0]
-    access.accept_invite(users["other"], space.id, second.id)
-    access.accept_invite(users["other"], space.id, second.id)
+    for role in (BusinessRole.ADMIN, BusinessRole.OWNER, BusinessRole.OWNER):
+        access.change_role(space.id, users["owner"], grant, role)
     with pool.connection() as db:
         rows = db.execute(
-            "select command->>'invite_id' from public.business_action_receipts where space_id=%s and command->>'action'='accept_invite'",
-            (space.id,),
+            "select command->>'business_role' from public.business_action_receipts"
+            " where space_id=%s and command->>'action'='change_role' and command->>'grant_id'=%s"
+            " order by (command->>'membership_version')::bigint",
+            (space.id, grant),
         ).fetchall()
-        assert {row[0] for row in rows} == {invitation.id, first.id, second.id}
-        assert len(rows) == 3
+        assert rows == [("admin",), ("owner",)]
 
 
-def test_expired_upgrade_resend_refuses_changed_membership(pool, users):
+@pytest.mark.parametrize("current", [BusinessRole.VIEWER, BusinessRole.EDITOR])
+def test_expired_legacy_upgrade_cannot_issue_another_member_invitation(pool, users, current):
     access, space, invitation = invite_member(pool, users, BusinessRole.VIEWER)
     grant = access.accept_invite(users["other"], space.id, invitation.id)
-    upgrade = access.change_role(
-        space.id, users["owner"], grant, BusinessRole.ADMIN
-    ).invites[0]
-    access.change_role(space.id, users["owner"], grant, BusinessRole.EDITOR)
+    upgrade = legacy_promotion_invite(pool, grant, users["owner"], BusinessRole.ADMIN)
+    access.change_role(space.id, users["owner"], grant, current)
     with pool.connection() as db:
         db.execute(
             "update public.business_access_invites set created_at=clock_timestamp()-interval '8 days',expires_at=clock_timestamp()-interval '1 day' where id=%s",
-            (upgrade.id,),
+            (upgrade,),
         )
     with pytest.raises(MembershipError, match="business_invite_membership_changed"):
-        access.resend(space.id, users["owner"], upgrade.id)
-    assert access.granted(users["other"], grant).business_role == BusinessRole.EDITOR
+        access.resend(space.id, users["owner"], upgrade)
+    assert access.granted(users["other"], grant).business_role == current
 
 
 @pytest.mark.parametrize("database_role", ["postgres", "service_role"])

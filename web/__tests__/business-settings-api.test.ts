@@ -85,12 +85,12 @@ test("a late profile reply cannot confirm state under another Business",async()=
  await Promise.resolve();setChosenGrant("grant-two");reply?.(Response.json(profile));
  await expect(pending).rejects.toThrow("Business selection changed");
 });
-test("delete accepts the actual 204 contract and role promotion stays pending in returned state",async()=>{
+test("delete accepts 204 and a role change returns the updated grant",async()=>{
  process.env.NEXT_PUBLIC_MOCK_AUTH="true";
- const access={grants:[{id:"editor",email:"member@example.test",display_name:"Member",business_role:"editor",permissions:["read","prepare"],capabilities:["read","prepare"],created_at:"2026-10-26",owner:false}],invites:[{id:"promotion",email:"member@example.test",requested_role:"admin",state:"pending",created_at:"2026-10-26",expires_at:"2026-11-02"}]};
+ const access={grants:[{id:"editor",email:"member@example.test",display_name:"Member",business_role:"admin",permissions:["read","prepare","approve","manage","download","export"],capabilities:["read","prepare","approve"],created_at:"2026-10-26",owner:false}],invites:[]};
  globalThis.fetch=async(_url,init)=>init?.method==="DELETE"?new Response(null,{status:204}):Response.json(access);
  await revokeBusinessAccessGrant("other");
- const pending=await changeBusinessRole("editor","admin");expect(pending.grants[0].business_role).toBe("editor");expect(pending.invites[0].requested_role).toBe("admin");
+ const changed=await changeBusinessRole("editor","admin");expect(changed.grants[0].business_role).toBe("admin");expect(changed.invites).toEqual([]);
 });
 test("batch invitations keep selected roles and recipient acceptance targets the exact Business",async()=>{
  process.env.NEXT_PUBLIC_MOCK_AUTH="true";

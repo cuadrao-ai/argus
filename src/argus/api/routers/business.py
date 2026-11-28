@@ -560,6 +560,7 @@ def invite_recipients(
     request: Request,
     context: Annotated[BusinessContext, Depends(require_business_workspace)],
 ) -> dict:
+    """Invite people without live grants. A live member returns already_member with no delivery."""
     from argus.api.business_invite_delivery import (
         deliver_invite,
         require_invitations_available,
@@ -578,7 +579,9 @@ def invite_recipients(
                 space_id, actor_id, recipient.email, recipient.role, recipient.command_key
             )
             command = store.invitation_command(space_id, actor_id, recipient.command_key)
-            if command is None:
+            if command is None or (
+                command["state"] == "pending" and listing.has_member(recipient.email)
+            ):
                 command = {"invite_id": None, "state": "already_member", "delivery": None}
             if command["state"] == "pending":
                 invite = next(i for i in listing.invites if i.id == command["invite_id"])
@@ -626,6 +629,11 @@ def change_member_role(
     request: Request,
     context: Annotated[BusinessContext, Depends(require_business_workspace)],
 ) -> dict[str, Any]:
+    """Update a live grant immediately without an invitation or notification.
+
+    An Owner or Admin may assign any role to another non-Owner member.
+    Only an Owner may change another Owner. Self-changes and last-Owner demotion are refused.
+    """
     manager_only(request, context)
     return _access(
         _access_store(request).change_role(
@@ -688,9 +696,10 @@ def give_access(
         ) from None
     response.status_code = 201 if created else 200
     payload = _access(found)
-    if found.invites:
+    email = body.email.strip().lower()
+    if found.invites and not found.has_member(email):
         invite = next(
-            (i for i in found.invites if i.email == body.email.strip().lower()), None
+            (i for i in found.invites if i.email == email), None
         )
         if invite is not None:
             from argus.api.business_invite_delivery import deliver_invite
