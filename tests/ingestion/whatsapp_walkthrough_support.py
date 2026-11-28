@@ -73,7 +73,9 @@ def reads_finish_inside_the_request() -> None:
 
 class Clock:
     def __init__(self) -> None:
-        self.now = datetime.now(timezone.utc).replace(
+        # Keep the drawn sender time while Postgres checks document leases against its real clock.
+        tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+        self.now = tomorrow.replace(
             hour=21, minute=20, second=0, microsecond=0
         )
 
