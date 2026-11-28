@@ -34,15 +34,11 @@ LINKED = {"id_type", "itbis", "legal_tip", "goods_amount", "services_amount", "p
 
 
 def receipt_clock() -> datetime:
-    """The one instant this file's receipt dates share."""
-
     return datetime.now(timezone.utc)
 
 
 @pytest.fixture(autouse=True)
 def one_clock(freeze_new_york_clock) -> date:
-    """Freeze the New York clock, then take Santo Domingo's day of that instant."""
-
     freeze_new_york_clock(receipt_clock())
     return receipt_day()
 

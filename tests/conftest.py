@@ -84,8 +84,6 @@ def freeze_new_york_clock(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def reset_receipt_clock_each_test():
-    """A receipt date pinned by an earlier test must not decide this one."""
-
     import sys
 
     receipt_stub = sys.modules.get("tests.business.receipt_stub")

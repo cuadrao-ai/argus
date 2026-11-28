@@ -1,6 +1,6 @@
 """The shared read stays acceptable as the upload clock crosses years."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, tzinfo
 from uuid import uuid4
 
 import pytest
@@ -43,21 +43,15 @@ def test_shared_read_uses_the_upload_business_day(instant, freeze_new_york_clock
 
 
 def test_receipt_date_keeps_the_day_that_opened_the_read(monkeypatch):
-    """A later read of today stays on the business day the receipt opened with.
-
-    03:59:30 UTC is still November 24 in Santo Domingo. 04:00:30 UTC is the 25th.
-    """
-
-    instants = iter(
-        (
-            datetime(2026, 11, 25, 3, 59, 30, tzinfo=timezone.utc),
-            datetime(2026, 11, 25, 4, 0, 30, tzinfo=timezone.utc),
-        )
+    still_november_24_in_santo_domingo = datetime(
+        2026, 11, 25, 3, 59, 30, tzinfo=timezone.utc
     )
+    november_25_in_santo_domingo = datetime(2026, 11, 25, 4, 0, 30, tzinfo=timezone.utc)
+    instants = iter((still_november_24_in_santo_domingo, november_25_in_santo_domingo))
 
     class _Moving(datetime):
         @classmethod
-        def now(cls, tz=None):  # type: ignore[override]
+        def now(cls, tz: tzinfo | None = None) -> datetime:
             at = next(instants)
             return at.astimezone(tz) if tz is not None else at.replace(tzinfo=None)
 
@@ -66,9 +60,7 @@ def test_receipt_date_keeps_the_day_that_opened_the_read(monkeypatch):
     assert receipt_date() == opened == "2026-11-24"
 
 
-def test_receipt_date_is_the_santo_domingo_day_of_that_instant(freeze_new_york_clock):  # noqa: ANN001
-    """04:00:30 UTC is November 25 in Santo Domingo and still the 24th in New York."""
-
+def test_receipt_date_is_the_santo_domingo_day_of_that_instant(freeze_new_york_clock):
     freeze_new_york_clock(datetime(2026, 11, 25, 4, 0, 30, tzinfo=timezone.utc))
     assert receipt_date() == "2026-11-25"
     assert new_york_today() == date(2026, 11, 24)

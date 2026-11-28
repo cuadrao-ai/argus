@@ -28,15 +28,11 @@ _opened_at: datetime | None = None
 
 
 def reset_receipt_clock() -> None:
-    """Drop the shared receipt instant so the next read takes the current clock."""
-
     global _opened_at
     _opened_at = None
 
 
 def _opened_instant() -> datetime:
-    """The first instant a test reads, shared by every later receipt date."""
-
     global _opened_at
     if _opened_at is None:
         _opened_at = new_york_now()
