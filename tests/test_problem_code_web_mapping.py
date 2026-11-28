@@ -140,7 +140,6 @@ PINNED: dict[str, str] = {
     "business_report_too_large": "decided in records-export-job.ts, business-reporting-wire.ts",
     "business_report_view_not_found": "saved Registros views: no web words yet",
     "business_rnc_registered": "decided in BusinessFiscalProfile.tsx, business-lifecycle-api.ts, business.dgii.error.{code}",
-    "business_role_change_requires_member_command": "access and invitation commands: no web words yet",
     "business_search_recent_not_found": "Business search recents: no web words yet",
     "business_self_role_change_forbidden": "access and invitation commands: no web words yet",
     "business_sender_lease_lost": "action plans: no web words yet",
