@@ -82,11 +82,11 @@ test("closed listing reopens the selected Business once", async () => {
 });
 
 test.each([
-  ["es-419", "business_rnc_registered", "Este RNC ya está registrado en Cuadrao."],
-  ["en", "business_rnc_registered", "This RNC is already registered in Cuadrao."],
-  ["es-419", "business_reopen_expired", spanish.business.lifecycle.errors.reopen_expired],
-  ["en", "unavailable", english.business.lifecycle.errors.reopen_uncertain],
-] as const)("a refused reopen keeps the Business closed and shows its error in the card (%s, %s)", async (locale, code, expected) => {
+  ["es-419", "business_rnc_registered", "Este RNC ya está registrado en Cuadrao.", false],
+  ["en", "business_rnc_registered", "This RNC is already registered in Cuadrao.", false],
+  ["es-419", "business_reopen_expired", spanish.business.lifecycle.errors.reopen_expired, false],
+  ["en", "unavailable", english.business.lifecycle.errors.reopen_uncertain, true],
+] as const)("a refused reopen keeps the Business closed and shows its error in the card, with a Ref. only for a fault (%s, %s)", async (locale, code, expected, referenced) => {
   const space = businesses[1].space_id;
   const copy = locale === "en" ? english : spanish;
   const reference = "reopen-test-0001";
@@ -102,7 +102,7 @@ test.each([
     assert.deepEqual(view.calls.filter(call => call.method === "POST").map(call => call.path), [`/api/v1/business/spaces/${space}/reopen`]);
     const alert = card.querySelector('[role="alert"]');
     assert.equal(alert?.querySelector("p")?.textContent, expected);
-    assert.equal(alert?.querySelector('[data-testid="error-reference"]')?.getAttribute("title"), reference);
+    assert.equal(alert?.querySelector('[data-testid="error-reference"]')?.getAttribute("title") ?? null, referenced ? reference : null);
     assert.ok(card.textContent?.includes(copy.business.lifecycle.closed_status));
     assert.equal(reopen.disabled, false);
     assert.equal(reload.mock.calls.length, 0);

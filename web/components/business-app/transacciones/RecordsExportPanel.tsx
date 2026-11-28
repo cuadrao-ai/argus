@@ -199,17 +199,18 @@ export default function RecordsExportPanel({ panel, transport, onReviewFiscal, o
             {key === mode ? notices : null}
           </div>)}
         </div>
-        {preview && mode === "table" ? <>
+        {/* These rows stand before the preview answers, turned off and with no count, so the sheet opens at the ready height; only the server's DGII choice can still add a row. */}
+        {mode === "table" ? <>
           <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
-            <span className="text-[14px]">{t(custom ? "business.transactions.reporting.export.columns_custom" : "business.transactions.reporting.export.columns_table", { count: columns.filter((key) => preview.table.current.columns.some((column) => column.key === key)).length })}</span>
-            <button type="button" data-testid="records-export-edit-columns" className={quietButtonClass} onClick={() => setEditing(true)}>{t("business.transactions.reporting.export.columns_edit")}</button>
+            <span className="text-[14px]">{preview ? t(custom ? "business.transactions.reporting.export.columns_custom" : "business.transactions.reporting.export.columns_table", { count: columns.filter((key) => preview.table.current.columns.some((column) => column.key === key)).length }) : null}</span>
+            <button type="button" data-testid="records-export-edit-columns" className={quietButtonClass} disabled={!preview} onClick={() => setEditing(true)}>{t("business.transactions.reporting.export.columns_edit")}</button>
           </div>
-          <div className="mt-3"><SegmentedControl fill testId="records-export-currencies" label={t("business.transactions.reporting.export.currencies")} disabled={preview.table.all === null} value={everyCurrency ? "all" : "current"} onChange={setCurrencies} segments={[{ key: "all" as const, label: t("business.transactions.reporting.export.currencies_all") }, { key: "current" as const, label: t("business.transactions.reporting.export.currencies_current", { currency: current }) }]} /></div>
+          <div className="mt-3"><SegmentedControl fill testId="records-export-currencies" label={t("business.transactions.reporting.export.currencies")} disabled={!preview || preview.table.all === null} value={everyCurrency ? "all" : "current"} onChange={setCurrencies} segments={[{ key: "all" as const, label: t("business.transactions.reporting.export.currencies_all") }, { key: "current" as const, label: t("business.transactions.reporting.export.currencies_current", { currency: current }) }]} /></div>
         </> : null}
         {preview && mode === "dgii" ? <div className="mt-4 space-y-2 text-[14px]" data-testid="records-export-dgii">
           <p>{t("business.transactions.reporting.export.dgii_note")}</p>
         </div> : null}
-        {preview ? <div className="mt-3"><SegmentedControl fill testId="records-export-format" label={t("business.transactions.reporting.export.format")} value={format} onChange={setFormat} segments={[{ key: "xlsx" as const, label: t("business.transactions.reporting.export.format_xlsx") }, { key: "csv" as const, label: t("business.transactions.reporting.export.format_csv") }]} /></div> : null}
+        <div className="mt-3"><SegmentedControl fill testId="records-export-format" label={t("business.transactions.reporting.export.format")} disabled={!preview} value={format} onChange={setFormat} segments={[{ key: "xlsx" as const, label: t("business.transactions.reporting.export.format_xlsx") }, { key: "csv" as const, label: t("business.transactions.reporting.export.format_csv") }]} /></div>
         {/* Without Save As on a desktop, one tip on letting the browser ask where to save. */}
         {preview && !isBelowDesktop && !canSaveAs() ? <div className="mt-4 empty:hidden"><GuideCard cardId="exportar-guardar" title={t(`${SAVE_TIP}title`)} points={[
           { label: t(`${SAVE_TIP}settings.label`), body: t(`${SAVE_TIP}settings.body`) },
