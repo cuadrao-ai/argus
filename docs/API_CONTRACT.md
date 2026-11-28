@@ -9404,7 +9404,7 @@ record is accepted only by an approve request that names its gaps in
 approval refuses. The 606 export still refuses the
 same check digit and NCF format. Month close lists a present but malformed NCF
 in `ncf_malformed` as well as in `missing_ncf`; the reason codes are unchanged.
-Spanish copy for these codes is `dgii_line.COPY`.
+The web reads the Spanish for these flags from `business.dossier.review_flag`.
 
 ### Business activity feed
 
