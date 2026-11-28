@@ -148,7 +148,7 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, ch
   const rootRows = (<>
     <div className="mb-2 border-b border-black/10 px-2 pb-3 dark:border-white/10">
       {memberEmail ? <p data-testid="business-member-email" className="break-words text-[16px] leading-6 text-[#172b26] dark:text-white">{memberEmail}</p> : <span aria-hidden="true" className="block h-5 w-40 rounded bg-black/[0.05] dark:bg-white/[0.08]" />}
-      <p data-testid="business-member-access" className="mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.your_access")} · {live?.business_role ? t(`workspace_setup_preview.permission_${live.business_role}`) : "-"}</p>
+      {live ? <p data-testid="business-member-access" className="mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.your_access")} · {live.business_role ? t(`workspace_setup_preview.permission_${live.business_role}`) : "-"}</p> : null}
     </div>
     <div className="mb-2 border-b border-black/10 pb-2 empty:hidden dark:border-white/10">
       {onOpenActivity ? <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setMode("closed"); onOpenActivity(); }}>

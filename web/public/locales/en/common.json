@@ -3801,9 +3801,7 @@
         "reopen_until": "You can reopen it until {{purgeDate}}."
       },
       "closed_group": "Closed businesses",
-      "closed_owner": "To download receipts, you must first reopen the business.",
       "closed_status": "Closed",
-      "deadline": "You can reopen it before {{purgeDate}} at {{purgeTime}} (Dominican Republic time).",
       "deletion": {
         "closed_warning": "{{businessName}} is closed. If you delete your account, nobody can reopen it, and its data and receipts will be deleted on {{purgeDate}} at {{purgeTime}} (Dominican Republic time).",
         "failed": "We couldn't check your businesses. Try again.",
@@ -3845,7 +3843,6 @@
       "reopen": {
         "action": "Reopen business"
       },
-      "reopen_access": "Reopening restores access for members whose permissions are still valid.",
       "transfer": {
         "accept": "Accept transfer",
         "accept_body": "You will become the owner. Only you can close or transfer the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone.",

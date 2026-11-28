@@ -15,13 +15,13 @@ const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8
 if (execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim()) throw new Error("Exact-head evidence requires a clean tracked tree");
 const output = resolve(process.env.EVIDENCE_OUTPUT ?? "../temp/1222-sofia/lifecycle-evidence");
 mkdirSync(output, { recursive: true });
-const allCases = ["owner-datos", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "closed-owner", "closed-reopening", "closed-refused", "closed-uncertain", "closed-expired", "closed-member", "switcher", "deletion-owned", "deletion-closed"];
+const allCases = ["owner-datos", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "closed-owner", "closed-reopening", "closed-refused", "closed-uncertain", "closed-expired", "closed-member", "closed-consent-outdated", "switcher", "switcher-closed", "deletion-owned", "deletion-closed"];
 const cases = process.env.EVIDENCE_CASE ? allCases.filter(state => state === process.env.EVIDENCE_CASE) : allCases;
 if (!cases.length) throw new Error("Unknown evidence case");
-const owner = { space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", name: "Colmado Rosa", role: "owner", capabilities: ["read", "prepare", "approve"], access_seen: true };
-const client = { ...owner, space_id: "49767c9c-9f8a-4af7-82e3-bcc065e09a19", grant_id: "b3acd38c-2e99-49aa-888f-4ee3a6268066", name: "Taller Sol", role: "accountant", capabilities: ["read", "prepare"] };
+const owner = { space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", name: "Colmado Rosa", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], capabilities: ["read", "prepare", "approve"], access_seen: true };
+const client = { ...owner, space_id: "49767c9c-9f8a-4af7-82e3-bcc065e09a19", grant_id: "b3acd38c-2e99-49aa-888f-4ee3a6268066", name: "Taller Sol", role: "accountant", business_role: "editor", permissions: ["read", "prepare", "download", "export"], capabilities: ["read", "prepare"] };
 const DAY = 86_400_000;
-const closed = { ...owner, closed_at: new Date(Date.now() - 8 * DAY).toISOString(), reopen_until: new Date(Date.now() + 22 * DAY).toISOString() };
+const closed = { space_id: "5e2f3a10-7c4b-4d8e-9f61-2a7b8c9d0e1f", grant_id: "6c3d4b21-8d5c-4e9f-a072-3b8c9d0e1f2a", name: "Ferretería Luz", role: "owner", closed_at: new Date(Date.now() - 8 * DAY).toISOString(), reopen_until: new Date(Date.now() + 22 * DAY).toISOString() };
 const closedHere = (state: string) => state === "closed-member" ? { ...closed, role: "accountant" } : state === "closed-expired" ? { ...closed, reopen_until: new Date(Date.now() - DAY).toISOString() } : closed;
 const owned = { ...owner, has_other_owner: false, member_count: 3, reopen_until: closed.reopen_until, export_windows: [{ start: "2025-01-01", end: "2025-12-31", record_count: 1204 }, { start: "2026-01-01", end: "2026-10-21", record_count: 310 }], members: [
   { grant_id: "4100626b-f480-4249-97bd-04bdc03f1a15", name: "Rosa Pérez", shown_as: "name", eligible: true, reason: null },
@@ -57,7 +57,8 @@ try {
       if (path === "exports") return route.fulfill({ contentType: "application/zip", body: "synthetic zip" });
       if (path === "ownership-transfers") return route.fulfill({ json: { transfers: state.startsWith("accept-") ? [transfer] : [] } });
       if (path === "owned-spaces") return route.fulfill({ json: { spaces: [owned] } });
-      if (path === "spaces") return route.fulfill({ json: { spaces: state.startsWith("closed-") ? [] : state === "deletion-closed" ? [client] : [owner, client], closed_spaces: state.startsWith("closed-") ? [closedHere(state)] : state === "switcher" || state === "deletion-closed" ? [closed] : [], notifications_available: true } });
+      if (path === "spaces") return route.fulfill({ json: { spaces: state.startsWith("closed-") || state === "switcher-closed" ? [] : state === "deletion-closed" ? [client] : [owner, client], closed_spaces: state.startsWith("closed-") ? [closedHere(state)] : state.startsWith("switcher") || state === "deletion-closed" ? [closed] : [], notifications_available: true } });
+      if (path === "consent" && state === "closed-consent-outdated") return route.fulfill({ json: { version: url.searchParams.get("version"), accepted_at: null } });
       if (path === "consent") return fulfillAcceptedBusinessConsent(route);
       if (path === "space") return route.fulfill({ json: { id: owner.space_id, name: owner.name } });
       if (path === "workspace") return route.fulfill({ json: await source.workspace() });
@@ -124,9 +125,17 @@ try {
           await expect(view.getByRole("alert").getByTestId("error-reference")).toHaveCount(state === "closed-refused" ? 0 : 1);
         }
         if (state === "closed-expired") { await expect(view.getByTestId("business-closed-lead")).toHaveText("Venció el plazo. Este negocio ya no se puede reabrir."); await expect(reopen).toHaveCount(0); }
-        if (state === "closed-member") { await expect(view.getByTestId("business-closed-lead")).toHaveText("Colmado Rosa está cerrado. Para pedir copias de los comprobantes, contacta al dueño del negocio."); await expect(reopen).toHaveCount(0); expect(calls.every(call => call.method === "GET")).toBe(true); }
+        if (state === "closed-consent-outdated") { await expect(reopen).toBeVisible(); await expect(page.getByTestId("business-consent-screen")).toHaveCount(0); expect(calls.filter(call => call.method === "POST")).toHaveLength(0); }
+        if (state === "closed-member") { await expect(view.getByTestId("business-closed-lead")).toHaveText("Ferretería Luz está cerrado. Para pedir copias de los comprobantes, contacta al dueño del negocio."); await expect(reopen).toHaveCount(0); expect(calls.every(call => call.method === "GET")).toBe(true); }
       }
-      if (state === "switcher") { await page.getByRole("button", { name: "Colmado Rosa", exact: true }).first().click(); await expect((width === 390 ? page.getByRole("dialog", { name: "Colmado Rosa", exact: true }) : page.getByRole("menu", { name: "Colmado Rosa", exact: true })).getByText("Cerrados", { exact: true })).toBeVisible(); }
+      if (state.startsWith("switcher")) {
+        const shown = state === "switcher" ? owner.name : closed.name;
+        await page.getByRole("button", { name: shown, exact: true }).first().click();
+        const menu = width === 390 ? page.getByRole("dialog", { name: shown, exact: true }) : page.getByRole("menu", { name: shown, exact: true });
+        await expect(menu.getByText("Cerrados", { exact: true })).toBeVisible();
+        if (state === "switcher") await expect(menu.getByTestId("business-member-access")).toHaveText("Tu acceso · Dueño");
+        else { await expect(page.getByTestId("business-closed")).toBeVisible(); await expect(menu.getByTestId("business-member-access")).toHaveCount(0); }
+      }
       if (state.startsWith("deletion-")) {
         await page.getByTestId("header-profile-trigger").click();
         const settingsRow = page.getByTestId("profile-menu-settings");

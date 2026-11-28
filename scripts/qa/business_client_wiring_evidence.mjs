@@ -187,7 +187,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: fixturePort, async fetch
     invitations = [];
     return json({ space_id: body.space_id, grant_id: grant });
   }
-  if (path === "/business/owned-spaces" || path === "/business/closed-spaces")
+  if (path === "/business/owned-spaces")
     return json({ spaces: [] });
   if (path === "/business/search/recents")
     return json({ items: [] });

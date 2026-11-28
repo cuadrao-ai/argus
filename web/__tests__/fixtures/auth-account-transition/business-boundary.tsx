@@ -342,7 +342,28 @@ test("readiness denial keeps normal Business mounted; a closed-only owner enters
     lifecycleMode = "closed";
     await page.render("closed");
     assert.ok(page.input(), "the closed Business shows inside the shell");
-    // Chosen before the consent gate mounts, so accepting consent is scoped to the closed Business and never starts one.
     assert.equal(getChosenGrant(), CLOSED_GRANT);
   } finally { await page.unmount(); setChosenGrant(null); }
+});
+
+test("a closed-only owner with an outdated consent sees the closed Business, never the consent screen, and starts none", async () => {
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  lifecycleMode = "closed";
+  const { setChosenGrant } = await import("@/lib/business-grant");
+  const { liveBusinessDataSource } = await import("@/components/business-app/business-data");
+  setChosenGrant(null);
+  const calls = { accept: 0, start: 0 };
+  const original = { ...liveBusinessDataSource };
+  const page = await mount();
+  Object.assign(liveBusinessDataSource, {
+    consent: async (version: string) => ({ version, accepted_at: null }),
+    acceptConsent: async () => { calls.accept += 1; throw { status: 403, code: "business_closed" }; },
+    ensureSpace: async () => { calls.start += 1; throw new Error("a closed-only owner never starts a Business"); },
+  });
+  try {
+    await page.render("outdated-consent");
+    assert.ok(page.input(), "the closed Business shows inside the shell");
+    assert.equal(page.host.querySelector('[data-testid="business-consent-screen"]'), null);
+    assert.deepEqual(calls, { accept: 0, start: 0 });
+  } finally { await page.unmount(); Object.assign(liveBusinessDataSource, original); setChosenGrant(null); }
 });

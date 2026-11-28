@@ -27,7 +27,8 @@ import { primaryButtonClass } from "./business-ui";
 
 /** `openBusiness` is a Business the address names (the closed-Business email's link): the shell opens in it. */
 type BusinessAppProps = { sample?: FixtureOptions; transferId?: string; lifecycle?: { action: "close" | "transfer"; spaceId: string }; openBusiness?: string };
-type DirectoryState = { scope: SessionRecoveryState; attempt: number; home: "workspace" | "unavailable" };
+type DirectoryState = { scope: SessionRecoveryState; attempt: number; home: "workspace" | "unavailable"; closedGrants: ReadonlySet<string> };
+const NONE_CLOSED: ReadonlySet<string> = new Set();
 
 async function verifyBusinessAccess(userId: string, signal: AbortSignal): Promise<"allowed" | "missing" | "error"> {
   const outcome = await classifyBusinessIdentity(async () => getSupabaseClient()?.auth.getUser(), userId);
@@ -62,7 +63,6 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
     const current = () => !controller.signal.aborted && recovery.getSnapshot() === session;
     void getBusinessDirectory(controller.signal, owner).then(({ spaces, closed_spaces: closed }) => {
       if (!current()) return;
-      // A closed-only person enters on a closed grant, so the consent gate's accept can never start a Business.
       const named = openBusiness ? [...spaces, ...closed].find(space => space.space_id === openBusiness)?.grant_id : undefined;
       const shown = named ?? (spaces.length ? null : closedGrantToShow(closed));
       if (shown) setChosenGrant(shown);
@@ -72,11 +72,11 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
         url.searchParams.delete("business");
         window.history.replaceState(window.history.state, "", url);
       }
-      setDirectory({ scope: session, attempt, home: "workspace" });
+      setDirectory({ scope: session, attempt, home: "workspace", closedGrants: new Set(closed.map(space => space.grant_id)) });
     }).catch((error: unknown) => {
       const problem = error as { code?: string; status?: number } | null;
       const home = problem?.code === "business_unavailable" || problem?.status === 404 ? "workspace" : "unavailable";
-      if (current()) setDirectory({ scope: session, attempt, home });
+      if (current()) setDirectory({ scope: session, attempt, home, closedGrants: NONE_CLOSED });
     });
     return () => { stop(); controller.abort(); };
   }, [discoverDirectory, checkSession, recovery, session, owner, attempt, openBusiness]);
@@ -106,7 +106,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
   if (sample) return <BusinessConsentTestProvider accepted>{workspace}</BusinessConsentTestProvider>;
   if (!consentUserId) return workspace;
   return (
-    <BusinessConsentGate key={scopeKey} source={source}>
+    <BusinessConsentGate key={scopeKey} source={source} closedGrants={currentDirectory?.closedGrants ?? NONE_CLOSED}>
       {workspace}
     </BusinessConsentGate>
   );
