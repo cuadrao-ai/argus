@@ -40,7 +40,6 @@ from argus.domain.business.roles import (
     BusinessRole,
     legacy_capabilities,
     legacy_role,
-    promotion_requires_acceptance,
 )
 
 INVITE_LIFETIME = timedelta(days=7)
@@ -143,6 +142,10 @@ class AccessInvite:
 class AccessList:
     grants: tuple[AccessGrant, ...]
     invites: tuple[AccessInvite, ...]
+
+    def has_member(self, email: str) -> bool:
+        address = normalize_email(email)
+        return any(g.email and g.email.lower() == address for g in self.grants)
 
 
 class InvalidEmail(ValueError):
@@ -832,18 +835,11 @@ class InMemoryAccessStore:
                     raise MembershipError("idempotency_conflict")
                 return False, self._list(space_id, owner_id)
             account = self._accounts.get(email)
-            existing = self._live(space_id, account) if account else None
-            if existing:
-                if existing["business_role"] == role:
-                    if command_key:
-                        self._commands[identity] = (email, role)
-                        self._command_invites[identity] = None
-                    return False, self._list(space_id, owner_id)
-                if account == owner_id:
-                    raise MembershipError("business_self_role_change_forbidden")
-                self._manager(space_id, owner_id, existing["business_role"])
-                if not promotion_requires_acceptance(existing["business_role"], role):
-                    raise MembershipError("business_role_change_requires_member_command")
+            if account and self._live(space_id, account):
+                if command_key:
+                    self._commands[identity] = (email, role)
+                    self._command_invites[identity] = None
+                return False, self._list(space_id, owner_id)
             pending = next(
                 (
                     i
@@ -877,8 +873,8 @@ class InMemoryAccessStore:
                 "expires_at": created_at + INVITE_LIFETIME,
                 "accepted_at": None,
                 "accepted_grant_id": None,
-                "target_grant_id": existing["id"] if existing else None,
-                "target_version": existing["membership_version"] if existing else None,
+                "target_grant_id": None,
+                "target_version": None,
                 "revoked_at": None,
             }
             self._invites.append(invite)
@@ -927,14 +923,9 @@ class InMemoryAccessStore:
                 return None
             self._manager(space_id, owner_id, invite["requested_role"])
             if not self._invite_alive(invite):
-                if invite.get("target_grant_id"):
-                    live = self._live(space_id, invite["recipient_id"])
-                    if (
-                        live is None
-                        or live["id"] != invite["target_grant_id"]
-                        or live["membership_version"] != invite["target_version"]
-                    ):
-                        raise MembershipError("business_invite_membership_changed")
+                account = self._accounts.get(invite["email"])
+                if invite.get("target_grant_id") or (account and self._live(space_id, account)):
+                    raise MembershipError("business_invite_membership_changed")
                 created_at = self._now()
                 invite["revoked_at"] = created_at
                 replacement = dict(
@@ -985,7 +976,7 @@ class InMemoryAccessStore:
     ) -> AccessList:
         role = BusinessRole(role)
         with self._lock:
-            self._manager(space_id, actor_id, role)
+            self._manager(space_id, actor_id)
             grant = next(
                 (
                     g
@@ -1001,13 +992,6 @@ class InMemoryAccessStore:
             if grant["grantee_id"] == actor_id:
                 raise MembershipError("business_self_role_change_forbidden")
             self._manager(space_id, actor_id, grant["business_role"])
-            if promotion_requires_acceptance(grant["business_role"], role):
-                email = next(
-                    e
-                    for e, person in self._accounts.items()
-                    if person == grant["grantee_id"]
-                )
-                return self.give(space_id, actor_id, email, role)[1]
             if grant["business_role"] == role:
                 return self._list(space_id, actor_id)
             grant["membership_version"] += 1
