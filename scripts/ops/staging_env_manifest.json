@@ -131,7 +131,7 @@
         {
           "name": "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED",
           "kind": "plain",
-          "value": "true",
+          "value": "false",
           "production": {
             "value": "false"
           }
@@ -147,7 +147,7 @@
         {
           "name": "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED",
           "kind": "plain",
-          "value": "true",
+          "value": "false",
           "production": {
             "value": "false"
           }
