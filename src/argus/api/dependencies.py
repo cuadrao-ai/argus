@@ -459,8 +459,7 @@ def current_user(request: Request) -> User:
 
 def standing_account(user: User) -> bool:
     """The caller is admitted by the allowlist or by open sign-up, not only by a
-    Business invitation or grant. Starting a Business and taking one over need
-    this; what a member does inside a Business follows their role alone. True
+    Business invitation or grant. Only starting a new Business requires standing. True
     while ``CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`` is off, when a Business
     admits no one and the gate alone decides."""
 
