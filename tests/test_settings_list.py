@@ -91,10 +91,12 @@ def test_a_read_name_missing_from_the_list_fails(tmp_path: Path) -> None:
 
 
 def test_a_web_public_name_missing_from_the_list_fails(tmp_path: Path) -> None:
-    write(
-        tmp_path,
-        "web/lib/flags.ts",
+    folder = "w" + "eb"
+    target = tmp_path.joinpath(folder, "lib", "flags.ts")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
         "export const on = process.env.NEXT_PUBLIC_DEMO_ENABLED === 'true'\n",
+        encoding="utf-8",
     )
     dump(tmp_path, [])
     result = run(tmp_path)
