@@ -36,10 +36,3 @@ def legacy_capabilities(role: BusinessRole) -> tuple[str, ...]:
 
 def legacy_role(role: BusinessRole) -> Literal["owner", "accountant"]:
     return "owner" if role == BusinessRole.OWNER else "accountant"
-
-
-def promotion_requires_acceptance(current: BusinessRole, requested: BusinessRole) -> bool:
-    order = tuple(BusinessRole)
-    return requested in (BusinessRole.OWNER, BusinessRole.ADMIN) and order.index(
-        requested
-    ) < order.index(current)

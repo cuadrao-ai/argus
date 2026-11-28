@@ -20,7 +20,6 @@ from argus.domain.business.roles import (
     ROLE_PERMISSIONS,
     BusinessRole,
     legacy_capabilities,
-    promotion_requires_acceptance,
 )
 
 if TYPE_CHECKING:
@@ -164,21 +163,9 @@ class PostgresMembershipCommands:
                 if previous != (email, role.value):
                     raise MembershipError("idempotency_conflict")
                 return False, self._list(db, space_id, owner_id)
-        existing = db.execute(
-            "select g.id::text,g.business_role,g.membership_version,g.grantee_id::text from public.business_client_grants g join auth.users u on u.id=g.grantee_id"
-            " where g.space_id=%s and lower(u.email)=%s and g.revoked_at is null"
-            " and (g.expires_at is null or g.expires_at>clock_timestamp())",
-            (space_id, email),
-        ).fetchone()
-        if existing:
-            if existing[1] == role.value:
-                remember_command(db, space_id, owner_id, command_key, email, role, None)
-                return False, self._list(db, space_id, owner_id)
-            if existing[3] == owner_id:
-                raise MembershipError("business_self_role_change_forbidden")
-            require_manager(db, space_id, owner_id, BusinessRole(existing[1]))
-            if not promotion_requires_acceptance(BusinessRole(existing[1]), role):
-                raise MembershipError("business_role_change_requires_member_command")
+        if self._has_member(db, space_id, email):
+            remember_command(db, space_id, owner_id, command_key, email, role, None)
+            return False, self._list(db, space_id, owner_id)
         pending = db.execute(
             f"select i.id::text,i.requested_role,{LIVE_INVITE} from public.business_access_invites i"
             " where i.space_id=%s and i.email=%s and i.revoked_at is null and i.accepted_at is null for update",
@@ -195,8 +182,8 @@ class PostgresMembershipCommands:
                 (pending[0],),
             )
         invite = db.execute(
-            "insert into public.business_access_invites(space_id,issuer_id,email,requested_role,expires_at,recipient_id,target_grant_id,target_version)"
-            " values(%s,%s,%s,%s,clock_timestamp()+%s,(select id from auth.users where lower(email)=%s),%s,%s) returning id::text,expires_at",
+            "insert into public.business_access_invites(space_id,issuer_id,email,requested_role,expires_at,recipient_id)"
+            " values(%s,%s,%s,%s,clock_timestamp()+%s,(select id from auth.users where lower(email)=%s)) returning id::text,expires_at",
             (
                 space_id,
                 owner_id,
@@ -204,8 +191,6 @@ class PostgresMembershipCommands:
                 role.value,
                 INVITE_LIFETIME,
                 email,
-                existing[0] if existing else None,
-                existing[2] if existing else None,
             ),
         ).fetchone()
         invitation_changed(db, space_id, invite[0])
@@ -227,6 +212,15 @@ class PostgresMembershipCommands:
         )
         return True, self._list(db, space_id, owner_id)
 
+    @staticmethod
+    def _has_member(db: Connection, space_id: str, email: str) -> bool:
+        return db.execute(
+            "select 1 from public.business_client_grants g join auth.users u on u.id=g.grantee_id"
+            " where g.space_id=%s and lower(u.email)=%s and g.revoked_at is null"
+            " and (g.expires_at is null or g.expires_at>clock_timestamp())",
+            (space_id, email),
+        ).fetchone() is not None
+
     def resend(self, space_id: str, owner_id: str, invite_id: str) -> AccessList | None:
         from argus.domain.business.access import INVITE_LIFETIME
 
@@ -241,7 +235,7 @@ class PostgresMembershipCommands:
                 require_manager(db, space_id, owner_id, BusinessRole(replacement[0]))
                 return self._list(db, space_id, owner_id)
             row = db.execute(
-                f"select i.email,i.requested_role,{LIVE_INVITE},i.target_grant_id,i.target_version,i.recipient_id"
+                f"select i.email,i.requested_role,{LIVE_INVITE},i.target_grant_id"
                 " from public.business_access_invites i"
                 " where i.id=%s and i.space_id=%s and i.accepted_at is null and i.revoked_at is null for update",
                 (invite_id, space_id),
@@ -250,16 +244,7 @@ class PostgresMembershipCommands:
                 return None
             require_manager(db, space_id, owner_id, BusinessRole(row[1]))
             if not row[2]:
-                if (
-                    row[3] is not None
-                    and db.execute(
-                        "select 1 from public.business_client_grants where id=%s and space_id=%s"
-                        " and grantee_id=%s and membership_version=%s and revoked_at is null"
-                        " and (expires_at is null or expires_at>clock_timestamp())",
-                        (row[3], space_id, row[5], row[4]),
-                    ).fetchone()
-                    is None
-                ):
+                if row[3] is not None or self._has_member(db, space_id, row[0]):
                     raise MembershipError("business_invite_membership_changed")
                 db.execute(
                     "update public.business_access_invites set revoked_at=clock_timestamp() where id=%s",
@@ -324,13 +309,27 @@ class PostgresMembershipCommands:
         self, space_id: str, actor_id: str, grant_id: str, role: BusinessRole
     ) -> AccessList:
         from argus.domain.business.access import AccessCommand, _record
+        from argus.domain.business.lifecycle import (
+            BusinessLifecycleError,
+            require_ownership_admission,
+        )
 
         role = BusinessRole(role)
         with self.pool.connection() as db, db.transaction():
-            actor_grant = require_manager(db, space_id, actor_id, role)
+            if role == BusinessRole.OWNER:
+                # Account deletion locks the person before it checks their Businesses.
+                recipient = db.execute(
+                    "select u.id from auth.users u join public.business_client_grants g on g.grantee_id=u.id"
+                    " where g.id=%s and g.space_id=%s and u.email_confirmed_at is not null"
+                    " and not coalesce(u.is_anonymous,false)"
+                    " and (u.banned_until is null or u.banned_until<=clock_timestamp()) for no key update of u",
+                    (grant_id, space_id),
+                ).fetchone()
+            actor_grant = require_manager(db, space_id, actor_id)
             row = db.execute(
                 "select grantee_id::text,business_role from public.business_client_grants"
-                " where id=%s and space_id=%s and revoked_at is null for update",
+                " where id=%s and space_id=%s and revoked_at is null"
+                " and (expires_at is null or expires_at>clock_timestamp()) for update",
                 (grant_id, space_id),
             ).fetchone()
             if row is None:
@@ -338,18 +337,22 @@ class PostgresMembershipCommands:
             if row[0] == actor_id:
                 raise MembershipError("business_self_role_change_forbidden")
             require_manager(db, space_id, actor_id, BusinessRole(row[1]))
-            if promotion_requires_acceptance(BusinessRole(row[1]), role):
-                email = db.execute(
-                    "select email from auth.users where id=%s", (row[0],)
-                ).fetchone()[0]
-                return self._give(db, space_id, actor_id, email, role)[1]
             if role != BusinessRole.OWNER:
                 self._retain_owner(db, space_id, grant_id, row[1])
             if row[1] == role.value:
                 return self._list(db, space_id, actor_id)
+            if role == BusinessRole.OWNER:
+                if recipient is None:
+                    raise MembershipError("business_access_not_found")
+                try:
+                    require_ownership_admission(db, row[0])
+                except BusinessLifecycleError as error:
+                    raise MembershipError("business_access_not_found") from error
             version = db.execute(
-                "update public.business_client_grants set business_role=%s where id=%s returning membership_version",
-                (role.value, grant_id),
+                "update public.business_client_grants set business_role=%s,"
+                " expires_at=case when %s='owner' then null else expires_at end"
+                " where id=%s returning membership_version",
+                (role.value, role.value, grant_id),
             ).fetchone()[0]
             _record(
                 db,
