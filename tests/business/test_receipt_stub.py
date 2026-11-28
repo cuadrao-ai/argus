@@ -4,11 +4,11 @@ from datetime import date, datetime, timezone
 from uuid import uuid4
 
 import pytest
+from argus.domain import clock as new_york_clock
 from argus.domain.business.accepted_dates import reader_date_reason
 from argus.domain.business.bandeja_group import upload_year, year_to_check
 from argus.domain.business.contracts.facts import BusinessFacts, Known
-from argus.domain import clock as new_york_clock
-from argus.domain.clock import new_york_now
+from argus.domain.clock import new_york_now, new_york_today
 from argus.domain.ingestion.email_intake.budget import business_day
 
 from tests.business.receipt_stub import ReceiptStub, receipt_date
@@ -64,3 +64,12 @@ def test_receipt_date_keeps_the_day_that_opened_the_read(monkeypatch):
     monkeypatch.setattr(new_york_clock, "datetime", _Moving)
     opened = receipt_date()
     assert receipt_date() == opened == "2026-11-24"
+
+
+def test_receipt_date_is_the_santo_domingo_day_of_that_instant(freeze_new_york_clock):  # noqa: ANN001
+    """04:00:30 UTC is November 25 in Santo Domingo and still the 24th in New York."""
+
+    freeze_new_york_clock(datetime(2026, 11, 25, 4, 0, 30, tzinfo=timezone.utc))
+    assert receipt_date() == "2026-11-25"
+    assert new_york_today() == date(2026, 11, 24)
+    assert receipt_date() == "2026-11-25"
