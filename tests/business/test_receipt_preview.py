@@ -53,6 +53,10 @@ def test_preview_rejects_other_formats_before_object_access(
         (FIXTURES / filename).read_bytes(), False, filename, media_type
     )
     assert receipt.status_code == 200, receipt.text
+    attachment = alice.get(f"/receipts/{receipt.json()['id']}/source")
+    assert attachment.status_code == 200
+    assert attachment.content == (FIXTURES / filename).read_bytes()
+    assert attachment.headers["content-disposition"].startswith("attachment;")
     monkeypatch.setattr(
         documents_service().store.objects,
         "get",
