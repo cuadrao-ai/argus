@@ -5,15 +5,14 @@ import type { AccessRoleOption } from "./AccessRolePicker";
 export const accessRoles = ["owner", "admin", "editor", "viewer"] as const;
 export type AccessRole = typeof accessRoles[number];
 export const defaultInvitationRole: AccessRole = "viewer";
-/** An Admin may give Dueño to an existing non-owner. Inviting or editing a Dueño requires assign_owner. */
+const invitationPermission: Record<AccessRole, BusinessPermission> = { owner: "assign_owner", admin: "manage", editor: "manage", viewer: "manage" };
 export function accessRoleOptions(
   t: TFunction,
   permissions: readonly BusinessPermission[] | undefined,
-  memberRole?: AccessRole,
+  editingMember = false,
 ): AccessRoleOption[] {
-  const ownerPermission = memberRole && memberRole !== "owner" ? "manage" : "assign_owner";
   return accessRoles
-    .filter(role => permissions?.includes(role === "owner" ? ownerPermission : "manage"))
+    .filter(role => permissions?.includes(editingMember ? "manage" : invitationPermission[role]))
     .map(role => ({
       value: role,
       label: t(`workspace_setup_preview.permission_${role}`),

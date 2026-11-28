@@ -129,9 +129,9 @@ function BusinessAccessLive(){
   };
   if(refused||!access)return <section className={SURFACE_CARD}>{failed?<div role="alert" className="space-y-2"><p>{t(refused?"business.lifecycle.errors.business_unavailable":"business_access.error")}</p>{refused?<p className="text-[14px] text-[#56635e] dark:text-white/70">{t("auth.business_unavailable.body", { supportEmail })}</p>:null}{reference?<p><ReferenceCode reference={reference}/></p>:null}{!refused?<button className={primaryButtonClass} onClick={()=>setAttempt(value=>value+1)}>{t("common.retry")}</button>:null}</div>:<div className="h-40 animate-pulse rounded-item bg-black/5 dark:bg-white/10" aria-busy="true"/>}</section>;
   const personRow=(person:{id:string;email:string|null;role:AccessRole|undefined;pending:boolean;expired?:boolean})=>{
-    const roleOptions=accessRoleOptions(t,chosen?.permissions,person.pending?undefined:person.role);
     const self=!person.pending&&person.id===chosen?.grant_id;
     const restricted=self||refused||!chosen?.permissions?.includes("manage")||(person.role==="owner"&&!chosen.permissions.includes("assign_owner"));
+    const roleOptions=accessRoleOptions(t,chosen?.permissions,!person.pending&&!restricted);
     const email=person.email??"-";
     return <li key={person.id} className="flex min-h-16 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-black/[0.025] focus-within:bg-black/[0.025] sm:flex-row sm:items-center sm:gap-4 dark:hover:bg-white/[0.035] dark:focus-within:bg-white/[0.035]">
       <div className="flex min-w-0 flex-1 items-center gap-3"><Avatar size={32} status={person.pending?"pending":null}/><div className="min-w-0 flex-1"><p className="flex min-w-0 items-baseline text-[16px]"><span className="truncate" title={email??undefined}>{email}</span>{self?<span className="ml-2 shrink-0 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.access_you")}</span>:null}</p>{person.pending?<div className="flex flex-wrap items-center gap-x-3 text-[14px] text-[#56635e] dark:text-white/70"><span>{t(person.expired?"business_access.invitation_expired":"workspace_setup_preview.invite_pending")}</span></div>:null}</div></div>
@@ -180,7 +180,7 @@ function BusinessAccessSketch() {
     const protectedReason = accessActionGuard(snapshot, actor, {kind:pending ? "cancel" : "remove",email:person.email});
     const controls = <div className="flex shrink-0 items-center gap-1" aria-describedby={protectedReason ? `${id}-guard-${person.email}` : undefined}>
       {pending ? <RowAction className="mr-2" onClick={() => act({kind:"resend",email:person.email})}>{t("workspace_setup_preview.access_resend")}</RowAction> : null}
-      <div className={roleColumn}><AccessRolePicker variant="quiet" compact value={person.permission} disabled={Boolean(protectedReason)} label={t("workspace_setup_preview.access_role_for",{email:person.email})} options={accessRoleOptions(t,chosen?.permissions,pending?undefined:person.permission)} onChange={value => act({kind:"role",email:person.email,permission:value as AccessRole})} /></div>
+      <div className={roleColumn}><AccessRolePicker variant="quiet" compact value={person.permission} disabled={Boolean(protectedReason)} label={t("workspace_setup_preview.access_role_for",{email:person.email})} options={accessRoleOptions(t,chosen?.permissions,!pending&&!protectedReason)} onChange={value => act({kind:"role",email:person.email,permission:value as AccessRole})} /></div>
       <span id={`${id}-role-${person.email}`} className="sr-only">{t(`workspace_setup_preview.permission_${person.permission}_detail`)}</span>
       <button type="button" className={trashButtonClass} disabled={Boolean(protectedReason)} aria-label={t(pending ? "workspace_setup_preview.access_cancel_for" : "workspace_setup_preview.access_remove_for",{email:person.email})} onClick={() => setConfirmation({kind:pending ? "cancel" : "remove",email:person.email})}><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
     </div>;
