@@ -180,7 +180,7 @@ test("an existing person from the link gets the bell open on that invitation, an
   expect(page.toast()).toBeNull();
 });
 
-test("with no link the dot waits, opening marks it read on the server, and accepting stays put and offers the way in", { timeout: 15000 }, async () => {
+test("with no link the dot waits, opening marks it read on the server, and accepting stays put, names the access and offers the way in", { timeout: 15000 }, async () => {
   const own = space(1, "Colmado Doña Rosa");
   const waiting = invitation(1, "Panadería La Espiga", "editor");
   const page = await open({ spaces: [own], notices: [waiting] });
@@ -200,7 +200,8 @@ test("with no link the dot waits, opening marks it read on the server, and accep
   await page.press(page.button("Aceptar invitación", page.rows()[0]));
   await page.until(() => page.toast() !== null, "the confirmation");
   expect(page.chosen()).toBe(own.grant_id);
-  expect(page.toast()!.textContent).toContain("Invitación aceptada.");
+  expect(page.toast()!.textContent).toContain("Ahora tienes acceso a Panadería La Espiga · Editor");
+  expect(page.toast()!.textContent).not.toContain(spanish.business_access.invitation_accepted);
   expect(page.button(copy.go_to_business, page.toast()!)).toBeTruthy();
   expect(page.accessLine()).toBeNull();
   expect(page.panel()!.textContent).toContain(copy.empty_all_title);
@@ -208,16 +209,17 @@ test("with no link the dot waits, opening marks it read on the server, and accep
   await page.until(() => page.chosen() === page.server.spaces[1].grant_id, "going to the Business");
 });
 
-test("a link to an invitation that is withdrawn or dead says so, once", { timeout: 15000 }, async () => {
+test("a link to an invitation that is withdrawn or dead says so, once, and nothing else", { timeout: 15000 }, async () => {
   const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [], link: id(5, 9) });
   await page.until(() => page.panel() !== null, "the bell opening");
   expect(page.panel()!.querySelector('[role="status"]')!.textContent).toBe(`${copy.invitation_gone_title}${copy.invitation_gone_body}`);
-  expect(page.panel()!.textContent).toContain(copy.empty_all_title);
+  expect(page.panel()!.textContent).not.toContain(copy.empty_all_title);
   expect(page.pending()).toBeNull();
   expect(page.addressNamesAnInvite()).toBe(false);
   await page.press(page.button("Cerrar", page.panel()!) ?? page.panel()!.querySelector<HTMLButtonElement>('[aria-label="Cerrar"]'));
   await page.press(page.bell());
   expect(page.panel()!.querySelector('[role="status"]')).toBeNull();
+  expect(page.panel()!.textContent).toContain(copy.empty_all_title);
 
   await page.leave();
   const again = await open({ spaces: page.server.spaces, notices: [], reload: true });
