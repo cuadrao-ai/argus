@@ -49,17 +49,19 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
         return BatchOutcomes(
             not_received=group.count, failure_keys=tuple(s["key"] for s in group.samples)
         )
+    # Redelivery renews the claim while retaining the previous failed settlement and owner.
     rows = db.execute(
+        "with members as (select m.*, (m.status='received' or "
+        "(m.status='failed' and m.claim_until>%s)) as pending "
+        "from public.whatsapp_inbound_messages m where m.reply_group_id=%s and m.sender_hash=%s) "
         "select m.provider_message_key,m.status,m.capture_duplicate,c.owner_space_id::text,"
-        "d.draft->>'status',d.draft->>'error_code',h.state,m.destination_owner_id is null "
-        "from public.whatsapp_inbound_messages m "
+        "d.draft->>'status',d.draft->>'error_code',h.state,m.pending "
+        "from members m "
         "left join public.financial_source_connections c on c.id=m.connection_id "
         "left join public.financial_document_extractions d on d.connection_id=m.connection_id and d.user_id=c.user_id "
         "left join public.whatsapp_held_files h on h.provider_message_key=m.provider_message_key "
-        "where m.reply_group_id=%s and m.sender_hash=%s and (m.destination_owner_id=%s or "
-        "(m.destination_owner_id is null and (m.status='received' or "
-        "(m.status='failed' and m.claim_until>%s))))",
-        (group.group_id, group.sender_hash, group.owner_id, now),
+        "where m.destination_owner_id=%s or (m.destination_owner_id is null and m.pending)",
+        (now, group.group_id, group.sender_hash, group.owner_id),
     ).fetchall()
     names = {}
     if any(row[3] for row in rows):

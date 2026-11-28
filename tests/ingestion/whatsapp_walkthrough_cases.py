@@ -6,13 +6,13 @@ import asyncio
 import logging
 import subprocess
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx
 import pytest
@@ -662,10 +662,13 @@ async def test_three_files_wait_for_tomorrows_read_budget(signed: SignedForward)
     ]
 
 
+_DeliveryResult = TypeVar("_DeliveryResult")
+
+
 @asynccontextmanager
 async def pause_download(
-    w: SignedForward, receipt: Receipt, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[asyncio.Task[list[str]]]:
+    request: Coroutine[Any, Any, _DeliveryResult], monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[asyncio.Task[_DeliveryResult]]:
     started, release = asyncio.Event(), asyncio.Event()
     media = whatsapp.whatsapp_runtime().intake.media
     fetch = media.fetch
@@ -677,7 +680,7 @@ async def pause_download(
 
     with monkeypatch.context() as patch:
         patch.setattr(media, "fetch", delayed)
-        delivery = asyncio.create_task(w.forward(receipt))
+        delivery = asyncio.create_task(request)
         try:
             await asyncio.wait_for(started.wait(), timeout=5)
             yield delivery
@@ -697,7 +700,7 @@ async def test_read_finishes_during_next_files_download(
 
     w.desk.clock.now += timedelta(seconds=30)
     async with pause_download(
-        w, Receipt("Venta-segunda", w.desk.rnc["A"], None), monkeypatch
+        w.forward(Receipt("Venta-segunda", w.desk.rnc["A"], None)), monkeypatch
     ) as second:
         w.desk.clock.now += timedelta(seconds=20)
         assert await w.read(first) == "prepared"
@@ -728,7 +731,7 @@ async def test_inflight_second_file_extends_first_files_deadline(
     clock.now += timedelta(seconds=20)
     arrival = clock.now
     async with pause_download(
-        w, Receipt("Pendiente-B", w.desk.rnc["B"], None), monkeypatch
+        w.forward(Receipt("Pendiente-B", w.desk.rnc["B"], None)), monkeypatch
     ) as second:
         # The signed webhook has committed B's inbound claim but has no file to count yet.
         key = intake.keys.message("wamid.W9.100000000000001")
@@ -876,8 +879,6 @@ async def test_file_saved_after_its_own_deadline_never_starts_another_reply(
 
     # The first process stops after admitting B. The provider repeats the identical signed delivery.
     intake = whatsapp.whatsapp_runtime().intake
-    fetch = intake.media.fetch
-
     await interrupt_download(intake.media, deliver, monkeypatch)
     key = intake.keys.message(message_id)
     inbound = intake.store.inbound(key)
@@ -901,22 +902,9 @@ async def test_file_saved_after_its_own_deadline_never_starts_another_reply(
         return before_save
 
     if retry_active:
-        fetching, release = asyncio.Event(), asyncio.Event()
-
-        async def retry_download(media_id: str) -> FetchedMedia:
-            fetching.set()
-            await release.wait()
-            return await fetch(media_id)
-
-        with monkeypatch.context() as patch:
-            patch.setattr(intake.media, "fetch", retry_download)
-            retry = asyncio.create_task(deliver())
-            try:
-                await asyncio.wait_for(fetching.wait(), timeout=5)
-                before_save = await reach_cutoff()
-            finally:
-                release.set()
-                result = await retry
+        async with pause_download(deliver(), monkeypatch) as retry:
+            before_save = await reach_cutoff()
+        result = await retry
     else:
         before_save = await reach_cutoff()
         result = await deliver()
@@ -936,3 +924,71 @@ async def test_file_saved_after_its_own_deadline_never_starts_another_reply(
         f"{reply_language} | uncommitted at 180 s, saved and marked read at 185 s | "
         f"retry active={retry_active} | replies by deadline={len(before_save)} | follow-ups=0",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("save_after_cutoff", [False, True])
+async def test_media_unavailable_redelivery_is_pending_while_downloading(
+    signed: SignedForward,
+    scheduler: ScheduledSweeps,
+    monkeypatch: pytest.MonkeyPatch,
+    save_after_cutoff: bool,
+) -> None:
+    w = signed
+    [first] = await w.forward(Receipt("Primera", w.desk.rnc["A"], None))
+    intake = whatsapp.whatsapp_runtime().intake
+    media_id, message_id = "100000000000001", "wamid.RETRY-MEDIA"
+    key = intake.keys.message(message_id)
+    body = fixture(
+        "image_message.json", id=message_id, image={"id": media_id, "mime_type": "image/png"}
+    )
+    raw = encode(body, w.desk.clock.now)
+
+    async def deliver() -> None:
+        await w.request(
+            "POST", whatsapp.WEBHOOK_PATH, content=raw, headers={"X-Hub-Signature-256": sign(raw)}
+        )
+
+    await deliver()  # The local media server does not have the second file yet.
+    failed = intake.store.inbound(key)
+    assert (failed.status, failed.error_code, failed.destination_owner_id, failed.claim_until) == (
+        "failed", "whatsapp_media_unavailable", w.desk.ana, None,
+    )
+    # For the cutoff case the first file is still reading at the first quiet check.
+    await scheduler.advance(115 if save_after_cutoff else 55)
+    assert await w.read(first) == "prepared"
+    receipt = Receipt("Reintentada", w.desk.rnc["B"], None)
+    w.media[media_id] = receipt.png()
+    w.receipts[sha256(w.media[media_id]).hexdigest()] = receipt
+    if save_after_cutoff:
+        expected = (
+            "Recibimos 2 facturas, gracias.\nYa está en la Bandeja:\n• Colmado Doña Rosa: 1\n"
+            "La otra se está leyendo. Puedes seguirla en Cuadrao."
+        )
+    else:
+        expected = (
+            "Recibimos 2 facturas, gracias.\nYa están en la Bandeja:\n"
+            "• Colmado Doña Rosa: 1\n• Taller Hermanos Peña: 1"
+        )
+    async with pause_download(deliver(), monkeypatch):
+        await scheduler.advance(179.999 if save_after_cutoff else 60)
+        active = intake.store.inbound(key)
+        assert active.status == "failed" and active.claim_until > w.desk.clock.now
+        assert w.replies == []
+        if save_after_cutoff:
+            await scheduler.advance(180)
+            assert w.replies == [expected]
+        await scheduler.advance(185 if save_after_cutoff else 65)
+        assert w.read_ids == ["wamid.W9.100000000000000"]
+    assert w.read_ids == ["wamid.W9.100000000000000", message_id]
+    assert await w.read(intake.store.inbound(key).connection_id) == "prepared"
+    if not save_after_cutoff:
+        await scheduler.advance(120)
+        assert w.replies == [expected]
+    await scheduler.advance(300)
+    assert w.replies == [expected]
+    with w.desk.pool.connection() as db:
+        assert db.execute(
+            "select 1 from public.whatsapp_reply_days where owner_id=%s and sent_count+reserved_count>0",
+            (w.desk.ana,),
+        ).fetchone() is None
