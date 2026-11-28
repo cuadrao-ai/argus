@@ -10368,8 +10368,8 @@ accept path recorded.
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
   read state is a `business_notifications` row per person and invitation.
-  Enabled writers still mirror invitations for known recipients and pending
-  senders for every active owner into that table; no route lists those rows.
+  Enabled writers mirror pending senders for every active owner into that
+  table. Invitation rows are read marks only. No route lists sender rows.
   A writer failure logs a safe classification and never fails the source action.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,

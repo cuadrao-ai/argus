@@ -32,7 +32,6 @@ from argus.domain.business.memberships import (
     PostgresMembershipCommands,
     RecipientInvitation,
 )
-from argus.domain.business.notifications.events import memory_invitation
 from argus.domain.business.notifications.store import InMemoryNotificationStore
 from argus.domain.business.people import profile_name
 from argus.domain.business.roles import (
@@ -860,7 +859,6 @@ class InMemoryAccessStore:
                 return False, self._list(space_id, owner_id)
             if pending:
                 pending["revoked_at"] = self._now()
-                memory_invitation(self.notifications, pending, self._now())
             created_at = self._now()
             invite = {
                 "id": str(uuid4()),
@@ -878,7 +876,6 @@ class InMemoryAccessStore:
                 "revoked_at": None,
             }
             self._invites.append(invite)
-            memory_invitation(self.notifications, invite, self._now())
             if command_key:
                 self._commands[identity] = (email, role)
                 self._command_invites[identity] = invite["id"]
@@ -940,8 +937,6 @@ class InMemoryAccessStore:
                 )
                 replacement.pop("command_key", None)
                 self._invites.append(replacement)
-                memory_invitation(self.notifications, invite, self._now())
-                memory_invitation(self.notifications, replacement, self._now())
             return self._list(space_id, owner_id)
 
     def revoke_grant(
@@ -1027,7 +1022,6 @@ class InMemoryAccessStore:
                 return False
             self._manager(space_id, owner_id, invite["requested_role"])
             invite["revoked_at"] = self._now()
-            memory_invitation(self.notifications, invite, self._now())
             self.ledger.append(
                 AccessCommand(
                     action="revoke_invite",
@@ -1082,7 +1076,6 @@ class InMemoryAccessStore:
                     space_id, user_id, invite["issuer_id"], invite["requested_role"]
                 )
             invite["accepted_at"], invite["accepted_grant_id"] = self._now(), grant["id"]
-            memory_invitation(self.notifications, invite, self._now())
             self.ledger.append(
                 AccessCommand(
                     action="accept_invite",
