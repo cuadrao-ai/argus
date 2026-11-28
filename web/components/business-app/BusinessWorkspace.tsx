@@ -34,7 +34,7 @@ import {
   type ReceiptSummary,
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
-import { enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
+import { closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
 import { classifyFailure, referenceCode, refusedForGood, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { responsiveLayoutSnapshot, subscribeResponsiveLayout } from "@/lib/responsive-layout";
@@ -49,7 +49,7 @@ import { clearTitleFocusUnless } from "./bandeja-order";
 import BusinessSidebarNav, { BusinessSidebarFooter } from "./BusinessSidebarNav";
 import BusinessInvitationForm, { clearInvitationDraft } from "./BusinessInvitationForm";
 import BusinessSwitcher, { BusinessMark } from "./BusinessSwitcher";
-import { BusinessClosedAccess, BusinessClosedOwnerBanner } from "./BusinessLifecycleControls";
+import BusinessClosedView from "./BusinessClosedView";
 import type { ClosedGrantedSpace } from "@/lib/business-api";
 import { ToastViewport } from "./foundation/ToastViewport";
 import { clearToasts,showToast } from "./foundation/toasts";
@@ -211,6 +211,8 @@ export type PanelGuard = (next: BusinessPanelState, proceed: () => void) => void
 export { BusinessContext, useBusiness } from "./business-context";
 
 const NO_ACCOUNTS: never[] = [];
+// A closed Business offers no screen or search to reach, and an empty list also keeps the shell's own ⌘K off.
+const NO_SHORTCUTS: never[] = [];
 // The captures endpoint's largest page; it has no cursor, so `has_more` sends the rest to search.
 const NOTES_PAGE = 50;
 const PANEL_KINDS = new Set(["overview", "inbox", "transactions"]);
@@ -412,8 +414,8 @@ function BusinessWorkspaceContent({
       return next;
     });
   }, [chosen, localPreview]);
-  const businessTitle = formatBusinessName(chosen?.name, t("business.overview.title", "My business"));
-  const closedAccessName = closedAccess ? formatBusinessName(closedSpaces.find(space => space.grant_id === chosenGrant)?.name, businessTitle) : null;
+  const closedChosen = closedAccess ? closedSpaces.find(space => space.grant_id === chosenGrant) ?? null : null;
+  const businessTitle = formatBusinessName((closedChosen ?? chosen)?.name, t("business.overview.title", "My business"));
   // The listing is the server's; a remembered choice it no longer holds falls back to the own Business.
   useEffect(() => {
     let cancelled = false;
@@ -442,6 +444,9 @@ function BusinessWorkspaceContent({
           if (defaultGrant) {
             setChosenGrant(defaultGrant);
             setRevision((value) => value + 1);
+          } else {
+            const shown = closedGrantToShow(closed);
+            if (shown) { setChosenGrant(shown); setClosedAccess(true); }
           }
         }
       },
@@ -575,7 +580,7 @@ function BusinessWorkspaceContent({
 
   useEffect(() => {
     let cancelled = false;
-    if (onRecord || awaitsBusiness) return;
+    if (onRecord || awaitsBusiness || closedAccess) return;
     runQuietRetries(() => Promise.all([
       source.workspace(normalizeEnabledLanguage(i18n.language)),
       source.overview(period.from, period.to),
@@ -591,6 +596,8 @@ function BusinessWorkspaceContent({
         const kind = classifyFailure(error, { fetch: true });
         if (kind === "business_closed") {
           setClosedAccess(true);
+          // The directory read before the close; read it again so the closed listing names this Business.
+          setAccessRevision((value) => value + 1);
           reloadWaits.answered("records", revision, false);
           return;
         }
@@ -622,7 +629,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, closedAccess, period.from, period.to, revision, source, reloadWaits]);
 
   const receivingChannels = useMemo(() => businessReceivingChannels(records.workspaceGrant === chosenGrant ? records.workspace : null), [chosenGrant, records.workspace, records.workspaceGrant]);
   const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
@@ -766,7 +773,7 @@ function BusinessWorkspaceContent({
   const inboxReady = directorySpaces !== null && chosen !== null && (records.workspaceGrant === chosenGrant || records.error);
   const directoryValue = useMemo<BusinessContextValue>(() => ({ ...value, directoryStatus, directoryReference, inboxReady }), [value, directoryStatus, directoryReference, inboxReady]);
 
-  const chatAvailable = businessChatAvailable(records.workspace) && consent.accepted && !closedAccessName;
+  const chatAvailable = businessChatAvailable(records.workspace) && consent.accepted && !closedAccess;
   // The list on screen lends its query (wide screens with bar search); the search then starts scoped to it.
   // Actividad has no query to lend, so its scope has nothing to filter the screen by.
   const scopedList = useScopedList(screen);
@@ -813,7 +820,7 @@ function BusinessWorkspaceContent({
     showToast({ kind: "success", text: t("business.switcher.access_line", { name, role }), action: { label: t("business.notifications.go_to_business"), run: () => enterBusiness.current(grantId) } });
   }, [directoryStatus, spaces, t]);
   const workspace = useMemo<ChatWorkspace>(() => {
-    const island = (phone = false) => closedAccessName ? null : <ReceiptUploadIsland key={chosenGrant} phone={phone} drawer={recordDrawer}
+    const island = (phone = false) => closedAccess ? null : <ReceiptUploadIsland key={chosenGrant} phone={phone} drawer={recordDrawer}
       queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget)} onOpen={target => {
         morphUploadPanel(true, () => setIntake({ target, fromIsland: true }));
       }} onOpenExport={() => { exportJob.reopen(); openPanel({ kind: "transactions" }); }} />;
@@ -825,17 +832,17 @@ function BusinessWorkspaceContent({
       initialView,
       // The person's account sits at the top right on a desktop; the rail keeps the business and its screens.
       profileInHeader: true,
-      keyboardShortcuts,
-      bottomNavigation: (shell) => !closedAccessName && !noBusiness && shell.isBelowTablet ? <BusinessBottomTabs shell={shell} /> : null,
-      panelHasComposer: panel.kind === "overview" && !closedAccessName && !noBusiness,
-      sidebarNav: (shell) => closedAccessName || noBusiness ? null : <BusinessSidebarNav shell={shell} />,
-      sidebarHeader: (shell) => shell.isBelowTablet || noBusiness ? null : <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} collapsed={shell.sidebarCollapsed} onChoose={chooseBusiness} onOpenSettings={() => openPanel({ kind: "business" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} />,
-      sidebarMark: () => noBusiness ? null : <BusinessMark businessId={chosen?.space_id} name={businessTitle} />,
+      keyboardShortcuts: closedAccess ? NO_SHORTCUTS : keyboardShortcuts,
+      bottomNavigation: (shell) => !closedAccess && !noBusiness && shell.isBelowTablet ? <BusinessBottomTabs shell={shell} /> : null,
+      panelHasComposer: panel.kind === "overview" && !closedAccess && !noBusiness,
+      sidebarNav: (shell) => closedAccess || noBusiness ? null : <BusinessSidebarNav shell={shell} />,
+      sidebarHeader: (shell) => shell.isBelowTablet || noBusiness ? null : <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed={shell.sidebarCollapsed} onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} />,
+      sidebarMark: () => noBusiness ? null : <BusinessMark businessId={(closedChosen ?? chosen)?.space_id} name={businessTitle} />,
       sidebarFooter: (shell) => shell.isBelowTablet ? null : <BusinessSidebarFooter shell={shell} />,
-      headerLeading: (shell) => shell.isBelowTablet && !noBusiness ? <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} collapsed onChoose={chooseBusiness} onOpenSettings={() => openPanel({ kind: "business" })} onOpenActivity={() => openPanel({ kind: "activity" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} /> : null,
-      headerActions: (shell) => closedAccessName ? null : <>
+      headerLeading: (shell) => shell.isBelowTablet && !noBusiness ? <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onOpenActivity={closedAccess ? undefined : () => openPanel({ kind: "activity" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} /> : null,
+      headerActions: (shell) => <>
         {noBusiness ? null : <>
-          {shell.isBelowTablet && shell.openSearch ? <div className="relative isolate">
+          {!closedAccess && shell.isBelowTablet && shell.openSearch ? <div className="relative isolate">
             {island(true)}
             <PhoneSearchButton label={t("common.search", "Buscar")} onSearch={shell.openSearch} />
           </div> : null}
@@ -848,9 +855,9 @@ function BusinessWorkspaceContent({
         </>}
         {notificationsAvailable && (localPreview || consent.accepted) ? <BusinessNotifications businessId={chosen?.space_id} businessName={chosen ? businessTitle : undefined} emailAvailable={receivingChannels.email.available} preview={localPreview} openWhenWaiting={noBusiness} onInvitationAccepted={acceptedInvitation} onAction={(tab) => openPanel({ kind: "business", tab })} /> : null}
       </>,
-      headerSearch: (shell) => noBusiness ? <BusinessHeader home name={shell.greetingName} /> : <BusinessHeader island={shell.isBelowTablet ? null : island()} home={shell.currentView === "workspace" && panel.kind === "overview" && !closedAccessName} name={shell.greetingName} business={businessTitle} title={shell.currentView === "workspace" && !closedAccessName ? headerScreen === "transactions" ? t("business.transactions.title") : headerScreen === "inbox" ? t("business.inbox.title") : headerScreen === "invoicing" ? t("business.invoicing_preview.title") : undefined : undefined} screen={shell.currentView === "workspace" && !closedAccessName ? headerScreen : undefined} onSearch={shell.openSearch} />,
+      headerSearch: (shell) => noBusiness ? <BusinessHeader home name={shell.greetingName} /> : <BusinessHeader island={shell.isBelowTablet ? null : island()} home={shell.currentView === "workspace" && panel.kind === "overview" && !closedAccess} name={shell.greetingName} business={businessTitle} title={closedAccess ? businessTitle : shell.currentView === "workspace" ? headerScreen === "transactions" ? t("business.transactions.title") : headerScreen === "inbox" ? t("business.inbox.title") : headerScreen === "invoicing" ? t("business.invoicing_preview.title") : undefined : undefined} screen={shell.currentView === "workspace" && !closedAccess ? headerScreen : undefined} onSearch={closedAccess ? undefined : shell.openSearch} />,
       // The screens read the bridge this render was given: the stored `bridge` arrives one commit later.
-      panel: (shell) => <PanelShellProvider value={shell}>{closedAccessName ? <BusinessClosedAccess returnHome={!spaces?.length} businessName={closedAccessName} onReturn={() => { setClosedAccess(false); if (!spaces?.length) window.location.assign("/"); else chooseBusiness(spaces.find(space => space.role === "owner") ? null : spaces[0].grant_id); }} /> : noBusiness ? null : <><BusinessClosedOwnerBanner businesses={closedSpaces} /><BusinessPanel /></>}</PanelShellProvider>,
+      panel: (shell) => <PanelShellProvider value={shell}>{closedAccess ? <BusinessClosedView key={chosenGrant} space={closedChosen} name={businessTitle} /> : noBusiness ? null : <BusinessPanel />}</PanelShellProvider>,
       starterEntries: () => actions.starterEntries,
       emptyChatLead: () => <BusinessHome variant="new_chat" />,
       search: businessSearch,
@@ -873,7 +880,7 @@ function BusinessWorkspaceContent({
       },
       onShellChange: (shell) => setBridge(shell),
     };
-  }, [notificationsAvailable, noBusiness, consent.accepted, acceptedInvitation, canStartBusiness, receivingChannels.email.available, keyboardShortcuts, actions.starterEntries, chatAvailable, headerScreen, composerPlaceholder, draftRevision, initialView, panel.kind, businessSearch, uploadQueue, exportJob, chosenGrant, intakeTarget, recordDrawer, t, spaces, closedSpaces, closedAccessName, chosen, businessTitle, chooseBusiness, openPanel, localPreview,source.mode,userId,canInvite,openInvitation]);
+  }, [notificationsAvailable, noBusiness, consent.accepted, acceptedInvitation, canStartBusiness, receivingChannels.email.available, keyboardShortcuts, actions.starterEntries, chatAvailable, headerScreen, composerPlaceholder, draftRevision, initialView, panel.kind, businessSearch, uploadQueue, exportJob, chosenGrant, intakeTarget, recordDrawer, t, spaces, closedSpaces, closedAccess, closedChosen, chosen, businessTitle, chooseBusiness, openPanel, localPreview,source.mode,userId,canInvite,openInvitation]);
 
   return (
     <BusinessContext.Provider value={directoryValue}>

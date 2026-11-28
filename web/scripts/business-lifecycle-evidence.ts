@@ -15,12 +15,14 @@ const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8
 if (execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim()) throw new Error("Exact-head evidence requires a clean tracked tree");
 const output = resolve(process.env.EVIDENCE_OUTPUT ?? "../temp/1222-sofia/lifecycle-evidence");
 mkdirSync(output, { recursive: true });
-const allCases = ["owner-datos", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "owner-closed", "member-closed", "closed-banner", "switcher", "deletion-owned", "deletion-closed"];
+const allCases = ["owner-datos", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "closed-owner", "closed-reopening", "closed-refused", "closed-uncertain", "closed-expired", "closed-member", "switcher", "deletion-owned", "deletion-closed"];
 const cases = process.env.EVIDENCE_CASE ? allCases.filter(state => state === process.env.EVIDENCE_CASE) : allCases;
 if (!cases.length) throw new Error("Unknown evidence case");
 const owner = { space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", name: "Colmado Rosa", role: "owner", capabilities: ["read", "prepare", "approve"], access_seen: true };
 const client = { ...owner, space_id: "49767c9c-9f8a-4af7-82e3-bcc065e09a19", grant_id: "b3acd38c-2e99-49aa-888f-4ee3a6268066", name: "Taller Sol", role: "accountant", capabilities: ["read", "prepare"] };
-const closed = { ...owner, closed_at: "2026-10-21T17:45:00Z", reopen_until: "2026-11-20T17:45:00Z" };
+const DAY = 86_400_000;
+const closed = { ...owner, closed_at: new Date(Date.now() - 8 * DAY).toISOString(), reopen_until: new Date(Date.now() + 22 * DAY).toISOString() };
+const closedHere = (state: string) => state === "closed-member" ? { ...closed, role: "accountant" } : state === "closed-expired" ? { ...closed, reopen_until: new Date(Date.now() - DAY).toISOString() } : closed;
 const owned = { ...owner, has_other_owner: false, member_count: 3, reopen_until: closed.reopen_until, export_windows: [{ start: "2025-01-01", end: "2025-12-31", record_count: 1204 }, { start: "2026-01-01", end: "2026-10-21", record_count: 310 }], members: [
   { grant_id: "4100626b-f480-4249-97bd-04bdc03f1a15", name: "Rosa Pérez", shown_as: "name", eligible: true, reason: null },
   { grant_id: "3200626b-f480-4249-97bd-04bdc03f1a15", name: "Ana López", shown_as: "name", eligible: false, reason: "not_admin" },
@@ -46,12 +48,16 @@ try {
       const path = url.pathname.split("/business/")[1];
       const method = route.request().method();
       calls.push({ path, method, key: route.request().headers()["idempotency-key"] ?? null });
+      if (path.endsWith("/reopen")) {
+        if (state === "closed-reopening") return;
+        if (state === "closed-refused") return route.fulfill({ status: 409, json: { code: "business_rnc_registered", request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
+        return route.fulfill({ status: 503, json: { code: "internal_error", request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
+      }
       if (path.includes("/accept") || path.endsWith("/close")) return route.fulfill({ status: 503, json: { code: "internal_error", request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
       if (path === "exports") return route.fulfill({ contentType: "application/zip", body: "synthetic zip" });
       if (path === "ownership-transfers") return route.fulfill({ json: { transfers: state.startsWith("accept-") ? [transfer] : [] } });
-      if (path === "owned-spaces") return route.fulfill({ json: { spaces: state === "owner-closed" ? [] : [owned] } });
-      if (path === "closed-spaces") return route.fulfill({ json: { spaces: state === "owner-closed" ? [closed] : [] } });
-      if (path === "spaces") return route.fulfill({ json: { spaces: state === "owner-closed" || state === "member-closed" ? [] : state === "closed-banner" || state === "deletion-closed" ? [client] : [owner, client], closed_spaces: state === "member-closed" ? [{ ...closed, role: "accountant" }] : state === "owner-closed" || state === "closed-banner" || state === "switcher" || state === "deletion-closed" ? [closed] : [] } });
+      if (path === "owned-spaces") return route.fulfill({ json: { spaces: [owned] } });
+      if (path === "spaces") return route.fulfill({ json: { spaces: state.startsWith("closed-") ? [] : state === "deletion-closed" ? [client] : [owner, client], closed_spaces: state.startsWith("closed-") ? [closedHere(state)] : state === "switcher" || state === "deletion-closed" ? [closed] : [], notifications_available: true } });
       if (path === "consent") return fulfillAcceptedBusinessConsent(route);
       if (path === "space") return route.fulfill({ json: { id: owner.space_id, name: owner.name } });
       if (path === "workspace") return route.fulfill({ json: await source.workspace() });
@@ -71,7 +77,7 @@ try {
     await page.route("**/api/v1/account/deletion", route => route.fulfill({ json: state === "deletion-owned"
       ? { allowed: false, blockers: [{ kind: "business_owner", business_id: owner.space_id, business_name: owner.name }], notices: [] }
       : { allowed: true, blockers: [], notices: state === "deletion-closed" ? [{ kind: "closed_business", business_id: closed.space_id, business_name: closed.name, purge_at: closed.reopen_until }] : [] } }));
-    const query = state.startsWith("close-") ? `?lifecycle=close&business=${owner.space_id}` : state === "transfer-picker" ? `?lifecycle=transfer&business=${owner.space_id}` : state.startsWith("accept-") ? `?transfer=${transfer.id}` : state === "owner-datos" ? "?view=business&tab=datos" : "";
+    const query = state.startsWith("close-") ? `?lifecycle=close&business=${owner.space_id}` : state === "transfer-picker" ? `?lifecycle=transfer&business=${owner.space_id}` : state.startsWith("accept-") ? `?transfer=${transfer.id}` : state === "owner-datos" ? "?view=business&tab=datos" : state === "closed-owner" ? `?lifecycle=manage&business=${closed.space_id}` : "";
     try {
       await page.goto(`${baseURL}/biz${query}`);
       await page.addStyleTag({ content: FREEZE_CSS });
@@ -101,9 +107,24 @@ try {
         if (width === 390) expect((await dialog.boundingBox())!.height).toBeLessThan(844 * 0.6);
         if (state === "accept-uncertain") { await dialog.getByRole("button", { name: "Aceptar transferencia", exact: true }).click(); await expect(dialog.getByRole("alert")).toContainText("No pudimos confirmar la aceptación."); await expect(dialog.getByRole("button", { name: "Actualizar", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Aceptar transferencia", exact: true })).toHaveCount(0); }
       }
-      if (state === "owner-closed") { await expect(page.getByRole("button", { name: "Reabrir negocio", exact: true })).toBeVisible(); await expect(page.getByText("Para descargar comprobantes, primero debes reabrir el negocio.")).toBeVisible(); }
-      if (state === "member-closed") { await expect(page.getByTestId("business-member-closed")).toBeVisible(); expect(calls.every(call => call.method === "GET")).toBe(true); }
-      if (state === "closed-banner") await expect(page.getByTestId("business-closed-owner-banner")).toBeVisible();
+      if (state.startsWith("closed-")) {
+        const view = page.getByTestId("business-closed");
+        const reopen = view.getByRole("button", { name: "Reabrir negocio", exact: true });
+        await expect(view.getByTestId("business-closed-status")).toHaveText("Cerrado");
+        await expect(page.getByTestId("business-sidebar-nav")).toHaveCount(0);
+        await expect(page.getByTestId("stable-search")).toHaveCount(0);
+        await expect(page.getByTestId("amounts-toggle")).toBeVisible();
+        await expect(page.getByTestId("business-notifications-trigger")).toBeVisible();
+        if (state === "closed-owner") { await expect(reopen).toBeVisible(); await expect(view.getByTestId("business-closed-lead")).toContainText("Podrás reabrirlo hasta el"); expect(new URL(page.url()).search).toBe(""); }
+        if (state === "closed-reopening") { await reopen.click(); await expect(view.getByRole("button", { name: "Cargando...", exact: true })).toBeDisabled(); }
+        if (state === "closed-refused" || state === "closed-uncertain") {
+          await reopen.click();
+          await expect(view.getByRole("alert")).toContainText(state === "closed-refused" ? "Este RNC ya está registrado en Cuadrao." : "No pudimos confirmar si se reabrió.");
+          await expect(view.getByRole("alert").getByTestId("error-reference")).toHaveCount(state === "closed-refused" ? 0 : 1);
+        }
+        if (state === "closed-expired") { await expect(view.getByTestId("business-closed-lead")).toHaveText("Venció el plazo. Este negocio ya no se puede reabrir."); await expect(reopen).toHaveCount(0); }
+        if (state === "closed-member") { await expect(view.getByTestId("business-closed-lead")).toHaveText("Colmado Rosa está cerrado. Para pedir copias de los comprobantes, contacta al dueño del negocio."); await expect(reopen).toHaveCount(0); expect(calls.every(call => call.method === "GET")).toBe(true); }
+      }
       if (state === "switcher") { await page.getByRole("button", { name: "Colmado Rosa", exact: true }).first().click(); await expect((width === 390 ? page.getByRole("dialog", { name: "Colmado Rosa", exact: true }) : page.getByRole("menu", { name: "Colmado Rosa", exact: true })).getByText("Cerrados", { exact: true })).toBeVisible(); }
       if (state.startsWith("deletion-")) {
         await page.getByTestId("header-profile-trigger").click();
