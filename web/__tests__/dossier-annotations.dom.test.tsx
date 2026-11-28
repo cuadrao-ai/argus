@@ -145,7 +145,7 @@ test("Detalles follows server note, add, remove and restore permissions", async 
   const page = await mount();
   const changes: string[] = [];
   try {
-    await page.details({ dossier, detailsCard: "note", onSaveNote: async () => {}, onAppend: async () => {}, onViewFile: (id) => { changes.push(`view-${id}`); }, onUnlink: async (id) => { changes.push(`unlink-${id}`); } });
+    await page.details({ dossier, detailsCard: "note", onSaveNote: async () => {}, onAppend: async () => {}, viewableFiles: [a, b], onViewFile: (id) => { changes.push(`view-${id}`); }, onUnlink: async (id) => { changes.push(`unlink-${id}`); } });
     assert.match(page.host.textContent ?? "", /Sin nota\./);
     assert.equal(page.field(), null);
     assert.equal(page.button("Editar nota"), undefined);
@@ -173,7 +173,7 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
   const restored: string[] = [];
   const showFiles = (supporting_files: BusinessSupportingFile[], retained_source_ids: string[] = []) => page.details({
     dossier: { ...dossier, supporting_files, retained_source_ids }, onRestore: async (id: string) => { restored.push(id); },
-    onAppend: async () => {}, onViewFile: () => {}, onUnlink: async () => {},
+    onAppend: async () => {}, viewableFiles: supporting_files.filter(item => retained_source_ids.includes(item.source_id)), onViewFile: () => {}, onUnlink: async () => {},
   });
   const card = () => page.host.querySelector('[data-testid="dossier-supporting"]');
   const time = () => card()?.querySelector("time");

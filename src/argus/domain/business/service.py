@@ -35,6 +35,10 @@ from argus.domain.ingestion.documents.config import (
     SOURCE_MEDIA_TYPES,
     load_document_extraction_settings,
 )
+from argus.domain.ingestion.documents.objects import (
+    IMAGE_MEDIA_TYPES,
+    SourceStorageUnavailable,
+)
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
     DocumentsService,
@@ -48,6 +52,11 @@ from argus.domain.recording.errors import IdempotencyConflict
 from argus.domain.recording.money_reads import current_activities
 from argus.domain.recording.money_schemas import ELIGIBILITY, MoneyRequest
 from argus.domain.recording.schemas import CreateFinancialAccountRequest
+
+RECEIPT_PREVIEW_TYPES = {
+    **dict.fromkeys(IMAGE_MEDIA_TYPES, "image/jpeg"),
+    "application/pdf": "application/pdf",
+}
 
 EXPENSE_ACCOUNT_TYPES = ELIGIBILITY["expense"]
 # A review field and the import resolution it sets. The merchant is the note
@@ -264,12 +273,16 @@ class BusinessService:
             scope=scope.owner,
         )
 
-    def source(self, scope: BusinessScope, receipt_id: str) -> tuple[str, bytes]:
+    def source(
+        self, scope: BusinessScope, receipt_id: str, *, preview: bool = False
+    ) -> tuple[str, bytes]:
         before = self.documents.get(
             user_id=scope.person_id, connection_id=receipt_id, scope=scope.owner
         )
+        if preview and before.media_type not in RECEIPT_PREVIEW_TYPES:
+            raise DocumentServiceError("document_media_type_unsupported")
+
         from argus.domain.ingestion.documents.models import DocumentExtractionError
-        from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
         from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
 
         try:
@@ -292,7 +305,9 @@ class BusinessService:
         )
         if (before.sha256, before.media_type) != (after.sha256, after.media_type):
             raise DocumentServiceError("document_source_unavailable")
-        if download is None:
+        if download is None or (
+            preview and download[0] != RECEIPT_PREVIEW_TYPES[before.media_type]
+        ):
             raise DocumentServiceError("document_source_unavailable")
         return download
 

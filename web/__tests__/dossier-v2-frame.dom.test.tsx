@@ -11,10 +11,10 @@ import { createDossierFixtures, dossierFixtureIds } from "@/components/business-
 const accounts: BusinessAccount[] = [{ id: "acct-ops", nickname: "Caja", currency: "DOP", type: "cash" }];
 
 type Sent = { acceptGaps: readonly ListoGap[] | undefined };
-type Mount = { fetchFile?: typeof fetch; detailsCard?: "support" | "note"; dossier: BusinessDossier; receipt?: ReceiptDetail; readReceipt?: () => ReceiptDetail; size?: "regular" | "narrow" | "page"; panel?: BusinessPanelState; list?: readonly ReceiptDetail[]; refuse?: Partial<Record<"approveDraft", unknown>> };
+type Mount = { permissions?: string[]; fetchFile?: typeof fetch; detailsCard?: "support" | "note"; dossier: BusinessDossier; receipt?: ReceiptDetail; readReceipt?: () => ReceiptDetail; size?: "regular" | "narrow" | "page"; panel?: BusinessPanelState; list?: readonly ReceiptDetail[]; refuse?: Partial<Record<"approveDraft", unknown>> };
 
 /** The dossier as a person opens it: from a draft alone, or from a receipt row, on a full page or in the tray at one of its two sizes. */
-async function mount({ fetchFile, detailsCard, dossier, receipt, readReceipt, size = "page", panel, list = [], refuse = {} }: Mount) {
+async function mount({ permissions = ["read", "download"], fetchFile, detailsCard, dossier, receipt, readReceipt, size = "page", panel, list = [], refuse = {} }: Mount) {
   GlobalRegistrator.register({ url: "http://localhost" });
   if (fetchFile) globalThis.fetch = fetchFile;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,7 +46,7 @@ async function mount({ fetchFile, detailsCard, dossier, receipt, readReceipt, si
     guardPanel: () => () => undefined,
     panel: panel ?? (receipt ? { kind: "receipt", receiptId: receipt.id, list: "inbox" } : { kind: "draft", draftId: dossier.draft_id, list: "transactions" }),
     userId: "synthetic-member",
-    chosen: { space_id: dossier.space_id, role: "owner", permissions: ["read", "download"], capabilities: ["read", "prepare", "approve"] },
+    chosen: { space_id: dossier.space_id, role: "owner", permissions, capabilities: ["read", "prepare", "approve"] },
     actions: { create: [] },
     revision: 0,
   } as unknown as BusinessContextValue;
@@ -140,18 +140,51 @@ describe("the v2 dossier frame", () => {
       await page.click(view);
       if (size === "narrow") assert.equal(page.tab("Documento")?.getAttribute("aria-selected"), "true");
       else assert.equal(page.tab("Detalles")?.getAttribute("aria-selected"), "true");
-      const download = () => page.all<HTMLAnchorElement>('[data-testid="dossier-document-foot"] a[download]')[0];
+      const download = () => page.all<HTMLButtonElement>('[data-testid="dossier-document-foot"] [data-receipt-download]')[0];
       const waitForDownload = async (name: string) => {
         const deadline = Date.now() + 1000;
-        while (download()?.download !== name && Date.now() < deadline) {
+        while (download()?.dataset.receiptDownload !== name && Date.now() < deadline) {
           await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
         }
-        assert.equal(download()?.download, name);
+        assert.equal(download()?.dataset.receiptDownload, name);
       };
       await waitForDownload(support.filename);
+      assert.ok(requested.some(url => url.endsWith(`/receipts/${support.receipt_id}/preview`)));
+      assert.ok(!requested.some(url => url.endsWith("/source")));
+      await page.click(download());
       assert.ok(requested.some(url => url.endsWith(`/receipts/${support.receipt_id}/source`)));
       await page.click(page.button("Comprobante"));
       await waitForDownload("comprobante.jpg");
+    } finally {
+      await page.close();
+      globalThis.fetch = previousFetch;
+      if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
+      else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock;
+    }
+  });
+
+  test("Lector opens a retained image in the dossier through preview and sees no file-copy action", async () => {
+    const email = { ...support, source_id: "email-source", receipt_id: "email-receipt", filename: "email.eml", media_type: "message/rfc822" };
+    const dossier = await fiscalDossier({ supporting_files: [email, support], retained_source_ids: [email.source_id, support.source_id] });
+    const previousFetch = globalThis.fetch;
+    const previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
+    process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+    const requested: string[] = [];
+    const fetchFile = (async url => {
+      requested.push(String(url));
+      return new Response("backing file", { headers: { "Content-Type": support.media_type } });
+    }) as typeof fetch;
+    const page = await mount({ dossier, size: "regular", detailsCard: "support", fetchFile, permissions: ["read"] });
+    try {
+      const deadline = Date.now() + 1000;
+      while (!page.all('[data-testid="receipt-viewer-toolbar"]').length && Date.now() < deadline) {
+        await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      }
+      assert.ok(page.all('[data-testid="receipt-viewer-toolbar"]').length);
+      assert.ok(requested.some(url => url.endsWith(`/receipts/${support.receipt_id}/preview`)));
+      assert.equal(requested.some(url => url.endsWith("/source") || url.includes(email.receipt_id)), false);
+      assert.equal(page.all('a[download], [data-receipt-download], button[aria-label="Abrir original"]').length, 0);
+      assert.equal(page.all('button[aria-label="Ver email.eml"]').length, 0);
     } finally {
       await page.close();
       globalThis.fetch = previousFetch;

@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { expect, test, type Locator } from "@playwright/test";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
 import type { BusinessComparedDocument } from "../lib/business-dossier";
@@ -9,7 +10,7 @@ function receipt(id: string): BusinessComparedDocument {
     draft_id: id, state: "open", received_at, approved_at: null,
     counterparty: "Comercio de prueba", occurred_on: "2026-11-03",
     amount: "100.00", currency: "DOP", fiscal_number: null,
-    file: { connection_id: id, filename: id + ".svg", media_type: "image/svg+xml", channel: "web", received_at },
+    file: { connection_id: id, filename: id + ".png", media_type: "image/png", channel: "web", received_at },
   };
 }
 
@@ -53,9 +54,9 @@ for (const width of [390, 1440]) for (const motion of ["no-preference", "reduce"
           comparison: { document: current, other: saved, differences: ["file"], recommendation: null },
         }],
       }));
-      if (resource === "receipts" && action === "source") {
+      if (resource === "receipts" && action === "preview") {
         const body = `<svg xmlns="http://www.w3.org/2000/svg" width="${id === "actual" ? 320 : 440}" height="440"><rect width="100%" height="100%" fill="white"/><text x="24" y="56" font-size="24">Recibo ${id}</text></svg>`;
-        return (id === saved.draft_id ? held : Promise.resolve()).then(() => route.fulfill({ body, contentType: "image/svg+xml" })).then(() => null);
+        return (id === saved.draft_id ? held : Promise.resolve()).then(async () => route.fulfill({ body: await sharp(Buffer.from(body)).png().toBuffer(), contentType: "image/png" })).then(() => null);
       }
     });
 
@@ -69,12 +70,12 @@ for (const width of [390, 1440]) for (const motion of ["no-preference", "reduce"
     const frame = await source.boundingBox();
     expect(frame!.height).toBeGreaterThan(0);
     const sample = await trackPreview(source);
-    const requested = page.waitForRequest(request => request.url().endsWith("/receipts/anterior/source"));
+    const requested = page.waitForRequest(request => request.url().endsWith("/receipts/anterior/preview"));
     await page.getByRole("radio", { name: "Guardado antes" }).click();
     await requested;
     try {
       await expect(source.getByRole("status")).toHaveText(/.+/);
-      await expect(source.locator("a[download]")).toHaveCount(0);
+      await expect(source.locator("[data-receipt-download]")).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath("compare-waiting.png") });
       expect(await page.locator("img").evaluateAll((images, src) => images.some(img =>
         img.getAttribute("src") === src && img.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })), original)).toBe(true);

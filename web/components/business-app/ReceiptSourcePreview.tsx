@@ -1,10 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Download, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ReceiptSummary } from "@/lib/business-api";
+import { useReceiptSource } from "./useReceiptSource";
 import { useBusiness } from "./BusinessWorkspace";
 import { formatTimestamp } from "./business-format";
 import { quietButtonClass, secondaryButtonClass, useChannelLabel } from "./business-ui";
@@ -13,34 +14,6 @@ import { SURFACE_CARD } from "./foundation/surfaces";
 import { resolveLanguage } from "@/lib/language-features";
 
 const ReceiptImageZoom = lazy(() => import("./ReceiptImageZoom"));
-
-export type ReceiptSourceState = { kind: "loading" } | { kind: "ready"; url: string; blob: Blob; sourceId: string } | { kind: "failed" };
-
-/** The original file of one receipt, loaded with the person's access. A file of an earlier receipt never shows on the current one. */
-export function useReceiptSource(id: string, read?: (id: string, signal: AbortSignal) => Promise<Blob>): { current: ReceiptSourceState; reload: () => void } {
-  const { source } = useBusiness();
-  const [state, setState] = useState<ReceiptSourceState>({ kind: "loading" });
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    const abort = new AbortController();
-    const bytes = read ? read(id, abort.signal) : source.receiptSource(id);
-    bytes
-      .then((blob) => new Promise<{ url: string; blob: Blob }>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve({ url: String(reader.result), blob });
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      }))
-      .then(({ url, blob }) => { if (!cancelled) setState({ kind: "ready", url, blob, sourceId: id }); })
-      .catch(() => { if (!cancelled) setState({ kind: "failed" }); });
-    return () => { cancelled = true; abort.abort(); };
-  }, [id, source, retry, read]);
-  return {
-    current: state.kind === "ready" && state.sourceId !== id ? { kind: "loading" } : state,
-    reload: () => { setState({ kind: "loading" }); setRetry((value) => value + 1); },
-  };
-}
 
 /** A document compared beside another carries only its file, so where and when it arrived are optional and their line shows only with both. */
 export default function ReceiptSourcePreview({ detail, initialExpanded = false, showArrivalContext = true }: { initialExpanded?: boolean; showArrivalContext?: boolean; detail: Pick<ReceiptSummary, "id" | "media_type" | "filename" | "email_delivery_ids"> & Partial<Pick<ReceiptSummary, "received_at" | "channel">> }) {
@@ -53,7 +26,7 @@ export default function ReceiptSourcePreview({ detail, initialExpanded = false, 
   const firstEmail = detail.email_delivery_ids?.[0];
   const arrival = showArrivalContext && detail.channel && detail.received_at ? { channel: detail.channel, receivedAt: detail.received_at } : null;
   const [expanded, setExpanded] = useState(initialExpanded);
-  const { current, reload } = useReceiptSource(detail.id);
+  const { current, reload, takeCopy } = useReceiptSource(detail);
 
   return (
     <figure className={SURFACE_CARD} data-testid="receipt-original-source">
@@ -71,8 +44,8 @@ export default function ReceiptSourcePreview({ detail, initialExpanded = false, 
           </div>
         ) : current.kind === "loading" ? (
           <DelayedSourceWell />
-        ) : (detail.media_type === "application/pdf" || detail.media_type.startsWith("image/") || source.mode === "fixture") ? (
-          <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={detail.media_type === "application/pdf" && source.mode === "live"} alt={t("business.review.source", "Original receipt")} /></Suspense>
+        ) : current.kind === "ready" ? (
+          <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom original={takeCopy} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={detail.media_type === "application/pdf" && source.mode === "live"} alt={t("business.review.source", "Original receipt")} /></Suspense>
         ) : (
           <p className="p-5 text-[14px] text-black/65 dark:text-white/65">{t("business.dossier.download_source", "Download the original to read this file.")}</p>
         )}
@@ -80,7 +53,7 @@ export default function ReceiptSourcePreview({ detail, initialExpanded = false, 
       <figcaption className={`${expanded ? "" : "hidden desktop:block"} mt-3 px-1 text-[13px] text-black/60 dark:text-white/60`}>
         <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 break-all">{name}</span>
-          {current.kind === "ready" ? <a href={current.url} download={name} className={`${quietButtonClass} shrink-0 px-3`}><Download className="h-4 w-4" aria-hidden="true" />{t("business.review.download", "Download")}</a> : null}
+          {takeCopy ? <button type="button" data-receipt-download={name} onClick={() => void takeCopy(name)} className={`${quietButtonClass} shrink-0 px-3`}><Download className="h-4 w-4" aria-hidden="true" />{t("business.review.download", "Download")}</button> : null}
         </div>
         {arrival || detail.channel === "email" && firstEmail ? <p data-testid="receipt-source-channel">
           {arrival ? arrival.channel === "email" ? t("business.dossier.arrived_by_email", "Arrived by email") : channelLabel(arrival.channel) : null}

@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -31,8 +32,8 @@ const STATES: State[] = ["problems", "compare", "origin", "same", "readonly", "p
 /** The server's candidate for each state: `same` is an RNC and NCF pair, which lists only same_purchase. */
 function candidate(state: State): BusinessDuplicateCandidate {
   const same = state === "same";
-  const document = { draft_id: "synthetic-new", counterparty: "Ferretería de prueba", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: same ? "B0100000123" : "B0100000456", file: { connection_id: "synthetic-file-new", filename: "factura-nueva.svg", media_type: "image/svg+xml", channel: "web" as const, received_at: "2026-11-04T12:00:00Z" }, received_at: "2026-11-04T12:00:00Z", approved_at: null, state: "open" as const };
-  const other = { ...document, draft_id: "synthetic-original", fiscal_number: "B0100000123", file: { connection_id: "synthetic-file-original", filename: "factura.svg", media_type: "image/svg+xml", channel: "whatsapp" as const, received_at: "2026-11-03T12:00:00Z" }, received_at: "2026-11-03T12:00:00Z" };
+  const document = { draft_id: "synthetic-new", counterparty: "Ferretería de prueba", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: same ? "B0100000123" : "B0100000456", file: { connection_id: "synthetic-file-new", filename: "factura-nueva.png", media_type: "image/png", channel: "web" as const, received_at: "2026-11-04T12:00:00Z" }, received_at: "2026-11-04T12:00:00Z", approved_at: null, state: "open" as const };
+  const other = { ...document, draft_id: "synthetic-original", fiscal_number: "B0100000123", file: { connection_id: "synthetic-file-original", filename: "factura.png", media_type: "image/png", channel: "whatsapp" as const, received_at: "2026-11-03T12:00:00Z" }, received_at: "2026-11-03T12:00:00Z" };
   return {
     draft_id: "synthetic-original",
     version: 3,
@@ -61,8 +62,8 @@ try {
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route("**/api/v1/business/**", async route => {
       const path = new URL(route.request().url()).pathname.split("/business/")[1];
-      const file = /^receipts\/([^/]+)\/source$/.exec(path)?.[1];
-      if (file && FILES[file]) return route.fulfill({ body: FILES[file], contentType: "image/svg+xml" });
+      const file = /^receipts\/([^/]+)\/(?:preview|source)$/.exec(path)?.[1];
+      if (file && FILES[file]) return route.fulfill({ body: await sharp(Buffer.from(FILES[file])).png().toBuffer(), contentType: "image/png" });
       const id = /^receipts\/(synthetic-file-(?:new|original))$/.exec(path)?.[1];
       if (id && route.request().method() === "GET") {
         return route.fulfill({ json: { id, sent_by: { id, kind: "email", address: id === "synthetic-file-new" ? "nueva@example.test" : "anterior@example.test" } } });
@@ -133,7 +134,7 @@ try {
         await expect(frame.getByTestId("receipt-viewer")).toHaveCount(1);
         const original = frame.getByRole("radio", { name: "Guardado antes" });
         await original.check();
-        await expect(frame.getByTestId("dossier-document-foot")).toContainText("factura.svg");
+        await expect(frame.getByTestId("dossier-document-foot")).toContainText("factura.png");
         if (state === "origin") {
           await frame.getByRole("tab", { name: "Detalles" }).click();
           const table = frame.getByTestId("duplicate-origin");

@@ -4,7 +4,7 @@ import { recordedReportAnswer } from "./fixtures/recorded-report-answer";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createBusinessReportHttpFixture } from "./fixtures/business-report-http-fixture";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
-import { appendBusinessReportSupportingFile, downloadBusinessReportAttachment, downloadRecordsExport, listBusinessReportViews, mutateBusinessReportView, previewRecordsExport, queryBusinessReport, reportFiscalTotalSchema, reportRecordSchema, reportRequestSchema, reportTotalSchema, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink, type ReportScope } from "@/lib/business-reports-api";
+import { appendBusinessReportSupportingFile, fetchBusinessReportAttachment, downloadRecordsExport, listBusinessReportViews, mutateBusinessReportView, previewRecordsExport, queryBusinessReport, reportFiscalTotalSchema, reportRecordSchema, reportRequestSchema, reportTotalSchema, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink, type ReportScope } from "@/lib/business-reports-api";
 
 const scope: ReportScope = { userId: "synthetic-person", businessId: "synthetic-business", grantId: "00000000-0000-4000-8000-000000000001" };
 const answer = () => ({ ...recordedReportAnswer, items: [], matching_count: 102, page: 1, page_size: 25, page_count: 5, totals: [{ currency: "DOP", kind: "expense", basis: "recorded_activity_amount", matching_count: 102, known_amount_minor: 123456789, unknown_count: 1, unsupported_count: 0, complete: false, amount_minor: null, known_amount: "1234567.89", amount: null }], fingerprint: "a".repeat(64), captured_at: "2026-10-26T00:00:00Z", resolved_period: { from_date: null, to_date: null, calendar: "America/Santo_Domingo" }, excluded_unknown_dates: 0, counterparties: [], categories: [], coverage_notes: ["legal_cancellation_coverage_unavailable"] });
@@ -231,13 +231,13 @@ describe("Business report transport", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("supporting-file bytes use the scoped receipt-source route", async () => {
+  for (const purpose of ["source", "preview"] as const) test(`supporting-file bytes use the scoped ${purpose} route`, async () => {
     const receiptId = "00000000-0000-4000-8000-000000000005";
     const calls = respond("synthetic PDF", 200, "application/pdf");
-    const file = await downloadBusinessReportAttachment(scope, receiptId);
+    const file = await fetchBusinessReportAttachment(scope, receiptId, purpose);
     expect(file.type).toBe("application/pdf");
     expect(await file.text()).toBe("synthetic PDF");
-    expect(calls[0].path).toEndWith(`/business/receipts/${receiptId}/source`);
+    expect(calls[0].path).toEndWith(`/business/receipts/${receiptId}/${purpose}`);
     expect(new Headers(calls[0].options.headers).get("X-Business-Grant")).toBe(scope.grantId);
     expect(calls[0].options.cache).toBe("no-store");
   });

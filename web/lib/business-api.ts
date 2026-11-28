@@ -787,17 +787,27 @@ export async function uploadBusinessReceipt(
 /** A source fetch that never answers ends here, so the preview can say so and offer a retry instead of loading forever. */
 export const RECEIPT_SOURCE_TIMEOUT_MS = 30_000;
 
-export async function fetchBusinessReceiptSource(id: string, options: { timeoutMs?: number } = {}): Promise<Blob> {
+export type ReceiptFilePurpose = "preview" | "source";
+
+export async function fetchBusinessReceiptSource(id: string, options: { purpose?: ReceiptFilePurpose; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Blob> {
   const generation = browserAuthGeneration();
   const grant = getChosenGrant();
+  const requireScope = () => {
+    options.signal?.throwIfAborted();
+    requireBrowserAuthGeneration(generation);
+    if (getChosenGrant() !== grant) throw new Error("Business selection changed");
+  };
   const authHeaders = await authenticatedRequestHeaders();
-  requireBrowserAuthGeneration(generation);
+  requireScope();
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? RECEIPT_SOURCE_TIMEOUT_MS);
   const response = await fetch(
-    `${CUADRAO_API_BASE_URL}/business/receipts/${encodeURIComponent(id)}/source`,
-    { credentials: "include", headers: argusApiRequestHeaders(undefined, authHeaders, grant), signal: AbortSignal.timeout(options.timeoutMs ?? RECEIPT_SOURCE_TIMEOUT_MS) },
+    `${CUADRAO_API_BASE_URL}/business/receipts/${encodeURIComponent(id)}/${options.purpose ?? "source"}`,
+    { credentials: "include", cache: "no-store", headers: argusApiRequestHeaders(undefined, authHeaders, grant), signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout },
   );
   if (!response.ok) throw new Error(`API error ${response.status}`);
-  return response.blob();
+  const blob = await response.blob();
+  requireScope();
+  return blob;
 }
 
 export async function prepareBusinessReceipt(id: string): Promise<ReceiptSummary> {

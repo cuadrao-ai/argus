@@ -10,7 +10,7 @@ import { DelayedSourceWell } from "../business-skeletons";
 import { quietButtonClass, secondaryButtonClass, useChannelLabel } from "../business-ui";
 import { CHANNEL_ICON } from "../foundation/channel-icons";
 import motion from "../receipt-reading.module.css";
-import { useReceiptSource, type ReceiptSourceState } from "../ReceiptSourcePreview";
+import { useReceiptSource, type ReceiptSourceState, type ReadReceiptFile } from "../useReceiptSource";
 import compareStyles from "./compare.module.css";
 import styles from "./dossier.module.css";
 
@@ -18,16 +18,14 @@ const ReceiptImageZoom = lazy(() => import("../ReceiptImageZoom"));
 
 export type DossierFile = Pick<ReceiptSummary, "id" | "media_type" | "filename" | "email_delivery_ids"> & { channel?: RecordOrigin["channel"]; supporting?: boolean };
 
-type ReadFile = (id: string, signal: AbortSignal) => Promise<Blob>;
-
 function usePreviewKind(file: DossierFile) {
   const { source } = useBusiness();
   if (source.mode === "fixture" || file.media_type.startsWith("image/")) return "image";
   return file.media_type === "application/pdf" ? "pdf" : "download";
 }
 
-function FilePreview({ file, kind, current, reload, reading }: {
-  file: DossierFile; kind: ReturnType<typeof usePreviewKind>; current: ReceiptSourceState; reload: () => void; reading: boolean;
+function FilePreview({ file, kind, current, reload, reading, openOriginal }: {
+  file: DossierFile; kind: ReturnType<typeof usePreviewKind>; current: ReceiptSourceState; openOriginal?: () => void; reload: () => void; reading: boolean;
 }) {
   const { t } = useTranslation();
   return <>
@@ -38,19 +36,19 @@ function FilePreview({ file, kind, current, reload, reading }: {
         <button type="button" className={`${secondaryButtonClass} mt-3`} onClick={reload}><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("business.dossier.retry_source", "Try opening again")}</button>
       </div>
     ) : current.kind === "loading" ? <DelayedSourceWell />
-      : kind !== "download" ? <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={kind === "pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
+      : current.kind === "ready" ? <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom original={openOriginal} reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={kind === "pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
       : <p className={styles.note}>{t("business.dossier.download_source", "Download the original to read this file.")}</p>}
   </>;
 }
 
-function FileStage({ file, reading, read }: { file: DossierFile; reading: boolean; read?: ReadFile }) {
-  const { current, reload } = useReceiptSource(file.id, read);
+function FileStage({ file, reading, read }: { file: DossierFile; reading: boolean; read?: ReadReceiptFile }) {
+  const { current, reload, takeCopy } = useReceiptSource(file, read);
   const kind = usePreviewKind(file);
   return <>
     <div className={`${styles.docFill} ${motion.stage}`} data-testid="receipt-original-source">
-      <FilePreview file={file} kind={kind} current={current} reload={reload} reading={reading} />
+      <FilePreview openOriginal={takeCopy} file={file} kind={kind} current={current} reload={reload} reading={reading} />
     </div>
-    <DocumentFoot file={file} url={current.kind === "ready" ? current.url : null} />
+    <DocumentFoot file={file} download={takeCopy} />
   </>;
 }
 
@@ -67,7 +65,7 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
   onSettled: (side: CompareSide, status: ComparePreviewStatus) => void;
 }) {
   const kind = usePreviewKind(file);
-  const { current, reload } = useReceiptSource(file.id);
+  const { current, reload, takeCopy } = useReceiptSource(file);
   const [imageFailed, setImageFailed] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
   const imageLoaded = useCallback((image: HTMLImageElement) => {
@@ -80,7 +78,7 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
   useEffect(() => {
     const node = layer.current;
     if (!node || painted || current.kind === "loading") return;
-    if (current.kind === "failed" || kind === "download") {
+    if (current.kind === "failed" || current.kind === "download") {
       onSettled(side, "fallback");
       return;
     }
@@ -111,10 +109,10 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
         setImageFailed(true);
         onSettled(side, "fallback");
       }}>
-      <FilePreview file={file} kind={kind} current={imageFailed ? { kind: "failed" } : current}
+      <FilePreview openOriginal={takeCopy} file={file} kind={kind} current={imageFailed ? { kind: "failed" } : current}
         reload={() => { onSettled(side, undefined); setImageFailed(false); reload(); }} reading={false} />
     </div>
-    {visible ? <DocumentFoot file={file} url={selected && current.kind === "ready" ? current.url : null} /> : null}
+    {visible ? <DocumentFoot file={file} download={selected ? takeCopy : undefined} /> : null}
   </>;
 }
 
@@ -152,7 +150,7 @@ export function DossierCompareDocument({ files, side, noFile }: {
  * download of the file on screen. A file that came by email offers its email,
  * and says so when it arrived more than once.
  */
-function DocumentFoot({ file, url }: { file: DossierFile; url: string | null }) {
+function DocumentFoot({ file, download }: { file: DossierFile; download?: (name: string) => void }) {
   const { t } = useTranslation();
   const { openPanel } = useBusiness();
   const channelLabel = useChannelLabel();
@@ -170,7 +168,7 @@ function DocumentFoot({ file, url }: { file: DossierFile; url: string | null }) 
         {Icon && file.channel ? <><Icon size={15} aria-hidden="true" className="shrink-0" /><span className="whitespace-nowrap" data-testid="receipt-source-channel">{file.channel === "email" ? t("business.dossier.arrived_by_email", "Arrived by email") : channelLabel(file.channel)}{file.channel === "email" && firstEmail ? <>{" · "}{seeEmail(t("business.dossier.see_email", "See email"), "receipt-see-email")}</> : null}</span><span aria-hidden="true">·</span></> : null}
         <span className={styles.docFile} title={name}>{name}</span>
       </span>
-      {url ? <a href={url} download={name} className={styles.docLink} aria-label={t("business.dossier.document.download", { name })}><Download size={16} aria-hidden="true" />{t("business.review.download", "Download")}</a> : null}
+      {download ? <button type="button" data-receipt-download={name} onClick={() => download(name)} className={styles.docLink} aria-label={t("business.dossier.document.download", { name })}><Download size={16} aria-hidden="true" />{t("business.review.download", "Download")}</button> : null}
     </div>
   </>;
 }
@@ -181,7 +179,7 @@ function DocumentFoot({ file, url }: { file: DossierFile; url: string | null }) 
  * (a message, or the line that says there is none), and `extra` follows the file.
  */
 export default function DossierDocument({ file, children, extra, reading = false, supporting = [], selected, onPick, readSupport }: {
-  readSupport?: ReadFile;
+  readSupport?: ReadReceiptFile;
   supporting?: BusinessSupportingFile[];
   selected?: BusinessSupportingFile;
   onPick?: (sourceId: string | null) => void; file?: DossierFile | null; children?: ReactNode; extra?: ReactNode; /** A read is running: the band sweeps the original. */ reading?: boolean }) {

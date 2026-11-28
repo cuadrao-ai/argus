@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { expect, test, type Locator } from "@playwright/test";
 import { createFixtureBusinessDataSource } from "../components/business-app/fixture-data";
 import type { ReceiptDetail } from "../lib/business-api";
@@ -21,7 +22,7 @@ for (const state of ["reading", "held", "failed"] as const) {
       const reading = state === "reading";
       const failed = state === "failed";
       const receipt: ReceiptDetail = {
-        ...base, draft_id: null, merchant: null, title: file, filename: file, media_type: "image/svg+xml",
+        ...base, draft_id: null, merchant: null, title: file, filename: file, media_type: "image/png",
         status: reading ? "queued" : "needs_attention", attention: reading ? null : failed ? "not_a_receipt" : "read_budget_day",
         error_code: reading ? null : failed ? "not_a_receipt" : "business_read_budget_day",
         enterable: false, preparable: state === "held", read_pending: reading, delete_available: true, activity: null,
@@ -31,7 +32,7 @@ for (const state of ["reading", "held", "failed"] as const) {
       await installReceiptBusiness(page, (parts, route) => {
         if (parts[0] !== "receipts" || parts[1] !== receipt.id) return undefined;
         if (parts.length === 2) return Promise.resolve(receipt);
-        if (parts[2] === "source") return route.fulfill({ contentType: "image/svg+xml", body: svg }).then(() => null);
+        if (parts[2] === "preview") return sharp(Buffer.from(svg)).png().toBuffer().then(body => route.fulfill({ contentType: "image/png", body })).then(() => null);
         return undefined;
       }, state === "held" ? "dark" : "light");
       await page.goto(`/biz?receipt=${receipt.id}`);
@@ -106,7 +107,7 @@ test("Detalles edits a record note and opens its supporting file in the document
   const receipt = await source.receipt("rcpt-ferreteria");
   const base = await source.dossier(receipt.draft_id!);
   const id = "00000000-0000-4000-8000-000000000197";
-  const support = { source_id: "00000000-0000-4000-8000-000000000198", receipt_id: "00000000-0000-4000-8000-000000000199", filename: "orden-de-compra.svg", media_type: "image/svg+xml", size_bytes: 8251, state: "linked" as const, unlink_available: true, restore_available: false, purge_at: null };
+  const support = { source_id: "00000000-0000-4000-8000-000000000198", receipt_id: "00000000-0000-4000-8000-000000000199", filename: "orden-de-compra.png", media_type: "image/png", size_bytes: 8251, state: "linked" as const, unlink_available: true, restore_available: false, purge_at: null };
   let dossier = { ...base, draft_id: id, space_id: "fixture-space", current_note: "Revisar la orden.", note_edit_available: true, supporting_append_available: true, supporting_files: [support], retained_source_ids: [...base.retained_source_ids, support.source_id], annotation_unavailable_reason: null };
   await installReceiptBusiness(page, ([resource, target, action], route) => {
     if (resource === "drafts" && target === id) {
@@ -119,8 +120,8 @@ test("Detalles edits a record note and opens its supporting file in the document
         return Promise.resolve({ result: { draft_id: id, version, note }, dossier });
       }
     }
-    if (resource === "receipts" && target === support.receipt_id && action === "source") {
-      return route.fulfill({ contentType: "image/svg+xml", body: svg }).then(() => null);
+    if (resource === "receipts" && target === support.receipt_id && action === "preview") {
+      return sharp(Buffer.from(svg)).png().toBuffer().then(body => route.fulfill({ contentType: "image/png", body })).then(() => null);
     }
   });
   await page.goto(`/biz?draft=${id}`);
@@ -133,7 +134,7 @@ test("Detalles edits a record note and opens its supporting file in the document
   await expect(details.getByText("Orden verificada.", { exact: true })).toBeVisible();
   await details.getByRole("button", { name: /^Ver\b/ }).click();
   const foot = page.getByTestId("dossier-document-foot");
-  await expect(foot.getByRole("link")).toHaveAttribute("download", support.filename);
+  await expect(foot.locator("[data-receipt-download]")).toHaveAttribute("data-receipt-download", support.filename);
   await page.screenshot({ path: testInfo.outputPath("dossier-note-and-backing-file.png"), animations: "disabled" });
 });
 

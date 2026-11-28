@@ -47,8 +47,8 @@ function candidate(options: Options): BusinessDuplicateCandidate {
     basis: options.basis ?? "read_facts",
     decisions: options.decisions ?? ["different_purchase", "same_purchase"],
     comparison: {
-      document: { draft_id: "draft-new", counterparty: "Ferretería Ochoa", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: recommendation === "same_purchase" ? "B0100000123" : "B0100000456", file: { connection_id: "file-new", filename: "factura-nueva.pdf", media_type: options.imageSources ? "image/svg+xml" : "application/pdf", channel: "web", received_at: "2026-11-04T12:00:00Z" }, received_at: "2026-11-04T12:00:00Z", approved_at: null, state: "open" },
-      other: { draft_id: "draft-original", counterparty: "Ferretería Ochoa", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: recommendation === null ? null : "B0100000123", file: { connection_id: "file-original", filename: "factura.pdf", media_type: options.imageSources ? "image/svg+xml" : "application/pdf", channel: "whatsapp", received_at: "2026-11-03T12:00:00Z" }, received_at: "2026-11-03T12:00:00Z", approved_at: options.approved ? "2026-11-03T15:00:00Z" : null, state: options.approved ? "accepted" : "open" },
+      document: { draft_id: "draft-new", counterparty: "Ferretería Ochoa", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: recommendation === "same_purchase" ? "B0100000123" : "B0100000456", file: { connection_id: "file-new", filename: "factura-nueva.pdf", media_type: options.imageSources ? "image/png" : "application/pdf", channel: "web", received_at: "2026-11-04T12:00:00Z" }, received_at: "2026-11-04T12:00:00Z", approved_at: null, state: "open" },
+      other: { draft_id: "draft-original", counterparty: "Ferretería Ochoa", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: recommendation === null ? null : "B0100000123", file: { connection_id: "file-original", filename: "factura.pdf", media_type: options.imageSources ? "image/png" : "application/pdf", channel: "whatsapp", received_at: "2026-11-03T12:00:00Z" }, received_at: "2026-11-03T12:00:00Z", approved_at: options.approved ? "2026-11-03T15:00:00Z" : null, state: options.approved ? "accepted" : "open" },
       differences: options.differences ?? (recommendation === "same_purchase" ? ["file"] : ["fiscal_number", "file"]),
       recommendation,
     },
@@ -97,12 +97,13 @@ async function mount(mode: Mode = "success", options: Options = {}) {
     return new Response(JSON.stringify(mode === "stale" ? { code: "stale_version" } : next), { status: mode === "stale" ? 409 : 200, headers: { "Content-Type": "application/json" } });
   };
   const context = {
+    chosen: { permissions: ["read", "download"] },
     source: { mode: "live", restoreDocument: async (id: string) => { restored.push(id); }, receipt: async (id: string) => {
       if (options.senderUnavailable && id === "file-original") throw new Error("Offline");
       return { sent_by: { id, kind: "email", address: id === "file-new" ? "nueva@example.test" : "anterior@example.test" } };
     }, receiptSource: async (id: string) => {
       fetchedSources.push(id);
-      return options.imageSources ? new Blob([id], { type: "image/svg+xml" }) : new Blob(["%PDF-1.4"], { type: "application/pdf" });
+      return options.imageSources ? new Blob([id], { type: "image/png" }) : new Blob(["%PDF-1.4"], { type: "application/pdf" });
     } },
     openPanel: () => undefined,
     reload: () => undefined,

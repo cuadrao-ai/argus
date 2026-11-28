@@ -26,7 +26,7 @@ beforeAll(() => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-async function setup(mediaType: string) {
+async function setup(mediaType: string, permissions = ["read", "download"], load?: (purpose: string) => Promise<Blob>) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
@@ -39,14 +39,21 @@ async function setup(mediaType: string) {
   const root = createRoot(host);
   const originalCreate = URL.createObjectURL;
   const originalRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => "blob:original-receipt";
+  const saved: Blob[] = [];
+  URL.createObjectURL = blob => { assert.ok(blob instanceof Blob); saved.push(blob); return "blob:original-receipt"; };
   URL.revokeObjectURL = () => {};
+  const requests: string[] = [];
   const value = {
-    source: { mode: "live", receiptSource: async () => new Blob(["synthetic receipt"], { type: mediaType }) },
+    chosen: { grant_id: "test-grant", permissions },
+    source: { mode: "live", receiptSource: async (_id: string, options?: { purpose?: string }) => { const purpose = options?.purpose ?? "source"; requests.push(purpose); return load ? load(purpose) : new Blob([purpose], { type: mediaType }); } },
     openPanel() {},
   } as unknown as BusinessContextValue;
   const detail = { id: `source-${mediaType}`, media_type: mediaType, filename: "comprobante", received_at: "2026-10-13T17:14:00Z", channel: "web" as const };
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={value}><Source detail={detail} initialExpanded /></BusinessContext.Provider></I18nextProvider>));
+  const render = async (grantId: string, permissions: string[]) => {
+    const context = { ...value, chosen: { ...value.chosen, grant_id: grantId, permissions } } as BusinessContextValue;
+    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Source detail={detail} initialExpanded /></BusinessContext.Provider></I18nextProvider>));
+  };
+  await render("test-grant", permissions);
   const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); };
   await settle();
   const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
@@ -56,7 +63,7 @@ async function setup(mediaType: string) {
     URL.createObjectURL = originalCreate;
     URL.revokeObjectURL = originalRevoke;
   };
-  return { host, act, settle, button, cleanup };
+  return { host, act, settle, button, cleanup, requests, saved, render };
 }
 
 test("a live PDF source uses our controls without a browser iframe", async () => {
@@ -65,7 +72,13 @@ test("a live PDF source uses our controls without a browser iframe", async () =>
     assert.equal(env.host.querySelectorAll("iframe").length, 0);
     assert.equal(env.host.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
     for (const name of ["Girar a la izquierda", "Girar a la derecha", "Alejar", "Acercar", "Pantalla completa"]) assert.ok(env.button(name), name);
-    assert.equal(env.host.querySelector('a[aria-label="Abrir original"]')?.getAttribute("href"), "blob:original-receipt");
+    assert.ok(env.button("Abrir original"));
+    assert.deepEqual(env.requests, ["preview"]);
+    const save = env.host.querySelector<HTMLButtonElement>("[data-receipt-download]");
+    assert.ok(save);
+    await env.act(async () => save.click());
+    assert.deepEqual(env.requests, ["preview", "source"]);
+    assert.equal(await env.saved[0].text(), "source");
   } finally { await env.cleanup(); }
 });
 
@@ -99,4 +112,65 @@ test("a multi-page PDF moves to page two and back using the same toolbar", async
     assert.equal(env.host.querySelector("canvas")?.getAttribute("aria-label"), "Página 1");
     assert.equal(env.host.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
   } finally { await env.cleanup(); }
+});
+
+for (const mime of ["application/pdf", "image/jpeg", "image/png"]) test(`read-only grant previews ${mime} without file-copy controls`, async () => {
+  const env = await setup(mime, ["read"]);
+  try {
+    assert.deepEqual(env.requests, ["preview"]);
+    assert.ok(env.button("Pantalla completa"));
+    assert.equal(env.host.querySelector('a[download], a[target=_blank], [data-receipt-download], button[aria-label="Abrir original"]'), null);
+  } finally { await env.cleanup(); }
+});
+
+for (const mime of ["message/rfc822", "text/html"]) test(`read-only grant never requests or links ${mime} bytes`, async () => {
+  const env = await setup(mime, ["read"]);
+  try {
+    assert.deepEqual(env.requests, []);
+    assert.equal(env.host.querySelector('a[download], a[target=_blank], iframe, [data-receipt-download], button[aria-label="Abrir original"]'), null);
+  } finally { await env.cleanup(); }
+});
+
+test("a refused copy never falls back to the PDF already displayed", async () => {
+  const env = await setup("application/pdf", ["read", "download"], async purpose => {
+    if (purpose === "source") throw new Error("403");
+    return new Blob(["preview"], { type: "application/pdf" });
+  });
+  try {
+    await env.act(async () => env.host.querySelector<HTMLButtonElement>("[data-receipt-download]")!.click());
+    assert.deepEqual(env.requests, ["preview", "source"]);
+    assert.deepEqual(env.saved, []);
+  } finally { await env.cleanup(); }
+});
+
+test("changing grant clears the current PDF and drops a late copy response", async () => {
+  let finish!: (blob: Blob) => void;
+  const delayed = new Promise<Blob>(resolve => { finish = resolve; });
+  const env = await setup("application/pdf", ["read", "download"], async purpose =>
+    purpose === "preview" ? new Blob(["preview"], { type: "application/pdf" }) : delayed);
+  try {
+    await env.act(async () => env.host.querySelector<HTMLButtonElement>("[data-receipt-download]")!.click());
+    await env.render("other-business", []);
+    assert.equal(env.host.querySelector("canvas, [data-receipt-download]"), null);
+    finish(new Blob(["original"], { type: "application/pdf" }));
+    await env.settle();
+    assert.deepEqual(env.saved, []);
+  } finally { await env.cleanup(); }
+});
+
+test("open original gets fresh attachment bytes and opens the new tab", async () => {
+  const env = await setup("application/pdf");
+  const previous = window.open;
+  let opened = 0;
+  const visited: string[] = [];
+  const tab = { opener: window, location: { replace: (url: string) => visited.push(url) } };
+  window.open = (() => { opened++; return tab; }) as unknown as typeof window.open;
+  try {
+    await env.act(async () => env.button("Abrir original")!.click());
+    assert.equal(opened, 1);
+    assert.deepEqual(env.requests, ["preview", "source"]);
+    assert.deepEqual(visited, ["blob:original-receipt"]);
+    assert.equal(tab.opener, null);
+    assert.equal(await env.saved[0].text(), "source");
+  } finally { window.open = previous; await env.cleanup(); }
 });

@@ -283,16 +283,16 @@ test("receipt, draft, expense, search and deep links show the dossier's own orig
           hit.open();
         }
       });
-      for (let i = 0; i < 80 && !document.querySelector('[data-testid="dossier-document-foot"] a[download]'); i++) {
+      for (let i = 0; i < 80 && !document.querySelector('[data-testid="dossier-document-foot"] [data-receipt-download]'); i++) {
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
       }
       assert.deepEqual([...new Set(asked)], [draftId], route);
       const foot = document.querySelector('[data-testid="dossier-document-foot"]');
       assert.equal(foot?.querySelector("[title]")?.getAttribute("title"), origin.filename, route);
-      const download = foot?.querySelector<HTMLAnchorElement>("a[download]");
-      assert.equal(download?.download, origin.filename, route);
+      const download = foot?.querySelector<HTMLButtonElement>("[data-receipt-download]");
+      assert.equal(download?.dataset.receiptDownload, origin.filename, route);
       assert.equal(foot?.querySelector('[data-testid="receipt-source-channel"]')?.textContent, "Carga web", route);
-      assert.equal(download?.getAttribute("href"), `data:application/pdf;base64,${expectedBytes}`, route);
+      assert.equal(document.querySelector('[data-testid="receipt-original-source"] img')?.getAttribute("src"), `data:application/pdf;base64,${expectedBytes}`, route);
       const details = document.querySelector<HTMLButtonElement>('[role="tab"][data-tab="detalles"]');
       assert.ok(details, route);
       await act(async () => details.click());
