@@ -294,16 +294,22 @@ class WhatsAppIntake:
         if in_flight:
             raise DeliveryInFlight()
 
+    def _grouping_codec(self) -> ReplyGroupCodec | None:
+        # A linked file can be captured without reply encryption when sending is off.
+        if self.reply_codec is None and self.send_enabled():
+            raise RuntimeError("whatsapp_reply_grouping_unavailable")
+        return self.reply_codec
+
     def _admit_files(self, files: list[MediaMessage], arrived_at: datetime) -> bool:
         assert isinstance(self.store, PostgresWhatsAppStore)
         link = self.store.sender_link(sender_hash=self.keys.sender(files[0].sender))
         if link is None:
             return False
-        if self.reply_codec is None:
-            raise RuntimeError("whatsapp_reply_grouping_unavailable")
-        self.store.reply_groups.start_envelope(
-            [self.reply_codec.pending(file, link) for file in files], arrived_at
-        )
+        codec = self._grouping_codec()
+        if codec is not None:
+            self.store.reply_groups.start_envelope(
+                [codec.pending(file, link) for file in files], arrived_at
+            )
         return True
 
     async def _claim(self, message: InboundMessage) -> _Held | bool:
@@ -489,9 +495,8 @@ class WhatsAppIntake:
         if link is None:
             return await self._unlinked(message, sender), None
         owner = link.destination_owner_id
-        if self.reply_codec is None:
-            raise RuntimeError("whatsapp_reply_grouping_unavailable")
-        pending = self.reply_codec.pending(message, link)
+        codec = self._grouping_codec()
+        pending = codec.pending(message, link) if codec is not None else None
         if isinstance(message, TextMessage):
             settlement = Settlement(
                 "rejected", owner, error_code="whatsapp_receipt_missing"
@@ -501,7 +506,7 @@ class WhatsAppIntake:
                 "rejected", owner, error_code="whatsapp_message_unsupported"
             )
         else:
-            if isinstance(self.store, PostgresWhatsAppStore):
+            if pending is not None and isinstance(self.store, PostgresWhatsAppStore):
                 await asyncio.to_thread(self.store.reply_groups.start_file, pending)
             settlement = await self._capture(message, owner)
         return replace(
