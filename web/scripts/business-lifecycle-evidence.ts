@@ -69,6 +69,7 @@ try {
       if (path === "month-close") return route.fulfill({ json: monthCloseWire("2026-10") });
       if (path === "open-items") { const none = { count: 0, totals: [], overdue: { count: 0, totals: [] }, items: [] }; return route.fulfill({ json: { today: "2026-10-21", cuentas_por_cobrar: none, cuentas_por_pagar: none } }); }
       if (path === "invitations") return route.fulfill({ json: [] });
+      if (path === "notifications") return route.fulfill({ json: { items: [] } });
       const profileSpace = path.match(/^spaces\/([^/]+)\/profile$/)?.[1];
       if (profileSpace) return route.fulfill({ json: { space_id: profileSpace, name: [owner, client, closed].find(space => space.space_id === profileSpace)?.name ?? owner.name, country: "DO", currency: "DOP", revision: 0, details: {}, appearance: { kind: "default" }, image: null } });
       return fulfillSyntheticBusinessFallback(route);
