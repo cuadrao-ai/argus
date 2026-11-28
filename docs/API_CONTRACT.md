@@ -11892,9 +11892,11 @@ for an account with no email).
 `reason` is null for an eligible member, otherwise `account_unavailable`,
 `not_admin` or `email_unconfirmed`. Owning another open Business is no reason:
 a person can own several. Only an Administrador
-is eligible: an Editor or a Lector answers `not_admin`, and an Owner is not listed. Eligibility and the
-transfer request read one shared query, so a request naming an ineligible member
-still answers `409 business_transfer_target_invalid` and creates no transfer.
+is eligible: an Editor or a Lector answers `not_admin`, and an Owner is not listed.
+Preview, request and acceptance use the same eligibility query. A confirmed, active
+Administrador admitted only by Business invitation can accept and become Dueño.
+A request naming an ineligible member answers `409 business_transfer_target_invalid`
+and creates no transfer.
 
 `export_windows` is a list of `{start, end}` dates. Downloaded in order through
 the unchanged `GET /business/exports` (at most 366 days each), the windows cover
