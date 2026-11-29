@@ -914,15 +914,6 @@ for (const workspaceFailure of ["error", "missing_default"] as const) test(`a se
   assert.ok(sentFilters(page).every((filters) => JSON.stringify(filters.currencies) === '["DOP"]'));
 });
 
-test("a refused workspace shows its reference and no retry or report query", async () => {
-  const page = await mount({ topLevel: true, workspaceFailure: "refused", waitForAnswer: false });
-  await page.settle(() => document.querySelector('[data-empty-kind="error"]') !== null);
-  assert.match(document.body.textContent!, /SYNTHETIC-REF/);
-  assert.equal(page.button("Reintentar"), undefined);
-  assert.equal(sentFilters(page).length, 0);
-});
-
-
 for (const width of [1440, 390]) test(`type tabs share filters and clearing on Ventas preserves USD and period at ${width}px`, async () => {
   const period = { kind: "custom", from_date: "2026-10-01", to_date: "2026-10-25" } as const;
   const page = await mount({ width, defaultCurrency: "USD", initial: reportRequestSchema.parse({ schema_version: 2, filters: { currencies: ["USD"], period, has_document: false, amount_min: "10" } }) });

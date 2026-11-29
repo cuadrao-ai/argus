@@ -226,6 +226,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+      security: []
   /api/v1/auth/apple/authorization-code:
     post:
       tags:
@@ -318,6 +319,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+      security: []
   /api/v1/auth/logout:
     post:
       tags:
@@ -330,6 +332,7 @@ paths:
               schema: {}
         '403':
           description: Untrusted browser origin rejected.
+      security: []
   /api/v1/auth/session:
     get:
       tags:
@@ -372,6 +375,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+      security: []
   /api/v1/business/access:
     get:
       tags:
@@ -4585,6 +4589,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/invitations/landing:
+    post:
+      tags:
+      - business
+      description: Use a bounded body, not the URL, to keep the code out of access logs.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                invite_id:
+                  type: string
+                  format: uuid
+                code:
+                  type: string
+                  maxLength: 64
+                  minLength: 64
+                  format: password
+                  writeOnly: true
+              type: object
+              required:
+              - invite_id
+              - code
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/LiveLanding'
+                - $ref: '#/components/schemas/UnavailableLanding'
+        '429':
+          description: Too Many Requests
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableLanding'
+        '503':
+          description: The invitation data could not be read. No session verification is
+            performed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableLanding'
+      security: []
   /api/v1/business/invitations/{invite_id}/accept:
     post:
       tags:
@@ -17772,6 +17827,15 @@ components:
         requested_role:
           $ref: '#/components/schemas/BusinessRole'
           default: editor
+        resend_refusal:
+          anyOf:
+          - type: string
+            enum:
+            - business_invite_resend_cooldown
+            - business_invite_send_cap_reached
+            - business_invite_daily_cap_reached
+          - type: 'null'
+          description: The current refusal for a resend, or null when allowed.
         resend_wait_seconds:
           type: integer
           default: 0
@@ -26296,6 +26360,27 @@ components:
       required:
       - results
       - inbox_counts
+    LiveLanding:
+      properties:
+        state:
+          type: string
+          const: pending
+        business_name:
+          type: string
+        inviter_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/BusinessRole'
+        expires_at:
+          type: string
+          format: date-time
+      type: object
+      required:
+      - state
+      - business_name
+      - inviter_name
+      - role
+      - expires_at
     LoginRequest:
       properties:
         email:
@@ -33988,6 +34073,13 @@ components:
         its
 
         supplier or description.'
+    UnavailableLanding:
+      properties:
+        state:
+          type: string
+          const: unavailable
+          default: unavailable
+      type: object
     UncertainInput:
       properties:
         state:

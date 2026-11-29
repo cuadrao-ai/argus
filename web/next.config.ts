@@ -1,5 +1,12 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import { CHAT_RUNTIME_EVENT_TIMEOUT_MS } from "./lib/chat-runtime-timeout";
+
+// Turbopack refuses a symlinked package.json and will not read a linked package
+// that sits outside this app. The install link points at shared/, and this root
+// puts that directory inside the build.
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // Device QA runs the dev server over a LAN address, which the cross-origin dev
 // guard blocks by default: the JS chunks never load and the phone shows a blank
@@ -12,6 +19,7 @@ const devOrigins = (process.env.NEXT_DEV_ALLOWED_ORIGINS ?? "")
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  turbopack: { root: repoRoot },
   experimental: { useTypeScriptCli: false },
   env: { CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS: String(CHAT_RUNTIME_EVENT_TIMEOUT_MS / 1_000) },
   async headers() {

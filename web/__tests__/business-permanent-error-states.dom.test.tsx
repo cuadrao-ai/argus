@@ -40,7 +40,6 @@ const EMAIL_OFF = () => refusal(503, "email_capture_unavailable");
 const BANK_DOWN = () => refusal(503, "business_bank_unavailable");
 const SERVER_DOWN = () => refusal(500, "internal_error");
 
-const CONNECTION_BLAME = /conexión/;
 /** The ways out a failure offers; the reference's copy control is not one. */
 const buttons = (within: Element | null) => [...(within?.querySelectorAll("button:not([data-testid=\"error-reference\"])") ?? [])].map((button) => button.textContent);
 
@@ -105,20 +104,6 @@ describe("Inicio's month when a read fails", () => {
     throw new Error(`timed out waiting for ${what}`);
   };
 
-  test("the server refusing the month offers no Reintentar and does not blame the connection", async () => {
-    const { client } = failing({ month: BUSINESS_OFF });
-    const { act, host, root } = await renderMonthCloseView(client, now);
-    unmounts.push(() => act(async () => root.unmount()));
-    const error = () => host.querySelector('[data-testid="home-month-body"][data-state="error"]');
-    await settle(act, () => error() !== null, "the month error");
-    assert.deepEqual(buttons(error()), [], "asking again gets the same refusal");
-    assert.doesNotMatch(error()!.textContent ?? "", CONNECTION_BLAME);
-    assert.match(error()!.textContent ?? "", /hola@cuadrao\.ai/, "the way out is to write to us");
-    assert.match(error()!.textContent ?? "", REF, "and the reference to quote");
-    assert.equal(host.querySelector('[data-testid="month-close-empty"]'), null, "a refused month is not an empty one");
-    assert.equal(host.querySelector('[data-testid="month-close-checklist-ready"]'), null, "nor a ready one");
-  });
-
   for (const [name, fail] of [["a 500", SERVER_DOWN], ["a bank outage", BANK_DOWN], ["a dropped request", NETWORK]] as const) {
     test(`${name} on the month keeps Reintentar, and Reintentar asks again`, async () => {
       const { client, calls } = failing({ month: fail });
@@ -133,20 +118,6 @@ describe("Inicio's month when a read fails", () => {
       await settle(act, () => calls.month > before, "the second read");
     });
   }
-
-  test("the server refusing Por cobrar and Por pagar offers no Reintentar, never a zero, and the month still shows", async () => {
-    const { client } = failing({ open: BUSINESS_OFF });
-    const { act, host, root } = await renderMonthCloseView(client, now);
-    unmounts.push(() => act(async () => root.unmount()));
-    const error = () => host.querySelector('[data-testid="month-close-money-error"]');
-    await settle(act, () => error() !== null, "the open items error");
-    assert.deepEqual(buttons(error()), []);
-    assert.doesNotMatch(error()!.textContent ?? "", CONNECTION_BLAME);
-    assert.match(error()!.textContent ?? "", /hola@cuadrao\.ai/);
-    assert.match(error()!.textContent ?? "", REF, "and the reference to quote");
-    assert.equal(host.querySelector('[data-testid="month-close-receivable"]'), null, "no Todo cobrado beside a refusal");
-    assert.ok(host.querySelector('[data-testid="home-month"]'), "the month's own read still shows");
-  });
 
   test("a 500 on Por cobrar and Por pagar keeps Reintentar", async () => {
     const { client } = failing({ open: SERVER_DOWN });
@@ -217,15 +188,6 @@ describe("Inicio when the Business itself does not load", () => {
     return { host, act, error, api, settle };
   }
 
-  test("the server refusing the Business offers no Reintentar and does not blame the connection", async () => {
-    const view = await mountInicio({ overview: async () => { throw BUSINESS_OFF(); } });
-    const error = view.error()!;
-    assert.deepEqual(buttons(error), []);
-    assert.doesNotMatch(error.textContent ?? "", CONNECTION_BLAME);
-    assert.match(error.textContent ?? "", /No pudimos cargar lo pendiente\./);
-    assert.match(error.textContent ?? "", /hola@cuadrao\.ai/);
-  });
-
   test("a pending receipt read shows row shapes and no count, never Todo al día", async () => {
     const loading = await mountInicio({ receiptPage: () => new Promise<never>(() => {}) }, (host) => host.querySelector('[data-testid="home-attention-loading"]') !== null);
     assert.equal(loading.host.querySelector('[data-testid="home-attention-count"]'), null);
@@ -258,7 +220,7 @@ describe("Inicio when the Business itself does not load", () => {
     assert.equal(view.error(), null);
   });
 
-  test("the receipt count's failure shows a Ref. beside the way out: the server's request id, else a generated one, and on a refusal beside the contact line", async () => {
+  test("the receipt count's failure shows the server's request id or a generated reference beside Reintentar", async () => {
     const status = (host: HTMLElement) => host.querySelector('[data-testid="home-attention-error"]');
     const reference = (host: HTMLElement) => status(host)?.querySelector('[data-testid="error-reference"]');
     const conflict = await mountInicio({ receiptPage: async () => { throw refusal(409, "conflict"); } });
@@ -267,9 +229,6 @@ describe("Inicio when the Business itself does not load", () => {
     const dropped = await mountInicio({ receiptPage: async () => { throw NETWORK(); } });
     assert.match(reference(dropped.host)?.getAttribute("title") ?? "", /^c[0-9a-f]{8}$/);
     assert.deepEqual(buttons(status(dropped.host)).filter((label) => label === "Reintentar"), ["Reintentar"]);
-    const refused = await mountInicio({ receiptPage: async () => { throw BUSINESS_OFF(); } }, (host) => status(host) !== null && /hola@cuadrao\.ai/.test(status(host)!.textContent ?? ""));
-    assert.equal(reference(refused.host)?.getAttribute("title"), "4ea79978-ce17-4853-b232-b2a72f4c9ce7");
-    assert.equal(buttons(status(refused.host)).includes("Reintentar"), false);
   });
 
   test("a dropped request keeps Reintentar", async () => {

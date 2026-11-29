@@ -1,4 +1,5 @@
-import { grantNotLive } from "./business-grant";
+import { businessSelectionRevision, getChosenGrant, grantNotLive } from "./business-grant";
+import { browserAuthGeneration } from "./browser-auth-generation";
 import { authLoginPathFromSearch } from "./landing-intent";
 import { parseRetryAfterDelaySeconds } from "./retry-after";
 
@@ -51,19 +52,44 @@ export function classifyFailure(
  * status and its code together: any other 503, business_bank_unavailable
  * among them, is an outage that can pass.
  */
-const REFUSED_FOR_GOOD: readonly (readonly [number, string])[] = [
-  [404, "business_unavailable"],
-  [503, "email_capture_unavailable"],
-];
+function unavailableBusiness(error: { status?: unknown; code?: unknown }): boolean {
+  return (error.status === 403 || error.status === 404) && error.code === "business_unavailable";
+}
 
 /** True when the server refused on purpose; a client that wraps the API error keeps it as its cause. */
 export function refusedForGood(error: unknown): boolean {
   for (const candidate of [error, typeof error === "object" && error !== null ? (error as { cause?: unknown }).cause : undefined]) {
     if (typeof candidate !== "object" || candidate === null) continue;
-    const { status, code } = candidate as { status?: unknown; code?: unknown };
-    if (REFUSED_FOR_GOOD.some(([refusedStatus, refusedCode]) => status === refusedStatus && code === refusedCode)) return true;
+    const problem = candidate as { status?: unknown; code?: unknown };
+    if (unavailableBusiness(problem) || (problem.status === 503 && problem.code === "email_capture_unavailable")) return true;
   }
   return false;
+}
+
+/** A collection needs only admission to the Business. A resource can have a narrower permission. */
+export type BusinessReadScope = "collection" | "resource";
+type BusinessReadRefusal = (grant: string | null, kind: "removed" | "business_closed") => void;
+const businessReadListeners = new Set<BusinessReadRefusal>();
+
+export function subscribeBusinessReadRefusal(listener: BusinessReadRefusal): () => void {
+  businessReadListeners.add(listener);
+  return () => { businessReadListeners.delete(listener); };
+}
+
+/** Bind the refusal to the session and selection that sent this read, before its first await. */
+export function onBusinessReadFailure(scope: BusinessReadScope, grant = getChosenGrant()) {
+  const selection = businessSelectionRevision();
+  const session = browserAuthGeneration();
+  return (error: { status?: number; code?: string }) => {
+    if (selection !== businessSelectionRevision() || session !== browserAuthGeneration() || grant !== getChosenGrant()) return;
+    const kind = classifyFailure(error);
+    const bareForbidden = scope === "collection" && kind === "closed" && (!error.code || error.code === "unknown" || error.code === "forbidden" || error.code === "http_error");
+    if (error.status === 403 && (kind === "business_closed" || kind === "removed")) {
+      for (const listener of businessReadListeners) listener(grant, kind);
+    } else if (unavailableBusiness(error) || bareForbidden) {
+      for (const listener of businessReadListeners) listener(grant, "removed");
+    }
+  };
 }
 
 /** The server no longer has this record; a refused Business is the workspace's to say. */

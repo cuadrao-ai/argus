@@ -148,7 +148,7 @@ def auth_session(
     }
 
 
-@router.post("/auth/signup")
+@router.post("/auth/signup", openapi_extra={"security": []})
 def signup(
     request: Request, body: SignupRequest, background_tasks: BackgroundTasks
 ) -> JSONResponse:
@@ -215,6 +215,7 @@ def signup(
 
 @router.post(
     "/auth/access-requests",
+    openapi_extra={"security": []},
     response_model=AccessRequestAccepted,
     status_code=202,
 )
@@ -254,6 +255,7 @@ def request_access(
 
 @router.post(
     "/auth/login",
+    openapi_extra={"security": []},
     responses={401: _LOGIN_UNIFORM_FAILURE_OPENAPI},
 )
 def login(request: Request, body: LoginRequest) -> JSONResponse:
@@ -303,7 +305,7 @@ def _enforce_browser_auth_origin(request: Request) -> None:
     )
 
 
-@router.post("/auth/logout")
+@router.post("/auth/logout", openapi_extra={"security": []})
 def logout(request: Request) -> JSONResponse:
     _enforce_browser_auth_origin(request)
     try:

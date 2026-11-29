@@ -84,7 +84,6 @@
   {"consumer": "tests/test_problem_code_web_mapping.py", "owner": "web", "how": "runs a Bun script from the web folder", "fact": "Words for a server problem code have one web owner", "issue": "#2502"},
   {"consumer": "tests/test_problem_code_web_mapping.py", "owner": "web/__tests__/fixtures/problem-code-owners.ts", "how": "runs it with the server codes on stdin", "fact": "Words for a server problem code have one web owner", "issue": "#2502"},
   {"consumer": "tests/test_support_email_agreement.py", "owner": "marketing/__tests__", "how": "literal path/import or generated-copy credit; directory read/scan", "fact": "Support contact and its packaged contract", "issue": "#2004"},
-  {"consumer": "tests/test_support_email_agreement.py", "owner": "marketing/components/legal-page.tsx", "how": "literal path/import or generated-copy credit", "fact": "Support contact and its packaged contract", "issue": "#2004"},
   {"consumer": "tests/test_support_email_agreement.py", "owner": "marketing/components/site-copy.ts", "how": "literal path/import or generated-copy credit", "fact": "Support contact and its packaged contract", "issue": "#2004"},
   {"consumer": "tests/test_support_email_agreement.py", "owner": "marketing/content/app-legal-en.generated.json", "how": "literal path/import or generated-copy credit", "fact": "Support contact and its packaged contract", "issue": "#2004"},
   {"consumer": "tests/test_support_email_agreement.py", "owner": "marketing/content/app-legal-es.generated.json", "how": "literal path/import or generated-copy credit", "fact": "Support contact and its packaged contract", "issue": "#2004"},
@@ -133,6 +132,7 @@
   {"consumer": "web/components/CuadraoLockup.tsx", "owner": "marketing/brand", "how": "literal path/import or generated-copy credit; directory read/scan", "fact": "Brand artwork and icons", "issue": "#2006"},
   {"consumer": "web/components/CuadraoMark.tsx", "owner": "marketing/brand", "how": "literal path/import or generated-copy credit; directory read/scan", "fact": "Brand artwork and icons", "issue": "#2006"},
   {"consumer": "web/eslint.config.mjs", "owner": "src/argus/no-unrouted-cookie-write", "how": "literal path/import or generated-copy credit; conservative quoted pattern, not necessarily a runtime read", "fact": "Legal cookie disclosure", "issue": "#2007"},
+  {"consumer": "web/lib/app-brand.ts", "owner": "marketing/lib/page-metadata.ts", "how": "literal path/import or generated-copy credit", "fact": "Brand name and copied app description", "issue": "#2005"},
   {"consumer": "web/lib/profile-names.ts", "owner": "src/argus/api/schemas.py", "how": "literal path/import or generated-copy credit", "fact": "API/app contract agreement", "issue": "#2009"},
   {"consumer": "web/lib/result-money.ts", "owner": "src/argus/domain/result_money.py", "how": "literal path/import or generated-copy credit", "fact": "Retired investing/chat display contract", "issue": "#2001"},
   {"consumer": "web/server/emails/account-layout.generated.ts", "owner": "marketing/lib/email/account-layout.ts", "how": "literal path/import or generated-copy credit", "fact": "Sender email layout, copy and contracts", "issue": "#2008"}

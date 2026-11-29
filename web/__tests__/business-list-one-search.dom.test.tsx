@@ -46,7 +46,7 @@ async function mount(screen: Screen, list: (parts: { act: typeof import("react")
   const context: BusinessContextValue = {
     userId: invoiceScope.userId, source: { ...source, receiptPage: async () => ({ items: receipts }) },
     records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes: [], notesTruncated: false, emails: [], error: false },
-    spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, lostAccess: false, clearLostAccess: () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
+    spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel: { kind: screen }, openPanel: () => {},
     actions: { create: [], composer: [], starterEntries: [] },
     bridge: null, attachedReceipt: null, clearAttachedReceipt: () => {}, emailRefresh: { refresh: () => {}, refreshing: false, stalled: false }, retrySources: () => {},

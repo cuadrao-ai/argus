@@ -1424,6 +1424,12 @@
       "password_required": "Enter your password.",
       "password_short": "Use at least {{min}} characters."
     },
+    "invite_landing": {
+      "expired": "This invitation has expired. Ask {{person}} for a new one.",
+      "heading": "{{person}} invited you to {{business}} as {{role}}",
+      "login": "Sign in to join.",
+      "signup": "Create your account to join."
+    },
     "invite_only": {
       "body": "Cuadrao is in early access, by invitation only.",
       "request_access": "Request access"
@@ -4726,7 +4732,9 @@
     "pending_until": "Expires {{date}}",
     "error": "We couldn't load access. Try again.",
     "give_error": "We couldn't give access. Try again.",
-    "remove_error": "We couldn't remove access. Try again."
+    "remove_error": "We couldn't remove access. Try again.",
+    "resend_daily_cap": "This business reached today's invitation limit. Try again tomorrow.",
+    "resend_send_cap": "This invitation has reached its send limit."
   },
   "workspace_setup_preview": {
     "access_cancel": "Cancel invitation",

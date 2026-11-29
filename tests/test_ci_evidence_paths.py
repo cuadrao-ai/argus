@@ -1,6 +1,5 @@
 """Evidence triggers cover source-derived inputs without a second path manifest."""
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -54,12 +53,6 @@ const generated = `import Screen from "@/components/Recovery";`;
 
 
 def test_evidence_workflow_paths_cover_source_inputs():
-    root = Path(__file__).resolve().parents[1]
-    for app in ("web", "marketing"):
-        subprocess.run(
-            ["node", str(root / app / "scripts" / "copy-support-address.mjs")],
-            check=True,
-        )
     assert problems() == []
 
 

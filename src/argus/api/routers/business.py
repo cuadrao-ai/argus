@@ -520,6 +520,7 @@ def _access(found: AccessList) -> dict[str, Any]:
                 "expires_at": invite.expires_at,
                 "state": invite.state,
                 "requested_role": invite.requested_role,
+                "resend_refusal": invite.resend_refusal,
                 "resend_wait_seconds": invite.resend_wait_seconds,
             }
             for invite in found.invites

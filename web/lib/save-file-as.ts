@@ -14,9 +14,9 @@ const TYPES: Record<SaveAsFormat, { id: string; accept: Record<string, string[]>
 
 /** A place the person chose in the system Save As window. It carries no name to match on: only the file it was chosen for writes there. */
 export type SaveAsPlace = {
-  write(blob: Blob): Promise<void>;
+  write(blob: Blob, signal: AbortSignal): Promise<void>;
   /** Removes the file the window made on the pick, only while it is still empty and no write landed in it. */
-  discard(): Promise<void>;
+  discard(signal?: AbortSignal): Promise<void>;
 };
 
 function crossOriginFrame(): boolean {
@@ -51,36 +51,50 @@ export async function chooseSavePlace(filename: string, format: SaveAsFormat): P
   }
   let settled = false;
   return {
-    async write(blob) {
+    async write(blob, signal) {
       const writable = await handle.createWritable();
       // The browser commits the file only on close; abort leaves no partial file.
+      let aborting: Promise<void> | undefined;
+      const abort = () => aborting ??= writable.abort().catch(() => undefined);
+      signal.addEventListener("abort", abort, { once: true });
       try {
+        signal.throwIfAborted();
         await writable.write(blob);
+        signal.throwIfAborted();
         await writable.close();
-      } catch (error) { await writable.abort().catch(() => undefined); throw error; }
-      settled = true;
+        settled = true;
+      } catch (error) {
+        await abort();
+        throw error;
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
     },
-    async discard() {
+    async discard(signal) {
       if (settled) return;
       settled = true;
       // Feature checks: getFile() and remove() are not in every browser that has the window.
       if (typeof handle.remove !== "function" || typeof handle.getFile !== "function") return;
       try {
         // A file with bytes may be one the person chose to replace: it is theirs, so it stays.
-        if ((await handle.getFile()).size === 0) await handle.remove();
+        if ((await handle.getFile()).size === 0 && !signal?.aborted) await handle.remove();
       } catch { /* The file stays; the person loses nothing. */ }
     },
   };
 }
 
 /** Writes into the chosen place; a failed write falls back to a download. */
-export async function saveToPlace(place: SaveAsPlace | null, blob: Blob, filename: string): Promise<"saved" | "downloaded"> {
+export async function saveToPlace(place: SaveAsPlace | null, blob: Blob, filename: string, signal: AbortSignal): Promise<"saved" | "downloaded"> {
   try {
     if (place) {
-      await place.write(blob);
+      await place.write(blob, signal);
       return "saved";
     }
-  } catch { await place?.discard(); }
+  } catch {
+    signal.throwIfAborted();
+    await place?.discard(signal);
+  }
+  signal.throwIfAborted();
   saveBlobDownload(blob, filename);
   return "downloaded";
 }

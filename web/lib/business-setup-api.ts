@@ -14,5 +14,5 @@ export type BusinessSetupStep = BusinessSetup["steps"][number];
 export type BusinessSetupStepKey = BusinessSetupStep["key"];
 
 export async function getBusinessSetup(signal?: AbortSignal): Promise<BusinessSetup> {
-  return businessSetupSchema.parse(await apiFetch("/business/setup", { signal }));
+  return businessSetupSchema.parse(await apiFetch("/business/setup", { signal, businessRead: "collection" }));
 }

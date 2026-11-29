@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from argus.domain.ingestion.whatsapp.ai_consent import AIConsentStore
@@ -22,7 +22,19 @@ def receipt_consent_store(pool) -> AIConsentStore:  # noqa: ANN001
     return AIConsentStore(pool, receipt_provider_route)
 
 
+def held_read_refusal(
+    consent: dict[str, Any] | None,
+) -> Literal["no_eligible_business", "read_failed"] | None:
+    """Translate the current consent answer to the held file's waiting reason."""
+
+    if consent and consent["enabled"]:
+        return None
+    if consent and consent["reason"] == "whatsapp_setup_required":
+        return "no_eligible_business"
+    return "read_failed"
+
+
 def receipt_reading_enabled(store: AIConsentStore, owner_id: str) -> bool:
     """True only while the owner's permission is on, current and unrevoked."""
 
-    return bool(store.status(UUID(owner_id))["enabled"])
+    return held_read_refusal(store.status(UUID(owner_id))) is None

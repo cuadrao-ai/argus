@@ -25,7 +25,7 @@ visible and cannot be masked by expected-fail tags.
 
 Outage-only results block the gate as `infrastructure_error` and are excluded
 from quality-rate denominators. A category with no quality measurements reports
-`pass_rate: null`. The detailed gate policy is in `README.md`.
+`pass_rate: null`.
 
 #520 adds delivered-outcome assertions to every remaining fixture. Launch facts
 must reach the launch payload, clarification facts must reach the clarification
@@ -74,8 +74,8 @@ The two newer DCA cases explain the increase from the issue's original 51.
 - Independent read-only Codex review returned **no unresolved findings** after
   the follow-up ordering correction; reviewer verified **122 passing checks**.
 
-The runnable checks live beside this report and the free commands are in
-`README.md`. This evidence establishes harness integrity. It does not certify
+The runnable checks live beside this report. This evidence establishes harness
+integrity. It does not certify
 current provider availability, live prose quality, browser delivery, or #364.
 
 ## Rollback

@@ -22,6 +22,7 @@ from argus.domain.business.scope import resolve_business_scope
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
 from argus.domain.owner_scope import PERSONAL
+from faker import Faker
 from fastapi.testclient import TestClient
 from loguru import logger
 
@@ -307,6 +308,27 @@ def test_signed_garbage_is_400(wa_client: TestClient) -> None:
         400,
         "whatsapp_webhook_invalid",
     )
+
+
+def test_signed_account_update_is_acknowledged(
+    wa_client: TestClient, faker: Faker
+) -> None:
+    response = post(
+        wa_client,
+        {
+            "object": "whatsapp_business_account",
+            "entry": [
+                {
+                    "id": faker.uuid4(),
+                    "changes": [
+                        {"field": "account_update", "value": {"event": "ACCOUNT_UPDATE"}}
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert (response.status_code, response.json()) == (200, {"received": True})
 
 
 def test_link_capture_status_and_revoke_over_http(

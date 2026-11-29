@@ -2,7 +2,7 @@
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
-import { recordGone, referenceCode, refusedForGood } from "@/lib/failure-screen";
+import { recordGone, referenceCode } from "@/lib/failure-screen";
 import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
 import type { ReceiptDetail } from "@/lib/business-api";
@@ -207,7 +207,7 @@ export default function ReceiptDossierReview({ detailsCard, draftId, onUnprepare
       return;
     }
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
-    const refused = status === 401 || status === 403 || code === "permission_denied" || refusedForGood(error);
+    const refused = status === 401 || status === 403 || code === "permission_denied";
     setProblem({ text: refused ? t("business.dossier.unavailable", "This record isn't available with your current access.") : t("common.refresh_failed", "We couldn't update."), reference: referenceCode(error) });
     setUnavailable(refused);
     setDossier(null);

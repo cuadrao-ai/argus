@@ -205,7 +205,7 @@ describe("the Business mark menu", () => {
 });
 
 describe("the one-time access line belongs to invitations", () => {
-  async function mountCue(chosen: GrantedSpace | null, lostAccess = false, invitationsAvailable = true) {
+  async function mountCue(chosen: GrantedSpace | null, invitationsAvailable = true) {
     const env = await setup();
     const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
     const { BusinessContextCue } = await import("@/components/business-app/BusinessPanel");
@@ -217,9 +217,7 @@ describe("the one-time access line belongs to invitations", () => {
       setChosenOutside = setCurrent;
       const value = {
         chosen: current,
-        lostAccess,
         invitationsAvailable,
-        clearLostAccess: () => undefined,
         markAccessSeen: async () => { seen.push(current?.grant_id ?? ""); setCurrent(current ? { ...current, access_seen: true } : current); },
       } as unknown as BusinessContextValue;
       return (
@@ -267,7 +265,7 @@ describe("the one-time access line belongs to invitations", () => {
   }
 
   test("with invitations off a new client Business shows no access line", async () => {
-    const page = await mountCue(CLIENT, false, false);
+    const page = await mountCue(CLIENT, false);
     assert.equal(page.host.querySelector('[data-testid="business-access-line"]'), null);
     assert.equal(page.host.textContent, "");
     assert.deepEqual(page.seen, []);
@@ -278,13 +276,6 @@ describe("the one-time access line belongs to invitations", () => {
     const page = await mountCue({ ...CLIENT, name: null });
     assert.ok(page.host.querySelector('[data-testid="business-access-line"]')?.textContent?.includes("Ahora tienes acceso a Mi negocio"));
     assert.ok(!page.host.textContent?.includes("My business"));
-    await page.act(async () => page.root.unmount());
-  });
-
-  test("a grant that died mid-session says so once, in the own Business", async () => {
-    const page = await mountCue(OWN, true);
-    assert.equal(page.host.querySelector("h1")?.textContent, "No tienes acceso a este negocio.");
-    assert.equal(page.host.querySelector("button")?.textContent, "Ir a mis negocios");
     await page.act(async () => page.root.unmount());
   });
 });

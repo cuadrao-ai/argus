@@ -54,7 +54,7 @@ function clock() {
 
 function context(source: BusinessDataSource, reload: () => void): BusinessContextValue {
   return { source, records: { workspace: null, workspaceGrant: null, overview: null, inbox: [], notes: [], notesError: false, notesTruncated: false, error: false },
-    spaces: [], chosen: null, chooseBusiness: () => {}, markAccessSeen: async () => {}, lostAccess: false, revision: 0, reload,
+    spaces: [], chosen: null, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload,
     period: periodRange("this_month"), setPeriod: () => {}, panel: { kind: "receipt", receiptId: "r1" }, openPanel: () => {},
     actions: { create: [], composer: [], starterEntries: [] }, bridge: null, attachedReceipt: null, clearAttachedReceipt: () => {} };
 }

@@ -1,153 +1,231 @@
-# Cuadrao WhatsApp receipt intake: activation packet
+# WhatsApp intake, as built
 
-**Status:** built locally on `claude/business-pilot-whatsapp`, default-off, not
-pushed. Parent scope: `docs/specs/lanes/cuadrao-business-owner-pilot.md`
-("WhatsApp receipt intake"). The destination owner is pending the Business
-boundary decision (`cuadrao-business-boundary-proposal.md`, not approved).
+WhatsApp intake turns a photo or PDF that a linked person sends to the Cuadrao
+number into a document in one of their Businesses. A file that no fact can place
+waits privately for that person in their WhatsApp settings. WhatsApp is intake
+only. No agent reads or answers text.
 
-## What it does
+This page states what the code on the integration branch does. How the parts
+fit together lives in
+[the architecture section on WhatsApp intake](../../ARCHITECTURE.md#whatsapp-intake).
+How to configure and run it lives in
+[the WhatsApp pilot runbook](../../runbooks/cuadrao-whatsapp-pilot.md). Request
+and response shapes live in [the API contract](../../API_CONTRACT.md). Tables
+and row security live in [the data model](../../DATA_MODEL.md).
 
-A linked owner sends a receipt photo (JPEG, PNG) or PDF to the Cuadrao WhatsApp
-number. Cuadrao saves it as a document draft with `consent: false` and replies
-with a signed-in review link, `/biz?receipt=<id>`. With receipt reading on and
-inline preparation, the acknowledgement says the receipt is being read and has
-no link; the one follow-up carries it. If the read does not settle or the
-follow-up cannot be sent, the standard acknowledgement with the link is sent
-in its place. Correction, "Prepare with
-AI" and approval happen only on the web. WhatsApp never queues AI preparation.
+## One number belongs to one person
 
-**October 10, 2026:** the [Business agent execution spec](cuadrao-business-agent-execution-spec.md)
-connects WhatsApp to the Business agent (PR W1). The rule "WhatsApp never
-queues AI preparation" stays true until W1 lands. Approval stays on the web.
+A sender link joins one WhatsApp number to one registered person, not to a
+Business. Each person has at most one active link, and each number has at most
+one active link. The link stores an HMAC of the number under
+`CUADRAO_WHATSAPP_SENDER_KEY`, the last four digits, the reply language and the
+link time. It never stores the number itself.
 
-Linking needs proof of possession. The signed-in owner creates a one-time code
-on the web, then sends `CUADRAO <code>` from their own WhatsApp. A typed phone
-number proves nothing. Unknown senders get no capture and a "connect from the
-web app" reply. A new message carrying a receipt already in the owner's inbox
-gets a "duplicate" reply instead of "captured". Each reply uses one language:
-the one the web app was in when the owner asked for the link code (Spanish
-by default).
-The founder approved the reply copy on October 8, 2026. Contract: `docs/API_CONTRACT.md`.
+To link a number, the person opens **Ajustes** > **WhatsApp**
+(`web/components/settings/WhatsAppLinkModal.tsx`). The Inicio setup step for
+WhatsApp opens the same panel.
 
-## Proof levels
+1. `GET /api/v1/whatsapp/link` returns the link state, the Businesses that
+   receive, the held file count, and the current consent notice with its token.
+   It answers 404 `whatsapp_unavailable` unless intake is on and the person has
+   a link, a held file, or a grant with the `prepare` permission.
+2. `POST /api/v1/whatsapp/link-codes` sends back that token. Pressing
+   **Vincular mi WhatsApp** is the consent. The server keeps the exact notice
+   text from `LINK_DISCLOSURES` in
+   `src/argus/domain/ingestion/whatsapp/ai_consent.py`. The route refuses with
+   409 `whatsapp_setup_required` when the person has no eligible Business, and
+   with 409 `whatsapp_consent_disclosure_stale` when the notice changed. It
+   allows five codes per person per ten minutes in each API process, then
+   answers 429 `whatsapp_link_code_rate_limited`.
+3. The response holds an 8-character code that lasts ten minutes and the
+   message `CUADRAO <code>`. When `CUADRAO_WHATSAPP_DISPLAY_PHONE_NUMBER` is
+   set, it also holds a `wa.me` link with that message filled in and a QR code
+   of the link. A new code cancels every unused earlier code of that person.
+4. The person sends the message from their own WhatsApp. The webhook looks up
+   code-shaped tokens only for a number with no active link. The code links the
+   number when it is unused and unexpired, its notice still matches, and the
+   person still has an eligible Business. Linking ends any other active link
+   of that number and of that person, then records the consent on the new link.
 
-| Level | What it proves | How |
-| --- | --- | --- |
-| Fixture proof (done) | Signature gate, parsing, linking, replay, isolation, media limits, no AI queueing, privacy-safe logs | Synthetic Meta payloads in `tests/fixtures/whatsapp/`, a scripted Graph API and a recording reply transport. No network. Same cases on real Postgres. |
-| Real delivery proof (not done) | Meta reaches the callback, the signature and media download work against Meta, and a reply arrives on a phone. Fixture proof cannot show this. | The founder steps below with one synthetic receipt and an approved test sender. |
+`DELETE /api/v1/whatsapp/link` ends the person's link and their unused codes.
+It works whatever the switches say. A typed phone number proves nothing.
 
-## Founder setup in Meta (one time)
+## Who can send, and to which Businesses
 
-1. In the Meta App Dashboard, create an app with the WhatsApp use case. Meta
-   creates a test WhatsApp Business account and a test business number.
-2. In WhatsApp > API Setup, note the **Phone number ID** and the test number.
-   Generate an access token. Under the "To" field, choose "Manage phone number
-   list" and add your personal WhatsApp as a test recipient. Confirm the code
-   Meta sends to that phone.
-3. In App settings > Basic, copy the **App secret**.
-4. Choose a verify token: any long random string you keep private.
-5. In WhatsApp > Configuration > Webhook, set the callback URL to
-   `https://<tunnel host>/api/v1/webhooks/whatsapp` and the verify token from
-   step 4, then Verify and save. Subscribe to the webhook field `messages` only.
+A Business is eligible for a person when all of these are true
+(`SenderBusinesses` in `src/argus/domain/ingestion/whatsapp/senders.py`):
 
-Proof: step 5 shows "Verified" only if our GET handler answered the challenge.
+- The person holds a grant there whose role has the `prepare` permission. In
+  `src/argus/domain/business/roles.py` those roles are `owner`, `admin` and
+  `editor`. A `viewer` cannot send.
+- The Business has an RNC or cédula.
+- The Business has automatic reading on.
 
-## Environment (API process only, never the web app)
+The code reads eligibility again at every capture, routing step, assignment and
+read. The Business selected in the app plays no part.
+`receiving_channels.whatsapp.available` on `GET /api/v1/business/workspace` is
+true when that Business is eligible for the signed-in person.
 
-Every name below also reads its older `ARGUS_WHATSAPP_*` name (and `ARGUS_APP_ORIGIN`).
-When both are set, the `CUADRAO_` name wins.
+## One fiscal ID per open Business
 
-| Variable | Value |
+Routing by RNC needs each number to name one Business. The unique index
+`spaces_open_business_rnc_uidx` (migration
+`20261127214124_open_business_rnc.sql`) allows one open Business per RNC or
+cédula. Closed Businesses do not count. A fiscal profile save or a Business
+reopen that would repeat a number answers 409 `business_rnc_registered`. The
+save response carries `context.existing_grant_id` only when the caller already
+holds a live grant on the Business that has the number. A save that changes the
+fiscal ID counts toward a limit of five checks per person per ten minutes, then
+answers 429 `too_many_requests`.
+
+## What happens to each message
+
+The webhook is `POST /api/v1/webhooks/whatsapp`. It accepts a body of at most
+512 KiB with a valid `X-Hub-Signature-256`, and it keeps only messages sent to
+the configured `CUADRAO_WHATSAPP_NUMBER_ID`. It answers 200 only after every
+message in the delivery is settled. Otherwise it answers 503
+`whatsapp_webhook_retry`, and WhatsApp delivers again.
+
+| The message | What Cuadrao does |
 | --- | --- |
-| `CUADRAO_WHATSAPP_INTAKE_ENABLED` | `true` |
-| `CUADRAO_WHATSAPP_VERIFY_TOKEN` | step 4 |
-| `CUADRAO_WHATSAPP_APP_SECRET` | step 3 |
-| `CUADRAO_WHATSAPP_ACCESS_TOKEN` | step 2 token |
-| `CUADRAO_WHATSAPP_NUMBER_ID` | step 2 Phone number ID |
-| `CUADRAO_WHATSAPP_DISPLAY_PHONE_NUMBER` | the test number, for the `wa.me` link |
-| `CUADRAO_WHATSAPP_SENDER_KEY` | a new random secret; rotating it unlinks every sender |
-| `CUADRAO_WHATSAPP_GRAPH_API_VERSION` | optional, default `v23.0` |
-| `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` | `false` for the first run, then `true` for the reply check |
-| `CUADRAO_APP_ORIGIN` | the web origin used in the review link |
+| Any message from a number with no active link | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
+| Text, or a type other than image and document, from a linked number | Settles it as `rejected`. The sender gets the guidance reply (below). |
+| An image or document from a linked number that is not JPEG, PNG or PDF | Settles it as `rejected` with `whatsapp_media_unsupported`, with no download. |
+| A JPEG, PNG or PDF from a linked number | Downloads it from the messaging provider, saves it, and places it (next section). A file over the document size limit, or one whose provider media link has expired, is not saved and is reported as not received. |
 
-The surface also needs `ARGUS_FINANCIAL_ACCOUNTS_ENABLED`,
-`ARGUS_INGESTION_ENABLED` and `ARGUS_DOCUMENT_EXTRACTION_ENABLED`. Apply
-`20261008130000_whatsapp_intake.sql` to the local stack first. Nothing is added
-to `render.yaml`; hosted activation is a separate decision.
+A caption is kept as the document's `source_text`. It never chooses a person or
+a Business. A file whose bytes the sender already has waiting, or that is
+already in one of their eligible Businesses, is a duplicate. A duplicate keeps
+the one existing file and starts no new read.
 
-## Temporary tunnel (bounded)
+## Where a file goes
 
-Meta needs a public HTTPS callback. Run the API locally on port 8000, then:
+`DocumentsDestination` in `src/argus/api/whatsapp.py` decides by the number of
+eligible Businesses at capture.
 
-```sh
-cloudflared tunnel --url http://localhost:8000
-```
+- **Exactly one.** The file goes straight to that Business's Bandeja, saved
+  under the Business custodian with the sender's grant. Its read runs under
+  that Business's reading setting and its daily and monthly read limits. A
+  Business over its limit shows the file as **Se lee mañana**, and `ReadResume`
+  reads it once the limit resets.
+- **Two or more.** The file is held. When the link's consent is on, it gets one
+  read under the sender's held read count. `route_document` in
+  `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
+  buyer RNC or cédula from that read with the sender's eligible Businesses
+  only. One match places the file and its read in that Business. A sale matches
+  the issuer's Business and a purchase matches the buyer's Business.
+- **None.** The file is held unread, with no read.
 
-Use the printed `https://<random>.trycloudflare.com` host in step 5. The tunnel
-exposes the whole local API, so keep it up only for the test session, then stop
-it with Ctrl-C and delete the callback URL in the Meta dashboard.
+## Held files
 
-## Real delivery test
+A held file is a private draft in the sender's own Personal partition, marked
+`whatsapp_held`, with one row in `whatsapp_held_files`. Row security lets a
+person read only their own rows. A held draft makes no record and does not
+appear in the document list. The row's `reason` is one of these:
 
-1. With outbound off, sign in on the web and call
-   `POST /api/v1/whatsapp/link-codes`. Open `wa_me_url` on your phone and send
-   the prefilled `CUADRAO <code>`. Proof: `GET /api/v1/whatsapp/link` shows
-   `linked: true` and your last four digits.
-2. Send one synthetic receipt photo. Proof: the API logs `WhatsApp message
-   settled` with `status=captured`, and `GET /api/v1/financial-documents`
-   lists a `saved` draft with `consent: false`. No preparation runs.
-3. Send the same photo again. Proof: no second draft.
-4. Turn outbound on and restart. Send a second synthetic receipt. Proof: the
-   phone receives the acknowledgement with the review link, and the link opens
-   the draft only when signed in as you. With receipt reading on and inline
-   preparation, the acknowledgement has no link and the follow-up carries it.
-5. `DELETE /api/v1/whatsapp/link`, then send a photo. Proof: no capture and a
-   "connect from the web app" reply.
-6. Stop the tunnel. Remove the callback URL. Logs never hold a phone number,
-   message text, media id or provider message id, only a digest prefix.
+| `reason` | When |
+| --- | --- |
+| `no_buyer_rnc` | The read found no match and no buyer RNC or cédula. |
+| `no_match` | The read found a buyer RNC or cédula that is not one of the sender's eligible Businesses. A Business the sender cannot reach and a number that no Business holds get this same reason, so a reason never shows that another Business exists. |
+| `two_matches` | More than one eligible Business matches. |
+| `no_eligible_business` | The sender had no eligible Business, so the file was not read. |
+| `held_read_cap` | The held read count for the day is spent. The read runs again the next Santo Domingo day. |
+| `read_failed` | The read failed, or the link or its consent changed before the read started. |
 
-## Cost and messaging limits
+The held read count allows `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` reads per
+person per Santo Domingo day (default 100). It counts only reads whose Business
+is unknown. `src/argus/domain/business/read_budget.py` owns it.
 
-- Messages a user sends to a business are not charged
-  ([Meta pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)).
-- Meta's pages disagree about replies. The main pricing page says non-template
-  replies inside the 24-hour customer service window are free. The
-  [pricing update page](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/non-template-messages)
-  says service messages are charged per message from October 1, 2026. Every
-  reply here answers the person's own message inside that window, and a test
-  sends at most a handful. Check the billing panel of the test account before
-  sending; the test account has no payment method on file.
-- Meta generates the test business number automatically
-  ([Meta business phone numbers](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers)).
-  Its recipient limit was not confirmed from a primary source; confirm it in
-  the API Setup panel before the test.
-- Outside the 24-hour window a message needs an approved template and may be
-  charged. Intake never starts a conversation, so it sends none.
-- Media URLs from Meta expire after 5 minutes. A 404 or 410 records the
-  delivery as `failed` and asks the person to resend. A resend captures
-  normally, and a redelivery of the same message retries the failed record.
+The sender works with held files in the same WhatsApp settings panel
+(`web/components/settings/WhatsAppHeldFiles.tsx`):
 
-## The Business destination
+- `GET /api/v1/whatsapp/held-files` lists each waiting file with its reason,
+  arrival, expiry, media type and preview link. It also lists the eligible
+  Businesses for the picker. It names no other Business.
+- `GET /api/v1/whatsapp/held-files/{held_id}/preview` returns the file. An
+  unread photo comes back as a copy rebuilt without its metadata.
+- `POST /api/v1/whatsapp/held-files/{held_id}/assign` moves the file to a
+  chosen Business through `DocumentsService.adopt`. It checks eligibility again
+  and refuses with 403 `business_permission_denied` when the sender lost it. A
+  file that was read keeps that read and is never read again. When the
+  Business has reads left today, the read moves from the held count to the
+  Business count. When the Business is at its limit, the read stays on the held
+  count, the file still lands, and the Business count does not go over. An
+  unread file starts one read in the Business.
 
-The founder chose separate Personal and Business spaces on October 8
-([slice plan, PR #910](https://github.com/lagarcess/argus/pull/910)).
+A held file that nobody assigns is erased, objects included, `PURGE_AFTER`
+after it arrived. `PURGE_AFTER` is seven days, in
+`src/argus/domain/business/contracts/deletion.py`.
 
-- Intake is on only while the Business pilot is on. Linking needs the person's
-  Business space: link codes and link status answer 404 `business_space_missing`
-  until the person starts it. Unlinking (`DELETE /api/v1/whatsapp/link`) is never
-  gated, so a person can end their link with the pilot or intake off. The sender link stores `destination_space_id`, filled from
-  `public.business_space_of` when the link is created.
-- A capture resolves the owner's space with `resolve_business_scope` and saves
-  the document in that space. If the link ends before the capture settles, the
-  message settles `rejected` with `sender_link_revoked`, keeps no connection and
-  gets the not-linked reply. `whatsapp_capture_same_space` refuses a captured
-  row whose connection is not in the active link's space.
-- The reply language is the sender link's `reply_language`, set from the web
-  language when the person created the link code.
-- The founder approved the reply copy in `whatsapp/replies.py` on October 8, 2026.
-- Founder decision, October 28, 2026: when the receipt is read inline right after
-  the acknowledgement, the acknowledgement drops the link. Approved copy:
-  "Recibido. Lo estoy leyendo." and "Received. I'm reading it." The follow-up
-  carries the review link. When the read does not settle or the follow-up
-  cannot be sent, the standard "captured" acknowledgement with the link is
-  sent instead, so every sender ends with a link.
+After the person unlinks, their held files stay until they assign them or the
+files expire, and the panel stays while any file waits. A read that already
+reached the provider finishes and places or holds its file. A held read that
+had not started does not run, and its file shows `read_failed`. No reply goes to
+a number after it is unlinked.
+
+## Replies
+
+Every reply answers the sender's own message inside WhatsApp's 24-hour service
+window. It uses the link's reply language: the web language at the time the
+person made the code. Cuadrao never sends a template and never starts a
+conversation. No reply carries a link. The words live in `REPLIES` in
+`src/argus/domain/ingestion/whatsapp/replies.py`. Replies go out only while
+`CUADRAO_WHATSAPP_OUTBOUND_ENABLED` is on.
+
+- **A new file.** The webhook marks the message as read. That is the only
+  thing the API sends for a file.
+- **Linking.** A linked number hears `linked`. A code that cannot link hears
+  `whatsapp_link_code_invalid`. Each number gets at most one of these per Santo
+  Domingo day. Any other message from an unlinked number gets no reply.
+- **Text from a linked number.** The guidance reply, at most once per Santo
+  Domingo day.
+- **Files.** The document worker sends one reply per forward. Files from one
+  sender join one group until a minute passes with no new file. While a file is
+  still being read, the reply waits, up to three minutes after the last file.
+  The reply then says how many files arrived, how many are in each Business's
+  Bandeja (up to five Businesses by name), how many wait without a Business,
+  how many were duplicates, which ones could not be received, how many will be
+  read tomorrow, and how many are still being read.
+- **Daily limit.** A reply that reports a file that was not received counts
+  toward `CUADRAO_WHATSAPP_REPLY_DAILY_LIMIT` per sender per UTC day (default
+  10). The last allowed one says that no more such notices go out that day.
+
+## Enviado por
+
+A WhatsApp receipt names the person linked to the sending number
+(`receipt_senders` in `src/argus/domain/business/sent_by.py`). When that person
+has no display name, it shows the last four digits. The link belongs to the
+person, so closing a Business leaves the link alone.
+
+## While WhatsApp is off
+
+`CUADRAO_WHATSAPP_INTAKE_ENABLED` is the one switch, and it is `false` by
+default. Intake also needs every WhatsApp credential, the document surface and
+document extraction. While intake is off:
+
+- The webhook and every signed-in WhatsApp route answer 404
+  `whatsapp_unavailable`, except `DELETE /api/v1/whatsapp/link` and
+  `DELETE /api/v1/whatsapp/ai-consent`.
+- The WhatsApp settings panel and the WhatsApp row in Agregar do not show.
+- The API runs no WhatsApp work. The document worker sends no reply, runs no
+  held read and erases no held file.
+- Past receipts keep their WhatsApp channel and Enviado por.
+
+## Where the code lives
+
+| Part | Owner |
+| --- | --- |
+| Settings and the switch | `src/argus/domain/ingestion/whatsapp/config.py` |
+| Webhook and signed-in routes | `src/argus/api/routers/whatsapp.py` |
+| Startup, surface gate and destination | `src/argus/api/whatsapp.py` |
+| Claim, link check, download and settle | `src/argus/domain/ingestion/whatsapp/intake.py` |
+| Sender links, codes and messages | `src/argus/domain/ingestion/whatsapp/store_postgres.py` |
+| Eligible Businesses | `src/argus/domain/ingestion/whatsapp/senders.py` |
+| Routing rule | `src/argus/domain/ingestion/whatsapp/routing.py` |
+| Held files and their expiry | `src/argus/domain/ingestion/whatsapp/held.py` |
+| Held read count and hand-over | `src/argus/domain/business/read_budget.py` |
+| Assignment, and routing after a held read | `DocumentsService` in `src/argus/domain/ingestion/documents/service.py` |
+| Reply words | `src/argus/domain/ingestion/whatsapp/replies.py` |
+| Reply grouping | `src/argus/domain/ingestion/whatsapp/reply_groups.py` and `reply_groups_postgres.py` |
+| Worker passes | `src/argus/domain/ingestion/whatsapp/document_step.py` and `workflows/document_worker.py` |
+| Settings panel | `web/components/settings/WhatsAppLinkModal.tsx` and `WhatsAppHeldFiles.tsx` |

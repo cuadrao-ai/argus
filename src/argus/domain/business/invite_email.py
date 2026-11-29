@@ -13,6 +13,7 @@ from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from argus.domain.business.access import AccessInvite, normalize_email
+from argus.domain.business.roles import BusinessRole
 from argus.domain.resend_email import send_resend_email
 
 _MONTHS = (
@@ -67,6 +68,7 @@ def render_invite_email(
     *,
     owner_name: str,
     business_name: str,
+    requested_role: BusinessRole,
     expires_at: datetime,
     sign_in_origin: str,
     asset_origin: str | None = None,
@@ -78,6 +80,7 @@ def render_invite_email(
     artifact = json.loads(
         Path(__file__).with_name("business_invite_email.generated.json").read_text()
     )
+    template = artifact["templates"][requested_role.value]
     values = {
         "ownerName": owner_name,
         "businessName": business_name,
@@ -97,7 +100,7 @@ def render_invite_email(
             lambda match: html.escape(replacements[match[0]], quote=True)
             if field == "html"
             else replacements[match[0]],
-            artifact[field],
+            template[field],
         )
 
     return InviteEmail(
@@ -108,9 +111,12 @@ def render_invite_email(
 def invite_path(invite: AccessInvite) -> str:
     """Where in the app this invite's email points: the same on every send.
     An address with no account yet lands on sign-up, any other on sign-in."""
+    from argus.domain.business.invite_landing import landing_code
 
     entry = "" if invite.has_account else "&auth=signup"
-    return f"/biz?invite={quote(invite.id, safe='')}{entry}"
+    code = landing_code(invite.id, invite.expires_at)
+    private = f"#invite_preview={code}" if code is not None else ""
+    return f"/biz?invite={quote(invite.id, safe='')}{entry}{private}"
 
 
 def send_invite_email(
@@ -124,6 +130,7 @@ def send_invite_email(
     message = render_invite_email(
         owner_name=owner_name,
         business_name=business_name,
+        requested_role=invite.requested_role,
         expires_at=invite.expires_at,
         sign_in_origin=sign_in_origin,
         path=invite_path(invite),

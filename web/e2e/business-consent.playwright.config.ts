@@ -5,7 +5,7 @@ const port = Number(process.env.PLAYWRIGHT_PORT ?? 3198);
 
 export default defineConfig({
   testDir: ".",
-  testMatch: ["business-consent.spec.ts", "business-receiving-channels.spec.ts"],
+  testMatch: ["business-access-lost.spec.ts", "business-consent.spec.ts", "business-receiving-channels.spec.ts"],
   outputDir: "../temp/consent-results",
   workers: 1,
   retries: 0,
@@ -15,7 +15,7 @@ export default defineConfig({
     ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
   },
   webServer: {
-    command: `node scripts/copy-support-address.mjs && node node_modules/next/dist/bin/next dev --webpack --port ${port}`,
+    command: `node node_modules/next/dist/bin/next dev --webpack --port ${port}`,
     cwd: path.resolve(__dirname, ".."),
     url: `http://localhost:${port}/biz`,
     timeout: 120_000,

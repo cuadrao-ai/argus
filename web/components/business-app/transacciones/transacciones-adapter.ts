@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/argus-api-transport";
+import { apiFetch, type AccountRequestOptions } from "@/lib/argus-api-transport";
 import type { BusinessAccount, BusinessExpense, BusinessOverview, BusinessWorkspaceInfo } from "@/lib/business-api";
 import { todayIso } from "../business-format";
 import { expensePanel } from "../business-expense-target";
@@ -265,7 +265,7 @@ export function decisionProblem(error: unknown): DecisionProblem {
 /** Cargar más with a cursor the server no longer takes: the list changed under it. */
 export const listChanged = (error: unknown) => (error as { code?: unknown } | null)?.code === "invalid_cursor";
 
-type Fetch = <T>(path: string, init?: RequestInit) => Promise<T>;
+type Fetch = <T>(path: string, init?: AccountRequestOptions) => Promise<T>;
 
 /** The bank routes answer 404 while bank matching is off on the server, or the Business store is not durable. */
 const bankRoutesOff = (error: unknown) => (error as { status?: unknown } | null)?.status === 404;
@@ -302,7 +302,7 @@ export function createBankTransaccionesSource(fetchJson: Fetch = apiFetch, recor
       if (request.cursor) query.set("cursor", request.cursor);
       let page: MovementsPage;
       try {
-        page = parseMovementsPage(await fetchJson<unknown>(`/business/bank/movements?${query}`));
+        page = parseMovementsPage(await fetchJson<unknown>(`/business/bank/movements?${query}`, { businessRead: "resource" }));
       } catch (error) {
         if (records && bankRoutesOff(error)) return records.load(request);
         throw error;
@@ -318,7 +318,7 @@ export function createBankTransaccionesSource(fetchJson: Fetch = apiFetch, recor
       });
     },
     async history(movementId) {
-      return parseHistory(await fetchJson<unknown>(line(movementId, "history")));
+      return parseHistory(await fetchJson<unknown>(line(movementId, "history"), { businessRead: "resource" }));
     },
   };
 }
@@ -327,7 +327,7 @@ export function createBankTransaccionesSource(fetchJson: Fetch = apiFetch, recor
 export function readVentas(fetchJson: Fetch = apiFetch) {
   return async (from: string, to: string | null): Promise<BusinessExpense[]> => {
     const query = new URLSearchParams(to === null ? { from, kind: "income" } : { from, to, kind: "income" });
-    return (await fetchJson<{ items: BusinessExpense[] }>(`/business/expenses?${query}`)).items;
+    return (await fetchJson<{ items: BusinessExpense[] }>(`/business/expenses?${query}`, { businessRead: "collection" })).items;
   };
 }
 

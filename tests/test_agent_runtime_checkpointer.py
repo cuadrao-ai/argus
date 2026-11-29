@@ -1,75 +1,18 @@
 from __future__ import annotations
 
-from argus.agent_runtime.state.models import (
-    ArtifactReference,
-    ConfirmationPayload,
-    ConversationMessage,
-    RunState,
-    StrategySummary,
-    TaskSnapshot,
-)
+from argus.agent_runtime.state.models import ConfirmationPayload, StrategySummary
 from argus.api import state as api_state
 
 
-def test_agent_runtime_checkpointer_serializes_runtime_state() -> None:
-    checkpointer = api_state.build_agent_runtime_checkpointer()
-    run_state = RunState.new(
-        current_user_message="Run backtest",
-        recent_thread_history=[
-            ConversationMessage(
-                role="user",
-                content="try dca on BTC over the last 6 months",
-            ),
-        ],
-    )
-
-    serialized = checkpointer.serde.dumps_typed(run_state)
-    restored = checkpointer.serde.loads_typed(serialized)
-
-    assert restored.current_user_message == "Run backtest"
-    assert restored.recent_thread_history[0].content.startswith("try dca")
-
-
-def test_agent_runtime_postgres_checkpointer_uses_runtime_serde() -> None:
+def test_checkpoint_serializer_round_trips_plain_values() -> None:
     serde = api_state.build_agent_runtime_checkpoint_serde()
-    run_state = RunState.new(
-        current_user_message="Run backtest",
-        recent_thread_history=[
-            ConversationMessage(role="user", content="buy AAPL weekly"),
-        ],
-    )
+    payload = {"status": "ready", "count": 0, "note": None}
 
-    serialized = serde.dumps_typed(run_state)
+    serialized = serde.dumps_typed(payload)
     restored = serde.loads_typed(serialized)
 
-    assert restored.current_user_message == "Run backtest"
-    assert restored.recent_thread_history[0].content == "buy AAPL weekly"
-
-
-def test_agent_runtime_checkpointer_serializes_artifact_spine() -> None:
-    checkpointer = api_state.build_agent_runtime_checkpointer()
-    snapshot = TaskSnapshot(
-        latest_backtest_result_reference=ArtifactReference(
-            artifact_kind="backtest_result",
-            artifact_id="run-1",
-            artifact_status="completed",
-            metadata={"symbols": ["TSLA"], "benchmark_symbol": "SPY"},
-        ),
-        artifact_references=[
-            ArtifactReference(
-                artifact_kind="confirmation",
-                artifact_id="confirmation-1",
-                artifact_status="active",
-            )
-        ],
-    )
-
-    serialized = checkpointer.serde.dumps_typed(snapshot)
-    restored = checkpointer.serde.loads_typed(serialized)
-
-    assert restored.latest_backtest_result_reference is not None
-    assert restored.latest_backtest_result_reference.artifact_id == "run-1"
-    assert restored.artifact_references[0].artifact_kind == "confirmation"
+    assert serialized[0] == "msgpack"
+    assert restored == payload
 
 
 def test_confirmation_payload_preserves_validated_launch_payload() -> None:

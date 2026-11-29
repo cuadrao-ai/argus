@@ -2,7 +2,8 @@
 
 Only ``messages`` changes for the configured business number are read. Text,
 image and document messages become typed values. Other message types and
-delivery statuses are counted. Failed statuses retain safe diagnostics.
+delivery statuses are counted. Non-message changes are counted without
+validating their values. Failed statuses retain safe diagnostics.
 Unknown fields are ignored rather than rejected.
 """
 
@@ -12,7 +13,14 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 
 class PayloadInvalid(ValueError):
@@ -57,6 +65,11 @@ class _Value(_Loose):
 class _Change(_Loose):
     field: str
     value: _Value | None = None
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _messages_value(cls, value: object, info: ValidationInfo) -> object:
+        return value if info.data.get("field") == "messages" else None
 
 
 class _Entry(_Loose):
@@ -175,7 +188,10 @@ def parse_delivery(body: bytes, *, phone_number_id: str) -> Delivery:
     ignored = statuses = other = 0
     for entry in envelope.entry:
         for change in entry.changes:
-            if change.field != "messages" or change.value is None:
+            if change.field != "messages":
+                other += 1
+                continue
+            if change.value is None:
                 continue
             value = change.value
             if value.metadata.phone_number_id != phone_number_id:

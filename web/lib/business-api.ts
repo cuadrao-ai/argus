@@ -3,13 +3,15 @@ import type { Purchase606, RecordsCurrency } from "./business-reports-api";
 import type { BusinessEmailDelivery, BusinessEmailDetail, BusinessEmailIntake } from "./business-email";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
-import { apiFetch, apiFetchIfChanged, CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
+import { apiFailure, apiFetch, apiFetchIfChanged, CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
 import type { ArgusLanguage } from "./language-features";
 import type { PersonName } from "./person-name";
 import type { SentBy } from "./sent-by";
 import { LISTO_GAPS, readBusinessDossier, type BusinessApprovalAction, type BusinessDossier, type BusinessDuplicateDecision, type BusinessFactPatch, type BusinessMontosReview, type BusinessRecordContext, type ListoGap, type RecordReadiness, type ShownSuggestions } from "./business-dossier";
 import type { DgiiDeclaration } from "./business-dgii";
+import { onBusinessReadFailure } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
+import { resendRefusalSchema, type ResendRefusal } from "./business-invite-resend";
 import { businessSettingsRequest } from "./business-profile-api";
 
 /**
@@ -101,7 +103,7 @@ export type DocumentDeleteAccess = { deleted?: DocumentDeletion | null; delete_a
 export type ReceiptReading = { scope_version: number; enabled: boolean; available: boolean; can_change: boolean; disclosure: string; disclosure_token: string | null; route: { gateway: string; interpretation: { model: string }[]; reply: unknown[] } | null; consented_at: string | null; revoked_at: string | null };
 
 export function getReceiptActivity(signal?: AbortSignal): Promise<ReceiptActivityCounts> {
-  return apiFetch("/business/receipt-activity", { signal });
+  return apiFetch("/business/receipt-activity", { signal, businessRead: "collection" });
 }
 export function setReceiptReading(reading: ReceiptReading, enabled: boolean, language: ArgusLanguage, signal?: AbortSignal): Promise<ReceiptReading> {
   return apiFetch("/business/receipt-reading", { method: "POST", signal, headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ enabled, scope_version: reading.scope_version, disclosure_token: reading.disclosure_token, language }) });
@@ -225,7 +227,7 @@ function fetchDossier(path: string, options?: Parameters<typeof apiFetch>[1]): P
 }
 
 export async function getBusinessDossier(draftId: string): Promise<BusinessDossier> {
-  return fetchDossier(`/business/drafts/${encodeURIComponent(draftId)}/dossier`);
+  return fetchDossier(`/business/drafts/${encodeURIComponent(draftId)}/dossier`, { businessRead: "resource" });
 }
 
 export async function reviewBusinessDraft(draftId: string, version: number, facts: BusinessFactPatch, idempotencyKey: string): Promise<BusinessDossier> {
@@ -515,7 +517,7 @@ export async function captureBusinessNote(input: BusinessCaptureInput, key: stri
 export async function listBusinessCaptures(query = "", limit = 20, view: "inbox" | "all" | "eliminados" = "all", offset = 0): Promise<BusinessCapturePage> {
   const params = new URLSearchParams({ q: query, limit: String(limit), view });
   if (offset) params.set("offset", String(offset));
-  return apiFetch<BusinessCapturePage>(`/business/captures?${params}`);
+  return apiFetch<BusinessCapturePage>(`/business/captures?${params}`, { businessRead: "collection" });
 }
 
 
@@ -634,7 +636,7 @@ export function acceptBusinessConsent(version: string): Promise<BusinessConsent>
 }
 
 export async function getBusinessWorkspace(language: ArgusLanguage = "en"): Promise<BusinessWorkspaceInfo> {
-  return apiFetch(`/business/workspace?language=${encodeURIComponent(language)}`);
+  return apiFetch(`/business/workspace?language=${encodeURIComponent(language)}`, { businessRead: "collection" });
 }
 
 export async function getBusinessOverview(
@@ -642,7 +644,7 @@ export async function getBusinessOverview(
   to: string | null,
 ): Promise<BusinessOverview> {
   const query = new URLSearchParams(to === null ? { from } : { from, to });
-  return apiFetch(`/business/overview?${query}`);
+  return apiFetch(`/business/overview?${query}`, { businessRead: "collection" });
 }
 
 export type ListoItem = { draft_id: string; version: number };
@@ -656,13 +658,13 @@ export function approveBusinessListos(items: readonly ListoItem[], idempotencyKe
 export type ReceiptPage = { items: ReceiptSummary[]; activity: ReceiptActivityCounts; version?: string | null };
 
 export async function getBusinessReceiptPage(view: "inbox" | "all", signal?: AbortSignal): Promise<ReceiptPage> {
-  const answer = await apiFetchIfChanged<ReceiptPage>(`/business/receipts?view=${view}`, null, { signal });
+  const answer = await apiFetchIfChanged<ReceiptPage>(`/business/receipts?view=${view}`, null, { signal, businessRead: "collection" });
   return { ...answer!.body, version: answer!.version };
 }
 
 /** The Bandeja page when the Business's lists changed since `known`; null when they did not. */
 export async function getBusinessReceiptChanges(known: string | null, signal?: AbortSignal): Promise<ReceiptPage | null> {
-  const answer = await apiFetchIfChanged<ReceiptPage>("/business/receipts?view=inbox", known, { signal });
+  const answer = await apiFetchIfChanged<ReceiptPage>("/business/receipts?view=inbox", known, { signal, businessRead: "collection" });
   return answer && { ...answer.body, version: answer.version };
 }
 
@@ -670,17 +672,17 @@ export async function listBusinessReceipts(
   view: "inbox" | "all",
 ): Promise<ReceiptSummary[]> {
   const page = await apiFetch<{ items: ReceiptSummary[] }>(
-    `/business/receipts?view=${view}`,
+    `/business/receipts?view=${view}`, { businessRead: "collection" },
   );
   return page.items;
 }
 
 export async function getBusinessReceipt(id: string, signal?: AbortSignal): Promise<ReceiptDetail> {
-  return apiFetch(`/business/receipts/${encodeURIComponent(id)}`, { signal });
+  return apiFetch(`/business/receipts/${encodeURIComponent(id)}`, { signal, businessRead: "resource" });
 }
 
 export async function getBusinessExpense(expenseId: string): Promise<BusinessExpenseDetail> {
-  return apiFetch<BusinessExpenseDetail>(`/business/expenses/${encodeURIComponent(expenseId)}`);
+  return apiFetch<BusinessExpenseDetail>(`/business/expenses/${encodeURIComponent(expenseId)}`, { businessRead: "resource" });
 }
 
 export async function listBusinessExpenses(
@@ -689,7 +691,7 @@ export async function listBusinessExpenses(
 ): Promise<BusinessExpense[]> {
   const query = new URLSearchParams(to === null ? { from } : { from, to });
   const page = await apiFetch<{ items: BusinessExpense[] }>(
-    `/business/expenses?${query}`,
+    `/business/expenses?${query}`, { businessRead: "collection" },
   );
   return page.items;
 }
@@ -793,6 +795,7 @@ export type ReceiptFilePurpose = "preview" | "source";
 export async function fetchBusinessReceiptSource(id: string, options: { purpose?: ReceiptFilePurpose; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Blob> {
   const generation = browserAuthGeneration();
   const grant = getChosenGrant();
+  const report = onBusinessReadFailure("resource", grant);
   const requireScope = () => {
     options.signal?.throwIfAborted();
     requireBrowserAuthGeneration(generation);
@@ -805,7 +808,12 @@ export async function fetchBusinessReceiptSource(id: string, options: { purpose?
     `${CUADRAO_API_BASE_URL}/business/receipts/${encodeURIComponent(id)}/${options.purpose ?? "source"}`,
     { credentials: "include", cache: "no-store", headers: argusApiRequestHeaders(undefined, authHeaders, grant), signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout },
   );
-  if (!response.ok) throw new Error(`API error ${response.status}`);
+  if (!response.ok) {
+    const error = await apiFailure(response, generation);
+    requireScope();
+    report(error);
+    throw error;
+  }
   const blob = await response.blob();
   requireScope();
   return blob;
@@ -831,7 +839,7 @@ export async function confirmBusinessReceipt(
 }
 
 export async function getBusinessEmailIntake(): Promise<BusinessEmailIntake> {
-  return apiFetch("/business/email");
+  return apiFetch("/business/email", { businessRead: "resource" });
 }
 
 export async function createBusinessEmailAddress(): Promise<BusinessEmailIntake> {
@@ -839,12 +847,12 @@ export async function createBusinessEmailAddress(): Promise<BusinessEmailIntake>
 }
 
 export async function listBusinessEmailDeliveries(): Promise<BusinessEmailDelivery[]> {
-  const page = await apiFetch<{ items: BusinessEmailDelivery[] }>("/business/email/deliveries");
+  const page = await apiFetch<{ items: BusinessEmailDelivery[] }>("/business/email/deliveries", { businessRead: "collection" });
   return page.items;
 }
 
 export async function getBusinessEmailDelivery(id: string): Promise<BusinessEmailDetail> {
-  return apiFetch(`/business/email/deliveries/${encodeURIComponent(id)}`);
+  return apiFetch(`/business/email/deliveries/${encodeURIComponent(id)}`, { businessRead: "resource" });
 }
 
 export async function retryBusinessEmailDelivery(id: string): Promise<{ id: string }> {
@@ -868,6 +876,7 @@ export type BusinessAccessGrant = {
 };
 export type BusinessAccessInvite = { id: string; email: string; created_at: string; expires_at: string; state: "pending" | "expired"; requested_role?: BusinessRole;
   /** Seconds the server asks to wait before Reenviar, counted from its answer. */
+  resend_refusal?: ResendRefusal | null;
   resend_wait_seconds?: number };
 export type BusinessAccess = {
   grants: BusinessAccessGrant[];
@@ -879,13 +888,13 @@ const businessRole = z.enum(["owner","admin","editor","viewer"]);
 const permission = z.enum(["read","prepare","approve","manage","download","export","assign_owner"]);
 const accessProjection = z.object({
   grants:z.array(z.object({id:z.string(),email:z.string().nullable(),display_name:z.string().nullable(),capabilities:z.array(z.enum(["read","prepare","approve"])),created_at:z.string(),owner:z.boolean(),business_role:businessRole.optional(),permissions:z.array(permission).optional()}).passthrough()),
-  invites:z.array(z.object({id:z.string(),email:z.string(),created_at:z.string(),expires_at:z.string(),state:z.enum(["pending","expired"]),requested_role:businessRole.optional(),resend_wait_seconds:z.number().int().nonnegative().optional()})),
+  invites:z.array(z.object({id:z.string(),email:z.string(),created_at:z.string(),expires_at:z.string(),state:z.enum(["pending","expired"]),requested_role:businessRole.optional(),resend_refusal:resendRefusalSchema.nullish(),resend_wait_seconds:z.number().int().nonnegative().optional()})),
   invite_delivery:z.enum(["not_configured","accepted","failed","uncertain"]).nullable().optional(),
   invitations_available: z.boolean().optional().default(false),
 });
 
 export async function getBusinessAccess(): Promise<BusinessAccess> {
-  return accessProjection.parse(await businessSettingsRequest("/business/access"));
+  return accessProjection.parse(await businessSettingsRequest("/business/access", { businessRead: "resource" }));
 }
 
 /** Create a pending invitation with the requested canonical role. */
@@ -933,5 +942,5 @@ const inheritedSchema = z.object({ field: z.enum(["net_amount", "itbis", "legal_
 const amountsPreviewSchema = z.object({ net_amount: z.object({ amount: z.string().nullable(), source: z.enum(["read", "calculated", "edited"]).nullable(), calculated: z.string().nullable().optional() }), mismatch: z.object({ code: z.literal("amounts_mismatch"), difference: z.string() }).nullable(), inheritance: z.record(z.string(), inheritedSchema), dgii_calculated: z.object({ billed_amount: z.string(), itbis_advance: z.string().nullable() }).nullable().optional() });
 export type BusinessAmountsPreview = z.infer<typeof amountsPreviewSchema>;
 export async function previewBusinessAmounts(draftId: string, version: number, amounts: BusinessAmountsPreviewInput): Promise<BusinessAmountsPreview> {
-  return amountsPreviewSchema.parse(await apiFetch<unknown>(`/business/drafts/${encodeURIComponent(draftId)}/amounts-preview`, { method: "POST", body: JSON.stringify({ version, ...amounts }) }));
+  return amountsPreviewSchema.parse(await apiFetch<unknown>(`/business/drafts/${encodeURIComponent(draftId)}/amounts-preview`, { businessRead: "resource", method: "POST", body: JSON.stringify({ version, ...amounts }) }));
 }

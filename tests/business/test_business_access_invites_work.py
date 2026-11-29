@@ -199,6 +199,7 @@ def test_reenviar_inside_the_cooldown_is_refused_with_the_seconds_left(
     assert refused.json()["context"] == {"retry_after_seconds": 40}
     assert refused.headers["Retry-After"] == "40"
     assert _pending(alice)["resend_wait_seconds"] == 40
+    assert _pending(alice)["resend_refusal"] == "business_invite_resend_cooldown"
     assert len(invites_on) == 1
 
 
@@ -226,6 +227,7 @@ def test_reenviar_past_the_send_cap_of_one_invite_is_refused(
         assert _resend(alice, invite["invite_id"]).status_code == 200
     _later(monkeypatch, minutes=6)
 
+    assert _pending(alice)["resend_refusal"] == "business_invite_send_cap_reached"
     refused = _resend(alice, invite["invite_id"])
 
     assert refused.status_code == 429, refused.text
@@ -245,12 +247,20 @@ def test_reenviar_past_the_daily_cap_of_the_business_is_refused(
     assert _resend(alice, first).status_code == 200
     assert _resend(alice, second).status_code == 200
 
+    response = alice.client.get("/api/v1/business/access", headers=alice.auth)
+    assert response.status_code == 200, response.text
+    assert {i["resend_refusal"] for i in response.json()["invites"]} == {
+        "business_invite_daily_cap_reached"
+    }
     refused = _resend(alice, third)
 
     assert refused.status_code == 429, refused.text
     assert refused.json()["code"] == "business_invite_daily_cap_reached"
     assert len(invites_on) == 5
     _later(monkeypatch, days=1, minutes=3)
+    refreshed = alice.client.get("/api/v1/business/access", headers=alice.auth)
+    assert refreshed.status_code == 200, refreshed.text
+    assert all(i["resend_refusal"] is None for i in refreshed.json()["invites"])
     assert _resend(alice, third).status_code == 200
 
 
@@ -299,6 +309,7 @@ def test_the_email_link_carries_the_invite_and_the_right_door() -> None:
     message = render_invite_email(
         owner_name="Ana",
         business_name="Colmado La Esquina",
+        requested_role=new.requested_role,
         expires_at=new.expires_at,
         sign_in_origin="https://app.example.test",
         path=invite_path(new),

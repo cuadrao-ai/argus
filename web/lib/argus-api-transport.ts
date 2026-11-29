@@ -1,9 +1,10 @@
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { getChosenGrant, grantHeader } from "./business-grant";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
+import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import { publicApiUrl } from "./public-env";
 
-export type AccountRequestOptions = RequestInit & { expectedUserId?: string };
+export type AccountRequestOptions = RequestInit & { expectedUserId?: string; businessRead?: BusinessReadScope };
 
 export const CUADRAO_API_BASE_URL = (() => {
   const configured = publicApiUrl();
@@ -64,11 +65,12 @@ export function serverRequestId(response: Response, body: Record<string, unknown
   return typeof id === "string" && id ? id : undefined;
 }
 
-async function apiResponse(path: string, options?: AccountRequestOptions): Promise<{ response: Response; generation: number }> {
-  const { expectedUserId, ...requestOptions } = options ?? {};
+async function apiResponse(path: string, options?: AccountRequestOptions, allowUnchanged = false): Promise<{ response: Response; generation: number }> {
+  const { expectedUserId, businessRead, ...requestOptions } = options ?? {};
   const generation = browserAuthGeneration();
   // Read before the auth await: a Business switch in that gap must not redirect the request.
   const grant = carriesChosenGrant(path) ? getChosenGrant() : null;
+  const report = businessRead && onBusinessReadFailure(businessRead, grant);
   const authHeaders = await authenticatedRequestHeaders(expectedUserId);
   requireBrowserAuthGeneration(generation);
   requestOptions.signal?.throwIfAborted();
@@ -79,13 +81,19 @@ async function apiResponse(path: string, options?: AccountRequestOptions): Promi
     headers: argusApiRequestHeaders(requestOptions.headers, authHeaders, grant),
   });
   requireBrowserAuthGeneration(generation);
+  if (!response.ok && !(allowUnchanged && response.status === 304)) {
+    const error = await apiFailure(response, generation);
+    if (!requestOptions.signal?.aborted) report?.(error);
+    throw error;
+  }
   return { response, generation };
 }
 
-async function apiFailure(response: Response, generation: number): Promise<Error> {
-  const body = await response.json().catch(() => ({}));
+export async function apiFailure(response: Response, generation: number) {
+  const raw: unknown = await response.json().catch(() => null);
   requireBrowserAuthGeneration(generation);
-  const detail = (body as { detail?: unknown }).detail;
+  const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const detail = body.detail;
   const errorMsg =
     typeof detail === "object" && detail !== null
       ? ((detail as { title?: unknown }).title as string)
@@ -95,10 +103,9 @@ async function apiFailure(response: Response, generation: number): Promise<Error
     (errorMsg as string) ?? `API error ${response.status}`,
   ) as Error & { status: number; code: string; context?: unknown; requestId?: string };
   error.status = response.status;
-  error.requestId = serverRequestId(response, body as Record<string, unknown>);
-  error.code =
-    ((body as Record<string, unknown>).code as string) ?? "unknown";
-  error.context = (body as Record<string, unknown>).context;
+  error.requestId = serverRequestId(response, body);
+  error.code = typeof body.code === "string" ? body.code : "unknown";
+  error.context = body.context;
   return error;
 }
 
@@ -107,7 +114,6 @@ export async function apiFetch<T>(
   options?: AccountRequestOptions,
 ): Promise<T> {
   const { response, generation } = await apiResponse(path, options);
-  if (!response.ok) throw await apiFailure(response, generation);
   const body = await response.json() as T;
   requireBrowserAuthGeneration(generation);
   return body;
@@ -128,9 +134,8 @@ export async function apiFetchIfChanged<T>(
     // The version is compared by the server alone; the browser's own cache stays out of it.
     cache: "no-store",
     headers: known ? { ...Object.fromEntries(new Headers(options?.headers)), "If-None-Match": known } : options?.headers,
-  });
+  }, true);
   if (response.status === 304) return null;
-  if (!response.ok) throw await apiFailure(response, generation);
   const body = await response.json() as T;
   requireBrowserAuthGeneration(generation);
   return { body, version: response.headers.get("ETag") };

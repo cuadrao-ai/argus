@@ -123,6 +123,63 @@ test("Descargar asks where to save, then the panel closes and the island shows t
   assert.equal(downloadButton()!.getAttribute("aria-busy"), null);
 });
 
+test("retiring while Save As is open forgets the late choice and a new export can finish", async () => {
+  const page = await registros();
+  const save = savePicker();
+  await page.open();
+  await page.click(downloadButton());
+  await act(async () => page.exportJob.retire());
+  await save.pick();
+  assert.equal(page.exportJob.snapshot().state.kind, "idle");
+  assert.deepEqual(save.written, []);
+  assert.deepEqual(save.removed, []);
+  assert.equal(page.toasts().textContent, "");
+
+  await page.open();
+  await page.click(downloadButton());
+  await save.pick();
+  await page.answer();
+  await page.settle(() => page.exportJob.snapshot().state.kind === "done");
+  assert.deepEqual(save.written, [2]);
+  assert.equal(page.exportCalls(), 1);
+});
+
+test("retiring a held export ignores the late bytes and never downloads or toasts", async () => {
+  const page = await registros();
+  await page.open();
+  await page.click(downloadButton());
+  await page.settle(() => page.exportJob.snapshot().state.kind === "preparing");
+  await act(async () => page.exportJob.retire());
+  await page.answer();
+  assert.equal(page.exportJob.snapshot().state.kind, "idle");
+  assert.equal(page.downloads.length, 0);
+  assert.equal(page.toasts().textContent, "");
+});
+
+test("retiring during a write leaves the chosen file in place and blocks the commit and download fallback", async () => {
+  const page = await registros();
+  let finishWrite: (() => void) | undefined;
+  const calls: string[] = [];
+  Object.assign(window, { showSaveFilePicker: async () => ({
+    createWritable: async () => ({
+      write: () => new Promise<void>((resolve) => { finishWrite = resolve; }),
+      close: async () => { calls.push("close"); },
+      abort: async () => { calls.push("abort"); },
+    }),
+    getFile: async () => new Blob([]),
+    remove: async () => { calls.push("remove"); },
+  }) });
+  await page.open();
+  await page.click(downloadButton());
+  await page.answer();
+  await page.settle(() => !!finishWrite);
+  await act(async () => { page.exportJob.retire(); finishWrite!(); });
+  assert.deepEqual(calls, ["abort"]);
+  assert.equal(page.exportJob.snapshot().state.kind, "idle");
+  assert.equal(page.downloads.length, 0);
+  assert.equal(page.toasts().textContent, "");
+});
+
 test("done: the island shows its check with no words and closes, and the toast says Guardado", async () => {
   const page = await registros();
   const save = savePicker();
