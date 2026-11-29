@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterAll, afterEach, beforeAll, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { GrantedSpace, ReceiptSummary } from "@/lib/business-api";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
@@ -51,7 +51,7 @@ async function mount(language: "es-419" | "en" = "es-419", panel: BusinessContex
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const render = () => act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Inbox /></BusinessContext.Provider></I18nextProvider>); });
   cleanup = async () => { await act(async () => root.unmount()); host.remove(); };
-  const wait = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+  const wait = () => act(async () => { if (jest.isFakeTimers()) jest.advanceTimersByTime(40); else await new Promise(resolve => setTimeout(resolve, 40)); });
   const alert = () => host.querySelector<HTMLElement>('[role="alert"]');
   const titles = () => [...host.querySelectorAll('[data-testid="reception-row"]')].map(row => row.textContent ?? "");
   const allReads = () => calls.filter(view => view === "all").length;
@@ -154,7 +154,7 @@ test("a server failure offers Reintentar and recovers on retry", async () => {
 const arrivedTitles = (page: Awaited<ReturnType<typeof mount>>) => [...page.host.querySelectorAll('[data-testid="reception-row"][data-arrived="true"]')].map(row => row.textContent ?? "");
 const later = (page: Awaited<ReturnType<typeof mount>>, id: string, minutes: number): ReceiptSummary => ({ ...page.receipt(id), received_at: new Date(Date.parse(page.receipts()[0].received_at) + minutes * 60000).toISOString() });
 
-const past = async (page: Awaited<ReturnType<typeof mount>>, ms: number) => page.act(async () => { await new Promise(resolve => setTimeout(resolve, ms + 100)); });
+const past = async (page: Awaited<ReturnType<typeof mount>>, ms: number) => page.act(async () => { jest.advanceTimersByTime(ms + 100); });
 const grouped = (item: ReceiptSummary, group: "reading" | "attention"): ReceiptSummary => ({ ...item, bandeja_group: { group, reason: null, draft_id: null, version: null } });
 
 for (const language of ["es-419", "en"] as const) test(`a new arrival lands at the top on its own, marked, with no bar to press in ${language}`, async () => {
@@ -173,17 +173,20 @@ test("the mark starts when the row first shows in the view the person is on, the
   const { ARRIVAL_HIGHLIGHT_MS } = await import("@/components/business-app/foundation/list-arrivals");
   const page = await mount();
   await page.start();
-  await page.act(async () => page.host.querySelector<HTMLElement>("#reception-tab-attention")!.click());
-  await page.tick([grouped(page.receipts()[0], "attention"), grouped(later(page, "dos", 1), "reading")]);
-  assert.doesNotMatch(page.titles().join("|"), /Recibo dos/, "a document still being read is not in this view");
-  await past(page, ARRIVAL_HIGHLIGHT_MS);
-  await page.tick(page.receipts().map(item => grouped(item, "attention")));
-  assert.match(page.titles()[0], /Recibo dos/);
-  assert.match(arrivedTitles(page).join("|"), /Recibo dos/, "the mark waited for the row to show");
-  await past(page, ARRIVAL_HIGHLIGHT_MS);
-  assert.deepEqual(arrivedTitles(page), [], "the mark goes away by itself");
-  assert.equal(page.titles().length, 2);
-}, 20000);
+  jest.useFakeTimers();
+  try {
+    await page.act(async () => page.host.querySelector<HTMLElement>("#reception-tab-attention")!.click());
+    await page.tick([grouped(page.receipts()[0], "attention"), grouped(later(page, "dos", 1), "reading")]);
+    assert.doesNotMatch(page.titles().join("|"), /Recibo dos/, "a document still being read is not in this view");
+    await past(page, ARRIVAL_HIGHLIGHT_MS);
+    await page.tick(page.receipts().map(item => grouped(item, "attention")));
+    assert.match(page.titles()[0], /Recibo dos/);
+    assert.match(arrivedTitles(page).join("|"), /Recibo dos/, "the mark waited for the row to show");
+    await past(page, ARRIVAL_HIGHLIGHT_MS);
+    assert.deepEqual(arrivedTitles(page), [], "the mark goes away by itself");
+    assert.equal(page.titles().length, 2);
+  } finally { jest.useRealTimers(); }
+});
 
 test("a row that lands out of sight is marked when the person reaches it", async () => {
   const page = await mount();
