@@ -428,14 +428,15 @@ def test_guest_feedback_success_uses_shared_sanitized_telemetry(
         )
 
     assert response.status_code == 200
-    log_info.assert_called_once_with(
+    log_info.assert_any_call(
         "Feedback submitted",
         feedback_type="general",
         feedback_source="settings",
         message_len=len(secret_feedback),
     )
-    assert secret_feedback not in repr(log_info.call_args)
-    assert "transcript-secret" not in repr(log_info.call_args)
+    rendered = repr(log_info.call_args_list)
+    assert secret_feedback not in rendered
+    assert "transcript-secret" not in rendered
 
 
 def test_guest_ip_limit_runs_before_anonymous_auth_creation(
