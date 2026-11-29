@@ -52,14 +52,14 @@ Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.EVIDENCE_FIXTURE_POR
   }
   if (path.startsWith('/api/v1/business/search/recents/') && request.method === 'DELETE') { await source.removeSearchRecent!(decodeURIComponent(path.split('/').pop()!)); return json({}); }
   if (path === '/api/v1/business/search/opens' && request.method === 'POST') { const body = await request.json() as { kind: BusinessSearchKind; id: string }; await source.recordSearchOpen!(body.kind, body.id); return json({}); }
-  const receiptMatch = /^\/api\/v1\/business\/receipts\/([^/]+)(?:\/(source|read))?$/.exec(path);
+  const receiptMatch = /^\/api\/v1\/business\/receipts\/([^/]+)(?:\/(source|preview|read))?$/.exec(path);
   if (receiptMatch) {
     const id = decodeURIComponent(receiptMatch[1]);
     if (request.method === 'POST' && receiptMatch[2] === 'read') {
       const body = await request.json() as { completion_cursor: string };
       return json(await source.markReceiptRead!(id, body.completion_cursor));
     }
-    if (request.method === 'GET' && receiptMatch[2] === 'source') {
+    if (request.method === 'GET' && ['source', 'preview'].includes(receiptMatch[2])) {
       const blob = await source.receiptSource(id);
       return new Response(blob, { headers: { ...headers, 'Content-Type': blob.type } });
     }

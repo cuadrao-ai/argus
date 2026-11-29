@@ -1,3 +1,4 @@
+import type { ReceiptFilePurpose } from "./business-api";
 import { z } from "zod";
 import i18n from "i18next";
 import { CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
@@ -262,8 +263,8 @@ export type CurrentNoteCommand = { draftId: string; expectedVersion: number; not
 export type SupportingFileCommand = { draftId: string; expectedVersion: number; file: File; key: string };
 export type SupportingFileLinkCommand = Omit<SupportingFileCommand, "file"> & { sourceId: string };
 const annotationKey = z.string().min(1).max(80);
-export function downloadBusinessReportAttachment(scope: ReportScope, receiptId: string, signal?: AbortSignal): Promise<Blob> {
-  return request(scope, `/business/receipts/${encodeURIComponent(z.string().uuid().parse(receiptId))}/source`, { signal }, (response) => response.blob());
+export function fetchBusinessReportAttachment(scope: ReportScope, receiptId: string, purpose: ReceiptFilePurpose, signal?: AbortSignal): Promise<Blob> {
+  return request(scope, `/business/receipts/${encodeURIComponent(z.string().uuid().parse(receiptId))}/${purpose}`, { signal }, (response) => response.blob());
 }
 export async function setBusinessReportCurrentNote(scope: ReportScope, command: CurrentNoteCommand, signal?: AbortSignal): Promise<NoteMutationAnswer> {
   const id = z.string().uuid().parse(command.draftId);
