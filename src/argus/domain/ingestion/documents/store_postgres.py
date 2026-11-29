@@ -440,7 +440,7 @@ class PostgresDocumentStore:
         from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 
         before = dict(before)
-        if not load_whatsapp_settings().intake_ready:
+        if not load_whatsapp_settings().intake_enabled:
             before.pop(HELD_READ_REFUSAL, None)
         if not before:
             return []

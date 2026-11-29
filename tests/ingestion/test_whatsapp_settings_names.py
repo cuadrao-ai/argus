@@ -21,7 +21,6 @@ SETTINGS = (
         None,
     ),
     ("graph_api_version", "GRAPH_API_VERSION", "v24.0", "v24.0", "v23.0"),
-    ("reply_group_wait_seconds", "REPLY_GROUP_WAIT_SECONDS", "180", 180, 120),
     ("reply_daily_limit", "REPLY_DAILY_LIMIT", "15", 15, 10),
 )
 
@@ -66,7 +65,7 @@ def test_the_old_argus_names_are_ignored_alone(
 ) -> None:
     monkeypatch.setenv(env_name("ARGUS", suffix), value)
     settings = load_whatsapp_settings()
-    assert not settings.intake_ready
+    assert not settings.webhook_ready
     assert getattr(settings, field) == default
 
 
@@ -77,14 +76,14 @@ def test_old_phone_number_alias_is_ignored(
     monkeypatch.setenv(env_name(prefix, "PHONE_NUMBER_ID"), "100000000000002")
     settings = load_whatsapp_settings()
     assert settings.phone_number_id is None
-    assert not settings.intake_ready
+    assert not settings.webhook_ready
 
 
 def test_the_cuadrao_names_work_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     for _, suffix, value, _, _ in SETTINGS:
         monkeypatch.setenv(env_name("CUADRAO", suffix), value)
     settings = load_whatsapp_settings()
-    assert settings.intake_ready and settings.replies_ready
+    assert settings.webhook_ready and settings.replies_ready
 
 
 def test_old_credentials_cannot_complete_canonical_intake(
@@ -95,7 +94,7 @@ def test_old_credentials_cannot_complete_canonical_intake(
     monkeypatch.setenv(env_name("ARGUS", "PHONE_NUMBER_ID"), "100000000000002")
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "true")
     settings = load_whatsapp_settings()
-    assert not settings.intake_ready
+    assert not settings.webhook_ready
     assert not settings.replies_ready
     assert settings.verify_token is None
     assert settings.phone_number_id is None
@@ -103,7 +102,7 @@ def test_old_credentials_cannot_complete_canonical_intake(
 
 def test_nothing_set_keeps_intake_off() -> None:
     settings = load_whatsapp_settings()
-    assert not settings.intake_ready and settings.app_origin is None
+    assert not settings.webhook_ready and settings.app_origin is None
 
 
 def test_app_origin_keeps_its_existing_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -111,3 +110,10 @@ def test_app_origin_keeps_its_existing_fallback(monkeypatch: pytest.MonkeyPatch)
     assert load_whatsapp_settings().app_origin == "https://legacy.example"
     monkeypatch.setenv("CUADRAO_APP_ORIGIN", "https://cuadrao.example")
     assert load_whatsapp_settings().app_origin == "https://cuadrao.example"
+
+
+def test_retired_group_delay_cannot_disable_intake(monkeypatch: pytest.MonkeyPatch) -> None:
+    for _, suffix, value, _, _ in SETTINGS:
+        monkeypatch.setenv(env_name("CUADRAO", suffix), value)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_REPLY_GROUP_WAIT_SECONDS", "obsolete")
+    assert load_whatsapp_settings().webhook_ready

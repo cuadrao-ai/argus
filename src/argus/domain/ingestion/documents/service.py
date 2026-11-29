@@ -915,7 +915,7 @@ class DocumentsService:
             ):
                 raise DocumentServiceError("document_lease_lost", retryable=True)
             if is_held(draft):
-                if not load_whatsapp_settings().intake_ready:
+                if not load_whatsapp_settings().intake_enabled:
                     raise DocumentServiceError("document_reading_not_allowed")
                 if isinstance(self.store, PostgresDocumentStore):
                     finishing_held = True
@@ -1003,7 +1003,7 @@ class DocumentsService:
                             **({"consent": False} if unread else {}),
                             source_available=code != "document_source_unavailable",
                         )
-                    if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_ready:
+                    if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_enabled:
                         if isinstance(self.store, PostgresDocumentStore):
                             with PostgresHeldFiles(self.store).pool.connection() as db:
                                 db.execute(
@@ -1134,7 +1134,7 @@ class DocumentsService:
                 raise DocumentServiceError("document_lease_lost", retryable=True)
             return marked
 
-        if not load_whatsapp_settings().intake_ready:
+        if not load_whatsapp_settings().intake_enabled:
             raise DocumentServiceError("document_reading_not_allowed")
         if not isinstance(self.store, PostgresDocumentStore):
             return charge(self.store)
@@ -1368,7 +1368,7 @@ class DocumentsService:
         self, *, user_id: str, held_id: str
     ) -> tuple[str, DocumentOutcome] | None:
         """Route a new delivery of retained bytes inside its publication transaction."""
-        if not load_whatsapp_settings().intake_ready or not isinstance(
+        if not load_whatsapp_settings().webhook_ready or not isinstance(
             self.store, PostgresDocumentStore
         ):
             raise DocumentServiceError("whatsapp_unavailable")
@@ -1426,7 +1426,7 @@ class DocumentsService:
         """Assign a sender's retained file under their current Business grant."""
         from argus.domain.ingestion.whatsapp.senders import postgres_senders
 
-        if not load_whatsapp_settings().intake_ready or not isinstance(
+        if not load_whatsapp_settings().webhook_ready or not isinstance(
             self.store, PostgresDocumentStore
         ):
             raise DocumentServiceError("whatsapp_unavailable")
