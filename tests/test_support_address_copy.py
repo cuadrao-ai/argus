@@ -93,6 +93,24 @@ def test_email_generators_check_without_the_copied_json(tmp_path: Path) -> None:
         assert restored.returncode == 0, restored.stderr
 
 
+def test_the_old_support_file_path_stays_in_history() -> None:
+    old = "argus_display_contract/" + "support_contact.json"
+    found = subprocess.run(
+        ["git", "grep", "-l", "-I", "--fixed-strings", old],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert found.returncode in (0, 1), found.stderr
+    live = [
+        path
+        for path in found.stdout.splitlines()
+        if not path.startswith(("docs/archive/", "docs/reports/"))
+    ]
+    assert live == []
+
+
 def test_committed_support_address_string_has_one_configuration_source() -> None:
     address = json.loads((ROOT / SOURCE).read_text(encoding="utf-8"))["email"]
     found = subprocess.run(
