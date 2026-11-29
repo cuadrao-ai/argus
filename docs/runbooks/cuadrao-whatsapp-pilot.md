@@ -11,10 +11,9 @@ commands, evidence, logs and chat. Never copy a runtime secret into a developer
 worktree. The release owner handles the messaging provider's developer console,
 credentials, the hosting dashboard's configuration and deploys.
 
-## Read the known gaps first
+## Read the known gap first
 
-These gaps are true at the integration branch today. Each one changes a step
-below.
+This gap is true at the integration branch today. It changes a step below.
 
 - **Staging and production share one messaging provider app.** The target is one
   provider app per environment, each with its own number, callback, app secret,
@@ -24,22 +23,6 @@ below.
   `src/argus/domain/ingestion/whatsapp/payload.py`). Each environment's
   `CUADRAO_WHATSAPP_SENDER_KEY` is different, so a link made in one environment
   never matches in the other.
-- **The document worker needs the verify token and the app secret.** The worker
-  treats intake as ready only when all five credentials are set
-  (`intake_ready` in `src/argus/domain/ingestion/whatsapp/config.py`).
-  `render.yaml` and `scripts/ops/staging_env_manifest.json` do not declare
-  `CUADRAO_WHATSAPP_VERIFY_TOKEN` or `CUADRAO_WHATSAPP_APP_SECRET` on the worker.
-  Without them, the worker runs no held read and erases no held file. Replies
-  still go out, because they need only `replies_ready`.
-- **The API needs the ingestion key when replies are on.** With
-  `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` on and no `CUADRAO_INGESTION_SECRET_KEY`,
-  every message from a linked number answers 503 and is never saved. The
-  staging API declares the key. The production API in `render.yaml` does not,
-  and the manifest marks it unset for production.
-- **`CUADRAO_WHATSAPP_REPLY_GROUP_WAIT_SECONDS` does nothing.** The code reads it
-  and never uses it. A forward's reply waits for one quiet minute (`QUIET` in
-  `src/argus/domain/ingestion/whatsapp/reply_groups_postgres.py`).
-
 ## Settings each service needs
 
 The API is `cuadrao-api` or `cuadrao-api-staging`. The document worker is
@@ -50,8 +33,8 @@ setting reads only its `CUADRAO_WHATSAPP_*` name. There is no fallback name.
 | --- | --- | --- | --- |
 | `CUADRAO_WHATSAPP_INTAKE_ENABLED` | Yes | Yes, the same value | The one switch. `false` by default. |
 | `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` | Yes | Yes, the same value | Replies go out only while it is on. |
-| `CUADRAO_WHATSAPP_VERIFY_TOKEN` | Yes | Yes (see the gaps) | The API answers the provider's callback check with it. |
-| `CUADRAO_WHATSAPP_APP_SECRET` | Yes | Yes (see the gaps) | The API checks each delivery's signature with it. |
+| `CUADRAO_WHATSAPP_VERIFY_TOKEN` | Yes | No | The API answers the provider's callback check with it. |
+| `CUADRAO_WHATSAPP_APP_SECRET` | Yes | No | The API checks each delivery's signature with it. |
 | `CUADRAO_WHATSAPP_ACCESS_TOKEN` | Yes | Yes | The API downloads media and marks messages read. The worker sends replies. |
 | `CUADRAO_WHATSAPP_SENDER_KEY` | Yes | Yes, the same value | Keys every link and message. Never change it. |
 | `CUADRAO_WHATSAPP_NUMBER_ID` | Yes | Yes | The only receiving number the environment accepts, and the number replies come from. |
@@ -59,7 +42,7 @@ setting reads only its `CUADRAO_WHATSAPP_*` name. There is no fallback name.
 | `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` | Declared | Yes | Held reads per person per day. The worker charges them. Default 100. |
 | `CUADRAO_WHATSAPP_REPLY_DAILY_LIMIT` | No | Optional | Not-received notices per sender per UTC day. Default 10. |
 | `CUADRAO_WHATSAPP_GRAPH_API_VERSION` | Optional | Optional | Default `v23.0`. A malformed value keeps intake off. |
-| `CUADRAO_INGESTION_SECRET_KEY` | Yes, when replies are on | Yes, when replies are on, the same value | Seals the sender's number for the reply. |
+| `CUADRAO_INGESTION_SECRET_KEY` | Yes, when replies are on | Yes, when replies are on, the same value | Seals the sender's number for the reply. With replies on and no key, the service stops at startup. |
 
 The API also needs `CUADRAO_FINANCIAL_ACCOUNTS_ENABLED`,
 `CUADRAO_INGESTION_ENABLED` and `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` set to
@@ -195,8 +178,7 @@ held read runs and no held file expires.
    duplicate starts no second read.
 5. A file in **Se lee mañana** waits for its Business's read limit. A held file
    with `held_read_cap` waits for the sender's held read count. The worker reads
-   each one again once its limit resets, with no action from anyone. For a held
-   file, the worker also needs the settings in the known gaps.
+   each one again once its limit resets, with no action from anyone.
 
 ## Prove one receipt on staging
 
