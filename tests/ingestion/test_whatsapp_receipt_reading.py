@@ -4,11 +4,11 @@ receipt-reading setting is on."""
 from collections.abc import Callable
 from typing import Any
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from argus.domain.business.access import InMemoryAccessStore
-from argus.domain.business.spaces import InMemorySpaceStore
+from argus.domain.business.spaces import InMemorySpaceStore, PostgresSpaceStore
 from argus.domain.ingestion.connections import InMemoryConnectionRepository
 from argus.domain.ingestion.contract import ImportCandidate, SourceRef
 from argus.domain.ingestion.documents.models import ExtractionBatch
@@ -19,15 +19,24 @@ from argus.domain.ingestion.documents.service import (
 from argus.domain.ingestion.documents.store import InMemoryDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.sink import SubmitResult
+from argus.domain.ingestion.whatsapp.held import held_files
+from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
 from argus.domain.ingestion.whatsapp.senders import SenderBusinesses
 from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
+from argus.domain.owner_scope import PERSONAL
+from faker import Faker
+from loguru import logger
 
 from tests.business_reading_support import reading_setting, turn_reading
 from tests.document_extractor_support import StubPreparation, start_request
 from tests.document_reads_support import read_receipt
 from tests.ingestion import whatsapp_cases as cases
-from tests.ingestion.whatsapp_link_support import SYNTHETIC_TAX_ID
-from tests.ingestion.whatsapp_support import ALICE_PHONE, RECEIPT_PNG, Media
+from tests.ingestion.whatsapp_link_support import SYNTHETIC_TAX_ID, prepare_phone_business
+from tests.ingestion.whatsapp_support import ALICE_PHONE, RECEIPT_PNG, Media, encode
+from tests.test_financial_accounts_postgres import DSN
+from tests.test_whatsapp_webhook_postgres import Webhook, actions, users, webhook
+
+__all__ = ["actions", "users", "webhook"]
 
 
 class Extractor(StubPreparation):
@@ -207,3 +216,88 @@ async def test_a_switch_turned_off_while_the_source_is_read_stops_before_the_pro
     assert _status(world, connection_id) == "saved"
     assert len(world.transport.bodies()) == 1
     assert world.transport.read_ids() == ["wamid.READ-LATE"]
+
+
+def _legacy_link(webhook: Webhook, faker: Faker) -> None:
+    """Replace the fixture's current link with the pre-consent row shape."""
+    old = webhook.store.destination_link(destination_owner_id=webhook.owner)
+    assert old is not None
+    link_id = str(faker.uuid4())
+    with webhook.pool.connection() as db:
+        db.execute(
+            "update public.whatsapp_sender_links set status='revoked', revoked_at=now() where id=%s",
+            (old.id,),
+        )
+        db.execute(
+            "insert into public.whatsapp_sender_links"
+            " (id,destination_owner_id,wa_id_hash,last4,reply_language,status,linked_at)"
+            " select %s,destination_owner_id,wa_id_hash,last4,reply_language,'active',linked_at"
+            " from public.whatsapp_sender_links where id=%s",
+            (link_id, old.id),
+        )
+
+
+@pytest.mark.owner_acts
+@pytest.mark.skipif(not DSN, reason="Disposable database required")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refused_at", ["arrival", "worker"])
+async def test_missing_or_revoked_link_consent_keeps_one_file_with_a_read_refusal(
+    webhook: Webhook,
+    faker: Faker,
+    monkeypatch: pytest.MonkeyPatch,
+    refused_at: str,
+) -> None:
+    extra, _ = PostgresSpaceStore(webhook.pool).create_additional(
+        webhook.owner, faker.company(), "DO", str(faker.uuid4())
+    )
+    prepare_phone_business(webhook.pool, extra.id, webhook.owner)
+    assert len(webhook.store.eligible_businesses(webhook.owner)) == 2
+    with webhook.pool.connection() as db:
+        route = db.execute(
+            "select route from public.business_whatsapp_ai_consents"
+            " where owner_id=%s and revoked_at is null",
+            (webhook.owner,),
+        ).fetchone()[0]
+    monkeypatch.setattr(
+        "argus.domain.ingestion.whatsapp.receipt_consent.receipt_provider_route",
+        lambda: route,
+    )
+    if refused_at == "arrival":
+        _legacy_link(webhook, faker)
+
+    extractor = Extractor()
+    monkeypatch.setattr(webhook.documents, "extractor", extractor)
+    records = []
+    sink = logger.add(
+        lambda message: records.append(message.record),
+        filter=lambda record: record["message"].startswith("WhatsApp held read refused:"),
+    )
+    media_id = faker.numerify("7##############")
+    webhook.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
+    raw = encode(cases.image(media_id, f"wamid.{faker.uuid4()}"), webhook.clock.now)
+    try:
+        response = await webhook.post(raw)
+        assert response.status_code == 200, response.text
+    finally:
+        logger.remove(sink)
+    [held] = held_files(webhook.documents.store).list_for_user(webhook.owner)
+    [(_, _, job, _)] = webhook.drafts()
+    if refused_at == "worker":
+        assert job is not None
+        receipt_consent_store(webhook.pool).revoke(UUID(webhook.owner))
+        await read_receipt(webhook.documents, webhook.owner, held.connection_id)
+    else:
+        assert job is None
+
+    [held] = held_files(webhook.documents.store).list_for_user(webhook.owner)
+    assert held.reason == "read_failed"
+    draft = webhook.documents.get(
+        user_id=webhook.owner, connection_id=held.connection_id, scope=PERSONAL
+    )
+    assert draft.status == "saved"
+    assert extractor.calls == 0
+    if refused_at == "arrival":
+        [entry] = records
+        assert entry["message"] == f"WhatsApp held read refused: {held.reason}"
+        assert entry["level"].name == "INFO"
+        assert entry["extra"] == {"reason": held.reason}

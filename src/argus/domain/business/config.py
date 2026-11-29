@@ -91,9 +91,9 @@ class BusinessInviteAdmissionSettings(BaseSettings):
 
 def business_invite_admission_enabled() -> bool:
     """Off, the default: only the allowlist and open sign-up admit an email,
-    and the standing check on Business routes is inert. On: a live Business
-    invitation or grant admits its email too, and an account admitted only
-    that way cannot start a Business, invite anyone or take one over."""
+    and the standing check on Business routes is inert. On: a Business admits
+    an email too, by the rule in ``admits_email``, and an account admitted
+    only that way cannot start a Business."""
 
     try:
         return BusinessInviteAdmissionSettings().enabled

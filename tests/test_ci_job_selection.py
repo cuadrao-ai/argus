@@ -2,7 +2,7 @@
 
 Each case names the jobs a ready pull request runs. The marketing guard below
 proves the one narrowing the classifier makes: marketing-checks reads nothing
-outside marketing/ and supabase/functions/.
+outside marketing/, supabase/functions/ and shared/.
 """
 
 from __future__ import annotations
@@ -91,6 +91,7 @@ CASES = {
     "ci-workflow-defines-marketing-job": ([".github/workflows/ci.yml"], EVERY),
     "other-workflow": ([f".github/workflows/{FAKE.word()}.yml"], HEAVY),
     "selection-script-selects-marketing": ([".github/docs-only-changes.sh"], EVERY),
+    "shared-package": (["shared/cuadrao_shared/support_contact.json"], EVERY),
     "docs-only": ([f"docs/{FAKE.word()}.md", "docs/api/openapi.yaml"], DOCS),
     "native-only": (
         [f"ios/{FAKE.word()}.swift", f"mobile/android/{FAKE.word()}.kt"],

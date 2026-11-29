@@ -3,7 +3,9 @@ stays put when nothing was written (#2033). Real Postgres; values made up."""
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -15,14 +17,32 @@ from argus.domain.business.list_version import (
     list_version,
     records_mark,
 )
+from argus.domain.ingestion.documents.models import (
+    DocumentDraft,
+    ExtractionBatch,
+    ReceiptDetails,
+)
+from argus.domain.ingestion.email_intake.models import EmailDeliveryPart
+from argus.domain.ingestion.email_intake.store import PostgresEmailStore
+from psycopg import Connection
 from starlette.requests import Request
 from starlette.responses import Response
 
 from tests import test_business_actions_postgres as shared
 from tests import test_business_document_delete_postgres as deleting
+from tests import test_business_reading_setting_postgres as reading
+from tests import test_business_receipt_uploader_routes_postgres as uploading
+from tests.business.test_business_api import RECEIPT
+from tests.ingestion.whatsapp_support import ALICE_PHONE
+from tests.test_business_receipt_views_postgres import _web
+from tests.test_business_scope_switch_routes_postgres import API
+from tests.test_business_spaces_migration_postgres import connection
+from tests.test_financial_accounts_postgres import DSN
 
 users = shared.users
 actions = shared.actions
+web = reading.web
+phone = uploading.phone
 pytestmark = [shared.pytestmark, pytest.mark.owner_acts]
 
 
@@ -58,6 +78,158 @@ def test_upload_and_a_finished_read_each_move_the_version(actions):
         context.owner_id, draft, holder=None, status="needs_attention", error_code=None
     )
     moves.after("a read that finished")
+
+
+def _leased(actions):
+    _, _, cid, _, web = deleting._unread(actions)
+    repo, holder = web.service.documents.hub.connections, str(uuid4())
+    assert repo.lease(connection_id=cid, holder=holder, now=datetime.now(timezone.utc))
+    return web, cid, holder
+
+
+def _released(web, cid: str, holder: str) -> None:
+    web.service.documents.hub.connections.release(connection_id=cid, holder=holder)
+
+
+def _expired(web, cid: str, holder: str) -> None:
+    with Connection.connect(DSN) as db:
+        db.execute(
+            "update public.financial_source_connections"
+            " set lease_until = clock_timestamp() - interval '1 second' where id = %s",
+            (cid,),
+        )
+
+
+def test_a_read_taking_the_lease_moves_the_version(actions):
+    service, context, _ = actions
+    _, _, cid, _, web = deleting._unread(actions)
+    moves = _Moves(service, context)
+    repo = web.service.documents.hub.connections
+    assert repo.lease(connection_id=cid, holder=str(uuid4()), now=datetime.now(timezone.utc))
+    moves.after("a read took the lease")
+
+
+@pytest.mark.parametrize("end", [_released, _expired], ids=["released", "expired"])
+def test_the_end_of_a_reads_lease_moves_the_version(actions, end):
+    service, context, _ = actions
+    web, cid, holder = _leased(actions)
+    moves = _Moves(service, context)
+    end(web, cid, holder)
+    moves.after(f"a read's lease {end.__name__.strip('_')}")
+
+
+def test_a_lease_changing_hands_moves_the_version_though_the_count_holds(actions):
+    service, context, _ = actions
+    web, first, holder = _leased(actions)
+    with service.authority.pool.connection() as db:
+        second = connection(db, context.owner_id, context.actor.space_id)
+    moves = _Moves(service, context)
+    _released(web, first, holder)
+    repo = web.service.documents.hub.connections
+    assert repo.lease(connection_id=second, holder=holder, now=datetime.now(timezone.utc))
+    moves.after("the next read took over")
+
+
+def test_the_read_storing_what_it_read_moves_the_version(actions, faker):
+    service, context, _ = actions
+    web, cid, holder = _leased(actions)
+    moves = _Moves(service, context)
+    batch = ExtractionBatch(candidates=(), receipt=ReceiptDetails(merchant=faker.company()))
+    assert web.service.documents.store.save(
+        user_id=context.owner_id,
+        connection_id=cid,
+        holder=holder,
+        now=datetime.now(timezone.utc),
+        batch=batch,
+    )
+    moves.after("the read stored what it read")
+
+
+def test_a_stored_file_becoming_available_moves_the_version(actions, faker):
+    service, context, _ = actions
+    web = _web(service, context)
+    content = faker.binary(length=64)
+    now = datetime.now(timezone.utc)
+    with service.authority.pool.connection() as db:
+        cid = connection(db, context.owner_id, context.actor.space_id)
+    draft = DocumentDraft(
+        connection_id=cid,
+        filename=faker.file_name(extension="png"),
+        media_type="image/png",
+        sha256=sha256(content).hexdigest(),
+        size_bytes=len(content),
+        consent=False,
+        created_at=now,
+        updated_at=now,
+    )
+    looked: list[_Moves] = []
+    assert web.service.documents.store.capture(
+        user_id=context.owner_id,
+        draft=draft,
+        content=content,
+        on_capture=lambda *_: looked.append(_Moves(service, context)),
+    )
+    looked[0].after("the stored file became available")
+
+
+def test_an_email_part_naming_its_receipt_moves_the_version(actions, faker):
+    service, context, grant = actions
+    _, _, cid, _, _ = deleting._unread(actions)
+    store = PostgresEmailStore(service.authority.pool)
+    route = store.create_route(
+        recipient=f"{faker.user_name()}-{uuid4().hex[:8]}@recibos.example.test",
+        space_id=str(context.actor.space_id),
+        principal_id=context.owner_id,
+        granted_by=str(context.actor.actor_id),
+        grant_id=str(grant),
+    )
+    delivery = store.enqueue(
+        "resend",
+        str(uuid4()),
+        (route.recipient,),
+        route_id=route.id,
+        space_id=route.space_id,
+        principal_id=route.principal_id,
+    )
+    claimed = store.claim(delivery_id=delivery.id)
+    moves = _Moves(service, context)
+    store.put_part(
+        claimed,
+        EmailDeliveryPart(
+            "receipt", faker.file_name(extension="png"), "image/png", "captured", cid, None
+        ),
+    )
+    moves.after("an email part named its receipt")
+
+
+@reading.pytestmark
+def test_a_whatsapp_resend_of_an_uploaded_receipt_moves_the_version(
+    web, phone, faker, monkeypatch
+):
+    receipts, content = f"{API}/business/receipts", RECEIPT + faker.binary(length=16)
+    held: list[str] = []
+    post = uploading._post_phone_message
+
+    def look_then_post(world, payload) -> None:
+        listed = world.client.get(receipts, headers=world.alice.headers)
+        held.append(listed.headers["etag"])
+        post(world, payload)
+
+    monkeypatch.setattr(uploading, "_post_phone_message", look_then_post)
+    with Connection.connect(DSN) as db:
+        db.execute(
+            "update public.spaces set business_rnc = %s, business_tax_id_type = 'rnc'"
+            " where id = %s",
+            (f"4{uuid4().int % 10**8:08d}", web.alice.space_id),
+        )
+    assert reading._reading(web, True).status_code == 200
+    assert reading._upload(web, content).status_code == 200
+    phone(ALICE_PHONE, content)
+    again = web.client.get(
+        receipts, headers={**web.alice.headers, "If-None-Match": held[-1]}
+    )
+    assert again.status_code == 200, "a WhatsApp resend left the list version as it was"
+    assert [row["channel"] for row in again.json()["items"]] == ["whatsapp"]
 
 
 def test_approve_delete_restore_and_purge_each_move_the_version(actions):
@@ -142,9 +314,5 @@ def test_the_receipts_route_answers_no_change_from_the_stored_version(actions):
 def test_the_statement_reads_only_the_tables_it_names():
     from argus.domain.business import list_version as owner
 
-    for table in LIST_VERSION_TABLES:
-        assert table in owner._STATEMENT
-    assert (
-        owner._STATEMENT.count(" from ") + owner._STATEMENT.count(" join ")
-        == len(LIST_VERSION_TABLES) + 1
-    )
+    read = set(re.findall(r"\b(?:from|join)\s+(\S+)", owner._STATEMENT))
+    assert read == set(LIST_VERSION_TABLES)
