@@ -9404,7 +9404,7 @@ record is accepted only by an approve request that names its gaps in
 approval refuses. The 606 export still refuses the
 same check digit and NCF format. Month close lists a present but malformed NCF
 in `ncf_malformed` as well as in `missing_ncf`; the reason codes are unchanged.
-Spanish copy for these codes is `dgii_line.COPY`.
+The web reads the Spanish for these flags from `business.dossier.review_flag`.
 
 ### Business activity feed
 
@@ -10366,8 +10366,8 @@ accept path recorded.
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
   read state is a `business_notifications` row per person and invitation.
-  Enabled writers still mirror invitations for known recipients and pending
-  senders for every active owner into that table; no route lists those rows.
+  Enabled writers mirror pending senders for every active owner into that
+  table. Invitation rows are read marks only. No route lists sender rows.
   A writer failure logs a safe classification and never fails the source action.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,

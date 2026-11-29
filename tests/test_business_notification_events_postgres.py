@@ -14,8 +14,8 @@ pytestmark = pytest.mark.skipif(not shared.DSN, reason="Disposable database requ
 @pytest.fixture
 def source(monkeypatch):
     monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "true")
-    people = tuple(str(uuid4()) for _ in range(5))
-    business, invite, sender = (str(uuid4()) for _ in range(3))
+    people = tuple(str(uuid4()) for _ in range(4))
+    business, sender = (str(uuid4()) for _ in range(2))
     with psycopg.connect(shared.DSN) as db, db.transaction(force_rollback=True):
         for person in people:
             db.execute("insert into auth.users(id) values(%s)", (person,))
@@ -25,10 +25,10 @@ def source(monkeypatch):
             (business, people[0]),
         )
         for person, role, revoked in zip(
-            people[:4],
+            people,
             ("owner", "owner", "owner", "editor"),
             (False, False, True, False),
-            strict=False,
+            strict=True,
         ):
             db.execute(
                 "insert into public.business_client_grants"
@@ -36,13 +36,7 @@ def source(monkeypatch):
                 " values(%s,%s,%s,%s,array['read'],case when %s then now() end)",
                 (business, person, people[0], role, revoked),
             )
-        db.execute(
-            "insert into public.business_access_invites"
-            "(id,space_id,issuer_id,email,recipient_id,expires_at)"
-            " values(%s,%s,%s,%s,%s,now()+interval '7 days')",
-            (invite, business, people[0], f"{invite}@example.test", people[4]),
-        )
-        yield db, business, invite, sender, people
+        yield db, business, sender, people
 
 
 @pytest.fixture
@@ -64,28 +58,9 @@ def notifications(db, business):
     ).fetchall()
 
 
-@pytest.mark.parametrize("terminal_column", ["accepted_at", "revoked_at"])
-def test_invitation_is_written_once_and_resolved(source, terminal_column):
-    db, business, invite, _, people = source
-    events.invitation_changed(db, business, invite)
-    events.invitation_changed(db, business, invite)
-    assert notifications(db, business) == [
-        (people[4], "invitation_received", invite, None)
-    ]
-    terminal_at = db.execute(
-        f"update public.business_access_invites set {terminal_column}=now() where id=%s returning {terminal_column}",
-        (invite,),
-    ).fetchone()[0]
-    events.invitation_changed(db, business, invite)
-    events.invitation_changed(db, business, invite)
-    rows = notifications(db, business)
-    assert len(rows) == 1
-    assert rows[0][3] == terminal_at
-
-
 @pytest.mark.parametrize("status", ["authorized", "blocked"])
 def test_sender_notifies_each_active_owner_once_and_resolves(source, status):
-    db, business, _, sender, people = source
+    db, business, sender, people = source
     events.sender_changed(db, business, sender, "pending")
     events.sender_changed(db, business, sender, "pending")
     assert notifications(db, business) == sorted(
@@ -99,38 +74,24 @@ def test_sender_notifies_each_active_owner_once_and_resolves(source, status):
 
 
 def test_disabled_writers_neither_create_nor_resolve(source, monkeypatch):
-    db, business, invite, sender, _ = source
+    db, business, sender, _ = source
     monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "false")
-    events.invitation_changed(db, business, invite)
     events.sender_changed(db, business, sender, "pending")
     assert notifications(db, business) == []
     monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "true")
-    events.invitation_changed(db, business, invite)
     events.sender_changed(db, business, sender, "pending")
     monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "false")
-    db.execute(
-        "update public.business_access_invites set revoked_at=now() where id=%s",
-        (invite,),
-    )
     before = notifications(db, business)
-    events.invitation_changed(db, business, invite)
     events.sender_changed(db, business, sender, "authorized")
     assert notifications(db, business) == before
 
 
-@pytest.mark.parametrize("writer", ["invitation", "sender"])
 @pytest.mark.parametrize("operation", ["put", "resolve"])
 def test_database_failure_rolls_back_only_notification_savepoint(
-    source, monkeypatch, notification_logs, writer, operation
+    source, monkeypatch, notification_logs, operation
 ):
-    db, business, invite, sender, _ = source
-    events.invitation_changed(db, business, invite)
+    db, business, sender, _ = source
     events.sender_changed(db, business, sender, "pending")
-    if operation == "resolve":
-        db.execute(
-            "update public.business_access_invites set revoked_at=now() where id=%s",
-            (invite,),
-        )
 
     def missing_table(connection, *args, **kwargs):
         connection.execute("select * from public.missing_notification_test_table")
@@ -138,12 +99,9 @@ def test_database_failure_rolls_back_only_notification_savepoint(
     monkeypatch.setattr(events, operation, missing_table)
     db.execute("update public.spaces set name='Changed' where id=%s", (business,))
     before = notifications(db, business)
-    if writer == "invitation":
-        events.invitation_changed(db, business, invite)
-    else:
-        events.sender_changed(
-            db, business, sender, "authorized" if operation == "resolve" else "pending"
-        )
+    events.sender_changed(
+        db, business, sender, "authorized" if operation == "resolve" else "pending"
+    )
     assert db.execute(
         "select name from public.spaces where id=%s", (business,)
     ).fetchone() == ("Changed",)
@@ -155,15 +113,11 @@ def test_database_failure_rolls_back_only_notification_savepoint(
     db.execute("update public.spaces set name='Still usable' where id=%s", (business,))
 
 
-@pytest.mark.parametrize("writer", ["invitation", "sender"])
-def test_invalid_switch_cannot_break_source_action(source, monkeypatch, writer):
-    db, business, invite, sender, _ = source
+def test_invalid_switch_cannot_break_source_action(source, monkeypatch):
+    db, business, sender, _ = source
     monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "invalid")
     db.execute("update public.spaces set name='Changed' where id=%s", (business,))
-    if writer == "invitation":
-        events.invitation_changed(db, business, invite)
-    else:
-        events.sender_changed(db, business, sender, "pending")
+    events.sender_changed(db, business, sender, "pending")
     assert notifications(db, business) == []
     assert db.execute(
         "select name from public.spaces where id=%s", (business,)
@@ -173,7 +127,7 @@ def test_invalid_switch_cannot_break_source_action(source, monkeypatch, writer):
 def test_sender_failure_on_second_owner_rolls_back_partial_notifications(
     source, monkeypatch
 ):
-    db, business, _, sender, _ = source
+    db, business, sender, _ = source
     original = events.put
     inserted = []
 

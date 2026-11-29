@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-11-28-promotion-2-after-api",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "8207af535a99f4911e3298d722e265109d14046b",
+  "versions_sha256": "119adbed75e50ff42925cf429c72a961c0b517ca29aa6066f0f1c97e7e98fa5f",
+  "issued_at": "2026-11-28T16:11:49Z",
+  "expires_at": "2026-11-29T16:11:49Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-11-27 (\"migrations have my yes once we get to the promotion point\") and on 2026-11-28 (\"merge it ... migrate and promote and walk\") the staging promotion of integration 8207af535a99f4911e3298d722e265109d14046b. Batch 2 of 2, applied after the staging API runs the candidate: 20261127213122 (owners hold many Businesses, PR 2520, which needs the new API first) and 20261127214124 (open Business RNC, PR 2519). Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}

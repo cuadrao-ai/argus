@@ -2,7 +2,7 @@
 approval saves what the review showed, and a person's override holds until
 they restore it."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -21,7 +21,7 @@ from psycopg.types.json import Jsonb
 
 from tests import test_business_approval_fiscal_postgres as fiscal
 from tests import test_business_declaration_after_approval_postgres as recorded
-from tests.business.receipt_stub import receipt_date, receipt_day
+from tests.business.receipt_stub import receipt_day
 from tests.business.test_approved_export_unchanged import CASES, PURCHASE
 from tests.business_accept_support import seen_gaps
 from tests.test_business_dgii_postgres import cash_account
@@ -31,6 +31,16 @@ shared_actions = fiscal.shared_actions
 actions = fiscal.actions
 pytestmark = fiscal.pytestmark
 LINKED = {"id_type", "itbis", "legal_tip", "goods_amount", "services_amount", "paid_on"}
+
+
+def receipt_clock() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def one_clock(freeze_new_york_clock) -> date:
+    freeze_new_york_clock(receipt_clock())
+    return receipt_day()
 
 
 def _receipt(service, context, number: int, **read) -> tuple:  # noqa: ANN001, ANN003
@@ -66,7 +76,7 @@ def _fresh(service, context, number: int = 2, **read):  # noqa: ANN001, ANN003, 
     return draft, service.dossier(context, draft)
 
 
-def test_a_fresh_read_opens_with_the_whole_606_line(actions):  # noqa: ANN001
+def test_a_fresh_read_opens_with_the_whole_606_line(actions, one_clock):  # noqa: ANN001
     service, context = actions
     _remembered(service, context, category="02", payment_method="03")
 
@@ -75,7 +85,7 @@ def test_a_fresh_read_opens_with_the_whole_606_line(actions):  # noqa: ANN001
 
     assert shown.dgii is not None
     line = shown.dgii
-    assert (line.id_type, line.itbis, line.paid_on) == ("1", "180.00", receipt_day())
+    assert (line.id_type, line.itbis, line.paid_on) == ("1", "180.00", one_clock)
     assert (line.services_amount, line.goods_amount) == ("1000.00", None)
     # The two answers stay suggestions until a person confirms or approves.
     assert (line.category, line.payment_method) == (None, None)
@@ -98,7 +108,7 @@ def test_a_fresh_read_with_no_suggestion_leaves_only_the_persons_fields_blank(ac
     assert (line.services_amount, line.goods_amount) == (None, None)
 
 
-def test_approval_saves_what_the_review_showed(actions):  # noqa: ANN001
+def test_approval_saves_what_the_review_showed(actions, one_clock):  # noqa: ANN001
     service, context = actions
     _remembered(service, context, category="09", payment_method="01")
     draft, shown = _fresh(service, context)
@@ -122,7 +132,7 @@ def test_approval_saves_what_the_review_showed(actions):  # noqa: ANN001
         **shown.dgii.model_dump(mode="json", exclude={"suggestion_sources"}),
         **answers,
     }
-    assert (written["goods_amount"], written["paid_on"]) == ("1000.00", receipt_date())
+    assert (written["goods_amount"], written["paid_on"]) == ("1000.00", one_clock.isoformat())
 
 
 def test_saving_the_pane_as_shown_overrides_nothing(actions):  # noqa: ANN001
@@ -172,7 +182,7 @@ def test_a_typed_tipo_id_is_dropped_for_the_one_the_rnc_states(actions):  # noqa
     assert "id_type" in held.source_owned_fields
 
 
-def test_fecha_pago_follows_the_chosen_forma_de_pago(actions):  # noqa: ANN001
+def test_fecha_pago_follows_the_chosen_forma_de_pago(actions, one_clock):  # noqa: ANN001
     service, context = actions
     draft, _ = _fresh(service, context)
 
@@ -180,7 +190,7 @@ def test_fecha_pago_follows_the_chosen_forma_de_pago(actions):  # noqa: ANN001
     assert service.dossier(context, draft).dgii.paid_on is None
 
     _review(service, context, draft, purchase=PurchaseReview(payment_method="02"))
-    assert service.dossier(context, draft).dgii.paid_on == receipt_day()
+    assert service.dossier(context, draft).dgii.paid_on == one_clock
 
     _review(service, context, draft, purchase=PurchaseReview(paid_on=date(2026, 9, 20)))
     _review(service, context, draft, purchase=PurchaseReview(payment_method="04"))
@@ -342,14 +352,16 @@ def _shown(dossier) -> dict:  # noqa: ANN001
 
 
 @pytest.mark.parametrize("overrides", [None, ()], ids=["no overrides recorded", "none overridden"])
-def test_approval_saves_the_fecha_pago_shown_on_a_draft_saved_before_the_links(actions, overrides):  # noqa: ANN001
+def test_approval_saves_the_fecha_pago_shown_on_a_draft_saved_before_the_links(  # noqa: ANN001
+    actions, overrides, one_clock
+):
     service, context = actions
     draft, _ = _fresh(service, context)
     _review(service, context, draft, purchase=PurchaseReview(category="09", payment_method="01"))
     _saved_before_the_links(service, context, draft, overrides, paid_on=None)
 
     shown = service.dossier(context, draft)
-    assert shown.dgii.paid_on == receipt_day()
+    assert shown.dgii.paid_on == one_clock
     outcome = service.approve(
         context,
         draft,
@@ -365,7 +377,7 @@ def test_approval_saves_the_fecha_pago_shown_on_a_draft_saved_before_the_links(a
     written = fiscal.revisions(service, draft)[-1]["dgii"]
     assert {k: v for k, v in written.items() if k != "suggestion_sources"} == _shown(shown)
     assert _shown(service.dossier(context, draft)) == _shown(shown)
-    assert _line(service, context, draft)["paid_on"] == receipt_day().strftime("%Y%m%d")
+    assert _line(service, context, draft)["paid_on"] == one_clock.strftime("%Y%m%d")
 
 
 @pytest.mark.parametrize("overrides", [None, ()], ids=["no overrides recorded", "none overridden"])
