@@ -3543,8 +3543,9 @@ Migration `20261129220223_whatsapp_file_reactions.sql` adds four columns to
 
 - `reaction_envelope` holds the sealed reply sample (sender, message id, file label) that a
   reaction answers. `reaction_window_ends_at` is the end of the 24-hour service window. The
-  capture transaction sets both. Both are erased when ✅ is shown, when WhatsApp refuses the
-  reaction with a 400, or by the document worker once the window or the sender link ends.
+  capture transaction sets both. Both are erased when ✅ is shown, when Graph refuses the
+  request itself (codes 100, 131008, 131009, 131051), or by the document worker once the
+  window or the sender link ends. Any other send failure, throttling included, is retried.
   The worker's hourly cleanup runs while intake is on, as the reply groups' cleanup does.
 - `reaction` is the reaction WhatsApp accepted: null, `👀` or `✅`. It only moves forward.
 - `reaction_due_at` is the claim that one sender holds for 60 seconds, and then the next time

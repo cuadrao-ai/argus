@@ -458,13 +458,14 @@ async def test_reaction_state_is_erased_with_the_erased_sender(actions, users): 
 
 
 @pytest.mark.asyncio
-async def test_a_reaction_whatsapp_refuses_is_not_retried(actions, users):  # noqa: ANN001
+@pytest.mark.parametrize("code", ["100", "131008", "131009", "131051"])
+async def test_a_reaction_whatsapp_refuses_is_not_retried(actions, users, code):  # noqa: ANN001
     world, _ = _rig(actions, users)
     message_id = await _saved_quietly(world)
 
     async def refuse(payload: dict) -> None:
         refused.append(payload)
-        raise ReplyFailed("400:131009")
+        raise ReplyFailed(f"400:{code}", graph_code=code)
 
     refused: list[dict] = []
     world.transport.send = refuse
@@ -472,3 +473,45 @@ async def test_a_reaction_whatsapp_refuses_is_not_retried(actions, users):  # no
     await _pass(world)
     assert len(refused) == 1
     assert _kept(world, message_id) == (None, False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ReplyFailed("400:130429", graph_code="130429"),
+        ReplyFailed("400:131056", graph_code="131056"),
+        ReplyFailed("500:131000", graph_code="131000"),
+        ReplyFailed("transport", outcome_unknown=True),
+    ],
+    ids=["throughput", "pair_rate", "unknown", "transport"],
+)
+async def test_a_reaction_that_fails_for_now_is_sent_on_a_later_pass(actions, users, failure):  # noqa: ANN001
+    world, _ = _rig(actions, users)
+    message_id = await _saved_quietly(world)
+    deliver = world.transport.send
+    attempts: list[dict] = []
+
+    async def fail_once(payload: dict) -> None:
+        attempts.append(payload)
+        if len(attempts) == 1:
+            raise failure
+        await deliver(payload)
+
+    world.transport.send = fail_once
+    await _pass(world)
+    assert world.transport.reactions() == []
+    await _pass(world)
+    assert world.transport.reactions() == [(message_id, "👀")]
+    assert len(attempts) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_pass_claims_nothing_once_its_share_is_spent(actions, users):  # noqa: ANN001
+    world, _ = _rig(actions, users)
+    message_id = await _saved_quietly(world)
+    world.clock.now += timedelta(minutes=1)
+    await _reactions(world).run_due(until=asyncio.get_running_loop().time())
+    assert world.transport.reactions() == []
+    await _reactions(world).run_due()
+    assert world.transport.reactions() == [(message_id, "👀")]

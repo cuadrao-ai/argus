@@ -138,9 +138,12 @@ class ReplyTransport(Protocol):
 
 
 class ReplyFailed(Exception):
-    def __init__(self, reason: str, *, outcome_unknown: bool = False) -> None:
+    def __init__(
+        self, reason: str, *, outcome_unknown: bool = False, graph_code: str | None = None
+    ) -> None:
         super().__init__(reason)
         self.outcome_unknown = outcome_unknown
+        self.graph_code = graph_code
 
 
 class CloudApiTransport:
@@ -175,5 +178,6 @@ class CloudApiTransport:
 
             code = graph_error(response).get("code")
             raise ReplyFailed(
-                f"{response.status_code}:{code}" if code else str(response.status_code)
+                f"{response.status_code}:{code}" if code else str(response.status_code),
+                graph_code=code,
             )

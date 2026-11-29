@@ -56,6 +56,11 @@ STATES: Mapping[FileState, Shown] = MappingProxyType(
     }
 )
 _ORDER: tuple[Reaction | None, ...] = (None, "👀", "✅")
+# Graph codes for a request WhatsApp will refuse again until it changes: an
+# unsupported, missing or invalid parameter, or an unsupported message type.
+# Every other failure, throttling included, waits for the next pass.
+# https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
+REFUSED_CODES = frozenset({"100", "131008", "131009", "131051"})
 LEASE = timedelta(seconds=60)
 DUE_BATCH = 50
 
@@ -298,8 +303,7 @@ class FileReactions:
         try:
             await asyncio.wait_for(self.transport.send(payload), timeout=SEND_TIMEOUT)
         except Exception as error:
-            # A 400 refuses the request itself, so sending it again cannot pass.
-            final = isinstance(error, ReplyFailed) and str(error).startswith("400")
+            final = isinstance(error, ReplyFailed) and error.graph_code in REFUSED_CODES
             log.warning(
                 "WhatsApp reaction not sent",
                 failure_mode=type(error).__name__,

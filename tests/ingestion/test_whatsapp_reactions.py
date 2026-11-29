@@ -20,7 +20,11 @@ from argus.domain.ingestion.whatsapp.reactions import (
     next_reaction,
     saved,
 )
-from argus.domain.ingestion.whatsapp.replies import CloudApiTransport, reaction_payload
+from argus.domain.ingestion.whatsapp.replies import (
+    CloudApiTransport,
+    ReplyFailed,
+    reaction_payload,
+)
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
 from argus.domain.ingestion.whatsapp.store import SenderLink, Settlement
 from faker import Faker
@@ -111,6 +115,25 @@ async def test_a_reaction_posts_the_cloud_api_reaction_message(emoji: str) -> No
         "type": "reaction",
         "reaction": {"message_id": message_id, "emoji": emoji},
     }
+
+
+@pytest.mark.asyncio
+async def test_a_refused_send_carries_the_graph_code() -> None:
+    transport = CloudApiTransport(
+        client=httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(400, json={"error": {"code": 131009}})
+            )
+        ),
+        access_token="test-access-token",
+        phone_number_id="100000000000001",
+        graph_api_version="v23.0",
+    )
+    with pytest.raises(ReplyFailed) as refused:
+        await transport.send(
+            reaction_payload(to=fake.msisdn(), message_id="wamid.GONE", emoji="✅")
+        )
+    assert (str(refused.value), refused.value.graph_code) == ("400:131009", "131009")
 
 
 def test_the_kept_sample_opens_only_for_its_own_message_and_sender() -> None:

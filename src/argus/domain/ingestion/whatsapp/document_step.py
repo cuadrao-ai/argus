@@ -75,6 +75,8 @@ class FailureReplyUpkeep:
         loop = asyncio.get_running_loop()
         # Leave enough time for the final send before yielding the sweep thread.
         stop_claiming_at = loop.time() + DUE_EVERY.total_seconds() - SEND_TIMEOUT
+        # Reactions claim for half of it at most, so grouped replies always get a turn.
+        stop_reacting_at = (loop.time() + stop_claiming_at) / 2
         async with httpx.AsyncClient() as client:
             transport = CloudApiTransport(
                 client=client,
@@ -89,7 +91,7 @@ class FailureReplyUpkeep:
                     transport=transport,
                     clock=self.clock,
                     enabled=lambda: load_whatsapp_settings().replies_ready,
-                ).run_due(until=stop_claiming_at)
+                ).run_due(until=stop_reacting_at)
             worker = FailureReplyWorker(
                 store=self.store,
                 codec=codec,
