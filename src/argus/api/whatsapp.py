@@ -548,7 +548,6 @@ def build_whatsapp(
         max_bytes=max_bytes,
         send_enabled=lambda: load_whatsapp_settings().replies_ready,
         reply_codec=reply_codec,
-        reply_group_wait_seconds=settings.reply_group_wait_seconds,
     )
     receipts = receipt_consent_store(pool) if pool is not None else None
     return WhatsAppRuntime(intake, settings, receipts)
@@ -559,7 +558,7 @@ def start_whatsapp(app: object) -> None:
     documents = documents_service()
     spaces = business_spaces()
     access = business_access()
-    if not settings.intake_ready or documents is None or spaces is None or access is None:
+    if not settings.webhook_ready or documents is None or spaces is None or access is None:
         configure_whatsapp(None)
         return
     try:
@@ -610,7 +609,7 @@ def whatsapp_receiving_available(person_id: str | None = None, space_id: str | N
     documents = documents_service()
     ready = bool(
         whatsapp_runtime() is not None
-        and load_whatsapp_settings().intake_ready
+        and load_whatsapp_settings().webhook_ready
         and load_document_extraction_settings().enabled
         and documents is not None
         and documents.hub is ingestion_hub()

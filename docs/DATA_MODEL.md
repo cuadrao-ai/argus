@@ -3469,7 +3469,7 @@ then keeps the expired held row. An assignment winner stays safe on retry.
 The rebuilt `financial_document_extractions_refused_idx` includes
 `whatsapp_held_read_budget_day`. The existing ten-minute resume pass includes
 live held Personal refusals. Neither expiry nor resume queries WhatsApp tables
-while `intake_ready` is false. W9 owns routing, adoption and the webhook caller.
+while WhatsApp intake is disabled. W9 owns routing, adoption and the webhook caller.
 
 WhatsApp receipt intake keeps three service-role-only tables (migration
 `20261008130000_whatsapp_intake.sql`). Phone numbers, provider message ids and
