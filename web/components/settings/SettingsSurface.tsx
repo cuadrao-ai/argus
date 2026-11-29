@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 
 /* A settings panel draws through this rather than AdaptivePanel. Inside the
@@ -37,7 +37,7 @@ export function useSettingsStep(title: ReactNode, onBack?: () => void): void {
     back.current = onBack;
   });
   const hasBack = Boolean(onBack);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (title === null) return undefined;
     show({ title, onBack: hasBack ? () => back.current?.() : undefined });
     return () => show(null);
