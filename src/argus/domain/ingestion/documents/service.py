@@ -1138,7 +1138,10 @@ class DocumentsService:
             raise DocumentServiceError("document_reading_not_allowed")
         if not isinstance(self.store, PostgresDocumentStore):
             return charge(self.store)
-        from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
+        from argus.domain.ingestion.whatsapp.receipt_consent import (
+            held_read_refusal,
+            receipt_consent_store,
+        )
         from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
         from argus.domain.postgres_connection import BorrowedConnection
 
@@ -1158,13 +1161,9 @@ class DocumentsService:
                     if active is not None and active.id == original[0]
                     else None
                 )
-                if consent and consent["enabled"]:
+                reason = held_read_refusal(consent)
+                if reason is None:
                     return charge(self.on_connection(db).store, original[1])
-                reason = (
-                    "no_eligible_business"
-                    if consent and consent["reason"] == "whatsapp_setup_required"
-                    else "read_failed"
-                )
                 db.execute(
                     "update public.whatsapp_held_files set reason=%s where user_id=%s"
                     " and connection_id=%s and state='held'",
