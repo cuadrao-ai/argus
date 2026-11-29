@@ -91,7 +91,7 @@ message in the delivery is settled. Otherwise it answers 503
 | Any message from a number with no active link | Settles it with no download, no read and no file. A code-shaped text tries to link (above). |
 | Text, or a type other than image and document, from a linked number | Settles it as `rejected`. The sender gets the guidance reply (below). |
 | An image or document from a linked number that is not JPEG, PNG or PDF | Settles it as `rejected` with `whatsapp_media_unsupported`, with no download. |
-| A JPEG, PNG or PDF from a linked number | Downloads it from Meta, saves it, and places it (next section). A file over the document size limit, or one whose Meta link has expired, is not saved and is reported as not received. |
+| A JPEG, PNG or PDF from a linked number | Downloads it from the messaging provider, saves it, and places it (next section). A file over the document size limit, or one whose provider media link has expired, is not saved and is reported as not received. |
 
 A caption is kept as the document's `source_text`. It never chooses a person or
 a Business. A file whose bytes the sender already has waiting, or that is

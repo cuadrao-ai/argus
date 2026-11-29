@@ -694,7 +694,7 @@ lives in [the WhatsApp pilot runbook](runbooks/cuadrao-whatsapp-pilot.md).
 Endpoint shapes are in `docs/API_CONTRACT.md`. Tables are in `docs/DATA_MODEL.md`.
 
 **The API keeps only the webhook.** `receive_whatsapp_webhook` in
-`src/argus/api/routers/whatsapp.py` checks the Meta signature, parses the
+`src/argus/api/routers/whatsapp.py` checks the provider's signature, parses the
 delivery, and calls `WhatsAppIntake.handle` in
 `src/argus/domain/ingestion/whatsapp/intake.py` inside the request. For each
 message the request commits a claim on its `whatsapp_inbound_messages` row,

@@ -8,19 +8,19 @@ built lives in
 
 Use synthetic receipts and approved test accounts only. Keep secret values out of
 commands, evidence, logs and chat. Never copy a runtime secret into a developer
-worktree. The release owner handles Meta dashboard actions, credentials, Render
-configuration and deploys.
+worktree. The release owner handles the messaging provider's developer console,
+credentials, the hosting dashboard's configuration and deploys.
 
 ## Read the known gaps first
 
 These gaps are true at the integration branch today. Each one changes a step
 below.
 
-- **Staging and production share one Meta app.** The target is one Meta app per
-  environment, each with its own number, callback, app secret, access token and
-  verify token. Until that exists, two settings keep the environments apart.
-  Each environment's `CUADRAO_WHATSAPP_NUMBER_ID` drops every delivery for
-  another number (`parse_delivery` in
+- **Staging and production share one messaging provider app.** The target is one
+  provider app per environment, each with its own number, callback, app secret,
+  access token and verify token. Until that exists, two settings keep the
+  environments apart. Each environment's `CUADRAO_WHATSAPP_NUMBER_ID` drops
+  every delivery for another number (`parse_delivery` in
   `src/argus/domain/ingestion/whatsapp/payload.py`). Each environment's
   `CUADRAO_WHATSAPP_SENDER_KEY` is different, so a link made in one environment
   never matches in the other.
@@ -50,7 +50,7 @@ setting reads only its `CUADRAO_WHATSAPP_*` name. There is no fallback name.
 | --- | --- | --- | --- |
 | `CUADRAO_WHATSAPP_INTAKE_ENABLED` | Yes | Yes, the same value | The one switch. `false` by default. |
 | `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` | Yes | Yes, the same value | Replies go out only while it is on. |
-| `CUADRAO_WHATSAPP_VERIFY_TOKEN` | Yes | Yes (see the gaps) | The API answers Meta's callback check with it. |
+| `CUADRAO_WHATSAPP_VERIFY_TOKEN` | Yes | Yes (see the gaps) | The API answers the provider's callback check with it. |
 | `CUADRAO_WHATSAPP_APP_SECRET` | Yes | Yes (see the gaps) | The API checks each delivery's signature with it. |
 | `CUADRAO_WHATSAPP_ACCESS_TOKEN` | Yes | Yes | The API downloads media and marks messages read. The worker sends replies. |
 | `CUADRAO_WHATSAPP_SENDER_KEY` | Yes | Yes, the same value | Keys every link and message. Never change it. |
@@ -86,23 +86,25 @@ key changes, these things happen:
 - A redelivery of an earlier message looks like a new message.
 - Replies that were waiting to go out are dropped.
 
-## Set up the Meta callback
+## Set up the provider callback
 
-Do these steps once for each environment's Meta app.
+Do these steps once for each environment's provider app.
 
-1. In the Meta app, note the receiving **Phone number ID**, generate the access
-   token, and copy the **App secret**.
+1. In the provider's developer console, open the environment's provider app.
+   Note the receiving **Phone number ID**, generate the access token, and copy
+   the **App secret**.
 2. Choose a verify token: a long random string that you keep private.
 3. Set the settings in the table above on both services. Keep
    `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` at `false`.
 4. Turn intake on (next section). The callback check answers 404 while intake
-   is off, so Meta cannot verify it before that.
-5. In the Meta app's WhatsApp webhook settings, set the callback URL to
+   is off, so the provider cannot verify it before that.
+5. In the provider app's WhatsApp webhook settings, set the callback URL to
    `https://<API host>/api/v1/webhooks/whatsapp` and enter the verify token.
    Verify and save.
 6. Subscribe the webhook to the `messages` field only.
 
-Meta shows the callback as verified only after the API answered its challenge.
+The provider shows the callback as verified only after the API answered its
+challenge.
 
 ## Turn WhatsApp on
 
@@ -168,8 +170,8 @@ held read runs and no held file expires.
 1. Have the release owner confirm that the new token belongs to the approved
    system user, app and messaging account, with access to the receiving number
    only.
-2. Record its expiry and data-access expiry from the Meta dashboard. Record an
-   absent expiry as absent.
+2. Record its expiry and data-access expiry from the provider's developer
+   console. Record an absent expiry as absent.
 3. If the old token fails with code `190` and subcode `463`, it expired. Subcode
    `464` concerns the token user's unconfirmed account. Other `190` failures need
    validity and revocation checks. A permission denial needs the app, account and
