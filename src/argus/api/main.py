@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings
 
 from argus.api import app_setup, openapi_compat, pagination, search_utils
 from argus.api import state as api_state
+from argus.api.business_invite_landing import router as business_invite_landing_router
 from argus.api.routers import (
     account,
     auth,
@@ -56,6 +57,7 @@ def health() -> dict[str, str | None]:
 for api_router in (
     auth.router,
     auth_apple.router,
+    business_invite_landing_router,
     conversation_activity.router,
     dev.router,
     business_conversations.router,

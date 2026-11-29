@@ -9,11 +9,40 @@ import { readReturnPath } from "./auth-return-path";
 import { readStored, removeStored, writeStored } from "./browser-storage";
 
 const KEY = "cuadrao:pending_invite:v1";
+const PRIVATE = "invite_preview";
+const PRIVATE_CODE = /^[0-9a-f]{64}$/;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function inviteIn(query: string): string | null {
   const value = new URLSearchParams(query).get("invite");
   return value && ID.test(value) ? value.toLowerCase() : null;
+}
+
+/** Preserve other hash state (including auth callbacks) while stripping this private code. */
+function splitPreview(fragmentText: string): { code: string; rest: string } | null {
+  const fragment = new URLSearchParams(fragmentText.slice(1));
+  const code = fragment.get(PRIVATE);
+  if (code === null) return null;
+  fragment.delete(PRIVATE);
+  const rest = fragment.toString();
+  return { code, rest: rest ? `#${rest}` : "" };
+}
+
+/** Carry the private fragment across the signed-out door, never in its query. */
+export function inviteLandingDoorHref(authPath: string): string {
+  const preview = splitPreview(window.location.hash);
+  return preview ? `${authPath}#${new URLSearchParams({ [PRIVATE]: preview.code })}` : authPath;
+}
+
+/** The proof lives only in memory long enough to make the signed-out read. */
+export function takeInviteLandingProof(): { invite_id: string; code: string } | false | null {
+  const { pathname, search, hash } = window.location;
+  const preview = splitPreview(hash);
+  if (!preview) return false;
+  window.history.replaceState(window.history.state, "", `${pathname}${search}${preview.rest}`);
+  const returning = readReturnPath(search) ?? "";
+  const invite = inviteIn(returning.slice(returning.indexOf("?") + 1));
+  return invite && PRIVATE_CODE.test(preview.code) ? { invite_id: invite, code: preview.code } : null;
 }
 
 /**
@@ -35,7 +64,7 @@ export function capturePendingInvite(): void {
   if (id) writeStored(KEY, id);
   params.delete("invite");
   const query = params.toString();
-  window.history.replaceState(window.history.state, "", `${pathname}${query ? `?${query}` : ""}${hash}`);
+  window.history.replaceState(window.history.state, "", `${pathname}${query ? `?${query}` : ""}${splitPreview(hash)?.rest ?? hash}`);
 }
 
 export function pendingInviteId(): string | null {

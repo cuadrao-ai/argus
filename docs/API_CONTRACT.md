@@ -10043,6 +10043,20 @@ person starts their space, every route below except POST `/space` answers 404
     `invite_id` and `delivery`. Successful entries are not rolled back by another person's failure.
     A canceled/expired/accepted command replay cannot create another membership
     or invitation. Clients retry the same key for the same intent.
+  - POST `/api/v1/business/invitations/landing` is a signed-out, read-only
+    lookup. It accepts `{invite_id, code}` in the body, never the URL. New
+    invitation emails put the private code in the fragment; it is bound to
+    the invitation and its expiry. The response to a live proof is
+    `{state: "pending", business_name, inviter_name, role, expires_at}`. It
+    never includes the recipient email or grants. Invalid, expired, revoked,
+    accepted, and otherwise unavailable invitations return only
+    `{state: "unavailable"}`; every result is `Cache-Control: no-store`. The
+    server permits 20 requests per client IP per minute and returns 429 with
+    `Retry-After` when that limit is reached. Older ID-only links use the
+    generic signed-out page and keep the existing signed-in flow. The code
+    does not authorize acceptance. If a preview already shown expires on
+    screen, the page can name the inviter it already received; a fresh expired
+    link never receives that name.
   - GET `/api/v1/business/notifications` is the one list of the invitations
     waiting for the verified recipient, bound to the known account ID when one
     existed at invitation creation and to the current email. POST
@@ -10054,8 +10068,9 @@ person starts their space, every route below except POST `/space` answers 404
     An accepted replay returns the existing live grant; removal cannot be undone
     by replay. Acceptance does not record document-reading or AI consent.
   - POST `/api/v1/business/access/invites/{id}/resend` sends an unaccepted,
-    unrevoked invitation again. A live invitation keeps its ID, link and expiry,
-    and the email goes out again, also after a delivered or uncertain send.
+    unrevoked invitation again. A live invitation keeps its ID and expiry;
+    when the signing key is unchanged, the private code also stays the same.
+    The email goes out again, also after a delivered or uncertain send.
     Resends are limited on the server, counted in
     `argus_private.business_invite_sends`: a cooldown after the last send of
     that invitation (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60), a

@@ -10,11 +10,13 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
 
+from argus.domain.business.invite_landing import InvitationLanding, verifies_landing_code
 from argus.domain.business.invite_sends import (
     DAILY_WINDOW,
     InviteSendLimits,
     resend_refusal,
 )
+from argus.domain.business.people import profile_name
 from argus.domain.business.roles import (
     ROLE_PERMISSIONS,
     BusinessRole,
@@ -495,6 +497,29 @@ class PostgresMembershipCommands:
                 " and s.kind='business' and s.closed_at is null)",
                 (email, email),
             ).fetchone()[0]
+
+    def invitation_landing(self, invite_id: str, code: str) -> InvitationLanding | None:
+        """At most the live row named by this private read-only credential."""
+        with self.pool.connection() as db:
+            row = db.execute(
+                "select s.name,p.display_name,i.requested_role,i.expires_at"
+                " from public.business_access_invites i join public.spaces s on s.id=i.space_id"
+                " left join public.profiles p on p.id=i.issuer_id"
+                f" where i.id=%s and {LIVE_INVITE}",
+                (invite_id,),
+            ).fetchone()
+        if row is None or not verifies_landing_code(code, invite_id, row[3]):
+            return None
+        inviter_name = profile_name(row[1])
+        if inviter_name is None:
+            return None
+        return InvitationLanding(
+            business_name=row[0],
+            inviter_name=inviter_name,
+            role=BusinessRole(row[2]),
+            state="pending",
+            expires_at=row[3],
+        )
 
     def invitations_for(self, user_id: str) -> tuple[RecipientInvitation, ...]:
         with self.pool.connection() as db:

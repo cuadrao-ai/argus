@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./auth-entry.module.css";
 import FullscreenLoading from "@/components/FullscreenLoading";
 import { CuadraoLockup } from "@/components/CuadraoLockup";
@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import AuthForm, {
   type AuthFormSubmission,
 } from "@/components/auth/AuthForm";
-import { AuthHero } from "@/components/auth/AuthHero";
+import { InviteLandingHero } from "@/components/auth/InviteLandingHero";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { useTranslation } from "react-i18next";
 import { DevModeBadge } from "@/components/ui/DevModeBadge";
@@ -24,6 +24,7 @@ import {
   captureLandingIntentFromLocation,
   postAuthPath,
 } from "@/lib/landing-intent";
+import { loadInviteLanding, type InviteLanding } from "@/lib/business-invite-landing";
 import { capturePendingInvite } from "@/lib/business-pending-invite";
 import { landingLanguageChoices, normalizeEnabledLanguage, type ArgusLanguage } from "@/lib/language-features";
 import { saveProfileLanguage } from "@/lib/profile-writes";
@@ -56,7 +57,11 @@ export default function LandingPage() {
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [verificationFailed, setVerificationFailed] = useState(false);
   const [sessionEnded, setSessionEnded] = useState(false);
+  const [inviteLanding, setInviteLanding] = useState<InviteLanding>(null);
+  const inviteLookup = useRef<Promise<InviteLanding> | null>(null);
   useEffect(() => {
+    inviteLookup.current ??= loadInviteLanding();
+    const lookup = inviteLookup.current;
     captureLandingIntentFromLocation();
     capturePendingInvite();
     const nextAuthMode = authModeFromLocation();
@@ -66,8 +71,9 @@ export default function LandingPage() {
     let cancelled = false;
     (async () => {
       try {
-        const verified = await verification;
+        const [verified, landing] = await Promise.all([verification, lookup]);
         if (cancelled) return;
+        setInviteLanding(landing);
         if (verified === "failed") {
           setVerificationFailed(true);
           setAuthMode("login");
@@ -197,7 +203,7 @@ export default function LandingPage() {
 
         <div data-auth-brand="cuadrao" className="relative z-10 flex w-full flex-col items-center gap-6 pb-2 md:pb-4 min-[80rem]:group-data-[auth-split=true]/auth:justify-center min-[80rem]:group-data-[auth-split=true]/auth:px-12 min-[80rem]:group-data-[auth-split=true]/auth:py-24">
           <div className="w-full max-w-sm md:group-data-[auth-split=true]/auth:max-w-xl">
-            <AuthHero mode={authMode} />
+            <InviteLandingHero mode={authMode} landing={inviteLanding} />
             {sessionEnded && authMode === "login" ? (
               <p role="status" data-testid="session-ended" className="mb-4 text-center text-[16px] text-[#2f5a49]">
                 {t("auth.screen.session_ended", "Your session ended. Sign in again.")}

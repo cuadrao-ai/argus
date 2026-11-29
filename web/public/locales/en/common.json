@@ -1424,6 +1424,12 @@
       "password_required": "Enter your password.",
       "password_short": "Use at least {{min}} characters."
     },
+    "invite_landing": {
+      "expired": "This invitation has expired. Ask {{person}} for a new one.",
+      "heading": "{{person}} invited you to {{business}} as {{role}}",
+      "login": "Sign in to join.",
+      "signup": "Create your account to join."
+    },
     "invite_only": {
       "body": "Cuadrao is in early access, by invitation only.",
       "request_access": "Request access"

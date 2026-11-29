@@ -55,6 +55,7 @@ _UNAUTHENTICATED_PATHS = frozenset(
         "/api/v1/auth/login",
         "/api/v1/auth/access-requests",
         "/api/v1/auth/logout",
+        "/api/v1/business/invitations/landing",
     }
 )
 

@@ -4,6 +4,7 @@ import BusinessApp from "@/components/business-app/BusinessApp";
 import { DevModeBadge } from "@/components/ui/DevModeBadge";
 import { authLoginPathFromSearch } from "@/lib/landing-intent";
 import { classifyBusinessIdentity } from "@/lib/session-recovery";
+import { BusinessInviteDoor } from "@/components/auth/BusinessInviteDoor";
 import { BusinessEntryRecovery } from "@/components/status/BusinessEntryRecovery";
 
 /** An invitation link for an address with no account yet opens sign-up. */
@@ -27,7 +28,9 @@ export default async function BusinessPage({
     });
     if (outcome === "error") return <BusinessEntryRecovery />;
     if (outcome === "missing") {
-      redirect(authLoginPathFromSearch(search, "/biz", invitedToSignUp(search) ? "signup" : "login"));
+      const authPath = authLoginPathFromSearch(search, "/biz", invitedToSignUp(search) ? "signup" : "login");
+      if (typeof search.invite === "string") return <BusinessInviteDoor authPath={authPath} />;
+      redirect(authPath);
     }
   }
   return (
