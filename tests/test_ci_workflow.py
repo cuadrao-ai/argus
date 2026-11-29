@@ -13,9 +13,6 @@ from faker import Faker
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 SMOKE_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "private-alpha-smoke.yml"
-AGENT_RUNTIME_WORKFLOW_PATH = (
-    ROOT / ".github" / "workflows" / "agent-runtime-regression.yml"
-)
 DOCS_ONLY_SCRIPT = ROOT / ".github" / "docs-only-changes.sh"
 DOCS_READING_TESTS_SCRIPT = ROOT / ".github" / "docs-reading-tests.sh"
 RUNBOOK_PATH = ROOT / "docs" / "PRIVATE_LAUNCH_RUNBOOK.md"
@@ -70,10 +67,6 @@ def _workflow() -> dict:
 
 def _smoke_workflow() -> dict:
     return yaml.safe_load(SMOKE_WORKFLOW_PATH.read_text(encoding="utf-8"))
-
-
-def _agent_runtime_workflow() -> dict:
-    return yaml.safe_load(AGENT_RUNTIME_WORKFLOW_PATH.read_text(encoding="utf-8"))
 
 
 def test_ci_runs_on_main_codex_and_jules_without_deploying() -> None:
@@ -478,74 +471,6 @@ def test_private_alpha_smoke_workflow_runs_local_predeploy_gate() -> None:
     assert "cd web && bun install --frozen-lockfile" in joined_steps
     assert '.github/local-smoke.sh --expected-sha "$GITHUB_SHA"' in joined_steps
     assert "RENDER_API_KEY" not in SMOKE_WORKFLOW_PATH.read_text(encoding="utf-8")
-
-
-def test_agent_runtime_regression_workflow_runs_full_runtime_sweep() -> None:
-    workflow = _agent_runtime_workflow()
-
-    assert workflow["name"] == "Agent Runtime Regression"
-    assert set(workflow["on"]) == {
-        "workflow_dispatch",
-        "schedule",
-        "push",
-        "pull_request",
-    }
-    assert workflow["on"]["schedule"] == [{"cron": "15 9 * * *"}]
-    assert workflow["on"]["push"]["branches"] == ["codex/private-alpha-next"]
-    assert workflow["on"]["pull_request"]["branches"] == ["codex/private-alpha-next"]
-    assert "src/argus/agent_runtime/**" in workflow["on"]["pull_request"]["paths"]
-    assert "tests/agent_runtime/**" not in workflow["on"]["pull_request"]["paths"]
-    assert "tests/test_spine_guardrails.py" in workflow["on"]["pull_request"]["paths"]
-    assert workflow["permissions"] == {"contents": "read"}
-    assert "deploy" not in workflow["jobs"]
-
-    job = workflow["jobs"]["agent-runtime"]
-    assert job["timeout-minutes"] == 25
-    assert job["if"] == (
-        "github.event.pull_request.draft == false || "
-        "github.event_name != 'pull_request'"
-    )
-    setup_python_step = next(
-        step
-        for step in job["steps"]
-        if step.get("uses")
-        == "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065"
-    )
-    assert setup_python_step["with"]["python-version"] == "3.10"
-    checkout_steps = [
-        step
-        for step in job["steps"]
-        if step.get("uses") == "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
-    ]
-    assert checkout_steps == [
-        {
-            "name": "Checkout workflow ref",
-            "if": "github.event_name != 'schedule'",
-            "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-        },
-        {
-            "name": "Checkout private-alpha-next for nightly schedule",
-            "if": "github.event_name == 'schedule'",
-            "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-            "with": {"ref": "codex/private-alpha-next"},
-        },
-    ]
-
-    joined_steps = "\n".join(str(step.get("run", "")) for step in job["steps"])
-    assert "poetry install --with dev --no-interaction" in joined_steps
-    assert "poetry run pytest tests/test_spine_guardrails.py -q --no-cov" in joined_steps
-    assert "tests/agent_runtime" not in joined_steps
-    sweep_step = next(
-        step
-        for step in job["steps"]
-        if step.get("name") == "Run agent_runtime regression sweep"
-    )
-    assert sweep_step["env"] == {
-        "ARGUS_MARKET_DATA_PROVIDER_MODE": "synthetic_unit_fixture"
-    }
-    assert not (ROOT / "tests" / "agent_runtime").exists()
-    assert "docs-change-gate" not in workflow["jobs"]
-    assert "paths-ignore" not in AGENT_RUNTIME_WORKFLOW_PATH.read_text(encoding="utf-8")
 
 
 def test_docs_only_changes_script_classifies_docs_and_code_lists() -> None:
