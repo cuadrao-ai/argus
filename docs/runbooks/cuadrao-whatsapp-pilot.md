@@ -94,9 +94,12 @@ challenge.
 1. Confirm that both services have every setting in the table above.
 2. Set `CUADRAO_WHATSAPP_INTAKE_ENABLED=true` on the API and the worker.
 3. Deploy both services. The API builds the WhatsApp runtime only at startup,
-   and only while intake is ready.
-4. Search the API log for `WhatsApp intake is enabled without its credentials`.
-   If it is there, a credential is missing and intake stays off.
+   and only while the webhook is ready.
+4. Search the API log for `intake stays off` and the worker log for
+   `replies stay off`. The startup check (`validate_whatsapp_startup` in
+   `src/argus/domain/ingestion/whatsapp/config.py`) logs one of these when a
+   setting is missing or invalid, for example `WhatsApp webhook is missing
+   credentials; intake stays off`.
 5. Run the configuration check (below).
 6. To send replies, set `CUADRAO_WHATSAPP_OUTBOUND_ENABLED=true` on both
    services, confirm `CUADRAO_INGESTION_SECRET_KEY` on both, and deploy both.
