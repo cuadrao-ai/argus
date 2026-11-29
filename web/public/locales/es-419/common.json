@@ -2040,6 +2040,7 @@
       "profile_load_failed": "No pudimos cargar el nombre y el RNC."
     },
     "activity": {
+      "all_channels": "La lectura de documentos se administra para tu negocio e incluye correo, WhatsApp y archivos subidos.",
       "error": "No se pudo actualizar la lectura de documentos. Inténtalo de nuevo.",
       "off_notice": "La lectura automática está apagada.",
       "owner_only": "Tus documentos se guardan sin leer. El dueño del negocio puede activar la lectura.",

@@ -15,6 +15,8 @@ const RETIRED_NAMES = [
   "receipt-currencies", "factStanding", "recordFactRows", "fiscalFactRows", "totalMismatch", "KIND_FIELDS", "useGrowingNoteBox", "rncStatus",
   "wide-canvas", "useWideCanvas", "OPEN_ROW_CLASS", "calendarPanel", "calendarBody", "calendarInputs", "monthNavigation", "viewsList", "totalAction", "breakdownList", "exclusions summary",
 ];
+/** Named by the design contract, which no screen shows today. Decide the design row, then delete the entry. */
+const DESIGN_ONLY = new Set(["business.activity.all_channels"]);
 /** Locked words, each with one owner key. The noun "Documento" also names a tab, a region and a matched field. */
 const ONE_OWNER = ["business.dossier.web", "business.dossier.row.no_data", "business.document_delete.unnamed"];
 const SAME_NOUN = new Set(["business.dossier.document.region", "business.dossier.tab.documento", "business.transactions.tray.matched"]);
@@ -163,6 +165,7 @@ for (const { path, text } of files) {
 
 const read = (key: string) =>
   chatEra(key) ||
+  DESIGN_ONLY.has(key) ||
   names(key).some((name) => named.has(name)) ||
   key.split(".").some((_, end, parts) => whole.has(parts.slice(0, end + 1).join("."))) ||
   families.some(({ pattern }) => names(key).some((name) => pattern.test(name)));
