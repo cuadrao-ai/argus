@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "node ../shared/link-shared-package.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -11,6 +12,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@cuadrao/shared": "file:../shared",
     "@phosphor-icons/react": "2.1.10",
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.104.1",

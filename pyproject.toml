@@ -8,6 +8,7 @@ package-mode = true
 packages = [
     {include = "argus", from = "src"},
     {include = "argus_display_contract", from = "web"},
+    {include = "cuadrao_shared", from = "shared"},
 ]
 
 [tool.poetry.dependencies]

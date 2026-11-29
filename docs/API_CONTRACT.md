@@ -6201,7 +6201,7 @@ opt-in above. The detail keeps the ask's `source` but carries no rating, so only
 the tap's row holds the rating. Message thumbs send `positive` or `negative`.
 
 Every accepted submission is emailed to
-the support address (`web/argus_display_contract/support_contact.json`) after
+the support address (`shared/cuadrao_shared/support_contact.json`) after
 the response is sent, through the Resend SMTP
 credential the access welcome email already uses
 (`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`). The email carries the type, account kind,
