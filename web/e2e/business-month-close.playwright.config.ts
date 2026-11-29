@@ -11,7 +11,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: { baseURL: "http://127.0.0.1:3198" },
   webServer: {
-    command: "node node_modules/next/dist/bin/next dev --webpack --port 3198",
+    command: "node scripts/copy-support-address.mjs && node node_modules/next/dist/bin/next dev --webpack --port 3198",
     cwd: path.resolve(__dirname, ".."),
     port: 3198,
     timeout: 120_000,

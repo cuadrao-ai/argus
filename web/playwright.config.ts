@@ -22,7 +22,7 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: externalBaseURL ? undefined : {
-    command: `node ./node_modules/next/dist/bin/next dev --port ${port}`,
+    command: `node scripts/copy-support-address.mjs && node ./node_modules/next/dist/bin/next dev --port ${port}`,
     port,
     reuseExistingServer,
     timeout: 120_000,
