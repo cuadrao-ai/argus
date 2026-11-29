@@ -606,7 +606,7 @@ The model and API are shared. Business web is the full client. The app's busines
 |---|---|
 | `src/argus/domain/resend_email.py:21-22` | Sender `noreply@get-argus.com`, header `Argus <noreply@get-argus.com>`. Used by approval email (`access_approval_email.py`) and feedback notification (`api/feedback_notification.py`). |
 | `render.yaml:232`, `.github/private-alpha-release-profile.json:118`, `.env.example:83-84,455`, `web/.env.local.example:22-23` | `NEXT_PUBLIC_ARGUS_SUPPORT_EMAIL=support@get-argus.com` |
-| `web/argus_display_contract/support_contact.json:2` | The single owner of the support address shown in web (#596) |
+| `shared/cuadrao_shared/support_contact.json:2` | The single owner of the support address shown in web (#596) |
 | `docs/PRIVATE_LAUNCH_RUNBOOK.md:666-673` | Supabase Auth SMTP sends as `noreply@get-argus.com` through Resend. Custom MAIL FROM is `send.get-argus.com` (`v=spf1 include:amazonses.com ~all`), DKIM is at `resend._domainkey.get-argus.com`, and DMARC is at `_dmarc.get-argus.com` (reports to support@, started at `p=none`). Cloudflare Email Routing handles inbound support@ (MX `route1-3.mx.cloudflare.net`, DNS-over-HTTPS read Oct 4). |
 | `tests/test_private_alpha_canary_split.py` (5×), `web/e2e/support/private-alpha-canary-session.ts:42`, runbook L403 | The canary signs up `private-alpha-canary+<hex>@get-argus.com` and depends on that inbox routing. |
 | Tests that pin the strings | `tests/test_access_approval_email.py`, `test_feedback_notification.py`, `test_access_request_postgres.py`, `tests/evals/test_prose_evidence.py`, `web/__tests__/legal-pages.test.tsx` |

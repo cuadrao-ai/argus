@@ -1,6 +1,7 @@
 import { isEmailOtp } from "./email-otp-contract.generated";
-import { supportEmail } from "./support-email.generated";
+import supportContact from "@cuadrao/shared/support-contact.json";
 import accountCopy from "./account-copy.generated.json";
+const supportEmail = supportContact.email;
 
 export const emailPalette = {
   page: "#f7f5ee", card: "#ffffff", text: "#172b26", muted: "#56635e",

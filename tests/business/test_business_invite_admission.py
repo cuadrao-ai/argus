@@ -200,7 +200,7 @@ def test_an_invited_person_signs_in_accepts_and_loses_access_on_revoke(
     assert biz.post("/api/v1/auth/login", json=login).status_code == 401
 
 
-def test_a_closed_business_admits_no_invitee_and_no_grantee(switch_on) -> None:  # noqa: ANN001
+def test_a_closed_business_admits_its_grantee_and_no_invitee(switch_on) -> None:  # noqa: ANN001
     store, space = _business()
     gateway = _allowlist()
     person, member, invited = str(uuid4()), fake.email().lower(), fake.email().lower()
@@ -212,8 +212,56 @@ def test_a_closed_business_admits_no_invitee_and_no_grantee(switch_on) -> None: 
     assert permanent_account_access_allowed(gateway, invited, store)
 
     store.close(space)
-    assert not permanent_account_access_allowed(gateway, member, store)
+    assert permanent_account_access_allowed(gateway, member, store)
     assert not permanent_account_access_allowed(gateway, invited, store)
+
+
+@pytest.mark.parametrize(("role", "listed_as"), [("owner", "owner"), ("editor", "accountant")])
+def test_a_person_admitted_only_by_the_business_still_signs_in_after_it_closes(
+    role: str,
+    listed_as: str,
+    biz: TestClient,
+    identities,
+    gateway,
+    switch_on,  # noqa: ANN001
+    invitations_configured: None,
+) -> None:
+    alice = Owner(biz, ALICE, identities[ALICE]["id"])
+    bob = Owner(biz, BOB, identities[BOB]["id"])
+    email = identities[BOB]["email"]
+    gateway.private_alpha_email_allowed.side_effect = (
+        lambda address: address == identities[ALICE]["email"]
+    )
+    gateway.login.return_value = {
+        "session": {"access_token": "t", "refresh_token": "r", "expires_in": 3600},
+        "user": {"id": identities[BOB]["id"], "email": email},
+    }
+    login = {"email": email, "password": fake.password(), "captcha_token": "captcha-proof"}
+    assert alice.start({"name": "Colmado La Esquina"}).status_code == 201
+    space = alice.scope().owner.space_id
+    store = business_access()
+    store.confirm(bob.person, email)
+    assert alice.post("/access", {"email": email, "role": role}).status_code == 201
+    [invitation] = bob.get("/notifications").json()["items"]
+    accepted = bob.post(f"/invitations/{invitation['id']}/accept", {"space_id": space})
+    assert accepted.status_code == 200, accepted.text
+    [grant] = bob.get("/spaces").json()["spaces"]
+    assert grant["business_role"] == role
+    pending = fake.email().lower()
+    assert alice.post("/access", {"email": pending}).status_code == 201
+
+    store.close(space)
+
+    assert permanent_account_access_allowed(gateway, email, store)
+    assert not permanent_account_access_allowed(gateway, pending, store)
+    assert biz.post("/api/v1/auth/login", json=login).status_code == 200
+    listed = bob.get("/spaces")
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["spaces"] == []
+    assert [
+        (closed["space_id"], closed["grant_id"], closed["role"])
+        for closed in listed.json()["closed_spaces"]
+    ] == [(space, grant["grant_id"], listed_as)]
 
 
 def test_an_invited_person_starts_no_business_and_invites_by_role(

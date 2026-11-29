@@ -480,6 +480,10 @@ class PostgresMembershipCommands:
             return grant
 
     def admits_email(self, email: str) -> bool:
+        """A live invitation, or a live grant on any Business that still exists.
+        A closed Business keeps admitting its grantees until the purge deletes
+        it, so its owner can reopen it and its members see it closed."""
+
         from argus.domain.business.access import InvalidEmail, normalize_email
 
         try:
@@ -494,7 +498,7 @@ class PostgresMembershipCommands:
                 " join public.spaces s on s.id=g.space_id"
                 " join auth.users u on u.id=g.grantee_id where lower(u.email)=%s"
                 " and g.revoked_at is null and (g.expires_at is null or g.expires_at>clock_timestamp())"
-                " and s.kind='business' and s.closed_at is null)",
+                " and s.kind='business')",
                 (email, email),
             ).fetchone()[0]
 

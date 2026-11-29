@@ -232,14 +232,17 @@ def test_path_rules_follow_render_build_and_poetry_packages() -> None:
     assert "poetry install" in api["buildCommand"]
     assert "dockerfilePath" not in api
     assert web["rootDir"] == "web"
+    assert web["buildCommand"] == "bun install --frozen-lockfile && bun run build"
+    assert web["startCommand"] == "bun run start -- -p $PORT"
     assert web["autoDeployTrigger"] == "off"
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '{include = "argus", from = "src"}' in pyproject
     assert '{include = "argus_display_contract", from = "web"}' in pyproject
+    assert '{include = "cuadrao_shared", from = "shared"}' in pyproject
 
     shared = run(
         "select-services",
-        stdin="web/argus_display_contract/support_contact.json\n",
+        stdin="shared/cuadrao_shared/support_contact.json\n",
     )
     schema = run(
         "select-services",
