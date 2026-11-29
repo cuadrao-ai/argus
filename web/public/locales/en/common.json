@@ -1572,14 +1572,6 @@
       "recovery_contact": "If this was not you, email us immediately at {{supportEmail}} to recover your account.",
       "safety_warning": "We will never ask for your password or access codes by email or phone. Enter them only at app.cuadrao.ai."
     },
-    "business_invite": {
-      "role_ending": {
-        "admin": "so you can set up the business, manage collaborators and accept records.",
-        "editor": "so you can edit its records.",
-        "owner": "so you have full access to the business.",
-        "viewer": "so you can view its documents and records."
-      }
-    },
     "business_lifecycle": {
       "member_reopened": {
         "cta": "Open Cuadrao",

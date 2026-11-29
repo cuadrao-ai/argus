@@ -1,10 +1,24 @@
 import { renderAccountEmail, type EmailLocale, type EmailLayoutOptions } from "./account-layout";
-import accountCopy from "./account-copy.generated.json";
 
-export type BusinessInviteRole = keyof typeof accountCopy["es-419"]["business_invite"]["role_ending"];
+const roleEndings = {
+  "es-419": {
+    admin: "para que configures el negocio, gestiones colaboradores y aceptes registros.",
+    editor: "para que puedas editar sus registros.",
+    owner: "para que tengas acceso completo al negocio.",
+    viewer: "para que puedas consultar sus documentos y registros."
+  },
+  en: {
+    admin: "so you can set up the business, manage collaborators and accept records.",
+    editor: "so you can edit its records.",
+    owner: "so you have full access to the business.",
+    viewer: "so you can view its documents and records."
+  }
+} as const;
+
+export type BusinessInviteRole = keyof typeof roleEndings["es-419"];
 
 export function businessInviteRoleEndings(locale: EmailLocale) {
-  return accountCopy[locale].business_invite.role_ending;
+  return roleEndings[locale];
 }
 
 export type BusinessInviteEmailData = {

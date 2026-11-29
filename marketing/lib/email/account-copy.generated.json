@@ -5,14 +5,6 @@
       "legal": "Cuadrao LLC",
       "sign_off": "Saludos,\nCuadrao"
     },
-    "business_invite": {
-      "role_ending": {
-        "admin": "para que configures el negocio, gestiones colaboradores y aceptes registros.",
-        "editor": "para que puedas editar sus registros.",
-        "owner": "para que tengas acceso completo al negocio.",
-        "viewer": "para que puedas consultar sus documentos y registros."
-      }
-    },
     "business_lifecycle": {
       "member_reopened": {
         "cta": "Abrir Cuadrao",
@@ -68,14 +60,6 @@
       "help": "Need help? Email {{supportEmail}}",
       "legal": "Cuadrao LLC",
       "sign_off": "Regards,\nCuadrao"
-    },
-    "business_invite": {
-      "role_ending": {
-        "admin": "so you can set up the business, manage collaborators and accept records.",
-        "editor": "so you can edit its records.",
-        "owner": "so you have full access to the business.",
-        "viewer": "so you can view its documents and records."
-      }
     },
     "business_lifecycle": {
       "member_reopened": {
