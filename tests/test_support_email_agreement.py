@@ -41,7 +41,6 @@ LEGAL_TEXT = "published legal text, which changes only with a new legal version"
 # Facts with their own owner that hold the same mailbox today. None is the support
 # address, so none reads the contract file.
 OTHER_FACTS = {
-    "marketing/components/legal-page.tsx": "links the contact address the legal text names",
     "marketing/components/site-copy.ts": "businessContactEmail, the website's public contact address",
     "marketing/content/app-legal-en.generated.json": LEGAL_TEXT,
     "marketing/content/app-legal-es.generated.json": LEGAL_TEXT,
