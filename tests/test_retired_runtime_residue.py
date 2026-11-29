@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from scripts.check_production_dependencies import import_graph, import_paths
 
@@ -45,6 +47,8 @@ def test_production_entry_points_import_without_retired_runtime() -> None:
 
     state_source = (ROOT / "src/argus/api/state.py").read_text(encoding="utf-8")
     assert "argus.agent_runtime." not in state_source
-    assert not (ROOT / "tests/agent_runtime").exists()
     for module in RETIRED_MODULES:
-        assert importlib.util.find_spec(module) is None
+        assert module not in state_source
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(module)
+    assert not (ROOT / "tests/agent_runtime").exists()

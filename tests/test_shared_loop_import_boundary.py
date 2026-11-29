@@ -13,15 +13,14 @@ from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 GENERAL_MODULES = (
     "argus.agent_runtime",
     "argus.agent_runtime.state",
     "argus.agent_runtime.state.models",
-    "argus.agent_runtime.capabilities",
-    "argus.agent_runtime.capabilities.contract",
-    "argus.agent_runtime.profile",
-    "argus.agent_runtime.profile.response_profile",
+    "argus.agent_runtime.recovery_messages",
+    "argus.agent_runtime.research_query",
+    "argus.agent_runtime.stages.interpret_types",
     "argus.api.schemas",
     "argus.api.artifact_presentation",
 )

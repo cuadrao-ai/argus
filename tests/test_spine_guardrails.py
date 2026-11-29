@@ -98,35 +98,6 @@ def test_no_banned_quarantine_module(module_name: str) -> None:
     )
 
 
-# --- Tripwire 3: no per-language branching in the interpretation/capability path ------
-# Capability and clarification copy must be model-voiced; English/Spanish parity is proven
-# by eval, not by per-language literals in the runtime interpretation path. Legitimate
-# presentation-layer i18n (presentation_i18n.py, recovery_messages.py, and the other
-# established locale-aware modules) is the accepted baseline and is intentionally NOT
-# policed here. This tripwire guards shared capability modules.
-CAPABILITIES = ARGUS_SRC / "agent_runtime" / "capabilities"
-LOCALE_LITERAL = "es-419"
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        pytest.param(p, id=str(p.relative_to(REPO_ROOT)))
-        for p in _py_files(CAPABILITIES)
-    ],
-)
-def test_no_per_language_branch_in_interpretation_path(path: Path) -> None:
-    assert LOCALE_LITERAL not in _read(path), (
-        f"Per-language literal {LOCALE_LITERAL!r} found in {path.relative_to(REPO_ROOT)}. "
-        "Capability/clarification copy must be model-voiced, not branched per language "
-        "(P2.0 guardrail gate, invariant 5)."
-    )
-
-
-def test_locale_scan_covers_expected_files() -> None:
-    assert CAPABILITIES / "contract.py" in _py_files(CAPABILITIES)
-
-
 # --- Tripwire 4: issue #154 migrated surfaces stay language-agnostic ----------
 # These are the S1/S3 surfaces plus the S2-cleaned heading surface already
 # migrated away from deterministic en/es runtime copy. Keep presentation helpers

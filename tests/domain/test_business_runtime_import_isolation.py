@@ -9,7 +9,7 @@ import pytest
 from argus.domain.business.tool_catalog import get_business_tool_catalog
 from argus.domain.capability_registry import get_tool_catalog
 
-from tests.agent_runtime.test_shared_loop_import_boundary import REPO_ROOT
+from tests.test_shared_loop_import_boundary import REPO_ROOT
 
 _BUSINESS_IMPORT_FIREWALL = (
     "import importlib,importlib.abc,sys\n"
