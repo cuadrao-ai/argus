@@ -114,7 +114,7 @@ function RecordsPendingLayout({ family, shown }: { family: ReportFilters["record
 export function RecordsWorkspaceUnavailable() {
   const { records, reload } = useBusiness();
   const { t } = useTransaccionesWords();
-  return <div className={cardClass}><EmptyState kind="error" compact title={t(`${REPORTING}${records.refused ? "access_unavailable" : "unavailable"}`)} action={records.refused ? undefined : { label: t("common.retry"), run: reload }} />{records.failureReference ? <ReferenceCode reference={records.failureReference} /> : null}</div>;
+  return <div className={cardClass}><EmptyState kind="error" compact title={t(`${REPORTING}unavailable`)} action={{ label: t("common.retry"), run: reload }} />{records.failureReference ? <ReferenceCode reference={records.failureReference} /> : null}</div>;
 }
 
 export default function BusinessReportsPanel() {

@@ -1,3 +1,4 @@
+import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import type { ReceiptFilePurpose } from "./business-api";
 import { z } from "zod";
 import i18n from "i18next";
@@ -141,7 +142,8 @@ export class ReportScopeChanged extends Error {
   constructor() { super("Business report scope changed"); }
 }
 
-async function request<T>(scope: ReportScope, path: string, options: RequestInit, consume: (response: Response) => Promise<T>): Promise<T> {
+async function request<T>(scope: ReportScope, path: string, options: RequestInit, consume: (response: Response) => Promise<T>, businessRead?: BusinessReadScope): Promise<T> {
+  const report = businessRead && onBusinessReadFailure(businessRead, scope.grantId);
   const generation = browserAuthGeneration();
   let selectionChanged = false;
   const unsubscribe = subscribeChosenGrant(() => { if (getChosenGrant() !== scope.grantId) selectionChanged = true; });
@@ -167,6 +169,7 @@ async function request<T>(scope: ReportScope, path: string, options: RequestInit
       error.status = response.status;
       error.code = String(detail.code ?? body.code ?? "unknown");
       error.requestId = serverRequestId(response, body);
+      report?.(error);
       throw error;
     }
     const value = await consume(response);
@@ -175,12 +178,12 @@ async function request<T>(scope: ReportScope, path: string, options: RequestInit
   } finally { unsubscribe(); }
 }
 
-async function json<T>(scope: ReportScope, path: string, schema: z.ZodType<T>, options: RequestInit = {}): Promise<T> {
-  return request(scope, path, options, async (response) => schema.parse(await response.json()));
+async function json<T>(scope: ReportScope, path: string, schema: z.ZodType<T>, options: RequestInit = {}, businessRead?: BusinessReadScope): Promise<T> {
+  return request(scope, path, options, async (response) => schema.parse(await response.json()), businessRead);
 }
 
 export async function queryBusinessReport(scope: ReportScope, report: ReportRequest, signal?: AbortSignal): Promise<ReportAnswer> {
-  return json(scope, "/business/reports/query", reportAnswerSchema, { method: "POST", body: JSON.stringify(reportRequestSchema.parse(report)), signal });
+  return json(scope, "/business/reports/query", reportAnswerSchema, { method: "POST", body: JSON.stringify(reportRequestSchema.parse(report)), signal }, "collection");
 }
 /** One file column: `required` ones are always in the file. */
 const exportColumnSchema = z.object({ key: z.string(), label_key: z.string(), required: z.boolean(), shown: z.boolean() });
@@ -208,7 +211,7 @@ const FILE_TYPES = new Set(["application/vnd.openxmlformats-officedocument.sprea
 const fileLanguage = () => ({ "Accept-Language": (i18n.resolvedLanguage || i18n.language)?.startsWith("en") ? "en" : "es-419" });
 
 export function previewRecordsExport(scope: ReportScope, report: ReportRequest, signal?: AbortSignal): Promise<ExportPreview> {
-  return json(scope, "/business/reports/export/preview", exportPreviewSchema, { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report) }), signal });
+  return json(scope, "/business/reports/export/preview", exportPreviewSchema, { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report) }), signal }, "resource");
 }
 export async function downloadRecordsExport(scope: ReportScope, report: ReportRequest, choice: RecordsExportChoice, signal?: AbortSignal): Promise<RecordsExportFile> {
   return request(scope, "/business/reports/export", { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report), ...choice }), signal }, async (response) => {
@@ -219,10 +222,10 @@ export async function downloadRecordsExport(scope: ReportScope, report: ReportRe
     const filename = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(disposition)?.[1];
     if (!FILE_TYPES.has(type) || !filename) throw new Error("Invalid Registros export file");
     return { blob: await response.blob(), filename };
-  });
+  }, "resource");
 }
 export function listBusinessReportViews(scope: ReportScope, signal?: AbortSignal): Promise<SavedReportView[]> {
-  return json(scope, "/business/report-views", z.array(savedReportViewSchema), { signal });
+  return json(scope, "/business/report-views", z.array(savedReportViewSchema), { signal }, "resource");
 }
 const viewWriteSchema = z.strictObject({ name: viewName, recipe: reportRecipeSchema });
 export type ReportViewWrite = z.infer<typeof viewWriteSchema>;
@@ -264,7 +267,7 @@ export type SupportingFileCommand = { draftId: string; expectedVersion: number; 
 export type SupportingFileLinkCommand = Omit<SupportingFileCommand, "file"> & { sourceId: string };
 const annotationKey = z.string().min(1).max(80);
 export function fetchBusinessReportAttachment(scope: ReportScope, receiptId: string, purpose: ReceiptFilePurpose, signal?: AbortSignal): Promise<Blob> {
-  return request(scope, `/business/receipts/${encodeURIComponent(z.string().uuid().parse(receiptId))}/${purpose}`, { signal }, (response) => response.blob());
+  return request(scope, `/business/receipts/${encodeURIComponent(z.string().uuid().parse(receiptId))}/${purpose}`, { signal }, (response) => response.blob(), "resource");
 }
 export async function setBusinessReportCurrentNote(scope: ReportScope, command: CurrentNoteCommand, signal?: AbortSignal): Promise<NoteMutationAnswer> {
   const id = z.string().uuid().parse(command.draftId);

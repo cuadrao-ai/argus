@@ -95,7 +95,7 @@ export function useTransacciones() {
   const storedCurrency = useCurrencyView(currencyKey);
   const currency = storedCurrency ?? businessCurrency;
   // The first read waits for the Business currency, so its first page is already in it.
-  const currencyKnown = storedCurrency !== null || records.workspace !== null || records.error || Boolean(records.closed) || Boolean(records.serverReference);
+  const currencyKnown = storedCurrency !== null || records.workspace !== null || records.error || Boolean(records.serverReference);
   const query = useMemo<Query>(() => ({ segment, currency }), [segment, currency]);
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [more, setMore] = useState<MoreState>({ kind: "idle" });

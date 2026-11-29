@@ -38,8 +38,8 @@ export type RegistryRecord = { rnc: string; name: string; trade_name: string | n
 export type RegistryAnswer = { tax_id: TaxId; verification: "verificado" | "no_activo" | "sin_verificar"; record: RegistryRecord | null; checked_at: string };
 export type LegalNameInput = { legal_name: string | null; previous_legal_name: string | null; tax_id: TaxId; confirmed: boolean };
 
-export const getDgiiFields = (): Promise<DgiiFields> => apiFetch("/business/fiscal-profile/fields");
-export const getFiscalProfile = (draftId?: string): Promise<FiscalProfile> => apiFetch(`/business/fiscal-profile${draftId ? `?draft_id=${encodeURIComponent(draftId)}` : ""}`);
+export const getDgiiFields = (): Promise<DgiiFields> => apiFetch("/business/fiscal-profile/fields", { businessRead: "resource" });
+export const getFiscalProfile = (draftId?: string): Promise<FiscalProfile> => apiFetch(`/business/fiscal-profile${draftId ? `?draft_id=${encodeURIComponent(draftId)}` : ""}`, { businessRead: "resource" });
 export const setFiscalProfile = (input: FiscalProfileInput, key: string): Promise<FiscalProfileSaved> => apiFetch("/business/fiscal-profile", { method: "PATCH", headers: { "Idempotency-Key": key }, body: JSON.stringify(input) });
 export const lookupRegistry = (taxId: TaxId, signal?: AbortSignal): Promise<RegistryAnswer> => apiFetch("/business/fiscal-profile/registry", { method: "POST", body: JSON.stringify({ tax_id: taxId }), signal });
 export const setLegalName = (input: LegalNameInput, key: string): Promise<FiscalProfile> => apiFetch("/business/fiscal-profile/legal-name", { method: "PUT", headers: { "Idempotency-Key": key }, body: JSON.stringify(input) });

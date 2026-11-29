@@ -58,16 +58,6 @@ test("while the business loads, Agregar shows it loading", async () => {
   }
 });
 
-test("a closed business shows its notice in Agregar, not a spinner", async () => {
-  const unmount = await renderIntake({ closed: true });
-  try {
-    assert.ok(document.querySelector('[data-testid="business-home-closed"]'));
-    assert.equal(loading(), null);
-  } finally {
-    await unmount();
-  }
-});
-
 for (const failure of [
   { name: "a failed load", records: { error: true } },
   { name: "a server error", records: { serverReference: "REF-1234" } },

@@ -105,20 +105,20 @@ const PAGE = 5;
 /** Page 1 of every list. */
 export async function searchBusiness(q: string, limit = PAGE): Promise<BusinessSearchResult> {
   const query = new URLSearchParams({ q, limit: String(limit) });
-  return parseBusinessSearch(await apiFetch<unknown>(`/business/search?${query}`));
+  return parseBusinessSearch(await apiFetch<unknown>(`/business/search?${query}`, { businessRead: "collection" }));
 }
 
 /** The next page of one list; the other lists come back empty. */
 export async function searchBusinessMore(q: string, kind: BusinessSearchKind, cursor: string, limit = PAGE): Promise<BusinessSearchResult> {
   const query = new URLSearchParams({ q, limit: String(limit), kind, cursor });
-  return parseBusinessSearch(await apiFetch<unknown>(`/business/search?${query}`));
+  return parseBusinessSearch(await apiFetch<unknown>(`/business/search?${query}`, { businessRead: "collection" }));
 }
 
 export type BusinessSearchRecent = { id: string; q: string; searched_at: string };
 
 /** What this person searched lately, newest first. */
 export async function listBusinessSearchRecents(): Promise<BusinessSearchRecent[]> {
-  const body = await apiFetch<{ items?: unknown }>("/business/search/recents");
+  const body = await apiFetch<{ items?: unknown }>("/business/search/recents", { businessRead: "resource" });
   return list<BusinessSearchRecent>(body?.items).filter((item) => typeof item?.id === "string" && typeof item.q === "string");
 }
 
