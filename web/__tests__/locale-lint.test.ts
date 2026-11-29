@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import serverWords from "@cuadrao/shared/records-file-words.json";
 
 const WEB = join(import.meta.dir, "..");
 const LANGUAGES = ["es-419", "en"] as const;
 const SOURCE_FOLDERS = ["app", "components", "lib", "server"];
-/** The server reads these paths, whole, through its generated copy of the words. */
-const SERVER_WORDS = join(WEB, "../src/argus/domain/business/records_file_words.generated.json");
 /** These words leave with the chat code, and the backend reads some of them until then. Only the twin rule holds for them. */
 const CHAT_ERA = new Set(["chat", "tools", "command_palette", "conversation_preview", "recents_quick_peek"]);
 /** Retired implementations that stay gone. */
@@ -117,7 +116,8 @@ const shared = new Map(files.flatMap(({ text }) => [...text.matchAll(CONSTANT)].
 for (const { text } of files) for (const [, name, alias] of text.matchAll(ALIAS)) if (shared.has(name)) shared.set(alias, shared.get(name)!);
 
 const named = new Set<string>();
-const whole = new Set<string>(Object.keys(JSON.parse(readFileSync(SERVER_WORDS, "utf8")).en));
+/** Paths read whole, starting with the ones the server reads through its generated copy of the words. */
+const whole = new Set<string>(Object.keys(serverWords.en));
 const families: { file: string; template: string; pattern: RegExp }[] = [];
 const missing: string[] = [];
 
