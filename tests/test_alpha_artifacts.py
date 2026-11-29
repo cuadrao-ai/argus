@@ -406,18 +406,10 @@ def test_authenticated_openapi_declares_session_verification_unavailable() -> No
     assert "AuthSessionVerificationUnavailable" in text
     assert "auth_session_verification_unavailable" in text
     contract = yaml.safe_load(text)
-    unauthenticated_paths = {
-        "/api/v1/auth/signup",
-        "/api/v1/auth/login",
-        "/api/v1/auth/access-requests",
-        "/api/v1/auth/logout",
-    }
     for path, path_contract in contract["paths"].items():
-        if path in unauthenticated_paths:
-            continue
         for method in ("get", "post", "patch", "put", "delete"):
             operation = path_contract.get(method)
-            if operation is None:
+            if operation is None or operation.get("security") == []:
                 continue
             if path == "/api/v1/me":
                 response = operation["responses"]["503"]

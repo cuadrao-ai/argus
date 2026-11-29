@@ -63,7 +63,10 @@ def _unavailable(status_code: int = 200, retry_after: int | None = None) -> JSON
             "model": UnavailableLanding,
             "headers": {"Retry-After": {"schema": {"type": "integer"}}},
         },
-        503: {"model": UnavailableLanding},
+        503: {
+            "model": UnavailableLanding,
+            "description": "The invitation data could not be read. No session verification is performed.",
+        },
     },
     openapi_extra={
         "security": [],

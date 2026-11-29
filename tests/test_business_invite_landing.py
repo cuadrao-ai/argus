@@ -82,3 +82,42 @@ def test_email_keeps_the_public_id_and_puts_the_private_code_only_in_the_fragmen
         "invite_preview": [landing_code(issued.id, issued.expires_at)]
     }
     assert invite_path(issued) == url.geturl()
+
+
+def test_invitation_data_unavailable_is_not_a_session_verification_failure(
+    monkeypatch,
+) -> None:
+    from argus.api import business_invite_landing as edge
+    from argus.api.openapi_compat import customize_openapi_document
+    from argus.api.rate_limits import SlidingWindowLimiter
+    from argus.domain.business.access import PostgresAccessStore
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from psycopg import OperationalError
+
+    code = "a" * 64
+    detail = "a private storage error"
+    endpoint = "/api/v1/business/invitations/landing"
+    store = PostgresAccessStore.__new__(PostgresAccessStore)
+
+    def unavailable(invite_id: str, proof: str) -> None:
+        assert proof == code
+        raise OperationalError(detail)
+
+    monkeypatch.setenv("CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED", "true")
+    monkeypatch.setattr(edge, "_limiter", SlidingWindowLimiter())
+    monkeypatch.setattr(edge, "business_access", lambda: store)
+    monkeypatch.setattr(store, "invitation_landing", unavailable)
+    app = FastAPI()
+    app.include_router(edge.router)
+    with TestClient(app) as client:
+        reply = client.post(endpoint, json={"invite_id": str(uuid4()), "code": code})
+    assert reply.status_code == 503
+    assert reply.headers["cache-control"] == "no-store"
+    assert reply.json() == {"state": "unavailable"}
+
+    operation = customize_openapi_document(app.openapi())["paths"][endpoint]["post"]
+    assert operation["security"] == []
+    assert operation["responses"]["503"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/UnavailableLanding"
+    }
