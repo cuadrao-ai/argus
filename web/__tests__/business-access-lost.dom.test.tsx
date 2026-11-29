@@ -267,7 +267,10 @@ test("a refused account directory retires the workspace with the account message
   const page = await mount();
   page.refuseDirectory();
   await page.act(async () => reload(page));
-  assert.ok(page.host.textContent?.includes(spanish.auth.business_unavailable.title));
+  const notice = page.host.querySelector('[data-testid="business-home-closed"]');
+  assert.ok(notice);
+  assert.ok(notice.textContent?.includes(spanish.auth.business_unavailable.title));
+  assert.equal(notice.querySelector("button")?.textContent, spanish.auth.business_unavailable.sign_out);
   assert.equal(page.context(), null);
 });
 
