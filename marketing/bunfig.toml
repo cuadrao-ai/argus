@@ -1,2 +1,3 @@
 [test]
+preload = ["./scripts/copy-support-address.mjs"]
 pathIgnorePatterns = ["e2e/**"]
