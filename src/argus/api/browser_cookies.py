@@ -21,8 +21,6 @@ from loguru import logger
 COOKIE_REGISTRY: Final[dict[str, str]] = {
     "sb-auth-token": "sign_in",
     "sb-refresh-token": "sign_in",
-    "argus-guest-handoff": "guest_handoff",
-    "argus-guest-handoff-id": "guest_handoff",
 }
 
 

@@ -265,8 +265,8 @@ def test_idempotency_key_grammar(
     assert (response.status_code, response.json()["code"]) == (status, code)
 
 
-def test_unauthenticated_and_guest_requests_are_refused(
-    alice: AccountsApi, guest: AccountsApi, anonymous: AccountsApi
+def test_unauthenticated_and_anonymous_session_requests_are_refused(
+    alice: AccountsApi, anonymous_session: AccountsApi, anonymous: AccountsApi
 ) -> None:
     owned = _created(alice, {**CHECKING, "amount": "1.00"})
     body = {"type": "cash", "currency": "DOP", "amount": "1.00"}
@@ -276,11 +276,11 @@ def test_unauthenticated_and_guest_requests_are_refused(
     assert anonymous.get(owned["id"]).status_code == 401
 
     for response in (
-        guest.create(body, key=str(uuid4())),
-        guest.list(),
-        guest.get(owned["id"]),
-        guest.edit(owned["id"], {"expected_version": 1, "nickname": "x"}),
-        guest.opening(
+        anonymous_session.create(body, key=str(uuid4())),
+        anonymous_session.list(),
+        anonymous_session.get(owned["id"]),
+        anonymous_session.edit(owned["id"], {"expected_version": 1, "nickname": "x"}),
+        anonymous_session.opening(
             owned["id"],
             {
                 "expected_version": 1,
@@ -290,8 +290,8 @@ def test_unauthenticated_and_guest_requests_are_refused(
             },
         ),
     ):
-        assert response.status_code == 403, response.text
-        assert response.json()["code"] == "account_conversion_required"
+        assert response.status_code == 401, response.text
+        assert response.json()["code"] == "unauthorized"
     assert alice.get(owned["id"]).json() == owned
 
 

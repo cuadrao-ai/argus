@@ -5,10 +5,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException
 
 from argus.api import state as api_state
+from argus.api.account_access import account_context
 from argus.api.account_deletion_runtime import deletion_pool
 from argus.api.apple_sign_in import capture_enabled
-from argus.api.dependencies import current_user, problem, require_account_capability
-from argus.api.guest_access import account_context
+from argus.api.dependencies import current_user, problem
 from argus.api.routers import profile
 from argus.api.schemas import User, UserResponse
 from argus.domain.apple_sign_in.credentials import AppleIdentityMissing
@@ -39,12 +39,6 @@ def initialize_apple_name(
 ) -> UserResponse:
     if not capture_enabled():
         raise HTTPException(status_code=404, detail="Not Found")
-    require_account_capability(
-        request,
-        "can_manage_account",
-        detail="Sign in to manage a permanent profile.",
-        reason="manage_account",
-    )
     if not api_state.DATABASE_URL:
         raise problem(
             request,

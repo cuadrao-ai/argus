@@ -640,8 +640,6 @@ class AccountDeletionService:
                     raise AccountDeletionRejected("no_existing_run")
                 if user is None:
                     raise AccountDeletionRejected("unknown_user")
-                # A guest is deleted by this same command (Lane 6 acceptance);
-                # it simply has no household, plan or provider rows to move.
                 if blockers:
                     raise AccountDeletionRejected("placeholder")
                 require_admission(apple_state, self._apple)

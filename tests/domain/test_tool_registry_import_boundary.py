@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.agent_runtime.test_shared_loop_import_boundary import _run_probe
+from tests.test_shared_loop_import_boundary import _run_probe
 
 
 @pytest.mark.parametrize(

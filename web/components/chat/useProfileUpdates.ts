@@ -4,7 +4,7 @@ import { useCallback, type Dispatch, type SetStateAction } from "react";
 
 import { applyProfileUpdate, greetingNameFor } from "@/lib/account-profile";
 import { dismissBusinessGuideCard, type BusinessGuideCardId } from "@/lib/business-guide-api";
-import type { ApiUser, UserResponse } from "@/lib/guest-account";
+import type { ApiUser, UserResponse } from "@/lib/account-types";
 
 /**
  * The shell's profile state: the greeting's name, and the callbacks that keep

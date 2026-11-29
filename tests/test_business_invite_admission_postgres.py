@@ -9,7 +9,7 @@ import os
 
 import psycopg
 import pytest
-from argus.api.guest_access import permanent_account_access_allowed
+from argus.api.account_access import permanent_account_access_allowed
 from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.spaces import PostgresSpaceStore
 from faker import Faker

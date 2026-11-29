@@ -1,8 +1,7 @@
 """Exposure gate for household membership and account grants.
 
 Default-off behind ``CUADRAO_HOUSEHOLDS_ENABLED``. While off, or when durable mode
-has no database, routes answer 404 so the surface does not exist. Guests are
-refused after authentication. Household sharing requires financial accounts in
+has no database, routes answer 404 so the surface does not exist. Household sharing requires financial accounts in
 memory mode so grants can resolve owned accounts.
 """
 
@@ -16,7 +15,6 @@ from loguru import logger
 
 from argus.api import state as api_state
 from argus.api.dependencies import current_user, problem
-from argus.api.guest_access import account_context
 from argus.api.schemas import User
 from argus.domain.household.errors import HouseholdError
 from argus.domain.household.service import HouseholdService
@@ -177,25 +175,11 @@ class HouseholdsContext:
     user_id: str
 
 
-def _registered_user_id(request: Request) -> str:
-    account = account_context(request)
-    if account.kind != "registered":
-        raise problem(
-            request,
-            status_code=403,
-            code="account_conversion_required",
-            title="Account Required",
-            detail="Create an account to use households.",
-        )
-    return account.user_id
-
-
 def require_households_context(
-    request: Request,
     service: HouseholdService = Depends(require_households_surface),  # noqa: B008
-    _user: User = Depends(current_user),  # noqa: B008
+    user: User = Depends(current_user),  # noqa: B008
 ) -> HouseholdsContext:
-    return HouseholdsContext(service=service, user_id=_registered_user_id(request))
+    return HouseholdsContext(service=service, user_id=user.id)
 
 
 def require_invites_surface(request: Request):  # noqa: ANN201
@@ -218,11 +202,10 @@ class InvitesContext:
 
 
 def require_invites_context(
-    request: Request,
     store=Depends(require_invites_surface),  # noqa: ANN001, B008
-    _user: User = Depends(current_user),  # noqa: B008
+    user: User = Depends(current_user),  # noqa: B008
 ) -> InvitesContext:
-    return InvitesContext(store=store, user_id=_registered_user_id(request))
+    return InvitesContext(store=store, user_id=user.id)
 
 
 _STATUS = {

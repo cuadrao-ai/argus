@@ -34,17 +34,17 @@ for (const theme of ["light", "dark"] as const) for (const width of [1440, 390])
     const workers: string[] = [];
     page.on("worker", worker => workers.push(worker.url()));
     const source = createFixtureBusinessDataSource({ chatAvailable: false });
-    const receipt = { ...await source.receipt("rcpt-ferreteria"), media_type: kind === "pdf" ? "application/pdf" : "image/svg+xml", filename: `comprobante.${kind === "pdf" ? "pdf" : "svg"}` };
+    const receipt = { ...await source.receipt("rcpt-ferreteria"), media_type: kind === "pdf" ? "application/pdf" : "image/png", preview_media_type: kind === "pdf" ? "application/pdf" : "image/jpeg", filename: `comprobante.${kind === "pdf" ? "pdf" : "png"}` };
     await installReceiptBusiness(page, (parts, route) => {
       if (parts[0] === "guide-cards") return Promise.resolve({ dismissed: true });
       if (parts[0] === "setup") return source.setup!();
-      if (parts[0] === "drafts" && parts[2] === "dossier") return source.dossier(parts[1]).then(dossier => ({ ...dossier, sources: dossier.sources.map(item => item.kind === "attachment" ? { ...item, media_type: receipt.media_type, filename: receipt.filename } : item) }));
+      if (parts[0] === "drafts" && parts[2] === "dossier") return source.dossier(parts[1]).then(dossier => ({ ...dossier, sources: dossier.sources.map(item => item.kind === "attachment" ? { ...item, media_type: receipt.media_type, preview_media_type: receipt.preview_media_type, filename: receipt.filename } : item) }));
       if (parts[0] !== "receipts") return undefined;
       if (parts.length === 1) return source.receiptPage!("all").then(result => ({ ...result, items: [receipt], activity: { ...result.activity, reading_count: 0, unread_count: 1, pending_review_count: 1, ready_to_review_count: 1, bandeja_attention_count: 1, bandeja_listo_count: 0, bandeja_eliminados_count: 0 } }));
       if (parts[1] !== receipt.id) return undefined;
       if (parts.length === 2) return Promise.resolve(receipt);
       if (parts[2] === "read") return source.markReceiptRead!(receipt.id, route.request().postDataJSON().completion_cursor).then(activity => { receipt.activity = activity; return activity; });
-      if (parts[2] === "source" && kind === "pdf") return route.fulfill({ contentType: "application/pdf", body: twoPagePdf() }).then(() => null);
+      if (["preview", "source"].includes(parts[2]) && kind === "pdf") return route.fulfill({ contentType: "application/pdf", body: twoPagePdf() }).then(() => null);
       return undefined;
     }, theme);
     await page.goto("/biz?view=inbox");
@@ -128,7 +128,7 @@ for (const theme of ["light", "dark"] as const) for (const width of [1440, 390])
     await viewer.getByRole("button", { name: "Pantalla completa", exact: true }).click();
     const overlay = page.getByTestId("receipt-viewer-overlay");
     await expect(overlay).toBeVisible();
-    await expect(overlay.getByRole("link", { name: "Abrir original" })).toHaveAttribute("href", /^blob:/);
+    await expect(overlay.getByRole("button", { name: "Abrir original" })).toBeVisible();
     if (kind === "pdf") await expect(overlay.locator("canvas")).toHaveAttribute("data-page", "1");
     await page.keyboard.press("Escape");
     await expect(overlay).toHaveCount(0);

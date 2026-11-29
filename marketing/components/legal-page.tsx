@@ -8,7 +8,7 @@ import { htmlLang, type BusinessLocale } from "@/lib/site-routes";
 import { BusinessHeader } from "./business-header";
 import { BusinessFooter } from "./business-footer";
 import { LegalIndex } from "./legal-index";
-import { siteCopy } from "./site-copy";
+import { businessContactEmail, siteCopy } from "./site-copy";
 import styles from "./business.module.css";
 import legal from "./legal.module.css";
 
@@ -33,9 +33,10 @@ function shown(text: string): string {
 }
 
 function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*.*?\*\*|hola@cuadrao\.ai|\/eliminar-datos)/g).map((part, index) => {
+  const literalAddress = businessContactEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.split(new RegExp(`(\\*\\*.*?\\*\\*|${literalAddress}|/eliminar-datos)`, "g")).map((part, index) => {
     if (part.startsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    if (part === "hola@cuadrao.ai") return <a key={index} href={`mailto:${part}`}>{part}</a>;
+    if (part === businessContactEmail) return <a key={index} href={`mailto:${part}`}>{part}</a>;
     if (part === "/eliminar-datos") return <a key={index} href={part}>{part}</a>;
     return part;
   });

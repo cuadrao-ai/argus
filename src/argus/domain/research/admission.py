@@ -27,7 +27,6 @@ class ResearchAttemptAdmission:
     that charge can be returned exactly."""
 
     available: bool
-    guest_exhausted: bool = False
     registered_exhausted: bool = False
     period_start: str | None = None
 

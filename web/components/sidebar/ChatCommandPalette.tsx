@@ -84,7 +84,6 @@ import type {
   DecisionState as RunDossierDecisionState,
   SearchDecisionAction,
 } from "@/lib/run-dossier-contract";
-import { dossierDecisionResumeTarget, type GuestDecisionResumeTarget } from "@/lib/guest-conversion";
 import {
   isRecentRecallResponse,
   loadCommandPaletteRecentRecall,
@@ -93,7 +92,6 @@ import {
 import { AssetHistoryRollup } from "./command-palette/AssetHistoryRollup";
 import { AnswerDossierView } from "./command-palette/AnswerDossierView";
 import { AskArgusRow } from "./command-palette/AskArgusRow";
-import { useDossierDecisionResumeRefresh } from "./command-palette/useDossierDecisionResumeRefresh";
 import { useCommandPaletteKeys } from "./command-palette/useCommandPaletteKeys";
 import {
   effectivePaletteLayout,
@@ -118,12 +116,7 @@ type ChatCommandPaletteProps = {
   onAsk?: (text: string) => void;
   turnInFlight?: boolean;
   activeConversationId: string | null;
-  isGuest?: boolean;
-  groundedDiscoveryAvailable?: boolean;
   canManageConversation?: boolean;
-  onDecisionUnavailable?: (target: GuestDecisionResumeTarget) => void;
-  decisionResumeTarget?: GuestDecisionResumeTarget | null;
-  onDecisionResumeHandled?: () => void;
   onMutated?: () => void;
   onConversationRemoved?: (conversationId: string) => void;
 };
@@ -261,12 +254,7 @@ function ChatCommandPaletteSurface({
   onAsk,
   turnInFlight = false,
   activeConversationId,
-  isGuest = false,
-  groundedDiscoveryAvailable = true,
   canManageConversation = true,
-  onDecisionUnavailable,
-  decisionResumeTarget,
-  onDecisionResumeHandled,
   onMutated,
   onConversationRemoved,
 }: ChatCommandPaletteProps) {
@@ -369,7 +357,7 @@ function ChatCommandPaletteSurface({
         setRecentItems(response.recentItems);
         setSearchResults(response.items);
         setSearchNextCursor(null);
-        setLedgerGroups(isGuest ? [] : (response.ledger_groups ?? []));
+        setLedgerGroups(response.ledger_groups ?? []);
         setReadError(null);
       } catch {
         if (!isCurrent()) return;
@@ -382,7 +370,7 @@ function ChatCommandPaletteSurface({
         }
       }
     })();
-  }, [chatAvailable, isGuest, isRecentsMode, retryNonce, searchSurface, surface]);
+  }, [chatAvailable, isRecentsMode, retryNonce, searchSurface, surface]);
 
   const clearSearchAndLedger = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -567,15 +555,7 @@ function ChatCommandPaletteSurface({
               "command_palette.asset_rollup.heading",
               "Your Cuadrao history",
             ),
-            scope: isGuest
-              ? t(
-                  "command_palette.asset_rollup.scope_guest",
-                  "In this temporary conversation",
-                )
-              : t(
-                  "command_palette.asset_rollup.scope_registered",
-                  "Across your conversations",
-                ),
+            scope: t("command_palette.asset_rollup.scope_registered", "Across your conversations"),
             resultsInvolving: (count, symbol) =>
               t("command_palette.asset_rollup.results_involving", {
                 count,
@@ -601,7 +581,7 @@ function ChatCommandPaletteSurface({
               }),
           })
         : null,
-    [assetRollup, i18n.language, i18n.resolvedLanguage, isGuest, t],
+    [assetRollup, i18n.language, i18n.resolvedLanguage, t],
   );
   const displayItems = useMemo(() => {
     const items = isResultMode
@@ -747,14 +727,10 @@ function ChatCommandPaletteSurface({
       }
       setSearchResults(response.items);
       setSearchNextCursor(response.next_cursor);
-      setLedgerGroups(
-        currentQuery === "" && !currentLedgerMode && isGuest
-          ? []
-          : (response.ledger_groups ?? []),
-      );
+      setLedgerGroups(response.ledger_groups ?? []);
       setReadError(null);
     },
-    [isGuest, recentItems, searchSurface],
+    [recentItems, searchSurface],
   );
 
   const refreshAfterCanonicalMutation = useCallback(
@@ -789,7 +765,6 @@ function ChatCommandPaletteSurface({
     },
     [refreshCanonicalSearch],
   );
-  useDossierDecisionResumeRefresh(decisionResumeTarget, refreshAfterCanonicalMutation, history.refresh);
 
   const saveDecision = useCallback(
     async (
@@ -1303,11 +1278,6 @@ function ChatCommandPaletteSurface({
                         onSaveDecision={(action, draft) =>
                           saveDecision(selectedDossier.run_id, action, draft)
                         }
-                        onDecisionUnavailable={onDecisionUnavailable}
-                        resumeDecisionTarget={dossierDecisionResumeTarget(
-                          decisionResumeTarget,
-                        )}
-                        onDecisionResumeHandled={onDecisionResumeHandled}
                       />
                     )
                   ) : selectedPreview.answerDossier ? (
@@ -1446,18 +1416,6 @@ function ChatCommandPaletteSurface({
             </button>
           ) : null}
         </div>
-
-        {isGuest && !groundedDiscoveryAvailable && (
-          <div
-            className="border-b border-black/5 bg-black/[0.02] px-5 py-2.5 text-[12px] leading-relaxed text-black/50 dark:border-white/5 dark:bg-white/[0.025] dark:text-white/50"
-            role="status"
-          >
-            {t(
-              "command_palette.guest.discovery_unavailable",
-              "Search is limited to this temporary conversation. Broader grounded discovery isn’t available yet.",
-            )}
-          </div>
-        )}
 
         {ledgerGroups.length > 0 && (
           <div

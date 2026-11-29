@@ -111,6 +111,8 @@ def statement_counts(pool: EmptyPool) -> dict[str, int]:
             queries["cleanup"] += count
         elif "from public.whatsapp_inbound_messages" in sql:
             queries["inbound"] += count
+        elif "from public.whatsapp_held_files" in sql:
+            queries["held"] += count
         elif "whatsapp" in sql:
             queries["other_whatsapp"] += count
         else:
@@ -277,8 +279,10 @@ async def test_document_worker_paces_idle_whatsapp_sql(
         hour,
     )
     for interval, counts in ((5, five_minutes), (60, hour)):
-        expected = {"cleanup": 3} if intake else {}
+        held_resumes = {5: 1, 60: 6}[interval] if intake else 0
+        hourly_expiry = 1
+        expected = {"cleanup": 3, "held": held_resumes + hourly_expiry} if intake else {}
         if due:
             expected["due"] = interval
-        assert counts.pop("documents") == {5: 44, 60: 324}[interval]
+        assert counts.pop("documents") == {5: 44, 60: 324}[interval] - held_resumes
         assert counts == expected

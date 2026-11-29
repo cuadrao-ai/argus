@@ -952,29 +952,6 @@ def test_constraints_and_immutable_identity_are_database_enforced(
             assert cursor.fetchone() == ("Updated label", 2)
 
 
-def test_same_identity_link_succeeds_only_from_complete_memory_zero_state() -> None:
-    with _connect() as connection:
-        owner_id = _seed_identity(connection, anonymous=True)
-        _create_workspace(connection, owner_id)
-        email = f"converted-{owner_id[:8]}@example.com"
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "update auth.users set is_anonymous=false,email=%s where id=%s",
-                    (email, owner_id),
-                )
-                cursor.execute(
-                    "select status,claimed_by::text"
-                    " from public.guest_workspaces where user_id=%s",
-                    (owner_id,),
-                )
-                assert cursor.fetchone() == ("claimed", owner_id)
-            _insert_settings(connection, owner_id)
-        finally:
-            with connection.cursor() as cursor:
-                cursor.execute("delete from auth.users where id = %s", (owner_id,))
-
-
 @pytest.mark.parametrize("memory_table", MEMORY_TABLES)
 def test_same_identity_link_rejects_corruption_from_every_memory_table(
     memory_table: str,
@@ -1009,30 +986,6 @@ def test_same_identity_link_rejects_corruption_from_every_memory_table(
         finally:
             with connection.cursor() as cursor:
                 cursor.execute("delete from auth.users where id = %s", (owner_id,))
-
-
-def test_existing_account_handoff_succeeds_from_complete_memory_zero_state() -> None:
-    with _connect() as connection:
-        handoff = _seed_handoff(connection)
-        try:
-            _claim_handoff(connection, handoff)
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "select user_id::text from public.conversations where id=%s",
-                    (handoff["conversation"],),
-                )
-                assert cursor.fetchone() == (handoff["destination"],)
-                cursor.execute(
-                    "select status from public.guest_workspaces where user_id=%s",
-                    (handoff["source"],),
-                )
-                assert cursor.fetchone() == ("claimed",)
-        finally:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "delete from auth.users where id = any(%s::uuid[])",
-                    ([handoff["source"], handoff["destination"]],),
-                )
 
 
 @pytest.mark.parametrize("memory_table", MEMORY_TABLES)

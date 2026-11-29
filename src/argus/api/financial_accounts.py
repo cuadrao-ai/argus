@@ -2,8 +2,7 @@
 
 Default-off behind ``CUADRAO_FINANCIAL_ACCOUNTS_ENABLED`` (or the older ``ARGUS_`` name). While off, or when
 durable mode has no database, the routes answer 404 so the surface does not
-exist. Guests are refused after authentication with the same problem the
-memory surface uses, because the product boundary is registration.
+exist.
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from loguru import logger
 from argus.api import state as api_state
 from argus.api.business_database import business_pool, close_business_pool
 from argus.api.dependencies import current_user, problem
-from argus.api.guest_access import account_context
 from argus.api.schemas import User
 from argus.domain.recording.errors import (
     AccountNotFound,
@@ -124,20 +122,10 @@ class FinancialAccountsContext:
 
 
 def require_financial_accounts_context(
-    request: Request,
     service: FinancialAccountService = Depends(require_financial_accounts_surface),  # noqa: B008
-    _user: User = Depends(current_user),  # noqa: B008
+    user: User = Depends(current_user),  # noqa: B008
 ) -> FinancialAccountsContext:
-    account = account_context(request)
-    if account.kind != "registered":
-        raise problem(
-            request,
-            status_code=403,
-            code="account_conversion_required",
-            title="Account Required",
-            detail="Create an account to record financial accounts.",
-        )
-    return FinancialAccountsContext(service=service, user_id=account.user_id)
+    return FinancialAccountsContext(service=service, user_id=user.id)
 
 
 def domain_problem(request: Request, error: Exception) -> HTTPException:

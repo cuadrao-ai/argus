@@ -59,10 +59,6 @@ describe("Spanish UI Smoke Harness", () => {
     "chat.result_followup.headings.general",
     "chat.result_followup.headings.next_experiment",
     "chat.history.pinned",
-    "guest.shell.sign_in",
-    "guest.shell.settings",
-    "guest.shell.language",
-    "guest.shell.feedback",
   ];
 
   const requiredSpanishStaticValues = {
@@ -80,7 +76,6 @@ describe("Spanish UI Smoke Harness", () => {
     "settings.sidebar.collapsed": "Solo iconos",
     "settings.sidebar.hover": "Al pasar el cursor",
     "settings.sidebar.close": "Cerrar modal de preferencias de la barra lateral",
-    "guest.shell.language": "Idioma",
   };
 
   function readLocale(localePath: string) {

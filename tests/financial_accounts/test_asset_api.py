@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from .conftest import ALICE, BOB, GUEST
+from .conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 def test_asset_api_journey_and_access(client, alice):
@@ -53,9 +53,9 @@ def test_asset_api_journey_and_access(client, alice):
         client.put(
             path + "/asset-details",
             json=details,
-            headers={**headers, "Authorization": f"Bearer {GUEST}"},
+            headers={**headers, "Authorization": f"Bearer {ANONYMOUS_TOKEN}"},
         ).status_code
-        == 403
+        == 401
     )
     assert (
         client.put(

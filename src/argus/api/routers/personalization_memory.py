@@ -1,9 +1,7 @@
 """Registered-only personalization-memory endpoints.
 
-Each handler enters through the single memory API gate: a verified Guest is
-denied with 403 account_conversion_required before any memory code runs, and
-the default-off ARGUS_ENABLE_PERSONALIZATION_MEMORY flag plus an injected
-service are both required before the subsystem is reachable at all.
+Each handler requires a verified session. The default-off ARGUS_ENABLE_PERSONALIZATION_MEMORY
+flag and an injected service are required before the subsystem is reachable at all.
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ from argus.api.conversation_surface import (
     message_conversation_id,
 )
 from argus.api.dependencies import current_user, problem
-from argus.api.guest_access import account_context
 from argus.api.personalization_memory import (
     MemoryApiContext,
     personalization_memory_exposed,
@@ -151,23 +148,9 @@ def _run(request: Request, call: Callable[[], ResultT]) -> ResultT:
 
 @router.get("/memory/availability", response_model=MemoryAvailabilityResponse)
 def personalization_memory_availability(
-    request: Request,
     user: User = Depends(current_user),  # noqa: B008
 ) -> MemoryAvailabilityResponse:
-    """Presentation probe: lets the client hide the surface entirely.
-
-    Never touches the memory subsystem; a guest is denied like everywhere
-    else and a non-exposed registered account simply sees available=false.
-    """
-    account = account_context(request)
-    if account.kind != "registered":
-        raise problem(
-            request,
-            status_code=403,
-            code="account_conversion_required",
-            title="Account Required",
-            detail="Create an account to use personalization memory.",
-        )
+    """Report whether this account can use the memory surface."""
     return MemoryAvailabilityResponse(available=personalization_memory_exposed(user))
 
 

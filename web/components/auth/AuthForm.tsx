@@ -83,39 +83,13 @@ const AUTH_ERROR_MESSAGE_BY_CODE: Readonly<
     key: "auth.errors.too_many_requests",
     fallback: "Too many attempts. Wait a moment and try again.",
   },
-  guest_access_unavailable: {
-    key: "auth.errors.guest_access_unavailable",
-    fallback: "Guest access isn’t available right now.",
-  },
   internal_error: {
     key: "auth.errors.internal_error",
     fallback: "Cuadrao couldn’t complete this account request. Please try again.",
   },
-  account_already_registered: {
-    key: "auth.errors.account_already_registered",
-    fallback: "This session already belongs to a permanent account.",
-  },
-  account_exists_use_login: {
-    key: "auth.errors.account_exists_use_login",
-    fallback:
-      "You already have an account. Sign in instead and your conversation comes with you.",
-  },
-  guest_bootstrap_failed: {
-    key: "auth.errors.guest_bootstrap_failed",
-    fallback: "We couldn’t start a temporary conversation. Please try again.",
-  },
-  guest_identity_link_failed: {
-    key: "auth.errors.guest_identity_link_failed",
-    fallback:
-      "We couldn’t finish creating the account. Your conversation is safe; try again.",
-  },
   csrf_origin_rejected: {
     key: "auth.errors.csrf_origin_rejected",
     fallback: "We couldn’t verify this request. Refresh the page and try again.",
-  },
-  registered_account_required: {
-    key: "auth.errors.registered_account_required",
-    fallback: "Sign in to claim this temporary conversation.",
   },
   access_request_unavailable: {
     key: "auth.errors.access_request_unavailable",
@@ -124,46 +98,6 @@ const AUTH_ERROR_MESSAGE_BY_CODE: Readonly<
   public_account_access_unavailable: {
     key: "auth.errors.public_account_access_unavailable",
     fallback: "Account creation isn’t available right now.",
-  },
-  guest_session_expired: {
-    key: "auth.errors.guest_session_expired",
-    fallback: "This temporary session has expired. Start a new one or sign in.",
-  },
-  guest_handoff_invalid: {
-    key: "auth.errors.guest_handoff_invalid",
-    fallback:
-      "This conversation transfer is no longer valid. Please try signing in again.",
-  },
-  guest_handoff_consumed: {
-    key: "auth.errors.guest_handoff_consumed",
-    fallback: "This temporary conversation has already been claimed.",
-  },
-  guest_handoff_expired: {
-    key: "auth.errors.guest_handoff_expired",
-    fallback: "The transfer expired. Start the sign-in flow again.",
-  },
-  guest_handoff_wrong_destination: {
-    key: "auth.errors.guest_handoff_wrong_destination",
-    fallback:
-      "Sign in with the account this temporary conversation was sent to.",
-  },
-  guest_handoff_source_not_anonymous: {
-    key: "auth.errors.guest_handoff_source_not_anonymous",
-    fallback: "This conversation no longer belongs to a temporary account.",
-  },
-  guest_handoff_unsafe_product_graph: {
-    key: "auth.errors.guest_handoff_unsafe_product_graph",
-    fallback:
-      "We couldn’t transfer this conversation safely. Your original conversation is unchanged.",
-  },
-  guest_handoff_workspace_unavailable: {
-    key: "auth.errors.guest_handoff_workspace_unavailable",
-    fallback: "This temporary conversation is no longer available.",
-  },
-  guest_handoff_claim_unavailable: {
-    key: "auth.errors.guest_handoff_claim_unavailable",
-    fallback:
-      "We couldn’t claim the temporary conversation right now. Please try again.",
   },
   otp_rejected: {
     key: "auth.errors.otp_rejected",

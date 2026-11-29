@@ -155,11 +155,10 @@ export default function ProfileMenu({
   const [activeSubmenu, setActiveSubmenu] = useState<SubMenu>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [profile, setProfile] = useState<ApiUser | null>(null);
-  const [accountKind, setAccountKind] = useState<"guest" | "registered" | null>(
+  const [accountKind, setAccountKind] = useState<"registered" | null>(
     null,
   );
   const [memoryControlsAvailable, setMemoryControlsAvailable] = useState(false);
-  // A country is a registered-account setting; a guest has nowhere to keep one.
   const homeCountryAvailable = !isBusiness && accountKind === "registered";
   // A changed workspace answer triggers a fresh account check while Ajustes is open.
   const receivingAvailable = useReceivingChannels().whatsapp.available;

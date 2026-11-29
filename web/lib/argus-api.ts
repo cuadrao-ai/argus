@@ -29,13 +29,12 @@ import {
   runActionIdempotencyKey,
 } from "./usage-allowance";
 import type { AvatarTheme } from "./avatar-theme";
-import type { GuestPendingActionSummary } from "./guest-conversion";
 import {
   displayResultActionLabel,
   displayResultMetricLabel,
   resultMetricDisplayOrder,
 } from "./result-card-display";
-import { acquirePasswordAuthCaptchaToken } from "./guest-captcha";
+import { acquirePasswordAuthCaptchaToken } from "./auth-captcha";
 import { postPasswordAuth } from "./password-auth-request";
 import { attributionBody } from "./landing-intent";
 import { resultReadoutContentFromMetadata, type ResultReadoutContent } from "./result-readout-content";
@@ -249,7 +248,6 @@ type AuthSessionPayload = {
 export type AuthResponsePayload = {
   session?: AuthSessionPayload | null;
   user?: Record<string, unknown> | null;
-  guest_claim?: { conversation_id: string; pending_action: GuestPendingActionSummary | null } | null;
 };
 
 /** Backend message shape (distinct from the frontend chat Message type) */
@@ -1177,12 +1175,11 @@ export async function postFeedback(payload: {
     body: JSON.stringify(payload),
   });
 }
-import type { UserResponse } from "./guest-account";
+import type { UserResponse } from "./account-types";
 import { randomId } from "./random-id";
 
 export type {
   AccountCapabilities,
   ApiUser,
-  GuestAccountSummary,
   UserResponse,
-} from "./guest-account";
+} from "./account-types";

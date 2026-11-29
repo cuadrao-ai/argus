@@ -3,7 +3,7 @@ import { AUDIT_CELLS, auditTag, openFixture } from "./support/menu-settings-fixt
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
 
-for (const cell of AUDIT_CELLS.filter((cell) => cell.account === "guest")) {
+for (const cell of AUDIT_CELLS) {
   test(`${auditTag(cell)} auth theme controls and footer language stay accessible`, async ({ page }) => {
     const copy = cell.language === "en" ? en : es;
     await openFixture(page, cell, "/?auth=login");

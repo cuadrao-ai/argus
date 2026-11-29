@@ -44,17 +44,10 @@ class MemoryLedgerIndex:
         self._all_counts = dict(all_counts)
         self._work_limit_exceeded = work_limit_exceeded
 
-    def counts(
-        self,
-        *,
-        query: str,
-        eligible_conversation_id: str | None,
-    ) -> dict[str, int]:
+    def counts(self, *, query: str) -> dict[str, int]:
         normalized_query = normalize_search_text(query)
         if not normalized_query:
-            if eligible_conversation_id is None:
-                return dict(self._all_counts)
-            return self._guest_counts(eligible_conversation_id)
+            return dict(self._all_counts)
         tokens = tuple(dict.fromkeys(normalized_query.split()))
         anchored_tokens = tuple(token for token in tokens if len(token) >= 3)
         if not anchored_tokens:
@@ -66,7 +59,6 @@ class MemoryLedgerIndex:
             sql, parameters = _matching_counts_query(
                 tokens=tokens,
                 fts_query=fts_query,
-                eligible_conversation_id=eligible_conversation_id,
             )
             rows = self._connection.execute(sql, parameters).fetchall()
         return {str(state): int(count) for state, count in rows}
@@ -75,21 +67,6 @@ class MemoryLedgerIndex:
         """Release the non-durable SQLite connection."""
         with self._lock:
             self._connection.close()
-
-    def _guest_counts(self, conversation_id: str) -> dict[str, int]:
-        with self._lock:
-            rows = self._connection.execute(
-                """
-                SELECT decision_state
-                FROM decision_membership
-                WHERE conversation_id = ?
-                """,
-                (conversation_id,),
-            ).fetchall()
-        counts = _empty_counts()
-        for (state,) in rows:
-            counts[str(state)] = 1
-        return counts
 
 
 def build_memory_ledger_index(
@@ -171,15 +148,9 @@ def _matching_counts_query(
     *,
     tokens: tuple[str, ...],
     fts_query: str,
-    eligible_conversation_id: str | None,
 ) -> tuple[str, tuple[str, ...]]:
     exact_predicates = "\n".join(
         "          AND instr(normalized_text, ?) > 0" for _ in tokens
-    )
-    eligibility_predicate = (
-        "\n          AND conversation_id = ?"
-        if eligible_conversation_id is not None
-        else ""
     )
     sql = f"""
     WITH
@@ -195,7 +166,6 @@ def _matching_counts_query(
         FROM anchored_candidates
         WHERE 1 = 1
 {exact_predicates}
-{eligibility_predicate}
     ),
     counts AS (
         SELECT membership.decision_state, COUNT(*) AS count
@@ -212,7 +182,6 @@ def _matching_counts_query(
         fts_query,
         MEMORY_LEDGER_CANDIDATE_LIMIT,
         *tokens,
-        *((eligible_conversation_id,) if eligible_conversation_id is not None else ()),
     )
     return sql, parameters
 

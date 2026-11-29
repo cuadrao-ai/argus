@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { expect, type Page, type Route } from "@playwright/test";
 import { createFixtureBusinessDataSource } from "../../components/business-app/fixture-data";
 import { fulfillAcceptedBusinessConsent, installBreakpointFixture } from "./breakpoint-fixture";
@@ -29,9 +30,11 @@ export async function installReceiptBusiness(page: Page, override?: BusinessOver
       else if (parts[0] === "workspace") json = await source.workspace();
       else if (parts[0] === "overview") json = await source.overview(url.searchParams.get("from") ?? "2026-10-01", url.searchParams.get("to") ?? "2026-10-31");
       else if (parts[0] === "receipts" && parts.length === 1) json = await source.receiptPage!(url.searchParams.get("view") === "all" ? "all" : "inbox");
-      else if (parts[0] === "receipts" && parts[2] === "source") {
+      else if (parts[0] === "receipts" && ["preview", "source"].includes(parts[2])) {
         const blob = await source.receiptSource(parts[1]);
-        return route.fulfill({ body: Buffer.from(await blob.arrayBuffer()), contentType: blob.type });
+        const body = Buffer.from(await blob.arrayBuffer());
+        return blob.type === "image/svg+xml" ? route.fulfill({ body: await sharp(body).png().toBuffer(), contentType: "image/png" })
+          : route.fulfill({ body, contentType: blob.type });
       } else if (parts[0] === "receipts" && parts.length === 2) json = await source.receipt(parts[1]);
       else if (parts[0] === "drafts" && parts[2] === "dossier") json = await source.dossier(parts[1]);
       else if (parts[0] === "email" && parts.length === 1) json = await source.emailIntake();

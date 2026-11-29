@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from financial_accounts.conftest import ALICE, BOB, GUEST
+from financial_accounts.conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 @pytest.mark.parametrize(
@@ -55,7 +55,7 @@ def test_canonical_http_preview_confirm_reopen_identity_and_home(client, kind):
     assert client.get(path + "/history", headers=headers).json()["items"] == [activity]
     assert client.get(path, headers={"Authorization": f"Bearer {BOB}"}).status_code == 404
     assert (
-        client.get(path, headers={"Authorization": f"Bearer {GUEST}"}).status_code == 403
+        client.get(path, headers={"Authorization": f"Bearer {ANONYMOUS_TOKEN}"}).status_code == 401
     )
     replay = client.post(
         "/api/v1/financial-activities",

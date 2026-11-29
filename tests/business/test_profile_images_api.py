@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from tests.business.conftest import ALICE, BOB
 from tests.business.test_business_api import BASE, Owner, bob  # noqa: F401
-from tests.ingestion.conftest import GUEST
+from tests.ingestion.conftest import ANONYMOUS_TOKEN
 from tests.profile_images.pictures import jpeg_with_gps, png, webp
 
 ME = "/api/v1/me"
@@ -125,11 +125,11 @@ def test_a_wrong_type_an_oversized_body_or_bad_bytes_are_refused(
     assert _me(biz, ALICE)["photo_url"] is None
 
 
-def test_a_guest_cannot_upload_or_remove_a_photo(biz: TestClient) -> None:
-    refused = _put(biz, PHOTO, png(), "image/png", **_bearer(GUEST))
-    assert refused.status_code == 403, refused.text
-    assert biz.delete(PHOTO, headers=_bearer(GUEST)).status_code == 403
-    assert _me(biz, GUEST)["photo_url"] is None
+def test_anonymous_sessions_cannot_access_profile_or_photo(biz: TestClient) -> None:
+    refused = _put(biz, PHOTO, png(), "image/png", **_bearer(ANONYMOUS_TOKEN))
+    assert refused.status_code == 401, refused.text
+    assert biz.delete(PHOTO, headers=_bearer(ANONYMOUS_TOKEN)).status_code == 401
+    assert biz.get(ME, headers=_bearer(ANONYMOUS_TOKEN)).status_code == 401
 
 
 def test_the_media_type_is_read_case_insensitively(biz: TestClient) -> None:

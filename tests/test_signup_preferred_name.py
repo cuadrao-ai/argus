@@ -141,13 +141,6 @@ def test_apple_sign_in_with_no_name_leaves_it_empty() -> None:
     assert created.preferred_name is None
 
 
-def test_a_guest_has_no_greeting_name() -> None:
-    profiles = _Profiles()
-    guest = {**_auth_user("Ana Pérez"), "email": None, "is_anonymous": True}
-    created = _gateway(profiles).get_or_create_profile_for_auth_user(guest)
-    assert created.preferred_name is None
-
-
 @pytest.mark.parametrize("chosen", ["Lucho", None])
 def test_a_name_the_person_chose_or_cleared_is_never_overwritten(
     chosen: str | None,

@@ -516,7 +516,7 @@ def held_files(store: Any) -> PostgresHeldFiles | InMemoryHeldFiles:
 def charge_read(
     store: Any, user_id: str, connection_id: str, now: datetime, business: Any
 ) -> str | None:
-    if not load_whatsapp_settings().intake_ready:
+    if not load_whatsapp_settings().intake_enabled:
         return "document_reading_not_allowed"
     files = held_files(store)
     if isinstance(files, PostgresHeldFiles):
@@ -543,7 +543,7 @@ class HeldFileExpiry:
         self._next: datetime | None = None
 
     def tick(self) -> None:
-        if not load_whatsapp_settings().intake_ready:
+        if not load_whatsapp_settings().intake_enabled:
             return
         now = self.clock()
         if self._next is not None and now < self._next:

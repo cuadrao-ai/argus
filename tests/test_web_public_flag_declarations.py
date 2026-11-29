@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 # until the flag is declared in each hosted file, or this map records the
 # surface that still leaves it unset.
 UNSET_WEB_FLAG_SURFACES = {
-    "NEXT_PUBLIC_GUEST_ACCESS_ENABLED": {"render.yaml", "manifest production", "manifest staging"},
     # Fallback alias read after NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED;
     # the hosted files declare only the Cuadrao name.
     "NEXT_PUBLIC_BUSINESS_BANK_MATCHING_ENABLED": {

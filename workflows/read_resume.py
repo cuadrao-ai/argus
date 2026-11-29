@@ -55,7 +55,7 @@ class ReadResume:
         from argus.domain.owner_scope import space_id
 
         before = {code: window_start(code, now) for code in READ_BUDGET_REFUSALS}
-        if not load_whatsapp_settings().intake_ready:
+        if not load_whatsapp_settings().intake_enabled:
             before.pop(HELD_READ_REFUSAL, None)
         due = self.service.store.refused_before(before=before)
         requeued = 0

@@ -17,7 +17,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from argus.api.apple_sign_in import apple_credentials_service, capture_enabled
 from argus.api.dependencies import current_user, problem
-from argus.api.guest_access import account_context
 from argus.api.rate_limits import SlidingWindowLimiter
 from argus.api.schemas import User
 from argus.domain.apple_sign_in.client import MAX_CODE_LENGTH, AppleError
@@ -104,14 +103,6 @@ def capture_apple_authorization_code(
     service: AppleCredentialService = Depends(require_apple_capture_surface),  # noqa: B008
     user: User = Depends(current_user),  # noqa: B008
 ) -> Response:
-    if account_context(request).kind != "registered":
-        raise problem(
-            request,
-            status_code=403,
-            code="account_conversion_required",
-            title="Account Required",
-            detail="Apple token capture needs a registered account.",
-        )
     retry_after = _LIMITER.record_or_retry_after(
         keys=(f"apple_capture:user:{user.id}",),
         limit=CAPTURE_ATTEMPT_LIMIT,

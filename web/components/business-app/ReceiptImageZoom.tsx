@@ -54,13 +54,13 @@ function ViewerControl({ label, keys, children, onClick, disabled = false }: { l
   return <Tooltip content={`${label}${keys ? ` (${keys})` : ""}`} side="top"><button type="button" className={CONTROL_CLASS} aria-label={label} data-viewer-focus={label} disabled={disabled} onClick={onClick}>{children}</button></Tooltip>;
 }
 
-type ViewerProps = { src: string; blob: Blob; sourceId: string; alt: string; pdf?: boolean; reading?: boolean };
+type ViewerProps = { src: string; blob: Blob; sourceId: string; alt: string; pdf?: boolean; reading?: boolean; original?: "local" | (() => void) };
 
 export default function ReceiptImageZoom(props: ViewerProps) {
   return <ReceiptViewer key={props.sourceId} {...props} />;
 }
 
-function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false }: ViewerProps) {
+function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false, original }: ViewerProps) {
   const { t } = useTranslation();
   const label = (key: string) => t(`business.dossier.viewer.${key}`);
   const [zoom, setZoom] = useState<Zoom>({ kind: "fit-page" });
@@ -128,11 +128,13 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false 
   }, [overlay]);
 
   useEffect(() => { setTurns(rememberReceiptRotation(sourceId)); }, [sourceId]);
+  const localOriginal = original === "local";
   useEffect(() => {
+    if (!localOriginal) return;
     const url = URL.createObjectURL(blob);
     setOriginalUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [blob]);
+  }, [blob, localOriginal]);
 
   useLayoutEffect(() => {
     const well = wellRef.current;
@@ -277,7 +279,7 @@ function ReceiptViewer({ src, blob, sourceId, alt, pdf = false, reading = false 
         <Tooltip content={`${label(zoom.kind === "fit-page" ? "fit_width" : zoom.kind === "fit-width" ? "actual_size" : "fit_page")} (${zoom.kind === "manual" ? "0" : "Enter"})`} side="top"><button type="button" data-viewer-focus="fit" onClick={cycleFit} aria-label={label(zoom.kind === "fit-page" ? "fit_width" : zoom.kind === "fit-width" ? "actual_size" : "fit_page")} className={`${CONTROL_CLASS} min-w-14 text-[14px] tabular-nums`}><span aria-live="polite">{Math.round(scale * 100)}%</span></button></Tooltip>
         <ViewerControl label={label("zoom_in")} keys="+" onClick={() => step(1)} disabled={scale >= 5}><ZoomIn size={18} aria-hidden="true" /></ViewerControl>
         <Tooltip content={`${label(overlay ? "exit_full_screen" : "full_screen")} (F${overlay ? ", Esc" : ""})`} side="top"><button ref={fullScreenRef} data-viewer-focus="fullscreen" type="button" className={CONTROL_CLASS} aria-label={label(overlay ? "exit_full_screen" : "full_screen")} onClick={toggleOverlay}>{overlay ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}</button></Tooltip>
-        <Tooltip content={`${label("open_original")} (Enter)`} side="top"><a data-viewer-focus="original" href={originalUrl} target="_blank" rel="noopener noreferrer" className={CONTROL_CLASS} aria-label={label("open_original")}><ExternalLink size={18} aria-hidden="true" /></a></Tooltip>
+        {original === "local" ? <Tooltip content={`${label("open_original")} (Enter)`} side="top"><a data-viewer-focus="original" href={originalUrl} target="_blank" rel="noopener noreferrer" className={CONTROL_CLASS} aria-label={label("open_original")}><ExternalLink size={18} aria-hidden="true" /></a></Tooltip> : original ? <ViewerControl label={label("open_original")} keys="Enter" onClick={() => original()}><ExternalLink size={18} aria-hidden="true" /></ViewerControl> : null}
       </div>
     </div>
   );

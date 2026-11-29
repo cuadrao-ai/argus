@@ -12,7 +12,7 @@ from argus.domain.owner_scope import PERSONAL
 from fastapi.testclient import TestClient
 from loguru import logger
 
-from tests.ingestion.conftest import ALICE, BOB, GUEST, bearer
+from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
 from tests.ingestion.shortcuts_support import (
     BATCH,
     DEVICES,
@@ -56,8 +56,8 @@ def test_flag_off_answers_absent_even_with_a_device_token(surface_env, gateway):
 
 def test_enrollment_is_registered_only(client):
     assert client.post(DEVICES, json={"device_name": "x"}).status_code == 401
-    guest = client.post(DEVICES, json={"device_name": "x"}, headers=bearer(GUEST))
-    assert guest.status_code == 403
+    guest = client.post(DEVICES, json={"device_name": "x"}, headers=bearer(ANONYMOUS_TOKEN))
+    assert guest.status_code == 401
 
 
 def test_enrollment_returns_token_once_and_stores_only_a_digest(client, logs, identities):

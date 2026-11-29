@@ -17,6 +17,8 @@ from argus.domain.ingestion.connections_postgres import PostgresConnectionReposi
 from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
+from argus.domain.ingestion.whatsapp import intake as intake_module
+from argus.domain.ingestion.whatsapp import store as store_module
 from argus.domain.ingestion.whatsapp.reply_worker import FailureReplyWorker
 from argus.domain.ingestion.whatsapp.store import SenderLink
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
@@ -778,7 +780,10 @@ async def test_final_settlement_cannot_wait_on_a_lock_past_the_processing_budget
     await world.link(world.alice, cases.ALICE_PHONE)
     media_id, message_id = "700000000000156", "wamid.CASE-SETTLEMENT-LOCK"
     world.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
-    world.intake.processing_seconds = 1.5
+    # The budget clock stands still through setup, however slow the database is.
+    spent = [0.0]
+    for module in (intake_module, store_module):
+        monkeypatch.setattr(module, "monotonic", lambda: spent[0])
     destination = world.intake.destination
     capture = destination.capture
     locked = asyncio.Event()
@@ -792,6 +797,7 @@ async def test_final_settlement_cannot_wait_on_a_lock_past_the_processing_budget
                 "where provider_message_key = %s for update",
                 (world.keys.message(message_id),),
             ).fetchone()
+            spent[0] = world.intake.processing_seconds - 0.5
             locked.set()
             return result
 
