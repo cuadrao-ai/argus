@@ -159,7 +159,7 @@ def media_server(
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if body.get("status") == "read":
                 read_ids.append(body["message_id"])
-            else:
+            elif body.get("type") == "text":
                 replies.append(body["text"]["body"])
             self.respond(b'{"messages":[{"id":"wamid.LOCAL"}]}', "application/json")
 

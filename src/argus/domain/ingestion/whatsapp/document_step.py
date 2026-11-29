@@ -14,6 +14,7 @@ from argus.domain.ingestion.whatsapp.config import (
     load_whatsapp_settings,
 )
 from argus.domain.ingestion.whatsapp.identity import WhatsAppKeys
+from argus.domain.ingestion.whatsapp.reactions import FileReactions, SavedFiles
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import (
     DUE_EVERY,
@@ -29,10 +30,17 @@ CLEANUP_EVERY = timedelta(hours=1)
 
 
 class FailureReplyUpkeep:
-    """Run grouped replies and expiry from the document worker's sweep thread."""
+    """Run file reactions, grouped replies and expiry from the document
+    worker's sweep thread."""
 
-    def __init__(self, store: ReplyGroupStore, *, clock: Callable[[], datetime]) -> None:
-        self.store, self.clock = store, clock
+    def __init__(
+        self,
+        store: ReplyGroupStore,
+        *,
+        clock: Callable[[], datetime],
+        reactions: SavedFiles | None = None,
+    ) -> None:
+        self.store, self.clock, self.reactions = store, clock, reactions
         self._next_due: datetime | None = None
         self._next_cleanup: datetime | None = None
 
@@ -43,6 +51,8 @@ class FailureReplyUpkeep:
         self._next_cleanup = now + CLEANUP_EVERY
         if load_whatsapp_settings().intake_enabled:
             self.store.recover(now=now)
+            if self.reactions is not None:
+                self.reactions.ledger.expire(now=now)
 
     def send_due(self) -> datetime | None:
         now = self.clock()
@@ -67,15 +77,24 @@ class FailureReplyUpkeep:
         # Leave enough time for the final send before yielding the sweep thread.
         stop_claiming_at = loop.time() + DUE_EVERY.total_seconds() - SEND_TIMEOUT
         async with httpx.AsyncClient() as client:
+            transport = CloudApiTransport(
+                client=client,
+                access_token=settings.access_token.get_secret_value(),
+                phone_number_id=settings.phone_number_id,
+                graph_api_version=settings.graph_api_version,
+            )
+            if self.reactions is not None:
+                await FileReactions(
+                    files=self.reactions,
+                    codec=codec,
+                    transport=transport,
+                    clock=self.clock,
+                    enabled=lambda: load_whatsapp_settings().replies_ready,
+                ).run_due(until=stop_claiming_at)
             worker = FailureReplyWorker(
                 store=self.store,
                 codec=codec,
-                transport=CloudApiTransport(
-                    client=client,
-                    access_token=settings.access_token.get_secret_value(),
-                    phone_number_id=settings.phone_number_id,
-                    graph_api_version=settings.graph_api_version,
-                ),
+                transport=transport,
                 clock=self.clock,
                 enabled=lambda: load_whatsapp_settings().replies_ready,
                 limit=settings.reply_daily_limit,

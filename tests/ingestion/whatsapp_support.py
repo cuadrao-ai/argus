@@ -158,6 +158,13 @@ class RecordingTransport:
             payload["message_id"] for payload in self.sent if payload.get("status") == "read"
         ]
 
+    def reactions(self) -> list[tuple[str, str]]:
+        return [
+            (payload["reaction"]["message_id"], payload["reaction"]["emoji"])
+            for payload in self.sent
+            if payload.get("type") == "reaction"
+        ]
+
 
 class RefusingExtractor(StubPreparation):
     """Fails the test if anything tries to prepare a WhatsApp capture."""

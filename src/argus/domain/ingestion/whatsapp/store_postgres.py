@@ -16,6 +16,7 @@ from argus.domain.ingestion.whatsapp.ai_consent import (
     record_link_consent,
     require_link_disclosure,
 )
+from argus.domain.ingestion.whatsapp.reactions import PostgresReactions, saved
 from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
 from argus.domain.ingestion.whatsapp.senders import postgres_senders
@@ -78,6 +79,7 @@ class PostgresWhatsAppStore:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
         self.reply_groups = PostgresReplyGroups(pool)
+        self.reactions = PostgresReactions(pool)
 
     def claim(
         self,
@@ -222,6 +224,8 @@ class PostgresWhatsAppStore:
             if publisher is not None and settlement.route_held_id is not None:
                 settlement = publisher.route_saved(connection, settlement)
             if reply_failure is not None:
+                if saved(settlement):
+                    self.reactions.enroll_on(connection, provider_message_key, reply_failure)
                 self.reply_groups.enqueue_on(connection, reply_failure)
             if settlement_seconds(claim_until, settlement_time(now), deadline) <= 0:
                 raise TimeoutError("whatsapp_settlement_timeout")

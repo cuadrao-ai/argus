@@ -162,25 +162,25 @@ class ReplyGroupCodec:
             },
         )
 
+    def opened(self, key: str, sealed: bytes, sender_hash: bytes) -> dict[str, Any]:
+        """One sealed sample, only for the message and sender it was sealed for."""
+
+        payload = json.loads(
+            self.box.open(sealed, source="whatsapp-reply", connection_id=key)
+        )
+        if not hmac.compare_digest(self.keys.sender(payload["sender"]), sender_hash):
+            raise SecretUnreadable("whatsapp_reply_sender_mismatch")
+        if not hmac.compare_digest(self.keys.message(payload["message_id"]).hex(), key):
+            raise SecretUnreadable("whatsapp_reply_message_mismatch")
+        return payload
+
     def payload(self, attempt: ReplyAttempt) -> dict[str, Any]:
         group = attempt.group
         opened = {}
         for sample in group.samples:
-            payload = json.loads(
-                self.box.open(
-                    base64.b64decode(sample["sealed"]),
-                    source="whatsapp-reply",
-                    connection_id=sample["key"],
-                )
+            payload = self.opened(
+                sample["key"], base64.b64decode(sample["sealed"]), group.sender_hash
             )
-            if not hmac.compare_digest(
-                self.keys.sender(payload["sender"]), group.sender_hash
-            ):
-                raise SecretUnreadable("whatsapp_reply_sender_mismatch")
-            if not hmac.compare_digest(
-                self.keys.message(payload["message_id"]).hex(), sample["key"]
-            ):
-                raise SecretUnreadable("whatsapp_reply_message_mismatch")
             # Envelopes already queued before W11 can still carry URL filenames.
             if _LINK.search(_FILE_EXT.sub("", payload["label"])):
                 payload["label"] = _time_label(

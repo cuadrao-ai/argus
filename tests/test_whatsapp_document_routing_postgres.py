@@ -12,11 +12,12 @@ from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.whatsapp.held import held_files, is_held
 from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
+from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.owner_scope import PERSONAL
 from faker import Faker
 
 from tests.business_reading_support import ROUTE, turn_reading
-from tests.ingestion.whatsapp_cases import image
+from tests.ingestion.whatsapp_cases import ALICE_PHONE, image
 from tests.ingestion.whatsapp_link_support import prepare_phone_business
 from tests.ingestion.whatsapp_support import RECEIPT_PNG, Media, encode, fixture
 from tests.test_whatsapp_webhook_postgres import (
@@ -141,6 +142,9 @@ async def test_multi_business_duplicate_retains_one_private_file_and_read(
     assert webhook.drafts() == [(connection, draft, job, binding)]
     assert webhook.replies == [
         {"messaging_product": "whatsapp", "status": "read", "message_id": MESSAGE_ID},
+        reaction_payload(
+            to=ALICE_PHONE, message_id=MESSAGE_ID, emoji="👀" if consented else "✅"
+        ),
     ]
 
     # A newly unique grant cannot turn a resend into a second Business upload.
@@ -319,6 +323,7 @@ async def test_second_grant_does_not_reread_a_previous_direct_receipt(webhook: W
     assert webhook.store.inbound(resent_key).connection_id == original
     assert webhook.replies == [
         {"messaging_product": "whatsapp", "status": "read", "message_id": MESSAGE_ID},
+        reaction_payload(to=ALICE_PHONE, message_id=MESSAGE_ID, emoji="👀"),
     ]
 
 

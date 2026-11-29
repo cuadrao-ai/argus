@@ -39,6 +39,12 @@ from argus.domain.ingestion.whatsapp.payload import (
     TextMessage,
     UnsupportedMessage,
 )
+from argus.domain.ingestion.whatsapp.reactions import (
+    FileReactions,
+    FileState,
+    SavedFiles,
+    saved,
+)
 from argus.domain.ingestion.whatsapp.replies import (
     ReplyFailed,
     ReplyTransport,
@@ -106,6 +112,10 @@ class IntakeDestination(CapturePublisher, Protocol):
     """Stage and publish receipts for the sender of a signed delivery."""
 
     def report_arrival(self, settled: Settlement) -> None: ...
+
+    def file_state(self, connection_id: str) -> FileState:
+        """The state of a saved file, as the app shows it."""
+        ...
 
     async def capture(
         self,
@@ -411,6 +421,7 @@ class WhatsAppIntake:
             return False
         settlement = settled
         await self._reply(message, settlement, log)
+        await self._react(message, settlement, log)
         if settlement.report_arrival:
             self.destination.report_arrival(settlement)
         log.info(
@@ -590,7 +601,7 @@ class WhatsAppIntake:
             return
         if self.clock() - message.sent_at >= SERVICE_WINDOW:
             return
-        if settlement.status == "captured" and not settlement.duplicate:
+        if saved(settlement):
             resolved_key = "mark_read"
         elif settlement.status == "linked":
             resolved_key = "linked"
@@ -661,3 +672,33 @@ class WhatsAppIntake:
                 event="whatsapp_mark_read" if resolved_key == "mark_read" else "whatsapp_reply",
                 reply_key=resolved_key,
             )
+
+    async def _react(
+        self,
+        message: InboundMessage,
+        settlement: Settlement,
+        log,  # noqa: ANN001
+    ) -> None:
+        """Show a saved file's first reaction now. The capture kept it, and the
+        document worker moves it on as the file's state changes."""
+
+        if (
+            not saved(settlement)
+            or self.transport is None
+            or self.reply_codec is None
+            or not isinstance(self.store, PostgresWhatsAppStore)
+            or not self.send_enabled()
+            or self.clock() - message.sent_at >= SERVICE_WINDOW
+        ):
+            return
+        try:
+            await FileReactions(
+                files=SavedFiles(self.store.reactions, self.destination.file_state),
+                codec=self.reply_codec,
+                transport=self.transport,
+                clock=self.clock,
+                enabled=self.send_enabled,
+            ).react(self.keys.message(message.id))
+        except Exception as error:  # noqa: BLE001
+            # The worker's next pass shows it instead.
+            log.warning("WhatsApp reaction not sent now", failure_mode=type(error).__name__)
