@@ -33,6 +33,7 @@ from argus.domain.business.contracts.dossier import (
 from argus.domain.business.contracts.listos import ListosApproved
 from argus.domain.business.country import CountryCode
 from argus.domain.business.document_type import DocumentType
+from argus.domain.business.invite_sends import ResendRefusal
 from argus.domain.business.receipt_consent import SCOPE_VERSION
 from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.receipts import Attention
@@ -210,6 +211,7 @@ class BusinessAccessInvite(_Wire):
     expires_at: datetime
     state: Literal["pending", "expired"]
     requested_role: BusinessRole = BusinessRole.EDITOR
+    resend_refusal: ResendRefusal | None = None
     resend_wait_seconds: int = 0
 
 

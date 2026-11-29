@@ -13,7 +13,7 @@ const REENVIAR=spanish.workspace_setup_preview.access_resend;
 const reenviarEn=(seconds:number)=>spanish.auth.signup.confirmation_resend_wait.replace("{{seconds}}",String(seconds));
 const OWNER=["read","prepare","approve","manage","download","export","assign_owner"];
 const owner={id:"grant-owner",email:"owner@example.test",display_name:null,capabilities:["read"],created_at:"2026-11-26",owner:true,business_role:"owner",permissions:OWNER};
-const invite=(name:string,wait?:number)=>({id:`invite-${name}`,email:`${name}@example.test`,created_at:"2026-11-26T00:00:00Z",expires_at:"2026-12-03T00:00:00Z",state:"pending",requested_role:"viewer",...(wait===undefined?{}:{resend_wait_seconds:wait})});
+const invite=(name:string,wait?:number,cap?:string)=>({id:`invite-${name}`,email:`${name}@example.test`,created_at:"2026-11-26T00:00:00Z",expires_at:"2026-12-03T00:00:00Z",state:"pending",requested_role:"viewer",...(wait===undefined?{}:{resend_wait_seconds:wait}),resend_refusal:cap});
 const list=(...invites:ReturnType<typeof invite>[])=>({grants:[owner],invites,invitations_available:true});
 
 const originalFetch=globalThis.fetch,originalAuth=process.env.NEXT_PUBLIC_MOCK_AUTH;
@@ -22,13 +22,13 @@ afterEach(()=>{setSystemTime();globalThis.fetch=originalFetch;if(originalAuth===
 afterAll(()=>GlobalRegistrator.unregister());
 
 /** Acceso for a Dueño. `listed` is what the server lists; `resend` answers each Reenviar. */
-async function mountAcceso(listed:ReturnType<typeof list>,resend:()=>Response=()=>Response.json(listed)){
+async function mountAcceso(listed:ReturnType<typeof list>,resend:()=>Response=()=>Response.json(listed), refreshed=listed){
  process.env.NEXT_PUBLIC_MOCK_AUTH="true";
  const resends:string[]=[];
  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
   const url=String(input);
   if(init?.method==="POST"&&url.endsWith("/resend")){resends.push(url);return resend();}
-  return Response.json(listed);
+  return Response.json(resends.length ? refreshed : listed);
  }) as unknown as typeof fetch;
  const {BusinessContext}=await import("@/components/business-app/BusinessWorkspace");
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
@@ -93,25 +93,44 @@ test("a 429 with Retry-After starts the countdown on that invitation and shows n
  }finally{await page.unmount();}
 });
 
-test("a 429 with no wait says the email was not sent and starts no countdown",async()=>{
- const refusal=()=>Response.json({code:"business_invite_send_cap_reached",context:{retry_after_seconds:0}},{status:429,headers:{"Retry-After":"0"}});
- const page=await mountAcceso(list(invite("ana")),refusal);
+const caps = [
+ ["business_invite_send_cap_reached","Esta invitación ya llegó al límite de envíos."],
+ ["business_invite_daily_cap_reached","Este negocio llegó al límite de invitaciones de hoy. Intenta mañana."],
+] as const;
+
+test.each(caps)("a listed %s disables Reenviar and gives the approved words before a click",async(code,line)=>{
+ const page=await mountAcceso(list(invite("ana",0,code),invite("luis",0)));
+ try{
+  expect(page.reenviar("ana").disabled).toBe(true);
+  expect(page.reenviar("ana").closest("li")?.textContent).toContain(line);
+  expect(page.reenviar("luis").disabled).toBe(false);
+  await act(async()=>page.reenviar("ana").click());
+  expect(page.resends.length).toBe(0);
+ }finally{await page.unmount();}
+});
+
+test.each(caps)("a concurrent %s refusal updates the row with the reason",async(code,line)=>{
+ const refusal=()=>Response.json({code,context:{retry_after_seconds:0}},{status:429,headers:{"Retry-After":"0"}});
+ const businessCap=code==="business_invite_daily_cap_reached";
+ const page=await mountAcceso(list(invite("ana"),invite("luis")),refusal,list(invite("ana",0,code),invite("luis",0,businessCap?code:undefined)));
  try{
   await act(async()=>page.reenviar("ana").click());
-  await page.settle(()=>Boolean(page.host.querySelector('p[role="status"]')));
-  expect(page.host.querySelector('p[role="status"]')?.textContent).toBe(spanish.business_access.delivery_failed);
-  expect(page.reenviar("ana").textContent).toBe(REENVIAR);
+  await page.settle(()=>page.reenviar("ana").disabled);
+  expect(page.reenviar("ana").disabled).toBe(true);
+  expect(page.reenviar("ana").closest("li")?.textContent).toContain(line);
+  expect(page.reenviar("luis").disabled).toBe(businessCap);
   expect(page.host.querySelector('[role="alert"]')).toBeNull();
  }finally{await page.unmount();}
 });
 
-test("a Reenviar that fails for another reason says the email was not confirmed, not that access was removed",async()=>{
- const page=await mountAcceso(list(invite("libre",0)),()=>new Response(null,{status:500}));
+test.each([500,429])("a %s without an invitation limit code is not a resend cooldown",async(status)=>{
+ const page=await mountAcceso(list(invite("libre",0)),()=>Response.json({code:"unavailable"},{status,headers:{"Retry-After":"60"}}));
  try{
   await act(async()=>page.reenviar("libre").click());
   await page.settle(()=>Boolean(page.host.querySelector('[role="alert"]')));
   const alert=page.host.querySelector('[role="alert"]')?.textContent??"";
   expect(alert).toContain(spanish.business_access.delivery_uncertain);
   expect(alert).not.toContain(spanish.business_access.remove_error);
+  expect(page.host.textContent).not.toContain(reenviarEn(60));
  }finally{await page.unmount();}
 });

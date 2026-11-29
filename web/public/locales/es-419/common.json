@@ -4732,7 +4732,9 @@
     "pending_until": "Vence {{date}}",
     "error": "No pudimos cargar el acceso. Inténtalo de nuevo.",
     "give_error": "No pudimos dar el acceso. Inténtalo de nuevo.",
-    "remove_error": "No pudimos quitar el acceso. Inténtalo de nuevo."
+    "remove_error": "No pudimos quitar el acceso. Inténtalo de nuevo.",
+    "resend_daily_cap": "Este negocio llegó al límite de invitaciones de hoy. Intenta mañana.",
+    "resend_send_cap": "Esta invitación ya llegó al límite de envíos."
   },
   "workspace_setup_preview": {
     "access_cancel": "Cancelar invitación",

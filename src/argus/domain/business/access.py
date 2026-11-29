@@ -20,8 +20,8 @@ from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.invite_sends import (
     DAILY_WINDOW,
     InviteSendLimits,
+    ResendRefusal,
     resend_refusal,
-    resend_wait_seconds,
 )
 from argus.domain.business.memberships import (
     LIVE_INVITE,
@@ -135,6 +135,7 @@ class AccessInvite:
     supersedes_id: str | None = None
     resend_wait_seconds: int = 0
     has_account: bool = False
+    resend_refusal: ResendRefusal | None = None
 
 
 @dataclass(frozen=True)
@@ -386,15 +387,19 @@ class PostgresAccessStore(PostgresMembershipCommands):
                 (owner_id, space_id, owner_id),
             ).fetchall()
             invites = cursor.execute(
-                "select i.id::text, i.email, i.created_at, i.expires_at, i.requested_role, i.supersedes_id::text,"
+                "with snapshot as (select clock_timestamp() as now),"
+                " daily as (select count(*) as total from argus_private.business_invite_sends"
+                " cross join snapshot where space_id=%s and resend and sent_at>snapshot.now-%s)"
+                " select i.id::text, i.email, i.created_at, i.expires_at, i.requested_role, i.supersedes_id::text,"
                 f" case when {LIVE_INVITE} then 'pending' else 'expired' end as state,"
-                " (select max(sent_at) from argus_private.business_invite_sends where invite_id=i.id) as last_sent_at,"
-                " clock_timestamp() as now,"
+                " sends.total as sends, sends.last_sent_at, daily.total as resends_today, snapshot.now,"
                 " exists(select 1 from auth.users where lower(email)=i.email) as has_account"
-                " from public.business_access_invites i"
+                " from public.business_access_invites i cross join snapshot cross join daily"
+                " cross join lateral (select count(*) as total, max(sent_at) as last_sent_at"
+                " from argus_private.business_invite_sends where invite_id=i.id) sends"
                 " where i.space_id=%s and i.revoked_at is null and i.accepted_at is null"
                 " order by i.created_at, i.id",
-                (space_id,),
+                (space_id, DAILY_WINDOW, space_id),
             ).fetchall()
         return AccessList(
             tuple(
@@ -420,10 +425,20 @@ class PostgresAccessStore(PostgresMembershipCommands):
                     row["state"],
                     BusinessRole(row["requested_role"]),
                     row["supersedes_id"],
-                    resend_wait_seconds(row["last_sent_at"], row["now"], limits),
+                    wait,
                     row["has_account"],
+                    code,
                 )
                 for row in invites
+                for code, wait in (
+                    resend_refusal(
+                        invite_sends=row["sends"],
+                        last_sent_at=row["last_sent_at"],
+                        business_resends_today=row["resends_today"],
+                        now=row["now"],
+                        limits=limits,
+                    ) or (None, 0),
+                )
             ),
         )
 
@@ -741,6 +756,7 @@ class InMemoryAccessStore:
 
     def _list(self, space_id: str, owner_id: str) -> AccessList:
         now, limits = self._now(), InviteSendLimits()
+        resends_today = self._resends_today(space_id, now)
         emails = {user: email for email, user in self._accounts.items()}
         grants = sorted(
             (
@@ -785,17 +801,21 @@ class InMemoryAccessStore:
                     "pending" if self._invite_alive(i) else "expired",
                     i["requested_role"],
                     i.get("supersedes_id"),
-                    resend_wait_seconds(
-                        max(
-                            (s["sent_at"] for s in self._sends if s["invite_id"] == i["id"]),
-                            default=None,
-                        ),
-                        now,
-                        limits,
-                    ),
+                    wait,
                     i["email"] in self._accounts,
+                    code,
                 )
                 for i in invites
+                for sent in ([s["sent_at"] for s in self._sends if s["invite_id"] == i["id"]],)
+                for code, wait in (
+                    resend_refusal(
+                        invite_sends=len(sent),
+                        last_sent_at=max(sent, default=None),
+                        business_resends_today=resends_today,
+                        now=now,
+                        limits=limits,
+                    ) or (None, 0),
+                )
             ),
         )
 
@@ -1119,6 +1139,12 @@ class InMemoryAccessStore:
                 and self._invite_alive(i)
             )
 
+    def _resends_today(self, space_id: str, now: datetime) -> int:
+        return sum(
+            s["space_id"] == space_id and s["resend"] and s["sent_at"] > now - DAILY_WINDOW
+            for s in self._sends
+        )
+
     def deliver_invitation(
         self,
         space_id: str,
@@ -1148,12 +1174,7 @@ class InMemoryAccessStore:
                 refused = resend_refusal(
                     invite_sends=len(sent),
                     last_sent_at=max(sent, default=None),
-                    business_resends_today=sum(
-                        s["space_id"] == space_id
-                        and s["resend"]
-                        and s["sent_at"] > now - DAILY_WINDOW
-                        for s in self._sends
-                    ),
+                    business_resends_today=self._resends_today(space_id, now),
                     now=now,
                     limits=InviteSendLimits(),
                 )

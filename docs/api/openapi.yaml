@@ -17822,6 +17822,15 @@ components:
         requested_role:
           $ref: '#/components/schemas/BusinessRole'
           default: editor
+        resend_refusal:
+          anyOf:
+          - type: string
+            enum:
+            - business_invite_resend_cooldown
+            - business_invite_send_cap_reached
+            - business_invite_daily_cap_reached
+          - type: 'null'
+          description: The current refusal for a resend, or null when allowed.
         resend_wait_seconds:
           type: integer
           default: 0

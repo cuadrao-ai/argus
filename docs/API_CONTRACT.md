@@ -10081,8 +10081,10 @@ person starts their space, every route below except POST `/space` answers 404
     or `business_invite_daily_cap_reached`, `context.retry_after_seconds` and a
     `Retry-After` header (0 when waiting does not help), and sends nothing.
     Each invitation in `GET /business/access` and in the answers of these
-    routes carries `resend_wait_seconds`, the cooldown left when the answer was
-    made; the web counts down from it and never invents it. Each send writes
+    routes carries `resend_refusal` (the current refusal code above, or null)
+    and `resend_wait_seconds` (the cooldown left, or 0 for either cap or no
+    refusal). The web counts down a cooldown and disables Reenviar for either
+    listed cap without an attempted resend. Each send writes
     one `business_invite_email_send` log line with the invitation and Business
     ids, the send number and the outcome, and no address or link. An
     invitation that is not alive becomes terminal and a new

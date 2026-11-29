@@ -173,6 +173,7 @@ def test_reenviar_is_limited_by_cooldown_invite_cap_and_daily_cap(
         deliver(invite.id, resend=True)
     [same] = access.list(space_id, users["owner"]).invites
     assert (same.id, same.expires_at) == (invite.id, invite.expires_at)
+    assert same.resend_refusal == "business_invite_send_cap_reached"
 
     _, listed = access.give(
         space_id, users["owner"], "dos@example.test", BusinessRole.VIEWER
@@ -184,6 +185,9 @@ def test_reenviar_is_limited_by_cooldown_invite_cap_and_daily_cap(
     age_sends(space_id, "2 minutes")
     with pytest.raises(InviteSendRefused, match="business_invite_daily_cap_reached"):
         deliver(second.id, resend=True)
+    by_id = {i.id: i for i in access.list(space_id, users["owner"]).invites}
+    assert by_id[invite.id].resend_refusal == "business_invite_send_cap_reached"
+    assert by_id[second.id].resend_refusal == "business_invite_daily_cap_reached"
     assert _sends(space_id) == [(False,), (True,), (True,), (False,), (True,)]
 
     age_sends(space_id, "1 day")
