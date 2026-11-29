@@ -219,16 +219,21 @@ def test_path_rules_follow_render_build_and_poetry_packages() -> None:
     blueprint = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
     services = {item["name"]: item for item in blueprint["services"]}
     api = services["cuadrao-api-staging"]
-    web = services["cuadrao-app-staging"]
+    web_blocks = [
+        item
+        for item in blueprint["services"]
+        if item.get("rootDir") == "web" and item["branch"] == "codex/private-alpha-next"
+    ]
+    assert len(web_blocks) == 1
+    web = web_blocks[0]
+    assert web["name"] == "cuadrao-app-staging"
     assert api["rootDir"] == "."
     assert api["autoDeployTrigger"] == "off"
     assert "poetry install" in api["buildCommand"]
     assert "dockerfilePath" not in api
-    assert web["rootDir"] == "."
-    assert (
-        web["buildCommand"] == "cd web && bun install --frozen-lockfile && bun run build"
-    )
-    assert web["startCommand"] == "cd web && bun run start -- -p $PORT"
+    assert web["rootDir"] == "web"
+    assert web["buildCommand"] == "bun install --frozen-lockfile && bun run build"
+    assert web["startCommand"] == "bun run start -- -p $PORT"
     assert web["autoDeployTrigger"] == "off"
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '{include = "argus", from = "src"}' in pyproject

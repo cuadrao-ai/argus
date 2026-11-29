@@ -13,13 +13,10 @@ def test_staging_web_has_its_own_manual_integration_and_recovery_config():
         if service["name"] == "cuadrao-app-staging"
     )
     assert stage["branch"] == "codex/private-alpha-next"
-    assert stage["rootDir"] == "."
+    assert stage["rootDir"] == "web"
     assert stage["autoDeployTrigger"] == "off"
-    assert (
-        stage["buildCommand"]
-        == "cd web && bun install --frozen-lockfile && bun run build"
-    )
-    assert stage["startCommand"] == "cd web && bun run start -- -p $PORT"
+    assert stage["buildCommand"] == "bun install --frozen-lockfile && bun run build"
+    assert stage["startCommand"] == "bun run start -- -p $PORT"
     assert "envVarGroups" not in stage
     env = {entry["key"]: entry for entry in stage["envVars"]}
     assert env["CUADRAO_APP_ORIGIN"]["value"] == "https://cuadrao-web-staging.onrender.com"

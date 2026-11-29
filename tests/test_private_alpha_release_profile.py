@@ -350,12 +350,7 @@ def test_render_blueprint_production_api_matches_the_manifest() -> None:
     services = {service["name"]: service for service in render_blueprint["services"]}
 
     marketing = services["cuadrao-marketing"]
-    assert marketing["rootDir"] == "."
-    assert (
-        marketing["buildCommand"]
-        == "cd marketing && bun install --frozen-lockfile && bun run build --webpack"
-    )
-    assert marketing["startCommand"] == "cd marketing && bun run start -- -p $PORT"
+    assert marketing["rootDir"] == "marketing"
     # Exact web/marketing inventories and production literals are checked in
     # test_render_release_profile_contract.py.
     assert marketing["envVars"]

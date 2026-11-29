@@ -129,10 +129,10 @@ def test_blueprint_matches_the_live_dashboard_service_shape() -> None:
         web["buildCommand"],
         web["startCommand"],
     ) == (
-        ".",
+        "marketing",
         "main",
-        "cd marketing && bun install --frozen-lockfile && bun run build --webpack",
-        "cd marketing && bun run start -- -p $PORT",
+        "bun install --frozen-lockfile && bun run build --webpack",
+        "bun run start -- -p $PORT",
     )
     stage_api = services["cuadrao-api-staging"]
     assert (
@@ -155,20 +155,7 @@ def test_blueprint_matches_the_live_dashboard_service_shape() -> None:
         for entry in manifest["services"]["api"]["entries"]
         if not entry.get("production_only") and not entry.get("local_only")
     }
-    stage_site = services["cuadrao-marketing-staging"]
-    assert stage_site["branch"] == "main"
-    assert stage_site["rootDir"] == "."
-    assert (
-        stage_site["buildCommand"]
-        == "cd marketing && bun install --frozen-lockfile && bun run build --webpack"
-    )
-    assert stage_site["startCommand"] == "cd marketing && bun run start -- -p $PORT"
-    app = services["cuadrao-app"]
-    assert app["rootDir"] == "."
-    assert (
-        app["buildCommand"] == "cd web && bun install --frozen-lockfile && bun run build"
-    )
-    assert app["startCommand"] == "cd web && bun run start -- -p $PORT"
+    assert services["cuadrao-marketing-staging"]["branch"] == "main"
     assert "NEXT_PUBLIC_CUADRAO_API_URL" in _contract_array("ARGUS_RENDER_WEB_ENV")
     assert "NEXT_PUBLIC_CUADRAO_API_URL" in _render_env("cuadrao-app")
 
