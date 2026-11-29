@@ -45,19 +45,6 @@ EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
 )
 
 
-# Routes that authenticate the caller themselves (or bootstrap a session) and
-# therefore never fall behind the shared bounded-session-verification
-# dependency. Every other public operation goes through that dependency and
-# can return 503 auth_session_verification_unavailable.
-_UNAUTHENTICATED_PATHS = frozenset(
-    {
-        "/api/v1/auth/signup",
-        "/api/v1/auth/login",
-        "/api/v1/auth/access-requests",
-        "/api/v1/auth/logout",
-    }
-)
-
 _AUTH_SESSION_UNAVAILABLE_RESPONSE_REF = {
     "$ref": "#/components/responses/AuthSessionVerificationUnavailable"
 }
@@ -178,10 +165,14 @@ def customize_openapi_document(document: dict[str, Any]) -> dict[str, Any]:
         )
 
     for path, path_item in spec.get("paths", {}).items():
-        if not isinstance(path_item, dict) or path in _UNAUTHENTICATED_PATHS:
+        if not isinstance(path_item, dict):
             continue
         for method, operation in path_item.items():
             if method not in HTTP_METHODS or not isinstance(operation, dict):
+                continue
+            # Explicitly public operations do not run shared session verification.
+            # Their own availability failures, if any, stay on the operation.
+            if operation.get("security") == []:
                 continue
             responses = operation.setdefault("responses", {})
             if path.startswith(f"{API_PREFIX}/business/guide-cards/"):
@@ -391,6 +382,7 @@ def structural_projection(document: dict[str, Any]) -> dict[str, Any]:
             "parameters": parameters,
             "request": request_body,
             "responses": responses,
+            "security": operation.get("security"),
         }
     return projection
 

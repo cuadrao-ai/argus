@@ -1424,6 +1424,12 @@
       "password_required": "Escribe tu contraseña.",
       "password_short": "Usa al menos {{min}} caracteres."
     },
+    "invite_landing": {
+      "expired": "Esta invitación venció. Pídele una nueva a {{person}}.",
+      "heading": "{{person}} te invitó a {{business}} como {{role}}",
+      "login": "Inicia sesión para entrar.",
+      "signup": "Crea tu cuenta para entrar."
+    },
     "invite_only": {
       "body": "Cuadrao está en acceso anticipado, solo por invitación.",
       "request_access": "Solicitar acceso"

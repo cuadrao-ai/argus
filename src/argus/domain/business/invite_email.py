@@ -111,9 +111,12 @@ def render_invite_email(
 def invite_path(invite: AccessInvite) -> str:
     """Where in the app this invite's email points: the same on every send.
     An address with no account yet lands on sign-up, any other on sign-in."""
+    from argus.domain.business.invite_landing import landing_code
 
     entry = "" if invite.has_account else "&auth=signup"
-    return f"/biz?invite={quote(invite.id, safe='')}{entry}"
+    code = landing_code(invite.id, invite.expires_at)
+    private = f"#invite_preview={code}" if code is not None else ""
+    return f"/biz?invite={quote(invite.id, safe='')}{entry}{private}"
 
 
 def send_invite_email(
