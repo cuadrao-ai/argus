@@ -29,7 +29,7 @@ import {
 
 type ProfileDetailsDialogProps = {
   profile: ApiUser | null;
-  accountKind: "guest" | "registered" | null;
+  accountKind: "registered" | null;
   closeProfileModal: () => void;
   /** Escape while a nested picker is open closes the picker, not the dialog. */
   onEscape: () => void;

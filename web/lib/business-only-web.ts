@@ -4,26 +4,6 @@ export type BusinessOnlyDecision =
   | { action: "next" }
   | { action: "redirect"; location: string };
 
-// Paths the switch must leave alone: auth callbacks, account deletion and its
-// API, legal pages, health, the Business shell, and static assets.
-const STAY_PREFIXES = [
-  "/auth",
-  "/account",
-  "/api",
-  "/biz",
-  "/_next",
-  "/locales",
-  "/icons",
-  "/brand",
-  "/email",
-  "/fonts",
-  "/dev",
-] as const;
-
-const STAY_EXACT = new Set(["/privacy", "/terms", "/health"]);
-
-// Root is the guest chat entry. /chat is the guest-session landing and every
-// legacy chat route under it. /login and /signup are the old consumer doors.
 const CONSUMER_PREFIXES = ["/chat", "/login", "/signup"] as const;
 
 function normalizePath(pathname: string): string {
@@ -46,23 +26,11 @@ function authMode(search: string): string | null {
 }
 
 export function decideBusinessOnlyWeb(input: {
-  enabled: boolean;
   pathname: string;
   search: string;
 }): BusinessOnlyDecision {
-  if (!input.enabled) return { action: "next" };
-
   const pathname = normalizePath(input.pathname);
   if (lastSegmentHasExtension(pathname)) return { action: "next" };
-  if (STAY_EXACT.has(pathname)) return { action: "next" };
-  if (
-    STAY_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-    )
-  ) {
-    return { action: "next" };
-  }
-
   const consumer =
     pathname === "/" ||
     CONSUMER_PREFIXES.some(
@@ -70,8 +38,6 @@ export function decideBusinessOnlyWeb(input: {
     );
   if (!consumer) return { action: "next" };
 
-  // Business sign-in and sign-up stay on this page so the age gate still has
-  // a host. Request-access and the bare guest entry do not.
   if (pathname === "/") {
     const mode = authMode(input.search);
     if (mode === "login" || mode === "signup") return { action: "next" };

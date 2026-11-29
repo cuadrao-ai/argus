@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import * as guestCaptcha from "../lib/guest-captcha";
+import * as captcha from "../lib/auth-captcha";
 
 const globalRestores: Array<() => void> = [];
 
@@ -49,7 +49,7 @@ type AcquireTurnstileChallenge = (input: {
 
 function challengeUnderTest(): AcquireTurnstileChallenge {
   const acquire = (
-    guestCaptcha as typeof guestCaptcha & {
+    captcha as typeof captcha & {
       acquireTurnstileChallenge?: AcquireTurnstileChallenge;
     }
   ).acquireTurnstileChallenge;
@@ -326,13 +326,10 @@ describe("shared CAPTCHA acquisition UX", () => {
     process.env.NEXT_PUBLIC_ARGUS_API_URL =
       "https://api.argus.example/api/v1";
     try {
-      const error = await guestCaptcha
-        .acquireGuestCaptchaToken()
+      const error = await captcha
+        .acquireCaptchaToken()
         .catch((caught: unknown) => caught);
-      expect(guestCaptcha.isCaptchaUnavailableError(error)).toBe(true);
-      expect(guestCaptcha.guestEntryErrorKind(error)).toBe(
-        "captcha_unavailable",
-      );
+      expect(error).toMatchObject({ code: "captcha_unavailable" });
     } finally {
       process.env.NODE_ENV = originalNodeEnv;
       if (originalLocalToken === undefined) {
@@ -359,20 +356,11 @@ describe("shared CAPTCHA acquisition UX", () => {
       }
     }
 
-    const captcha = readFileSync(join(root, "lib/guest-captcha.ts"), "utf-8");
-    const unavailableBranch = captcha.slice(
-      captcha.indexOf('if (plan.kind === "unavailable")'),
-      captcha.indexOf("const deadline"),
-    );
-    expect(unavailableBranch).toContain("throw captchaUnavailableError()");
-    expect(captcha).not.toContain(
-      "Guest access requires a configured browser CAPTCHA before production exposure.",
-    );
   });
 
   test("script-load and missing-turnstile failures classify as captcha_unavailable", async () => {
     const loadTurnstile = (
-      guestCaptcha as typeof guestCaptcha & {
+      captcha as typeof captcha & {
         loadTurnstile?: (timeoutMs: number) => Promise<unknown>;
       }
     ).loadTurnstile;
@@ -408,12 +396,7 @@ describe("shared CAPTCHA acquisition UX", () => {
         const pending = load(50);
         listeners.get(trigger)?.();
         const error = await pending.catch((caught: unknown) => caught);
-        expect(guestCaptcha.isCaptchaUnavailableError(error), trigger).toBe(
-          true,
-        );
-        expect(guestCaptcha.guestEntryErrorKind(error), trigger).toBe(
-          "captcha_unavailable",
-        );
+        expect(error, trigger).toMatchObject({ code: "captcha_unavailable" });
       } finally {
         restoreStubbedGlobals();
       }
@@ -422,9 +405,6 @@ describe("shared CAPTCHA acquisition UX", () => {
     await classifyLoadFailure("error");
     await classifyLoadFailure("load");
 
-    const captcha = readFileSync(join(root, "lib/guest-captcha.ts"), "utf-8");
-    expect(captcha).not.toContain("Browser CAPTCHA could not start.");
-    expect(captcha).not.toContain("Browser CAPTCHA could not load.");
   });
 
   test.each(["600010", "token-like-secret", "600010 extra"])("keeps only safe provider error codes: %s", async (providerCode) => {
@@ -459,46 +439,15 @@ describe("shared CAPTCHA acquisition UX", () => {
     expect((error as Error & { code?: string }).code).toBe(
       "captcha_unavailable",
     );
-    expect(guestCaptcha.guestEntryErrorKind(error)).toBe("captcha_unavailable");
   });
 
-  test("maps coded Turnstile failures to captcha_unavailable and other errors to generic", () => {
-    const coded = Object.assign(new Error("Browser CAPTCHA could not be verified."), {
-      code: "captcha_unavailable",
-    });
-    expect(guestCaptcha.isCaptchaUnavailableError(coded)).toBe(true);
-    expect(guestCaptcha.guestEntryErrorKind(coded)).toBe("captcha_unavailable");
-    expect(guestCaptcha.guestEntryErrorKind(new Error("network"))).toBe(
-      "generic",
-    );
-    expect(guestCaptcha.guestEntryErrorKind()).toBe("generic");
-    expect(guestCaptcha.guestEntryErrorKind("captcha_unavailable")).toBe(
-      "generic",
-    );
-  });
-
-  test("captcha copy stays on the signed-in page after the guest chat surfaces are gone", () => {
-    const emptyChat = readFileSync(
-      join(root, "components/chat/EmptyChatSurface.tsx"),
-      "utf-8",
-    );
-    const chat = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
+  test("localizes the sign-in CAPTCHA error", () => {
     const en = JSON.parse(
       readFileSync(join(root, "public/locales/en/common.json"), "utf-8"),
     );
     const es = JSON.parse(
       readFileSync(join(root, "public/locales/es-419/common.json"), "utf-8"),
     );
-
-    expect(existsSync(join(root, "components/guest/useGuestExperience.ts"))).toBe(false);
-    expect(existsSync(join(root, "components/guest/ExpiredGuestSession.tsx"))).toBe(false);
-    expect(emptyChat).not.toContain("guestSubmissionError");
-    expect(emptyChat).not.toContain("guest.entry.reload");
-    expect(chat).not.toContain("useGuestEntryError");
-    expect(chat).not.toContain("onSignIn={requestGuestSignIn}");
 
     expect(en.auth.errors.captcha_unavailable).toBe(
       "This browser didn’t pass the security check. Open Cuadrao in a regular browser, or reload the page.",

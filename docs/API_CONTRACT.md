@@ -153,8 +153,8 @@ for the access token lifetime and an HttpOnly refresh cookie for 30 days.
 A cookie-authenticated request with no access cookie or an expired access token
 renews through Supabase using its refresh cookie. Both cookies are replaced;
 the refresh cookie receives a new 30-day lifetime. The renewed access token
-still passes the existing live-session, guest-workspace and account-access
-checks. Invalid, revoked or mismatched refresh credentials fail closed.
+passes the live-session and account-access checks. Invalid, revoked or
+mismatched refresh credentials fail closed.
 Bearer requests keep their existing behavior and never use browser refresh
 cookies. The API retains no per-user Supabase session between requests.
 
@@ -1087,12 +1087,10 @@ Application-facing user object.
     person typed a name at sign-up, `preferred_name` starts as the first word of
     it (whitespace separated, at most 40 characters, otherwise left empty). That
     write happens once and never touches an existing row, so a name the person
-    chose, changed or cleared is never overwritten. Guests, and sign-ins that
-    carry no typed name such as Apple, start with it empty.
+    chose, changed or cleared is never overwritten. Sign-ins that carry no typed
+    name start with it empty.
   - Bounded at 40 characters. Blank or whitespace clears it, which is how a user
     opts out after opting in.
-  - A registered-account preference. Guest responses omit it entirely, and the
-    database policies keep it off the guest surface.
 - `country` is where the user lives, an ISO 3166-1 alpha-2 code chosen in
   Settings. It is stated, never inferred from conversation, IP or behavior
   (decision 8). Research sends it as the reader's location; null sends none.
@@ -1100,11 +1098,9 @@ Application-facing user object.
   otherwise the currency the country implies (the first tender currency CLDR
   records there with no end date), and null when neither is known. Only the
   override is stored.
-  - All three are registered-account preferences. Guest responses omit them.
 - `table_density` is the row height the person chose for dense tables such as
   Transacciones: `compacto` (40px), `normal` (48px), or `amplio` (56px). It is
   `normal` until they choose. Type size does not change, and phones ignore it.
-  A registered-account preference; guest responses omit it.
 - `email` is for auth/contact, not primary UX identity.
 - `username` is optional for Alpha unless implemented.
 - Supabase Auth owns identity/session.
@@ -1146,8 +1142,8 @@ their earlier clear/edit history cannot be proven. They retain ordinary editing.
 No request accepts a user ID, Apple subject, email, preferred name or eligibility
 marker. Missing Apple identity returns 409 `apple_identity_missing`; an unavailable
 identity/database returns 503 `apple_name_unavailable`; an account closed or
-admitted to deletion returns 403 `account_unavailable`. Ordinary session and guest
-denials still apply. This server command does not establish native callback,
+admitted to deletion returns 403 `account_unavailable`. Ordinary session
+checks still apply. This server command does not establish native callback,
 journal/relaunch or real first-authorization acceptance. Those remain separate
 work. Name initialization and deletion admission serialize on the same Auth-parent
 lock. A deletion run admitted before initialization acquires that lock prevents
@@ -1419,8 +1415,7 @@ constant through the existing Perplexity Agent client with only `web_search`
 and `fetch_url`. Its public message kind stays `result_breakdown`; it is no
 longer an OpenRouter task. The chat and context environment keys retain their
 other task owners. Before dispatch, Breakdown claims capacity through the same
-request-scoped research admission owner as research answers. Guest allowance or
-global capacity refusal makes no provider call and selects the complete template
+request-scoped research admission owner as research answers. Capacity refusal makes no provider call and selects the complete template
 with `result_readout_failure_mode = research_capacity_exhausted`.
 
 Breakdown uses the same three-field internal draft contract. Its short request
@@ -2525,9 +2520,6 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   scope, cancel pending work and retire the private chat view. A stale draft
   must never be submitted or displayed in the replacement account's chat.
   Refreshing credentials for the same user does not change ownership.
-- The existing explicit guest claim is the only supported cross-identity
-  continuation. Its verified destination and transferred action, rather than
-  an arbitrary auth event, authorize resuming the claimed work.
 - This is client-side ownership protection, not a replacement for server
   authentication or owner-scoped authorization.
 
@@ -2633,131 +2625,33 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
 - username + password mapped to email-backed identity
 - OAuth
 
-## Guest identity and policy endpoints
+## Account identity
 
-Guest access is additive and server-authoritative.
-`CUADRAO_GUEST_ACCESS_ENABLED` defaults to `true`; explicit `false` is the
-emergency bootstrap kill switch. `NEXT_PUBLIC_GUEST_ACCESS_ENABLED` also
-defaults to `true` and controls presentation only. The independent
-`CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` policy is `false` in production, so a
-guest may create a permanent account only with an active allowlist row. That
-policy is the one flag here that fails closed when unset, so an environment
-omitting it denies permanent accounts rather than allowing them.
+Authenticated endpoints require a registered session. An anonymous identity,
+including one issued before guest mode was retired, receives `401 unauthorized`.
 
-- `POST /api/v1/auth/guest` creates or reuses one verified Supabase anonymous
-  session. Origin, feature flag, bounded CAPTCHA input, and IP throttling are
-  checked before Auth creation. Non-loopback production entry acquires a
-  Cloudflare Turnstile token through the public site key before calling this
-  endpoint; missing CAPTCHA configuration falls back to the preserved auth
-  landing. It uses the existing secure cookie rules.
-  The response always includes `renewed_after_expiry` and the server-owned
-  `public_account_access_enabled` presentation permission. An expired verified
-  anonymous session is replaced with a fresh guest identity and returns
-  `renewed_after_expiry=true`; the expired workspace is never revived.
-  Disabling the flag stops new anonymous identities while already-verified
-  guests remain usable until conversion, fixed expiry, or cleanup.
-- `POST /api/v1/auth/guest/signup` creates a new permanent Supabase Auth user
-  through ordinary password signup. It never adds email/password credentials to
-  the anonymous Auth user. It requires a fresh CAPTCHA token, a prepared
-  `new_account_signup` handoff cookie, and
-  `permanent_account_access_allowed` as its permanent-account gate. When public
-  account access is disabled, only active allowlisted roles may register; when
-  enabled, any email not explicitly disabled may register.
-- The guest projection returned by `GET /api/v1/me` includes the active
-  workspace `conversation_id` alongside its expiry and allowances. The client
-  uses this server-owned id as the handoff source if conversation hydration has
-  not yet selected the route locally.
-- Before provider signup, the client calls `POST /api/v1/auth/guest/handoffs`
-  with `handoff_kind=new_account_signup`, the source conversation, and optional
-  typed pending action. That response first sets the HttpOnly claim cookies for
-  a handoff whose expiry equals the fixed guest workspace expiry. The signup
-  route validates that prepared handoff. A server-only proof in signup metadata
-  lets a database trigger bind the newly inserted Auth UUID to the handoff
-  atomically and remove the proof in the same transaction. If email
-  confirmation is required, the guest workspace remains active until first
-  verified login claims it. If signup returns a session immediately, the route
-  claims it before returning.
-- Retrying the same unconfirmed guest signup resends the signup confirmation
-  without changing the password or creating another Auth user. If the same
-  bound Auth user is already confirmed but its claim was interrupted, Argus
-  verifies the submitted password and resumes that exact handoff. This includes
-  replaying the committed claim when its response was lost; the claimed source
-  session is accepted only on this retry route and only the same bound
-  destination can receive the replay. An email owned by any other permanent
-  identity returns `409 account_exists_use_login` before provider mutation;
-  transfer to an existing account still requires login.
-- `POST /api/v1/auth/guest/handoffs` binds one active guest workspace,
-  normalized destination-email hash, source conversation, and optional typed
-  pending action without resolving whether that account exists. Its optional
-  `handoff_kind` defaults to `existing_account`, which expires in ten minutes;
-  `new_account_signup` expires with the fixed guest workspace. The response
-  exposes only the handoff id and expiry; the id and opaque secret used for
-  reconciliation exist in Secure/SameSite/HttpOnly cookies before any signup
-  provider mutation.
-- `POST /api/v1/auth/login` consumes a cookie-bound handoff before returning
-  the permanent session. Its optional `guest_claim` contains the original
-  conversation id and verified typed pending action. Retrying the same login
-  after an ambiguous response returns the same claim result without repeating
-  transfer. If an ordinary signup committed before its profile write, this
-  login creates the missing permanent profile before claim. The explicit claim
-  endpoint remains strict single-use.
-- `POST /api/v1/auth/guest/handoffs/{handoff_id}/claim` verifies that cookie and
-  the signed-in destination, then atomically transfers the complete mutable
-  product graph. It is single-use and returns the original conversation id plus
-  the verified typed pending action.
-- `POST /api/v1/conversations/guest/replace` is the only guest Start over
-  mutation. It locks the active workspace, removes the current temporary
-  conversation graph, creates one replacement conversation, and preserves the
-  anonymous identity, fixed expiry, and lifetime usage counters.
-- Conversation create/manage and evidence-decision routes enforce the same
-  server capabilities returned by `GET /api/v1/me`. Direct guest requests for
-  gated durable mutations fail with `403 account_conversion_required`;
-  owner-scoped reads and the guest Start over route remain available.
-- `GET /api/v1/me` returns the verified account kind, guest expiry and limits,
-  and server capabilities with the ordinary profile. It also returns the
-  person's dismissed Business guide cards (see Business guide cards).
+The following guest authentication operations were removed in #2170.
 
-The response includes `user`, `account_kind`, a nullable `guest` summary with
-expiry plus limits `1/2/5`, typed `capabilities`, and the
-server-authoritative `public_account_access_enabled` presentation permission.
-`GET /api/v1/me` also returns nullable `apple_identity: {"subject": "..."}`
+| Method | Path | Status |
+| --- | --- | --- |
+| `POST` | `/api/v1/auth/guest` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/handoffs` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/handoffs/{handoff_id}/claim` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/signup` | Retired (404) |
+
+`GET /api/v1/me` returns the registered profile, `account_kind: "registered"`,
+`capabilities`, the `public_account_access_enabled` presentation permission
+and the person's dismissed Business guide cards. It also returns nullable `apple_identity: {"subject": "..."}`
 beside `user`. For registered owners it derives from the shared `auth.identities`
 reader. A successful read without an Apple identity returns null; unavailable,
 malformed or conflicting identity data returns `503 apple_identity_unavailable`.
-Guests never trigger this read and always receive null. The explicit in-memory
-mock-auth development path has no provider identity. Native clients hold this
-projection only in the current session snapshot and use it for Apple credential
+The in-memory mock-auth development path has no provider identity. Native clients
+hold this projection only in the current session snapshot and use it for Apple credential
 validation on launch and foreground return. This is linked-account identity,
 not evidence of the current sign-in method. The native session journal records
 the successful grant method; its [validation contract](../native/Packages/ArgusSession/README.md)
 keeps known email and Google sessions independent of a linked Apple identity.
 It is not a profile preference.
-The presentation permission is false in production, so the guest surface does
-not offer account creation there.
-Guest capability truth distinguishes owner-scoped current-workspace search
-(`can_search_current_workspace`) from broader Grounded Discovery
-(`can_use_grounded_discovery`). Both guest and registered accounts report the
-latter as true. Guest discovery is metered separately at two searches per
-visitor per day; capability truth does not imply remaining allowance.
-
-All guest mutation failures use the existing Problem Details, request-ID,
-same-origin, secure-cookie, and idempotency conventions.
-The authenticated browser-event relay is additionally capped per verified
-guest; server-owned funnel events never depend on that convenience endpoint.
-
-`usage_counters.period = guest_session` adds the `guest_session` period. Its `period_start` is the
-guest workspace creation time and its `period_end` is the fixed seven-day
-expiry. The existing message settlement and backtest admission transactions
-own completed-turn and unique-simulation charges; feedback insert and charge
-are one transaction. Replays, failures, and interruptions add no unit.
-
-New-account signup creates a different Auth UUID. Both new-account signup and
-existing-account login use the same claim transaction to move the complete
-conversation-owned product graph atomically. The anonymous source remains the
-owner until that claim commits.
-`cost_ledger_entries`, security evidence, and route evidence are deliberately
-excluded from owner rewriting: they retain anonymous attribution or become
-null through their existing foreign-key behavior.
 
 `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` is `false` in production, so permanent
 signup and login admit active allowlist roles and, while
@@ -2772,21 +2666,19 @@ emailless permanent identities require a separate schema and Auth slice.
 
 ## Age confirmation for new entry
 
-`POST /api/v1/auth/signup` and `POST /api/v1/auth/guest/signup` accept an optional
+`POST /api/v1/auth/signup` accepts an optional
 `age_confirmed_at`, a string containing an RFC 3339 timestamp with an explicit
 timezone offset. The client sends that instant only when it has an attestation
 to store. English says "I confirm I'm 18 or older." Spanish says
 "Confirmo que tengo 18 años o más." The browser does not store the confirmation.
-`POST /api/v1/auth/guest` does not accept or require it. Reusing an already
-verified guest session stays compatible.
 
 A missing `age_confirmed_at` and an explicit null are stored as null. Neither
 returns `422` or `age_confirmation_required`. An invalid or unsavable value
 returns `422` with code `age_confirmation_invalid`. That includes a boolean, a
 number, a naive timestamp, a time more than five minutes ahead, and an instant
 the clock cannot store. The provider is not called. The API normalizes valid
-offsets to UTC. Existing admission, CAPTCHA, email-confirmation and handoff
-rules still apply. The server stores the first real attestation in
+offsets to UTC. Admission, CAPTCHA and email-confirmation rules still apply.
+The server stores the first real attestation in
 `profiles.age_confirmed_at`; retries cannot replace it. Provider user metadata
 carries the timestamp only to recover an interrupted initial profile write.
 This is a client attestation, never verified age or an authorization claim.
@@ -2870,81 +2762,6 @@ not change, and a failed send is logged without the address.
 }
 ```
 
-## `POST /auth/guest/signup`
-
-Create a permanent account from an active guest workspace and preserve the
-workspace through the existing handoff transaction.
-
-**Request:**
-```json
-{
-  "email": "user@email.com",
-  "password": "string",
-  "captcha_token": "bounded-turnstile-token",
-  "age_confirmed_at": "2026-10-17T12:00:00Z",
-  "display_name": "Alex",
-  "username": "alex",
-  "language": "es-419"
-}
-```
-
-The authenticated caller must be the active anonymous owner recorded by a
-prepared `new_account_signup` handoff. Its HttpOnly cookies must match the
-request's normalized email. The handoff preparation request owns
-`source_conversation_id` and the optional typed `pending_action`. CAPTCHA,
-language, username, and permanent-account access rules match ordinary signup.
-
-**Confirmation-required response:**
-```json
-{
-  "user": {},
-  "session": null
-}
-```
-
-The already prepared Secure/SameSite/HttpOnly handoff cookies remain valid
-through the guest workspace expiry. The response does not replace the active
-guest session. The client shows the localized check-your-email state and must
-not refresh registered-account surfaces until confirmation and login complete
-the claim.
-
-**Immediate-session response:**
-```json
-{
-  "user": {},
-  "session": {},
-  "guest_claim": {
-    "conversation_id": "uuid",
-    "pending_action": null
-  }
-}
-```
-
-The claim commits before the permanent session is returned. A retry that maps
-to the same already-bound unconfirmed Auth user resends the signup confirmation
-and returns the confirmation-required shape without calling signup again. If
-that same bound user is already confirmed but the claim was interrupted, the
-route verifies the submitted password through normal login and finishes the
-claim. A different Auth UUID or an invalid password never receives the guest
-workspace.
-
-An email bound to any other Auth user returns the existing explicit guest
-conversion response:
-
-```json
-{
-  "type": "https://api.argus.app/problems/account-exists-use-login",
-  "title": "Account Already Exists",
-  "status": 409,
-  "detail": "This email already has an Argus account. Sign in instead; your conversation comes with you.",
-  "code": "account_exists_use_login",
-  "request_id": "uuid"
-}
-```
-
-This route replaces `POST /api/v1/auth/guest/link`. No active guest registration
-path calls the authenticated Supabase user-update endpoint.
-
 ## `POST /auth/login`
 
 **Request:**
@@ -2960,7 +2777,8 @@ Username login is deferred unless explicitly implemented.
 
 `captcha_token` is required and bounded to 1–4,096 characters. The browser
 acquires a fresh token for each password-login submission; Argus forwards it to
-Supabase Auth without logging or persistence.
+Supabase Auth without logging or persistence. Login ignores any legacy guest
+handoff cookies and returns the registered user's own session.
 
 **Response:**
 ```json
@@ -3029,7 +2847,7 @@ once per request; there is no automatic code replay or durable capture receipt.
 | --- | --- | --- |
 | 404 | none: body `{"detail": "Not Found"}` | Flag off. The plain answer of a route that doesn't exist, given before the body is read or the session checked, so invalid JSON, no session and a valid call all get it |
 | 503 | `apple_sign_in_unconfigured` | Flag on, but an Apple client-secret input, the credential key or durable storage is missing. Fails closed |
-| 401 / 403 | `unauthorized` / `account_conversion_required` | No session, or a guest session |
+| 401 | `unauthorized` | Missing or invalid registered session |
 | 409 | `apple_identity_missing` | The account has no Apple identity |
 | 409 | `apple_identity_mismatch` | The code belongs to another Apple ID, or the linked identity changed before storage. The returned token is not saved, and a single best-effort revoke is attempted. The answer remains 409 whatever that revoke returns |
 | 400 | `apple_authorization_invalid` | Apple says the code expired, was used, or is malformed |
@@ -3107,8 +2925,6 @@ csrf_origin_rejected` problem response and does not clear cookies.
 }
 ```
 
-Guest sessions omit registered-account preferences, including `avatar_theme`.
-
 ---
 
 # 8. User / Preferences
@@ -3146,8 +2962,7 @@ Retrieve the current authenticated user profile and preferences.
 ```
 
 `photo_url` is a signed URL to the person's 256 px profile photo, valid for
-about an hour, or null without one (always null for a guest). Re-read `/me`
-for a fresh one.
+about an hour, or null without one. Re-read `/me` for a fresh one.
 
 ## `GET /me/usage`
 
@@ -3251,9 +3066,6 @@ Update profile preferences. Partial update semantics are supported.
   Omitting it leaves it untouched, so editing another preference cannot wipe it.
 - `avatar_theme` accepts only `ocean`, `plum`, `teal`, `ember`, `gold`,
   `indigo`, or `slate`; it cannot be `null`, and invalid values return 422.
-- Avatar themes are registered-account preferences. Guests cannot update a
-  profile, and guest-facing `/me` and `/auth/session` responses omit
-  `avatar_theme`.
 - `country` accepts an officially assigned ISO 3166-1 alpha-2 code in any
   case. A grouping or user-assigned region such as `EU` or `XK`, or a country
   name, returns 422. `null` or an empty value clears it, and a user with no
@@ -3269,8 +3081,6 @@ Update profile preferences. Partial update semantics are supported.
   `null`, and other values return 422. Omitting it leaves it untouched.
 - `currency` is derived and cannot be written; a patch that sends it is
   ignored.
-- Country and currency are registered-account preferences. Guests cannot
-  update a profile, and guest-facing responses omit all three fields.
 - A legacy `onboarding` object or `theme` from an old client is ignored; the
   API cannot write either. The chosen theme stays in the browser, so the
   account holds no theme.
@@ -3283,8 +3093,7 @@ Argus supports English and Spanish (Latin America) in Alpha.
 
 ## `POST /account/delete`
 
-Deletes the signed-in person's account, in the app. A guest session is deleted
-by the same command. Off unless
+Deletes the signed-in person's account, in the app. Off unless
 `CUADRAO_ACCOUNT_DELETION_ENABLED` is on; while off it answers `404` before any
 authentication. The account is always the session's. The body requires a
 confirmation and accepts an optional `apple_authorization_code` of 1–512 ASCII
@@ -3335,8 +3144,7 @@ subject (live: not past its `not_after`, GoTrue's session time-box, when one is
 set), a run in flight for that subject, and a subject that is not a
 placeholder. Anything else is `401`. Anyone not locked goes through the usual session check. The route
 is rate limited per account per API worker (6 a minute, `429 too_many_requests`
-with `Retry-After`; N workers permit up to 6N). A guest create-then-delete loop makes a new account each time,
-so it is bounded where guests are made (captcha and the guest limits).
+with `Retry-After`; N workers permit up to 6N).
 
 **Response `200`:** everything is deleted, every third party has confirmed,
 and the auth user is gone.
@@ -3455,7 +3263,6 @@ and session as the command (`404 not_found` while
 `429 too_many_requests` with `Retry-After`). Ajustes reads it each time the Cuenta
 section opens. The limit is counted apart from the command's (which
 stays at six), so a screen that checks often cannot use up the delete's requests.
-A guest session is checked the same way.
 
 **Response `200`:**
 
@@ -3539,9 +3346,8 @@ re-encodes it to a 256 px WebP square and drops every EXIF, GPS, ICC and XMP
 block; a non-square picture is center-cropped. The reply is the `GET /me`
 document with the fresh `photo_url`. Errors: 415 `image_media_type_unsupported`,
 413 `image_too_large`, 422 `image_invalid` (`context.reason` is `undecodable`,
-`too_small`, `animated` or `too_many_pixels`), 403
-`account_conversion_required` for a guest, 503 `profile_images_unavailable` or
-`profile_image_storage_unavailable`.
+`too_small`, `animated` or `too_many_pixels`), or 503
+`profile_images_unavailable` or `profile_image_storage_unavailable`.
 
 ## `DELETE /me/photo`
 
@@ -3558,8 +3364,6 @@ Remove the person's profile photo. 204, also when there is none.
 ## Source of Truth Rules
 - **Authenticated Users**: `profiles.language` and `profiles.locale` are the persisted source of truth. Profile preference wins over browser detection.
 - **Logged-out Users**: Frontend may store pre-session hints in `localStorage`.
-  For a guest, the resolved language is persisted on the real anonymous
-  profile and becomes authoritative after bootstrap.
 - Successful signup writes both profile values from the validated signup
   language before the authenticated application renders. Login, session
   hydration, and reload replace browser/local hints with the stored profile;
@@ -3727,7 +3531,7 @@ Rename, pin, archive, or restore a soft-deleted conversation.
 *Note: Recently deleted restore actions clear `deleted_at` by sending `null`.*
 
 Every emitted `Conversation` includes the additive `activity` projection,
-including create, guest replacement, patch, and paginated list responses. The
+including create, patch, and paginated list responses. The
 schema field remains optional for wire compatibility, but this API version does
 not omit it from emitted conversation records.
 
@@ -3804,11 +3608,10 @@ remains unseen.
 
 Attention cursors are versioned and opaque and encode only source kind and
 UUID. The server reloads the timestamp and revalidates owner, conversation, and
-terminal eligibility under lock. Missing, deleted, foreign, or guest-out-of-
-workspace conversations return `404 not_found`; guest `mark_unread` returns
-`403 account_conversion_required`; a well-shaped but invalid/stale source
-returns `409 attention_cursor_conflict`; malformed actions or cursor shapes
-return `422`. All errors use the standard RFC 9457 Problem Details envelope.
+terminal eligibility under lock. Missing, deleted or foreign conversations
+return `404 not_found`. A Business grant without owner access returns 403.
+An invalid or stale source returns `409 attention_cursor_conflict`. Malformed
+actions or cursor shapes return 422. Errors use RFC 9457 Problem Details.
 
 Activity reads may perform the existing evidence-based stale-turn
 reconciliation, bounded to 20 rows across at most 100 supplied task ids. They
@@ -4076,6 +3879,9 @@ history compatibility. The direct backtest endpoint may still resolve an owned
 historical `strategy_id`; no endpoint creates or mutates those records.
 
 ### Research Responses
+
+This section records the former investing chat contract, including its historical
+guest allowances. The chat operations were retired in #2001.
 
 Behind `ARGUS_RESEARCH_RAIL_ENABLED` (enabled 2026-08-10; flag-off behavior is
 byte-identical to the pre-rail router), a question turn the interpreter
@@ -5723,16 +5529,9 @@ Mixed recent activity feed.
 `system_default`, clients should render a localized "New chat" placeholder
 instead of the stored default title.
 
-`activity` is present on every `chat` item, including the guest workspace row,
-and omitted from `run` items and read-compatible legacy `strategy` and
-`collection` items. It is projected in one bounded owner-scoped batch after the
-History page is selected, so it cannot change mixed-feed ordering or cursors.
-
-A verified guest receives at most its one workspace-bound conversation.
-`expires_at` is the exact fixed workspace expiry. Clients may localize its
-visible presentation but must not infer or extend it. Guest Recents exposes no
-rename, archive, delete, Strategy, or Collection controls and presents the
-sign-in path for keeping history.
+`activity` is present on every `chat` item and omitted from `run` items and
+read-compatible legacy `strategy` and `collection` items. The API projects activity
+in one owner-scoped batch after selecting the page, preserving order and cursors.
 
 ---
 
@@ -5861,9 +5660,8 @@ PostHog any more: the earlier product events (`evidence_capture`,
 event, and the research settlement event. `decision_capture`,
 `receipt_created`, and `account_registration_completed` still have call sites
 inside the old chat evidence path. Those calls stop at the sink. The auth and
-share-link call sites no longer emit them. The guest funnel milestone claim
-stays. Research work kind and outcome stay on the cost ledger and the research
-sidecar (`capability_class`), which are not analytics.
+share-link call sites no longer emit them. Research work kind and outcome stay
+on the cost ledger and the research sidecar (`capability_class`), which are not analytics.
 
 Implemented operational surface:
 - The append-only first-party `cost_ledger_entries` table is the server-owned
@@ -5888,8 +5686,7 @@ such as explanations and recall notes.
 
 Exposure model, checked in this order on every endpoint:
 
-1. Verified session required; a verified Guest receives
-   `403 account_conversion_required` before any memory code runs.
+1. A verified registered session is required before any memory code runs.
 2. The default-off `ARGUS_ENABLE_PERSONALIZATION_MEMORY` flag, a wired
    process service, and a `private_alpha_allowlist` role of `admin` or
    `developer` are all required. Any missing piece returns
@@ -5957,11 +5754,8 @@ Transfers, refunds, imports, plans, extra spaces and household remain outside th
 Behind the default-off `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` flag. While it is
 off, or when durable mode has no `DATABASE_URL`, every route below returns
 `404 financial_accounts_unavailable` before authentication, so the surface
-does not exist for anyone. When on, each route requires a verified session
-(`401 unauthorized` otherwise) and the registered account kind: a verified
-guest receives `403 account_conversion_required` before any read or write.
-Registration is the gate, not payment. Guest chat behavior and quotas are
-unchanged.
+does not exist for anyone. When enabled, each route requires a registered session
+and returns `401 unauthorized` if authentication fails.
 
 ## Account shape
 
@@ -6353,8 +6147,8 @@ account is the current projection, while the operation item identifies the accep
 revision. A changed body returns 409 idempotency_conflict. No partial record,
 coverage or receipt survives a failed transaction. One account row lock serializes
 metadata, opening, activity and check writes. Reads use one coherent snapshot.
-All relation keys enforce the same owner/account; guest and cross-owner requests
-retain the existing refusal shape. No production client holds a direct write grant.
+All relation keys enforce the same owner/account. Cross-owner requests retain
+the existing refusal shape. No production client holds a direct write grant.
 
 ---
 
@@ -6394,8 +6188,7 @@ metadata. Raw browser URLs are not persisted; when a URL or legacy
 with UUID-like path segments redacted. Unknown nested blobs, prompts, emails,
 tokens, and arbitrary browser metadata are dropped.
 
-Guest feedback does not require an email and does not consume chat or simulation
-allowance. A one-tap rating, from message thumbs or the chat's feedback ask,
+A one-tap rating, from message thumbs or the chat's feedback ask,
 carries the identifiers of the message it rates. Written feedback from the
 feedback dialog attaches conversation and artifact identifiers only after the
 user opts in. Raw transcript content is never attached.
@@ -6407,7 +6200,7 @@ message thumbs send for the result it follows, such as `conversation_id` and
 opt-in above. The detail keeps the ask's `source` but carries no rating, so only
 the tap's row holds the rating. Message thumbs send `positive` or `negative`.
 
-Every accepted submission, guest or registered and of any type, is emailed to
+Every accepted submission is emailed to
 the support address (`web/argus_display_contract/support_contact.json`) after
 the response is sent, through the Resend SMTP
 credential the access welcome email already uses
@@ -7488,7 +7281,7 @@ renumbered all four ingestion migrations into this reserved range at verified
 Registered-only, behind `ARGUS_INGESTION_ENABLED` nested inside
 `ARGUS_FINANCIAL_ACCOUNTS_ENABLED`. The flag is checked before authentication:
 while either is off every route answers 404 `financial_connections_unavailable`.
-Guests receive 403 `account_conversion_required`. Lane spec and the shared
+Enabled routes require a registered session. Lane spec and the shared
 import-candidate contract:
 [financial-ingestion-connectors](specs/lanes/financial-ingestion-connectors.md).
 
@@ -11734,7 +11527,7 @@ custody, account-deletion retention and full-purge work plus root acceptance.
 - `POST /business/spaces/{space_id}/reopen` requires `Idempotency-Key`.
 - Each result contains `space_id`, `name`, `closed_at` and `reopen_until`. The
   server owns the dates. Responses and domain refusals use `Cache-Control: no-store`.
-- Foreign, member, guest and missing-actor commands return the same
+- Foreign, member and missing-actor commands return the same
   `404 business_record_not_found`. Name mismatch and an invalid command key
   return 422. Expired reopening and conflicting command
   replay return 409. Normal authentication and Business availability remain

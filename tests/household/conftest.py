@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import timedelta
 from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -12,7 +11,6 @@ import pytest
 from argus.api import state as api_state
 from argus.api.main import app
 from argus.api.schemas import OnboardingState, User
-from argus.domain.guest_workspaces import GuestWorkspace
 from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
@@ -21,8 +19,7 @@ from tests.household.financial_fixtures import lane as lane
 
 ALICE = "registered-alice"
 BOB = "registered-bob"
-GUEST = "guest-gina"
-TOKENS = (ALICE, BOB, GUEST)
+TOKENS = (ALICE, BOB)
 
 
 def _profile(user_id: str, email: str | None) -> User:
@@ -63,18 +60,16 @@ def invite_code_secret(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def identities() -> dict[str, dict[str, Any]]:
     users = {}
     for token in TOKENS:
-        anonymous = token.startswith("guest")
         users[token] = {
             "id": str(uuid4()),
-            "email": None if anonymous else f"{token}@example.test",
-            "is_anonymous": anonymous,
+            "email": f"{token}@example.test",
+            "is_anonymous": False,
         }
     return users
 
 
 @pytest.fixture
 def gateway(identities: dict[str, dict[str, Any]]) -> MagicMock:
-    by_id = {user["id"]: user for user in identities.values()}
 
     def auth_user(token: str) -> dict[str, Any]:
         if token not in identities:
@@ -84,24 +79,9 @@ def gateway(identities: dict[str, dict[str, Any]]) -> MagicMock:
     def profile(auth_user: dict[str, Any]) -> User:
         return _profile(auth_user["id"], auth_user.get("email"))
 
-    def workspace(*, user_id: str, at):  # noqa: ANN001
-        if not by_id[user_id]["is_anonymous"]:
-            return None
-        return GuestWorkspace(
-            user_id=user_id,
-            conversation_id=str(uuid4()),
-            status="active",
-            created_at=at - timedelta(minutes=1),
-            expires_at=at + timedelta(days=7),
-            claimed_by=None,
-            claimed_at=None,
-            updated_at=at - timedelta(minutes=1),
-        )
-
     mock = MagicMock(spec=SupabaseGateway)
     mock.get_auth_user_from_token.side_effect = auth_user
     mock.get_or_create_profile_for_auth_user.side_effect = profile
-    mock.get_active_guest_workspace.side_effect = workspace
     mock.private_alpha_email_disabled.return_value = False
     mock.private_alpha_email_allowed.return_value = True
     return mock
@@ -111,8 +91,6 @@ def gateway(identities: dict[str, dict[str, Any]]) -> MagicMock:
 def surface_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ARGUS_FINANCIAL_ACCOUNTS_ENABLED", "true")
     monkeypatch.setenv("CUADRAO_HOUSEHOLDS_ENABLED", "true")
-    monkeypatch.setenv("CUADRAO_GUEST_ACCESS_ENABLED", "true")
-    monkeypatch.setenv("NEXT_PUBLIC_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")

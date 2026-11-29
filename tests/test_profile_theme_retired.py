@@ -15,12 +15,12 @@ import pytest
 import yaml
 from argus.api import state as api_state
 from argus.api.main import app
-from argus.api.schemas import GuestUser, ProfilePatch, User
+from argus.api.schemas import ProfilePatch, User
 from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE_MODELS = (User, GuestUser, ProfilePatch)
+PROFILE_MODELS = (User, ProfilePatch)
 
 
 @pytest.fixture(autouse=True)

@@ -15,25 +15,10 @@ const mappedCodes = [
   "unauthorized",
   "auth_signup_failed",
   "too_many_requests",
-  "guest_access_unavailable",
   "internal_error",
-  "account_already_registered",
-  "account_exists_use_login",
-  "guest_bootstrap_failed",
-  "guest_identity_link_failed",
   "csrf_origin_rejected",
-  "registered_account_required",
   "access_request_unavailable",
   "public_account_access_unavailable",
-  "guest_session_expired",
-  "guest_handoff_invalid",
-  "guest_handoff_consumed",
-  "guest_handoff_expired",
-  "guest_handoff_wrong_destination",
-  "guest_handoff_source_not_anonymous",
-  "guest_handoff_unsafe_product_graph",
-  "guest_handoff_workspace_unavailable",
-  "guest_handoff_claim_unavailable",
   "otp_rejected",
 ] as const;
 
@@ -85,14 +70,6 @@ describe("auth error localization", () => {
     );
     expect(resolve(codedError("unauthorized"), translator(es419))).toBe(
       "No pudimos verificar los datos de la cuenta. Revísalos e inténtalo de nuevo.",
-    );
-    expect(resolve(codedError("guest_handoff_expired"), translator(en))).toBe(
-      "The transfer expired. Start the sign-in flow again.",
-    );
-    expect(
-      resolve(codedError("guest_handoff_expired"), translator(es419)),
-    ).toBe(
-      "La transferencia venció. Inicia el proceso de inicio de sesión de nuevo.",
     );
     expect(resolve(codedError("csrf_origin_rejected"), translator(en))).toBe(
       "We couldn’t verify this request. Refresh the page and try again.",

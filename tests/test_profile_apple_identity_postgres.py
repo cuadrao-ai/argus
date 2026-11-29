@@ -5,8 +5,8 @@ from uuid import uuid4
 import psycopg
 import pytest
 from argus.api import state as api_state
+from argus.api.account_access import registered_account_context, store_account_context
 from argus.api.dependencies import current_user
-from argus.api.guest_access import registered_account_context, store_account_context
 from argus.api.routers import profile
 from argus.api.schemas import User
 from argus.domain.store import utcnow

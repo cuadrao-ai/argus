@@ -54,7 +54,6 @@ _UNAUTHENTICATED_PATHS = frozenset(
         "/api/v1/auth/signup",
         "/api/v1/auth/login",
         "/api/v1/auth/access-requests",
-        "/api/v1/auth/guest",
         "/api/v1/auth/logout",
     }
 )
@@ -164,25 +163,6 @@ def customize_openapi_document(document: dict[str, Any]) -> dict[str, Any]:
         logout_op.setdefault("responses", {})["403"] = {
             "description": "Untrusted browser origin rejected."
         }
-
-    guest_bootstrap_op = spec.get("paths", {}).get("/api/v1/auth/guest", {}).get("post")
-    if guest_bootstrap_op is not None:
-        responses = guest_bootstrap_op.setdefault("responses", {})
-        responses["403"] = _error_response(
-            "Guest access is disabled, or the browser origin is untrusted."
-        )
-        responses["409"] = _error_response(
-            "This browser already has a permanent account session."
-        )
-        responses["429"] = _error_response(
-            "Too many guest session attempts. Please wait before trying again."
-        )
-        responses["500"] = _error_response(
-            "Supabase persistence is required for guest authentication."
-        )
-        responses["503"] = _error_response(
-            "Argus could not start a guest session. Please try again."
-        )
 
     access_request_op = (
         spec.get("paths", {}).get("/api/v1/auth/access-requests", {}).get("post")

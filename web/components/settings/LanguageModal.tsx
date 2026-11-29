@@ -100,7 +100,7 @@ export default function LanguageModal({
 
   return (
     <SettingsSurface
-      title={t("guest.shell.language", "Language")}
+      title={t("common.language", "Language")}
       closeLabel={t("settings.app.close_language_modal", "Close language modal")}
       onClose={onClose}
       onBack={onBack}
@@ -130,7 +130,7 @@ export default function LanguageModal({
         ) : null}
         <div
           role="radiogroup"
-          aria-label={t("guest.shell.language", "Language")}
+          aria-label={t("common.language", "Language")}
           className="max-h-[340px] overflow-y-auto p-3"
           aria-busy={isSaving || undefined}
         >

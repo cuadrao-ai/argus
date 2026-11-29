@@ -573,17 +573,6 @@
           }
         },
         {
-          "name": "CUADRAO_VISITOR_KEY_SECRET",
-          "kind": "generated",
-          "production": {
-            "enter": "a new random value: python3 -c 'import secrets; print(secrets.token_urlsafe(48))'"
-          },
-          "local": {
-            "enter": "the selected local store",
-            "optional": true
-          }
-        },
-        {
           "name": "CUADRAO_INGESTION_SECRET_KEY",
           "kind": "generated",
           "b64_bytes": 32,
@@ -741,14 +730,6 @@
           "production_only": true,
           "production": {
             "value": "false"
-          }
-        },
-        {
-          "name": "CUADRAO_GUEST_SESSION_DAILY_TURN_CEILING",
-          "kind": "plain",
-          "production_only": true,
-          "production": {
-            "value": "100"
           }
         },
         {
@@ -978,17 +959,6 @@
           "value": "skedzwocnmrhfigiwyzi",
           "production": {
             "value": "lgdhvepyrzbnscqssgqq"
-          }
-        },
-        {
-          "name": "NEXT_PUBLIC_BUSINESS_ONLY_WEB",
-          "kind": "plain",
-          "value": "true",
-          "production": {
-            "value": "true"
-          },
-          "local": {
-            "value": "true"
           }
         },
         {

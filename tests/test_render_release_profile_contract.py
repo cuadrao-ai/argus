@@ -173,7 +173,6 @@ def test_blueprint_matches_the_live_dashboard_service_shape() -> None:
                 "CUADRAO_AUTH_EMAIL_PROJECT_REF",
                 "CUADRAO_AUTH_EMAIL_RESEND_API_KEY",
                 "CUADRAO_EMAIL_ASSET_ORIGIN",
-                "NEXT_PUBLIC_BUSINESS_ONLY_WEB",
                 "NEXT_PUBLIC_CUADRAO_API_URL",
                 "NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED",
                 "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED",

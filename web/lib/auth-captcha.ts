@@ -1,5 +1,5 @@
 import { publicApiUrl, publicLocalQaCaptchaToken, publicTurnstileSiteKey } from "./public-env";
-export type GuestCaptchaPlan =
+export type CaptchaPlan =
   | { kind: "token"; token: string }
   | { kind: "turnstile"; siteKey: string }
   | { kind: "unavailable" };
@@ -29,7 +29,7 @@ declare global {
   }
 }
 
-const TURNSTILE_SCRIPT_ID = "argus-guest-turnstile-script";
+const TURNSTILE_SCRIPT_ID = "auth-turnstile-script";
 const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 export const LOCAL_QA_CAPTCHA_TOKEN = "argus-local-browser-qa";
@@ -39,8 +39,6 @@ let turnstileScriptPromise: Promise<TurnstileApi> | null = null;
 let captchaShellSequence = 0;
 
 export const CAPTCHA_UNAVAILABLE_CODE = "captcha_unavailable" as const;
-
-export type GuestEntryErrorKind = "generic" | typeof CAPTCHA_UNAVAILABLE_CODE;
 
 type CaptchaUnavailableError = Error & {
   code: typeof CAPTCHA_UNAVAILABLE_CODE;
@@ -54,7 +52,7 @@ type TurnstileShell = {
 };
 
 function captchaAbortError(): Error {
-  const error = new Error("Guest CAPTCHA cancelled.");
+  const error = new Error("Browser CAPTCHA cancelled.");
   error.name = "AbortError";
   return error;
 }
@@ -70,26 +68,11 @@ function captchaUnavailableError(providerCode?: string): CaptchaUnavailableError
   return error;
 }
 
-export function isCaptchaUnavailableError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  if (!("code" in error)) return false;
-  return error.code === CAPTCHA_UNAVAILABLE_CODE;
-}
-
-export function guestEntryErrorKind(error?: unknown): GuestEntryErrorKind {
-  return isCaptchaUnavailableError(error)
-    ? CAPTCHA_UNAVAILABLE_CODE
-    : "generic";
-}
-
-export function guestCaptchaTokenForEnvironment(input: {
+export function captchaTokenForEnvironment(input: {
   nodeEnv: string | undefined;
   apiUrl: string | undefined;
   localQaToken: string | undefined;
-  browserCaptchaToken?: string | null;
 }): string | null {
-  const browserToken = input.browserCaptchaToken?.trim() ?? "";
-  if (browserToken) return browserToken;
   if (input.nodeEnv !== "production") {
     return LOCAL_QA_CAPTCHA_TOKEN;
   }
@@ -107,15 +90,14 @@ export function guestCaptchaTokenForEnvironment(input: {
   }
 }
 
-export function guestCaptchaPlanForEnvironment(input: {
+export function captchaPlanForEnvironment(input: {
   nodeEnv: string | undefined;
   apiUrl: string | undefined;
   localQaToken: string | undefined;
   turnstileSiteKey: string | undefined;
   cuadraoTurnstileSiteKey?: string;
-  browserCaptchaToken?: string | null;
-}): GuestCaptchaPlan {
-  const token = guestCaptchaTokenForEnvironment(input);
+}): CaptchaPlan {
+  const token = captchaTokenForEnvironment(input);
   if (token) return { kind: "token", token };
   const siteKey =
     input.cuadraoTurnstileSiteKey?.trim() || input.turnstileSiteKey?.trim() || "";
@@ -125,21 +107,15 @@ export function guestCaptchaPlanForEnvironment(input: {
   return { kind: "unavailable" };
 }
 
-function guestCaptchaPlan(
-  browserCaptchaToken?: string | null,
-): GuestCaptchaPlan {
-  return guestCaptchaPlanForEnvironment({
+function captchaPlan(): CaptchaPlan {
+  return captchaPlanForEnvironment({
     nodeEnv: process.env.NODE_ENV,
     apiUrl: publicApiUrl(),
     localQaToken: publicLocalQaCaptchaToken(),
     turnstileSiteKey: publicTurnstileSiteKey(),
     cuadraoTurnstileSiteKey: process.env.NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY,
-    browserCaptchaToken,
   });
 }
-
-export const guestCaptchaConfigured =
-  guestCaptchaPlan().kind !== "unavailable";
 
 export function loadTurnstile(timeoutMs: number): Promise<TurnstileApi> {
   if (typeof window === "undefined" || typeof document === "undefined") {
@@ -436,8 +412,7 @@ export function acquireTurnstileChallenge(input: {
   });
 }
 
-export async function acquireGuestCaptchaToken(
-  browserCaptchaToken?: string | null,
+export async function acquireCaptchaToken(
   signal?: AbortSignal,
 ): Promise<string> {
   if (signal?.aborted) {
@@ -448,7 +423,7 @@ export async function acquireGuestCaptchaToken(
     document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
-  const plan = guestCaptchaPlan(browserCaptchaToken);
+  const plan = captchaPlan();
   if (plan.kind === "token") return plan.token;
   if (plan.kind === "unavailable") {
     throw captchaUnavailableError();
@@ -478,7 +453,7 @@ export async function acquireGuestCaptchaToken(
 
 export async function acquirePasswordAuthCaptchaToken(signal?: AbortSignal): Promise<string> {
   try {
-    const token = (await acquireGuestCaptchaToken(undefined, signal)).trim();
+    const token = (await acquireCaptchaToken(signal)).trim();
     if (!token || token.length > 4096) {
       throw new Error("captcha_token_out_of_bounds");
     }

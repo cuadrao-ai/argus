@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from financial_accounts.conftest import ALICE, BOB, GUEST
+from financial_accounts.conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 def test_http_financial_loop_home_persistence_isolation_and_replay(client):
@@ -96,9 +96,9 @@ def test_http_financial_loop_home_persistence_isolation_and_replay(client):
         )
     assert (
         client.get(
-            "/api/v1/financial-home", headers={"Authorization": f"Bearer {GUEST}"}
+            "/api/v1/financial-home", headers={"Authorization": f"Bearer {ANONYMOUS_TOKEN}"}
         ).status_code
-        == 403
+        == 401
     )
 
 

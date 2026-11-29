@@ -7,13 +7,12 @@ domain tests keep their hermetic import surface.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import Any
 
 import pytest
 from api_matrix import (
-    GUEST_TOKEN,
-    GUEST_USER_ID,
+    ANONYMOUS_TOKEN,
+    ANONYMOUS_USER_ID,
     REGISTERED_EMAIL,
     REGISTERED_TOKEN,
     REGISTERED_USER_ID,
@@ -22,8 +21,6 @@ from api_matrix import (
 _AUTH_ENV_VARS = (
     "NEXT_PUBLIC_MOCK_AUTH",
     "CUADRAO_MOCK_AUTH",
-    "CUADRAO_GUEST_ACCESS_ENABLED",
-    "NEXT_PUBLIC_GUEST_ACCESS_ENABLED",
     "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED",
     "ARGUS_ENABLE_PERSONALIZATION_MEMORY",
     # Hermeticity: the default classifier must see no key so it skips, never
@@ -37,7 +34,7 @@ _AUTH_ENV_VARS = (
 class MemoryApiHarness:
     client: Any
     gateway: Any
-    guest_headers: dict[str, str]
+    anonymous_headers: dict[str, str]
     registered_headers: dict[str, str]
 
 
@@ -52,7 +49,6 @@ def memory_api(monkeypatch: pytest.MonkeyPatch):
         configure_sensitivity_classifier,
     )
     from argus.api.schemas import OnboardingState, User
-    from argus.domain.guest_workspaces import GuestWorkspace
     from argus.domain.store import utcnow
     from argus.domain.supabase_gateway import SupabaseGateway
     from fastapi.testclient import TestClient
@@ -76,20 +72,9 @@ def memory_api(monkeypatch: pytest.MonkeyPatch):
             updated_at=now,
         )
 
-    workspace = GuestWorkspace(
-        user_id=GUEST_USER_ID,
-        conversation_id=None,
-        status="active",
-        created_at=now,
-        expires_at=now + timedelta(days=7),
-        claimed_by=None,
-        claimed_at=None,
-        updated_at=now,
-    )
-
     def _auth_user(token: str) -> dict[str, Any]:
-        if token == GUEST_TOKEN:
-            return {"id": GUEST_USER_ID, "email": None, "is_anonymous": True}
+        if token == ANONYMOUS_TOKEN:
+            return {"id": ANONYMOUS_USER_ID, "email": None, "is_anonymous": True}
         if token == REGISTERED_TOKEN:
             return {
                 "id": REGISTERED_USER_ID,
@@ -100,7 +85,6 @@ def memory_api(monkeypatch: pytest.MonkeyPatch):
 
     gateway = MagicMock(spec=SupabaseGateway)
     gateway.get_auth_user_from_token.side_effect = _auth_user
-    gateway.get_active_guest_workspace.return_value = workspace
     gateway.get_or_create_profile_for_auth_user.side_effect = lambda auth_user: _profile(
         str(auth_user["id"]),
         auth_user.get("email"),
@@ -123,7 +107,7 @@ def memory_api(monkeypatch: pytest.MonkeyPatch):
         yield MemoryApiHarness(
             client=TestClient(app),
             gateway=gateway,
-            guest_headers={"Authorization": f"Bearer {GUEST_TOKEN}"},
+            anonymous_headers={"Authorization": f"Bearer {ANONYMOUS_TOKEN}"},
             registered_headers={"Authorization": f"Bearer {REGISTERED_TOKEN}"},
         )
     finally:

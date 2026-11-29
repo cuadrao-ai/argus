@@ -5,29 +5,17 @@ import {
   decideBusinessOnlyWeb,
   type BusinessOnlyDecision,
 } from "../lib/business-only-web";
-import { businessOnlyWebFromEnv } from "../lib/private-alpha-flags";
 import { proxy } from "../proxy";
 
 function decision(
   pathname: string,
   search = "",
-  enabled = true,
 ): BusinessOnlyDecision {
-  return decideBusinessOnlyWeb({ enabled, pathname, search });
+  return decideBusinessOnlyWeb({ pathname, search });
 }
 
-describe("businessOnlyWebFromEnv", () => {
-  test("is on unless the value is the string false", () => {
-    expect(businessOnlyWebFromEnv(undefined)).toBe(true);
-    expect(businessOnlyWebFromEnv("")).toBe(true);
-    expect(businessOnlyWebFromEnv("true")).toBe(true);
-    expect(businessOnlyWebFromEnv("FALSE")).toBe(true);
-    expect(businessOnlyWebFromEnv("false")).toBe(false);
-  });
-});
-
 describe("decideBusinessOnlyWeb", () => {
-  test("sends the root, guest entry, and legacy chat routes to business sign-in", () => {
+  test("sends the root and legacy chat routes to business sign-in", () => {
     for (const pathname of [
       "/",
       "/chat",
@@ -44,8 +32,8 @@ describe("decideBusinessOnlyWeb", () => {
     }
   });
 
-  test("sends a guest-session landing and request-access to business sign-in", () => {
-    expect(decision("/chat", "?conversation=guest-1")).toEqual({
+  test("sends an old conversation link and request-access to business sign-in", () => {
+    expect(decision("/chat", "?conversation=archived")).toEqual({
       action: "redirect",
       location: "/?auth=login",
     });
@@ -90,57 +78,19 @@ describe("decideBusinessOnlyWeb", () => {
     }
   });
 
-  test("restores today's routes when the switch is off", () => {
-    for (const pathname of ["/", "/chat", "/chat/history", "/login", "/signup"]) {
-      expect(decision(pathname, "", false)).toEqual({ action: "next" });
-    }
-  });
 });
 
 describe("proxy", () => {
-  const previous = process.env.NEXT_PUBLIC_BUSINESS_ONLY_WEB;
-
-  function restore() {
-    if (previous === undefined) {
-      delete process.env.NEXT_PUBLIC_BUSINESS_ONLY_WEB;
-    } else {
-      process.env.NEXT_PUBLIC_BUSINESS_ONLY_WEB = previous;
-    }
-  }
-
-  test("redirects /chat to business sign-in when the switch is on", async () => {
-    delete process.env.NEXT_PUBLIC_BUSINESS_ONLY_WEB;
-    try {
-      const response = await proxy(new NextRequest("http://localhost/chat"));
-      expect(response.status).toBe(307);
-      expect(response.headers.get("location")).toBe(
-        "http://localhost/?auth=login",
-      );
-    } finally {
-      restore();
-    }
+  test("redirects legacy chat URLs to Business sign-in", async () => {
+    const response = await proxy(new NextRequest("http://localhost/chat"));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("http://localhost/?auth=login");
   });
 
-  test("lets /chat through when the switch is off", async () => {
-    process.env.NEXT_PUBLIC_BUSINESS_ONLY_WEB = "false";
-    try {
-      const response = await proxy(new NextRequest("http://localhost/chat"));
+  test("keeps the sign-in, signup, recovery and account entry points", async () => {
+    for (const path of ["/?auth=login", "/?auth=signup", "/auth/recovery", "/privacy", "/terms", "/account/security"]) {
+      const response = await proxy(new NextRequest(`http://localhost${path}`));
       expect(response.headers.get("location")).toBeNull();
-      expect(response.status).not.toBe(307);
-    } finally {
-      restore();
-    }
-  });
-
-  test("keeps an auth callback and the legal pages", async () => {
-    delete process.env.NEXT_PUBLIC_BUSINESS_ONLY_WEB;
-    try {
-      for (const path of ["/auth/recovery", "/privacy", "/terms", "/account/security"]) {
-        const response = await proxy(new NextRequest(`http://localhost${path}`));
-        expect(response.headers.get("location")).toBeNull();
-      }
-    } finally {
-      restore();
     }
   });
 });

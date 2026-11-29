@@ -95,8 +95,6 @@ def test_release_profile_is_non_secret_and_holds_no_environment() -> None:
     assert "eyjhb" not in serialized
     assert "bearer " not in serialized
     assert "sk-" not in serialized
-    assert "CUADRAO_GUEST_ACCESS_ENABLED" not in _production("api")
-    assert "NEXT_PUBLIC_GUEST_ACCESS_ENABLED" not in _production("web")
 
 
 def test_profile_validation_rejects_environment_settings() -> None:
@@ -235,23 +233,16 @@ def test_production_account_access_is_invite_only_in_every_release_contract() ->
     assert "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED" in env_contract
 
 
-def test_guest_and_public_account_access_are_open_in_env_templates() -> None:
+def test_public_account_access_is_open_in_env_template() -> None:
     """Env templates only. Prose claims are owned by the doc-sync suite.
 
     The former name promised documentation coverage it never had, which is how
     the docs drifted unnoticed while this stayed green.
     """
     backend_example = (ROOT / ".env.example").read_text(encoding="utf-8")
-    web_example = (ROOT / "web" / ".env.local.example").read_text(encoding="utf-8")
 
-    assert "CUADRAO_GUEST_ACCESS_ENABLED=true" in backend_example
     assert "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=true" in backend_example
-    assert "NEXT_PUBLIC_GUEST_ACCESS_ENABLED=true" in backend_example
-    assert "CUADRAO_VISITOR_KEY_SECRET=replace_with_a_unique_random_secret" in (
-        backend_example
-    )
     assert "ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING=500" in backend_example
-    assert "NEXT_PUBLIC_GUEST_ACCESS_ENABLED=true" in web_example
 
 
 def test_profile_utility_validates_and_hashes_the_profile_with_the_manifest() -> None:

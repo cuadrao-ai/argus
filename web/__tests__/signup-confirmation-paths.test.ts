@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const webRoot = join(import.meta.dir, "..");
@@ -20,7 +20,7 @@ test("a signup confirmation link installs the session and other email hashes do 
   spawn("signup-link.ts");
 });
 
-test("signup finishes from the code step, and the guest chat surfaces are gone", () => {
+test("signup finishes from the code step with the chosen language", () => {
   const page = readFileSync(join(webRoot, "app/page.tsx"), "utf-8");
   const form = readFileSync(join(webRoot, "components/auth/AuthForm.tsx"), "utf-8");
 
@@ -30,17 +30,6 @@ test("signup finishes from the code step, and the guest chat surfaces are gone",
   expect(form).toContain('type: "signup"');
 
   const finishStart = page.indexOf("const finishConfirmedSignup");
-  const finish = page.slice(finishStart, page.indexOf("const isSignup", finishStart));
+  const finish = page.slice(finishStart, page.indexOf("if (isCheckingSession)", finishStart));
   expect(finish).toContain("continueWithChosenLanguage");
-  expect(finish).not.toContain("guest_claim");
-  expect(finish).not.toContain("registerGuestAccount");
-
-  for (const relativePath of [
-    "components/guest/ExpiredGuestSession.tsx",
-    "components/guest/GuestExperienceSurfaces.tsx",
-    "components/guest/GuestConversionModal.tsx",
-    "components/guest/useGuestConversion.ts",
-  ]) {
-    expect(existsSync(join(webRoot, relativePath))).toBe(false);
-  }
 });

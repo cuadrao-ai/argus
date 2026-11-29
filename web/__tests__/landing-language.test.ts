@@ -109,7 +109,7 @@ describe("the one precedence that picks the shown language", () => {
     const readers = sourceFiles(["app", "components", "lib"]).filter((file) => readFileSync(file, "utf-8").includes("LANGUAGE_STORAGE_KEY"));
     expect(readers.map((file) => file.slice(root.length + 1)).sort()).toEqual(["lib/browser-storage.ts", "lib/language-features.ts"]);
     const chosenReaders = sourceFiles(["app", "components", "lib"]).filter((file) => /language_confirmed/.test(readFileSync(file, "utf-8")));
-    expect(chosenReaders.map((file) => file.slice(root.length + 1)).sort()).toEqual(["lib/guest-account.ts", "lib/language-features.ts"]);
+    expect(chosenReaders.map((file) => file.slice(root.length + 1)).sort()).toEqual(["lib/account-types.ts", "lib/language-features.ts"]);
     const accountReaders = sourceFiles(["app", "components", "lib"]).filter((file) => /accountLanguage\(/.test(readFileSync(file, "utf-8")));
     expect(accountReaders.map((file) => file.slice(root.length + 1)).sort()).toEqual(["lib/argus-api.ts", "lib/language-features.ts"]);
   });

@@ -3,7 +3,6 @@ from __future__ import annotations
 import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import timedelta
 from email import message_from_string
 from unittest.mock import MagicMock, patch
 
@@ -17,7 +16,6 @@ from argus.api.feedback_notification import (
 )
 from argus.api.main import app
 from argus.api.schemas import OnboardingState, User
-from argus.domain.guest_workspaces import GuestWorkspace
 from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS
 from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import QuotaExceededError, SupabaseGateway
@@ -27,12 +25,7 @@ from test_access_approval_email import _FakeSMTP  # noqa: E402
 client = TestClient(app)
 
 USER_ID = "00000000-0000-4000-8000-00000000fb01"
-ACCOUNT_ROUTES = ("memory", "registered", "guest")
-EXPECTED_ACCOUNT_KIND = {
-    "memory": "registered",
-    "registered": "registered",
-    "guest": "guest",
-}
+ACCOUNT_ROUTES = ("memory", "registered")
 ASK_PAYLOAD = {
     "type": "general",
     "message": "neutral rating with tags",
@@ -82,9 +75,8 @@ def _profile(email: str | None) -> User:
 @contextmanager
 def _feedback_route(
     route: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[tuple[MagicMock | None, dict[str, str]]]:
-    """Enter one of the three places POST /feedback saves a submission."""
+    """Enter one of the stores where POST /feedback saves a submission."""
 
     if route == "memory":
         with patch.object(api_state, "supabase_gateway", None):
@@ -93,42 +85,13 @@ def _feedback_route(
 
     gateway = MagicMock(spec=SupabaseGateway)
     headers: dict[str, str] = {}
-    if route == "registered":
-        profile = _profile("person@example.com")
-        gateway.get_or_create_mock_user.return_value = profile
-        gateway.get_auth_user_from_token.return_value = {
-            "id": profile.id,
-            "email": profile.email,
-        }
-        gateway.private_alpha_email_allowed.return_value = True
-    else:
-        monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
-        monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
-        monkeypatch.setenv("CUADRAO_GUEST_ACCESS_ENABLED", "true")
-        monkeypatch.setenv("NEXT_PUBLIC_GUEST_ACCESS_ENABLED", "true")
-        profile = _profile(None)
-        gateway.get_auth_user_from_token.return_value = {
-            "id": USER_ID,
-            "email": None,
-            "is_anonymous": True,
-            "user_metadata": {"language": "en"},
-        }
-        gateway.get_or_create_profile_for_auth_user.return_value = profile
-        gateway.get_active_guest_workspace.return_value = GuestWorkspace(
-            user_id=profile.id,
-            conversation_id=None,
-            status="active",
-            created_at=profile.created_at,
-            expires_at=profile.created_at + timedelta(days=7),
-            claimed_by=None,
-            claimed_at=None,
-            updated_at=profile.created_at,
-        )
-        gateway.create_feedback_settling_usage.return_value = {
-            "decision": "accepted",
-            "replayed": False,
-        }
-        headers = {"Authorization": "Bearer existing-guest-token"}
+    profile = _profile("person@example.com")
+    gateway.get_or_create_mock_user.return_value = profile
+    gateway.get_auth_user_from_token.return_value = {
+        "id": profile.id,
+        "email": profile.email,
+    }
+    gateway.private_alpha_email_allowed.return_value = True
     gateway.get_user.return_value = profile
     with (
         patch.object(api_state, "supabase_gateway", gateway),
@@ -143,12 +106,7 @@ def _saved(route: str, gateway: MagicMock | None, rows_before: int) -> bool:
             ASK_PAYLOAD["message"]
         ]
     assert gateway is not None
-    writer = (
-        gateway.create_feedback_settling_usage
-        if route == "guest"
-        else gateway.create_feedback
-    )
-    return writer.call_count == 1
+    return gateway.create_feedback.call_count == 1
 
 
 def test_notification_carries_the_submission_with_header_safe_escaped_text() -> None:
@@ -162,7 +120,7 @@ def test_notification_carries_the_submission_with_header_safe_escaped_text() -> 
             "rating": "neutral",
             "tags": ["slow", "style"],
         },
-        account_kind="guest",
+        account_kind="registered",
         language="es-419",
     )
 
@@ -171,7 +129,7 @@ def test_notification_carries_the_submission_with_header_safe_escaped_text() -> 
     assert "\r" not in notification.subject and "\n" not in notification.subject
     for line in (
         "Type: general",
-        "Account: guest",
+        "Account: registered",
         "Language: es-419",
         message,
         "  source: feedback_ask",
@@ -246,7 +204,7 @@ def test_a_failed_notification_is_logged_without_the_message_and_never_raised(
             feedback_type="general",
             message="words only the founder should read",
             context={"source": "feedback_ask"},
-            account_kind="guest",
+            account_kind="registered",
             language="en",
         )
 
@@ -263,7 +221,7 @@ def test_each_accepted_submission_schedules_one_notification_of_the_saved_row(
     monkeypatch.setattr("argus.api.routers.feedback.notify_feedback_submitted", notify)
     rows_before = len(api_state.store.feedback)
 
-    with _feedback_route(route, monkeypatch) as (gateway, headers):
+    with _feedback_route(route) as (gateway, headers):
         response = client.post("/api/v1/feedback", json=ASK_PAYLOAD, headers=headers)
 
         assert response.status_code == 200
@@ -273,7 +231,7 @@ def test_each_accepted_submission_schedules_one_notification_of_the_saved_row(
     assert kwargs["feedback_type"] == ASK_PAYLOAD["type"]
     assert kwargs["message"] == ASK_PAYLOAD["message"]
     assert kwargs["context"] == SANITIZED_ASK_CONTEXT
-    assert kwargs["account_kind"] == EXPECTED_ACCOUNT_KIND[route]
+    assert kwargs["account_kind"] == "registered"
     assert "person@example.com" not in repr(kwargs)
 
 
@@ -286,7 +244,7 @@ def test_a_failed_email_still_saves_the_feedback(
     monkeypatch.setattr("argus.api.feedback_notification.send_resend_email", sender)
     rows_before = len(api_state.store.feedback)
 
-    with _feedback_route(route, monkeypatch) as (gateway, headers):
+    with _feedback_route(route) as (gateway, headers):
         response = client.post("/api/v1/feedback", json=ASK_PAYLOAD, headers=headers)
 
         assert response.status_code == 200
@@ -295,27 +253,18 @@ def test_a_failed_email_still_saves_the_feedback(
     sender.assert_called_once()
 
 
-@pytest.mark.parametrize(
-    ("route", "status_code"),
-    [("registered", 429), ("guest", 403)],
-)
 def test_a_rejected_submission_sends_no_notification(
     monkeypatch: pytest.MonkeyPatch,
-    route: str,
-    status_code: int,
 ) -> None:
     notify = MagicMock()
     monkeypatch.setattr("argus.api.routers.feedback.notify_feedback_submitted", notify)
 
-    with _feedback_route(route, monkeypatch) as (gateway, headers):
+    with _feedback_route("registered") as (gateway, headers):
         assert gateway is not None
         gateway.check_and_increment_usage_limits.side_effect = QuotaExceededError(
             "Quota exceeded for feedback (hour)"
         )
-        gateway.create_feedback_settling_usage.return_value = {
-            "decision": "conversion_required"
-        }
         response = client.post("/api/v1/feedback", json=ASK_PAYLOAD, headers=headers)
 
-    assert response.status_code == status_code
+    assert response.status_code == 429
     notify.assert_not_called()

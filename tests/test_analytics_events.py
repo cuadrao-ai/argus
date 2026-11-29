@@ -8,8 +8,6 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 import httpx
 import pytest
 from argus.api import state as api_state
-from argus.api.guest_access import guest_account_context
-from argus.api.guest_observability import emit_verified_guest_funnel_event
 from argus.api.main import app
 from argus.domain.business.analytics_events import (
     BUSINESS_EVENT_MODELS,
@@ -22,7 +20,6 @@ from argus.domain.business.analytics_events import (
 )
 from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts
 from argus.domain.guest_cleanup import cleanup_expired_guest_workspaces
-from argus.domain.guest_workspaces import GuestWorkspace
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.observability.analytics_events import (
     ANALYTICS_EVENT_MODELS,
@@ -37,10 +34,6 @@ from argus.observability.envelope import (
     capture_event,
     exception_payload,
     posthog_event_payload,
-)
-from argus.observability.guest_funnel import (
-    GUEST_FUNNEL_EVENT_MAP,
-    capture_guest_funnel_event,
 )
 from argus.observability.product_events import (
     _PRODUCT_EVENT_MAP,
@@ -515,31 +508,9 @@ def test_an_envelope_the_registry_did_not_build_is_suppressed(
 # ── Clean break: every old emit path now stops before PostHog ────────────────
 
 
-def _guest_context():
-    now = datetime.now(timezone.utc)
-    return guest_account_context(
-        GuestWorkspace(
-            user_id="00000000-0000-0000-0000-000000000091",
-            conversation_id="conversation-1",
-            status="active",
-            created_at=now,
-            expires_at=now + timedelta(days=7),
-            claimed_by=None,
-            claimed_at=None,
-            updated_at=now,
-        ),
-        visitor_key="visitor-1",
-    )
-
-
 def _drive_retired_registries() -> None:
     for kind in _PRODUCT_EVENT_MAP:
         capture_product_event(kind, user_id="account-raw-id", status="completed")
-    for kind in GUEST_FUNNEL_EVENT_MAP:
-        capture_guest_funnel_event(kind, user_id="guest-raw-id")
-        emit_verified_guest_funnel_event(
-            kind, user_id="guest-raw-id", visitor_key=f"visitor-{kind}"
-        )
 
 
 def _drive_guest_cleanup() -> None:

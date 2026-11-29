@@ -37,8 +37,8 @@ from tests.apple_sign_in_support import (
 )
 from tests.financial_accounts.conftest import (  # noqa: F401
     ALICE,
+    ANONYMOUS_TOKEN,
     BOB,
-    GUEST,
     gateway,
     identities,
     surface_env,
@@ -227,11 +227,11 @@ def test_the_user_id_comes_only_from_the_session(client, apple, identities) -> N
     assert apple.calls == []
 
 
-def test_unauthenticated_and_guest_callers_are_refused(client, apple) -> None:  # noqa: ANN001
+def test_unauthenticated_and_anonymous_session_callers_are_refused(client, apple) -> None:  # noqa: ANN001
     assert client.post(URL, json={"authorization_code": "c"}).status_code == 401
-    guest = client.post(URL, json={"authorization_code": "c"}, headers=bearer(GUEST))
-    assert guest.status_code == 403
-    assert guest.json()["code"] == "account_conversion_required"
+    guest = client.post(URL, json={"authorization_code": "c"}, headers=bearer(ANONYMOUS_TOKEN))
+    assert guest.status_code == 401
+    assert guest.json()["code"] == "unauthorized"
     assert apple.calls == []
 
 

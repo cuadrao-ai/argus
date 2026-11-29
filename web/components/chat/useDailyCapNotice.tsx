@@ -58,8 +58,6 @@ export function useDailyCapNotice(accountId: string | undefined) {
     };
   }, [accountId, state, snapshot?.resetAt]);
 
-  // Callers authorize the request immediately before dispatch. Read the current
-  // scope here because guest bootstrap can establish it during an awaited send.
   const record = useCallback((display: RecoveryDisplay | null) => state.record(state.getAccount(), display), [state]);
   const clear = useCallback(() => state.clear(state.getAccount()), [state]);
   const captureSuccessClear = useCallback(() => {

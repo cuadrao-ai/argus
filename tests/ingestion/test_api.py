@@ -10,7 +10,7 @@ from argus.api.main import app
 from argus.domain.owner_scope import PERSONAL, OwnerScope
 from fastapi.testclient import TestClient
 
-from tests.ingestion.conftest import ALICE, BOB, GUEST, bearer
+from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
 
 NOW = datetime(2026, 10, 1, 13, 0, tzinfo=timezone.utc)
 URL = "/api/v1/financial-connections"
@@ -84,8 +84,8 @@ def test_ingestion_requires_financial_accounts_surface(monkeypatch, gateway):  #
         assert client.get(URL, headers=bearer(ALICE)).status_code == 404
 
 
-def test_guests_and_anonymous_callers_are_refused(client):
-    assert client.get(URL, headers=bearer(GUEST)).status_code == 403
+def test_anonymous_sessions_and_unsigned_requests_are_refused(client):
+    assert client.get(URL, headers=bearer(ANONYMOUS_TOKEN)).status_code == 401
     assert client.get(URL).status_code == 401
 
 

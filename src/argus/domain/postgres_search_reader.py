@@ -333,9 +333,7 @@ _CONVERSATION_INPUT_CTE = sql.SQL(
             %(cursor_updated_at)s::timestamptz as cursor_updated_at,
             %(cursor_text_rank)s::integer as cursor_text_rank,
             %(cursor_id)s::uuid as cursor_id,
-            %(decision_state)s::text as decision_state,
-            %(guest_scope)s::boolean as guest_scope,
-            %(guest_conversation_id)s::uuid as guest_conversation_id
+            %(decision_state)s::text as decision_state
     )
     """
 )
@@ -616,10 +614,6 @@ def _conversation_match_ctes(
              and conversation.user_id = input.user_id
              and {conversation_in_scope}
              and conversation.deleted_at is null
-             and (
-                 not input.guest_scope
-                 or conversation.id = input.guest_conversation_id
-             )
             {cursor_predicate}
             order by {window_order_sql}
             limit (select match_limit from input)
@@ -695,10 +689,6 @@ def _conversation_match_ctes(
           on conversation.user_id = input.user_id
          and {conversation_in_scope}
          and conversation.deleted_at is null
-         and (
-             not input.guest_scope
-             or conversation.id = input.guest_conversation_id
-         )
          {decision_filter}
         where (
             input.normalized_query = ''
@@ -738,10 +728,6 @@ def _conversation_match_ctes(
          and conversation.user_id = input.user_id
          and {conversation_in_scope}
          and conversation.deleted_at is null
-         and (
-             not input.guest_scope
-             or conversation.id = input.guest_conversation_id
-         )
          {decision_filter}
         where input.text_search_enabled
           and input.normalized_query <> ''
@@ -770,10 +756,6 @@ def _conversation_match_ctes(
          and conversation.user_id = input.user_id
          and {conversation_in_scope}
          and conversation.deleted_at is null
-         and (
-             not input.guest_scope
-             or conversation.id = input.guest_conversation_id
-         )
          {decision_filter}
         where input.normalized_query <> ''
           and (
@@ -809,10 +791,6 @@ def _conversation_match_ctes(
          and conversation.user_id = input.user_id
          and {conversation_in_scope}
          and conversation.deleted_at is null
-         and (
-             not input.guest_scope
-             or conversation.id = input.guest_conversation_id
-         )
          {decision_filter}
         where input.text_search_enabled
           and input.normalized_query <> ''
@@ -841,10 +819,6 @@ def _conversation_match_ctes(
          and conversation.user_id = input.user_id
          and {conversation_in_scope}
          and conversation.deleted_at is null
-         and (
-             not input.guest_scope
-             or conversation.id = input.guest_conversation_id
-         )
          {decision_filter}
         where input.text_search_enabled
           and input.normalized_query <> ''
@@ -876,10 +850,6 @@ def _conversation_match_ctes(
              and conversation.user_id = input.user_id
              and {conversation_in_scope}
              and conversation.deleted_at is null
-             and (
-                 not input.guest_scope
-                 or conversation.id = input.guest_conversation_id
-             )
              {decision_filter}
             """
         ).format(
@@ -1081,10 +1051,6 @@ def _asset_symbol_candidate_branch(slot: int) -> sql.Composed:
              and conversation.user_id = input.user_id
              and {conversation_in_scope}
              and conversation.deleted_at is null
-             and (
-                 not input.guest_scope
-                 or conversation.id = input.guest_conversation_id
-             )
             where input.symbol_query is not null
               and input.symbol_prefix_end is not null
               and {raw_symbol} is not null
@@ -1181,10 +1147,6 @@ def _asset_rollup_ctes() -> sql.Composed:
              and conversation.user_id = input.user_id
              and {conversation_in_scope}
              and conversation.deleted_at is null
-             and (
-                 not input.guest_scope
-                 or conversation.id = input.guest_conversation_id
-             )
             cross join asset_selected_symbol as selected
             where ({matching_slot_predicates})
         ),
@@ -2006,8 +1968,6 @@ class PostgresSearchReader:
         cursor_id: str | None = None,
         decision_state: str | None = None,
         include_ledger_groups: bool = False,
-        guest_scope: bool = False,
-        guest_conversation_id: str | None = None,
         conversation_ids: list[str] | None = None,
     ) -> SearchReadResult:
         if source_limit < 1:
@@ -2030,12 +1990,6 @@ class PostgresSearchReader:
             raise SearchCursorError("Search cursor id is invalid.") from exc
         if cursor_id is not None and str(pivot_id) != cursor_id:
             raise SearchCursorError("Search cursor id is not canonical.")
-        try:
-            workspace_id = (
-                UUID(guest_conversation_id) if guest_conversation_id is not None else None
-            )
-        except (TypeError, ValueError) as exc:
-            raise ValueError("Guest workspace conversation id is invalid.") from exc
         requested_conversation_ids: list[UUID] = []
         for raw_conversation_id in dict.fromkeys(conversation_ids or ()):
             try:
@@ -2072,7 +2026,7 @@ class PostgresSearchReader:
                 rows=_group_candidates([], source_limit=source_limit),
                 ledger_counts=(
                     {state: 0 for state in _DECISION_STATES}
-                    if include_ledger_groups and not guest_scope
+                    if include_ledger_groups
                     else None
                 ),
             )
@@ -2108,8 +2062,6 @@ class PostgresSearchReader:
             "decision_state": decision_state,
             "ledger_browse": include_ledger_groups and not normalized_query,
             "ideas_only": False,
-            "guest_scope": guest_scope,
-            "guest_conversation_id": workspace_id,
             "token_patterns": [f"%{token}%" for token in normalized_tokens],
             "anchor_pattern": (f"%{anchor_token}%" if anchor_token is not None else None),
             "legacy_skip_message": legacy_skip_message,
@@ -2129,7 +2081,6 @@ class PostgresSearchReader:
                         owner_id=owner_id,
                         scope=scope,
                         grouped=grouped,
-                        guest_conversation_id=(workspace_id if guest_scope else None),
                     )
                 elif has_cursor:
                     cursor.execute(
@@ -2180,10 +2131,9 @@ class PostgresSearchReader:
                         owner_id=owner_id,
                         scope=scope,
                         grouped=grouped,
-                        guest_conversation_id=(workspace_id if guest_scope else None),
                     )
                 ledger_counts = None
-                if include_ledger_groups and not guest_scope:
+                if include_ledger_groups:
                     ledger_counts = {state: 0 for state in _DECISION_STATES}
                     if conversation_search_enabled:
                         ledger_params = {
@@ -2215,7 +2165,6 @@ def _hydrate_conversation_recall(
     owner_id: UUID,
     scope: OwnerScope,
     grouped: dict[str, list[dict[str, Any]]],
-    guest_conversation_id: UUID | None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Hydrate exact full-lineage aggregates and only selected child facts."""
     candidate_conversations = {
@@ -2224,10 +2173,6 @@ def _hydrate_conversation_recall(
         if row.get("id") is not None
     }
     unique_ids = list(candidate_conversations)
-    if guest_conversation_id is not None:
-        unique_ids = [
-            value for value in unique_ids if value == str(guest_conversation_id)
-        ]
     if not unique_ids:
         return {group: [] for group in _CONVERSATION_ROW_GROUPS}
 

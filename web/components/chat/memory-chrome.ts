@@ -20,7 +20,6 @@ export type MemoryChrome = {
 };
 
 export function useMemoryChrome(
-  isGuest: boolean,
   conversationId: string | null,
 ): MemoryChrome {
   const [controlsAvailable, setControlsAvailable] = useState(false);
@@ -28,7 +27,6 @@ export function useMemoryChrome(
 
   // Memory chrome stays invisible unless the backend exposes it.
   useEffect(() => {
-    if (isGuest) return;
     let isCurrent = true;
     void memoryAvailable().then((available) => {
       if (isCurrent) setControlsAvailable(available);
@@ -36,7 +34,7 @@ export function useMemoryChrome(
     return () => {
       isCurrent = false;
     };
-  }, [isGuest]);
+  }, []);
 
   useEffect(() => {
     setOptOut(conversationId ? isConversationMemoryOptOut(conversationId) : false);

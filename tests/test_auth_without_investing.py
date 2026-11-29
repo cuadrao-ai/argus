@@ -189,3 +189,103 @@ def test_login_normalizes_private_alpha_access_failures(
     assert "mark_private_alpha_login" not in [
         call[0] for call in mock_gateway.method_calls
     ]
+
+
+@pytest.mark.parametrize(
+    "route",
+    (
+        "/auth/guest",
+        "/auth/guest/signup",
+        "/auth/guest/handoffs",
+        "/auth/guest/handoffs/00000000-0000-0000-0000-000000000001/claim",
+    ),
+)
+def test_retired_auth_route_returns_not_found(route: str) -> None:
+    assert client.post(f"/api/v1{route}", json={}).status_code == 404
+
+
+def test_public_account_mode_allows_unlisted_signup_without_role_elevation(
+    mock_gateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
+    mock_gateway.private_alpha_email_disabled.return_value = False
+    mock_gateway.signup.return_value = {"user": {"id": "ordinary-user"}, "session": None}
+    monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
+    monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/auth/signup",
+            json={
+                "age_confirmed_at": "2026-01-01T00:00:00Z",
+                "email": "ordinary@example.com",
+                "password": "password-strong",
+                "captcha_token": "captcha-proof",
+                "language": "en",
+            },
+        )
+
+    assert response.status_code == 200
+    mock_gateway.signup.assert_called_once()
+    mock_gateway.private_alpha_email_allowed.assert_not_called()
+
+
+def test_public_account_mode_still_blocks_explicitly_disabled_identity(
+    mock_gateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
+    mock_gateway.private_alpha_email_disabled.return_value = True
+    monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
+    monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/auth/signup",
+            json={
+                "age_confirmed_at": "2026-01-01T00:00:00Z",
+                "email": "disabled@example.com",
+                "password": "password-strong",
+                "captcha_token": "captcha-proof",
+                "language": "en",
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "auth_signup_failed"
+    mock_gateway.signup.assert_not_called()
+
+
+def test_password_login_establishes_session_with_stale_handoff_cookies(
+    mock_gateway, monkeypatch
+):
+    monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
+    monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
+    monkeypatch.setattr("argus.api.dependencies.auth_session_is_active", lambda **_: True)
+    profile = _mock_profile()
+    mock_gateway.private_alpha_email_allowed.return_value = True
+    identity = {"id": profile.id, "email": profile.email, "is_anonymous": False}
+    mock_gateway.login.return_value["user"] = identity
+    mock_gateway.get_auth_user_from_token.return_value = identity
+    mock_gateway.get_or_create_profile_for_auth_user.return_value = profile
+    with TestClient(app) as browser:
+        browser.cookies.set("argus-guest-handoff-id", "obsolete")
+        browser.cookies.set("argus-guest-handoff", "obsolete")
+        response = browser.post(
+            "/api/v1/auth/login",
+            json={
+                "email": profile.email,
+                "password": "password123",
+                "captcha_token": "captcha-proof",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json() == mock_gateway.login.return_value
+        assert browser.cookies["sb-auth-token"] == "access-token-123"
+        assert browser.cookies["sb-refresh-token"] == "refresh-token-123"
+        session = browser.get("/api/v1/auth/session")
+        assert session.status_code == 200
+        assert session.json() == {"authenticated": True, "user": profile.model_dump(mode="json")}
+    mock_gateway.login.assert_called_once_with(
+        email=profile.email, password="password123", captcha_token="captcha-proof"
+    )
+    mock_gateway.get_auth_user_from_token.assert_called_once_with("access-token-123")

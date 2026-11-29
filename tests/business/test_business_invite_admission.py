@@ -12,8 +12,8 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from argus.api.account_access import permanent_account_access_allowed
 from argus.api.business_spaces import business_access
-from argus.api.guest_access import permanent_account_access_allowed
 from argus.domain.business.access import InMemoryAccessStore
 from argus.domain.business.config import business_invite_admission_enabled
 from faker import Faker
