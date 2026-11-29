@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
+from typing import Literal
 
 from psycopg import Connection, sql
 from psycopg_pool import ConnectionPool
@@ -373,6 +374,17 @@ class PostgresWhatsAppStore:
     def destination_link(self, *, destination_owner_id: str) -> SenderLink | None:
         with self._pool.connection() as db:
             return self._active(db, "destination_owner_id", destination_owner_id)
+
+    def held_read_refusal(
+        self, *, owner_id: str, sender_link_id: str
+    ) -> Literal["no_eligible_business", "read_failed"] | None:
+        with self._pool.connection() as db:
+            active = self._active(db, "destination_owner_id", owner_id)
+            if active is None or active.id != sender_link_id:
+                return "read_failed"
+            if not postgres_senders(db).eligible_businesses(owner_id):
+                return "no_eligible_business"
+            return None
 
     def revoke(self, *, destination_owner_id: str, now: datetime) -> bool:
         with self._pool.connection() as connection, connection.transaction():

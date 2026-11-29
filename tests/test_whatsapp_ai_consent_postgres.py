@@ -9,7 +9,6 @@ from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.roles import BusinessRole
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.business.transfer import PostgresBusinessTransfer
-from argus.domain.ingestion.whatsapp.ai_consent import LINK_DISCLOSURES, AIConsentStore
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from faker import Faker
 from psycopg import errors
@@ -30,7 +29,11 @@ class LinkedOwner:
     owner: UUID
     space: UUID
     link: UUID
-    consent: AIConsentStore
+
+    def refusal(self, link: UUID | None = None) -> str | None:
+        return PostgresWhatsAppStore(self.pool).held_read_refusal(
+            owner_id=str(self.owner), sender_link_id=str(link or self.link)
+        )
 
 
 @pytest.fixture
@@ -54,9 +57,9 @@ def world(pool, users, monkeypatch):
             "select id from whatsapp_sender_links where destination_owner_id=%s and status='active'",
             (owner,),
         ).fetchone()[0]
-    consent = AIConsentStore(pool, lambda: ROUTE)
-    assert consent.status(UUID(owner))["enabled"]
-    return LinkedOwner(pool, UUID(owner), UUID(space.id), link, consent)
+    world = LinkedOwner(pool, UUID(owner), UUID(space.id), link)
+    assert world.refusal() is None
+    return world
 
 
 @pytest.mark.parametrize(
@@ -130,42 +133,21 @@ def test_consent_survives_business_removal_and_account_deletion_purges_it(
             "select sender_link_id from business_whatsapp_ai_consents where owner_id=%s",
             (world.owner,),
         ).fetchall() == [(world.link,)]
-    assert not world.consent.status(world.owner)["enabled"]
-    world.consent.revoke(world.owner)
+    assert world.refusal() == "no_eligible_business"
 
 
-def test_repeated_revoke_keeps_the_first_revocation_and_original_consent(world):
-    original = world.consent.status(world.owner)
-    world.consent.revoke(world.owner)
-    revoked = world.consent.status(world.owner)
-    assert not revoked["enabled"] and revoked["revoked_at"]
-    assert revoked["consented_at"] == original["consented_at"]
-    world.consent.revoke(world.owner)
-    assert world.consent.status(world.owner) == revoked
-
-
-def test_only_the_active_link_can_supply_the_persons_consent(world):
+def test_the_active_link_alone_is_the_persons_consent(world):
     store = PostgresWhatsAppStore(world.pool)
     assert store.revoke(destination_owner_id=str(world.owner), now=Clock()())
-    status = world.consent.status(world.owner)
-    assert not status["linked"] and not status["enabled"]
+    assert world.refusal() == "read_failed"
     with world.pool.connection() as db:
-        db.execute(
+        relinked = db.execute(
             "insert into whatsapp_sender_links(destination_owner_id,wa_id_hash,last4,reply_language,status,linked_at)"
             " select destination_owner_id,wa_id_hash,last4,reply_language,'active',clock_timestamp()"
-            " from whatsapp_sender_links where id=%s", (world.link,),
-        )
-    status = world.consent.status(world.owner)
-    assert status["linked"] and not status["enabled"] and status["disclosure"] is None
-
-
-def test_only_the_stored_language_and_route_govern_the_original_notice(world, monkeypatch):
-    monkeypatch.setitem(LINK_DISCLOSURES, "en", "changed")
-    assert world.consent.status(world.owner)["enabled"]
-    monkeypatch.setitem(LINK_DISCLOSURES, "es-419", NOTICE + " ")
-    status = world.consent.status(world.owner)
-    assert not status["enabled"] and status["disclosure"] == NOTICE
-    assert status["revoked_at"] is None
+            " from whatsapp_sender_links where id=%s returning id", (world.link,),
+        ).fetchone()[0]
+    assert world.refusal() == "read_failed"
+    assert world.refusal(relinked) is None
 
 
 def test_transfer_keeps_the_phone_receipt_with_its_person_and_checks_todays_setup(world, users):
@@ -184,7 +166,7 @@ def test_transfer_keeps_the_phone_receipt_with_its_person_and_checks_todays_setu
         confirmation=PostgresSpaceStore(world.pool).get(space).name, idempotency_key=str(uuid4()),
     )
     transfer.accept(actor_id=other, transfer_id=offer.id)
-    assert not world.consent.status(UUID(other))["linked"]
+    assert PostgresWhatsAppStore(world.pool).destination_link(destination_owner_id=other) is None
     reading = reading_setting(world.pool)
     shown = reading.status(space, owner)
     if not shown["enabled"]:
@@ -192,14 +174,19 @@ def test_transfer_keeps_the_phone_receipt_with_its_person_and_checks_todays_setu
             space, owner, actor_id=other, enabled=True, version=shown["scope_version"],
             disclosure_token=shown["disclosure_token"],
         )
-    assert world.consent.status(world.owner)["enabled"]
+    assert world.refusal() is None
     grant = next(row for row in access.spaces_for(owner) if row.space_id == space)
     access.change_role(space, other, grant.grant_id, "viewer")
-    assert not world.consent.status(world.owner)["enabled"]
+    assert world.refusal() == "no_eligible_business"
 
 
 def test_database_refuses_a_new_receipt_with_the_retired_scope(world):
-    world.consent.revoke(world.owner)
+    with world.pool.connection() as db:
+        db.execute(
+            "update business_whatsapp_ai_consents set revoked_at=clock_timestamp(),revoked_by=owner_id"
+            " where sender_link_id=%s",
+            (world.link,),
+        )
     with world.pool.connection() as db, pytest.raises(errors.CheckViolation, match="whatsapp_consent_scope_retired"):
         db.execute(
             "insert into business_whatsapp_ai_consents"

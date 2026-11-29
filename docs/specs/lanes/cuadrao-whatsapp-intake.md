@@ -108,7 +108,7 @@ eligible Businesses at capture.
   that Business's reading setting and its daily and monthly read limits. A
   Business over its limit shows the file as **Se lee mañana**, and `ReadResume`
   reads it once the limit resets.
-- **Two or more.** The file is held. When the link's consent is on, it gets one
+- **Two or more.** The file is held. While the number stays linked, it gets one
   read under the sender's held read count. `route_document` in
   `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
   buyer RNC or cédula from that read with the sender's eligible Businesses
@@ -130,7 +130,7 @@ appear in the document list. The row's `reason` is one of these:
 | `two_matches` | More than one eligible Business matches. |
 | `no_eligible_business` | The sender had no eligible Business, so the file was not read. |
 | `held_read_cap` | The held read count for the day is spent. The read runs again the next Santo Domingo day. |
-| `read_failed` | The read failed, or the link or its consent changed before the read started. |
+| `read_failed` | The read failed, or the link ended before the read started. |
 
 The held read count allows `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` reads per
 person per Santo Domingo day (default 100). It counts only reads whose Business
@@ -204,8 +204,7 @@ default. Intake also needs every WhatsApp credential, the document surface and
 document extraction. While intake is off:
 
 - The webhook and every signed-in WhatsApp route answer 404
-  `whatsapp_unavailable`, except `DELETE /api/v1/whatsapp/link` and
-  `DELETE /api/v1/whatsapp/ai-consent`.
+  `whatsapp_unavailable`, except `DELETE /api/v1/whatsapp/link`.
 - The WhatsApp settings panel and the WhatsApp row in Agregar do not show.
 - The API runs no WhatsApp work. The document worker sends no reply, runs no
   held read and erases no held file.

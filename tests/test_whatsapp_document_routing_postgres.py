@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from argus.api.documents import DocumentContext, require_saved_document_context
@@ -11,7 +11,6 @@ from argus.api.whatsapp import whatsapp_runtime
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.whatsapp.held import held_files, is_held
-from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
 from argus.domain.owner_scope import PERSONAL
 from faker import Faker
 
@@ -110,27 +109,20 @@ async def test_signed_file_with_no_eligible_destination_stays_private(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("consented", [True, False])
 async def test_multi_business_duplicate_retains_one_private_file_and_read(
-    webhook: Webhook, consented, monkeypatch
+    webhook: Webhook,
 ):
-    monkeypatch.setattr(
-        "argus.domain.ingestion.whatsapp.receipt_consent.receipt_provider_route",
-        lambda: ROUTE,
-    )
     space, _ = PostgresSpaceStore(webhook.pool).create_additional(
         webhook.owner, Faker().company(), "DO", str(uuid4())
     )
     prepare_phone_business(webhook.pool, space.id, webhook.owner)
-    if not consented:
-        receipt_consent_store(webhook.pool).revoke(UUID(webhook.owner))
     raw = webhook.signed_receipt(RECEIPT_PNG)
     assert (await webhook.post(raw)).status_code == 200
     [held] = held_files(webhook.documents.store).list_for_user(webhook.owner)
     [(connection, draft, job, binding)] = webhook.drafts()
     assert connection == held.connection_id
-    assert draft["status"] == ("queued" if consented else "saved")
-    assert bool(job) == consented
+    assert draft["status"] == "queued"
+    assert job
     assert binding is None
     inbound = webhook.store.inbound(webhook.key)
     assert inbound.sender_link_id == held.sender_link_id and inbound.status == "captured"
