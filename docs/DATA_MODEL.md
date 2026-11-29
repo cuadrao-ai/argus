@@ -3907,9 +3907,12 @@ held reads records the exact notice accepted when requesting a link code.
 The pending challenge holds the notice in `whatsapp_link_codes.disclosure` until
 redemption clears it. Codes issued before this column existed require a fresh
 request. The receipt’s sender-link ID identifies the verified number. The Business and grant
-record authority at redemption. While the link remains active, held reads require a
-current eligible Business for the sender, an unrevoked receipt, and the matching
-disclosure and route. Losing the recorded grant preserves the original receipt.
+record authority at redemption. The receipt is the record of consent, never a
+read gate. While the link remains active, held reads require only a current
+eligible Business for the sender. A link with no receipt reads the same way.
+Older rows can carry a revocation from the removed opt-out route. No code
+writes or reads it now. Unlinking ends the consent.
+Losing the recorded grant preserves the original receipt.
 Business automatic reading has its own
 consent in `business_receipt_reading_consents`.
 Removing the parent link or erasing the account removes its consent receipts.

@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from argus.domain.business.read_budget import ReadBudgetSettings
@@ -326,14 +326,10 @@ def test_arrival_event_names_only_the_receiving_business(sender, monkeypatch, au
     ] == [(sender.space, sender.owner, "whatsapp")]
 
 
-@pytest.mark.parametrize(
-    "change",
-    ["disconnected", "relinked", "consent_revoked", "no_eligible", "changed_route"],
-)
+@pytest.mark.parametrize("change", ["disconnected", "relinked", "no_eligible"])
 def test_queued_held_file_rechecks_original_authority_at_provider_admission(
-    sender, monkeypatch, change
+    sender, change
 ):
-    from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
     from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 
     row = capture(sender)
@@ -344,22 +340,18 @@ def test_queued_held_file_rechecks_original_authority_at_provider_admission(
         if change == "relinked":
             # The replacement is fully authorized for its own new deliveries.
             held.link_sender(sender)
-            assert receipt_consent_store(sender.pool).status(UUID(sender.owner))[
-                "enabled"
-            ]
-    elif change == "consent_revoked":
-        receipt_consent_store(sender.pool).revoke(UUID(sender.owner))
-    elif change == "no_eligible":
+            assert (
+                PostgresWhatsAppStore(sender.pool).held_read_refusal(
+                    owner_id=sender.owner, sender_link_id=sender.sender_link_id
+                )
+                is None
+            )
+    else:
         with sender.pool.connection() as db:
             db.execute(
                 "update public.business_client_grants set revoked_at=now() where id=%s",
                 (sender.grant,),
             )
-    else:
-        monkeypatch.setattr(
-            "argus.domain.ingestion.whatsapp.receipt_consent.receipt_provider_route",
-            lambda: {"gateway": "another-test-route"},
-        )
     assert held.read(sender, row) == "document_reading_not_allowed"
     assert counts(sender) == (0, 0) and sender.extractor.calls == 0
     [private] = sender.files.list_for_user(sender.owner)
@@ -375,16 +367,18 @@ def test_queued_held_file_rechecks_original_authority_at_provider_admission(
     )
 
 
-def test_next_day_held_retry_checks_consent_again(sender):
+def test_next_day_held_retry_checks_the_link_again(sender):
     from argus.domain.ingestion.email_intake.budget import next_business_day
-    from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
+    from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 
     from workflows.read_resume import ReadResume
 
     row = capture(sender)
     sender.files.budget().charge(sender.owner, sender.now)
     assert held.read(sender, row) == "whatsapp_held_read_budget_day"
-    receipt_consent_store(sender.pool).revoke(UUID(sender.owner))
+    assert PostgresWhatsAppStore(sender.pool).revoke(
+        destination_owner_id=sender.owner, now=sender.now
+    )
     sender.now = next_business_day(sender.now) + timedelta(seconds=1)
     ReadResume(sender.service).run(sender.now)
     assert held.read(sender, row) == "document_reading_not_allowed"
@@ -411,19 +405,21 @@ def test_already_admitted_held_read_finishes_after_disconnect(sender, monkeypatc
     assert sender.extractor.calls == 1 and counts(sender) == (1, 0)
 
 
-def test_second_provider_request_checks_the_original_consent_again(sender, monkeypatch):
-    from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
+def test_second_provider_request_checks_the_original_link_again(sender, monkeypatch):
+    from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 
     row = capture(sender)
 
-    async def retry_after_revocation(**kwargs):
+    async def retry_after_unlink(**kwargs):
         await kwargs["before_request"]()
         sender.extractor.calls += 1
-        receipt_consent_store(sender.pool).revoke(UUID(sender.owner))
+        assert PostgresWhatsAppStore(sender.pool).revoke(
+            destination_owner_id=sender.owner, now=sender.now
+        )
         await kwargs["before_request"]()
-        pytest.fail("a second provider request passed after revocation")
+        pytest.fail("a second provider request passed after unlinking")
 
-    monkeypatch.setattr(sender.extractor, "extract", retry_after_revocation)
+    monkeypatch.setattr(sender.extractor, "extract", retry_after_unlink)
     assert held.read(sender, row) == "document_reading_not_allowed"
     assert sender.extractor.calls == 1 and counts(sender) == (0, 1)
     job = sender.service.store.job(user_id=sender.owner, connection_id=row.connection_id)

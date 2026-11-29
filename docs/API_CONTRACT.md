@@ -7894,7 +7894,7 @@ uncertain fields, and more than 18 digits leaves the amount unresolved.
 
 Off unless `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, its credentials are set and
 the document surface above is on. While off, every route below except
-`DELETE /api/v1/whatsapp/link` and `DELETE /api/v1/whatsapp/ai-consent` answers
+`DELETE /api/v1/whatsapp/link` answers
 404 `whatsapp_unavailable`. The link belongs to the registered person. Linking
 requires at least one open Business where the person has current `prepare`
 permission, the Business has an RNC or cédula, and automatic reading is on. A WhatsApp receipt becomes a document draft with
@@ -7999,8 +7999,8 @@ Santo Domingo day. Other unlinked text is silent.
   holds a link and it answers 204. Unauthenticated calls answer 401.
 
 The webhook handles linked text directly, including when the legacy Business
-agent switch is enabled. The receipt-reading permission can always be revoked
-through `DELETE /api/v1/whatsapp/ai-consent`.
+agent switch is enabled. Unlinking through `DELETE /api/v1/whatsapp/link` always
+ends the receipt-reading permission.
 
 Replies are sent only when `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` is true, always as
 a free-form answer to the person's own message, in one language: the sender
@@ -8012,13 +8012,14 @@ nothing is sent outside the service window.
 #### Linked-number consent for held reads
 
 Pressing the link button accepts the notice displayed for the current language.
-The durable receipt belongs to the verified phone link. Business automatic
-reading continues to use the Business’s own receipt-reading consent.
-
-`DELETE /api/v1/whatsapp/ai-consent` revokes the authenticated person's linked-number permissions
-idempotently and returns 204. It remains reachable with intake/pilot/provider
-flags off and does not unlink the phone or erase canonical sources. Unavailable
-permission storage returns 503; it never acts as implicit consent.
+The active link is that consent. A file from a linked number is read when at
+least one Business it can go to has an RNC or cédula and automatic reading on,
+within the read limit. The link's consent record keeps the notice the person
+accepted and the reading route in use when the number linked. Reads never
+compare them with today's notice or route, so a new notice or reading model
+does not stop reading. Unlinking ends the consent. A file that arrived on an
+earlier link is not read after that link ends.
+Business automatic reading continues to use the Business’s own receipt-reading consent.
 
 ### Business accepted dates (#2175, part 1)
 

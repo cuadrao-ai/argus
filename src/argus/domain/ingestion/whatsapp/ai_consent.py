@@ -2,19 +2,16 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from psycopg import Connection
-from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from argus.domain.business.access import GrantedSpace
 from argus.domain.business.authority import authorize
 from argus.domain.business.contracts.authority import TrustedActor
-from argus.domain.ingestion.whatsapp.senders import postgres_senders
 
 
 @dataclass(frozen=True)
@@ -72,75 +69,6 @@ def digest(value: Any) -> str:
     ).hexdigest()
 
 
-class AIConsentStore:
-    def __init__(self, pool, route: Callable[[], dict[str, Any]]) -> None:
-        self.pool, self.route = pool, route
-
-    def status(self, owner_id: UUID) -> dict:
-        with self.pool.connection() as db, db.transaction():
-            link = db.execute(
-                "select l.id,l.last4,l.reply_language from public.whatsapp_sender_links l"
-                " join auth.users u on u.id=l.destination_owner_id"
-                " where u.id=%s and not coalesce(u.is_anonymous,false) and l.status='active'"
-                " for share of l",
-                (owner_id,),
-            ).fetchone()
-            latest = None
-            route = None
-            reason = "whatsapp_link_required"
-            if link:
-                with db.cursor(row_factory=dict_row) as cursor:
-                    latest = cursor.execute(
-                        "select scope_version,disclosure,route_hash,consented_at,revoked_at"
-                        " from public.business_whatsapp_ai_consents where sender_link_id=%s"
-                        " order by consented_at desc,id desc limit 1 for share",
-                        (link[0],),
-                    ).fetchone()
-                try:
-                    route = self.route()
-                except ValueError:
-                    route = None
-                if not route:
-                    reason = "whatsapp_ai_route_unavailable"
-                elif not postgres_senders(db).eligible_businesses(str(owner_id)):
-                    reason = "whatsapp_setup_required"
-                else:
-                    reason = None
-
-            active = bool(latest and latest["revoked_at"] is None)
-            return {
-                "linked": link is not None,
-                "available": reason is None,
-                "reason": reason,
-                "last4": link[1] if link else None,
-                "scope_version": RECEIPT_SCOPE.version,
-                "purpose": RECEIPT_SCOPE.purpose,
-                "active_scope_version": latest["scope_version"] if active else None,
-                "disclosure": latest["disclosure"] if latest else None,
-                "route": route,
-                "enabled": bool(
-                    reason is None and active
-                    and latest["scope_version"] == RECEIPT_SCOPE.version
-                    and matches_link_disclosure(link[2], latest["disclosure"])
-                    and latest["route_hash"] == digest(route)
-                ),
-                "consented_at": latest["consented_at"] if latest else None,
-                "revoked_at": latest["revoked_at"] if latest else None,
-            }
-
-    def revoke(self, owner_id: UUID) -> None:
-        with self.pool.connection() as connection, connection.transaction():
-            connection.execute(
-                "select id from public.whatsapp_sender_links where destination_owner_id=%s for update",
-                (owner_id,),
-            ).fetchall()
-            connection.execute(
-                "update public.business_whatsapp_ai_consents set revoked_at=clock_timestamp(),revoked_by=%s"
-                " where owner_id=%s and revoked_at is null",
-                (owner_id, owner_id),
-            )
-
-
 def record_link_consent(
     connection: Connection,
     *,
@@ -165,8 +93,6 @@ def record_link_consent(
         route = receipt_provider_route()
     except ValueError:
         # The Business can still have reading on during a routing outage.
-        # Bind this notice to its last approved route. The status reader requires
-        # an available, matching route before allowing any held-file read.
         row = connection.execute(
             "select route from public.business_receipt_reading_consents"
             " where space_id=%s and revoked_at is null",
