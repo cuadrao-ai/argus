@@ -23,6 +23,8 @@ LIST_VERSION_TABLES = (
     "public.financial_import_events",
     "public.business_action_receipts",
     "public.business_email_deliveries",
+    "public.business_email_parts",
+    "public.whatsapp_inbound_messages",
     "public.business_email_address_events",
     "public.business_receipt_read_states",
     "public.business_receipt_reading_consents",
@@ -35,11 +37,14 @@ LIST_VERSION_TABLES = (
 # rows, and a few writers change a row without touching its time.
 _STATEMENT = """
 select md5(concat_ws('|',
-  (select row(count(*), max(c.updated_at), sum(c.version))::text
+  (select row(count(*), max(c.updated_at), sum(c.version),
+              string_agg(c.id::text, ',' order by c.id)
+                filter (where c.lease_until > clock_timestamp()))::text
      from public.financial_source_connections c
     where c.owner_space_id = %(space)s),
   (select row(count(*), sum((d.draft->>'version')::bigint),
-              max(d.draft->>'updated_at'), count(d.preparation_job))::text
+              max(d.draft->>'updated_at'), count(d.preparation_job), count(d.batch),
+              count(*) filter (where (d.draft->>'source_available')::boolean))::text
      from public.financial_document_extractions d
      join public.financial_source_connections c
        on c.id = d.connection_id and c.user_id = d.user_id
@@ -53,6 +58,14 @@ select md5(concat_ws('|',
   (select row(count(*), max(m.updated_at))::text
      from public.business_email_deliveries m
     where m.space_id = %(space)s),
+  (select row(count(p.document_id), count(*) filter (where p.state = 'captured'))::text
+     from public.business_email_parts p
+     join public.business_email_deliveries m on m.id = p.delivery_id
+    where m.space_id = %(space)s),
+  (select count(*)::text
+     from public.whatsapp_inbound_messages w
+     join public.financial_source_connections c on c.id = w.connection_id
+    where c.owner_space_id = %(space)s and w.status = 'captured'),
   (select row(count(*), max(s.created_at))::text
      from public.business_email_address_events s
     where s.space_id = %(space)s),
