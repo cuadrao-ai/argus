@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     settings = load_whatsapp_settings()
-    configured = settings.intake_ready
+    configured = settings.webhook_ready and settings.outbound_key_ready
     credential = {"status": "not_checked", "reason": "probe_not_requested"}
     if args.probe_credential and configured:
         with httpx.Client(trust_env=False) as client:

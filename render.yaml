@@ -144,6 +144,8 @@ services:
         value: "true"
       - key: CUADRAO_INGESTION_ENABLED
         value: "true"
+      - key: CUADRAO_INGESTION_SECRET_KEY
+        sync: false
       - key: CUADRAO_VISION_MODEL
         sync: false
       - key: CUADRAO_WHATSAPP_ACCESS_TOKEN

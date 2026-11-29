@@ -83,7 +83,7 @@ async def test_document_upkeep_sends_a_due_group_without_webhook_credentials(
     monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", "true")
     settings = load_whatsapp_settings()
     assert settings.replies_ready
-    assert not settings.intake_ready
+    assert not settings.webhook_ready
     world.clock.now += timedelta(seconds=60)
     await asyncio.to_thread(tick)
     [message] = sent
