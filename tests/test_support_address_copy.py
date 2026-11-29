@@ -18,6 +18,14 @@ def _destination(app: str) -> str:
     return f"{app}/{RELATIVE[app]}"
 
 
+def test_each_app_declares_the_shared_package() -> None:
+    manifest = json.loads((ROOT / "shared" / "package.json").read_text(encoding="utf-8"))
+    assert manifest["name"] == "@cuadrao/shared"
+    for app in RELATIVE:
+        package = json.loads((ROOT / app / "package.json").read_text(encoding="utf-8"))
+        assert package["dependencies"]["@cuadrao/shared"] == "file:../shared"
+
+
 def test_each_app_copies_the_support_address_inside_its_root() -> None:
     for app in RELATIVE:
         package = json.loads((ROOT / app / "package.json").read_text(encoding="utf-8"))
