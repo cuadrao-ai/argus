@@ -8,6 +8,7 @@ import { fulfillAcceptedBusinessConsent, installBreakpointFixture } from "../e2e
 import { monthCloseWire } from "../e2e/support/month-close-wire";
 import { fulfillSyntheticBusinessFallback } from "../e2e/support/synthetic-business-fallback";
 import { designServerFieldsReception } from "../e2e/support/design-server-fields-reception";
+import spanish from "../public/locales/es-419/common.json";
 import { supportEmail } from "../lib/support-email";
 
 const baseURL = process.env.EVIDENCE_BASE_URL ?? "http://127.0.0.1:3198";
@@ -16,7 +17,7 @@ const stage = process.env.EVIDENCE_STAGE ?? "after";
 const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const output = resolve(process.env.EVIDENCE_OUTPUT ?? "../temp/lucas-design-server-fields", stage);
 mkdirSync(output, { recursive: true });
-const cases = process.env.EVIDENCE_CASE === "receipt" ? ["inicio-receipts-failed"] : ["inicio-business-refused", "inicio-month-500", "inicio-settlement-off", "inicio-month-refused", "bandeja-al-dia", "bandeja-mixed", "bandeja-refused", "inicio-receipts-failed", "inicio-known-zero", "inicio-receipts-loading", "inicio-receipts-refused", "inicio-receipts-unknown", "inicio-receipts-tasks"];
+const cases = process.env.EVIDENCE_CASE === "receipt" ? ["inicio-receipts-failed"] : ["inicio-business-refused", "account-refused", "inicio-month-500", "inicio-settlement-off", "inicio-month-refused", "bandeja-al-dia", "bandeja-mixed", "bandeja-refused", "inicio-receipts-failed", "inicio-known-zero", "inicio-receipts-loading", "inicio-receipts-refused", "inicio-receipts-unknown", "inicio-receipts-tasks"];
 const receiptChecks: { state: string; width: number; retry: boolean; recovered?: boolean; reads_before?: number; reads_after?: number }[] = [];
 const monthChecks: { width: number; reads_before: number; reads_after: number }[] = [];
 const retryChecks: { width: number; notes_before: number; notes_after: number; emails_before: number; emails_after: number }[] = [];
@@ -40,12 +41,13 @@ try {
       let receiptsDown = true;
       let releaseReceipts = () => {};
       const receiptRead = new Promise<void>((resolve) => { releaseReceipts = resolve; });
-      let emailsDown = true;
+      let notesDown = true;
       let monthDown = true;
       await page.route("**/api/v1/business/**", async (route) => {
         const url = new URL(route.request().url());
         const path = url.pathname.split("/business/")[1];
         const refuse = (status = 404, code = "business_unavailable") => route.fulfill({ status, json: { code, request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
+        if (state === "account-refused" && path === "spaces") return refuse(403);
         if (state === "inicio-business-refused" && path === "overview") return refuse();
         if (state === "inicio-month-refused" && path === "month-close") return refuse();
         if (state === "inicio-month-500" && path === "month-close") { calls.month += 1; if (monthDown) return refuse(500, "internal_error"); }
@@ -57,9 +59,12 @@ try {
           if (state === "inicio-receipts-loading") await receiptRead;
           if (state === "inicio-receipts-unknown") return route.fulfill({ json: { items: [], activity: null } });
         }
-        if ((state === "bandeja-refused" || state === "bandeja-mixed") && path === "captures") { calls.notes += 1; return refuse(); }
-        if (state === "bandeja-refused" && path === "email/deliveries") return refuse(503, "email_capture_unavailable");
-        if (state === "bandeja-mixed" && path === "email/deliveries") { calls.emails += 1; return emailsDown ? refuse(500, "internal_error") : route.fulfill({ json: { items: [] } }); }
+        if (state === "bandeja-refused" && path === "captures") return refuse();
+        if (state === "bandeja-mixed" && path === "captures") {
+          calls.notes += 1;
+          return notesDown ? refuse(500, "internal_error") : route.fulfill({ json: { items: [] } });
+        }
+        if (state === "bandeja-mixed" && path === "email/deliveries") { calls.emails += 1; return refuse(503, "email_capture_unavailable"); }
         if (path === "workspace") return route.fulfill({ json: { ...await source.workspace(), settlement_available: false } });
         if (path === "space/name-prompt") return route.fulfill({ json: { id: "fixture-space", name: "Colmado de prueba", name_required: false, name_prompt_seen: true, show_prompt: false } });
         if (path === "space") return route.fulfill({ json: { id: "fixture-space", name: "Colmado de prueba" } });
@@ -80,7 +85,7 @@ try {
         return fulfillSyntheticBusinessFallback(route);
       });
       const selectedSources = state === "bandeja-mixed" ? Promise.all(
-        ([["captures", 404], ["email/deliveries", 500]] as const).map(([path, status]) => page.waitForResponse(response =>
+        ([["captures", 500], ["email/deliveries", 503]] as const).map(([path, status]) => page.waitForResponse(response =>
           new URL(response.url()).pathname === `/api/v1/business/${path}`
           && response.request().method() === "GET"
           && response.request().headers()["x-business-grant"] === spaces[0].grant_id
@@ -98,13 +103,25 @@ try {
       const monthBody = page.getByTestId("home-month-body");
       const monthRetry = monthBody.getByRole("button", { name: "Reintentar", exact: true });
       const receiptsFail = state === "inicio-receipts-failed" || state === "inicio-receipts-tasks";
-      const attentionFails = receiptsFail || state === "inicio-business-refused" || state === "inicio-receipts-refused";
-      const monthFails = state === "inicio-month-refused" || state === "inicio-month-500";
+      const accessLost = ["inicio-business-refused", "inicio-month-refused", "inicio-receipts-refused", "bandeja-refused"].includes(state);
       // Inicio never claims a count, "Todo al día" or a first day the server did not send.
       const noAttentionClaim = async () => {
         for (const id of ["home-attention-count", "home-attention-clear", "home-attention-first-day", "home-attention-rows"]) await expect(page.getByTestId(id)).toHaveCount(0);
       };
-      if (state.startsWith("bandeja")) {
+      if (accessLost || state === "account-refused") {
+        if (accessLost) {
+          await expect(page.getByTestId("removed-member-screen").getByRole("alert")).toHaveText(spanish.business.lifecycle.errors.business_unavailable);
+          await expect(page.getByText(spanish.auth.business_unavailable.title, { exact: true })).toHaveCount(0);
+        } else {
+          await expect(page.getByRole("heading", { name: spanish.auth.business_unavailable.title })).toBeVisible();
+          await expect(page.getByText(spanish.business.lifecycle.errors.business_unavailable, { exact: true })).toHaveCount(0);
+        }
+        await expect(page.getByRole("button", { name: "Reintentar", exact: true })).toHaveCount(0);
+        await expect(reception).toHaveCount(0);
+        await expect(attention).toHaveCount(0);
+        await expect(monthBody).toHaveCount(0);
+        await noAttentionClaim();
+      } else if (state.startsWith("bandeja")) {
         await expect(reception).toBeVisible();
         await expect(receptionViews).toBeVisible();
       } else {
@@ -146,23 +163,13 @@ try {
         await expect(receptionAlert.getByRole("button", { name: "Reintentar", exact: true })).toBeVisible();
         await expect(receptionAlert).not.toContainText(supportEmail);
       }
-      if (state === "bandeja-refused") {
-        await expect(receptionAlert).toContainText("No pudimos cargar tus notas ni tus correos.");
-        await expect(receptionAlert.getByText(supportEmail)).toBeVisible();
-        await expect(receptionAlert).not.toContainText("conexión");
-        await expect(receptionAlert.getByRole("button", { name: "Reintentar", exact: true })).toHaveCount(0);
-      }
-      if (state.startsWith("inicio")) {
-        if (attentionFails) {
+      if (state.startsWith("inicio") && !accessLost) {
+        if (receiptsFail) {
           await expect(attentionError).toBeVisible();
           await expect(attentionError).toHaveAttribute("role", "alert");
           await expect(attentionError).toContainText("No pudimos cargar lo pendiente.");
-          await expect(attentionRetry).toHaveCount(receiptsFail ? 1 : 0);
-          if (receiptsFail) await expect(attentionError).not.toContainText(supportEmail);
-          else {
-            await expect(attentionError).toContainText(`Si crees que es un error, escríbenos a ${supportEmail}.`);
-            await expect(attentionError).not.toContainText("conexión");
-          }
+          await expect(attentionRetry).toBeVisible();
+          await expect(attentionError).not.toContainText(supportEmail);
           await expect(attentionLoading).toHaveCount(0);
           await noAttentionClaim();
           if (width === 390) {
@@ -180,21 +187,18 @@ try {
           await noAttentionClaim();
           receiptChecks.push({ state, width, retry: false });
         }
-        if (state === "inicio-known-zero" || monthFails || state === "inicio-settlement-off") {
+        if (state === "inicio-known-zero" || state === "inicio-month-500" || state === "inicio-settlement-off") {
           await expect(attentionClear).toBeVisible();
           await expect(attentionClear).toContainText("Todo al día");
           await expect(attentionLoading).toHaveCount(0);
           await expect(page.getByTestId("home-attention-count")).toHaveCount(0);
         }
-        if (monthFails) {
+        if (state === "inicio-month-500") {
           await expect(monthBody).toHaveAttribute("data-state", "error");
           await expect(monthBody.getByRole("alert")).toContainText("No pudimos cargar el mes");
           await expect(page.getByTestId("home-month-net")).toHaveCount(0);
-          await expect(monthRetry).toHaveCount(state === "inicio-month-500" ? 1 : 0);
-          if (state === "inicio-month-refused") {
-            await expect(monthBody).toContainText(`Si crees que es un error, escríbenos a ${supportEmail}.`);
-            await expect(monthBody).not.toContainText("conexión");
-          } else await expect(monthBody).toContainText("Tus datos siguen guardados. Revisa tu conexión e inténtalo otra vez.");
+          await expect(monthRetry).toBeVisible();
+          await expect(monthBody).toContainText("Tus datos siguen guardados. Revisa tu conexión e inténtalo otra vez.");
         } else {
           await expect(monthBody).toHaveAttribute("data-state", "ready");
           await expect(page.getByTestId("home-month-income")).toHaveAttribute("data-amount", "48500.00");
@@ -210,7 +214,7 @@ try {
         for (const id of ["month-close-money", "month-close-close", "month-close-blockers"]) await expect(page.getByTestId(id)).toHaveCount(0);
         expect(calls.openItems, "settlement off makes no open-items request").toBe(0);
       }
-      if (state === "bandeja-refused" || state === "bandeja-mixed") {
+      if (state === "bandeja-mixed") {
         for (const [key, label] of [["attention", "Por resolver"], ["listos", "Listos"]] as const) {
           await expect(receptionViews.locator(designServerFieldsReception.tabs[key])).toHaveText(new RegExp(`^${label}\\s*-$`));
         }
@@ -222,9 +226,12 @@ try {
         stamp.style.cssText = "position:fixed;bottom:8px;right:8px;background:#fff;color:#111;border:1px solid #999;padding:4px 8px;z-index:99999;font:11px sans-serif";
         document.body.append(stamp);
       }, `Synthetic fixture proof · ${head.slice(0, 7)}`);
-      const file = `${state}-${width}.png`;
-      await page.screenshot({ path: resolve(output, file), fullPage: true });
-      evidence.push({ file, sha256: createHash("sha256").update(readFileSync(resolve(output, file))).digest("hex"), state, width });
+      // Access-loss screenshots stay on the review machine. CI asserts the screen above.
+      if (!accessLost) {
+        const file = `${state}-${width}.png`;
+        await page.screenshot({ path: resolve(output, file), fullPage: true });
+        evidence.push({ file, sha256: createHash("sha256").update(readFileSync(resolve(output, file))).digest("hex"), state, width });
+      }
       if (state === "inicio-receipts-failed") {
         await attentionError.scrollIntoViewIfNeeded();
         const detail = `${state}-${width}-error-detail.png`;
@@ -271,15 +278,15 @@ try {
       if (state === "bandeja-mixed") {
         await selectedSources;
         const before = { ...calls };
-        emailsDown = false;
+        notesDown = false;
         await receptionAlert.getByRole("button", { name: "Reintentar", exact: true }).click();
-        await expect(receptionAlert).toContainText("No pudimos cargar tus notas.");
-        await expect(receptionAlert).not.toContainText("correos");
+        await expect(receptionAlert).toContainText("No pudimos cargar tus correos.");
+        await expect(receptionAlert).not.toContainText("notas");
         await expect(receptionAlert).toContainText(supportEmail);
         await expect(receptionAlert).not.toContainText("conexión");
         await expect(receptionAlert.getByRole("button", { name: "Reintentar", exact: true })).toHaveCount(0);
-        expect(calls.notes, "permanently refused notes are not retried").toBe(before.notes);
-        expect(calls.emails, "only transient email failure is retried").toBeGreaterThan(before.emails);
+        expect(calls.emails, "the unavailable email channel is not retried").toBe(before.emails);
+        expect(calls.notes, "only the transient notes failure is retried").toBeGreaterThan(before.notes);
         retryChecks.push({ width, notes_before: before.notes, notes_after: calls.notes, emails_before: before.emails, emails_after: calls.emails });
       }
       expect(unexpected, "all requests stay local").toEqual([]);
