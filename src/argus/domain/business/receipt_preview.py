@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, computed_field, model_validator
 
-from argus.domain.ingestion.documents.objects import IMAGE_MEDIA_TYPES
+from argus.domain.document_media import IMAGE_MEDIA_TYPES
 
 RECEIPT_PREVIEW_TYPES = {
     **dict.fromkeys(IMAGE_MEDIA_TYPES, "image/jpeg"),
