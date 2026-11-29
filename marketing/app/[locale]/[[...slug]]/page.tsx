@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import brand from "@cuadrao/shared/brand.json";
 import { ContactPage } from "@/components/business-pages";
 import { Landing } from "@/components/landing/landing";
 import { LegalPage } from "@/components/legal-page";
@@ -46,14 +47,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     metadataBase: new URL(SITE_ORIGIN),
     title: { absolute: copy.title },
     description: copy.description,
-    applicationName: "Cuadrao",
+    applicationName: brand.name,
     alternates: {
       canonical: businessPath(locale, page),
       languages: alternateLanguages(page),
     },
     openGraph: {
       type: "website",
-      siteName: "Cuadrao",
+      siteName: brand.name,
       locale: locale === "es" ? "es_DO" : "en_US",
       url: businessPath(locale, page),
       title: copy.title,

@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "exports": {
+    "./brand.json": "./cuadrao_shared/brand.json",
     "./support-contact.json": "./cuadrao_shared/support_contact.json"
   }
 }
