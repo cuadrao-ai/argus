@@ -1572,6 +1572,14 @@
       "recovery_contact": "Si no fuiste tú, escríbenos de inmediato a {{supportEmail}} para recuperar tu cuenta.",
       "safety_warning": "Nunca te pediremos tu contraseña ni tus códigos de acceso por correo o por teléfono. Escríbelos solo en app.cuadrao.ai."
     },
+    "business_invite": {
+      "role_ending": {
+        "admin": "para que configures el negocio, gestiones colaboradores y aceptes registros.",
+        "editor": "para que puedas editar sus registros.",
+        "owner": "para que tengas acceso completo al negocio.",
+        "viewer": "para que puedas consultar sus documentos y registros."
+      }
+    },
     "business_lifecycle": {
       "member_reopened": {
         "cta": "Abrir Cuadrao",

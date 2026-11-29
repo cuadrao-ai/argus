@@ -299,6 +299,7 @@ def test_the_email_link_carries_the_invite_and_the_right_door() -> None:
     message = render_invite_email(
         owner_name="Ana",
         business_name="Colmado La Esquina",
+        requested_role=new.requested_role,
         expires_at=new.expires_at,
         sign_in_origin="https://app.example.test",
         path=invite_path(new),
