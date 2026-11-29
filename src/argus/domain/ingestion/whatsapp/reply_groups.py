@@ -163,8 +163,6 @@ class ReplyGroupCodec:
         )
 
     def opened(self, key: str, sealed: bytes, sender_hash: bytes) -> dict[str, Any]:
-        """One sealed sample, only for the message and sender it was sealed for."""
-
         payload = json.loads(
             self.box.open(sealed, source="whatsapp-reply", connection_id=key)
         )

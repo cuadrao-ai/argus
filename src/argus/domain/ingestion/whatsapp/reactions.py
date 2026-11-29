@@ -1,17 +1,6 @@
-"""The reaction on a sender's own message follows the file, not the read (#2562).
-
-👀 says the file is saved and we are working on it. ✅ replaces it once we are
-done and the file is in Cuadrao, read or not: «No se pudo leer» is fixed in the
-app. A file we did not save gets none, because its reply already says why. The
-state comes from what the app shows: a Business file is done when its Bandeja
-row leaves Leyendo, a file in Archivos sin negocio when its read has settled.
-A reaction only moves forward, none to 👀 to ✅, and one sender holds a file at
-a time and sends only while its claim outlasts the send, so a retry never shows
-an older reaction over a newer one.
-
-WhatsApp lists a reaction among the service messages of the 24-hour customer
-service window, so it goes only inside that window and only while outbound is
-on: https://developers.facebook.com/docs/whatsapp/cloud-api/guides/send-messages
+"""WhatsApp lists a reaction among the service messages of the 24-hour customer
+service window, so it goes only inside that window:
+https://developers.facebook.com/docs/whatsapp/cloud-api/guides/send-messages
 """
 
 from __future__ import annotations
@@ -55,14 +44,12 @@ Reaction = Literal["👀", "✅"]
 @dataclass(frozen=True)
 class Shown:
     reaction: Reaction | None
-    #: When to look at the file again; None once its reaction is final.
     recheck: timedelta | None
 
 
 STATES: Mapping[FileState, Shown] = MappingProxyType(
     {
         "working": Shown("👀", DUE_EVERY),
-        # A read the limit holds is started again at most every ten minutes.
         "read_limit": Shown("👀", timedelta(minutes=10)),
         "done": Shown("✅", None),
         "not_saved": Shown(None, None),
@@ -74,14 +61,10 @@ DUE_BATCH = 50
 
 
 def saved(settlement: Settlement) -> bool:
-    """We saved a new file: it gets blue check marks and a reaction."""
-
     return settlement.status == "captured" and not settlement.duplicate
 
 
 def next_reaction(shown: Reaction | None, state: FileState) -> Reaction | None:
-    """The reaction to send now, or None when the message already shows it."""
-
     wanted = STATES[state].reaction
     if _ORDER.index(wanted) <= _ORDER.index(shown):
         return None
@@ -89,13 +72,12 @@ def next_reaction(shown: Reaction | None, state: FileState) -> Reaction | None:
 
 
 def file_state(documents: DocumentsService, connection_id: str) -> FileState:
-    """The state of a saved file, read the way the app reads it."""
-
     from argus.domain.business.bandeja_group import READ_HELD, in_leyendo
     from argus.domain.business.read_budget import READ_BUDGET_REFUSALS
     from argus.domain.business.receipts import compose
     from argus.domain.ingestion.connections import ConnectionNotFound
     from argus.domain.ingestion.documents.service import DocumentServiceError
+    from argus.domain.ingestion.whatsapp.held import held_read_pending
     from argus.domain.owner_scope import space_id
 
     user = documents.store.owner(connection_id=connection_id)
@@ -106,14 +88,11 @@ def file_state(documents: DocumentsService, connection_id: str) -> FileState:
             user_id=user, connection_id=connection_id
         )
         if space_id(row.scope) is None:
-            # The held-file list says "reading" from this same call.
             draft = documents.store.draft(user_id=user, connection_id=connection_id)
             if draft is None:
                 return "done"
-            if draft.read_pending(
-                business_permission=None,
-                lease_until=row.lease_until,
-                now=documents.hub.clock(),
+            if held_read_pending(
+                draft, lease_until=row.lease_until, now=documents.hub.clock()
             ):
                 return "working"
             return "read_limit" if draft.error_code in READ_BUDGET_REFUSALS else "done"
@@ -142,18 +121,13 @@ class ReactionClaim:
     envelope: bytes
     window_ends_at: datetime
     linked: bool
-    #: The ``reaction_due_at`` this claim wrote; only its holder may release it.
-    token: datetime
+    lease_until: datetime
+
+    def outlasts(self, at: datetime) -> bool:
+        return at < self.lease_until
 
 
 class PostgresReactions:
-    """Each saved file's reaction lives on its inbound row while it can change.
-
-    The capture transaction keeps the sealed reply sample and the window end.
-    Both are erased once ✅ is shown, the window ends or the sender link ends.
-    ``reaction`` is what WhatsApp accepted. ``reaction_due_at`` is both the
-    claim and the next time to look."""
-
     def __init__(self, pool: ConnectionPool) -> None:
         self.pool = pool
 
@@ -179,7 +153,7 @@ class PostgresReactions:
         return [bytes(row[0]) for row in rows]
 
     def claim(self, key: bytes, *, now: datetime) -> ReactionClaim | None:
-        token = now + LEASE
+        lease_until = now + LEASE
         with self.pool.connection() as db:
             row = db.execute(
                 "with claimed as (update public.whatsapp_inbound_messages m"
@@ -192,38 +166,40 @@ class PostgresReactions:
                 "c.reaction_window_ends_at,exists(select 1 from public.whatsapp_sender_links l"
                 " where l.id=c.sender_link_id and l.status='active'"
                 " and l.destination_owner_id=c.destination_owner_id) from claimed c",
-                (token, key, now),
+                (lease_until, key, now),
             ).fetchone()
         if row is None:
             return None
         sender, connection, shown, envelope, window_ends_at, linked = row
         return ReactionClaim(
-            key, bytes(sender), connection, shown, bytes(envelope), window_ends_at, linked, token
+            key,
+            bytes(sender),
+            connection,
+            shown,
+            bytes(envelope),
+            window_ends_at,
+            linked,
+            lease_until,
         )
 
-    def release(
-        self, claim: ReactionClaim, *, shown: Reaction | None, due_at: datetime | None
-    ) -> None:
-        """Record what the message shows; a None ``due_at`` stops watching it."""
-
+    def release(self, claim: ReactionClaim, *, shown: Reaction | None, due_at: datetime) -> None:
         with self.pool.connection() as db:
-            if due_at is None:
-                db.execute(
-                    "update public.whatsapp_inbound_messages set reaction=%s,"
-                    "reaction_envelope=null,reaction_window_ends_at=null,reaction_due_at=null"
-                    " where provider_message_key=%s and reaction_due_at=%s",
-                    (shown, claim.key, claim.token),
-                )
-            else:
-                db.execute(
-                    "update public.whatsapp_inbound_messages set reaction=%s,reaction_due_at=%s"
-                    " where provider_message_key=%s and reaction_due_at=%s",
-                    (shown, due_at, claim.key, claim.token),
-                )
+            db.execute(
+                "update public.whatsapp_inbound_messages set reaction=%s,reaction_due_at=%s"
+                " where provider_message_key=%s and reaction_due_at=%s",
+                (shown, due_at, claim.key, claim.lease_until),
+            )
+
+    def finish(self, claim: ReactionClaim, *, shown: Reaction | None) -> None:
+        with self.pool.connection() as db:
+            db.execute(
+                "update public.whatsapp_inbound_messages set reaction=%s,"
+                "reaction_envelope=null,reaction_window_ends_at=null,reaction_due_at=null"
+                " where provider_message_key=%s and reaction_due_at=%s",
+                (shown, claim.key, claim.lease_until),
+            )
 
     def expire(self, *, now: datetime) -> None:
-        """Erase every envelope whose window ended or whose sender link ended."""
-
         with self.pool.connection() as db:
             rows = db.execute(
                 "update public.whatsapp_inbound_messages m set reaction_envelope=null,"
@@ -240,8 +216,6 @@ class PostgresReactions:
 
 @dataclass(frozen=True)
 class SavedFiles:
-    """Where saved files' reactions are kept, and how a file's state is read."""
-
     ledger: PostgresReactions
     state_of: Callable[[str], FileState]
 
@@ -260,8 +234,6 @@ class FileReactions:
         self.clock, self.enabled = clock, enabled
 
     async def run_due(self, *, until: float | None = None) -> None:
-        """React on every file due now; one file's failure never stops the rest."""
-
         loop = asyncio.get_running_loop()
         due = await asyncio.to_thread(
             self.files.ledger.due, now=self.clock(), limit=DUE_BATCH
@@ -271,7 +243,7 @@ class FileReactions:
                 return
             try:
                 await self.react(key)
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 logger.warning(
                     "WhatsApp reaction step failed",
                     message_ref=ref(key),
@@ -284,15 +256,16 @@ class FileReactions:
         if claim is None:
             return
         shown, due_at = await self._step(claim, now)
-        await asyncio.to_thread(
-            self.files.ledger.release, claim, shown=shown, due_at=due_at
-        )
+        if due_at is None:
+            await asyncio.to_thread(self.files.ledger.finish, claim, shown=shown)
+        else:
+            await asyncio.to_thread(
+                self.files.ledger.release, claim, shown=shown, due_at=due_at
+            )
 
     async def _step(
         self, claim: ReactionClaim, now: datetime
     ) -> tuple[Reaction | None, datetime | None]:
-        """What the message shows after this step, and when to look again."""
-
         if not claim.linked:
             suppressed("unknown_sender", claim.sender_hash)
             return claim.shown, None
@@ -316,22 +289,16 @@ class FileReactions:
         if sending_at >= claim.window_ends_at:
             suppressed("reaction_expired", claim.sender_hash)
             return claim.shown, None
-        # Another sender may claim this file once the claim lapses; the send
-        # must end first, or an older reaction could land after a newer one.
-        if sending_at + timedelta(seconds=SEND_TIMEOUT) >= claim.token:
+        if not claim.outlasts(sending_at + timedelta(seconds=SEND_TIMEOUT)):
             return claim.shown, sending_at
+        payload = reaction_payload(
+            to=opened["sender"], message_id=opened["message_id"], emoji=reaction
+        )
         log = logger.bind(message_ref=ref(claim.key), file_state=state)
         try:
-            await asyncio.wait_for(
-                self.transport.send(
-                    reaction_payload(
-                        to=opened["sender"], message_id=opened["message_id"], emoji=reaction
-                    )
-                ),
-                timeout=SEND_TIMEOUT,
-            )
-        except Exception as error:  # noqa: BLE001
-            # WhatsApp refuses a reaction on a message it cannot react to with a 400.
+            await asyncio.wait_for(self.transport.send(payload), timeout=SEND_TIMEOUT)
+        except Exception as error:
+            # A 400 refuses the request itself, so sending it again cannot pass.
             final = isinstance(error, ReplyFailed) and str(error).startswith("400")
             log.warning(
                 "WhatsApp reaction not sent",

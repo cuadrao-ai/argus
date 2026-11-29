@@ -6,8 +6,8 @@ attempt on its row and never reads it. Every worker pulls under the same
 ``drain_seconds``. Its sweep loop also purges, at most once an hour, the
 documents that spent their days in Eliminados, and starts again, at most once
 every ten minutes, the reads a spent Business read budget left waiting.
-The same sweep moves each saved WhatsApp file's reaction, sends grouped
-WhatsApp intake replies and expires reply state.
+The same sweep moves saved WhatsApp files' reactions, sends grouped WhatsApp
+intake replies and expires their state.
 """
 
 from __future__ import annotations

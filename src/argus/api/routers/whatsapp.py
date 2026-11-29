@@ -50,7 +50,7 @@ from argus.domain.ingestion.whatsapp.ai_consent import (
     accepted_link_disclosure,
     link_disclosure,
 )
-from argus.domain.ingestion.whatsapp.held import Reason, held_files
+from argus.domain.ingestion.whatsapp.held import Reason, held_files, held_read_pending
 from argus.domain.ingestion.whatsapp.identity import link_message, signature_matches
 from argus.domain.ingestion.whatsapp.payload import PayloadInvalid, parse_delivery
 from argus.domain.ingestion.whatsapp.store import ReplyLanguage
@@ -354,11 +354,7 @@ def list_held_files(
             held_at=item.held.held_at,
             expires_at=item.held.held_at + PURGE_AFTER,
             media_type=item.draft.media_type,
-            reading=item.draft.read_pending(
-                business_permission=None,
-                lease_until=item.lease_until,
-                now=now,
-            ),
+            reading=held_read_pending(item.draft, lease_until=item.lease_until, now=now),
             preview_url=str(
                 request.app.url_path_for("preview_held_file", held_id=item.held.id)
             ),

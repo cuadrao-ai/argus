@@ -73,6 +73,14 @@ def is_held(draft: DocumentDraft) -> bool:
     return draft.resolution.get(MARK) is True
 
 
+def held_read_pending(
+    draft: DocumentDraft, *, lease_until: datetime | None, now: datetime
+) -> bool:
+    """A held file has no Business, so only its own consent can hold a read."""
+
+    return draft.read_pending(business_permission=None, lease_until=lease_until, now=now)
+
+
 class BoundPool:
     """Share an existing transaction and its locks with the document store."""
 

@@ -30,8 +30,7 @@ CLEANUP_EVERY = timedelta(hours=1)
 
 
 class FailureReplyUpkeep:
-    """Run file reactions, grouped replies and expiry from the document
-    worker's sweep thread."""
+    """Run file reactions, grouped replies and expiry from the document worker's sweep thread."""
 
     def __init__(
         self,

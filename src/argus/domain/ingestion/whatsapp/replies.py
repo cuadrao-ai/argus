@@ -1,9 +1,9 @@
 """Acknowledgement replies: pure composition, sending behind a transport.
 
-Replies are free-form text, and reactions are emoji, sent as an answer to the
-person's own message, so they always fall inside WhatsApp's 24-hour customer
-service window. Nothing here starts a conversation; that would need an
-approved template, so intake never sends outside the window.
+Replies are free-form text sent as an answer to the person's own message, so
+they always fall inside WhatsApp's 24-hour customer service window. Nothing
+here starts a conversation; that would need an approved template, so intake
+never sends outside the window.
 
 A reply uses one language: the sender link's ``reply_language``, the web app's
 language when the owner asked for the link code. A sender with no active link

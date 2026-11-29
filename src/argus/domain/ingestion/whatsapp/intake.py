@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from time import monotonic
-from typing import Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from loguru import logger
 
@@ -68,6 +68,9 @@ from argus.domain.ingestion.whatsapp.store import (
 )
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 
+if TYPE_CHECKING:
+    from loguru import Logger
+
 CLAIM_SECONDS = 90
 # Processing must end, and settle, while its claim is still held.
 PROCESSING_SECONDS = CLAIM_SECONDS - 15
@@ -113,9 +116,7 @@ class IntakeDestination(CapturePublisher, Protocol):
 
     def report_arrival(self, settled: Settlement) -> None: ...
 
-    def file_state(self, connection_id: str) -> FileState:
-        """The state of a saved file, as the app shows it."""
-        ...
+    def file_state(self, connection_id: str) -> FileState: ...
 
     async def capture(
         self,
@@ -674,14 +675,8 @@ class WhatsAppIntake:
             )
 
     async def _react(
-        self,
-        message: InboundMessage,
-        settlement: Settlement,
-        log,  # noqa: ANN001
+        self, message: InboundMessage, settlement: Settlement, log: Logger
     ) -> None:
-        """Show a saved file's first reaction now. The capture kept it, and the
-        document worker moves it on as the file's state changes."""
-
         if (
             not saved(settlement)
             or self.transport is None
@@ -699,6 +694,5 @@ class WhatsAppIntake:
                 clock=self.clock,
                 enabled=self.send_enabled,
             ).react(self.keys.message(message.id))
-        except Exception as error:  # noqa: BLE001
-            # The worker's next pass shows it instead.
+        except Exception as error:
             log.warning("WhatsApp reaction not sent now", failure_mode=type(error).__name__)

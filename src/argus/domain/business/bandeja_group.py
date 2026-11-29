@@ -280,9 +280,7 @@ def listo_gaps(draft: DraftStanding) -> tuple[BandejaReason, ...]:
 def in_leyendo(
     *, read_pending: bool, attention: Attention | None, read: ReadState | None = None
 ) -> bool:
-    """A row the Bandeja shows as Leyendo: its read runs or waits to run, the
-    Business read limit holds it, or its draft waits for another attachment's
-    read. The WhatsApp reaction on a saved file reads this too."""
+    """A row the Bandeja shows as Leyendo."""
 
     return read_pending or read == "reading" or attention in READ_HELD
 
