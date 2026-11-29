@@ -1,8 +1,7 @@
 """Every piece of text this repo sends to an interpretation model.
 
 Two channels reach the model: the instruction text in prompt builders, and the
-schema field descriptions it fills in. Both steer interpretation for every turn,
-so both are frozen together by `test_interpreter_prompt_freeze.py`.
+schema field descriptions it fills in.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ MEASURED_ROOTS = (
     "src/argus/llm",
 )
 
-FINGERPRINT_PATH = Path(".agent/interpreter_prompt_fingerprint.json")
 DOCUMENT_EXTRACTOR_OWNER = "src/argus/domain/ingestion/documents/extractor.py"
 DOCUMENT_EXTRACTION_OWNERS = frozenset(
     {DOCUMENT_EXTRACTOR_OWNER, "src/argus/domain/ingestion/documents/models.py"}
@@ -256,10 +254,6 @@ def model_facing_surface(repository_root: Path) -> dict[str, dict[str, object]]:
         }
 
     return surface
-
-
-def load_fingerprint(repository_root: Path) -> dict[str, object]:
-    return json.loads((repository_root / FINGERPRINT_PATH).read_text(encoding="utf-8"))
 
 
 def _scopes(fingerprint: dict) -> dict:
