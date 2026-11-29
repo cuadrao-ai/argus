@@ -8,10 +8,14 @@ _SETTING = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _SKIP = frozenset({
     "CI", "HOME", "LANG", "LC_ALL", "LOGNAME", "NODE_ENV", "PATH", "PWD",
     "PYTHONHOME", "PYTHONPATH", "SHELL", "TEMP", "TERM", "TMP", "TMPDIR",
-    "USER", "VIRTUAL_ENV",
+    "USER", "VIRTUAL_ENV", "NAME",
 })
 _HELPERS = frozenset({"setting_aliases", "setting_value", "setting_names"})
 _NEXT = re.compile(r"""process\.env(?:\.|(?:\[[ \t]*["']))(NEXT_PUBLIC_[A-Z0-9_]+)""")
+_SERVER_ENV = re.compile(
+    r"""(?:process\.env|(?<![\w.])env)\.([A-Z][A-Z0-9_]*)"""
+)
+_SERVER_ROOTS = frozenset({"app", "server", "lib"})
 _WEB_SKIP = {"node_modules", ".next", "coverage", "__tests__", "e2e", "dist"}
 
 def read_settings(root: Path) -> frozenset[str]:
@@ -199,9 +203,7 @@ class _Reader:
 
     def _call(self, call: ast.Call, scope: dict[str, object], qual: str) -> None:
         name = call.func.id if isinstance(call.func, ast.Name) else None
-        dotted = None
-        if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name):
-            dotted = f"{call.func.value.id}.{call.func.attr}"
+        dotted = _attr_path(call.func)
         if dotted in {"os.getenv", "os.environ.get"} and call.args:
             timeouts = self._timeout_names(call.args[0], scope)
             if timeouts is not None:
@@ -247,9 +249,7 @@ class _Reader:
                 params.index(node.args[0].id)
                 for node in ast.walk(stmt)
                 if isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Name)
-                and f"{node.func.value.id}.{node.func.attr}" in {"os.getenv", "os.environ.get"}
+                and _attr_path(node.func) in {"os.getenv", "os.environ.get"}
                 and node.args
                 and isinstance(node.args[0], ast.Name)
                 and node.args[0].id in params
@@ -517,5 +517,22 @@ class _Reader:
                 continue
             if ".test." in path.name or ".spec." in path.name:
                 continue
-            for match in _NEXT.finditer(path.read_text(encoding="utf-8")):
+            text = path.read_text(encoding="utf-8")
+            for match in _NEXT.finditer(text):
                 self._add_name(match.group(1))
+            rel = path.relative_to(web)
+            if rel.parts and rel.parts[0] in _SERVER_ROOTS:
+                for match in _SERVER_ENV.finditer(text):
+                    self._add_name(match.group(1))
+
+
+def _attr_path(node: ast.AST) -> str | None:
+    parts: list[str] = []
+    current = node
+    while isinstance(current, ast.Attribute):
+        parts.append(current.attr)
+        current = current.value
+    if not isinstance(current, ast.Name):
+        return None
+    parts.append(current.id)
+    return ".".join(reversed(parts))

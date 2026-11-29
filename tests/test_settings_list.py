@@ -45,6 +45,31 @@ def run(repo: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_os_environ_get_is_a_read(tmp_path: Path) -> None:
+    write(tmp_path, "src/app.py", 'import os\nos.environ.get("CUADRAO_DEMO_ENABLED")\n')
+    dump(tmp_path, [])
+    result = run(tmp_path)
+    assert result.returncode == 1
+    assert result.stderr == "CUADRAO_DEMO_ENABLED is read and is not in the settings list.\n"
+
+
+def test_a_server_env_property_is_a_read(tmp_path: Path) -> None:
+    folder = "w" + "eb"
+    target = tmp_path.joinpath(folder, "server", "hook.ts")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        'export const on = env.CUADRAO_AUTH_EMAIL_HOOK_ENABLED === "true"\n',
+        encoding="utf-8",
+    )
+    dump(tmp_path, [])
+    result = run(tmp_path)
+    assert result.returncode == 1
+    assert (
+        result.stderr
+        == "CUADRAO_AUTH_EMAIL_HOOK_ENABLED is read and is not in the settings list.\n"
+    )
+
+
 def test_a_read_name_missing_from_the_list_fails(tmp_path: Path) -> None:
     write(tmp_path, "src/app.py", 'import os\nos.getenv("CUADRAO_DEMO_ENABLED")\n')
     dump(tmp_path, [])
