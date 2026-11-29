@@ -6,7 +6,7 @@
  * because nothing was asked of Argus: empty input, and a send while one is
  * already in flight, where the composer is disabled anyway.
  *
- * `web/__tests__/guest-capability-gates.test.ts` holds that as an invariant
+ * `web/__tests__/chat-send-refusal.test.ts` holds that as an invariant
  * over the whole send handler, so a new silent refusal fails the suite rather
  * than reaching a stranger.
  */

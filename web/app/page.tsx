@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation";
 import AuthForm, {
   type AuthFormSubmission,
 } from "@/components/auth/AuthForm";
-import RequestAccess from "@/components/auth/RequestAccess";
 import { AuthHero } from "@/components/auth/AuthHero";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { useTranslation } from "react-i18next";
@@ -20,33 +19,22 @@ import {
   normalizeApiLanguage,
   signupWithEmail,
 } from "@/lib/argus-api";
-import { guestAccessEnabled } from "@/lib/private-alpha-flags";
 import { sessionEndedNotice } from "@/lib/failure-screen";
-import {
-  guestEntryAvailable,
-  resolveLandingEntrySurface,
-  sessionAdmitted,
-} from "@/lib/landing-entry";
 import {
   captureLandingIntentFromLocation,
   postAuthPath,
 } from "@/lib/landing-intent";
 import { capturePendingInvite } from "@/lib/business-pending-invite";
-import { guestCaptchaConfigured } from "@/lib/guest-session";
 import { landingLanguageChoices, normalizeEnabledLanguage, type ArgusLanguage } from "@/lib/language-features";
 import { saveProfileLanguage } from "@/lib/profile-writes";
-import { guestProfileProbeOutcome } from "@/lib/guest-account";
 import { completeAuthVerification } from "@/lib/auth-verification";
-import { acceptanceLinks } from "@/lib/cuadrao-legal-links";
 
-type AuthMode = "intro" | "request" | "signup" | "login";
+type AuthMode = "signup" | "login";
 
 function authModeFromLocation(): AuthMode {
-  if (typeof window === "undefined") return "intro";
+  if (typeof window === "undefined") return "login";
   const mode = new URLSearchParams(window.location.search).get("auth");
-  return mode === "request" || mode === "signup" || mode === "login"
-    ? mode
-    : "intro";
+  return mode === "signup" ? "signup" : "login";
 }
 
 function skipAuthenticatedRedirect(): boolean {
@@ -55,7 +43,6 @@ function skipAuthenticatedRedirect(): boolean {
   const authMode = params.get("auth");
   return (
     params.get("preview") === "true" ||
-    authMode === "request" ||
     authMode === "signup" ||
     authMode === "login"
   );
@@ -65,13 +52,10 @@ export default function LandingPage() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const isMockAuth = process.env.NEXT_PUBLIC_MOCK_AUTH === "true";
-  const [authMode, setAuthMode] = useState<AuthMode>("intro");
+  const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [verificationFailed, setVerificationFailed] = useState(false);
   const [sessionEnded, setSessionEnded] = useState(false);
-  const [profileProbeFailedClosed, setProfileProbeFailedClosed] =
-    useState(false);
-
   useEffect(() => {
     captureLandingIntentFromLocation();
     capturePendingInvite();
@@ -97,24 +81,18 @@ export default function LandingPage() {
         const meResponse = await getMe();
         if (cancelled) return;
         if (meResponse === null) {
-          setProfileProbeFailedClosed(true);
           setIsCheckingSession(false);
           return;
         }
-        if (!sessionAdmitted(meResponse.account_kind, true)) {
-          // Business has no guest mode: the guest session is ended here so it
-          // cannot bounce between the front door and the Business shell.
+        if (meResponse.account_kind !== "registered") {
           await logoutFromApi().catch(() => undefined);
           if (cancelled) return;
           setIsCheckingSession(false);
           return;
         }
         router.replace(postAuthPath());
-      } catch (error) {
+      } catch {
         if (cancelled) return;
-        setProfileProbeFailedClosed(
-          guestProfileProbeOutcome(error) === "fail_closed",
-        );
         setIsCheckingSession(false);
       }
     })();
@@ -128,11 +106,7 @@ export default function LandingPage() {
     if (typeof window === "undefined") return;
 
     const params = new URLSearchParams(window.location.search);
-    if (nextMode === "intro") {
-      params.delete("auth");
-    } else {
-      params.set("auth", nextMode);
-    }
+    params.set("auth", nextMode);
 
     const query = params.toString();
     const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
@@ -146,9 +120,6 @@ export default function LandingPage() {
     await i18n.changeLanguage(code);
     setChosenLanguage(code);
   };
-  const showRequest = () => updateAuthMode("request");
-  const showSignup = () => updateAuthMode("signup");
-  const showLogin = () => updateAuthMode("login");
   const handleAuthSubmit = async (submission: AuthFormSubmission) => {
     const allowMockSignupNetwork =
       process.env.NEXT_PUBLIC_E2E_ALLOW_MOCK_SIGNUP === "true" &&
@@ -200,16 +171,7 @@ export default function LandingPage() {
     router.refresh();
   };
 
-  const isSignup = authMode === "signup";
-  const acceptance = acceptanceLinks(i18n.language);
-  const entrySurface = resolveLandingEntrySurface({
-    authMode,
-    // A Business build has no guest chat: a signed-out visitor sees login.
-    guestEntryAvailable: guestEntryAvailable({ businessBuild: true, probeFailedClosed: profileProbeFailedClosed, guestAccessEnabled, guestCaptchaConfigured }),
-    isCheckingSession,
-  });
-
-  if (entrySurface === "loading") {
+  if (isCheckingSession) {
     return (
       <>
         <DevModeBadge />
@@ -222,7 +184,7 @@ export default function LandingPage() {
     <>
       <DevModeBadge />
       <main
-        data-auth-split={(isSignup || authMode === "login") ? "true" : undefined}
+        data-auth-split="true"
         className={`${styles.screen} group/auth relative flex min-h-[100dvh] w-full flex-col justify-between overflow-hidden bg-[#fafbf8] px-6 py-8 md:px-12 dark:bg-[#172b26] min-[80rem]:data-[auth-split=true]:grid min-[80rem]:data-[auth-split=true]:grid-cols-2 min-[80rem]:data-[auth-split=true]:p-0`}
       >
         <SettingsMenu />
@@ -234,41 +196,23 @@ export default function LandingPage() {
         </div>
 
         <div data-auth-brand="cuadrao" className="relative z-10 flex w-full flex-col items-center gap-6 pb-2 md:pb-4 min-[80rem]:group-data-[auth-split=true]/auth:justify-center min-[80rem]:group-data-[auth-split=true]/auth:px-12 min-[80rem]:group-data-[auth-split=true]/auth:py-24">
-          {authMode === "intro" ? (
-            <button
-              type="button"
-              onClick={showRequest}
-              data-testid="landing-request-access"
-              className="font-display flex w-full max-w-sm items-center justify-center rounded-[9999px] bg-[#2f5a49] px-[32px] py-[14px] text-[16px] font-medium !text-[#fafbf8] transition-opacity hover:opacity-85 focus:outline-none focus-visible:ring-[0.125rem] focus-visible:ring-[#2f5a49] dark:bg-[#abd4bf] dark:!text-[#172b26] dark:focus-visible:ring-[#abd4bf]"
-            >
-              {t("auth.access_request.submit")}
-            </button>
-          ) : (
-            <div className="w-full max-w-sm md:group-data-[auth-split=true]/auth:max-w-xl">
-              {authMode === "signup" || authMode === "login" ? <AuthHero mode={authMode} /> : null}
-              {sessionEnded && authMode === "login" ? (
-                <p role="status" data-testid="session-ended" className="mb-4 text-center text-[16px] text-[#2f5a49]">
-                  {t("auth.screen.session_ended", "Your session ended. Sign in again.")}
-                </p>
-              ) : null}
-              {verificationFailed ? <p role="alert">{t("auth.errors.unauthorized", "We couldn’t verify those account details. Check them and try again.")}</p> : null}
-              {authMode === "request" ? (
-                <RequestAccess
-                  onShowSignup={showSignup}
-                  onShowLogin={showLogin}
-                />
-              ) : (
-                <AuthForm
-                  emailFirst
-                  mode={isSignup ? "signup" : "login"}
-                  brand="cuadrao"
-                  onModeChange={(mode) => updateAuthMode(mode)}
-                  onSubmit={handleAuthSubmit}
-                  onEmailConfirmed={finishConfirmedSignup}
-                />
-              )}
-            </div>
-          )}
+          <div className="w-full max-w-sm md:group-data-[auth-split=true]/auth:max-w-xl">
+            <AuthHero mode={authMode} />
+            {sessionEnded && authMode === "login" ? (
+              <p role="status" data-testid="session-ended" className="mb-4 text-center text-[16px] text-[#2f5a49]">
+                {t("auth.screen.session_ended", "Your session ended. Sign in again.")}
+              </p>
+            ) : null}
+            {verificationFailed ? <p role="alert">{t("auth.errors.unauthorized", "We couldn’t verify those account details. Check them and try again.")}</p> : null}
+            <AuthForm
+              emailFirst
+              mode={authMode}
+              brand="cuadrao"
+              onModeChange={updateAuthMode}
+              onSubmit={handleAuthSubmit}
+              onEmailConfirmed={finishConfirmedSignup}
+              />
+          </div>
 
           {otherLanguages.length > 0 ? (
             <p className="text-[13px] tracking-wide text-black/60 dark:text-white/60" data-testid="auth-language-switch">
@@ -286,33 +230,6 @@ export default function LandingPage() {
             </p>
           ) : null}
 
-          {authMode === "intro" && (
-            <>
-              <p className="text-[16px] tracking-wide">
-                {t('landing.already_account')}{" "}
-                <button
-                  type="button"
-                  className="font-medium transition-opacity hover:opacity-80"
-                  onClick={showLogin}
-                >
-                  {t('landing.sign_in')}
-                </button>
-              </p>
-
-              {acceptance ? (
-                <p className="mt-4 w-full px-4 text-center text-[11px] md:text-[12px] tracking-tight">
-                  {t('landing.legal_prefix', 'By joining, you agree to our')}{" "}
-                  <a href={acceptance.terms} className="font-semibold transition-opacity hover:opacity-80">
-                    {t('landing.terms')}
-                  </a>{" "}
-                  {t('common.and', 'and')}{" "}
-                  <a href={acceptance.privacy} className="font-semibold transition-opacity hover:opacity-80">
-                    {t('landing.privacy')}
-                  </a>.
-                </p>
-              ) : null}
-            </>
-          )}
         </div>
       </main>
     </>

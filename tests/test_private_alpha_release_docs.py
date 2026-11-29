@@ -314,9 +314,9 @@ def test_public_account_access_claim_detector_reads_grammar_not_phrases() -> Non
         # Shapes that never name the variable, which is how four sites survived
         # the first pass: DESIGN.md and private-alpha-next-integration.md.
         "Public account access remains explicitly disabled and founder owned.",
-        "Guest defaults on with rollback; public-account access remains off.",
+        "Public-account access remains off.",
         "Rollback is flags first: keep public-account access false.",
-        "Public permanent accounts are disabled, so guest chrome hides signup.",
+        "Public permanent accounts are disabled, so the sign-in screen hides signup.",
         # A denial noun after the state word does not make it the exception when a
         # function word or punctuation separates them: these shut the gate and
         # then mention accounts, rather than describing one denied account.
@@ -362,7 +362,7 @@ def test_public_account_access_claim_detector_reads_grammar_not_phrases() -> Non
         "Public registration is open, so the only refusal is a disabled "
         "allowlist entry.",
         # A neighbouring flag's value is not this flag's, even in one sentence.
-        f"Set `CUADRAO_GUEST_ACCESS_ENABLED=false` but keep "
+        f"Set `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED=false` but keep "
         f"`{PUBLIC_ACCOUNT_ACCESS_FLAG}=true`.",
         # Negation holds however far it sits from the state word.
         "Public signup is not expected to be open.",
@@ -1084,12 +1084,10 @@ def test_public_alpha_load_and_cost_evidence_is_durable() -> None:
     assert "$0.20/hour" in evidence
 
 
-def test_guest_launch_safety_records_live_hard_provider_caps() -> None:
+def test_registered_provider_spend_cap_is_documented() -> None:
     safety = " ".join(_source("docs/GUEST_PUBLIC_LAUNCH_SAFETY.md").split())
-
     assert "There is no hard provider spending limit." not in safety
     assert "registered key is not capped at `$10/week`" in safety
-    assert "Guest key is not capped at `$5/week`" in safety
 
 
 def test_private_launch_runbook_assigns_app_origin_and_smtp_secret_correctly() -> None:

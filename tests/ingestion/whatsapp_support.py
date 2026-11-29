@@ -6,6 +6,7 @@ and replies are appended to a list.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import hmac
@@ -16,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from argus.domain.ingestion.whatsapp import intake as intake_module
+from argus.domain.ingestion.whatsapp.store import Settlement
 
 from tests.document_extractor_support import StubPreparation
 
@@ -164,3 +167,29 @@ class RefusingExtractor(StubPreparation):
     async def extract(self, **_: Any):  # noqa: ANN201
         RefusingExtractor.calls += 1
         raise AssertionError("WhatsApp intake must never start AI preparation")
+
+
+class ExpiringBudget:
+    """Stands in for ``intake._bounded``. Processing in flight when ``started``
+    is set runs out of budget at that moment, however long its setup took;
+    processing that begins after it keeps its full budget."""
+
+    def __init__(self, started: asyncio.Event) -> None:
+        self.started, self.expired = started, asyncio.Event()
+        self.bounded = intake_module._bounded
+
+    async def __call__(self, task: asyncio.Task, timeout: float) -> Settlement:
+        if self.started.is_set():
+            return await self.bounded(task, timeout)
+        entered = asyncio.create_task(self.started.wait())
+        try:
+            await asyncio.wait(
+                {task, entered}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            entered.cancel()
+            await asyncio.gather(entered, return_exceptions=True)
+        if task.done():
+            return task.result()
+        self.expired.set()
+        return await self.bounded(task, timeout=0)

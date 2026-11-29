@@ -92,7 +92,7 @@ export function WhatsAppHeldFilePreview({ id, mediaType, previewUrl, reading, ch
     </button>
     <button type="button" id={titleId} aria-hidden="true" tabIndex={-1} onClick={show} className="min-w-0 flex-1 text-left">{children}</button>
     {open && (ready ? <div ref={viewerHost} hidden>
-      <ReceiptImageZoom sourceId={id} alt={t("business.review.source")} src={ready.url} blob={ready.blob} pdf={pdf} />
+      <ReceiptImageZoom original="local" sourceId={id} alt={t("business.review.source")} src={ready.url} blob={ready.blob} pdf={pdf} />
     </div> : result && "failed" in result ? <div>
       <p role="alert">{t("business.review.source_error")}</p>
       <button type="button" onClick={() => { show(); retry(); }}>{t("business.dossier.retry_source")}</button>

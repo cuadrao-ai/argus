@@ -12,7 +12,7 @@ from argus.domain.ingestion.gmail.state import InMemoryStateLedger
 from argus.domain.owner_scope import PERSONAL
 from fastapi.testclient import TestClient
 
-from tests.ingestion.conftest import ALICE, BOB, GUEST, bearer
+from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
 from tests.ingestion.gmail_api_support import (  # noqa: F401
     URL,
     authorize,
@@ -92,8 +92,8 @@ def test_insecure_redirect_uri_keeps_gmail_off(monkeypatch, ingestion_env, gatew
         assert gmail_connector() is None
 
 
-def test_guests_and_anonymous_callers_are_refused(client, google):  # noqa: ANN001, F811
-    assert client.post(f"{URL}/authorize", headers=bearer(GUEST)).status_code == 403
+def test_anonymous_sessions_and_unsigned_requests_are_refused(client, google):  # noqa: ANN001, F811
+    assert client.post(f"{URL}/authorize", headers=bearer(ANONYMOUS_TOKEN)).status_code == 401
     assert client.post(f"{URL}/authorize").status_code == 401
 
 

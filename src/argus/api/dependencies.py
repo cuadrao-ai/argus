@@ -2,27 +2,24 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 
 from argus.api import state as api_state
+from argus.api.account_access import (
+    permanent_account_access_allowed,
+    registered_account_context,
+    store_account_context,
+)
 from argus.api.auth_sessions import (
     AuthSessionVerificationUnavailable,
     auth_session_is_active,
 )
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
-from argus.api.guest_access import (
-    guest_account_context,
-    permanent_account_access_allowed,
-    registered_account_context,
-    store_account_context,
-    visitor_key_for_request,
-)
 from argus.api.schemas import User
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
@@ -175,48 +172,10 @@ def private_alpha_access_problem(request: Request) -> HTTPException:
     )
 
 
-AccountCapabilityName = Literal[
-    "can_create_additional_conversation",
-    "can_manage_conversation",
-    "can_save_decision",
-    "can_manage_account",
-]
-
-
-def require_account_capability(
-    request: Request,
-    capability: AccountCapabilityName,
-    *,
-    detail: str,
-    reason: str,
-) -> None:
-    from argus.api.guest_access import account_context
-
-    capabilities = account_context(request).capabilities
-    allowed = {
-        "can_create_additional_conversation": (
-            capabilities.can_create_additional_conversation
-        ),
-        "can_manage_conversation": capabilities.can_manage_conversation,
-        "can_save_decision": capabilities.can_save_decision,
-        "can_manage_account": capabilities.can_manage_account,
-    }[capability]
-    if allowed:
-        return
-    raise problem(
-        request,
-        status_code=403,
-        code="account_conversion_required",
-        title="Account Required",
-        detail=detail,
-        context={"reason": reason},
-    )
-
-
 def auth_response(request: Request, payload: dict[str, Any]) -> JSONResponse:
     response = JSONResponse(payload)
     _apply_auth_session_cookies(request, response, payload)
-    # Conversion/sign-in owns the final session, after any source renewal.
+    # Sign-in owns the final session after any browser renewal.
     request.state.renewed_browser_session = None
     return response
 
@@ -385,6 +344,15 @@ def current_user(request: Request) -> User:
             detail="Invalid or expired access token.",
         ) from None
 
+    if auth_user.get("is_anonymous") is True:
+        raise problem(
+            request,
+            status_code=401,
+            code="unauthorized",
+            title="Unauthorized",
+            detail="A registered account is required.",
+        )
+
     auth_user_id = str(auth_user.get("id") or "")
     try:
         # Also false for an account-deletion placeholder (banned with no
@@ -413,36 +381,6 @@ def current_user(request: Request) -> User:
             title="Unauthorized",
             detail="Invalid or expired access token.",
         )
-
-    if auth_user.get("is_anonymous") is True:
-        workspace = api_state.supabase_gateway.get_active_guest_workspace(
-            user_id=auth_user_id,
-            at=datetime.now(timezone.utc),
-        )
-        if workspace is None and request.scope.get("path") == "/api/v1/auth/guest/signup":
-            # A claim can commit before its response reaches the browser. Keep
-            # that source session valid only for the replay-safe signup route.
-            workspace = api_state.supabase_gateway.get_guest_workspace_for_signup_retry(
-                user_id=auth_user_id,
-                at=datetime.now(timezone.utc),
-            )
-        if workspace is None:
-            raise problem(
-                request,
-                status_code=403,
-                code="guest_session_expired",
-                title="Guest Session Expired",
-                detail="This temporary guest session is no longer available.",
-            )
-        user = api_state.supabase_gateway.get_or_create_profile_for_auth_user(auth_user)
-        store_account_context(
-            request,
-            guest_account_context(
-                workspace,
-                visitor_key=visitor_key_for_request(request),
-            ),
-        )
-        return user
 
     from argus.api.business_spaces import business_access
 

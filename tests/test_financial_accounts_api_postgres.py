@@ -2,9 +2,8 @@
 
 Needs the local Supabase proof variables (``ARGUS_LOCAL_SUPABASE_URL``,
 ``ARGUS_LOCAL_SUPABASE_ANON_KEY``, ``ARGUS_LOCAL_SUPABASE_SERVICE_ROLE_KEY``)
-and ``ARGUS_DISPOSABLE_DATABASE_URL``. A real anonymous session is refused, two
-real registered sessions cannot see each other, and every write lands in the
-disposable database through the production repository.
+and ``ARGUS_DISPOSABLE_DATABASE_URL``. Two registered sessions cannot see each
+other. Each write uses the production repository and the disposable database.
 """
 
 from __future__ import annotations
@@ -69,8 +68,6 @@ def test_real_sessions_create_reopen_edit_and_stay_isolated(
 ) -> None:
     auth_router.reset_auth_attempt_limiter_for_tests()
     monkeypatch.setenv("ARGUS_FINANCIAL_ACCOUNTS_ENABLED", "true")
-    monkeypatch.setenv("CUADRAO_GUEST_ACCESS_ENABLED", "true")
-    monkeypatch.setenv("NEXT_PUBLIC_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
@@ -83,33 +80,6 @@ def test_real_sessions_create_reopen_edit_and_stay_isolated(
             patch.object(api_state, "PERSISTENCE_MODE", "supabase"),
             TestClient(app, base_url="http://localhost:3000") as client,
         ):
-            # A real anonymous session is a guest: refused before any read or write.
-            guest = client.post(
-                "/api/v1/auth/guest",
-                json={"age_confirmed_at": "2026-01-01T00:00:00Z", "captcha_token": "local-captcha-proof", "language": "en"},
-                headers=ORIGIN,
-            )
-            assert guest.status_code == 200, guest.text
-            created_users.append(str(guest.json()["user"]["id"]))
-            guest_headers = {
-                "Authorization": f"Bearer {guest.json()['session']['access_token']}"
-            }
-            refused = client.post(
-                "/api/v1/financial-accounts",
-                json={"type": "cash", "currency": "DOP", "amount": "1"},
-                headers={**guest_headers, "Idempotency-Key": "guest-try"},
-            )
-            assert (refused.status_code, refused.json()["code"]) == (
-                403,
-                "account_conversion_required",
-            )
-            assert (
-                client.get(
-                    "/api/v1/financial-accounts", headers=guest_headers
-                ).status_code
-                == 403
-            )
-
             alice = _login(client, gateway, "alice", created_users)
             bob = _login(client, gateway, "bob", created_users)
 
@@ -251,7 +221,7 @@ def test_real_sessions_create_reopen_edit_and_stay_isolated(
             )
 
         with psycopg.connect(LOCAL_DATABASE_URL) as connection:
-            alice_id = created_users[1]
+            alice_id = created_users[0]
             rows = connection.execute(
                 "select count(*) from public.financial_accounts where user_id = %s",
                 (alice_id,),
@@ -267,11 +237,6 @@ def test_real_sessions_create_reopen_edit_and_stay_isolated(
                 (account["opening"]["record_id"], 2, 1_200_000, "typo", alice_id),
                 (blank_cash.json()["opening"]["record_id"], 1, 0, None, alice_id),
             ])
-            guest_rows = connection.execute(
-                "select count(*) from public.financial_accounts where user_id = %s",
-                (created_users[0],),
-            ).fetchone()
-            assert guest_rows == (0,)
     finally:
         for user_id in created_users:
             with suppress(Exception):

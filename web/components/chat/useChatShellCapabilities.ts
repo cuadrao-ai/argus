@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect } from "react";
 import { hasOpenOverlay } from "@/components/layout/overlayStack";
-import type { UserResponse } from "@/lib/guest-account";
+import type { UserResponse } from "@/lib/account-types";
 import { matchesKeyboardShortcut } from "@/lib/keyboard-shortcuts";
 
 type UseChatShellCapabilitiesInput = {
@@ -25,9 +25,6 @@ export function useChatShellCapabilities({
   const canManageConversation =
     capabilities?.can_manage_conversation ?? registered;
   const canSaveDecision = capabilities?.can_save_decision ?? registered;
-  const canUseOmnisearch = capabilities?.can_use_omnisearch ?? registered;
-  const canUseGroundedDiscovery =
-    capabilities?.can_use_grounded_discovery ?? registered;
   const canSubmitFeedback = capabilities?.can_submit_feedback ?? false;
 
   const requestOmnisearch = useCallback(() => {
@@ -52,12 +49,8 @@ export function useChatShellCapabilities({
   }, [omnisearchShortcutEnabled, requestOmnisearch]);
 
   return {
-    isGuest: false,
-    isEstablishedGuest: false,
     canManageConversation,
     canSaveDecision,
-    canUseOmnisearch,
-    canUseGroundedDiscovery,
     canSubmitFeedback,
     requestNewChat,
     requestOmnisearch,

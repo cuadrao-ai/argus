@@ -661,7 +661,6 @@ def test_live_names_lists_deletions_and_waits_on_copied_legacy_names(tmp_path, c
     assert out.splitlines() == [
         "delete now:",
         "ARGUS_PERSISTENCE_MODE",
-        "CUADRAO_INGESTION_SECRET_KEY",
         "delete after the launch deploy:",
         "ARGUS_APP_ORIGIN",
     ]

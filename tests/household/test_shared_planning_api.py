@@ -1,10 +1,9 @@
 """Real thin API/Pydantic transport over disposable canonical PostgreSQL services."""
 
-from dataclasses import replace
 
 import pytest
+from argus.api.account_access import registered_account_context, store_account_context
 from argus.api.dependencies import current_user
-from argus.api.guest_access import registered_account_context, store_account_context
 from argus.api.households import require_households_surface
 from argus.api.routers import household_financial, household_planning
 from fastapi import FastAPI, HTTPException, Request
@@ -34,8 +33,6 @@ def api(lane):
         if actor not in [s["a"], s["b"], s["c"]]:
             raise HTTPException(401)
         account = registered_account_context(actor)
-        if request.headers.get("x-fixture-guest"):
-            account = replace(account, kind="guest")
         store_account_context(request, account)
         return None
 
@@ -164,13 +161,8 @@ def test_api_create_money_preview_confirm_retry_cas_private_receipt_and_revoke(a
     )
 
 
-def test_api_guest_and_default_off_gate(api, monkeypatch):
+def test_api_default_off_gate(api, monkeypatch):
     s, client, app = api
-    response = client.get(
-        "/api/v1/households/" + s["hid"] + "/plan",
-        headers={"X-Fixture-Identity": s["b"], "X-Fixture-Guest": "true"},
-    )
-    assert response.status_code == 403
     del app.dependency_overrides[require_households_surface]
     monkeypatch.setenv("CUADRAO_HOUSEHOLDS_ENABLED", "false")
     assert send(client, s, s["b"], "GET", "/plan").status_code == 404

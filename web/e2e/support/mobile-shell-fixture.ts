@@ -8,8 +8,6 @@ import type { Page, Route } from "@playwright/test";
  * depend on a live backend or on live model output.
  */
 
-export type FixtureAccount = "registered" | "guest";
-
 const USER_ID = "mobile-shell-user";
 const CREATED_AT = "2026-08-01T12:00:00Z";
 
@@ -258,15 +256,12 @@ function resultMessages(language: "en" | "es-419") {
 export async function installMobileShellFixture(
   page: Page,
   options: {
-    account?: FixtureAccount;
     language?: "en" | "es-419";
     theme?: "dark" | "light";
   } = {},
 ): Promise<void> {
-  const account = options.account ?? "registered";
   const language = options.language ?? "en";
   const theme = options.theme ?? "dark";
-  const isGuest = account === "guest";
 
   await page.addInitScript(
     ([lang, storedTheme]) => {
@@ -285,9 +280,9 @@ export async function installMobileShellFixture(
       return json(route, {
         user: {
           id: USER_ID,
-          email: isGuest ? null : "shell@example.com",
-          username: isGuest ? null : "shell",
-          display_name: isGuest ? null : "Shell Tester",
+          email: "shell@example.com",
+          username: "shell",
+          display_name: "Shell Tester",
           language,
           locale: language === "es-419" ? "es-419" : "en-US",
           onboarding: {
@@ -297,15 +292,12 @@ export async function installMobileShellFixture(
             primary_goal: null,
           },
         },
-        account_kind: isGuest ? "guest" : "registered",
-        guest: isGuest
-          ? { expires_at: "2026-08-14T12:00:00Z", workspace_id: "guest-workspace" }
-          : null,
+        account_kind: "registered",
         capabilities: {
-          can_create_additional_conversation: !isGuest,
-          can_manage_conversation: !isGuest,
-          can_save_decision: !isGuest,
-          can_manage_account: !isGuest,
+          can_create_additional_conversation: true,
+          can_manage_conversation: true,
+          can_save_decision: true,
+          can_manage_account: true,
           can_use_omnisearch: true,
           can_search_current_workspace: true,
           can_use_grounded_discovery: true,
@@ -316,11 +308,8 @@ export async function installMobileShellFixture(
     }
 
     if (path.endsWith("/api/v1/conversations")) {
-      const items = isGuest
-        ? [CONVERSATIONS[0]]
-        : CONVERSATIONS;
       return json(route, {
-        items: items.map((entry) =>
+        items: CONVERSATIONS.map((entry) =>
           conversation(
             entry.id,
             language === "es-419" ? SPANISH_TITLES[entry.id] : entry.title,
@@ -345,7 +334,7 @@ export async function installMobileShellFixture(
     }
 
     if (path.endsWith("/api/v1/history")) {
-      const items = (isGuest ? [CONVERSATIONS[0]] : CONVERSATIONS).map((entry) =>
+      const items = CONVERSATIONS.map((entry) =>
         conversation(
           entry.id,
           language === "es-419" ? SPANISH_TITLES[entry.id] : entry.title,
@@ -355,7 +344,7 @@ export async function installMobileShellFixture(
     }
 
     if (path.endsWith("/api/v1/search")) {
-      const items = (isGuest ? [CONVERSATIONS[0]] : CONVERSATIONS).map(
+      const items = CONVERSATIONS.map(
         (entry) => ({
           type: "conversation" as const,
           id: entry.id,

@@ -2,7 +2,7 @@ import { afterEach, expect, mock, test } from "bun:test";
 import { invalidateBrowserAuth } from "@/lib/browser-auth-generation";
 let persistCalls = 0;
 mock.module("@/lib/supabase-client", () => ({ getSupabaseClient: () => ({ auth: { setSession: async () => { persistCalls++; return { data: { session: { user: { id: "new" } } }, error: null }; } } }) }));
-mock.module("@/lib/guest-captcha", () => ({ acquirePasswordAuthCaptchaToken: async () => null }));
+mock.module("@/lib/auth-captcha", () => ({ acquirePasswordAuthCaptchaToken: async () => null }));
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 test("logout invalidates delayed login and signup responses before they can restore a session", async () => {

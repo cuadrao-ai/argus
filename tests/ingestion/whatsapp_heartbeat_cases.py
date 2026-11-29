@@ -12,6 +12,7 @@ from datetime import timedelta
 
 import pytest
 from argus.api.whatsapp import DocumentsDestination
+from argus.domain.ingestion.whatsapp import intake as intake_module
 from argus.domain.ingestion.whatsapp.intake import (
     CLAIM_SECONDS,
     PROCESSING_SECONDS,
@@ -28,31 +29,37 @@ from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
     PHONE_NUMBER_ID,
     RECEIPT_PNG,
+    ExpiringBudget,
     Media,
     encode,
 )
 
 
 class HeldCapture:
-    """The first capture blocks its thread until released; later ones run."""
+    """The first capture blocks its thread until released; later ones run.
+    The processing budget runs out once that thread is held."""
 
     def __init__(self, world: World) -> None:
         self.store = world.documents.store
         self.inner = self.store.capture
-        self.entered, self.release = threading.Event(), threading.Event()
+        self.loop = asyncio.get_running_loop()
+        self.entered, self.release = asyncio.Event(), threading.Event()
+        self.budget = ExpiringBudget(self.entered)
         self.calls = 0
         self.store.capture = self
+        intake_module._bounded = self.budget
 
     def __call__(self, **kwargs):  # noqa: ANN003, ANN204
         self.calls += 1
         if self.calls == 1:
-            self.entered.set()
+            self.loop.call_soon_threadsafe(self.entered.set)
             self.release.wait(timeout=10)
         return self.inner(**kwargs)
 
     def restore(self) -> None:
         self.release.set()
         self.store.capture = self.inner
+        intake_module._bounded = self.budget.bounded
 
 
 def _second_worker(world: World) -> World:
@@ -69,12 +76,13 @@ def _second_worker(world: World) -> World:
 async def _start(world: World, media_id: str, message_id: str) -> asyncio.Task:
     await world.link(world.alice, ALICE_PHONE)
     world.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
-    world.intake.processing_seconds = 0.05
     return asyncio.create_task(world.deliver(image(media_id, message_id)))
 
 
-async def _entered(held: HeldCapture) -> None:
-    assert await asyncio.to_thread(held.entered.wait, 5)
+async def _timed_out(held: HeldCapture) -> None:
+    """The capture thread is held and the processing budget has run out."""
+
+    await asyncio.wait_for(held.budget.expired.wait(), 10)
 
 
 async def _renewed(world: World, message_id: str) -> None:
@@ -101,8 +109,7 @@ async def a_heartbeat_holds_the_claim_through_a_cancelled_capture(world: World) 
     held = HeldCapture(world)
     try:
         original = await _start(world, "700000000000501", "wamid.BEAT-HOLD")
-        await _entered(held)
-        await asyncio.sleep(0.1)  # timed out; now waiting on the capture thread
+        await _timed_out(held)
         world.clock.now += timedelta(seconds=CLAIM_SECONDS + 1)
         await _renewed(world, "wamid.BEAT-HOLD")
 
@@ -131,8 +138,7 @@ async def a_worker_that_lost_its_claim_sends_nothing(world: World) -> None:
     held = HeldCapture(world)
     try:
         original = await _start(world, "700000000000502", "wamid.BEAT-LOST")
-        await _entered(held)
-        await asyncio.sleep(0.1)
+        await _timed_out(held)
         world.clock.now += timedelta(seconds=CLAIM_SECONDS + 1)
 
         await _second_worker(world).deliver(image("700000000000502", "wamid.BEAT-LOST"))
@@ -163,10 +169,9 @@ async def a_cancelled_worker_keeps_its_claim_until_the_capture_ends(world: World
     body = image("700000000000503", "wamid.BEAT-CANCEL")
     try:
         original = await _start(world, "700000000000503", "wamid.BEAT-CANCEL")
-        await _entered(held)
-        await asyncio.sleep(0.1)  # timed out; now waiting on the capture thread
+        await _timed_out(held)
         original.cancel()
-        await asyncio.sleep(0.02)
+        await asyncio.sleep(0)  # the cancellation lands
         for _ in range(3):
             world.clock.now += timedelta(seconds=CLAIM_SECONDS + 1)
             await _renewed(world, "wamid.BEAT-CANCEL")

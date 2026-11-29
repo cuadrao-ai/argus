@@ -9,9 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-GUEST_TOKEN = "verified-guest-token"
+ANONYMOUS_TOKEN = "verified-anonymous-token"
 REGISTERED_TOKEN = "verified-registered-token"
-GUEST_USER_ID = "9d9ec96b-6fd7-4d8f-b092-b518701674f8"
+ANONYMOUS_USER_ID = "9d9ec96b-6fd7-4d8f-b092-b518701674f8"
 REGISTERED_USER_ID = "00000000-0000-0000-0000-000000000041"
 REGISTERED_EMAIL = "registered-memory@example.com"
 

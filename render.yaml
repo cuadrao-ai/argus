@@ -50,8 +50,6 @@ services:
         value: "false"
       - key: CUADRAO_OPS_TOKEN
         sync: false
-      - key: CUADRAO_VISITOR_KEY_SECRET
-        sync: false
       - key: POSTHOG_PROJECT_TOKEN
         sync: false
       - key: POSTHOG_REGION
@@ -64,8 +62,6 @@ services:
         sync: false
       - key: CUADRAO_POSTHOG_DELETION_API_KEY
         sync: false
-      - key: CUADRAO_GUEST_SESSION_DAILY_TURN_CEILING
-        value: "100"
       - key: CUADRAO_REGISTERED_DAILY_TURN_CEILING
         value: "200"
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
@@ -144,6 +140,8 @@ services:
         value: "true"
       - key: CUADRAO_INGESTION_ENABLED
         value: "true"
+      - key: CUADRAO_INGESTION_SECRET_KEY
+        sync: false
       - key: CUADRAO_VISION_MODEL
         sync: false
       - key: CUADRAO_WHATSAPP_ACCESS_TOKEN
@@ -204,8 +202,6 @@ services:
         sync: false
       - key: CUADRAO_EMAIL_ASSET_ORIGIN
         sync: false
-      - key: NEXT_PUBLIC_BUSINESS_ONLY_WEB
-        value: "true"
       - key: NEXT_PUBLIC_CUADRAO_API_URL
         sync: false
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
@@ -437,8 +433,6 @@ services:
         value: "true"
       - key: CUADRAO_INVITE_CODE_SECRET
         sync: false
-      - key: CUADRAO_VISITOR_KEY_SECRET
-        sync: false
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_INVITE_FOUNDER_USER_ID
@@ -479,8 +473,6 @@ services:
         sync: false
       - key: NEXT_PUBLIC_MOCK_AUTH
         value: "false"
-      - key: NEXT_PUBLIC_BUSINESS_ONLY_WEB
-        value: "true"
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
         value: "false"
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED

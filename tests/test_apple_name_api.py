@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from tests.apple_sign_in_support import SUBJECT
 from tests.financial_accounts.conftest import (  # noqa: F401
     ALICE,
-    GUEST,
+    ANONYMOUS_TOKEN,
     gateway,
     identities,
     surface_env,
@@ -86,7 +86,7 @@ def test_flag_off_is_404_before_auth_or_body(client, monkeypatch, payload):
     command.assert_not_called()
 
 
-@pytest.mark.parametrize("token,status", [(None, 401), (GUEST, 403)])
+@pytest.mark.parametrize("token,status", [(None, 401), (ANONYMOUS_TOKEN, 401)])
 def test_denied_session_does_not_dispatch(client, token, status):
     with patch(COMMAND) as command:
         response = client.post(

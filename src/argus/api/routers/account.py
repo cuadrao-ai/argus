@@ -14,8 +14,7 @@ asking again files nothing new, and it deletes nothing.
 ``POST /api/v1/account/delete`` runs the whole deletion command for the signed-in
 person. It is off unless ``CUADRAO_ACCOUNT_DELETION_ENABLED`` is on, and while off
 it answers 404 before any authentication. The user id comes only from the
-verified session, never from the request body. A guest session is deleted
-the same way. A person whose run is in flight (locked out of every other
+verified session, never from the request body. A person whose run is in flight (locked out of every other
 route) may call it again to resume their own run (``account_deletion_auth``).
 """
 
@@ -51,9 +50,7 @@ FLAG = "CUADRAO_ACCOUNT_DELETION_ENABLED"
 
 router = APIRouter(prefix="/api/v1", tags=["account"])
 
-# Per account: a retry loop can't hammer the Admin API or the providers. A
-# guest create-then-delete loop makes a new account each time, so it is bounded
-# where guests are made (captcha and the per-visitor guest limits), not here.
+# A per-account limit bounds retries against the deletion providers.
 _per_account = SlidingWindowLimiter()
 _per_account_check = SlidingWindowLimiter()
 _per_account_request = SlidingWindowLimiter()
@@ -367,7 +364,6 @@ def delete_account(
     response: Response,
     user: User = Depends(_deleting_user),  # noqa: B008
 ) -> AccountDeletionResponse:
-    # A guest session is deleted by the same command (Lane 6 acceptance).
     try:
         service = account_deletion_service()
     except Exception as exc:

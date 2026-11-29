@@ -10,7 +10,7 @@ import type { BusinessActions } from "@/components/business-app/business-actions
 import { useChatKeyboardShortcuts } from "@/components/keyboard/useChatKeyboardShortcuts";
 import { useChatShellCapabilities } from "@/components/chat/useChatShellCapabilities";
 import spanish from "@/public/locales/es-419/common.json";
-import type { UserResponse } from "@/lib/guest-account";
+import type { UserResponse } from "@/lib/account-types";
 
 const cleanups: (() => Promise<void>)[] = [];
 const actions: BusinessActions = { create: [], composer: [], starterEntries: [] };
@@ -70,7 +70,6 @@ function SearchKeys({ business }: { business: boolean }) {
     isChatView: true,
     canManageConversation: true,
     conversationId: "conversation-1",
-    isGuest: false,
     searchOverlayOpen: open,
     deleteConfirmationOpen: false,
     modalOpen: false,

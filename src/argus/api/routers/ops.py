@@ -12,8 +12,8 @@ from loguru import logger
 from pydantic import ValidationError
 
 from argus.api import state as api_state
+from argus.api.account_access import permanent_account_access_allowed
 from argus.api.business_spaces import business_access
-from argus.api.guest_access import permanent_account_access_allowed
 from argus.api.ops_contract import (
     ACCESS_REQUEST_APPROVE_PATH,
     REQUESTED_SIGNUP_DENIAL_PATH,

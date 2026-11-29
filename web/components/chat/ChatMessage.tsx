@@ -49,7 +49,7 @@ import {
   retryableNoticeIconClass,
   retryableNoticeRetryPillClass,
 } from "@/lib/failure-treatment";
-import { GUEST_COMPUTE_CLAIM_RETRY_IN_KEY } from "@/lib/compute-claim-error";
+import { COMPUTE_CLAIM_RETRY_IN_KEY } from "@/lib/compute-claim-error";
 import { useRetryAfterCountdown } from "@/lib/use-retry-after-countdown";
 import { isSettledStrategyResult } from "@/lib/chat-result-message";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
@@ -82,14 +82,9 @@ type ChatMessageProps = {
   conversationId?: string | null;
   nextMovesEnabled?: boolean;
   turnInFlight?: boolean;
-  isGuest?: boolean;
   canSaveDecision?: boolean;
   memoryProposalEnabled?: boolean;
-  onDecisionUnavailable?: (artifactId: string) => void;
   onDecisionSaved?: (decisionState: DecisionState) => void;
-  onRequestSearchUpgrade?: () => void;
-  resumeDecisionArtifactId?: string | null;
-  onDecisionResumeHandled?: () => void;
 };
 
 const retryIconButtonClass =
@@ -109,14 +104,9 @@ export default function ChatMessage({
   conversationId,
   nextMovesEnabled = true,
   turnInFlight = false,
-  isGuest = false,
   canSaveDecision = true,
   memoryProposalEnabled = false,
-  onDecisionUnavailable,
   onDecisionSaved,
-  onRequestSearchUpgrade,
-  resumeDecisionArtifactId,
-  onDecisionResumeHandled,
 }: ChatMessageProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language ?? "en";
@@ -234,7 +224,7 @@ export default function ChatMessage({
   const retryActionLabel = retryAction
     ? retryReady
       ? actionLabel(retryAction)
-      : t(GUEST_COMPUTE_CLAIM_RETRY_IN_KEY, { count: retryAfterRemaining })
+      : t(COMPUTE_CLAIM_RETRY_IN_KEY, { count: retryAfterRemaining })
     : "";
   const userRecoveryText =
     isUser && message.recoveryDisplay
@@ -381,10 +371,7 @@ export default function ChatMessage({
                 onAction={onAction}
                 canSaveDecision={canSaveDecision}
                 memoryProposalEnabled={memoryProposalEnabled}
-                onDecisionUnavailable={onDecisionUnavailable}
                 onDecisionSaved={onDecisionSaved}
-                resumeDecisionArtifactId={resumeDecisionArtifactId}
-                onDecisionResumeHandled={onDecisionResumeHandled}
               />
               {displayContent && (
                 <ResultReadout
@@ -511,7 +498,6 @@ export default function ChatMessage({
           {!isUser && !isStreaming && message.memoryRecalls?.length ? (
             <MemoryRecallNote recalls={message.memoryRecalls} />
           ) : null}
-          {/* Any computed answer offers a decision; guests resume on cards only. */}
           {!isUser && !isStreaming && message.computation && canSaveDecision ? (
             <ComputedAnswerDecision
               message={message}
@@ -633,30 +619,6 @@ export default function ChatMessage({
                   })()
                 ) : null}
               </div>
-              {isGuest &&
-              isLatest &&
-              message.discovery.sources.length === 0 &&
-              message.discovery.can_request_search === false &&
-              onRequestSearchUpgrade ? (
-                // Upsell on appetite, never on apology: this renders only on
-                // the honest exhausted answer, where the hidden search row sat.
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-[14px] border border-[#5ba897]/25 bg-[#5ba897]/[0.08] px-3 py-2.5">
-                  <p className="min-w-0 text-[13px] leading-[1.45] text-[#3f6658] dark:text-[#9fccbd]">
-                    {t("chat.discovery_results.allowance_banner", {
-                      defaultValue: "Grounded search allowance used",
-                    })}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onRequestSearchUpgrade}
-                    className="shrink-0 rounded-full border border-[#5ba897]/40 px-3 py-1.5 text-[13px] font-medium text-[#3f6658] transition-colors hover:bg-[#5ba897]/15 dark:text-[#b4d5c8] dark:hover:bg-[#5ba897]/20"
-                  >
-                    {t("chat.discovery_results.allowance_banner_cta", {
-                      defaultValue: "Sign in for more searches",
-                    })}
-                  </button>
-                </div>
-              ) : null}
               {discoverySourcesLineText ||
               message.discovery.sources.length > 0 ? (
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-black/8 pt-2 dark:border-white/8">

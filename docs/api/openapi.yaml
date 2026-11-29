@@ -289,150 +289,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/v1/auth/guest:
-    post:
-      tags:
-      - auth
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GuestBootstrapRequest'
-        required: true
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Guest access is disabled, or the browser origin is untrusted.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: This browser already has a permanent account session.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: Too many guest session attempts. Please wait before trying again.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Supabase persistence is required for guest authentication.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Argus could not start a guest session. Please try again.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/auth/guest/handoffs:
-    post:
-      tags:
-      - auth
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GuestHandoffCreateRequest'
-        required: true
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GuestHandoffCreateResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/auth/guest/handoffs/{handoff_id}/claim:
-    post:
-      tags:
-      - auth
-      parameters:
-      - name: handoff_id
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GuestHandoffClaimResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/auth/guest/signup:
-    post:
-      tags:
-      - auth
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GuestAccountSignupRequest'
-        required: true
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/v1/auth/login:
     post:
       tags:
@@ -6236,6 +6092,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/receipts/{receipt_id}/preview:
+    get:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: receipt_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Inline receipt preview for a live Business read grant.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Missing read permission or a grant that is no longer live.
+        '404':
+          description: Receipt unavailable in the selected Business.
+        '422':
+          description: Unsupported preview format or unavailable source.
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/receipts/{receipt_id}/read:
     post:
       tags:
@@ -8271,7 +8177,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConversationActivity'
         '403':
-          description: A guest cannot manually mark a task unread.
+          description: Business chat activity requires owner access.
           content:
             application/json:
               schema:
@@ -14543,8 +14449,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserResponse'
-        '403':
-          description: '`account_conversion_required`: a guest has no profile photo.'
         '413':
           description: '`image_too_large`: the picture is over 5 MiB.'
         '415':
@@ -14568,8 +14472,6 @@ paths:
       responses:
         '204':
           description: Successful Response
-        '403':
-          description: '`account_conversion_required`: a guest has no profile photo.'
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':
@@ -14582,12 +14484,7 @@ paths:
     get:
       tags:
       - personalization-memory
-      description: 'Presentation probe: lets the client hide the surface entirely.
-
-
-        Never touches the memory subsystem; a guest is denied like everywhere
-
-        else and a non-exposed registered account simply sees available=false.'
+      description: Report whether this account can use the memory surface.
       responses:
         '200':
           description: Successful Response
@@ -16737,6 +16634,11 @@ components:
             type: string
           type: array
           default: []
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -16746,6 +16648,7 @@ components:
       - connection_id
       - filename
       - media_type
+      - preview_media_type
     AuthorizeResponse:
       properties:
         authorization_url:
@@ -19547,6 +19450,11 @@ components:
         received_at:
           type: string
           format: date-time
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -19555,6 +19463,7 @@ components:
       - media_type
       - channel
       - received_at
+      - preview_media_type
     ConditionalPayoff:
       properties:
         state:
@@ -24267,220 +24176,6 @@ components:
       - expires_at
       - revoked_at
       - state
-    GuestAccountSignupRequest:
-      properties:
-        age_confirmed_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-        email:
-          type: string
-          maxLength: 320
-          minLength: 3
-        password:
-          type: string
-          maxLength: 128
-          minLength: 8
-        captcha_token:
-          type: string
-          maxLength: 4096
-          minLength: 1
-        language:
-          type: string
-          enum:
-          - en
-          - es-419
-          default: en
-        display_name:
-          anyOf:
-          - type: string
-          - type: 'null'
-        username:
-          anyOf:
-          - type: string
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      required:
-      - email
-      - password
-      - captcha_token
-    GuestAccountSummary:
-      properties:
-        expires_at:
-          type: string
-          format: date-time
-        conversation_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-        conversation_limit:
-          type: integer
-          maximum: 2147483647.0
-          minimum: 1.0
-        simulation_limit:
-          type: integer
-          maximum: 2147483647.0
-          minimum: 1.0
-        feedback_limit:
-          type: integer
-          maximum: 2147483647.0
-          minimum: 1.0
-      type: object
-      required:
-      - expires_at
-      - conversation_id
-      - conversation_limit
-      - simulation_limit
-      - feedback_limit
-    GuestBootstrapRequest:
-      properties:
-        captcha_token:
-          type: string
-          maxLength: 4096
-          minLength: 1
-        language:
-          type: string
-          enum:
-          - en
-          - es-419
-          default: en
-      type: object
-      required:
-      - captcha_token
-    GuestHandoffClaimResponse:
-      properties:
-        conversation_id:
-          type: string
-        pending_action:
-          anyOf:
-          - $ref: '#/components/schemas/GuestPendingAction'
-          - type: 'null'
-      type: object
-      required:
-      - conversation_id
-    GuestHandoffCreateRequest:
-      properties:
-        handoff_kind:
-          type: string
-          enum:
-          - existing_account
-          - new_account_signup
-          default: existing_account
-        destination_email:
-          type: string
-          maxLength: 320
-          minLength: 3
-        source_conversation_id:
-          type: string
-          maxLength: 128
-          minLength: 1
-        pending_action:
-          anyOf:
-          - $ref: '#/components/schemas/GuestPendingAction'
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      required:
-      - destination_email
-      - source_conversation_id
-    GuestHandoffCreateResponse:
-      properties:
-        handoff_id:
-          type: string
-        expires_at:
-          type: string
-          format: date-time
-      type: object
-      required:
-      - handoff_id
-      - expires_at
-    GuestPendingAction:
-      properties:
-        reason:
-          type: string
-          enum:
-          - second_simulation
-          - simulation_limit
-          - message_limit
-          - save_decision
-          - new_conversation
-          - keep_history
-          - discovery_searches
-          - share_result
-        conversation_id:
-          type: string
-          maxLength: 128
-          minLength: 1
-        action_id:
-          type: string
-          maxLength: 128
-          minLength: 1
-        artifact_id:
-          anyOf:
-          - type: string
-            maxLength: 128
-            minLength: 1
-          - type: 'null'
-        message_id:
-          anyOf:
-          - type: string
-            maxLength: 128
-            minLength: 1
-          - type: 'null'
-      additionalProperties: false
-      type: object
-      required:
-      - reason
-      - conversation_id
-      - action_id
-    GuestUser:
-      properties:
-        id:
-          type: string
-        email:
-          anyOf:
-          - type: string
-          - type: 'null'
-        username:
-          anyOf:
-          - type: string
-          - type: 'null'
-        display_name:
-          anyOf:
-          - type: string
-          - type: 'null'
-        language:
-          type: string
-          enum:
-          - en
-          - es-419
-          default: en
-        locale:
-          type: string
-          enum:
-          - en-US
-          - es-419
-          default: en-US
-        is_admin:
-          type: boolean
-          default: false
-        onboarding:
-          $ref: '#/components/schemas/OnboardingState'
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-      type: object
-      required:
-      - id
-      - email
-      - created_at
-      - updated_at
-      description: Guest-safe profile projection without registered-only preferences.
     HeldBusiness:
       properties:
         space_id:
@@ -30283,6 +29978,11 @@ components:
           - type: string
             format: date
           - type: 'null'
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30308,6 +30008,7 @@ components:
       - version
       - evidence
       - missing_fields
+      - preview_media_type
     ReceiptEvidence:
       properties:
         merchant:
@@ -30554,6 +30255,11 @@ components:
         personal_editable:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30576,6 +30282,7 @@ components:
       - currency
       - category_id
       - account_id
+      - preview_media_type
     ReceiptLimits:
       properties:
         max_bytes:
@@ -30882,6 +30589,11 @@ components:
         personal_editable:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30904,6 +30616,7 @@ components:
       - currency
       - category_id
       - account_id
+      - preview_media_type
     ReceivingBusiness:
       properties:
         space_id:
@@ -33911,6 +33624,11 @@ components:
         restore_available:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -33920,6 +33638,7 @@ components:
       - media_type
       - size_bytes
       - state
+      - preview_media_type
       description: 'A supporting file of a record: on it now (``linked``), or taken off and
 
         still restorable (``unlinked``). An erased file is not listed.'
@@ -34536,22 +34255,14 @@ components:
     UserResponse:
       properties:
         user:
-          anyOf:
-          - $ref: '#/components/schemas/User'
-          - $ref: '#/components/schemas/GuestUser'
+          $ref: '#/components/schemas/User'
         apple_identity:
           anyOf:
           - $ref: '#/components/schemas/AppleIdentity'
           - type: 'null'
         account_kind:
           type: string
-          enum:
-          - guest
-          - registered
-        guest:
-          anyOf:
-          - $ref: '#/components/schemas/GuestAccountSummary'
-          - type: 'null'
+          const: registered
         capabilities:
           $ref: '#/components/schemas/AccountCapabilities'
         public_account_access_enabled:
@@ -34580,7 +34291,6 @@ components:
       required:
       - user
       - account_kind
-      - guest
       - capabilities
       - public_account_access_enabled
     VersionBody:

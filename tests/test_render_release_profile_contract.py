@@ -173,7 +173,6 @@ def test_blueprint_matches_the_live_dashboard_service_shape() -> None:
                 "CUADRAO_AUTH_EMAIL_PROJECT_REF",
                 "CUADRAO_AUTH_EMAIL_RESEND_API_KEY",
                 "CUADRAO_EMAIL_ASSET_ORIGIN",
-                "NEXT_PUBLIC_BUSINESS_ONLY_WEB",
                 "NEXT_PUBLIC_CUADRAO_API_URL",
                 "NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED",
                 "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED",
@@ -335,14 +334,14 @@ def test_render_env_sync_audit_flags_a_live_name_production_must_not_set(
     result = _run_render_release_audit(
         tmp_path,
         api_env_json=_render_env_payload(
-            "cuadrao-api", extra={"CUADRAO_INGESTION_SECRET_KEY": "fake-key"}
+            "cuadrao-api", extra={"CUADRAO_RESEND_WEBHOOK_SECRET": "fake-key"}
         ),
         web_env_json=_render_env_payload("cuadrao-marketing"),
     )
 
     assert result.returncode == 1
     assert (
-        "forbidden cuadrao-api:CUADRAO_INGESTION_SECRET_KEY unexpected_live_env"
+        "forbidden cuadrao-api:CUADRAO_RESEND_WEBHOOK_SECRET unexpected_live_env"
         in result.stdout
     )
     assert "fake-key" not in result.stdout

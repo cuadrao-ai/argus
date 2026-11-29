@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 from argus.api import state as api_state
+from argus.api.account_access import registered_account_context, store_account_context
 from argus.api.business_spaces import (
     business_access,
     business_spaces,
@@ -16,7 +17,6 @@ from argus.api.business_spaces import (
     configure_business_spaces,
 )
 from argus.api.dependencies import current_user
-from argus.api.guest_access import registered_account_context, store_account_context
 from argus.api.main import app
 from argus.api.schemas import OnboardingState, User
 from argus.domain.business.access import InMemoryAccessStore

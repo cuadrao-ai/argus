@@ -6,7 +6,7 @@ import type { ChatRequestSessionController } from "@/lib/chat-request-session";
 
 export function useChatAccountBoundary(userId: string | null, requests: ChatRequestSessionController, clearView: () => void) {
   const shared = useContext(SessionRecoveryContext);
-  const [recovery] = useState(() => shared ?? createSessionRecovery({ initialOwner: userId, allowAnonymous: true }));
+  const [recovery] = useState(() => shared ?? createSessionRecovery({ initialOwner: userId }));
   const state = useSessionRecoveryState(recovery, !shared && process.env.NEXT_PUBLIC_MOCK_AUTH !== "true");
   const owner = useRef(userId);
   const clear = useRef(clearView);

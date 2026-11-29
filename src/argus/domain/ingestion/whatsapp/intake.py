@@ -214,7 +214,6 @@ class WhatsAppIntake:
         max_bytes: int,
         send_enabled: Callable[[], bool] = lambda: True,
         reply_codec: ReplyGroupCodec | None = None,
-        reply_group_wait_seconds: int = 60,
     ) -> None:
         self.store, self.keys, self.media = store, keys, media
         self.destination, self.clock = destination, clock

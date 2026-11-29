@@ -31,7 +31,6 @@ type UseChatKeyboardShortcutsOptions = {
   isChatView: boolean;
   canManageConversation: boolean;
   conversationId: string | null;
-  isGuest: boolean;
   searchOverlayOpen: boolean;
   deleteConfirmationOpen: boolean;
   modalOpen: boolean;
@@ -86,7 +85,7 @@ export function useChatKeyboardShortcuts(
         if (!shortcut) return;
         if (shortcut.id === "keyboard_shortcuts") setKeyboardShortcutsOpen(true);
         else if (shortcut.id === "sidebar") current.setSidebarOpen(!current.sidebarOpen);
-        else if (shortcut.id === "settings" && !current.isGuest) setSettingsOpenRequest((value) => value + 1);
+        else if (shortcut.id === "settings") setSettingsOpenRequest((value) => value + 1);
         else if (shortcut.id === "search" && current.requestSearch) current.requestSearch();
         else if (!shortcut.run?.()) return;
         event.preventDefault();
@@ -160,7 +159,7 @@ export function useChatKeyboardShortcuts(
         current.setRecentsExpanded(nextState.recentsExpanded);
         return;
       }
-      if (matchesKeyboardShortcut("open_settings", event) && !current.isGuest) {
+      if (matchesKeyboardShortcut("open_settings", event)) {
         event.preventDefault();
         setIsRecentsQuickPeekOpen(false);
         setSettingsOpenRequest((request) => request + 1);

@@ -72,7 +72,7 @@ export type BusinessDataSource = Readonly<{
   markPersonal: (id: string, version: number, personal: boolean, key: string) => Promise<BusinessDossier>;
   /** The accountant answers whether a personal receipt with a fiscal number goes into the 606. */
   decideFiscalInclusion: (id: string, version: number, include: boolean, key: string) => Promise<BusinessDossier>;
-  receiptSource: (id: string) => Promise<Blob>;
+  receiptSource: typeof api.fetchBusinessReceiptSource;
   expenses: (from: string, to: string | null) => Promise<BusinessExpense[]>;
   expense: (id: string) => Promise<BusinessExpenseDetail>;
   search: (query: string) => Promise<BusinessSearchResult>;

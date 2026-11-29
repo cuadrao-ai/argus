@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class MemoryAccountKind(str, Enum):
     REGISTERED = "registered"
-    GUEST = "guest"
 
 
 class MemorySubject(BaseModel):
