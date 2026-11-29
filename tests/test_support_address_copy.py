@@ -1,4 +1,4 @@
-"""Each app copies the one support-address file during its own build."""
+"""Both apps import the one support-address package. No build copies it."""
 
 from __future__ import annotations
 
@@ -8,52 +8,79 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "shared/cuadrao_shared/support_contact.json"
-RELATIVE = {
-    "web": "lib/support-contact.local.json",
-    "marketing": "lib/email/support-contact.local.json",
+PACKAGE_IMPORT = "@cuadrao/shared/support-contact.json"
+READERS = {
+    "web": "lib/support-email.ts",
+    "marketing": "lib/email/account-layout.ts",
 }
-
-
-def _destination(app: str) -> str:
-    return f"{app}/{RELATIVE[app]}"
+GENERATORS = (
+    "scripts/emails/sync-layout.mjs",
+    "scripts/emails/sync-business-closed.ts",
+    "scripts/emails/sync-business-invite.ts",
+    "scripts/emails/sync-business-transfer.ts",
+    "scripts/emails/sync-existing-account.ts",
+)
 
 
 def test_each_app_declares_the_shared_package() -> None:
     manifest = json.loads((ROOT / "shared" / "package.json").read_text(encoding="utf-8"))
     assert manifest["name"] == "@cuadrao/shared"
-    for app in RELATIVE:
+    assert manifest["exports"]["./support-contact.json"].endswith("support_contact.json")
+    for app in READERS:
         package = json.loads((ROOT / app / "package.json").read_text(encoding="utf-8"))
         assert package["dependencies"]["@cuadrao/shared"] == "file:../shared"
+        assert "link-shared-package.mjs" in package["scripts"]["postinstall"]
 
 
-def test_each_app_copies_the_support_address_inside_its_root() -> None:
-    for app in RELATIVE:
+def test_apps_import_the_package_instead_of_a_build_copy() -> None:
+    for app, reader in READERS.items():
+        text = (ROOT / app / reader).read_text(encoding="utf-8")
+        assert PACKAGE_IMPORT in text
+        assert "support-contact.local.json" not in text
         package = json.loads((ROOT / app / "package.json").read_text(encoding="utf-8"))
-        prebuild = package["scripts"]["prebuild"]
-        assert "copy-support-address.mjs" in prebuild
-        script = ROOT / app / "scripts" / "copy-support-address.mjs"
-        assert script.is_file()
-        text = script.read_text(encoding="utf-8")
-        assert "support_contact.json" in text
-        assert RELATIVE[app].rsplit("/", 1)[-1] in text
-        ignore = (ROOT / app / ".gitignore").read_text(encoding="utf-8")
-        assert RELATIVE[app].rsplit("/", 1)[-1] in ignore
+        scripts = " ".join(package["scripts"].values())
+        assert "copy-support-address" not in scripts
+        assert not (ROOT / app / "scripts" / "copy-support-address.mjs").exists()
 
 
-def test_support_address_copies_are_not_committed() -> None:
-    tracked = set(
-        subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
-        .decode()
-        .split("\0")
-    )
-    for destination in map(_destination, RELATIVE):
-        assert destination not in tracked
-        check = subprocess.run(
-            ["git", "check-ignore", "-q", "--", destination],
+def test_email_generators_check_without_the_copied_json(tmp_path: Path) -> None:
+    hidden = ROOT / "marketing" / "node_modules" / "@cuadrao"
+    parked = tmp_path / "marketing-cuadrao"
+    if hidden.exists():
+        hidden.rename(parked)
+    copies = []
+    for app, relative in (
+        ("web", "lib/support-contact.local.json"),
+        ("marketing", "lib/email/support-contact.local.json"),
+    ):
+        path = ROOT / app / relative
+        if path.exists():
+            dest = tmp_path / f"{app}-copy.json"
+            path.rename(dest)
+            copies.append((path, dest))
+    try:
+        linked = subprocess.run(
+            ["node", "shared/link-shared-package.mjs"],
             cwd=ROOT,
+            capture_output=True,
+            text=True,
             check=False,
         )
-        assert check.returncode == 0
+        assert linked.returncode == 0, linked.stderr
+        for generator in GENERATORS:
+            checked = subprocess.run(
+                ["bun", "--no-env-file", generator, "--check"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert checked.returncode == 0, f"{generator}\n{checked.stderr}"
+    finally:
+        for path, dest in copies:
+            dest.rename(path)
+        if parked.exists():
+            parked.rename(hidden)
 
 
 def test_committed_support_address_string_has_one_configuration_source() -> None:
