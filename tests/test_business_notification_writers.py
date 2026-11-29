@@ -31,20 +31,18 @@ def rig(monkeypatch):
 
 
 @pytest.mark.parametrize("resolution", ["accept", "revoke"])
-def test_invitation_is_once_and_resolves(rig, resolution):
+def test_invite_state_follows_the_one_rule_and_writes_no_notice(rig, resolution):
     notices, access, _, owner, other, space = rig
     _, listing = access.give(space, owner, "other@example.test")
-    access.give(space, owner, "other@example.test")
-    items = _rows(notices, space, other)
-    assert len(items) == 1
-    assert items[0].kind == "invitation_received"
-    assert items[0].subject_id == listing.invites[0].id
-    assert _rows(notices, space, owner) == []
+    invite_id = listing.invites[0].id
+    assert [item["id"] for item in access.invitations_for(other)] == [invite_id]
+    assert _rows(notices, space, other) == _rows(notices, space, owner) == []
     if resolution == "accept":
-        access.accept_invite(other, space, listing.invites[0].id)
+        access.accept_invite(other, space, invite_id)
     else:
-        access.revoke_invite(space, owner, listing.invites[0].id)
-    assert _rows(notices, space, other)[0].resolved_at is not None
+        access.revoke_invite(space, owner, invite_id)
+    assert access.invitations_for(other) == ()
+    assert _rows(notices, space, other) == _rows(notices, space, owner) == []
 
 
 @pytest.mark.parametrize("status", ["authorized", "blocked"])

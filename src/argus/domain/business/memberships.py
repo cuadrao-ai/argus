@@ -15,7 +15,6 @@ from argus.domain.business.invite_sends import (
     InviteSendLimits,
     resend_refusal,
 )
-from argus.domain.business.notifications.events import invitation_changed
 from argus.domain.business.roles import (
     ROLE_PERMISSIONS,
     BusinessRole,
@@ -193,9 +192,6 @@ class PostgresMembershipCommands:
                 email,
             ),
         ).fetchone()
-        invitation_changed(db, space_id, invite[0])
-        if pending:
-            invitation_changed(db, space_id, pending[0])
         remember_command(db, space_id, owner_id, command_key, email, role, invite[0])
         _record(
             db,
@@ -255,8 +251,6 @@ class PostgresMembershipCommands:
                     " select space_id,%s,email,requested_role,clock_timestamp()+%s,recipient_id,target_grant_id,target_version,id from public.business_access_invites where id=%s returning id::text",
                     (owner_id, INVITE_LIFETIME, invite_id),
                 ).fetchone()
-                invitation_changed(db, space_id, invite_id)
-                invitation_changed(db, space_id, replacement[0])
             return self._list(db, space_id, owner_id)
 
     def revoke_grant(
@@ -396,7 +390,6 @@ class PostgresMembershipCommands:
                     action="revoke_invite", invite_id=UUID(invite_id), email=row[0]
                 ),
             )
-            invitation_changed(db, space_id, invite_id)
             return True
 
     def accept_invites(self, user_id: str) -> int:
@@ -482,7 +475,6 @@ class PostgresMembershipCommands:
                     email=row[1],
                 ),
             )
-            invitation_changed(db, space_id, invite_id)
             return grant
 
     def admits_email(self, email: str) -> bool:
