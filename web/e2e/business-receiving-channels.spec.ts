@@ -44,6 +44,18 @@ async function setup(page: Page, available: boolean, history = false, language: 
   return { requests, historyRequests, errors };
 }
 
+const businesses = [
+  { space_id: "ferreteria", name: "Ferretería Los Pinos", tax_id: { type: "rnc", value: "131456782" } },
+  { space_id: "colmado", name: "Colmado Doña Fefa", tax_id: { type: "cedula", value: "00112345678" } },
+  { space_id: "clinica", name: "Clínica Dental Sonrisa", tax_id: { type: "rnc", value: "130987654" } },
+];
+
+const heldFiles = (count: number) => Array.from({ length: count }, (_, index) => ({
+  id: `held-${index}`, reason: "no_buyer_rnc", reading: false, media_type: "application/pdf",
+  held_at: "2026-11-23T10:00:00Z", expires_at: "2026-11-30T10:00:00Z",
+  preview_url: `/api/v1/whatsapp/held-files/held-${index}/preview`,
+}));
+
 for (const width of [1440, 390]) {
   for (const theme of ["light", "dark"] as const) test.describe(`linked number in ${theme} at ${width}px`, () => {
     test.use({ hasTouch: width === 390 });
@@ -54,11 +66,6 @@ for (const width of [1440, 390]) {
       await page.clock.setFixedTime(new Date("2026-11-23T12:00:00Z"));
       let count = 3;
       let linked = true;
-      const businesses = [
-        { space_id: "ferreteria", name: "Ferretería Los Pinos", tax_id: { type: "rnc", value: "131456782" } },
-        { space_id: "colmado", name: "Colmado Doña Fefa", tax_id: { type: "cedula", value: "00112345678" } },
-        { space_id: "clinica", name: "Clínica Dental Sonrisa", tax_id: { type: "rnc", value: "130987654" } },
-      ];
       await page.route(url => url.pathname.endsWith("/api/v1/whatsapp/link"), route => {
         if (route.request().method() === "DELETE") {
           linked = false;
@@ -108,11 +115,7 @@ for (const width of [1440, 390]) {
         expect(Math.abs(sentence.y + sentence.height / 2 - action.y - action.height / 2)).toBeLessThan(1);
       }
       await capture("linked");
-      const files = Array.from({ length: count }, (_, index) => ({
-        id: `held-${index}`, reason: "no_buyer_rnc", reading: false, media_type: "application/pdf",
-        held_at: "2026-11-23T10:00:00Z", expires_at: "2026-11-30T10:00:00Z",
-        preview_url: `/api/v1/whatsapp/held-files/held-${index}/preview`,
-      }));
+      const files = heldFiles(count);
       await page.route("**/api/v1/whatsapp/held-files", route =>
         route.fulfill({ json: { files, receiving_businesses: businesses } }));
       await held.click();
@@ -167,6 +170,36 @@ for (const width of [1440, 390]) {
       }
       expect(observed.errors).toEqual([]);
     });
+  });
+
+  for (const moment of ["opens", "fills"] as const) test(`Escape in the frame the held list ${moment} returns to the number at ${width}px`, async ({ page }) => {
+    const words = english.settings.whatsapp;
+    const observed = await setup(page, false, false, "en");
+    await page.route(url => url.pathname.endsWith("/api/v1/whatsapp/link"), route => route.fulfill({ json: { ...whatsappDisclosure.en,
+      linked: true, last4: "4821", linked_at: "2026-11-12T12:00:00Z", reply_language: "en", receiving_businesses: businesses, held_count: 3 } }));
+    await page.route("**/api/v1/whatsapp/held-files", route => route.fulfill({ json: { files: heldFiles(3), receiving_businesses: businesses } }));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/biz?view=inbox");
+    await page.getByTestId("header-profile-trigger").click();
+    await page.getByTestId("profile-menu-settings").click();
+    await page.getByRole("button", { name: "WhatsApp", exact: true }).click();
+    const held = page.getByRole("button", { name: words.held_title, exact: true });
+    await expect(held).toBeVisible();
+    // A runner key press cannot be aimed at the gap between a commit and its effects. A MutationObserver runs in that gap.
+    await page.evaluate(({ label, moment }) => {
+      const observer = new MutationObserver(() => {
+        const ready = moment === "opens" ? !document.querySelector(`button[aria-label="${label}"]`) : document.querySelector(`ul[aria-label="${label}"] > li`);
+        if (!ready) return;
+        observer.disconnect();
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }, { label: words.held_title, moment });
+    await held.click();
+    await expect(held).toBeFocused();
+    await expect(page.getByRole("button", { name: words.unlink })).toBeVisible();
+    await expect(page.getByRole("list", { name: words.held_title })).toHaveCount(0);
+    expect(observed.errors).toEqual([]);
   });
 
   test(`unavailable channels have no intake offers or requests at ${width}px`, async ({ page }, info) => {
