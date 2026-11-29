@@ -66,6 +66,11 @@ def freeze_new_york_clock(monkeypatch):
 
     def freeze(at: datetime) -> None:
         assert at.tzinfo is not None, "freeze the clock at an aware instant"
+        import sys
+
+        receipt_stub = sys.modules.get("tests.business.receipt_stub")
+        if receipt_stub is not None:
+            receipt_stub.reset_receipt_clock()
 
         class _Frozen(datetime):
             @classmethod
@@ -75,6 +80,19 @@ def freeze_new_york_clock(monkeypatch):
         monkeypatch.setattr(new_york_clock, "datetime", _Frozen)
 
     return freeze
+
+
+@pytest.fixture(autouse=True)
+def reset_receipt_clock_each_test():
+    import sys
+
+    receipt_stub = sys.modules.get("tests.business.receipt_stub")
+    if receipt_stub is not None:
+        receipt_stub.reset_receipt_clock()
+    yield
+    receipt_stub = sys.modules.get("tests.business.receipt_stub")
+    if receipt_stub is not None:
+        receipt_stub.reset_receipt_clock()
 
 
 @pytest.fixture(autouse=True)
