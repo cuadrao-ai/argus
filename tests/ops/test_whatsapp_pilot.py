@@ -335,3 +335,14 @@ def test_offline_report_identifies_only_the_number_suffix(
     assert json.loads(captured.out)["number_id_reference"] == reference
     assert NUMBER not in captured.out + captured.err
     assert TOKEN not in captured.out + captured.err
+
+
+def test_offline_configuration_blocks_outbound_without_the_ingestion_key(monkeypatch, capsys):
+    from tests.ingestion.whatsapp_support import ENV
+
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", "true")
+    monkeypatch.setenv("CUADRAO_INGESTION_SECRET_KEY", "")
+    assert pilot.main([]) == 2
+    assert json.loads(capsys.readouterr().out)["configuration"] == "blocked"

@@ -184,11 +184,18 @@ def test_one_read_no_business_charge_import_event_or_record(linked_desk):
         ).fetchone() == (0,)
 
 
-def test_cap_resumes_next_santo_domingo_day(linked_desk):
+def worker_without_transport(monkeypatch):
+    monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", "false")
+    for suffix in ("VERIFY_TOKEN", "APP_SECRET", "ACCESS_TOKEN", "SENDER_KEY", "NUMBER_ID"):
+        monkeypatch.delenv("CUADRAO_WHATSAPP_" + suffix, raising=False)
+
+
+def test_cap_resumes_next_santo_domingo_day(linked_desk, monkeypatch):
     desk = linked_desk
     from argus.domain.ingestion.email_intake.budget import next_business_day
 
     first, waiting = upload(desk), upload(desk)
+    worker_without_transport(monkeypatch)
     assert read(desk, first) == "prepared"
     assert read(desk, waiting) == HELD_READ_REFUSAL
     assert desk.extractor.calls == 1
@@ -258,10 +265,11 @@ def test_concurrent_held_charges_obey_cap(pool, users):
     assert results.count(HELD_READ_REFUSAL) == 2
 
 
-def test_expiry_old_new_objects_and_second_run(desk):
+def test_expiry_old_new_objects_and_second_run(desk, monkeypatch):
     old = upload(desk)
     desk.now += PURGE_AFTER + timedelta(seconds=1)
     newer = upload(desk)
+    worker_without_transport(monkeypatch)
     HeldFileExpiry(desk.pool, desk.objects, clock=lambda: desk.now).tick()
     assert (
         desk.service.store.draft(user_id=desk.owner, connection_id=old.connection_id)
