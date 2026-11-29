@@ -6236,6 +6236,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/receipts/{receipt_id}/preview:
+    get:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: receipt_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Inline receipt preview for a live Business read grant.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Missing read permission or a grant that is no longer live.
+        '404':
+          description: Receipt unavailable in the selected Business.
+        '422':
+          description: Unsupported preview format or unavailable source.
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/receipts/{receipt_id}/read:
     post:
       tags:
@@ -16737,6 +16787,11 @@ components:
             type: string
           type: array
           default: []
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -16746,6 +16801,7 @@ components:
       - connection_id
       - filename
       - media_type
+      - preview_media_type
     AuthorizeResponse:
       properties:
         authorization_url:
@@ -19547,6 +19603,11 @@ components:
         received_at:
           type: string
           format: date-time
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -19555,6 +19616,7 @@ components:
       - media_type
       - channel
       - received_at
+      - preview_media_type
     ConditionalPayoff:
       properties:
         state:
@@ -30283,6 +30345,11 @@ components:
           - type: string
             format: date
           - type: 'null'
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30308,6 +30375,7 @@ components:
       - version
       - evidence
       - missing_fields
+      - preview_media_type
     ReceiptEvidence:
       properties:
         merchant:
@@ -30554,6 +30622,11 @@ components:
         personal_editable:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30576,6 +30649,7 @@ components:
       - currency
       - category_id
       - account_id
+      - preview_media_type
     ReceiptLimits:
       properties:
         max_bytes:
@@ -30882,6 +30956,11 @@ components:
         personal_editable:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30904,6 +30983,7 @@ components:
       - currency
       - category_id
       - account_id
+      - preview_media_type
     ReceivingBusiness:
       properties:
         space_id:
@@ -33911,6 +33991,11 @@ components:
         restore_available:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -33920,6 +34005,7 @@ components:
       - media_type
       - size_bytes
       - state
+      - preview_media_type
       description: 'A supporting file of a record: on it now (``linked``), or taken off and
 
         still restorable (``unlinked``). An erased file is not listed.'
