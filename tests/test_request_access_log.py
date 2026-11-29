@@ -1,5 +1,3 @@
-"""One access line per request, with the route template and no caller data."""
-
 from __future__ import annotations
 
 import importlib

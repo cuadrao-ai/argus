@@ -1,5 +1,3 @@
-"""One access line per completed HTTP request."""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
@@ -12,7 +10,6 @@ UNMATCHED_ROUTE = "unmatched"
 
 
 def route_template(scope: dict[str, Any]) -> str:
-    # The matched route template only. The raw path is caller data.
     route = scope.get("route")
     path = getattr(route, "path", None)
     if isinstance(path, str) and path:
@@ -48,13 +45,11 @@ class RequestAccessLogMiddleware:
             await self.app(scope, receive, send_with_status)
         finally:
             duration_ms = max(0, int((perf_counter() - started) * 1000))
-            # The line is the argument, so a route template's braces stay literal.
             logger.info(
-                "{}",
                 access_line(
                     str(scope.get("method", "")),
                     route_template(scope),
                     status,
                     duration_ms,
-                ),
+                )
             )
