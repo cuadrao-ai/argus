@@ -91,6 +91,7 @@ CASES = {
     "ci-workflow-defines-marketing-job": ([".github/workflows/ci.yml"], EVERY),
     "other-workflow": ([f".github/workflows/{FAKE.word()}.yml"], HEAVY),
     "selection-script-selects-marketing": ([".github/docs-only-changes.sh"], EVERY),
+    "shared-package": (["shared/cuadrao_shared/support_contact.json"], EVERY),
     "docs-only": ([f"docs/{FAKE.word()}.md", "docs/api/openapi.yaml"], DOCS),
     "native-only": (
         [f"ios/{FAKE.word()}.swift", f"mobile/android/{FAKE.word()}.kt"],
