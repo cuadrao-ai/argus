@@ -78,7 +78,7 @@ def test_database_workers_each_own_a_disposable_database_and_auth_runs_once() ->
     assert "ARGUS_DISPOSABLE_DATABASE_URL=$DB_URL" in start["run"]
     assert "ARGUS_DISPOSABLE_DATABASE_URL" not in WORKFLOW["env"]
     auth = next(
-        s for s in job["steps"] if s["name"] == "Run required local anonymous Auth matrix"
+        s for s in job["steps"] if s["name"] == "Run required local registered Auth matrix"
     )
     assert auth["if"] == "matrix.supabase-cli == 'pinned' && matrix.shard == 0"
     assert "scripts/qa/assert_pytest_gate.py" in auth["run"]

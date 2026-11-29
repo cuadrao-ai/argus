@@ -1,24 +1,3 @@
-export function guestAccessEnabledFromEnv(value: string | undefined): boolean {
-  if (value === undefined || value.trim() === "") return true;
-  const normalized = value.trim().toLowerCase();
-  if (["1", "true", "yes", "on"].includes(normalized)) return true;
-  return false;
-}
-
-export const guestAccessEnabled = guestAccessEnabledFromEnv(
-  process.env.NEXT_PUBLIC_GUEST_ACCESS_ENABLED,
-);
-
-// Business is the only web app. Unset is on. The string "false" restores the
-// consumer web (root, guest chat, and /chat).
-export function businessOnlyWebFromEnv(value: string | undefined): boolean {
-  return value !== "false";
-}
-
-export const businessOnlyWebEnabled = businessOnlyWebFromEnv(
-  process.env.NEXT_PUBLIC_BUSINESS_ONLY_WEB,
-);
-
 // Statement match cards. Default off.
 // CUADRAO wins when both names are set.
 export const businessBankMatchingEnabled = (() => {

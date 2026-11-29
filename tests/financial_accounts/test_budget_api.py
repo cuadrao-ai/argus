@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from financial_accounts.conftest import ALICE, BOB, GUEST
+from financial_accounts.conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 def test_budget_http_contract_replay_duplicate_scope_and_owner_isolation(client):
@@ -43,7 +43,7 @@ def test_budget_http_contract_replay_duplicate_scope_and_owner_isolation(client)
         "/api/v1/financial-search?kind=budget&q=groceries", headers=headers
     ).json()["items"][0]
     assert hit["kind"] == "budget" and hit["budget"]["id"] == bid
-    for owner, status in [(BOB, 404), (GUEST, 403)]:
+    for owner, status in [(BOB, 404), (ANONYMOUS_TOKEN, 401)]:
         h = {"Authorization": f"Bearer {owner}", "Idempotency-Key": str(uuid4())}
         assert client.get(path + "/" + bid, headers=h).status_code == status
         assert (

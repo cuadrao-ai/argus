@@ -282,11 +282,11 @@ def test_edit_with_restricted_content_is_rejected_and_record_unchanged(
     assert records[0]["value"] == "Show assumptions before results."
 
 
-def test_guest_denial_still_precedes_assessment(memory_api, flag_on) -> None:
+def test_anonymous_session_denial_precedes_assessment(memory_api, flag_on) -> None:
     """The account gate runs before the assessor for every endpoint."""
 
     def _exploding_classifier(_content: str) -> MemorySensitivityVerdict:
-        raise AssertionError("classifier must not run for a guest")
+        raise AssertionError("classifier must not run for an anonymous session")
 
     configure_memory_service(cast(MemoryService, _ExplodingMemoryService()))
     configure_sensitivity_classifier(_exploding_classifier)
@@ -296,6 +296,6 @@ def test_guest_denial_still_precedes_assessment(memory_api, flag_on) -> None:
             call.method,
             call.path,
             json=call.json,
-            headers=memory_api.guest_headers,
+            headers=memory_api.anonymous_headers,
         )
-        assert response.status_code == 403, (call.operation, response.text)
+        assert response.status_code == 401, (call.operation, response.text)

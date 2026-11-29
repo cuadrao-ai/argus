@@ -106,7 +106,6 @@ export function AnswerDossierView({
     onSaved: (decision) => { setSavedState(decision.decision_state); onDecisionSaved?.(decision); },
   });
   const computedAt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(dossier.computed_at));
-  // Decisions are for registered accounts; a guest sees no affordance here.
   const startDecision = () => draft.setOpen(!draft.open);
   const calculations = (stored.length > 0 ? stored : [null]).map((card, index) => {
     const panel = panels[index];

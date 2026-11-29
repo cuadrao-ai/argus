@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import base64
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-from argus.api.guest_access import (
-    AccountContext,
-    guest_capabilities,
+from argus.api.account_access import (
     registered_account_context,
     store_account_context,
 )
@@ -45,19 +43,6 @@ def _user(email: str | None) -> User:
 def _registered(request):  # noqa: ANN001, ANN202
     store_account_context(request, registered_account_context(USER_ID))
     return _user("person@example.com")
-
-
-def _guest(request):  # noqa: ANN001, ANN202
-    store_account_context(
-        request,
-        AccountContext(
-            kind="guest",
-            user_id=USER_ID,
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-            capabilities=guest_capabilities(),
-        ),
-    )
-    return _user(None)
 
 
 @pytest.fixture
@@ -127,19 +112,6 @@ def test_form_post_is_refused(enabled) -> None:  # noqa: ANN001
         response = client.post(URL, data={"confirm": "true"})
     assert response.status_code == 422
     service.delete_account.assert_not_called()
-
-
-def test_a_guest_is_deleted_by_the_same_command(enabled) -> None:  # noqa: ANN001
-    service = MagicMock()
-    service.delete_account.return_value = DeletionOutcome(status="done", pending=[])
-    with (
-        patch.object(account_route, "deletion_requester", _guest),
-        patch.object(account_route, "account_deletion_service", return_value=service),
-    ):
-        response = client.post(URL, json={"confirm": True})
-    assert response.status_code == 200
-    assert response.json() == {"status": "done", "pending": []}
-    service.delete_account.assert_called_once_with(user_id=USER_ID)
 
 
 @pytest.mark.parametrize(
@@ -645,17 +617,6 @@ def test_check_gives_any_other_refusal_no_business_fields(enabled) -> None:  # n
         "blockers": [{"kind": "not_allowed"}],
         "notices": [],
     }
-
-
-def test_check_works_for_a_guest_session(enabled) -> None:  # noqa: ANN001
-    with (
-        patch.object(account_route, "deletion_requester", _guest),
-        patch.object(
-            account_route, "account_deletion_service", return_value=_checking([])
-        ),
-    ):
-        response = client.get(CHECK_URL)
-    assert response.json() == {"allowed": True, "blockers": [], "notices": []}
 
 
 @pytest.mark.parametrize("construction_error", [None, RuntimeError("unavailable")])

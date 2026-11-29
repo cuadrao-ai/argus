@@ -93,7 +93,7 @@ def test_admin_role_without_flag_stays_unavailable(memory_api) -> None:
     assert response.json()["code"] == "personalization_memory_unavailable"
 
 
-def test_guests_never_reach_the_role_lookup(memory_api, flag_on) -> None:
+def test_anonymous_sessions_never_reach_the_role_lookup(memory_api, flag_on) -> None:
     memory_api.gateway.private_alpha_role_for_email.reset_mock()
     configure_memory_service(cast(MemoryService, _ExplodingMemoryService()))
 
@@ -102,15 +102,15 @@ def test_guests_never_reach_the_role_lookup(memory_api, flag_on) -> None:
             call.method,
             call.path,
             json=call.json,
-            headers=memory_api.guest_headers,
+            headers=memory_api.anonymous_headers,
         )
-        assert response.status_code == 403, (call.operation, response.text)
+        assert response.status_code == 401, (call.operation, response.text)
 
     availability = memory_api.client.get(
         "/api/v1/memory/availability",
-        headers=memory_api.guest_headers,
+        headers=memory_api.anonymous_headers,
     )
-    assert availability.status_code == 403
+    assert availability.status_code == 401
     assert memory_api.gateway.private_alpha_role_for_email.call_count == 0
 
 

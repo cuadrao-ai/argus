@@ -45,8 +45,6 @@ export const STORAGE_REGISTRY = {
   // Whether every switch shows its Sí and No words, until the account keeps the choice.
   "cuadrao:switch_labels": "appearance",
   "argus:command_palette_layout": "layout",
-  "argus:guest-hint:confirmation:v1": "tips",
-  "argus:guest-hint:result:v1": "tips",
   "argus:feedback-ask:v1": "tips",
   "argus.memoryOptOutConversations.v1": "temporary",
   "argus:daily-cap-notice:v1": "temporary",

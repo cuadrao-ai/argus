@@ -4,24 +4,18 @@ import type { RecoveryDisplay } from "./chat-recovery-display";
 import { DAILY_CAP_RECOVERY_CODE } from "./daily-cap-reset-time";
 import { parseRetryAfterSeconds } from "./retry-after";
 
-export const GUEST_COMPUTE_CLAIM_UNAVAILABLE_CODE =
-  "guest_compute_claim_unavailable";
-
 export const REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE =
   "registered_compute_claim_unavailable";
 
-type ComputeClaimUnavailableCode =
-  | typeof GUEST_COMPUTE_CLAIM_UNAVAILABLE_CODE
-  | typeof REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE;
+type ComputeClaimUnavailableCode = typeof REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE;
 
-export const GUEST_COMPUTE_CLAIM_RETRY_IN_KEY =
-  "chat.recovery.guest_compute_claim_retry_in";
+export const COMPUTE_CLAIM_RETRY_IN_KEY =
+  "chat.recovery.compute_claim_retry_in";
 
 export function isComputeClaimUnavailable(
   code: string | null | undefined,
 ): code is ComputeClaimUnavailableCode {
-  return code === GUEST_COMPUTE_CLAIM_UNAVAILABLE_CODE ||
-    code === REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE;
+  return code === REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE;
 }
 
 export function localizedComputeClaimMessage(

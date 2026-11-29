@@ -13,7 +13,7 @@ import {
   profileNameExceeds,
   profileNameLength,
 } from "../lib/profile-names";
-import type { ApiUser, UserResponse } from "../lib/guest-account";
+import type { ApiUser, UserResponse } from "../lib/account-types";
 
 const root = join(import.meta.dir, "..");
 const source = (relativePath: string) =>
@@ -77,7 +77,6 @@ const user = (overrides: Partial<ApiUser> = {}): ApiUser => ({
 const account = (overrides: Partial<ApiUser> = {}): UserResponse => ({
   user: user(overrides),
   account_kind: "registered",
-  guest: null,
   capabilities: {
     can_create_additional_conversation: true,
     can_manage_conversation: true,
@@ -130,7 +129,7 @@ describe("a saved profile reaches the greeting", () => {
     expect(greetingNameFor(saved)).toBe("Alex");
   });
 
-  test("a guest with no profile resolves to the nameless pool", () => {
+  test("a missing profile resolves to the nameless pool", () => {
     expect(greetingNameFor(null)).toBeNull();
     expect(greetingNameFor(account({ preferred_name: undefined }))).toBeNull();
   });

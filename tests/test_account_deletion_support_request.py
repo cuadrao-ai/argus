@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-from argus.api.guest_access import registered_account_context, store_account_context
+from argus.api.account_access import registered_account_context, store_account_context
 from argus.api.main import app
 from argus.api.routers import account as account_route
 from argus.api.schemas import User

@@ -1765,7 +1765,7 @@ describe("Argus Alpha frontend contract", () => {
     expect(palette).toContain("const isRecentsMode =");
     expect(historyEffect).toContain("!isRecentsMode");
     expect(historyEffect).toContain(
-      "[chatAvailable, isGuest, isRecentsMode, retryNonce, searchSurface, surface]",
+      "[chatAvailable, isRecentsMode, retryNonce, searchSurface, surface]",
     );
     expect(historyRequestStart).toBeLessThan(
       palette.indexOf("const trimmed = query.trim()"),
@@ -2625,14 +2625,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(globals).toContain("cursor: not-allowed;");
   });
 
-  test("legacy auth routes redirect into the front door auth states", () => {
-    const login = readFileSync(join(root, "app/login/page.tsx"), "utf-8");
-    const signup = readFileSync(join(root, "app/signup/page.tsx"), "utf-8");
-
-    expect(login).toContain('redirect("/?auth=login")');
-    expect(signup).toContain('redirect("/?auth=signup")');
-  });
-
   test("account recovery and session controls expose localized dedicated surfaces", () => {
     const forgot = join(root, "app/auth/forgot-password/page.tsx");
     const recovery = join(root, "app/auth/recovery/page.tsx");
@@ -2694,7 +2686,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(page).toContain("router.replace(postAuthPath())");
     expect(page).toContain("skipAuthenticatedRedirect");
     expect(page).toContain("<CuadraoLockup width={268} />");
-    expect(page).toContain("font-display flex w-full max-w-sm");
   });
 
   test("landing front door adapts signup and login inline", () => {
@@ -2712,13 +2703,9 @@ describe("Argus Alpha frontend contract", () => {
     expect(sharedField).toContain("auth.password.hide");
     expect(page).toContain("signupWithEmail");
     expect(page).toContain("loginWithEmail");
-    expect(page).toContain(
-      'type AuthMode = "intro" | "request" | "signup" | "login"',
-    );
-    expect(page).toContain('updateAuthMode("request")');
-    expect(page).toContain('updateAuthMode("signup")');
-    expect(page).toContain('const showLogin = () => updateAuthMode("login")');
-    expect(page).toContain("acceptanceLinks(i18n.language)");
+    expect(page).toContain('type AuthMode = "signup" | "login"');
+    expect(page).toContain("onModeChange={updateAuthMode}");
+    expect(authForm).toContain("acceptanceLinks(i18n.language)");
     expect(page).not.toContain('href="/terms"');
     expect(page).not.toContain('href="/privacy"');
     expect(page).not.toContain('const authHref = "/chat"');
@@ -2793,9 +2780,7 @@ describe("Argus Alpha frontend contract", () => {
       "utf-8",
     );
 
-    expect(chat).toMatch(
-      /\(!isGuest \|\| canUseOmnisearch\) &&\s*searchOverlayOpen/,
-    );
+    expect(chat).toContain("{searchOverlayOpen && (");
     expect(sidebar).not.toContain("strategiesEnabled");
     expect(sidebar).toContain("showSearch");
     expect(sidebar).toContain("{showSearch && (");

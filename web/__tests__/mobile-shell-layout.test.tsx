@@ -419,11 +419,6 @@ describe("mobile top bar", () => {
     expect(chatInterface).toContain("workspace?.headerSearch && !mobileShell.isBelowTablet ? (");
   });
 
-  test("the drawer does not carry guest settings", () => {
-    expect(chatInterface).toContain("guestSettings={null}");
-    expect(chatInterface).not.toContain('placement="drawer"');
-  });
-
   test("the rail preference entry is absent in drawer mode, not greyed, and present in Business", () => {
     expect(chatSidebar).toContain(
       "const railPreference = isDrawer ? undefined : sidebarPreference;",

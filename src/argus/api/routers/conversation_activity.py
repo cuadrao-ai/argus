@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from argus.api import state as api_state
@@ -11,7 +9,6 @@ from argus.api.conversation_activity import (
 )
 from argus.api.conversation_surface import refuse_business_under_grant
 from argus.api.dependencies import current_user, problem
-from argus.api.guest_access import account_context
 from argus.api.schemas import (
     Conversation,
     ConversationActivity,
@@ -59,14 +56,6 @@ def _visible_conversation(
     ):
         raise _not_found(request)
 
-    context = account_context(request)
-    if context.kind == "guest" and gateway is not None:
-        workspace = gateway.get_active_guest_workspace(
-            user_id=user.id,
-            at=datetime.now(timezone.utc),
-        )
-        if workspace is None or workspace.conversation_id != conversation_id:
-            raise _not_found(request)
     return Conversation.model_validate(conversation)
 
 
@@ -100,7 +89,7 @@ def get_conversation_activity(
     response_model=ConversationActivity,
     responses={
         403: {
-            "description": "A guest cannot manually mark a task unread.",
+            "description": "Business chat activity requires owner access.",
             "content": _ERROR_CONTENT,
         },
         404: {
@@ -122,17 +111,6 @@ def patch_conversation_activity(
     # Chat is the owner's: a chosen client grant is refused on a Business conversation.
     refuse_business_under_grant(request, user_id=user.id, conversation_id=conversation_id)
     _visible_conversation(request=request, user=user, conversation_id=conversation_id)
-    context = account_context(request)
-    if payload.action == "mark_unread" and context.kind == "guest":
-        raise problem(
-            request,
-            status_code=403,
-            code="account_conversion_required",
-            title="Account Required",
-            detail="Sign in to mark a conversation unread.",
-            context={"reason": "mark_unread"},
-        )
-
     cursor_source = None
     if isinstance(payload, ConversationActivityMarkRead):
         cursor = payload.through_attention_cursor

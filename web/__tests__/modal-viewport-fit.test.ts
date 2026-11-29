@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 const webRoot = join(import.meta.dir, "..");
 
-describe("guest modal viewport fit", () => {
+describe("modal viewport fit", () => {
   test("keeps feedback inside the dynamic viewport and lets it grow to the screen", () => {
     const source = readFileSync(
       join(webRoot, "components/feedback/FeedbackDialog.tsx"),

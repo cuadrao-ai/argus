@@ -29,12 +29,6 @@ from argus.memory.contracts import (
     bind_sensitivity_assessment,
     memory_candidate_content_digest,
 )
-from argus.memory.conversion import (
-    MemoryConversionMode,
-    MemoryConversionPlan,
-    MemoryStateDigest,
-    plan_guest_conversion,
-)
 from argus.memory.index_policy import (
     INDEXABLE_CATEGORIES,
     IndexDecision,
@@ -91,8 +85,6 @@ __all__ = [
     "MemoryConsentActionReceipt",
     "MemoryConsentSettings",
     "MemoryControlResult",
-    "MemoryConversionMode",
-    "MemoryConversionPlan",
     "MemoryEdit",
     "MemoryDomainEvent",
     "MemoryEvalTraceSink",
@@ -114,7 +106,6 @@ __all__ = [
     "MemoryServiceConfig",
     "MemorySourceKind",
     "MemorySourceRef",
-    "MemoryStateDigest",
     "MemorySubject",
     "MemoryUsePurpose",
     "NoOpMemoryProvider",
@@ -142,6 +133,5 @@ __all__ = [
     "index_eligibility",
     "index_text",
     "memory_candidate_content_digest",
-    "plan_guest_conversion",
     "require_registered",
 ]

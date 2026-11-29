@@ -9,7 +9,6 @@ export type SessionRecoveryState =
 
 type RecoveryOptions = {
   initialOwner?: string | null;
-  allowAnonymous?: boolean;
   onIdentityChange?: (userId: string | null) => void;
   verifyAccess?: (userId: string, signal: AbortSignal) => Promise<AccessOutcome>;
 };
@@ -31,7 +30,7 @@ export async function classifyBusinessIdentity(
   }
 }
 
-export function createSessionRecovery({ initialOwner = null, allowAnonymous = false, onIdentityChange, verifyAccess }: RecoveryOptions = {}) {
+export function createSessionRecovery({ initialOwner = null, onIdentityChange, verifyAccess }: RecoveryOptions = {}) {
   let state: SessionRecoveryState = initialOwner
     ? { kind: "same-owner", userId: initialOwner, scope: 0, busy: false }
     : { kind: "pending", busy: false };
@@ -57,7 +56,7 @@ export function createSessionRecovery({ initialOwner = null, allowAnonymous = fa
   const supersedeCheck = () => { revision += 1; checking = false; signedOutDuringCheck = false; };
   const stopAccess = () => { access?.controller.abort(); access = null; };
   const userIdOf = (session: Session | null) => {
-    if (!session || (!allowAnonymous && session.user.is_anonymous)) return null;
+    if (!session || session.user.is_anonymous) return null;
     return session.user.id;
   };
   const retire = () => {

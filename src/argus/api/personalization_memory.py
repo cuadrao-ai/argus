@@ -1,8 +1,5 @@
 """Registered-only API gate for the personalization-memory subsystem.
 
-Every personalization-memory endpoint passes through one request-scoped gate:
-verified session, canonical account kind, Guest denial, then availability.
-A Guest is denied before any memory code, state, or event can exist.
 Availability requires all three of the default-off flag, an injected service,
 and an admin or developer private_alpha_allowlist role, so the surface stays
 invisible to ordinary registered accounts even in a flag-on environment.
@@ -19,7 +16,6 @@ from loguru import logger
 
 from argus.api import state as api_state
 from argus.api.dependencies import current_user, problem
-from argus.api.guest_access import account_context
 from argus.api.schemas import User
 from argus.memory.provider import MemoryRetrievalProvider
 from argus.memory.service import MemoryService, MemoryServiceConfig
@@ -205,26 +201,17 @@ def personalization_memory_unavailable_problem(request: Request) -> HTTPExceptio
 
 def require_memory_api_context(
     request: Request,
-    _user: User = Depends(current_user),  # noqa: B008
+    user: User = Depends(current_user),  # noqa: B008
 ) -> MemoryApiContext:
-    account = account_context(request)
-    if account.kind != "registered":
-        raise problem(
-            request,
-            status_code=403,
-            code="account_conversion_required",
-            title="Account Required",
-            detail="Create an account to use personalization memory.",
-        )
     service = memory_service()
     if (
         not personalization_memory_enabled()
         or service is None
-        or not memory_exposure_role_allowed(_user)
+        or not memory_exposure_role_allowed(user)
     ):
         raise personalization_memory_unavailable_problem(request)
     subject = MemorySubject(
-        owner_id=account.user_id,
+        owner_id=user.id,
         kind=MemoryAccountKind.REGISTERED,
     )
     return MemoryApiContext(

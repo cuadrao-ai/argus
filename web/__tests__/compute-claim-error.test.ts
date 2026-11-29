@@ -10,8 +10,7 @@ import { retryLastTurnChatActionFromAction } from "../lib/chat-retry-actions";
 import { discoveryCandidateMention } from "../lib/chat-discovery-sidecar";
 import {
   REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE,
-  GUEST_COMPUTE_CLAIM_RETRY_IN_KEY,
-  GUEST_COMPUTE_CLAIM_UNAVAILABLE_CODE,
+  COMPUTE_CLAIM_RETRY_IN_KEY,
   claimErrorKeepsLocalTranscript,
   claimErrorMessagePatch,
   claimErrorRetryAction,
@@ -162,10 +161,8 @@ describe("Retry-After parsing", () => {
   });
 });
 
-describe.each([
-  GUEST_COMPUTE_CLAIM_UNAVAILABLE_CODE,
-  REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE,
-] as const)("%s recovery", (claimCode) => {
+describe("registered claim recovery", () => {
+  const claimCode = REGISTERED_COMPUTE_CLAIM_UNAVAILABLE_CODE;
   test("maps the 503 claim code to English and es-419 catalogs", () => {
     const projected = chatHttpErrorDisplay(
       claimCode,
@@ -227,8 +224,8 @@ describe.each([
   test("new claim strings contain no em dash", () => {
     const keys = [
       `chat.recovery.${claimCode}`,
-      `${GUEST_COMPUTE_CLAIM_RETRY_IN_KEY}_one`,
-      `${GUEST_COMPUTE_CLAIM_RETRY_IN_KEY}_other`,
+      `${COMPUTE_CLAIM_RETRY_IN_KEY}_one`,
+      `${COMPUTE_CLAIM_RETRY_IN_KEY}_other`,
     ];
     for (const catalog of [enCatalog, esCatalog]) {
       for (const key of keys) {
@@ -444,16 +441,16 @@ describe.each([
 
   test("countdown labels localize without raw server text", () => {
     expect(
-      tFromCatalog(enCatalog)(GUEST_COMPUTE_CLAIM_RETRY_IN_KEY, { count: 1 }),
+      tFromCatalog(enCatalog)(COMPUTE_CLAIM_RETRY_IN_KEY, { count: 1 }),
     ).toBe("Retry in 1 second");
     expect(
-      tFromCatalog(enCatalog)(GUEST_COMPUTE_CLAIM_RETRY_IN_KEY, { count: 15 }),
+      tFromCatalog(enCatalog)(COMPUTE_CLAIM_RETRY_IN_KEY, { count: 15 }),
     ).toBe("Retry in 15 seconds");
     expect(
-      tFromCatalog(esCatalog)(GUEST_COMPUTE_CLAIM_RETRY_IN_KEY, { count: 1 }),
+      tFromCatalog(esCatalog)(COMPUTE_CLAIM_RETRY_IN_KEY, { count: 1 }),
     ).toBe("Reintentar en 1 segundo");
     expect(
-      tFromCatalog(esCatalog)(GUEST_COMPUTE_CLAIM_RETRY_IN_KEY, { count: 15 }),
+      tFromCatalog(esCatalog)(COMPUTE_CLAIM_RETRY_IN_KEY, { count: 15 }),
     ).toBe("Reintentar en 15 segundos");
   });
 });

@@ -1,23 +1,21 @@
 import { expect, test } from "bun:test";
 import { signupWithEmail } from "../lib/argus-api";
-import { registerGuestAccount } from "../lib/guest-api";
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
 
-test("web signup and guest signup post without an age confirmation", async () => {
+test("web signup posts without an age confirmation", async () => {
   const originalFetch = globalThis.fetch;
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   globalThis.fetch = (async (input, init) => {
     calls.push({ path: String(input), body: JSON.parse(String(init?.body)) });
-    return Response.json({ user: { id: "member" }, session: null, authenticated: true, account_kind: "guest" });
+    return Response.json({ user: { id: "member" }, session: null, authenticated: true, account_kind: "registered" });
   }) as typeof fetch;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   try {
     const signup = await signupWithEmail({ email: "adult@example.com", password: "password123", language: "en" });
-    await registerGuestAccount({ email: "adult@example.com", password: "password123", language: "en", source_conversation_id: "chat" });
-    const account = calls.filter(({ path }) => path.endsWith("/auth/signup") || path.endsWith("/auth/guest/signup"));
+    const account = calls.filter(({ path }) => path.endsWith("/auth/signup"));
     expect(signup.needsEmailConfirmation).toBe(true);
-    expect(account).toHaveLength(2);
+    expect(account).toHaveLength(1);
     for (const { body } of account) expect(body).not.toHaveProperty("age_confirmed_at");
   } finally { globalThis.fetch = originalFetch; }
 });

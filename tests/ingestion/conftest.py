@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 
 from tests.financial_accounts.conftest import (  # noqa: F401
     ALICE,
+    ANONYMOUS_TOKEN,
     BOB,
-    GUEST,
     gateway,
     identities,
     surface_env,

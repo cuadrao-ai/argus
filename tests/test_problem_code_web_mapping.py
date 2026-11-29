@@ -198,7 +198,6 @@ PINNED: dict[str, str] = {
     "fiscal_identity_conflict": "fiscal sandbox store: no web words yet",
     "fiscal_identity_missing": "fiscal sandbox: no web words yet",
     "fiscal_payload_changed": "fiscal sandbox store: no web words yet",
-    "guest_session_expired": "decided in AuthForm.tsx, guest-account.ts",
     "held_message_unavailable": "document service: no web words yet",
     "held_read_charge_missing": "document service: no web words yet",
     "idempotency_conflict": "decided in business-reporting-wire.ts, business.dossier.blocker.{code}",

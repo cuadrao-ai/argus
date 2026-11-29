@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { PanelShellProvider, type ChatShellBridge } from "@/components/chat/ChatWorkspace";
 import { useProfileUpdates } from "@/components/chat/useProfileUpdates";
-import type { UserResponse } from "@/lib/guest-account";
+import type { UserResponse } from "@/lib/account-types";
 
 const NO_SHELL: Partial<ChatShellBridge> = {};
 type Account = { member: string | null; dismissed: string[] | null };

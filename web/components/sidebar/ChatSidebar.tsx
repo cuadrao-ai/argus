@@ -127,14 +127,10 @@ export type ChatSidebarProps = {
   shortcutHintsSuppressed?: boolean;
   canManageConversation?: boolean;
   showProfileMenu?: boolean;
-  isGuest?: boolean;
-  guestExpiresAt?: string | null;
   /** Rail on desktop, off-canvas drawer below the mobile threshold. */
   variant?: SidebarVariant;
   /** Drawer only: the X in the sidebar header dismisses the panel. */
   onRequestClose?: () => void;
-  /** Guest settings entry point, which lives at the drawer bottom. */
-  guestSettings?: ReactNode;
   /** A workspace's own destinations, between Search and Recents. */
   primaryNav?: ReactNode;
   /** Rendered directly under the lockup, before any nav entry. */
@@ -192,11 +188,8 @@ export default function ChatSidebar({
   shortcutHintsSuppressed = false,
   canManageConversation = true,
   showProfileMenu = true,
-  isGuest = false,
-  guestExpiresAt = null,
   variant = "rail",
   onRequestClose,
-  guestSettings = null,
   primaryNav = null,
   headerSlot = null,
   headerMark = null,
@@ -204,7 +197,7 @@ export default function ChatSidebar({
   footerActions = null,
   profileSlot = null,
 }: ChatSidebarProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const chatAvailable = useChatAvailable();
   const workspace = useChatWorkspace();
   const workspaceShortcuts = workspace?.keyboardShortcuts;
@@ -623,7 +616,6 @@ export default function ChatSidebar({
                             : displayTitle;
                           const conversationActionItem =
                             item.id === itemConversationId ? item : { ...item, id: itemConversationId };
-                          const expiresAt = item.expires_at ?? guestExpiresAt;
                           const quickJumpNumber = numberFor(itemConversationId);
                           const quickJumpHint =
                             isQuickJumpActive && quickJumpNumber !== null ? (
@@ -719,24 +711,6 @@ export default function ChatSidebar({
                                   <span className="mt-0.5 block truncate text-[12px] text-black/40 dark:text-white/40">
                                     {conversationPreviewText(item.preview, t)}
                                   </span>
-                                  {isGuest && expiresAt ? (
-                                    <time
-                                      dateTime={expiresAt}
-                                      title={expiresAt}
-                                      className="mt-0.5 block truncate text-[11px] text-black/35 dark:text-white/35"
-                                    >
-                                      {t("guest.history.expires_at", {
-                                        defaultValue: "Available until {{date}}",
-                                        date: new Intl.DateTimeFormat(
-                                          i18n.resolvedLanguage ?? i18n.language,
-                                          {
-                                            dateStyle: "medium",
-                                            timeStyle: "short",
-                                          },
-                                        ).format(new Date(expiresAt)),
-                                      })}
-                                    </time>
-                                  ) : null}
                                 </>
                               )}
                             </div>
@@ -832,14 +806,6 @@ export default function ChatSidebar({
                         {t("chat.history.load_older_error")}
                       </p>
                     )}
-                    {isGuest ? (
-                      <p className="px-11 pb-2 text-[12px] leading-relaxed text-black/45 dark:text-white/45">
-                        {t(
-                          "guest.history.keep_history",
-                          "Sign in to keep your history",
-                        )}
-                      </p>
-                    ) : null}
                   </div>
               </div>
             )}
@@ -874,15 +840,6 @@ export default function ChatSidebar({
         </>
       )}
 
-      {/* Footer: guest settings live here, since the top bar is already full. */}
-      {guestSettings ? (
-        <div
-          data-testid="sidebar-guest-settings"
-          className="border-t border-black/5 p-[6px] dark:border-white/5"
-        >
-          {guestSettings}
-        </div>
-      ) : null}
 
       {footerActions ? (
         <div

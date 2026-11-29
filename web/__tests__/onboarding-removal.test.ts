@@ -127,7 +127,7 @@ describe("onboarding strip-out: first use is ordinary chat", () => {
     const chat = read("components/chat/ChatInterface.tsx");
     const init = read("components/chat/useInitialChatSession.ts");
     const failClosedBranch = init.indexOf(
-      'else if (probeOutcome === "fail_closed") {',
+      '} catch {',
     );
     expect(failClosedBranch).toBeGreaterThan(-1);
     const failClosed = init.slice(failClosedBranch, failClosedBranch + 220);

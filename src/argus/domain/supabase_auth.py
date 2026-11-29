@@ -6,7 +6,22 @@ from typing import Any
 from argus.api.schemas import Language
 
 
-class SupabaseSignupMixin:
+class SupabaseAuthMixin:
+    def get_auth_user_from_token(self, token: str) -> dict[str, Any]:
+        response = self.client.auth.get_user(token)
+        if not response or not response.user:
+            raise RuntimeError("Invalid or missing user in token response.")
+        return response.user.model_dump(mode="json")
+
+    def refresh_browser_session(self, refresh_token: str) -> dict[str, Any]:
+        response = self._auth().refresh_session(refresh_token)
+        if not response or not response.session:
+            raise RuntimeError("Session renewal returned no session.")
+        return response.model_dump(mode="json")
+
+    def delete_auth_user(self, user_id: str) -> None:
+        self.client.auth.admin.delete_user(user_id)
+
     def signup(
         self,
         email: str,
@@ -15,7 +30,6 @@ class SupabaseSignupMixin:
         display_name: str | None = None,
         username: str | None = None,
         language: Language = "en",
-        guest_signup_handoff: dict[str, str] | None = None,
         age_confirmed_at: datetime | None = None,
     ) -> dict[str, Any]:
         try:
@@ -26,8 +40,6 @@ class SupabaseSignupMixin:
             }
             if age_confirmed_at is not None:
                 metadata["age_confirmed_at"] = age_confirmed_at.isoformat()
-            if guest_signup_handoff is not None:
-                metadata["argus_guest_signup"] = guest_signup_handoff
             response = self._auth().sign_up(
                 {
                     "email": email,

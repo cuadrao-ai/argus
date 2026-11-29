@@ -1,6 +1,6 @@
 import { isEmailOtp } from "./email-otp-contract";
 import { getSupabaseClient } from "./supabase-client";
-import { acquirePasswordAuthCaptchaToken } from "./guest-captcha";
+import { acquirePasswordAuthCaptchaToken } from "./auth-captcha";
 import { parseRetryAfterDelaySeconds } from "./retry-after";
 
 export const EMAIL_OTP_TYPES = [

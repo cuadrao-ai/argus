@@ -15,7 +15,7 @@ from argus.api.conversation_surface import (
     require_open_business_chat,
     surface_scope,
 )
-from argus.api.dependencies import current_user, problem, require_account_capability
+from argus.api.dependencies import current_user, problem
 from argus.api.pagination import decode_cursor, encode_cursor, invalid_cursor_problem
 from argus.api.routers.history import history
 from argus.api.schemas import (
@@ -235,12 +235,6 @@ def delete_conversations(
     user: User = Depends(current_user),  # noqa: B008
 ) -> BulkConversationDeleteResponse:  # noqa: B008
     scope = surface_scope(request, user_id=user.id, surface=surface)
-    require_account_capability(
-        request,
-        "can_manage_conversation",
-        detail="Sign in to manage saved conversations.",
-        reason="keep_history",
-    )
     gateway = api_state.supabase_gateway
     if gateway is not None:
         deleted = gateway.soft_delete_all_conversations(user_id=user.id, scope=scope)
@@ -336,12 +330,6 @@ def patch_conversation(
     user: User = Depends(current_user),  # noqa: B008
 ) -> ConversationResponse:  # noqa: B008
     conversation = _owned(request, user, conversation_id)
-    require_account_capability(
-        request,
-        "can_manage_conversation",
-        detail="Sign in to manage saved conversations.",
-        reason="keep_history",
-    )
     update = payload.model_dump(exclude_unset=True)
     if update.get("title"):
         update["title_source"] = "user_renamed"
@@ -366,12 +354,6 @@ def delete_conversation(
     user: User = Depends(current_user),  # noqa: B008
 ) -> dict[str, bool]:  # noqa: B008
     conversation = _owned(request, user, conversation_id)
-    require_account_capability(
-        request,
-        "can_manage_conversation",
-        detail="Sign in to manage saved conversations.",
-        reason="keep_history",
-    )
     gateway = api_state.supabase_gateway
     if gateway is not None:
         gateway.soft_delete_conversation(user_id=user.id, conversation_id=conversation_id)

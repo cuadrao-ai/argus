@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from financial_accounts.conftest import ALICE, BOB, GUEST
+from financial_accounts.conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 def test_goal_http_commands_snapshot_search_and_owner_boundary(client):
@@ -51,7 +51,7 @@ def test_goal_http_commands_snapshot_search_and_owner_boundary(client):
         path + "/allocations", headers=headers | {"Idempotency-Key": "stale"}, json=body
     )
     assert stale.status_code == 409
-    for owner, status in [(BOB, 404), (GUEST, 403)]:
+    for owner, status in [(BOB, 404), (ANONYMOUS_TOKEN, 401)]:
         h = {"Authorization": f"Bearer {owner}", "Idempotency-Key": str(uuid4())}
         assert client.get(path + "/" + goal["id"], headers=h).status_code == status
         assert (

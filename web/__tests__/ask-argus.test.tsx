@@ -21,17 +21,12 @@ function enter(overrides: Partial<Parameters<typeof commandPaletteKeyboardAction
   });
 }
 
-function harness(account: "registered" | "guest_with_content" | "guest_empty") {
+function harness() {
   const events: string[] = [];
   const actions = omnisearchActionHandlers(() => ({
     closeOverlay: () => { events.push("close"); },
     loadConversation: () => { events.push("load"); },
     startNewChat: async () => { events.push("new_chat"); },
-    requestNewChat: () => { events.push("request_new_chat"); },
-    guestGate: () => ({
-      accountKind: account === "registered" ? "registered" : "guest",
-      hasAcceptedContent: account === "guest_with_content",
-    }),
     send: (text, _action, _actionArg, options) => {
       events.push(`send:${text}:${JSON.stringify(options)}`);
       return true;
@@ -51,7 +46,7 @@ describe("Ask Argus when nothing matched", () => {
   });
 
   test("the typed text starts a new chat through the ordinary send path", async () => {
-    const { actions, events } = harness("registered");
+    const { actions, events } = harness();
     await actions.ask("  what does 500 a month at 6% become in 20 years?  ");
     expect(events).toEqual([
       "close",
@@ -60,17 +55,8 @@ describe("Ask Argus when nothing matched", () => {
     ]);
   });
 
-  test("a guest whose chat has content keeps today's choice and nothing is sent", async () => {
-    const { actions, events } = harness("guest_with_content");
-    await actions.ask("hello");
-    expect(events).toEqual(["close", "request_new_chat"]);
-  });
-
-  test("an empty guest chat starts like any other, and blank text does nothing", async () => {
-    const guest = harness("guest_empty");
-    await guest.actions.ask("hello");
-    expect(guest.events.slice(0, 2)).toEqual(["close", "new_chat"]);
-    const blank = harness("registered");
+  test("blank text does nothing", async () => {
+    const blank = harness();
     await blank.actions.ask("   ");
     expect(blank.events).toEqual([]);
   });

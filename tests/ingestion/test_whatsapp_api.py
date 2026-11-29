@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from loguru import logger
 
 from tests.business_reading_support import ROUTE, turn_reading
-from tests.ingestion.conftest import ALICE, BOB, GUEST, bearer
+from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
 from tests.ingestion.whatsapp_link_support import ENGLISH_NOTICE, NOTICE, SYNTHETIC_TAX_ID
 from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
@@ -356,8 +356,8 @@ def test_link_capture_status_and_revoke_over_http(
     assert wa_client.get(LINK, headers=bearer(ALICE)).json()["linked"] is False
 
 
-def test_guests_cannot_create_link_codes(wa_client: TestClient) -> None:
-    assert wa_client.post(CODES, headers=bearer(GUEST)).status_code == 403
+def test_anonymous_sessions_cannot_create_link_codes(wa_client: TestClient) -> None:
+    assert wa_client.post(CODES, headers=bearer(ANONYMOUS_TOKEN)).status_code == 401
     assert wa_client.post(CODES).status_code == 401
 
 
