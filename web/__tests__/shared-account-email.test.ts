@@ -93,7 +93,7 @@ describe("shared account email layout", () => {
   test("the deployed web copy derives exactly from the canonical marketing renderer", () => {
     const canonical = readFileSync(new URL("../../marketing/lib/email/account-layout.ts", import.meta.url),"utf8")
       .replace('"./email-otp-contract.generated"', '"../../lib/email-otp-contract"')
-      .replace('import supportContact from "@cuadrao/shared/support-contact.json";\n', 'import { supportEmail } from "../../lib/support-email";\n')
+      .replace('import supportContact from "./support-contact.local.json";\n', 'import { supportEmail } from "../../lib/support-email";\n')
       .replace("const supportEmail = supportContact.email;\n", "")
       .replace('import accountCopy from "./account-copy.generated.json";', `import spanish from "../../public/locales/es-419/common.json";
 import english from "../../public/locales/en/common.json";

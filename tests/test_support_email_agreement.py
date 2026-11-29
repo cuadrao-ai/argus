@@ -59,6 +59,14 @@ fake = Faker()
 
 
 def _web_support_email(configured: str | None) -> str:
+    copied = subprocess.run(
+        ["node", "scripts/copy-support-address.mjs"],
+        cwd=WEB_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert copied.returncode == 0, copied.stderr
     env = {key: value for key, value in os.environ.items() if key != SUPPORT_EMAIL_ENV}
     if configured is not None:
         env[SUPPORT_EMAIL_ENV] = configured

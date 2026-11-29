@@ -1,4 +1,4 @@
-import supportContact from "@cuadrao/shared/support-contact.json";
+import supportContact from "./support-contact.local.json";
 
 // Release builds pin NEXT_PUBLIC_CUADRAO_SUPPORT_EMAIL, or the older
 // NEXT_PUBLIC_ARGUS_SUPPORT_EMAIL; the Cuadrao name wins when both are set.

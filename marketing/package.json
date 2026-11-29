@@ -6,6 +6,10 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "predev": "node scripts/copy-support-address.mjs",
+    "prebuild": "node scripts/copy-support-address.mjs",
+    "pretest": "node scripts/copy-support-address.mjs",
+    "pretypecheck": "node scripts/copy-support-address.mjs",
     "dev": "node scripts/sync-brand.mjs && next dev",
     "build": "node scripts/sync-brand.mjs && next build",
     "start": "next start",
@@ -15,7 +19,6 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@cuadrao/shared": "file:../shared",
     "lucide-react": "^0.474.0",
     "next": "16.4.6",
     "react": "19.2.4",

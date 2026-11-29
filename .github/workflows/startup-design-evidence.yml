@@ -97,7 +97,7 @@ jobs:
           bunx playwright install --with-deps chromium
       - name: Build synthetic local app
         working-directory: web
-        run: bun node_modules/next/dist/bin/next build --webpack
+        run: bun run prebuild && bun node_modules/next/dist/bin/next build --webpack
       - name: Capture and assert startup states
         working-directory: web
         run: |

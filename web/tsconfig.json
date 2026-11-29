@@ -25,9 +25,6 @@
     "paths": {
       "@/*": [
         "./*"
-      ],
-      "@cuadrao/shared/support-contact.json": [
-        "../shared/cuadrao_shared/support_contact.json"
       ]
     }
   },
