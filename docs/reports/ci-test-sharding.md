@@ -23,8 +23,10 @@ from successful shards.
 
 ## Reproduce the evidence
 
-Balancing weights come from the successful test inventories in
-[the comparison baseline](https://github.com/cuadrao-ai/argus/actions/runs/41581850298)
+Balancing weights come from the successful backend and pinned database inventories of
+[push run 46301355344](https://github.com/cuadrao-ai/argus/actions/runs/46301355344)
+at `e263525fb1040f2c2ab92c26fede6199115b8953`. The sharding comparison baseline below
+is [run 41581850298](https://github.com/cuadrao-ai/argus/actions/runs/41581850298)
 on PR #1724, head `60f8c6196fb5546c04ded11fd720366e96cd9eb8`.
 The generated files contain seconds summed over setup, call and teardown for each
 test file. They are balancing inputs, not wall-time measurements.
@@ -34,12 +36,18 @@ explicit labels are now stable; the generated values and assertions are unchange
 Both comparison runs use those labels and the same target revision. Download the
 baseline inventories for exact identity comparisons and weight regeneration.
 
-After downloading the baseline inventories into `temp/baseline/`, regenerate them:
+To regenerate the weights, download every `ci-inventory-backend-*` and
+`ci-inventory-database-pinned-*` artifact of one successful push run into
+`temp/weights/`, then pass all shards of each suite at once:
 
 ```bash
-poetry run python -m scripts.ci.update_shard_timings temp/baseline/backend.json scripts/ci/timings/backend.generated.json
-poetry run python -m scripts.ci.update_shard_timings temp/baseline/postgres.json scripts/ci/timings/postgres.generated.json --require-passed
+poetry run python -m scripts.ci.update_shard_timings temp/weights/backend-*.json --output scripts/ci/timings/backend.generated.json
+poetry run python -m scripts.ci.update_shard_timings temp/weights/postgres-*.json --output scripts/ci/timings/postgres.generated.json --require-passed
 ```
+
+The generator rejects a run with a missing shard. `tests/test_ci_shard_timings.py`
+fails when a weight names a test file that no longer exists, so delete its line
+when you delete the file.
 
 Each aggregate gate uploads a `ci-proof-*` artifact with the full exact node list,
 a digest, selected counts, skipped identities and the union result. To compare
