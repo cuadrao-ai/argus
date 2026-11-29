@@ -3,14 +3,15 @@ import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import { nextRedirects, nextRewrites } from "./lib/site-routes";
 
-// Same root as the app: Turbopack will not read the linked package outside it.
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const sharedRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../shared");
 
 const nextConfig: NextConfig = {
   agentRules: false,
   poweredByHeader: false,
-  turbopack: { root: repoRoot },
-  experimental: { globalNotFound: true },
+  experimental: {
+    globalNotFound: true,
+    turbopackAdditionalRoots: { "cuadrao-shared": { path: sharedRoot } },
+  },
   async redirects() {
     return nextRedirects();
   },
