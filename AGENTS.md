@@ -37,7 +37,8 @@ The execution history is in
 A spec, roadmap or green test does not assign work. Your brief does.
 
 Layout: `src/argus/api/` API, `src/argus/domain/business/` Business domain,
-`src/argus/agent_runtime/` interpreter and runtime code,
+`src/argus/agent_runtime/` research question types, interpretation types,
+recovery codes and state models,
 `web/` web app, `marketing/` marketing site, `native/Packages/` legacy Swift
 packages with no personal app, `supabase/migrations/`,
 `tests/` (with `tests/evals/`), `scripts/` checks and ops tools, `.github/` CI and setup.
@@ -68,14 +69,9 @@ cd web && bun run lint && bun test && bun run build
 cd marketing && bun run lint && bun run typecheck && bun test && bun run build
 ```
 
-- When changing the remaining runtime, use the hermetic chat sweep.
-  If it takes minutes rather than seconds, stop and check for a leaked live path:
-  `CUADRAO_OPENROUTER_API_KEY_DEV= ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture poetry run pytest tests/agent_runtime tests/test_spine_guardrails.py -q --no-cov`
 - Postgres tests need `ARGUS_DISPOSABLE_DATABASE_URL` on a throwaway local DB, never staging/prod.
-- Evals: read the Test Tiers in `tests/evals/README.md`. Use the mocked harness for
-  runtime changes. Docs-only PRs use No Eval under `.github/pull_request_template.md`.
-  A live eval runs only at its documented gates with spend approved in
-  your brief. Browser QA is real-API work and spends tokens.
+- When changing the remaining runtime types, blank the local model credential:
+  `CUADRAO_OPENROUTER_API_KEY_DEV= ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture poetry run pytest tests/test_spine_guardrails.py -q --no-cov`
 - Modularity budgets (`.agent/modularity_budget.json`) are shared: check the merged tree.
 
 ## Codebase rules
@@ -83,14 +79,6 @@ cd marketing && bun run lint && bun run typecheck && bun test && bun run build
 - One owner per fact. Ask of every change who else holds this fact and what forces
   them to agree. Derive from one source; never keep two copies in sync.
 - A fact used by more than one of the API, app and marketing site lives only in `shared/`, and each one lists it as a dependency. Never copy files between those folders or read another one's files. scripts/check_cross_folder_links.py enforces this.
-- Do not add regex, phrase lists or language gates ahead of interpretation; code checks
-  facts after interpretation, and any layer that patches a weak model read logs when it fires.
-- Keep the Business and document-extraction entries protected by
-  `tests/test_interpreter_prompt_freeze.py`. Changes to their measured prompt
-  builders or `Field(description=...)` need the affected scope's live measurement,
-  no regression against its recorded evidence, and an updated fingerprint in
-  `.agent/interpreter_prompt_fingerprint.json`. Unchanged scopes keep their hashes
-  and evidence. Retired investing prompt rules do not restore investing chat.
 - The backend owns truth; the frontend renders its state and never invents progress,
   totals, statuses or options. Money is exact. Business approval belongs to the Dueño and Admin roles.
 - A schema change updates `docs/API_CONTRACT.md` and `docs/api/openapi.yaml` in the

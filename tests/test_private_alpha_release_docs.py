@@ -1184,20 +1184,9 @@ def test_ci_cd_spec_keeps_canary_evidence_before_main_promotion() -> None:
     assert "`main` is the promotion target, not a surprise prerequisite." in spec
 
 
-def test_eval_docs_document_mocked_first_test_tiers_and_agent_pointer() -> None:
-    readme = _source("tests/evals/README.md")
+def test_eval_readme_is_not_standing_guidance() -> None:
+    assert not (ROOT / "tests/evals/README.md").exists()
     agents = _source("AGENTS.md")
-
-    assert "## Test Tiers" in readme
-    assert "**Mocked harness - every change (free, no API calls):**" in readme
-    assert "tests/evals/test_business*.py -q --no-cov" in readme
-    assert "fixtures, mutation detection, and historical scorecards" in readme
-    assert "**Live eval - only the 3 sanctioned moments:**" in readme
-    assert "Pre-merge on a PR that changes runtime behavior" in readme
-    assert "Main promotion candidate" in readme
-    assert "After any model/provider change" in readme
-    assert "**Browser QA is also real-API:**" in readme
-    assert "tests/evals/README.md" in agents
-    assert "mocked harness" in agents
-    assert "live eval" in agents
-    assert "Browser QA" in agents
+    assert "tests/evals/README.md" not in agents
+    assert "test_interpreter_prompt_freeze.py" not in agents
+    assert "interpreter_prompt_fingerprint.json" not in agents
