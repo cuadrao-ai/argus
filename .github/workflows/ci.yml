@@ -215,6 +215,24 @@ jobs:
         if: matrix.shard == 0
         run: python scripts/check_cross_folder_links.py
 
+      - name: Fetch the pull request base
+        if: matrix.shard == 0 && github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git cat-file -e "${PR_BASE_SHA}^{commit}"; then
+            exit 0
+          fi
+          git fetch --no-tags origin "$BASE_REF"
+          git cat-file -e "${PR_BASE_SHA}^{commit}"
+
+      - name: Check the settings list
+        if: matrix.shard == 0
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python scripts/ci/check_settings_list.py
+
       # Directory-level so new test files are gated without editing this workflow.
       - name: Run backend regression suite
         run: >-
