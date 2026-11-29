@@ -2630,15 +2630,14 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
 Authenticated endpoints require a registered session. An anonymous identity,
 including one issued before guest mode was retired, receives `401 unauthorized`.
 
-The following guest authentication operations were removed in #2170. Each
-returns 404.
+The following guest authentication operations were removed in #2170.
 
-| Method | Path |
-| --- | --- |
-| `POST` | `/api/v1/auth/guest` |
-| `POST` | `/api/v1/auth/guest/handoffs` |
-| `POST` | `/api/v1/auth/guest/handoffs/{handoff_id}/claim` |
-| `POST` | `/api/v1/auth/guest/signup` |
+| Method | Path | Status |
+| --- | --- | --- |
+| `POST` | `/api/v1/auth/guest` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/handoffs` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/handoffs/{handoff_id}/claim` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/signup` | Retired (404) |
 
 `GET /api/v1/me` returns the registered profile, `account_kind: "registered"`,
 `capabilities`, the `public_account_access_enabled` presentation permission
