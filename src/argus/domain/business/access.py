@@ -590,7 +590,7 @@ class InMemoryAccessStore:
         self._grants: list[dict] = []
         self._invites: list[dict] = []
         self._accounts: dict[str, str] = {}
-        self._closed: set[str] = set()
+        self._closed: dict[str, datetime] = {}
         self.ledger: list[AccessCommand] = []
         self._sends: list[dict] = []
         self._commands: dict[tuple[str, str, str], tuple[str, BusinessRole]] = {}
@@ -610,7 +610,7 @@ class InMemoryAccessStore:
 
     def close(self, space_id: str) -> None:
         with self._lock:
-            self._closed.add(space_id)
+            self._closed.setdefault(space_id, self._now())
 
     def _now(self) -> datetime:
         return datetime.now(timezone.utc)
@@ -695,39 +695,44 @@ class InMemoryAccessStore:
             grant["business_role"],
         )
 
-    def spaces_for(self, person_id: str) -> tuple[GrantedSpace, ...]:
+    def _live_grants(self, person_id: str, *, closed: bool) -> list[dict]:
         with self._lock:
-            rows = [
+            return [
                 g
                 for g in self._grants
                 if g["grantee_id"] == person_id
                 and g["revoked_at"] is None
                 and "read" in ROLE_PERMISSIONS[g["business_role"]]
+                and (g["space_id"] in self._closed) is closed
             ]
+
+    def _closed_space(self, grant: dict) -> ClosedSpace:
+        return ClosedSpace(
+            grant["space_id"],
+            "",
+            grant["id"],
+            legacy_role(grant["business_role"]),
+            self._closed[grant["space_id"]],
+        )
+
+    def spaces_for(self, person_id: str) -> tuple[GrantedSpace, ...]:
+        rows = self._live_grants(person_id, closed=False)
         rows.sort(key=lambda g: (g["issuer_id"] != g["grantee_id"], g["created_at"]))
         return tuple(self._granted(g) for g in rows)
 
     def granted(self, person_id: str, grant_id: str) -> GrantedSpace | None:
-        with self._lock:
-            grant = next(
-                (
-                    g
-                    for g in self._grants
-                    if g["id"] == grant_id
-                    and g["grantee_id"] == person_id
-                    and g["revoked_at"] is None
-                    and "read" in ROLE_PERMISSIONS[g["business_role"]]
-                ),
-                None,
-            )
+        live = self._live_grants(person_id, closed=False)
+        grant = next((g for g in live if g["id"] == grant_id), None)
         return self._granted(grant) if grant else None
 
     def closed_spaces_for(self, person_id: str) -> tuple[ClosedSpace, ...]:
-        # The local store keeps no Business spaces, so none is ever closed.
-        return ()
+        closed = self._live_grants(person_id, closed=True)
+        return tuple(self._closed_space(g) for g in closed)
 
     def closed_grant(self, person_id: str, grant_id: str) -> ClosedSpace | None:
-        return None
+        closed = self._live_grants(person_id, closed=True)
+        grant = next((g for g in closed if g["id"] == grant_id), None)
+        return self._closed_space(grant) if grant else None
 
     def seen_grants(self, person_id: str) -> frozenset[str]:
         with self._lock:
@@ -1116,9 +1121,7 @@ class InMemoryAccessStore:
                 return True
             person = self._accounts.get(email)
             return person is not None and any(
-                g["grantee_id"] == person
-                and g["space_id"] not in self._closed
-                and g["revoked_at"] is None
+                g["grantee_id"] == person and g["revoked_at"] is None
                 for g in self._grants
             )
 
