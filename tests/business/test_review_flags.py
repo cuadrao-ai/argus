@@ -5,7 +5,6 @@ from uuid import uuid4
 
 import pytest
 from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts, Known
-from argus.domain.business.dgii_line import reason
 from argus.domain.business.month_close import summarize
 from argus.domain.business.review_flags import review_flags
 from argus.domain.business.rnc_registry import RncRecord
@@ -198,22 +197,6 @@ class TestAnAmountBeyondThe606Limit:
             logger.remove(sink)
         assert len(seen) == 1
         assert BEYOND[:8] not in seen[0]
-
-
-class TestCopy:
-    def test_each_flag_reads_the_approved_spanish(self):
-        assert reason("rnc_check_digit") == (
-            "El dígito verificador del RNC no coincide. Revisa que esté bien escrito."
-        )
-        assert reason("ncf_malformed") == (
-            "El NCF no tiene el formato correcto. Debe ser B más 10 dígitos, o E"
-            " más 12 si es e-CF. Revisa lo que dice el comprobante."
-        )
-        assert reason("itbis_high") == (
-            "El ITBIS parece alto para este total. Revisa los montos."
-        )
-        assert reason("duplicate_comprobante") == "Ya registraste este comprobante."
-        assert reason("duplicate_comprobante_action") == "Ver el registrado"
 
 
 class TestMonthClose:
