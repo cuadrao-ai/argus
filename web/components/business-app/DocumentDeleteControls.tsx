@@ -36,7 +36,7 @@ export type DeleteDocumentTarget = {
   /** The server's Bandeja label in words; null when the server gave the document none. */
   state: string | null;
   accepted?: boolean;
-  receipt?: Pick<ReceiptSummary, "id" | "media_type">;
+  receipt?: Pick<ReceiptSummary, "id" | "preview_media_type">;
 };
 
 export function receiptDeleteTarget(receipt: ReceiptSummary, state: string | null, unnamed: string): DeleteDocumentTarget {
@@ -50,8 +50,8 @@ export function documentPurgeDistance(purgeAt: string | null | undefined) {
   return dueDistance(todayIso(deadline), todayIso());
 }
 
-function DocumentThumbnail({ receipt }: { receipt?: Pick<ReceiptSummary, "id" | "media_type"> }) {
-  const { current } = useReceiptSource(receipt?.media_type.startsWith("image/") ? receipt : undefined);
+function DocumentThumbnail({ receipt }: { receipt?: Pick<ReceiptSummary, "id" | "preview_media_type"> }) {
+  const { current } = useReceiptSource(receipt?.preview_media_type?.startsWith("image/") ? receipt : undefined);
   const image = current.kind === "ready" ? current.url : null;
   return <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-item border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-white/5">
     {image ? <Image unoptimized src={image} alt="" width={64} height={80} className="h-full w-full object-contain" /> : <FileText size={24} aria-hidden="true" />}

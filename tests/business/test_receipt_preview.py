@@ -1,7 +1,15 @@
+from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from argus.api.documents import documents_service
+from argus.domain.business.contracts.dossier import (
+    AttachmentSource,
+    ComparedFile,
+    SupportingFile,
+)
+from argus.domain.business.receipt_preview import RECEIPT_PREVIEW_TYPES
 
 from tests.business import test_business_api as business
 from tests.business import test_membership_api as memberships
@@ -27,6 +35,7 @@ def test_inline_preview_uses_the_verified_receipt_copy(
         (FIXTURES / filename).read_bytes(), False, filename, media_type
     )
     assert receipt.status_code == 200, receipt.text
+    assert receipt.json()["preview_media_type"] == expected_type
     path = f"/receipts/{receipt.json()['id']}"
     preview = alice.get(f"{path}/preview")
     assert preview.status_code == 200, preview.text
@@ -53,6 +62,7 @@ def test_preview_rejects_other_formats_before_object_access(
         (FIXTURES / filename).read_bytes(), False, filename, media_type
     )
     assert receipt.status_code == 200, receipt.text
+    assert receipt.json()["preview_media_type"] is None
     attachment = alice.get(f"/receipts/{receipt.json()['id']}/source")
     assert attachment.status_code == 200
     assert attachment.content == (FIXTURES / filename).read_bytes()
@@ -103,3 +113,46 @@ def test_revocation_during_object_read_refuses_inline_response(
     )
     assert result.status_code == 403, result.headers
     assert result.json()["code"] == "business_grant_not_live"
+
+
+def test_receipt_detail_follows_the_current_preview_policy(
+    alice: Owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receipt_id = alice.upload(consent=False).json()["id"]
+    monkeypatch.delitem(RECEIPT_PREVIEW_TYPES, "image/png")
+    path = f"/receipts/{receipt_id}"
+    assert alice.get(path).json()["preview_media_type"] is None
+    assert alice.get(f"{path}/preview").status_code == 422
+    assert alice.get(f"{path}/source").status_code == 200
+
+
+def test_dossier_files_derive_preview_from_the_same_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    receipt = uuid4()
+    source = uuid4()
+    metadata = dict(media_type="image/png", filename="receipt.png")
+    arrival = dict(
+        connection_id=receipt, received_at=datetime.now(timezone.utc), channel="web"
+    )
+    files = (
+        AttachmentSource(id=source, **arrival, **metadata),
+        ComparedFile(**arrival, **metadata),
+        SupportingFile(
+            source_id=source,
+            receipt_id=receipt,
+            state="linked",
+            size_bytes=10,
+            **metadata,
+        ),
+    )
+    for file in files:
+        assert (
+            file.model_dump()["preview_media_type"] == RECEIPT_PREVIEW_TYPES["image/png"]
+        )
+    monkeypatch.delitem(RECEIPT_PREVIEW_TYPES, "image/png")
+    for file in files:
+        wire = file.model_dump()
+        assert wire["preview_media_type"] is None
+        wire["preview_media_type"] = "image/jpeg"
+        assert type(file).model_validate(wire).preview_media_type is None

@@ -16,9 +16,9 @@ import { resolveLanguage } from "@/lib/language-features";
 const ReceiptImageZoom = lazy(() => import("./ReceiptImageZoom"));
 
 /** A document compared beside another carries only its file, so where and when it arrived are optional and their line shows only with both. */
-export default function ReceiptSourcePreview({ detail, initialExpanded = false, showArrivalContext = true }: { initialExpanded?: boolean; showArrivalContext?: boolean; detail: Pick<ReceiptSummary, "id" | "media_type" | "filename" | "email_delivery_ids"> & Partial<Pick<ReceiptSummary, "received_at" | "channel">> }) {
+export default function ReceiptSourcePreview({ detail, initialExpanded = false, showArrivalContext = true }: { initialExpanded?: boolean; showArrivalContext?: boolean; detail: Pick<ReceiptSummary, "id" | "preview_media_type" | "filename" | "email_delivery_ids"> & Partial<Pick<ReceiptSummary, "received_at" | "channel">> }) {
   const { t, i18n } = useTranslation();
-  const { source, openPanel } = useBusiness();
+  const { openPanel } = useBusiness();
   const channelLabel = useChannelLabel();
   const deliveries = detail.email_delivery_ids?.length ?? 0;
   // The API lists deliveries earliest first; the first one is where the file first arrived by email.
@@ -31,7 +31,7 @@ export default function ReceiptSourcePreview({ detail, initialExpanded = false, 
   return (
     <figure className={SURFACE_CARD} data-testid="receipt-original-source">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="flex min-h-11 w-full items-center gap-3 rounded-item text-left text-[14px] font-medium text-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cuadrao-green)] dark:text-white/85 desktop:hidden">
-        {!expanded && current.kind === "ready" && (detail.media_type.startsWith("image/") || source.mode === "fixture") ? <Image unoptimized src={current.url} width={64} height={80} alt="" className="h-20 w-16 rounded-item object-contain" /> : null}
+        {!expanded && current.kind === "ready" && current.blob.type.startsWith("image/") ? <Image unoptimized src={current.url} width={64} height={80} alt="" className="h-20 w-16 rounded-item object-contain" /> : null}
         {expanded ? t("common.close", "Close") : t("business.review.source", "Original receipt")}
       </button>
       <div className={`${expanded ? "mt-3 flex desktop:mt-0" : "hidden desktop:flex"} -mx-6 min-h-[200px] items-center justify-center overflow-hidden desktop:mx-0 rounded-item bg-black/[0.03] dark:bg-white/[0.04] desktop:min-h-[280px]`}>
@@ -45,7 +45,7 @@ export default function ReceiptSourcePreview({ detail, initialExpanded = false, 
         ) : current.kind === "loading" ? (
           <DelayedSourceWell />
         ) : current.kind === "ready" ? (
-          <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom original={takeCopy} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={detail.media_type === "application/pdf" && source.mode === "live"} alt={t("business.review.source", "Original receipt")} /></Suspense>
+          <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom original={takeCopy} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={current.blob.type === "application/pdf"} alt={t("business.review.source", "Original receipt")} /></Suspense>
         ) : (
           <p className="p-5 text-[14px] text-black/65 dark:text-white/65">{t("business.dossier.download_source", "Download the original to read this file.")}</p>
         )}

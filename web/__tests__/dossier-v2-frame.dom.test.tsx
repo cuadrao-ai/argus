@@ -83,7 +83,7 @@ const photoOrigin = {
   size_bytes: 1_258_291,
 } as const;
 
-const photoSource = { id: "original", kind: "attachment", connection_id: "receipt-original", media_type: "image/jpeg",
+const photoSource = { id: "original", kind: "attachment", connection_id: "receipt-original", media_type: "image/jpeg", preview_media_type: "image/jpeg",
   channel: photoOrigin.channel, received_at: photoOrigin.received_at, filename: photoOrigin.filename } as const;
 
 async function fiscalDossier(over: Partial<BusinessDossier> = {}): Promise<BusinessDossier> {
@@ -104,7 +104,7 @@ const attention = (gaps: readonly ListoGap[], confirmable: readonly ListoGap[] =
 };
 
 function receiptOf(dossier: BusinessDossier, over: Partial<ReceiptDetail> = {}): ReceiptDetail {
-  return { id: `receipt-${dossier.draft_id}`, draft_id: dossier.draft_id, version: dossier.version, merchant: dossier.facts.counterparty.value, ...photoOrigin, media_type: photoSource.media_type, status: "review_ready", enterable: true, preparable: false, attention: null, activity: { state: "ready", unread: false }, bandeja: { por_revisar: true, con_problema: false, leyendo: false }, bandeja_group: { ...dossier.bandeja_group, draft_id: dossier.draft_id, version: dossier.version }, amount: "4720.00", currency: "DOP", occurred_on: "2026-11-18", ...over } as unknown as ReceiptDetail;
+  return { id: `receipt-${dossier.draft_id}`, draft_id: dossier.draft_id, version: dossier.version, merchant: dossier.facts.counterparty.value, ...photoOrigin, media_type: photoSource.media_type, preview_media_type: photoSource.preview_media_type, status: "review_ready", enterable: true, preparable: false, attention: null, activity: { state: "ready", unread: false }, bandeja: { por_revisar: true, con_problema: false, leyendo: false }, bandeja_group: { ...dossier.bandeja_group, draft_id: dossier.draft_id, version: dossier.version }, amount: "4720.00", currency: "DOP", occurred_on: "2026-11-18", ...over } as unknown as ReceiptDetail;
 }
 
 /** Words another lane owns: read from the locale, so this suite follows them. */
@@ -114,7 +114,7 @@ const acceptedWord = (spanish as unknown as { business: { history: { approved: s
 describe("the v2 dossier frame", () => {
   const support = {
     source_id: "00000000-0000-4000-8000-000000000021", receipt_id: "00000000-0000-4000-8000-000000000022",
-    filename: "respaldo.png", size_bytes: 1400, media_type: "image/png", state: "linked" as const,
+    filename: "respaldo.png", size_bytes: 1400, media_type: "image/png", preview_media_type: "image/jpeg", state: "linked" as const,
     unlink_available: true, restore_available: false, purge_at: null,
   };
 
@@ -164,7 +164,7 @@ describe("the v2 dossier frame", () => {
   });
 
   test("Lector opens a retained image in the dossier through preview and sees no file-copy action", async () => {
-    const email = { ...support, source_id: "email-source", receipt_id: "email-receipt", filename: "email.eml", media_type: "message/rfc822" };
+    const email = { ...support, source_id: "email-source", receipt_id: "email-receipt", filename: "email.eml", media_type: "message/rfc822", preview_media_type: null };
     const dossier = await fiscalDossier({ supporting_files: [email, support], retained_source_ids: [email.source_id, support.source_id] });
     const previousFetch = globalThis.fetch;
     const previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH;

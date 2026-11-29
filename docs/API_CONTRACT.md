@@ -10971,7 +10971,11 @@ accept path recorded.
   The route verifies the same receipt and live grant before releasing bytes.
   Other file types, including original emails (`.eml`), return 422
   `document_media_type_unsupported` and remain download-only. The web viewer
-  uses this route for receipts and supporting files, including assigned WhatsApp
+  reads `preview_media_type` on receipt summaries, details, search hits, dossier
+  attachments, supporting files, and compared documents. It is the MIME type
+  returned by the preview route, or null for a download-only format. Read and
+  download grants are checked independently. The viewer uses this route for
+  receipts and supporting files, including assigned WhatsApp
   receipts. Pending WhatsApp files use the sender's private held-file preview.
 - GET `/api/v1/business/receipts/{id}/source` requires `download` and returns verified original bytes
   for PDF, text, CSV, XLSX, XML and EML, and rebuilt JPEGs for PNG/JPEG images.

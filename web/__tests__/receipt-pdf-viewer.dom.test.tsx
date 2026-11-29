@@ -26,7 +26,7 @@ beforeAll(() => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-async function setup(mediaType: string, permissions = ["read", "download"], load?: (purpose: string) => Promise<Blob>) {
+async function setup(mediaType: string, permissions = ["read", "download"], load?: (purpose: string) => Promise<Blob>, previewType: string | null = mediaType) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
@@ -48,7 +48,7 @@ async function setup(mediaType: string, permissions = ["read", "download"], load
     source: { mode: "live", receiptSource: async (_id: string, options?: { purpose?: string }) => { const purpose = options?.purpose ?? "source"; requests.push(purpose); return load ? load(purpose) : new Blob([purpose], { type: mediaType }); } },
     openPanel() {},
   } as unknown as BusinessContextValue;
-  const detail = { id: `source-${mediaType}`, media_type: mediaType, filename: "comprobante", received_at: "2026-10-13T17:14:00Z", channel: "web" as const };
+  const detail = { id: `source-${mediaType}`, media_type: mediaType, preview_media_type: previewType, filename: "comprobante", received_at: "2026-10-13T17:14:00Z", channel: "web" as const };
   const render = async (grantId: string, permissions: string[]) => {
     const context = { ...value, chosen: { ...value.chosen, grant_id: grantId, permissions } } as BusinessContextValue;
     await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Source detail={detail} initialExpanded /></BusinessContext.Provider></I18nextProvider>));
@@ -124,10 +124,23 @@ for (const mime of ["application/pdf", "image/jpeg", "image/png"]) test(`read-on
 });
 
 for (const mime of ["message/rfc822", "text/html"]) test(`read-only grant never requests or links ${mime} bytes`, async () => {
-  const env = await setup(mime, ["read"]);
+  const env = await setup(mime, ["read"], undefined, null);
   try {
     assert.deepEqual(env.requests, []);
     assert.equal(env.host.querySelector('a[download], a[target=_blank], iframe, [data-receipt-download], button[aria-label="Abrir original"]'), null);
+  } finally { await env.cleanup(); }
+});
+
+test("a read grant skips a PDF when the server withholds its preview", async () => {
+  const env = await setup("application/pdf", ["read"], undefined, null);
+  try { assert.deepEqual(env.requests, []); } finally { await env.cleanup(); }
+});
+
+test("a read grant opens the server's JPEG preview regardless of the original type", async () => {
+  const env = await setup("application/octet-stream", ["read"], async () => new Blob(["preview"], { type: "image/jpeg" }), "image/jpeg");
+  try {
+    assert.deepEqual(env.requests, ["preview"]);
+    assert.ok(env.host.querySelector("img"));
   } finally { await env.cleanup(); }
 });
 
@@ -172,5 +185,21 @@ test("open original gets fresh attachment bytes and opens the new tab", async ()
     assert.deepEqual(visited, ["blob:original-receipt"]);
     assert.equal(tab.opener, null);
     assert.equal(await env.saved[0].text(), "source");
+  } finally { window.open = previous; await env.cleanup(); }
+});
+
+test("open original closes the tab if the download differs from the server's preview type", async () => {
+  const env = await setup("application/pdf", ["read", "download"], async purpose =>
+    new Blob(["file"], { type: purpose === "source" ? "text/html" : "application/pdf" }));
+  const previous = window.open;
+  let closed = false;
+  let visited = false;
+  window.open = (() => ({ close: () => { closed = true; }, location: { replace: () => { visited = true; } } })) as unknown as typeof window.open;
+  try {
+    await env.act(async () => env.button("Abrir original")!.click());
+    assert.deepEqual(env.requests, ["preview", "source"]);
+    assert.ok(closed);
+    assert.equal(visited, false);
+    assert.deepEqual(env.saved, []);
   } finally { window.open = previous; await env.cleanup(); }
 });

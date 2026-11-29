@@ -23,7 +23,7 @@ function revision(dossier: BusinessDossier, version: number, extra: Partial<Busi
 function supporting(sourceId: string, extra: Partial<BusinessSupportingFile> = {}): BusinessSupportingFile {
   return {
     source_id: sourceId, receipt_id: `receipt-${sourceId}`, filename: `${sourceId}.pdf`,
-    media_type: "application/pdf", size_bytes: 1024, state: "linked", purge_at: null,
+    media_type: "application/pdf", preview_media_type: "application/pdf", size_bytes: 1024, state: "linked", purge_at: null,
     unlink_available: false, restore_available: false, ...extra,
   };
 }

@@ -32,8 +32,8 @@ const STATES: State[] = ["problems", "compare", "origin", "same", "readonly", "p
 /** The server's candidate for each state: `same` is an RNC and NCF pair, which lists only same_purchase. */
 function candidate(state: State): BusinessDuplicateCandidate {
   const same = state === "same";
-  const document = { draft_id: "synthetic-new", counterparty: "Ferretería de prueba", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: same ? "B0100000123" : "B0100000456", file: { connection_id: "synthetic-file-new", filename: "factura-nueva.png", media_type: "image/png", channel: "web" as const, received_at: "2026-11-04T12:00:00Z" }, received_at: "2026-11-04T12:00:00Z", approved_at: null, state: "open" as const };
-  const other = { ...document, draft_id: "synthetic-original", fiscal_number: "B0100000123", file: { connection_id: "synthetic-file-original", filename: "factura.png", media_type: "image/png", channel: "whatsapp" as const, received_at: "2026-11-03T12:00:00Z" }, received_at: "2026-11-03T12:00:00Z" };
+  const document = { draft_id: "synthetic-new", counterparty: "Ferretería de prueba", occurred_on: "2026-11-03", amount: "1180.00", currency: "DOP", fiscal_number: same ? "B0100000123" : "B0100000456", file: { connection_id: "synthetic-file-new", filename: "factura-nueva.png", media_type: "image/png", preview_media_type: "image/jpeg", channel: "web" as const, received_at: "2026-11-04T12:00:00Z" }, received_at: "2026-11-04T12:00:00Z", approved_at: null, state: "open" as const };
+  const other = { ...document, draft_id: "synthetic-original", fiscal_number: "B0100000123", file: { connection_id: "synthetic-file-original", filename: "factura.png", media_type: "image/png", preview_media_type: "image/jpeg", channel: "whatsapp" as const, received_at: "2026-11-03T12:00:00Z" }, received_at: "2026-11-03T12:00:00Z" };
   return {
     draft_id: "synthetic-original",
     version: 3,

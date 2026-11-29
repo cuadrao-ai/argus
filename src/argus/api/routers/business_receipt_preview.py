@@ -13,7 +13,7 @@ from argus.api.business import (
 from argus.api.documents import require_saved_documents
 from argus.api.ingestion import IngestionContext, require_ingestion_context
 from argus.api.routers.business import _problem
-from argus.domain.business.service import RECEIPT_PREVIEW_TYPES
+from argus.domain.business.receipt_preview import RECEIPT_PREVIEW_TYPES
 from argus.domain.ingestion.documents.service import DocumentsService
 
 router = APIRouter(

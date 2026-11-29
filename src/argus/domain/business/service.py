@@ -23,6 +23,7 @@ from argus.domain.business import search as business_search
 from argus.domain.business.authority import ActionError
 from argus.domain.business.config import business_chat_enabled
 from argus.domain.business.document_type import DocumentType
+from argus.domain.business.receipt_preview import RECEIPT_PREVIEW_TYPES
 from argus.domain.business.receipts import (
     CLOSED,
     Receipt,
@@ -35,10 +36,7 @@ from argus.domain.ingestion.documents.config import (
     SOURCE_MEDIA_TYPES,
     load_document_extraction_settings,
 )
-from argus.domain.ingestion.documents.objects import (
-    IMAGE_MEDIA_TYPES,
-    SourceStorageUnavailable,
-)
+from argus.domain.ingestion.documents.objects import SourceStorageUnavailable
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
     DocumentsService,
@@ -52,11 +50,6 @@ from argus.domain.recording.errors import IdempotencyConflict
 from argus.domain.recording.money_reads import current_activities
 from argus.domain.recording.money_schemas import ELIGIBILITY, MoneyRequest
 from argus.domain.recording.schemas import CreateFinancialAccountRequest
-
-RECEIPT_PREVIEW_TYPES = {
-    **dict.fromkeys(IMAGE_MEDIA_TYPES, "image/jpeg"),
-    "application/pdf": "application/pdf",
-}
 
 EXPENSE_ACCOUNT_TYPES = ELIGIBILITY["expense"]
 # A review field and the import resolution it sets. The merchant is the note

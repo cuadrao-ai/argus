@@ -140,7 +140,7 @@ export default function ReceiptDossierReview({ detailsCard, draftId, onUnprepare
     filename: dossier.origin?.filename ?? null,
     state: dossier.bandeja_group?.label ? t(`business.bandeja.label.${dossier.bandeja_group.label}`) : null,
     accepted: dossier.review_state === "accepted",
-    receipt: original ? { id: original.connection_id, media_type: original.media_type } : undefined,
+    receipt: original ? { id: original.connection_id, preview_media_type: original.preview_media_type } : undefined,
   } : null, { initialPreview: origin?.confirmDelete === true });
   const [unavailable, setUnavailable] = useState(false);
   const [operation, setOperation] = useState<Operation>({ kind: "idle" });
@@ -422,7 +422,7 @@ export default function ReceiptDossierReview({ detailsCard, draftId, onUnprepare
   const canPrepare = dossier.capabilities.includes("prepare");
   const canApprove = dossier.capabilities.includes("approve");
   const line = approvalLine(canApprove, canPrepare);
-  const viewableFiles = annotations.readFile ? files.filter(file => dossier.retained_source_ids.includes(file.source_id) && receiptFilePurpose(chosen, file.media_type)) : [];
+  const viewableFiles = annotations.readFile ? files.filter(file => dossier.retained_source_ids.includes(file.source_id) && receiptFilePurpose(chosen, file.preview_media_type)) : [];
   const viewed = pickedFile === undefined ? viewableFiles[0] : viewableFiles.find(file => file.source_id === pickedFile);
   const busy = annotations.busy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving";
   const saveHolds = autosave.busy || autosave.failed || holdsEdits;
@@ -666,9 +666,9 @@ export default function ReceiptDossierReview({ detailsCard, draftId, onUnprepare
           supporting={viewableFiles}
           selected={viewed}
           onPick={pickFile}
-          file={original ? { id: original.connection_id, filename: dossier.origin?.filename ?? null, media_type: original.media_type, channel: dossier.origin?.channel, email_delivery_ids: original.email_delivery_ids } : null}
+          file={original ? { id: original.connection_id, filename: dossier.origin?.filename ?? null, preview_media_type: original.preview_media_type, channel: dossier.origin?.channel, email_delivery_ids: original.email_delivery_ids } : null}
           extra={supporting.length || !noSource && !original || dossier.sources.some((item) => item.kind !== "attachment") ? <>
-            {supporting.map((attachment) => <ReceiptSourcePreview key={attachment.id} initialExpanded detail={{ id: attachment.connection_id, filename: attachment.filename, media_type: attachment.media_type, received_at: attachment.received_at, channel: attachment.channel, email_delivery_ids: attachment.email_delivery_ids }} />)}
+            {supporting.map((attachment) => <ReceiptSourcePreview key={attachment.id} initialExpanded detail={{ id: attachment.connection_id, filename: attachment.filename, preview_media_type: attachment.preview_media_type, received_at: attachment.received_at, channel: attachment.channel, email_delivery_ids: attachment.email_delivery_ids }} />)}
             <ReceiptMessages sources={dossier.sources} highlight={highlight} />
           </> : undefined}
         >

@@ -22,7 +22,7 @@ for (const state of ["reading", "held", "failed"] as const) {
       const reading = state === "reading";
       const failed = state === "failed";
       const receipt: ReceiptDetail = {
-        ...base, draft_id: null, merchant: null, title: file, filename: file, media_type: "image/png",
+        ...base, draft_id: null, merchant: null, title: file, filename: file, media_type: "image/png", preview_media_type: "image/jpeg",
         status: reading ? "queued" : "needs_attention", attention: reading ? null : failed ? "not_a_receipt" : "read_budget_day",
         error_code: reading ? null : failed ? "not_a_receipt" : "business_read_budget_day",
         enterable: false, preparable: state === "held", read_pending: reading, delete_available: true, activity: null,
@@ -107,7 +107,7 @@ test("Detalles edits a record note and opens its supporting file in the document
   const receipt = await source.receipt("rcpt-ferreteria");
   const base = await source.dossier(receipt.draft_id!);
   const id = "00000000-0000-4000-8000-000000000197";
-  const support = { source_id: "00000000-0000-4000-8000-000000000198", receipt_id: "00000000-0000-4000-8000-000000000199", filename: "orden-de-compra.png", media_type: "image/png", size_bytes: 8251, state: "linked" as const, unlink_available: true, restore_available: false, purge_at: null };
+  const support = { source_id: "00000000-0000-4000-8000-000000000198", receipt_id: "00000000-0000-4000-8000-000000000199", filename: "orden-de-compra.png", media_type: "image/png", preview_media_type: "image/jpeg", size_bytes: 8251, state: "linked" as const, unlink_available: true, restore_available: false, purge_at: null };
   let dossier = { ...base, draft_id: id, space_id: "fixture-space", current_note: "Revisar la orden.", note_edit_available: true, supporting_append_available: true, supporting_files: [support], retained_source_ids: [...base.retained_source_ids, support.source_id], annotation_unavailable_reason: null };
   await installReceiptBusiness(page, ([resource, target, action], route) => {
     if (resource === "drafts" && target === id) {
@@ -145,7 +145,7 @@ test("Detalles keeps a removed file until the server withdraws its link-back off
   const sourceId = "00000000-0000-4000-8000-000000000198";
   const linked: BusinessSupportingFile = {
     source_id: sourceId, receipt_id: "00000000-0000-4000-8000-000000000199", filename: "respaldo.pdf",
-    media_type: "application/pdf", size_bytes: 512, state: "linked", purge_at: null,
+    media_type: "application/pdf", preview_media_type: "application/pdf", size_bytes: 512, state: "linked", purge_at: null,
     unlink_available: true, restore_available: false,
   };
   let dossier: BusinessDossier = { ...base, space_id: "fixture-space", current_note: null, note_edit_available: true,

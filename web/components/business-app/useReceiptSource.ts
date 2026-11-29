@@ -8,27 +8,23 @@ import { useShownRecord } from "./useShownRecord";
 import { showToast } from "./foundation/toasts";
 import { useBusiness } from "./BusinessWorkspace";
 
-type ReceiptFile = { id: string; media_type: string };
+type ReceiptFile = { id: string; preview_media_type?: string | null };
 export type ReadReceiptFile = (id: string, signal: AbortSignal, purpose: ReceiptFilePurpose) => Promise<Blob>;
 export type ReceiptSourceState = { kind: "loading" } | { kind: "download" } | { kind: "ready"; url: string; blob: Blob; sourceId: string } | { kind: "failed" };
 
-function inlineMediaType(mediaType?: string | null): boolean {
-  return mediaType === "application/pdf" || mediaType === "image/jpeg" || mediaType === "image/png";
-}
-
-export function receiptFilePurpose(grant: GrantedSpace | null, mediaType?: string | null): ReceiptFilePurpose | null {
+export function receiptFilePurpose(grant: GrantedSpace | null, previewType?: string | null): ReceiptFilePurpose | null {
   const canRead = grant?.permissions?.includes("read") ?? grant?.capabilities?.includes("read");
   if (!canRead) return null;
-  if (inlineMediaType(mediaType)) return "preview";
+  if (previewType) return "preview";
   return grant?.permissions?.includes("download") ? "source" : null;
 }
 
 export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile) {
   const { source, userId, chosen } = useBusiness();
   const id = file?.id;
-  const purpose = receiptFilePurpose(chosen, file?.media_type);
+  const purpose = receiptFilePurpose(chosen, file?.preview_media_type);
   const canDownload = chosen?.permissions?.includes("download") === true;
-  const identity = JSON.stringify([userId, chosen?.space_id, chosen?.grant_id, id, purpose, canDownload]);
+  const identity = JSON.stringify([userId, chosen?.space_id, chosen?.grant_id, id, file?.preview_media_type, purpose, canDownload]);
   const shown = useShownRecord(identity);
   const { t } = useTranslation();
   const [answer, setAnswer] = useState<{ identity: string; state: ReceiptSourceState }>();
@@ -69,7 +65,7 @@ export function useReceiptSource(file?: ReceiptFile, read?: ReadReceiptFile) {
       if (!shown(identity)) { tab?.close(); return; }
       if (filename !== undefined) saveBlobDownload(blob, filename);
       else if (tab) {
-        if (!inlineMediaType(blob.type)) throw new Error("Unsupported original");
+        if (!file?.preview_media_type || blob.type !== file.preview_media_type) throw new Error("Unsupported original");
         const url = URL.createObjectURL(blob);
         try { tab.location.replace(url); }
         finally { window.setTimeout(() => URL.revokeObjectURL(url), 30_000); }

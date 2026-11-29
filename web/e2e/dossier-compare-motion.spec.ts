@@ -10,7 +10,7 @@ function receipt(id: string): BusinessComparedDocument {
     draft_id: id, state: "open", received_at, approved_at: null,
     counterparty: "Comercio de prueba", occurred_on: "2026-11-03",
     amount: "100.00", currency: "DOP", fiscal_number: null,
-    file: { connection_id: id, filename: id + ".png", media_type: "image/png", channel: "web", received_at },
+    file: { connection_id: id, filename: id + ".png", media_type: "image/png", preview_media_type: "image/jpeg", channel: "web", received_at },
   };
 }
 

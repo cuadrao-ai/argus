@@ -146,6 +146,7 @@ export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   /** The sender's own words sent with the file (a WhatsApp caption), verbatim. */
   source_text?: string | null;
   media_type: string;
+  preview_media_type?: string | null;
   size_bytes: number;
   received_at: string;
   status: ReceiptStatus;

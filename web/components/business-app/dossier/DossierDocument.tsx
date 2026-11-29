@@ -16,16 +16,10 @@ import styles from "./dossier.module.css";
 
 const ReceiptImageZoom = lazy(() => import("../ReceiptImageZoom"));
 
-export type DossierFile = Pick<ReceiptSummary, "id" | "media_type" | "filename" | "email_delivery_ids"> & { channel?: RecordOrigin["channel"]; supporting?: boolean };
+export type DossierFile = Pick<ReceiptSummary, "id" | "preview_media_type" | "filename" | "email_delivery_ids"> & { channel?: RecordOrigin["channel"]; supporting?: boolean };
 
-function usePreviewKind(file: DossierFile) {
-  const { source } = useBusiness();
-  if (source.mode === "fixture" || file.media_type.startsWith("image/")) return "image";
-  return file.media_type === "application/pdf" ? "pdf" : "download";
-}
-
-function FilePreview({ file, kind, current, reload, reading, openOriginal }: {
-  file: DossierFile; kind: ReturnType<typeof usePreviewKind>; current: ReceiptSourceState; openOriginal?: () => void; reload: () => void; reading: boolean;
+function FilePreview({ file, current, reload, reading, openOriginal }: {
+  file: DossierFile; current: ReceiptSourceState; openOriginal?: () => void; reload: () => void; reading: boolean;
 }) {
   const { t } = useTranslation();
   return <>
@@ -36,17 +30,16 @@ function FilePreview({ file, kind, current, reload, reading, openOriginal }: {
         <button type="button" className={`${secondaryButtonClass} mt-3`} onClick={reload}><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("business.dossier.retry_source", "Try opening again")}</button>
       </div>
     ) : current.kind === "loading" ? <DelayedSourceWell />
-      : current.kind === "ready" ? <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom original={openOriginal} reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={kind === "pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
+      : current.kind === "ready" ? <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom original={openOriginal} reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={current.blob.type === "application/pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
       : <p className={styles.note}>{t("business.dossier.download_source", "Download the original to read this file.")}</p>}
   </>;
 }
 
 function FileStage({ file, reading, read }: { file: DossierFile; reading: boolean; read?: ReadReceiptFile }) {
   const { current, reload, takeCopy } = useReceiptSource(file, read);
-  const kind = usePreviewKind(file);
   return <>
     <div className={`${styles.docFill} ${motion.stage}`} data-testid="receipt-original-source">
-      <FilePreview openOriginal={takeCopy} file={file} kind={kind} current={current} reload={reload} reading={reading} />
+      <FilePreview openOriginal={takeCopy} file={file} current={current} reload={reload} reading={reading} />
     </div>
     <DocumentFoot file={file} download={takeCopy} />
   </>;
@@ -64,8 +57,8 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
   painted: boolean;
   onSettled: (side: CompareSide, status: ComparePreviewStatus) => void;
 }) {
-  const kind = usePreviewKind(file);
   const { current, reload, takeCopy } = useReceiptSource(file);
+  const isPdf = current.kind === "ready" && current.blob.type === "application/pdf";
   const [imageFailed, setImageFailed] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
   const imageLoaded = useCallback((image: HTMLImageElement) => {
@@ -83,7 +76,7 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
       return;
     }
     const check = () => {
-      if (kind === "image") {
+      if (!isPdf) {
         const image = node.querySelector("img");
         if (image?.complete) imageLoaded(image);
       } else if (node.querySelector('[role="alert"]')) {
@@ -98,7 +91,7 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
     observer.observe(node, { childList: true, subtree: true, attributeFilter: ["data-page"] });
     check();
     return () => observer.disconnect();
-  }, [current.kind, imageLoaded, kind, onSettled, painted, side]);
+  }, [current.kind, imageLoaded, isPdf, onSettled, painted, side]);
 
   return <>
     <div ref={layer} className={`${styles.docFill} ${compareStyles.layer}`} data-visible={visible}
@@ -109,7 +102,7 @@ function CompareFile({ file, side, visible, selected, painted, onSettled }: {
         setImageFailed(true);
         onSettled(side, "fallback");
       }}>
-      <FilePreview openOriginal={takeCopy} file={file} kind={kind} current={imageFailed ? { kind: "failed" } : current}
+      <FilePreview openOriginal={takeCopy} file={file} current={imageFailed ? { kind: "failed" } : current}
         reload={() => { onSettled(side, undefined); setImageFailed(false); reload(); }} reading={false} />
     </div>
     {visible ? <DocumentFoot file={file} download={selected ? takeCopy : undefined} /> : null}
@@ -186,7 +179,7 @@ export default function DossierDocument({ file, children, extra, reading = false
   const { t } = useTranslation();
   const displayed: DossierFile | null | undefined = selected ? {
     id: selected.receipt_id, filename: selected.filename,
-    media_type: selected.media_type ?? "application/octet-stream", supporting: true,
+    preview_media_type: selected.preview_media_type, supporting: true,
   } : file;
   return (
     <section className={`${styles.scope} ${styles.doc}`} aria-label={t("business.dossier.document.region")} data-testid="receipt-review-source">

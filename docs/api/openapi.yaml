@@ -16787,6 +16787,11 @@ components:
             type: string
           type: array
           default: []
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -16796,6 +16801,7 @@ components:
       - connection_id
       - filename
       - media_type
+      - preview_media_type
     AuthorizeResponse:
       properties:
         authorization_url:
@@ -19597,6 +19603,11 @@ components:
         received_at:
           type: string
           format: date-time
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -19605,6 +19616,7 @@ components:
       - media_type
       - channel
       - received_at
+      - preview_media_type
     ConditionalPayoff:
       properties:
         state:
@@ -30333,6 +30345,11 @@ components:
           - type: string
             format: date
           - type: 'null'
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30358,6 +30375,7 @@ components:
       - version
       - evidence
       - missing_fields
+      - preview_media_type
     ReceiptEvidence:
       properties:
         merchant:
@@ -30604,6 +30622,11 @@ components:
         personal_editable:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30626,6 +30649,7 @@ components:
       - currency
       - category_id
       - account_id
+      - preview_media_type
     ReceiptLimits:
       properties:
         max_bytes:
@@ -30932,6 +30956,11 @@ components:
         personal_editable:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -30954,6 +30983,7 @@ components:
       - currency
       - category_id
       - account_id
+      - preview_media_type
     ReceivingBusiness:
       properties:
         space_id:
@@ -33961,6 +33991,11 @@ components:
         restore_available:
           type: boolean
           default: false
+        preview_media_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          readOnly: true
       additionalProperties: false
       type: object
       required:
@@ -33970,6 +34005,7 @@ components:
       - media_type
       - size_bytes
       - state
+      - preview_media_type
       description: 'A supporting file of a record: on it now (``linked``), or taken off and
 
         still restorable (``unlinked``). An erased file is not listed.'
