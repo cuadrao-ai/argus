@@ -34,6 +34,7 @@ from argus.domain.ingestion.whatsapp.store import (
     dominican_day,
     unlinked_reply_key,
 )
+from faker import Faker
 from loguru import logger
 
 from tests.ingestion import whatsapp_cases as cases
@@ -324,6 +325,43 @@ def test_payload_projects_handled_types_and_ignores_the_rest() -> None:
             encode(fixture("image_message.json", sender="+1 555")),
             phone_number_id=PHONE_NUMBER_ID,
         )
+
+
+@pytest.mark.parametrize("with_message", [False, True], ids=["notice-only", "mixed"])
+def test_payload_counts_an_account_update_without_message_metadata(
+    faker: Faker, with_message: bool
+) -> None:
+    message_id = f"wamid.{faker.uuid4()}"
+    body = fixture("text_message.json", id=message_id)
+    changes = body["entry"][0]["changes"]
+    notice = {"field": "account_update", "value": {"event": "ACCOUNT_UPDATE"}}
+    changes[:] = [notice, *changes] if with_message else [notice]
+
+    delivery = parse_delivery(encode(body), phone_number_id=PHONE_NUMBER_ID)
+
+    assert delivery.other_numbers == 1
+    assert delivery.statuses == delivery.ignored_messages == 0
+    assert [message.id for message in delivery.messages] == (
+        [message_id] if with_message else []
+    )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"{not json",
+        b'{"object":"whatsapp_business_account"}',
+        b'{"object":"whatsapp_business_account","entry":[{"changes":{}}]}',
+        b'{"object":"whatsapp_business_account","entry":[{"changes":['
+        b'{"field":"messages","value":{"event":"ACCOUNT_UPDATE"}}]}]}',
+    ],
+    ids=["not-json", "no-entry", "bad-changes", "messages-without-metadata"],
+)
+def test_payload_still_rejects_malformed_envelopes_and_message_values(
+    raw: bytes,
+) -> None:
+    with pytest.raises(PayloadInvalid, match="^envelope$"):
+        parse_delivery(raw, phone_number_id=PHONE_NUMBER_ID)
 
 
 def test_code_candidates_are_structure_only() -> None:
