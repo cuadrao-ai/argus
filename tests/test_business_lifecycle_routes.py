@@ -66,10 +66,6 @@ class Service:
             },
         )
 
-    def closed_spaces(self, owner_id):
-        self.calls.append(("list", owner_id))
-        return (LifecycleResult(SPACE, "Taller Luna", CLOSED),)
-
 
 @pytest.fixture
 def client():
@@ -152,14 +148,6 @@ def test_invalid_commands_never_reach_the_service(client, body, key):
     assert service.calls == []
 
 
-def test_owner_identity_cannot_be_selected_in_query_or_payload(client):
-    browser, service, _ = client
-    response = browser.get("/api/v1/business/closed-spaces?owner_id=someone-else")
-    assert response.status_code == 200
-    assert service.calls == [("list", ACTOR)]
-    assert response.json()["spaces"][0]["space_id"] == SPACE
-
-
 @pytest.mark.skipif(not shared.DSN, reason="Disposable database required")
 @pytest.mark.parametrize("actor", ["owner", "other", "guest", "missing"])
 def test_real_database_route_enforces_owner_and_closed_member_access(
@@ -186,8 +174,8 @@ def test_real_database_route_enforces_owner_and_closed_member_access(
     if actor == "owner":
         assert result.status_code == 200, result.text
         assert access.spaces_for(identities["other"]) == ()
-        listed = browser.get("/api/v1/business/closed-spaces")
-        assert [item["space_id"] for item in listed.json()["spaces"]] == [space.id]
+        listed = access.closed_spaces_for(identities["owner"])
+        assert [item.space_id for item in listed] == [space.id]
         reopened = browser.post(
             f"/api/v1/business/spaces/{space.id}/reopen",
             headers={"Idempotency-Key": "route-reopen"},
@@ -197,20 +185,17 @@ def test_real_database_route_enforces_owner_and_closed_member_access(
     else:
         assert result.status_code == 404
         assert result.json()["detail"]["code"] == "business_record_not_found"
-        assert browser.get("/api/v1/business/closed-spaces").json() == {"spaces": []}
+        assert access.closed_spaces_for(identities["owner"]) == ()
 
 
-@pytest.mark.parametrize("path", ["owned-spaces", "closed-spaces"])
-def test_discovery_uses_authenticated_owner_without_a_pilot_gate(
-    client, path
-):
+def test_discovery_uses_authenticated_owner_without_a_pilot_gate(client):
     browser, service, app = client
-    answer = browser.get(f"/api/v1/business/{path}?owner_id=someone-else")
+    answer = browser.get("/api/v1/business/owned-spaces?owner_id=someone-else")
     assert answer.status_code == 200
     assert service.calls[0][1] == ACTOR
     service.calls.clear()
     del app.dependency_overrides[require_business_surface]
-    answer = browser.get(f"/api/v1/business/{path}?owner_id=someone-else")
+    answer = browser.get("/api/v1/business/owned-spaces?owner_id=someone-else")
     assert answer.status_code == 200
     assert service.calls[0][1] == ACTOR
 

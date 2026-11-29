@@ -222,24 +222,6 @@ class PostgresBusinessLifecycle:
             ).fetchall()
         return activities, drafts
 
-    def closed_spaces(self, owner_id: str) -> tuple[LifecycleResult, ...]:
-        with self._pool.connection() as connection:
-            rows = connection.execute(
-                "select s.id::text,s.name,s.closed_at,g.business_role from public.spaces s"
-                " join public.business_client_grants g on g.space_id=s.id"
-                " join auth.users u on u.id=g.grantee_id"
-                " where g.grantee_id=%s and g.revoked_at is null and (g.expires_at is null or g.expires_at>clock_timestamp()) and s.kind='business'"
-                " and s.closed_at>clock_timestamp()-%s"
-                " and coalesce(u.is_anonymous,false)=false"
-                " order by s.closed_at desc,s.id",
-                (owner_id, REOPEN_WINDOW),
-            ).fetchall()
-        return tuple(
-            LifecycleResult(space_id, name, closed_at)
-            for space_id, name, closed_at, role in rows
-            if "assign_owner" in ROLE_PERMISSIONS[BusinessRole(role)]
-        )
-
     def _command(
         self,
         *,

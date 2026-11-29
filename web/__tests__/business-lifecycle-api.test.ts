@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterAll, test } from "bun:test";
-import { closeBusinessSpace, reopenBusinessSpace, getClosedBusinessSpaces, getOwnedBusinessSpaces } from "@/lib/business-lifecycle-api";
+import { closeBusinessSpace, reopenBusinessSpace, getOwnedBusinessSpaces } from "@/lib/business-lifecycle-api";
 
 const original = { fetch: globalThis.fetch, auth: process.env.NEXT_PUBLIC_MOCK_AUTH };
 const spaceId = "c9ee4f5a-71a4-4617-b370-c46d0ac7aefd";
@@ -33,14 +33,6 @@ test("reopen sends the same owner command transport with no new grant or invite 
   };
   assert.equal((await reopenBusinessSpace({ spaceId, idempotencyKey: "reopen-original" })).closed_at, null);
 });
-
-test("closed spaces are server facts and malformed payloads are refused", async () => {
-  globalThis.fetch = async () => Response.json({ spaces: [result] });
-  assert.deepEqual(await getClosedBusinessSpaces(), [result]);
-  globalThis.fetch = async () => Response.json({ spaces: [{ ...result, reopen_until: "not-a-date" }] });
-  await assert.rejects(getClosedBusinessSpaces());
-});
-
 
 test("owned preview preserves server counts, deadline, export windows and every eligibility reason", async () => {
   const reasons = [null, "account_unavailable", "not_admin", "email_unconfirmed"];

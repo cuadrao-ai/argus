@@ -27,7 +27,15 @@ test("directory retains closed grants while the legacy list exposes only live gr
   assert.deepEqual(await getBusinessSpaces(), []);
 });
 
-test("a closed-only member sees the server reason without mounting or creating a workspace", async () => {
+async function render(element: ReactNode) {
+  Object.assign(liveBusinessDataSource, { consent: async (version: string) => ({ version, accepted_at: "2026-10-21T00:00:00Z" }) });
+  const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  await act(async () => root.render(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>));
+  return { host, close: async () => { await act(async () => root.unmount()); host.remove(); } };
+}
+
+test("a closed-only member opens the shell, which shows the closed Business, and nothing is created", async () => {
   const calls: string[] = [];
   workspaceMounts = 0;
   globalThis.fetch = async (url, init) => {
@@ -35,16 +43,27 @@ test("a closed-only member sees the server reason without mounting or creating a
     calls.push(`${init?.method ?? "GET"} ${path}`);
     return Response.json(path.endsWith("/spaces") ? { spaces: [], closed_spaces: [closed] } : { spaces: [] });
   };
-  Object.assign(liveBusinessDataSource, { consent: async (version: string) => ({ version, accepted_at: "2026-10-21T00:00:00Z" }) });
   const { default: BusinessApp } = await import("@/components/business-app/BusinessApp");
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const page = await render(<BusinessApp />);
   try {
-    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessApp /></I18nextProvider>));
-    assert.ok(document.body.textContent?.includes("Colmado Rosa está cerrado."));
-    assert.equal(workspaceMounts, 0);
-    assert.equal(host.querySelector("input"), null);
-    assert.ok(calls.every(call => call === "GET /api/v1/business/spaces"));
-    assert.equal(document.body.textContent?.includes("Ya no tienes acceso"), false);
-  } finally { await act(async () => root.unmount()); host.remove(); }
+    assert.ok(workspaceMounts > 0, "the shell mounts");
+    assert.ok(page.host.querySelector("input"));
+    assert.equal(page.host.textContent?.includes("Mi negocio"), false);
+    assert.ok(calls.every(call => call.startsWith("GET ")), "no Business is started");
+  } finally { await page.close(); }
+});
+
+test("the closed-Business address opens that Business in the shell and leaves a plain address", async () => {
+  const { getChosenGrant, setChosenGrant } = await import("@/lib/business-grant");
+  setChosenGrant(null);
+  window.history.replaceState(null, "", `/biz?lifecycle=manage&business=${closed.space_id}`);
+  workspaceMounts = 0;
+  globalThis.fetch = async () => Response.json({ spaces: [], closed_spaces: [{ ...closed, role: "owner" }] });
+  const { default: BusinessApp } = await import("@/components/business-app/BusinessApp");
+  const page = await render(<BusinessApp openBusiness={closed.space_id} />);
+  try {
+    assert.ok(workspaceMounts > 0);
+    assert.equal(getChosenGrant(), closed.grant_id);
+    assert.equal(window.location.search, "");
+  } finally { await page.close(); setChosenGrant(null); }
 });

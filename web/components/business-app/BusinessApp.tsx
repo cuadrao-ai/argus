@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isLeavingSession } from "@/lib/logout-flow";
 import { getSupabaseClient } from "@/lib/supabase-client";
-import { synchronizeBusinessAccount } from "@/lib/business-grant";
+import { closedGrantToShow, setChosenGrant, synchronizeBusinessAccount } from "@/lib/business-grant";
 import { capturePendingInvite } from "@/lib/business-pending-invite";
 import { classifyBusinessIdentity, createSessionRecovery, type SessionRecoveryState } from "@/lib/session-recovery";
 import FullscreenLoading, { FullscreenLoadingBoundary } from "@/components/FullscreenLoading";
@@ -20,16 +20,15 @@ import { MOCK_AUTH_CONSENT_USER_ID } from "@/lib/business-privacy-notice";
 import { BusinessWorkspaceProvider } from "./BusinessWorkspace";
 import { liveBusinessDataSource, type BusinessDataSource } from "./business-data";
 import { createFixtureBusinessDataSource, type FixtureOptions } from "./fixture-data";
-import { getBusinessDirectory, type ClosedGrantedSpace } from "@/lib/business-api";
-import BusinessLifecycleControls, { BusinessClosedAccess } from "./BusinessLifecycleControls";
+import { getBusinessDirectory } from "@/lib/business-api";
 import BusinessLifecycleEntry from "./BusinessLifecycleEntry";
 import BusinessTransferEntry from "./BusinessTransferEntry";
 import { primaryButtonClass } from "./business-ui";
-import { formatBusinessName } from "./business-format";
 
-type BusinessAppProps = { sample?: FixtureOptions; transferId?: string; lifecycle?: { action: "close" | "transfer"; spaceId: string }; manageLifecycle?: boolean };
-type LifecycleHome = "workspace" | "closed" | "member_closed" | "unavailable";
-type DirectoryState = { scope: SessionRecoveryState; attempt: number; home: LifecycleHome; closed: ClosedGrantedSpace[] };
+/** `openBusiness` is a Business the address names (the closed-Business email's link): the shell opens in it. */
+type BusinessAppProps = { sample?: FixtureOptions; transferId?: string; lifecycle?: { action: "close" | "transfer"; spaceId: string }; openBusiness?: string };
+type DirectoryState = { scope: SessionRecoveryState; attempt: number; home: "workspace" | "unavailable"; closedGrants: ReadonlySet<string> };
+const NONE_CLOSED: ReadonlySet<string> = new Set();
 
 async function verifyBusinessAccess(userId: string, signal: AbortSignal): Promise<"allowed" | "missing" | "error"> {
   const outcome = await classifyBusinessIdentity(async () => getSupabaseClient()?.auth.getUser(), userId);
@@ -43,7 +42,7 @@ export default function BusinessApp(props: BusinessAppProps) {
   return <FullscreenLoadingBoundary><BusinessAppContent {...props} /></FullscreenLoadingBoundary>;
 }
 
-function BusinessAppContent({ sample, transferId, lifecycle, manageLifecycle }: BusinessAppProps) {
+function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: BusinessAppProps) {
   const { t } = useTranslation();
   const [source] = useState<BusinessDataSource>(() =>
     sample ? createFixtureBusinessDataSource(sample) : liveBusinessDataSource,
@@ -53,7 +52,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, manageLifecycle }: 
   const session = useSessionRecoveryState(recovery, checkSession);
   const owner = session.kind === "same-owner" ? session.userId : undefined;
   const scopeKey = session.kind === "same-owner" ? `${session.userId}/${session.scope}` : "fixture";
-  const discoverDirectory = source.mode === "live" && !lifecycle && !transferId && !manageLifecycle;
+  const discoverDirectory = source.mode === "live" && !lifecycle && !transferId;
   const [directory, setDirectory] = useState<DirectoryState | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => { capturePendingInvite(); }, []);
@@ -63,15 +62,24 @@ function BusinessAppContent({ sample, transferId, lifecycle, manageLifecycle }: 
     const stop = recovery.onRetire(() => { controller.abort(); setDirectory(null); });
     const current = () => !controller.signal.aborted && recovery.getSnapshot() === session;
     void getBusinessDirectory(controller.signal, owner).then(({ spaces, closed_spaces: closed }) => {
-      const home = spaces.length ? "workspace" : closed.some(space => space.role === "owner") ? "closed" : closed.length ? "member_closed" : "workspace";
-      if (current()) setDirectory({ scope: session, attempt, home, closed });
+      if (!current()) return;
+      const named = openBusiness ? [...spaces, ...closed].find(space => space.space_id === openBusiness)?.grant_id : undefined;
+      const shown = named ?? (spaces.length ? null : closedGrantToShow(closed));
+      if (shown) setChosenGrant(shown);
+      if (openBusiness) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("lifecycle");
+        url.searchParams.delete("business");
+        window.history.replaceState(window.history.state, "", url);
+      }
+      setDirectory({ scope: session, attempt, home: "workspace", closedGrants: new Set(closed.map(space => space.grant_id)) });
     }).catch((error: unknown) => {
       const problem = error as { code?: string; status?: number } | null;
       const home = problem?.code === "business_unavailable" || problem?.status === 404 ? "workspace" : "unavailable";
-      if (current()) setDirectory({ scope: session, attempt, home, closed: [] });
+      if (current()) setDirectory({ scope: session, attempt, home, closedGrants: NONE_CLOSED });
     });
     return () => { stop(); controller.abort(); };
-  }, [discoverDirectory, checkSession, recovery, session, owner, attempt]);
+  }, [discoverDirectory, checkSession, recovery, session, owner, attempt, openBusiness]);
   if (checkSession && session.kind !== "same-owner") {
     if (session.kind === "pending") return <FullscreenLoading />;
     if (isLeavingSession()) return null;
@@ -80,8 +88,6 @@ function BusinessAppContent({ sample, transferId, lifecycle, manageLifecycle }: 
   if (lifecycle?.action === "close") return <BusinessLifecycleEntry key={`${scopeKey}/${lifecycle.spaceId}`} spaceId={lifecycle.spaceId} />;
   const currentDirectory = directory?.scope === session && directory.attempt === attempt ? directory : null;
   const lifecycleHome = discoverDirectory ? currentDirectory?.home ?? "loading" : "workspace";
-  if (currentDirectory?.home === "member_closed") return <BusinessClosedAccess returnHome businessName={formatBusinessName(currentDirectory.closed[0].name, t("business.overview.title", "My business"))} onReturn={() => window.location.assign("/")} />;
-  if (manageLifecycle || lifecycleHome === "closed") return <main className="mx-auto max-w-xl p-6"><h1 className="font-display text-xl">{t("business.overview.title", "My business")}</h1><BusinessLifecycleControls key={scopeKey} /></main>;
   if (lifecycleHome === "loading") return <FullscreenLoading />;
   if (lifecycleHome === "unavailable") return <main className="space-y-4 p-6"><p role="alert">{t("business.lifecycle.errors.discovery")}</p><button type="button" className={primaryButtonClass} onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></main>;
   const consentUserId = sample || process.env.NEXT_PUBLIC_MOCK_AUTH === "true" ? MOCK_AUTH_CONSENT_USER_ID : owner;
@@ -100,7 +106,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, manageLifecycle }: 
   if (sample) return <BusinessConsentTestProvider accepted>{workspace}</BusinessConsentTestProvider>;
   if (!consentUserId) return workspace;
   return (
-    <BusinessConsentGate key={scopeKey} source={source}>
+    <BusinessConsentGate key={scopeKey} source={source} closedGrants={currentDirectory?.closedGrants ?? NONE_CLOSED}>
       {workspace}
     </BusinessConsentGate>
   );

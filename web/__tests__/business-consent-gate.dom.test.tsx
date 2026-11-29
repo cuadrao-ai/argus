@@ -15,6 +15,7 @@ type ConsentSource = Pick<BusinessDataSource, "consent" | "acceptConsent" | "ens
 
 const i18n = i18next.createInstance();
 const GRANT = "44444444-4444-4444-8444-444444444444";
+const CLOSED_GRANT = "55555555-5555-4555-8555-555555555555";
 
 beforeAll(async () => {
   GlobalRegistrator.register({ url: "http://localhost/biz" });
@@ -86,14 +87,14 @@ async function settle() {
   await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 }
 
-async function mount(source: ConsentSource): Promise<{ host: HTMLElement; root: Root }> {
+async function mount(source: ConsentSource, closedGrants: ReadonlySet<string> = new Set()): Promise<{ host: HTMLElement; root: Root }> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => {
     root.render(
       <I18nextProvider i18n={i18n}>
-        <BusinessConsentGate source={source}><p data-testid="inicio">Inicio</p></BusinessConsentGate>
+        <BusinessConsentGate source={source} closedGrants={closedGrants}><p data-testid="inicio">Inicio</p></BusinessConsentGate>
       </I18nextProvider>,
     );
   });
@@ -255,4 +256,24 @@ test("a refused start leaves the screen with its failure and saves nothing", asy
   assert.equal(world.accepted.size, 0);
   await act(async () => root.unmount());
   host.remove();
+});
+
+test("a closed Business shows without the screen and saves nothing; an open one still asks first", async () => {
+  synchronizeBusinessAccount("closed-owner");
+  setChosenGrant(CLOSED_GRANT);
+  const world = server();
+  const { host, root } = await mount(world.source, new Set([CLOSED_GRANT]));
+  await settle();
+  assert.equal(host.querySelector('[data-testid="business-consent-screen"]'), null, "consent never stands in front of a closed Business");
+  assert.ok(host.querySelector('[data-testid="inicio"]'));
+  assert.deepEqual(world.calls.accept, []);
+  assert.equal(world.calls.ensureSpace, 0);
+
+  await act(async () => { setChosenGrant(GRANT); });
+  await settle();
+  assert.ok(host.querySelector('[data-testid="business-consent-screen"]'), "choosing an open Business asks before it opens");
+  assert.equal(host.querySelector('[data-testid="inicio"]'), null);
+  await act(async () => root.unmount());
+  host.remove();
+  synchronizeBusinessAccount(null);
 });

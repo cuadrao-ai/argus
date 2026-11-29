@@ -11722,8 +11722,6 @@ dependency returns `404 business_unavailable` even if it is mounted accidentally
 Only isolated tests override the dependency. Enabling requires the complete
 custody, account-deletion retention and full-purge work plus root acceptance.
 
-- `GET /business/closed-spaces` returns `{spaces: [...]}` for the authenticated
-  person, independently of the selected Business grant.
 - `POST /business/spaces/{space_id}/close` requires `Idempotency-Key` and
   `{confirmation: string}`. The body rejects extra fields and preserves exact
   whitespace and case for the domain's current-name comparison. A Business that

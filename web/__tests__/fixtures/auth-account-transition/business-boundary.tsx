@@ -9,8 +9,9 @@ type Session = { user: { id: string } } | null;
 type SessionRead = { data: { session: Session }; error: Error | null };
 type UserRead = { data: { user: NonNullable<Session>["user"] | null }; error: Error | null };
 type Listener = (event: string, session: Session) => void;
-type Directory = { spaces: { role: "owner" }[]; closed_spaces: { role: "owner" }[] };
+type Directory = { spaces: { role: "owner" }[]; closed_spaces: { role: "owner"; grant_id: string }[] };
 
+const CLOSED_GRANT = "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0";
 const listeners = new Set<Listener>();
 const checks: ReturnType<typeof Promise.withResolvers<SessionRead>>[] = [];
 const directories: { signal: AbortSignal; owner?: string }[] = [];
@@ -44,7 +45,7 @@ mock.module("@/lib/business-api", () => ({ getBusinessDirectory: async (signal: 
   if (deferDirectory) return deferDirectory.promise;
   if (lifecycleMode === "off") throw { code: "business_unavailable" };
   if (lifecycleMode === "denied") throw { status: 403 };
-  return { spaces: lifecycleMode === "open" ? [{ role: "owner" }] : [], closed_spaces: lifecycleMode === "closed" ? [{ role: "owner" }] : [] };
+  return { spaces: lifecycleMode === "open" ? [{ role: "owner" }] : [], closed_spaces: lifecycleMode === "closed" ? [{ role: "owner", grant_id: CLOSED_GRANT }] : [] };
 } }));
 const TestOwner = createContext<string | null>(null);
 mock.module("@/components/business-app/BusinessWorkspace", () => ({
@@ -52,7 +53,6 @@ mock.module("@/components/business-app/BusinessWorkspace", () => ({
   BusinessWorkspaceProvider: ({ children, userId }: { children: ReactNode; userId: string | null }) => <TestOwner.Provider value={userId}>{children}</TestOwner.Provider>,
 }));
 mock.module("@/components/business-app/BusinessNamingProvider", () => ({ default: ({ children }: { children: ReactNode }) => children }));
-mock.module("@/components/business-app/BusinessLifecycleControls", () => ({ default: () => <p>Closed controls</p> }));
 mock.module("@/components/business-app/BusinessLifecycleEntry", () => ({ default: () => null }));
 const requests = { synchronizeAccountScope: (userId: string | null) => requestScopes.push(userId) } as unknown as Parameters<typeof useChatAccountBoundary>[1];
 mock.module("@/components/chat/ChatInterface", () => ({ default: function Workspace() {
@@ -331,15 +331,39 @@ test("a late old directory response cannot publish after sign-out", async () => 
   } finally { await page.unmount(); }
 });
 
-test("readiness denial keeps normal Business mounted; closed-only owner never starts workspace bootstrap", async () => {
+test("readiness denial keeps normal Business mounted; a closed-only owner enters the shell on the closed grant", async () => {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   lifecycleMode = "off";
+  const { getChosenGrant, setChosenGrant } = await import("@/lib/business-grant");
+  setChosenGrant(null);
   const page = await mount();
   try {
     assert.ok(page.input());
     lifecycleMode = "closed";
     await page.render("closed");
-    assert.equal(page.input(), null);
-    assert.ok(page.host.textContent?.includes("Closed controls"));
-  } finally { await page.unmount(); }
+    assert.ok(page.input(), "the closed Business shows inside the shell");
+    assert.equal(getChosenGrant(), CLOSED_GRANT);
+  } finally { await page.unmount(); setChosenGrant(null); }
+});
+
+test("a closed-only owner with an outdated consent sees the closed Business, never the consent screen, and starts none", async () => {
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  lifecycleMode = "closed";
+  const { setChosenGrant } = await import("@/lib/business-grant");
+  const { liveBusinessDataSource } = await import("@/components/business-app/business-data");
+  setChosenGrant(null);
+  const calls = { accept: 0, start: 0 };
+  const original = { ...liveBusinessDataSource };
+  const page = await mount();
+  Object.assign(liveBusinessDataSource, {
+    consent: async (version: string) => ({ version, accepted_at: null }),
+    acceptConsent: async () => { calls.accept += 1; throw { status: 403, code: "business_closed" }; },
+    ensureSpace: async () => { calls.start += 1; throw new Error("a closed-only owner never starts a Business"); },
+  });
+  try {
+    await page.render("outdated-consent");
+    assert.ok(page.input(), "the closed Business shows inside the shell");
+    assert.equal(page.host.querySelector('[data-testid="business-consent-screen"]'), null);
+    assert.deepEqual(calls, { accept: 0, start: 0 });
+  } finally { await page.unmount(); Object.assign(liveBusinessDataSource, original); setChosenGrant(null); }
 });

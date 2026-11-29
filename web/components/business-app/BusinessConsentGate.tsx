@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { getChosenGrant, grantNotLive, setChosenGrant } from "@/lib/business-grant";
+import { getChosenGrant, grantNotLive, setChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
 import type { BusinessConsent } from "@/lib/business-api";
 import { consentCopyVersion } from "@/lib/business-privacy-notice";
 import { classifyFailure, referenceCode } from "@/lib/failure-screen";
@@ -44,9 +44,16 @@ function failedSave(error: unknown): ConsentSave {
   return { kind: "failed", reference: referenceCode(error) };
 }
 
-export default function BusinessConsentGate({ source, children }: { source: ConsentSource; children: ReactNode }) {
+/**
+ * Consent covers reading documents for an open Business. While the chosen
+ * Business is closed nothing is read, so the shell shows it without the
+ * screen, and accepting can never start a Business for a closed-only person.
+ */
+export default function BusinessConsentGate({ source, closedGrants, children }: { source: ConsentSource; closedGrants: ReadonlySet<string>; children: ReactNode }) {
   const { i18n } = useTranslation();
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  const chosen = useSyncExternalStore(subscribeChosenGrant, getChosenGrant, () => null);
+  const inClosed = chosen !== null && closedGrants.has(chosen);
   const accepted = phase.kind === "app";
   const value = useMemo(() => ({ accepted, reopen: () => setPhase({ kind: "screen", save: { kind: "idle" } }) }), [accepted]);
 
@@ -78,9 +85,9 @@ export default function BusinessConsentGate({ source, children }: { source: Cons
 
   return (
     <BusinessConsentContext.Provider value={value}>
-      {phase.kind === "checking" ? <BusinessConsentLoading /> : null}
-      {phase.kind === "screen" ? <BusinessConsentScreen save={phase.save} onContinue={accept} /> : null}
-      {phase.kind === "app" ? children : null}
+      {phase.kind === "checking" && !inClosed ? <BusinessConsentLoading /> : null}
+      {phase.kind === "screen" && !inClosed ? <BusinessConsentScreen save={phase.save} onContinue={accept} /> : null}
+      {phase.kind === "app" || inClosed ? children : null}
     </BusinessConsentContext.Provider>
   );
 }

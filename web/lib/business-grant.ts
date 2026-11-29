@@ -46,6 +46,11 @@ export function soleClientGrantId(spaces: readonly { grant_id: string; role: str
   return spaces[0].grant_id;
 }
 
+/** With no open Business, the closed one the shell shows: the person's own first. */
+export function closedGrantToShow(closed: readonly { grant_id: string; role: string }[]): string | null {
+  return (closed.find(space => space.role === "owner") ?? closed[0])?.grant_id ?? null;
+}
+
 export function setChosenGrant(grantId: string | null): void {
   selectionRevision += 1;
   current = grantId;
