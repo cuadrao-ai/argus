@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-11-29-whatsapp-replies",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "e263525fb1040f2c2ab92c26fede6199115b8953",
+  "versions_sha256": "835c6e1a5f3f7238d76a705088de4831669c9fbfdf480727ff5685f05f737cf3",
+  "issued_at": "2026-11-29T19:31:40Z",
+  "expires_at": "2026-11-30T19:31:40Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-11-28 the two W11 migrations of PR 2525 (\"Yes, I'm good\") and on 2026-11-29 the staging deploy of integration e263525fb1040f2c2ab92c26fede6199115b8953. Applies 20261128052939 (whatsapp_outcome_replies) and 20261128053351 (whatsapp_reply_membership) to staging skedzwocnmrhfigiwyzi before the API and worker deploy, with WhatsApp intake off. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}

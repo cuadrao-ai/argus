@@ -29,6 +29,8 @@ MARKERS = {
     "rnc",
     "itbis",
 }
+CANDIDATE_CHECKS = ("len(batch.candidates) == 1", "for c in batch.candidates")
+STUB_CALL = "ReceiptStub("
 
 
 @dataclass(frozen=True)
@@ -118,13 +120,15 @@ def _module_dicts(tree: ast.Module) -> dict:
     return env
 
 
+def _may_expect_candidate(source: str) -> bool:
+    return any(sign in source for sign in (*CANDIDATE_CHECKS, STUB_CALL))
+
+
 def _expects_candidate(source: str, function: ast.AST) -> bool:
     segment = ast.get_source_segment(source, function) or ""
-    if "len(batch.candidates) == 1" in segment or "for c in batch.candidates" in segment:
+    if any(check in segment for check in CANDIDATE_CHECKS):
         return True
-    return "ReceiptStub(" in segment and (
-        "_landed_as(" in segment or '"prepared"' in segment
-    )
+    return STUB_CALL in segment and ("_landed_as(" in segment or '"prepared"' in segment)
 
 
 def _called_names(function: ast.AST) -> set[str]:
@@ -171,6 +175,8 @@ def candidate_receipt_fixtures(root: Path = ROOT) -> list[ReceiptFixture]:
     fixtures: list[ReceiptFixture] = []
     for path in sorted(root.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
+        if not _may_expect_candidate(source):
+            continue
         tree = ast.parse(source)
         env = _module_dicts(tree)
         functions = {
