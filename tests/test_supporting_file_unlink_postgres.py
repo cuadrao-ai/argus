@@ -158,6 +158,7 @@ def test_unlink_takes_the_file_off_the_record_and_history_names_it(actions, docu
         "receipt_id": gone.receipt_id,
         "filename": name,
         "media_type": "text/plain",
+        "preview_media_type": None,
         "size_bytes": len(content),
         "state": "unlinked",
         "purge_at": result.purge_at,

@@ -34,6 +34,7 @@ from argus.domain.business.contracts.listos import ListosApproved
 from argus.domain.business.country import CountryCode
 from argus.domain.business.document_type import DocumentType
 from argus.domain.business.receipt_consent import SCOPE_VERSION
+from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.receipts import Attention
 from argus.domain.business.reporting_query import Purchase606
 from argus.domain.business.roles import BusinessRole, Permission
@@ -364,7 +365,7 @@ class ReceiptReadBody(_Wire):
     completion_cursor: str = Field(min_length=64, max_length=64, pattern="^[a-f0-9]{64}$")
 
 
-class ReceiptSummary(_Wire):
+class ReceiptSummary(ReceiptPreview, _Wire):
     deleted: DeletedDocument | None = None
     delete_available: bool = False
     restore_available: bool = False

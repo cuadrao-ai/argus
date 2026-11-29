@@ -34,6 +34,7 @@ async function mount(override: Partial<Pick<BusinessDataSource, "receipt" | "dos
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
   const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const [chosen] = await fixture.spaces();
   const { dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
   const hit = (await fixture.receipts("all")).find((item) => item.id === "rcpt-ferreteria")!;
   const note = { draft_id: dossierFixtureIds.ready, version: 1, revision: 1, source_id: "note-1", text: "Compra de cemento", received_at: "2026-11-10T14:00:00Z", review_state: "open", bandeja_group: noteGroup, deleted: noteDeleted } as BusinessCapture;
@@ -46,7 +47,7 @@ async function mount(override: Partial<Pick<BusinessDataSource, "receipt" | "dos
   await act(async () => {
     root.render(
       <I18nextProvider i18n={i18n}>
-        <BusinessContext.Provider value={{ source, openPanel: () => undefined } as unknown as BusinessContextValue}>
+        <BusinessContext.Provider value={{ source, chosen, openPanel: () => undefined } as unknown as BusinessContextValue}>
           <BusinessSearchDossier record={kind === "note" ? { kind: "note", note } : { kind: "receipt", receipt: { ...hit, ...served, dgii_606: null } }} source={source} accounts={[]} />
         </BusinessContext.Provider>
       </I18nextProvider>,

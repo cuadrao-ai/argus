@@ -15,6 +15,7 @@ from argus.domain.business.bandeja_group import (
 from argus.domain.business.contracts.deletion import DeletedDocument
 from argus.domain.business.document_type import DocumentType
 from argus.domain.business.fiscal_identity import NoteKind
+from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.rnc_registry import RncRegistryStatus
 from argus.domain.business.space_name import GivenName
 
@@ -59,7 +60,7 @@ def web_action_text(command: dict[str, Any]) -> str:
     return json.dumps(command, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-class AttachmentSource(Contract):
+class AttachmentSource(ReceiptPreview, Contract):
     id: UUID
     kind: Literal["attachment"] = "attachment"
     #: The upload channel resolved from the stored intake history.
@@ -242,7 +243,7 @@ class RefundCandidate(Contract):
     currency: str
 
 
-class ComparedFile(Contract):
+class ComparedFile(ReceiptPreview, Contract):
     connection_id: UUID
     filename: str | None
     media_type: str
@@ -303,7 +304,7 @@ class DuplicateCandidate(Contract):
     comparison: DuplicateComparison
 
 
-class SupportingFile(Contract):
+class SupportingFile(ReceiptPreview, Contract):
     """A supporting file of a record: on it now (``linked``), or taken off and
     still restorable (``unlinked``). An erased file is not listed."""
 
@@ -524,6 +525,7 @@ class BusinessDossier(RecordContext, DetailReadiness):
 
 #: The due date a person sets in review, wherever the dossier carries it.
 _UNMEASURED_DOSSIER_FIELDS = {
+    "sources": {"__all__": {"preview_media_type"}},
     "retained_source_ids": True,
     "original_connection_id": True,
     "origin": True,

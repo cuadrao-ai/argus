@@ -31,7 +31,7 @@ async function setup(page: Page, available: boolean, history = false, language: 
     if (path === "receipts") return route.fulfill({ json: { items: history ? [{ ...await source.receipt("rcpt-ferreteria"), draft_id: null, channel: "email", email_delivery_ids: ["email-ferreteria"] }] : [], activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0, ready_to_review_count: 0, bandeja_attention_count: 0, bandeja_listo_count: 0 } } });
     if (path === "email") return route.fulfill({ json: { enabled: false, receiving_address: null } });
     if (path === "receipts/rcpt-ferreteria") return route.fulfill({ json: { ...await source.receipt("rcpt-ferreteria"), draft_id: null, channel: "email", email_delivery_ids: ["email-ferreteria"] } });
-    if (path === "receipts/rcpt-ferreteria/source") {
+    if (path === "receipts/rcpt-ferreteria/preview") {
       const blob = await source.receiptSource("rcpt-ferreteria");
       return route.fulfill({ contentType: blob.type, body: Buffer.from(await blob.arrayBuffer()) });
     }
