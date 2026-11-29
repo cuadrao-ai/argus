@@ -48,6 +48,7 @@ from tests.ingestion.whatsapp_support import (
     RECEIPT_PNG,
     SENDER_KEY,
     STRANGER_PHONE,
+    ExpiringBudget,
     FakeGraph,
     Media,
     RecordingTransport,
@@ -543,32 +544,6 @@ async def an_expired_capture_claim_cannot_settle_or_prepare(world: World) -> Non
     assert world.record("wamid.CASE-EXPIRED-CAPTURE").status == "received"
     assert prepared == []
     assert len(world.transport.sent) == 1
-
-
-class ExpiringBudget:
-    """Stands in for ``intake._bounded``. Processing in flight when ``started``
-    is set runs out of budget at that moment, however long its setup took;
-    processing that begins after it keeps its full budget."""
-
-    def __init__(self, started: asyncio.Event) -> None:
-        self.started, self.expired = started, asyncio.Event()
-        self.bounded = intake_module._bounded
-
-    async def __call__(self, task: asyncio.Task, timeout: float) -> Settlement:
-        if self.started.is_set():
-            return await self.bounded(task, timeout)
-        entered = asyncio.create_task(self.started.wait())
-        try:
-            await asyncio.wait(
-                {task, entered}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
-            )
-        finally:
-            entered.cancel()
-            await asyncio.gather(entered, return_exceptions=True)
-        if task.done():
-            return task.result()
-        self.expired.set()
-        return await self.bounded(task, timeout=0)
 
 
 async def slow_processing_times_out_as_failed_and_recovers(world: World) -> None:

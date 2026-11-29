@@ -24,11 +24,12 @@ from argus.domain.ingestion.whatsapp.intake import (
 from argus.domain.ingestion.whatsapp.payload import parse_delivery
 from argus.domain.ingestion.whatsapp.store import Settlement
 
-from tests.ingestion.whatsapp_cases import ExpiringBudget, World, image
+from tests.ingestion.whatsapp_cases import World, image
 from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
     PHONE_NUMBER_ID,
     RECEIPT_PNG,
+    ExpiringBudget,
     Media,
     encode,
 )
