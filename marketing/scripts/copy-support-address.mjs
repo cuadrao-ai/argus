@@ -1,10 +1,17 @@
-import { copyFileSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const source = fileURLToPath(
-  new URL("../../shared/cuadrao_shared/support_contact.json", import.meta.url),
-);
-const destination = fileURLToPath(
-  new URL("../lib/email/support-contact.local.json", import.meta.url),
-);
-copyFileSync(source, destination);
+const shared = "../../shared/cuadrao_shared";
+const pairs = [
+  ["support_contact.json", "../lib/email/support-contact.local.json"],
+  ["brand.json", "../lib/brand.local.json"],
+];
+for (const [name, target] of pairs) {
+  const destination = fileURLToPath(new URL(target, import.meta.url));
+  mkdirSync(dirname(destination), { recursive: true });
+  copyFileSync(
+    fileURLToPath(new URL(`${shared}/${name}`, import.meta.url)),
+    destination,
+  );
+}

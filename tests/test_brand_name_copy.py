@@ -17,12 +17,12 @@ DESCRIPTION = (
 def test_brand_name_comes_from_the_shared_file() -> None:
     source = json.loads((ROOT / SOURCE).read_text(encoding="utf-8"))
     assert source == {"name": "Cuadrao"}
-    app = (ROOT / "web" / "lib" / "app-brand.ts").read_text(encoding="utf-8")
+    app = ROOT.joinpath("web", "lib", "app-brand.ts").read_text(encoding="utf-8")
     assert "brand.local.json" in app
     assert "page-metadata.ts" not in app
     assert DESCRIPTION in app
-    page = (
-        ROOT / "marketing" / "app" / "[locale]" / "[[...slug]]" / "page.tsx"
+    page = ROOT.joinpath(
+        "marketing", "app", "[locale]", "[[...slug]]", "page.tsx"
     ).read_text(encoding="utf-8")
     assert 'siteName: "Cuadrao"' not in page
     assert 'applicationName: "Cuadrao"' not in page

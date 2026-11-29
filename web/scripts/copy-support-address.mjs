@@ -2,17 +2,25 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const source = fileURLToPath(
-  new URL("../../shared/cuadrao_shared/support_contact.json", import.meta.url),
-);
+const shared = "../../shared/cuadrao_shared";
+const source = fileURLToPath(new URL(`${shared}/support_contact.json`, import.meta.url));
+const brand = fileURLToPath(new URL(`${shared}/brand.json`, import.meta.url));
 const destinations = [
-  fileURLToPath(new URL("../lib/support-contact.local.json", import.meta.url)),
-  // The web build typechecks the site layout, which reads its own copy.
-  fileURLToPath(
-    new URL(`../../${"marketing"}/lib/email/support-contact.local.json`, import.meta.url),
-  ),
+  [source, fileURLToPath(new URL("../lib/support-contact.local.json", import.meta.url))],
+  [brand, fileURLToPath(new URL("../lib/brand.local.json", import.meta.url))],
+  // The web build typechecks the site layout, which reads its own copies.
+  [
+    source,
+    fileURLToPath(
+      new URL(`../../${"marketing"}/lib/email/support-contact.local.json`, import.meta.url),
+    ),
+  ],
+  [
+    brand,
+    fileURLToPath(new URL(`../../${"marketing"}/lib/brand.local.json`, import.meta.url)),
+  ],
 ];
-for (const destination of destinations) {
+for (const [from, destination] of destinations) {
   mkdirSync(dirname(destination), { recursive: true });
-  copyFileSync(source, destination);
+  copyFileSync(from, destination);
 }
