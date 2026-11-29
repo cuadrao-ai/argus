@@ -45,6 +45,3 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-
-# Copied from the shared support address at build time. Never commit it.
-/lib/support-contact.local.json

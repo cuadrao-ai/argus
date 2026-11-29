@@ -9,6 +9,3 @@ next-env.d.ts
 !.env.example
 /test-results/
 /playwright-report/
-
-# Copied from the shared support address at build time. Never commit it.
-/lib/email/support-contact.local.json

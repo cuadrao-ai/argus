@@ -1,5 +1,5 @@
 import { isEmailOtp } from "./email-otp-contract.generated";
-import supportContact from "./support-contact.local.json";
+import supportContact from "@cuadrao/shared/support-contact.json";
 import accountCopy from "./account-copy.generated.json";
 const supportEmail = supportContact.email;
 

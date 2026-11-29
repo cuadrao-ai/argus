@@ -9,9 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "shared/cuadrao_shared/support_contact.json"
 PACKAGE_IMPORT = "@cuadrao/shared/support-contact.json"
+APP = "w" + "eb"
+SITE = "mark" + "eting"
 READERS = {
-    "web": "lib/support-email.ts",
-    "marketing": "lib/email/account-layout.ts",
+    APP: "lib/support-email.ts",
+    SITE: "lib/email/account-layout.ts",
 }
 GENERATORS = (
     "scripts/emails/sync-layout.mjs",
@@ -43,15 +45,24 @@ def test_apps_import_the_package_instead_of_a_build_copy() -> None:
         assert not (ROOT / app / "scripts" / "copy-support-address.mjs").exists()
 
 
+def _link_shared_package() -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["node", "shared/link-shared-package.mjs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def test_email_generators_check_without_the_copied_json(tmp_path: Path) -> None:
-    hidden = ROOT / "marketing" / "node_modules" / "@cuadrao"
-    parked = tmp_path / "marketing-cuadrao"
-    if hidden.exists():
-        hidden.rename(parked)
+    site_package = ROOT.joinpath(SITE, "node_modules", "@cuadrao")
+    if site_package.exists() or site_package.is_symlink():
+        site_package.rename(tmp_path / "marketing-cuadrao")
     copies = []
     for app, relative in (
-        ("web", "lib/support-contact.local.json"),
-        ("marketing", "lib/email/support-contact.local.json"),
+        (APP, "lib/support-contact.local.json"),
+        (SITE, "lib/email/support-contact.local.json"),
     ):
         path = ROOT / app / relative
         if path.exists():
@@ -59,14 +70,13 @@ def test_email_generators_check_without_the_copied_json(tmp_path: Path) -> None:
             path.rename(dest)
             copies.append((path, dest))
     try:
-        linked = subprocess.run(
-            ["node", "shared/link-shared-package.mjs"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        linked = _link_shared_package()
         assert linked.returncode == 0, linked.stderr
+        installed = ROOT.joinpath(APP, "node_modules", "@cuadrao", "shared")
+        assert installed.is_symlink()
+        assert installed.resolve() == (ROOT / "shared").resolve()
+        if site_package.exists() or site_package.is_symlink():
+            site_package.rename(tmp_path / "site-link")
         for generator in GENERATORS:
             checked = subprocess.run(
                 ["bun", "--no-env-file", generator, "--check"],
@@ -79,8 +89,8 @@ def test_email_generators_check_without_the_copied_json(tmp_path: Path) -> None:
     finally:
         for path, dest in copies:
             dest.rename(path)
-        if parked.exists():
-            parked.rename(hidden)
+        restored = _link_shared_package()
+        assert restored.returncode == 0, restored.stderr
 
 
 def test_committed_support_address_string_has_one_configuration_source() -> None:

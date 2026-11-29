@@ -58,25 +58,24 @@ OTHER_FACTS = {
 fake = Faker()
 
 
-def _copy_support_address() -> None:
-    for app in ("web", "marketing"):
-        copied = subprocess.run(
-            ["node", str(ROOT / app / "scripts" / "copy-support-address.mjs")],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert copied.returncode == 0, copied.stderr
+def _link_shared_package() -> None:
+    linked = subprocess.run(
+        ["node", "shared/link-shared-package.mjs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert linked.returncode == 0, linked.stderr
 
 
 @pytest.fixture(autouse=True)
-def _copied_support_address() -> None:
-    _copy_support_address()
+def _linked_shared_package() -> None:
+    _link_shared_package()
 
 
 def _web_support_email(configured: str | None) -> str:
-    _copy_support_address()
+    _link_shared_package()
     env = {key: value for key, value in os.environ.items() if key != SUPPORT_EMAIL_ENV}
     if configured is not None:
         env[SUPPORT_EMAIL_ENV] = configured
