@@ -12,6 +12,7 @@ import logging
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
+from uuid import UUID
 
 import httpx
 from fastapi import Depends, HTTPException, Request
@@ -53,8 +54,8 @@ from argus.domain.ingestion.whatsapp.intake import (
 )
 from argus.domain.ingestion.whatsapp.media import GraphMedia
 from argus.domain.ingestion.whatsapp.receipt_consent import (
+    held_read_refusal,
     receipt_consent_store,
-    receipt_reading_enabled,
 )
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
@@ -314,34 +315,39 @@ class DocumentsDestination:
             )
             connection_id = reopened.connection_id
             settlement = replace(settlement, connection_id=connection_id)
-        held = held_files(documents.store).hold(
-            user_id=person,
-            sender_link_id=settlement.sender_link_id,
-            provider_message_key=message_key,
-            connection_id=connection_id,
-            reason="no_match" if grants else "no_eligible_business",
-            now=documents.hub.clock(),
-        )
-        published = documents.publish_capture(
-            user_id=person, connection_id=connection_id, scope=PERSONAL
-        )
-        if (
-            grants
+        route_saved = (
+            bool(grants)
             and connection is not None
             and (
                 len(grants) == 1
                 or documents.store.get(user_id=person, connection_id=connection_id)
                 is not None
             )
-        ):
-            return replace(settlement, duplicate=False, route_held_id=held.id)
-        reading = bool(
-            grants
-            and connection is not None
-            and receipt_reading_enabled(
-                receipt_consent_store(BorrowedConnection(connection)), person
-            )
         )
+        reason = "no_match" if grants else "no_eligible_business"
+        reading = False
+        if grants and connection is not None and not route_saved:
+            receipts = receipt_consent_store(BorrowedConnection(connection))
+            consent = receipts.status(UUID(person))
+            refusal = held_read_refusal(consent)
+            reading = refusal is None
+            if refusal is not None:
+                reason = refusal
+                logger.info("WhatsApp held read refused: {reason}", reason=refusal)
+
+        held = held_files(documents.store).hold(
+            user_id=person,
+            sender_link_id=settlement.sender_link_id,
+            provider_message_key=message_key,
+            connection_id=connection_id,
+            reason=reason,
+            now=documents.hub.clock(),
+        )
+        published = documents.publish_capture(
+            user_id=person, connection_id=connection_id, scope=PERSONAL
+        )
+        if route_saved:
+            return replace(settlement, duplicate=False, route_held_id=held.id)
         if reading:
             documents.queue(
                 user_id=person,

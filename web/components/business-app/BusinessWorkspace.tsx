@@ -633,8 +633,7 @@ function BusinessWorkspaceContent({
 
   useReceiptInboxRefresh({
     source,
-    // Both lists follow one check, also behind a record opened from them.
-    active: !awaitsBusiness && !onRecord && (panel.kind === "inbox" || panel.kind === "transactions" || ((panel.kind === "receipt" || panel.kind === "draft") && panel.list !== undefined)) && bridge?.currentView !== "chat",
+    active: !awaitsBusiness && !onRecord && bridge?.currentView !== "chat",
     reading: !awaitsBusiness && !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
     businessKey: chosenGrant,
     known: records.listVersion ?? null,

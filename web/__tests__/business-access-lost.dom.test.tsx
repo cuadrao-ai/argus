@@ -31,8 +31,8 @@ const B: GrantedSpace = { ...A, space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438"
 const line = spanish.business.lifecycle.errors.business_unavailable;
 const shell = { currentView: "workspace", memberId: "actor", isBelowTablet: false, showWorkspace() {}, newChat() {}, prepareQuestion() {} } as unknown as ChatShellBridge;
 
-async function mount() {
-  window.history.replaceState(null, "", "/biz?view=inbox");
+async function mount(start = "/biz?view=inbox") {
+  window.history.replaceState(null, "", start);
   const { act, useEffect } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18n = (await import("i18next")).default.createInstance();
@@ -49,6 +49,7 @@ async function mount() {
   const [receipts, workspace, overview, notes, emails] = await Promise.all([
     fixture.receiptPage!("inbox"), fixture.workspace(), fixture.overview("", null), fixture.captures(), fixture.emailDeliveries(),
   ]);
+  const noneReading = receipts.activity && { ...receipts.activity, reading_count: 0 };
   let spaces = [A, B];
   let directoryRefused = false;
   let closedSpaces: ClosedGrantedSpace[] = [];
@@ -79,7 +80,8 @@ async function mount() {
       return pending.answer();
     }
     if (path === "receipts") return Response.json({
-      ...receipts, items: receipts.items.map(row => ({ ...row, title: grant === B.grant_id ? B.name : A.name })),
+      ...receipts, activity: noneReading,
+      items: receipts.items.map(row => ({ ...row, title: grant === B.grant_id ? B.name : A.name })),
     }, { headers: { ETag: "synthetic-list" } });
     if (path === "search") return Response.json({ receipts: receipts.items, next_cursors: { receipts: "next" } });
     if (path === "activity") return Response.json({ items: [{ id: "change", occurred_at: new Date().toISOString(), actor: null, object: null, action: "receipt_upload" }], next_cursor: "next" });
@@ -111,7 +113,7 @@ async function mount() {
     for (let i = 0; i < 50 && !done(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
     assert.ok(done(), host.textContent?.slice(0, 240));
   };
-  await settle(() => !!host.querySelector('[data-testid="reception-row"]') && !!context?.records.inbox?.length);
+  await settle(() => !!context?.records.inbox?.length);
   return {
     host, act, settle, context: () => context, requests,
     search: () => search!.find("recibo"),
@@ -171,6 +173,25 @@ for (const [route, trigger] of Object.entries(loaders)) {
       assert.equal(page.host.textContent?.includes(spanish.common.retry), false);
     });
   }
+}
+
+const idleScreens = {
+  "Inicio": "/biz",
+  "Actividad": "/biz?view=activity",
+  "Negocio": "/biz?view=business",
+  "an email": "/biz?email=email-ferreteria",
+};
+
+for (const [screen, start] of Object.entries(idleScreens)) {
+  test(`${screen} left open drops the Business once its access is removed`, async () => {
+    const page = await mount(start);
+    page.removeA();
+    page.respond("receipts/inbox", () => Response.json({ code: "business_grant_not_live" }, { status: 403 }));
+    await page.act(async () => { focus(); });
+    await page.settle(() => page.requests.includes(A.grant_id));
+    await page.settle(() => !!page.host.querySelector('[data-testid="removed-member-screen"]'));
+    assert.equal(page.context(), null);
+  });
 }
 
 test("a refusal in flight from the previous Business leaves the new rows intact", async () => {
