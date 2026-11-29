@@ -8,9 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "test": "bun test __tests__",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "postinstall": "rm -f node_modules/@cuadrao/shared/package.json && cp ../shared/package.json node_modules/@cuadrao/shared/package.json"
   },
   "dependencies": {
+    "@cuadrao/shared": "file:../shared",
     "@phosphor-icons/react": "2.1.10",
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.104.1",

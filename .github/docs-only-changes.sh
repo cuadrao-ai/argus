@@ -10,8 +10,8 @@
 #   tests scan `git ls-files` and web tests `git grep` the whole repository, so
 #   any change outside docs/ can affect them.
 # run_marketing: marketing-checks. Marketing is its own package; outside
-#   marketing/ it reads only supabase/functions/ (tests/test_ci_job_selection.py
-#   proves that against the tree). Those two paths select it, and so do
+#   marketing/ it reads supabase/functions/ and shared/ (tests/test_ci_job_selection.py
+#   proves that against the tree). Those paths select it, and so do
 #   .github/workflows/ci.yml (which defines the job and its pins) and this
 #   script (which selects it).
 #
@@ -43,13 +43,13 @@ is_docs_path() {
   [ "$path" = "docs" ] || [ "$path" = "README.md" ] || [ "${path#docs/}" != "$path" ]
 }
 
-# marketing-checks reads only marketing/ and supabase/functions/; ci.yml defines
-# the job and this script selects it. Everything else, including other .github/
-# paths and any new top-level path, skips it.
+# marketing-checks reads marketing/, supabase/functions/, and shared/. ci.yml
+# defines the job and this script selects it. Everything else, including other
+# .github/ paths and any new top-level path, skips it.
 selects_marketing() {
   local path="${1#./}"
   case "$path" in
-    marketing/*|supabase/functions/*|.github/workflows/ci.yml|.github/docs-only-changes.sh) return 0 ;;
+    marketing/*|supabase/functions/*|shared|shared/*|.github/workflows/ci.yml|.github/docs-only-changes.sh) return 0 ;;
     *) return 1 ;;
   esac
 }

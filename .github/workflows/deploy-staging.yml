@@ -1,8 +1,8 @@
 name: Deploy staging
 
-# Path map. cuadrao-app-staging builds web/ (blueprint rootDir web).
+# Path map. cuadrao-app-staging builds the repo root and reads web/ plus shared/.
 # cuadrao-api-staging builds the repo root with poetry: pyproject.toml,
-# poetry.lock, .python-version, src/, web/argus_display_contract/,
+# poetry.lock, .python-version, src/, web/argus_display_contract/, shared/,
 # supabase/migrations, supabase/config.toml, Dockerfile, requirements.txt.
 # The documents worker uses the API paths plus workflows/.
 # docs/ and marketing stay out. autoDeploy stays off.

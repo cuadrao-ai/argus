@@ -15,7 +15,10 @@ def test_staging_web_has_its_own_manual_integration_and_recovery_config():
     assert stage["branch"] == "codex/private-alpha-next"
     assert stage["rootDir"] == "."
     assert stage["autoDeployTrigger"] == "off"
-    assert stage["buildCommand"] == "cd web && bun install --frozen-lockfile && bun run build"
+    assert (
+        stage["buildCommand"]
+        == "cd web && bun install --frozen-lockfile && bun run build"
+    )
     assert stage["startCommand"] == "cd web && bun run start -- -p $PORT"
     assert "envVarGroups" not in stage
     env = {entry["key"]: entry for entry in stage["envVars"]}

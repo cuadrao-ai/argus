@@ -180,12 +180,12 @@ services:
     runtime: node
     repo: https://github.com/cuadrao-ai/argus
     branch: main
-    rootDir: marketing
+    rootDir: .
     region: virginia
     plan: starter
     autoDeployTrigger: "off"
-    buildCommand: bun install --frozen-lockfile && bun run build --webpack
-    startCommand: bun run start -- -p $PORT
+    buildCommand: cd marketing && bun install --frozen-lockfile && bun run build --webpack
+    startCommand: cd marketing && bun run start -- -p $PORT
 
   - type: web
     name: cuadrao-app
@@ -223,12 +223,12 @@ services:
     runtime: node
     repo: https://github.com/cuadrao-ai/argus
     branch: main
-    rootDir: web
+    rootDir: .
     region: virginia
     plan: 0.5c-512mb
     autoDeployTrigger: "off"
-    buildCommand: bun install --frozen-lockfile && bun run build
-    startCommand: bun run start -- -p $PORT
+    buildCommand: cd web && bun install --frozen-lockfile && bun run build
+    startCommand: cd web && bun run start -- -p $PORT
     healthCheckPath: /health
 
   - type: worker
@@ -452,12 +452,12 @@ services:
     runtime: node
     repo: https://github.com/cuadrao-ai/argus
     branch: codex/private-alpha-next
-    rootDir: web
+    rootDir: .
     region: virginia
     plan: 0.5c-512mb
     autoDeployTrigger: "off"
-    buildCommand: bun install --frozen-lockfile && bun run build
-    startCommand: bun run start -- -p $PORT
+    buildCommand: cd web && bun install --frozen-lockfile && bun run build
+    startCommand: cd web && bun run start -- -p $PORT
     envVars:
       - key: CUADRAO_APP_ORIGIN
         value: https://cuadrao-web-staging.onrender.com
@@ -554,10 +554,10 @@ services:
     plan: free
     repo: https://github.com/cuadrao-ai/argus
     branch: main
-    rootDir: marketing
+    rootDir: .
     autoDeployTrigger: "off"
-    buildCommand: bun install --frozen-lockfile && bun run build --webpack
-    startCommand: bun run start -- -p $PORT
+    buildCommand: cd marketing && bun install --frozen-lockfile && bun run build --webpack
+    startCommand: cd marketing && bun run start -- -p $PORT
     envVars:
       - key: CUADRAO_SITE_INDEXING
         value: private

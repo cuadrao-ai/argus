@@ -2,7 +2,7 @@
 
 Each case names the jobs a ready pull request runs. The marketing guard below
 proves the one narrowing the classifier makes: marketing-checks reads nothing
-outside marketing/ and supabase/functions/.
+outside marketing/, supabase/functions/ and shared/.
 """
 
 from __future__ import annotations

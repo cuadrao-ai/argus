@@ -12,7 +12,15 @@ const devOrigins = (process.env.NEXT_DEV_ALLOWED_ORIGINS ?? "")
 
 const nextConfig: NextConfig = {
   agentRules: false,
-  experimental: { useTypeScriptCli: false },
+  experimental: {
+    useTypeScriptCli: false,
+    // The shared package lives outside this app. Turbopack follows its
+    // symlinked files only when that directory is an additional root, and it
+    // will not parse the symlinked package.json (the install copies that file).
+    turbopackAdditionalRoots: {
+      shared: { path: "../shared" },
+    },
+  },
   env: { CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS: String(CHAT_RUNTIME_EVENT_TIMEOUT_MS / 1_000) },
   async headers() {
     return [{

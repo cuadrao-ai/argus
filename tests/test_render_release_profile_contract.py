@@ -165,7 +165,9 @@ def test_blueprint_matches_the_live_dashboard_service_shape() -> None:
     assert stage_site["startCommand"] == "cd marketing && bun run start -- -p $PORT"
     app = services["cuadrao-app"]
     assert app["rootDir"] == "."
-    assert app["buildCommand"] == "cd web && bun install --frozen-lockfile && bun run build"
+    assert (
+        app["buildCommand"] == "cd web && bun install --frozen-lockfile && bun run build"
+    )
     assert app["startCommand"] == "cd web && bun run start -- -p $PORT"
     assert "NEXT_PUBLIC_CUADRAO_API_URL" in _contract_array("ARGUS_RENDER_WEB_ENV")
     assert "NEXT_PUBLIC_CUADRAO_API_URL" in _render_env("cuadrao-app")
