@@ -20,6 +20,7 @@ from argus.api.dependencies import (
     validate_startup_configuration,
     validation_problem_body,
 )
+from argus.api.request_access import RequestAccessLogMiddleware
 from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
@@ -205,3 +206,5 @@ def add_core_middleware_and_handlers(app: FastAPI) -> None:
     )
     app.add_exception_handler(HTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    # Last so this wraps every other middleware and sees the final status.
+    app.add_middleware(RequestAccessLogMiddleware)
