@@ -54,7 +54,7 @@ test("every key a real session keeps is a disclosed key", async ({ page }) => {
   // detection, and a return trip so restored preferences are written. The
   // legal pages redirect to the published site, so they are not on this
   // journey. The shell fixture stands in for the session that writes them.
-  await installMobileShellFixture(page, { account: "registered" });
+  await installMobileShellFixture(page);
   for (const path of ["/chat", "/auth/forgot-password", "/chat"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");

@@ -36,26 +36,13 @@ def reads_finish_inside_the_request(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def reset_guest_funnel_milestones():
-    """Milestone claims are durable by design, so they must not leak between
-    tests the way they must not leak between requests."""
-    from argus.api import state as api_state
-
-    api_state.store.guest_funnel_milestones.clear()
-    yield
-    api_state.store.guest_funnel_milestones.clear()
-
-
-@pytest.fixture(autouse=True)
 def reset_usage_counters():
     """Daily claim rows are process-local in tests; leftover counts would
     trip the signed-in ceiling in a later case."""
     from argus.api import state as api_state
 
-    api_state.store.visitor_usage_counters.clear()
     api_state.store.usage_counters.clear()
     yield
-    api_state.store.visitor_usage_counters.clear()
     api_state.store.usage_counters.clear()
 
 
@@ -66,6 +53,11 @@ def freeze_new_york_clock(monkeypatch):
 
     def freeze(at: datetime) -> None:
         assert at.tzinfo is not None, "freeze the clock at an aware instant"
+        import sys
+
+        receipt_stub = sys.modules.get("tests.business.receipt_stub")
+        if receipt_stub is not None:
+            receipt_stub.reset_receipt_clock()
 
         class _Frozen(datetime):
             @classmethod
@@ -75,6 +67,19 @@ def freeze_new_york_clock(monkeypatch):
         monkeypatch.setattr(new_york_clock, "datetime", _Frozen)
 
     return freeze
+
+
+@pytest.fixture(autouse=True)
+def reset_receipt_clock_each_test():
+    import sys
+
+    receipt_stub = sys.modules.get("tests.business.receipt_stub")
+    if receipt_stub is not None:
+        receipt_stub.reset_receipt_clock()
+    yield
+    receipt_stub = sys.modules.get("tests.business.receipt_stub")
+    if receipt_stub is not None:
+        receipt_stub.reset_receipt_clock()
 
 
 @pytest.fixture(autouse=True)

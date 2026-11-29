@@ -260,7 +260,7 @@ function ChatStartup({ business = false }: { business?: boolean }) {
 }
 
 function StandaloneChatInterface() {
-  const [recovery] = useState(() => createSessionRecovery({ allowAnonymous: true }));
+  const [recovery] = useState(() => createSessionRecovery());
   const state = useSessionRecoveryState(recovery, true);
   if (state.kind === "pending") return <ChatStartup />;
   if (state.kind !== "same-owner") {
@@ -330,7 +330,6 @@ function ChatInterfaceContent() {
     refreshHistoryForActivity,
   } = useRecentConversations({
     enabled: workspace?.chatAvailable !== false,
-    guestExpiresAt: account?.guest?.expires_at,
     activityCausalClock,
   });
   const [isHydratingConversation, setIsHydratingConversation] = useState(false);
@@ -918,12 +917,8 @@ function ChatInterfaceContent() {
     onSuccess: () => showToast(t("common.archive", "Archive")), onError: () => showToast(t("common.error_occurred"), "error"),
   });
   const {
-    isGuest,
-    isEstablishedGuest,
     canManageConversation,
     canSaveDecision,
-    canUseOmnisearch,
-    canUseGroundedDiscovery,
     canSubmitFeedback,
     requestNewChat,
     requestOmnisearch,
@@ -944,7 +939,7 @@ function ChatInterfaceContent() {
     omnisearchShortcutEnabled: !mobileShell.isBelowTablet && !workspace?.keyboardShortcuts,
   });
 
-  const memoryChrome = useMemoryChrome(isGuest, conversationId);
+  const memoryChrome = useMemoryChrome(conversationId);
 
   const actionDisplayLabel = useCallback(
     (action: ChatActionOption) =>
@@ -1880,8 +1875,7 @@ function ChatInterfaceContent() {
 
   const omnisearch = omnisearchActionHandlers(() => ({
     closeOverlay: () => setSearchOverlayOpen(false),
-    loadConversation, startNewChat, requestNewChat,
-    guestGate: () => ({ accountKind: "registered" as const, hasAcceptedContent: messages.some((message) => message.role === "user") }),
+    loadConversation, startNewChat,
     send: handleSend,
     isSourceConversationReady: (id) =>
       activeConversationIdRef.current === id &&
@@ -2021,7 +2015,6 @@ function ChatInterfaceContent() {
     isChatView: currentView === "chat",
     canManageConversation,
     conversationId,
-    isGuest,
     searchOverlayOpen,
     deleteConfirmationOpen: Boolean(pendingHeaderDelete),
     // The drawer is a modal too. Left out, its shortcuts still fired, and
@@ -2070,7 +2063,6 @@ function ChatInterfaceContent() {
       <ChatSidebar
         variant={mobileShell.isBelowTablet ? "drawer" : "rail"}
         onRequestClose={mobileShell.closeDrawer}
-        guestSettings={null}
         isOpen={layout.sidebarIsOpen} railLocked={layout.railLocked} business={layout.businessShell}
         onToggle={toggleSidebar}
         currentView={currentView}
@@ -2121,15 +2113,10 @@ function ChatInterfaceContent() {
         settingsOpenRequest={keyboardShortcuts.settingsOpenRequest}
         invitationOpenRequest={invitationOpenRequest}
         mode={sidebarMode}
-        showSearch={
-          (!isGuest || canUseOmnisearch) && !(workspace?.headerSearch && !mobileShell.isBelowTablet)
-        }
+        showSearch={!(workspace?.headerSearch && !mobileShell.isBelowTablet)}
         shortcutHintsSuppressed={searchOverlayOpen}
         canManageConversation={canManageConversation}
-        showProfileMenu={!isGuest}
         primaryNav={workspace?.sidebarNav(shellBridge)} headerSlot={workspace?.sidebarHeader?.(shellBridge)} headerMark={workspace?.sidebarMark?.(shellBridge)} profileAvatar={workspace?.id === "business" ? <SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={40} testId="header-avatar"/>}/> : undefined} footerActions={workspace?.sidebarFooter(shellBridge)} profileSlot={workspace?.profileInHeader && !mobileShell.isBelowTablet ? profileSlot : undefined}
-        isGuest={isEstablishedGuest}
-        guestExpiresAt={account?.guest?.expires_at}
       />
       </SidebarShell>
 
@@ -2147,8 +2134,7 @@ function ChatInterfaceContent() {
         }
       />
 
-      {(!isGuest || canUseOmnisearch) &&
-        searchOverlayOpen && (
+      {searchOverlayOpen && (
           <ChatCommandPalette
             initialQuery={searchSeed}
             onClose={() => setSearchOverlayOpen(false)}
@@ -2160,10 +2146,7 @@ function ChatInterfaceContent() {
             onAsk={omnisearch.ask}
             turnInFlight={turnInFlight}
             activeConversationId={conversationId}
-            isGuest={isGuest}
-            groundedDiscoveryAvailable={canUseGroundedDiscovery}
             canManageConversation={canManageConversation}
-            decisionResumeTarget={null}
             onMutated={refreshHistory}
             onConversationRemoved={handleConversationRemoved}
           />
@@ -2245,7 +2228,7 @@ function ChatInterfaceContent() {
                   memoryChrome={memoryChrome}
                 />
               ) : null}
-              {layout.businessPhone && !isGuest ? <BusinessPhoneAccount avatar={<SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} size={32} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={32}/>}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} /> : null}
+              {layout.businessPhone ? <BusinessPhoneAccount avatar={<SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} size={32} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={32}/>}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} /> : null}
               {workspace?.profileInHeader && !mobileShell.isBelowTablet ? <div ref={setProfileSlot} className="relative" /> : null}
             </div>
           </header>
@@ -2331,7 +2314,6 @@ function ChatInterfaceContent() {
                             memoryProposalEnabled={memoryChrome.proposalEnabled}
                             nextMovesEnabled={nextMovesEnabled}
                             turnInFlight={turnInFlight}
-                            isGuest={isGuest}
                             canSaveDecision={canSaveDecision}
                             onDecisionSaved={(decisionState) => {
                               setMessages((prev) =>
@@ -2343,7 +2325,6 @@ function ChatInterfaceContent() {
                               );
                               if (conversationId) invalidateTranscriptForMutation(conversationId, "durable_result_action");
                             }}
-                            resumeDecisionArtifactId={null}
                           />
                         </div>
                       );

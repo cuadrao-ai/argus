@@ -17,7 +17,6 @@ from argus.api.schemas import (
     PREFERRED_NAME_MAX_LENGTH,
     ProfilePatch,
     User,
-    guest_safe_user,
 )
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -118,13 +117,6 @@ def test_the_read_model_and_the_patch_state_the_rule_once() -> None:
     assert "preferred_name: PreferredName" in source
 
 
-def test_guests_do_not_carry_one() -> None:
-    # Guests have no profile and fall back to the nameless pool.
-    projected = guest_safe_user(_user(preferred_name="Alex")).model_dump()
-
-    assert "preferred_name" not in projected
-
-
 def test_patch_round_trips_through_the_api() -> None:
     client = _client()
 
@@ -176,14 +168,13 @@ def test_a_padded_full_length_name_is_accepted_by_the_api() -> None:
     assert response.json()["user"]["preferred_name"] == "x" * PREFERRED_NAME_MAX_LENGTH
 
 
-def test_the_contract_declares_it_on_user_but_not_on_guest_user() -> None:
+def test_the_contract_declares_it_on_user() -> None:
     openapi = yaml.safe_load(
         (ROOT / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8")
     )
     schemas = openapi["components"]["schemas"]
 
     assert "preferred_name" in schemas["User"]["properties"]
-    assert "preferred_name" not in schemas["GuestUser"]["properties"]
     assert "preferred_name" in schemas["ProfilePatch"]["properties"]
 
 

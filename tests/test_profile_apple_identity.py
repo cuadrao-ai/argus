@@ -1,9 +1,8 @@
-from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
 from argus.api import state as api_state
-from argus.api.guest_access import registered_account_context
+from argus.api.account_access import registered_account_context
 from argus.api.routers import profile
 from argus.domain.apple_sign_in.identity import (
     AppleIdentityUnavailable,
@@ -71,22 +70,6 @@ def test_identity_read_failure_is_not_absence(owner, monkeypatch, error):
     assert SUBJECT not in str(raised.value.detail)
 
 
-def test_guest_never_reads_or_exposes_apple_identity(owner, monkeypatch):
-    from dataclasses import replace
-
-    user, request = owner
-    context = replace(
-        registered_account_context(user.id),
-        kind="guest",
-        expires_at=datetime.now(timezone.utc),
-    )
-    monkeypatch.setattr(profile, "account_context", lambda _: context)
-    read = MagicMock(side_effect=AssertionError("guest identity read"))
-    monkeypatch.setattr(profile, "_apple_identity", read, raising=False)
-    assert profile.get_me(request, user).model_dump()["apple_identity"] is None
-    read.assert_not_called()
-
-
 def test_missing_database_is_only_absent_for_explicit_memory_mock(owner, monkeypatch):
     user, request = owner
     monkeypatch.setattr(api_state, "DATABASE_URL", "")
@@ -112,20 +95,6 @@ def test_identity_read_uses_owner_and_read_only_connection(owner, monkeypatch):
     connection.__exit__.assert_called_once()
 
 
-def test_guest_schema_redacts_supplied_identity(owner):
-    from dataclasses import replace
-
-    user, _ = owner
-    context = replace(
-        registered_account_context(user.id),
-        kind="guest",
-        expires_at=datetime.now(timezone.utc),
-    )
-    response = profile._user_response(user, context, LinkedAppleIdentity(SUBJECT))
-    assert response.apple_identity is None
-    assert SUBJECT not in response.model_dump_json()
-
-
 def test_me_openapi_documents_identity_unavailable():
     from argus.api.main import app
 
@@ -138,7 +107,6 @@ def test_profile_patch_preserves_current_identity_envelope(owner, monkeypatch, s
     from argus.api.schemas import ProfilePatch
 
     user, request = owner
-    monkeypatch.setattr(profile, "require_account_capability", lambda *a, **k: None)
     identity = LinkedAppleIdentity(subject) if subject else None
     read = MagicMock(return_value=identity)
     monkeypatch.setattr(profile, "_apple_identity", read)
@@ -154,7 +122,6 @@ def test_profile_patch_identity_failure_has_no_profile_side_effect(owner, monkey
     from argus.api.schemas import ProfilePatch
 
     user, request = owner
-    monkeypatch.setattr(profile, "require_account_capability", lambda *a, **k: None)
     before = api_state.store.users.get(user.id)
     read = MagicMock(side_effect=HTTPException(status_code=503))
     monkeypatch.setattr(profile, "_apple_identity", read)

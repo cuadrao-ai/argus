@@ -2,7 +2,7 @@ import { clearArgusSessionCookies } from "./argus-api";
 import { readSessionStored, removeSessionStored, writeSessionStored } from "./browser-storage";
 import { clearBusinessSelectionOnSignOut } from "./business-grant";
 import { classifyFailure, emailRetrySeconds } from "./failure-screen";
-import { acquirePasswordAuthCaptchaToken } from "./guest-captcha";
+import { acquirePasswordAuthCaptchaToken } from "./auth-captcha";
 import { PASSWORD_MIN_LENGTH } from "./password-strength";
 import { recoveryProof } from "./recovery-proof";
 import { getSupabaseClient } from "./supabase-client";

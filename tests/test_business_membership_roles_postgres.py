@@ -564,7 +564,7 @@ def test_admin_changes_live_grant_without_invitation_or_bell(
         assert db.execute(
             "select subject_id::text from public.business_notifications where business_id=%s",
             (space.id,),
-        ).fetchall() == [(invitation.id,)]
+        ).fetchall() == []
 
 
 def test_member_in_account_deletion_cannot_be_made_owner(pool, users, faker):

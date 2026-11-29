@@ -18,7 +18,6 @@ import {
   formatRunDossierMetrics,
   formatRunDossierSetup,
 } from "@/lib/run-dossier-items";
-import type { GuestDossierDecisionResumeTarget } from "@/lib/guest-conversion";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { compactDateDisplay } from "@/lib/date-range-display";
 import { resultReadoutFacts } from "@/lib/result-readout-facts";
@@ -45,9 +44,6 @@ type RunDossierViewProps = {
     action: SearchDecisionAction,
     draft: { decision_state: DecisionState; note: string },
   ) => Promise<void>;
-  onDecisionUnavailable?: (target: DossierDecisionResumeTarget) => void;
-  resumeDecisionTarget?: DossierDecisionResumeTarget | null;
-  onDecisionResumeHandled?: () => void;
   openConversationDisabled?: boolean;
   retestDisabled?: boolean;
 };
@@ -56,29 +52,6 @@ export type DecisionDraft = {
   state: DecisionState | null;
   note: string;
 };
-
-export type DossierDecisionResumeTarget = GuestDossierDecisionResumeTarget;
-
-export function matchingDecisionResumeDraft({
-  action,
-  runId,
-  target,
-}: {
-  action: SearchDecisionAction | undefined;
-  runId: string;
-  target: DossierDecisionResumeTarget | null | undefined;
-}): DecisionDraft | null {
-  if (
-    !action ||
-    !target ||
-    action.availability !== "available" ||
-    action.evidence_artifact_id !== target.artifactId ||
-    runId !== target.runId
-  ) {
-    return null;
-  }
-  return { state: target.decisionState, note: target.note };
-}
 
 export type DecisionSaveLifecycleOutcome = {
   draft: DecisionDraft | null;
@@ -119,9 +92,6 @@ export function RunDossierView({
   onOpenConversation,
   onRetest,
   onSaveDecision,
-  onDecisionUnavailable,
-  resumeDecisionTarget,
-  onDecisionResumeHandled,
   openConversationDisabled = false,
   retestDisabled = false,
 }: RunDossierViewProps) {
@@ -150,24 +120,6 @@ export function RunDossierView({
   }, [decisionAction?.evidence_artifact_id, dossier.run_id]);
 
   useEffect(() => {
-    const resumedDraft = matchingDecisionResumeDraft({
-      action: decisionAction,
-      runId: dossier.run_id,
-      target: resumeDecisionTarget,
-    });
-    if (!resumedDraft) return;
-    setSaved(false);
-    setSaveFailed(false);
-    setDraft(resumedDraft);
-    onDecisionResumeHandled?.();
-  }, [
-    decisionAction,
-    dossier.run_id,
-    onDecisionResumeHandled,
-    resumeDecisionTarget,
-  ]);
-
-  useEffect(() => {
     if (!saved) return;
     const timeout = window.setTimeout(() => setSaved(false), 2000);
     return () => window.clearTimeout(timeout);
@@ -189,16 +141,7 @@ export function RunDossierView({
       state: decisionAction.decision_state ?? null,
       note: decisionAction.note ?? "",
     };
-    if (decisionAction.availability === "account_conversion_required") {
-      onDecisionUnavailable?.({
-        surface: "omnisearch_dossier",
-        artifactId: decisionAction.evidence_artifact_id,
-        runId: dossier.run_id,
-        decisionState: nextDraft.state,
-        note: nextDraft.note,
-      });
-      return;
-    }
+    if (decisionAction.availability !== "available") return;
     setSaved(false);
     setSaveFailed(false);
     setDraft(nextDraft);

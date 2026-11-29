@@ -65,7 +65,6 @@ export function useChatSurfaceLifecycle({
 
   return {
     startNewChat,
-    adoptGuestConversation: resetToEmptyChatSurface,
     handleConversationRemoved,
   };
 }

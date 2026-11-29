@@ -28,7 +28,6 @@ def test_memory_ledger_index_uses_fts5_and_excludes_undecided_candidates() -> No
     sql, parameters = memory_ledger_index._matching_counts_query(
         tokens=("needle",),
         fts_query='"needle"',
-        eligible_conversation_id=None,
     )
 
     plan = index._connection.execute(
@@ -64,7 +63,6 @@ def test_memory_ledger_index_serializes_shared_connection_queries() -> None:
             executor.map(
                 lambda _: index.counts(
                     query="shared needle",
-                    eligible_conversation_id=None,
                 ),
                 range(64),
             )
@@ -84,7 +82,7 @@ def test_memory_ledger_index_close_releases_sqlite_connection() -> None:
     index.close()
 
     with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
-        index.counts(query="shared needle", eligible_conversation_id=None)
+        index.counts(query="shared needle")
 
 
 @pytest.mark.parametrize("query", ("broadanchor", "broadanchor zz"))
@@ -104,7 +102,7 @@ def test_memory_ledger_rejects_corpus_above_fixed_limit(
     )
 
     with pytest.raises(MemoryLedgerWorkLimitExceeded):
-        index.counts(query=query, eligible_conversation_id=None)
+        index.counts(query=query)
 
 
 def test_memory_ledger_rejects_over_limit_disjoint_corpus_before_fts() -> None:
@@ -123,7 +121,7 @@ def test_memory_ledger_rejects_over_limit_disjoint_corpus_before_fts() -> None:
         },
     )
 
-    assert index.counts(query="", eligible_conversation_id=None) == {
+    assert index.counts(query="") == {
         "promising": 0,
         "watching": candidate_count,
         "rejected": 0,
@@ -132,7 +130,7 @@ def test_memory_ledger_rejects_over_limit_disjoint_corpus_before_fts() -> None:
     index._connection.close()
 
     with pytest.raises(MemoryLedgerWorkLimitExceeded):
-        index.counts(query="alpha beta", eligible_conversation_id=None)
+        index.counts(query="alpha beta")
 
 
 def test_memory_ledger_accepts_exact_candidate_limit() -> None:
@@ -148,7 +146,7 @@ def test_memory_ledger_accepts_exact_candidate_limit() -> None:
         },
     )
 
-    assert index.counts(query="needle", eligible_conversation_id=None) == {
+    assert index.counts(query="needle") == {
         "promising": 0,
         "watching": candidate_count,
         "rejected": 0,
@@ -181,7 +179,7 @@ def test_memory_ledger_corpus_limit_ignores_ineligible_and_empty_candidates() ->
         },
     )
 
-    assert index.counts(query="needle", eligible_conversation_id=None) == {
+    assert index.counts(query="needle") == {
         "promising": 1,
         "watching": 0,
         "rejected": 0,
@@ -198,7 +196,7 @@ def test_memory_ledger_registered_empty_counts_are_revision_precomputed() -> Non
     )
     index._connection.close()
 
-    assert index.counts(query="", eligible_conversation_id=None) == {
+    assert index.counts(query="") == {
         "promising": 0,
         "watching": 1,
         "rejected": 0,

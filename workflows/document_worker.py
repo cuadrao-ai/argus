@@ -20,6 +20,7 @@ from argus.domain.business.actions.document_purge import DocumentExpiry
 from argus.domain.connection_budget import worker_pool_max
 from argus.domain.ingestion.documents.config import load_document_job_settings
 from argus.domain.ingestion.documents.worker import DocumentWorker
+from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
 from argus.domain.ingestion.whatsapp.document_step import FailureReplyUpkeep
 from argus.domain.ingestion.whatsapp.held import HeldFileExpiry
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
@@ -70,15 +71,16 @@ async def serve() -> None:
         )
         replies = FailureReplyUpkeep(PostgresReplyGroups(pool), clock=service.hub.clock)
         upkeep = in_turn(
-            expiry.tick, ReadResume(service).tick, replies.cleanup, replies.send_due,
+            expiry.tick, ReadResume(service).tick, replies.cleanup,
             HeldFileExpiry(pool, objects, clock=service.hub.clock).tick,
         )
-        await DocumentWorker(service, settings, upkeep).run(stop)
+        await DocumentWorker(service, settings, upkeep, scheduled_upkeep=replies.send_due).run(stop)
 
 
 def main() -> None:
     configure_logging()
     validate_hosted_openrouter_configuration()
+    validate_whatsapp_startup(webhook=False)
     asyncio.run(serve())
 
 

@@ -5,9 +5,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from threading import Barrier
 
 import pytest
 
@@ -475,77 +473,3 @@ def test_authenticated_browser_cannot_mutate_guest_policy_state(identities) -> N
                     " where user_id = %s",
                     (identities["guest"],),
                 )
-
-
-def test_concurrent_guest_conversation_creation_allows_exactly_one(identities) -> None:
-    barrier = Barrier(2)
-
-    def create(index: int) -> str:
-        try:
-            with _connect() as connection:
-                barrier.wait(timeout=10)
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "insert into public.conversations (user_id, title)"
-                        " values (%s, %s) returning id",
-                        (identities["guest"], f"guest-{index}"),
-                    )
-                    return f"created:{cursor.fetchone()[0]}"
-        except psycopg.errors.DatabaseError:
-            return "rejected"
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(pool.map(create, range(2)))
-
-    assert sum(outcome.startswith("created:") for outcome in outcomes) == 1
-    assert outcomes.count("rejected") == 1
-    with _connect() as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "select count(*) from public.conversations where user_id = %s",
-                (identities["guest"],),
-            )
-            assert cursor.fetchone()[0] == 1
-
-
-def test_in_place_converted_guest_can_create_additional_conversation(
-    identities,
-) -> None:
-    converted_email = f"converted-{identities['guest'][:8]}@example.com"
-    with _connect() as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "insert into public.conversations (user_id,title)"
-                " values (%s,'temporary conversation') returning id::text",
-                (identities["guest"],),
-            )
-            original_conversation_id = cursor.fetchone()[0]
-            cursor.execute(
-                "update auth.users" " set is_anonymous=false,email=%s" " where id=%s",
-                (converted_email, identities["guest"]),
-            )
-            cursor.execute(
-                "select status,claimed_by::text,conversation_id::text"
-                " from public.guest_workspaces where user_id=%s",
-                (identities["guest"],),
-            )
-            assert cursor.fetchone() == (
-                "claimed",
-                identities["guest"],
-                original_conversation_id,
-            )
-            cursor.execute(
-                "insert into public.conversations (user_id,title)"
-                " values (%s,'registered conversation') returning id::text",
-                (identities["guest"],),
-            )
-            additional_conversation_id = cursor.fetchone()[0]
-            cursor.execute(
-                "select id::text from public.conversations"
-                " where user_id=%s order by created_at,id",
-                (identities["guest"],),
-            )
-            assert {row[0] for row in cursor.fetchall()} == {
-                original_conversation_id,
-                additional_conversation_id,
-            }

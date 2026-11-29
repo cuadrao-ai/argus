@@ -63,6 +63,7 @@ from argus.domain.postgres_search_reader import (
 )
 from argus.domain.preferred_name import first_name_typed
 from argus.domain.store import utcnow
+from argus.domain.supabase_auth import SupabaseAuthMixin
 from argus.domain.supabase_backtest_finalization import finalize_backtest
 from argus.domain.supabase_computed_answers import SupabaseComputedAnswerReadMixin
 from argus.domain.supabase_conversation_activity import (
@@ -72,7 +73,7 @@ from argus.domain.supabase_conversation_messages import (
     ConversationMessagePersistenceMixin,
 )
 from argus.domain.supabase_decisions import DecisionAttachmentPersistenceMixin
-from argus.domain.supabase_guest_accounts import GuestAccountPersistenceMixin
+from argus.domain.supabase_guest_retention import GuestRetentionMixin
 from argus.domain.supabase_message_reads import (
     _COMPLETED_RESULT_BATCH_SIZE,
     SupabaseMessageReadMixin,
@@ -87,7 +88,6 @@ from argus.domain.supabase_message_reads import (
 )
 from argus.domain.supabase_public_excerpts import SupabasePublicExcerptMixin
 from argus.domain.supabase_query_helpers import fetch_all_rows as fetch_all_rows_batched
-from argus.domain.supabase_signup import SupabaseSignupMixin
 from argus.domain.usage_counter_reader import UsageCounterReader, align_usage_period
 from argus.domain.usage_limits import (
     USAGE_COUNTER_LOCK as _USAGE_COUNTER_LOCK,
@@ -192,8 +192,8 @@ def _auth_client_factory(url: str, key: str) -> AuthClientFactory:
 
 @dataclass
 class SupabaseGateway(
-    SupabaseSignupMixin,
-    GuestAccountPersistenceMixin,
+    SupabaseAuthMixin,
+    GuestRetentionMixin,
     ChatTurnLifecycleGatewayMixin,
     SupabaseConversationActivityMixin,
     SupabaseMessageReadMixin,
@@ -361,14 +361,16 @@ class SupabaseGateway(
             raise RuntimeError("Auth user was not found.")
         return response.user.model_dump(mode="json")
 
-    def resend_signup_confirmation(self, *, email: str, captcha_token: str) -> None:
-        self._auth().resend(
-            {
-                "type": "signup",
-                "email": email,
-                "options": {"captcha_token": captcha_token},
-            }
+    def private_alpha_email_disabled(self, email: str) -> bool:
+        rows = (
+            self.client.table("private_alpha_allowlist")
+            .select("disabled_at")
+            .eq("email", email.strip().lower())
+            .limit(1)
+            .execute()
         )
+        row = _row_one(rows)
+        return bool(row and row.get("disabled_at") is not None)
 
     def private_alpha_role_for_email(self, email: str) -> str | None:
         rows = (
@@ -1830,8 +1832,6 @@ class SupabaseGateway(
         cursor_id: str | None = None,
         decision_state: str | None = None,
         include_ledger_groups: bool = False,
-        guest_scope: bool = False,
-        guest_conversation_id: str | None = None,
         conversation_ids: list[str] | None = None,
     ) -> SearchReadResult:
         if self.search_reader is None:
@@ -1845,8 +1845,6 @@ class SupabaseGateway(
             "cursor_id": cursor_id,
             "decision_state": decision_state,
             "include_ledger_groups": include_ledger_groups,
-            "guest_scope": guest_scope,
-            "guest_conversation_id": guest_conversation_id,
         }
         if conversation_ids is not None:
             kwargs["conversation_ids"] = conversation_ids
@@ -1992,17 +1990,14 @@ class SupabaseGateway(
 
     def get_or_create_profile_for_auth_user(self, auth_user: dict[str, Any]) -> User:
         user_id = auth_user["id"]
-        is_anonymous = auth_user.get("is_anonymous") is True
-        email = None if is_anonymous else str(auth_user.get("email") or "").strip()
-        if not is_anonymous and not email:
+        email = str(auth_user.get("email") or "").strip()
+        if auth_user.get("is_anonymous") is True or not email:
             raise RuntimeError("Permanent Auth user is missing a verified email.")
-        allowlist_role = (
-            None if is_anonymous else self.private_alpha_role_for_email(email or "")
-        )
+        allowlist_role = self.private_alpha_role_for_email(email)
         is_admin = allowlist_role in {"admin", "developer"}
         existing = self.get_user(user_id=user_id)
         if existing is not None:
-            if not is_anonymous and existing.email is None:
+            if existing.email is None:
                 return self.update_user(
                     user_id=user_id,
                     updates={"id": user_id, "email": email, "is_admin": is_admin},
@@ -2028,9 +2023,7 @@ class SupabaseGateway(
             "updated_at": now,
         }
 
-        greeting_name = (
-            None if is_anonymous else first_name_typed(payload["display_name"])
-        )
+        greeting_name = first_name_typed(payload["display_name"])
         if greeting_name is not None:
             payload["preferred_name"] = greeting_name
 

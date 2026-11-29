@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from faker import Faker
 
-from financial_accounts.conftest import ALICE, BOB, GUEST
+from financial_accounts.conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 def test_debt_commands_plan_home_search_and_owner_boundary(client):
@@ -38,7 +38,7 @@ def test_debt_commands_plan_home_search_and_owner_boundary(client):
     assert progress["balance"]["amount_minor"] == -100000
     assert progress["payoff"]["reason"] == "terms_missing"
     assert client.post(path, headers=headers, json=body).json()["replayed"]
-    for identity, status in [(BOB, 404), (GUEST, 403)]:
+    for identity, status in [(BOB, 404), (ANONYMOUS_TOKEN, 401)]:
         assert (
             client.get(
                 path + "/" + did, headers={"Authorization": f"Bearer {identity}"}

@@ -265,51 +265,6 @@ def test_terminal_finalization_uses_service_only_atomic_rpc() -> None:
     ]
 
 
-def test_terminal_finalization_serializes_guest_visitor_window() -> None:
-    user_id = _id()
-    conversation_id = _id()
-    turn_id = _id()
-    assistant = _assistant_message(
-        message_id=_id(),
-        conversation_id=conversation_id,
-        turn_id=turn_id,
-        request_id="request-guest-final",
-    )
-    client = MagicMock()
-    client.rpc.return_value.execute.return_value = SimpleNamespace(
-        data=[{"message": assistant.model_dump(mode="json")}]
-    )
-    gateway = SupabaseGateway(client=client)
-    # A visitor-keyed settlement payload; the terminal transaction still
-    # accepts one even though no product path settles conversation now.
-    settlement = {
-        "resource": "chat_messages",
-        "limits": [("day", 10)],
-        "visitor_key": "visitor:serialization-proof",
-    }
-
-    persisted = gateway.finalize_chat_turn(
-        user_id=user_id,
-        conversation_id=conversation_id,
-        turn_id=turn_id,
-        request_id="request-guest-final",
-        message=assistant,
-        to_status="completed",
-        failure_code=None,
-        retryable=False,
-        settle_usage=settlement,
-    )
-
-    assert persisted == assistant
-    assert client.rpc.call_args.args[1]["p_usage_limits"] == [
-        {"period": "day", "limit": 10}
-    ]
-    assert (
-        client.rpc.call_args.args[1]["p_visitor_key"]
-        == "visitor:serialization-proof"
-    )
-
-
 def test_response_option_retry_sends_only_the_persisted_request_identity() -> None:
     user_id = _id()
     conversation_id = _id()

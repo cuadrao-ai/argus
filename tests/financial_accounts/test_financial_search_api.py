@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from financial_accounts.conftest import ALICE, BOB, GUEST
+from financial_accounts.conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 def test_search_route_gates_owner_payload_and_query_validation(client, monkeypatch):
@@ -14,7 +14,7 @@ def test_search_route_gates_owner_payload_and_query_validation(client, monkeypat
     path = "/api/v1/financial-search"
     page = client.get(path, headers=headers, params={"q": "cafe"}).json()
     assert page["items"][0]["account"] == created.json()
-    for token, status in [(BOB, 200), (GUEST, 403), ("invalid-token", 401)]:
+    for token, status in [(BOB, 200), (ANONYMOUS_TOKEN, 401), ("invalid-token", 401)]:
         response = client.get(path, headers={"Authorization": f"Bearer {token}"})
         assert response.status_code == status
         if status == 200:

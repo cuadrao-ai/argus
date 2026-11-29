@@ -98,10 +98,6 @@ const dossierCopy = {
     en: "Across your conversations",
     es419: "En todas tus conversaciones",
   },
-  "command_palette.asset_rollup.scope_guest": {
-    en: "In this temporary conversation",
-    es419: "En esta conversación temporal",
-  },
   "command_palette.keep_typing_detail": {
     en: "Search starts with a 2-character ticker or a 3-character word.",
     es419: "La búsqueda comienza con un ticker de 2 caracteres o una palabra de 3 caracteres.",

@@ -195,6 +195,44 @@ async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Web
             objects.delete(owner_prefix(owner))
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("outbound", "files"), [(False, 1), (False, 2), (True, 1)])
+async def test_linked_intake_without_a_reply_codec(
+    webhook: Webhook, monkeypatch: pytest.MonkeyPatch, outbound: bool, files: int
+) -> None:
+    monkeypatch.setattr(webhook.documents.hub, "box", None)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", str(outbound).lower())
+    whatsapp.start_whatsapp(app)
+    intake = whatsapp.whatsapp_runtime().intake
+    assert intake.reply_codec is None and intake.send_enabled() == outbound
+
+    payload = image(MEDIA_ID, MESSAGE_ID)
+    messages = payload["entry"][0]["changes"][0]["value"]["messages"]
+    messages.clear()
+    for index in range(files):
+        media_id = str(int(MEDIA_ID) + index)
+        webhook.graph.media[media_id] = Media(RECEIPT_PNG + bytes([index]), "image/png")
+        message = image(media_id, f"{MESSAGE_ID}-{index}")
+        messages.extend(message["entry"][0]["changes"][0]["value"]["messages"])
+    response = await webhook.post(encode(payload, webhook.clock.now))
+    assert webhook.replies == []
+    if outbound:
+        assert (response.status_code, response.json()["code"]) == (503, "whatsapp_webhook_retry")
+        assert webhook.drafts() == []
+        return
+
+    assert response.status_code == 200, response.text
+    saved = {row[0] for row in webhook.drafts()}
+    assert len(saved) == files
+    for message in messages:
+        row = webhook.store.inbound(intake.keys.message(message["id"]))
+        assert row.status == "captured" and row.connection_id in saved
+    with webhook.pool.connection() as db:
+        assert db.execute(
+            "select 1 from public.whatsapp_reply_groups where owner_id=%s", (webhook.owner,)
+        ).fetchone() is None
+
+
 def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
     [(connection_id, draft, job, binding)] = webhook.drafts()
     assert (draft["status"], draft["source_available"], draft["size_bytes"]) == (
@@ -218,8 +256,11 @@ def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
         connection_id,
     )
     [reply] = webhook.replies
-    assert reply["context"] == {"message_id": MESSAGE_ID}
-    assert reply["to"] == ALICE_PHONE
+    assert reply == {
+        "messaging_product": "whatsapp",
+        "status": "read",
+        "message_id": MESSAGE_ID,
+    }
     return (draft, job, binding, inbound, reply)
 
 

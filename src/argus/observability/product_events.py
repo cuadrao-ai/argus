@@ -20,18 +20,15 @@ from argus.observability.envelope import (
 # nothing below reaches PostHog. Only the kinds a later wave 1 package renames
 # are left, each at the call site that package replaces with its analytics
 # event: ``decision_capture`` becomes ``card_saved`` (0C-4),
-# ``account_registration_completed`` becomes ``signed_in`` (0C-4), and
 # ``receipt_created`` becomes ``receipt_shared`` (0C-8).
 ProductEventKind = Literal[
     "decision_capture",
     "receipt_created",
-    "account_registration_completed",
 ]
 
 _PRODUCT_EVENT_MAP: dict[ProductEventKind, tuple[EventType, EventAction, FeatureArea]] = {
     "decision_capture": ("decision_saved", "completed", "decision_capture"),
     "receipt_created": ("storage", "completed", "evidence_capture"),
-    "account_registration_completed": ("storage", "completed", "guest_acquisition"),
 }
 
 

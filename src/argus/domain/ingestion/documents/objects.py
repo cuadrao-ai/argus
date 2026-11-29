@@ -14,8 +14,9 @@ from typing import Any, Literal, Protocol
 
 from loguru import logger
 
+from argus.domain.document_media import IMAGE_MEDIA_TYPES as IMAGE_MEDIA_TYPES
+
 SOURCE_BUCKET = "financial-document-sources"
-IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg"})
 _PAGE = 1000
 
 

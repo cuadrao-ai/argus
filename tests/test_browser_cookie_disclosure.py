@@ -81,7 +81,6 @@ def test_observed_cookies_are_all_registered(recorded_cookies):
         ("post", "/api/v1/auth/login", {"email": "a@b.co", "password": "x" * 12}),
         ("post", "/api/v1/auth/signup", {"email": "a@b.co", "password": "x" * 12}),
         ("post", "/api/v1/auth/logout", None),
-        ("post", "/api/v1/auth/guest", {}),
         ("get", "/api/v1/auth/session", None),
     ):
         try:
@@ -103,7 +102,7 @@ def test_observed_cookies_are_all_registered(recorded_cookies):
 # The published privacy policy (cuadrao.ai/privacidad, source in marketing/content)
 # discloses cookies by purpose: only those needed for security and operation, never
 # analytics or advertising. Each registered cookie's concept must be one of those.
-NECESSARY_CONCEPTS = frozenset({"sign_in", "guest_handoff", "security"})
+NECESSARY_CONCEPTS = frozenset({"sign_in", "security"})
 POLICY_DIR = REPO_ROOT / "marketing" / "content"
 
 

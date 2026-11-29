@@ -290,7 +290,7 @@ test("a remembered closed membership shows closure rather than removed access", 
     ensureSpace: async () => { creates += 1; throw new Error("closed membership must not create a workspace"); },
   });
   try {
-    assert.ok(page.host.querySelector('[data-testid="business-member-closed"]'));
+    assert.ok(page.host.querySelector('[data-testid="business-closed"]'));
     assert.ok(page.host.textContent?.includes("Colmado Peña está cerrado."));
     assert.equal(page.host.textContent?.includes("Ya no tienes acceso"), false);
     assert.equal(page.host.querySelector('[data-testid="business-settings"]'), null);
@@ -298,26 +298,11 @@ test("a remembered closed membership shows closure rather than removed access", 
   } finally { await page.close(); }
 });
 
-test("a live workspace offers a dismissible recovery banner for an owned closed business", async () => {
-  const page = await mount("view=business", CLIENT, { mode: "live", spaceDirectory: async () => ({ spaces: [CLIENT], closed_spaces: [{ space_id: "s-closed", grant_id: "g-closed", name: "Taller Nube", role: "owner", closed_at: "2026-10-21T17:45:00Z", reopen_until: "2026-11-20T17:45:00Z" }] }) });
-  try {
-    const banner = page.host.querySelector('[data-testid="business-closed-owner-banner"]');
-    assert.ok(banner);
-    assert.ok(banner.textContent?.includes("Taller Nube"));
-    assert.ok(banner.textContent?.includes("hora de RD"));
-    assert.ok(banner.querySelector('a[href*="lifecycle=manage"]'));
-    await page.click(banner.querySelector('button')!);
-    assert.equal(page.host.querySelector('[data-testid="business-closed-owner-banner"]'), null);
-    assert.ok(page.host.querySelector('[data-testid="business-settings"]'));
-  } finally { await page.close(); }
-});
-
-
 test("an absent remembered membership still shows removed access", async () => {
   const page = await mount("view=business", CLIENT, { mode: "live", spaceDirectory: async () => ({ spaces: [OWN], closed_spaces: [] }) });
   try {
     assert.ok(page.host.querySelector('[data-testid="removed-member-screen"]'));
-    assert.equal(page.host.querySelector('[data-testid="business-member-closed"]'), null);
+    assert.equal(page.host.querySelector('[data-testid="business-closed"]'), null);
   } finally { await page.close(); }
 });
 

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 import yaml
 from argus.api.main import app
-from argus.api.schemas import ProfilePatch, User, guest_safe_user
+from argus.api.schemas import ProfilePatch, User
 from argus.domain.home_country import country_codes, country_currency, currency_codes
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -225,12 +225,6 @@ def test_the_profile_row_stores_the_override_and_never_the_resolved_currency(
     assert written[0]["currency_override"] == "USD"
 
 
-def test_guests_carry_no_country_or_currency() -> None:
-    projected = guest_safe_user(_user(country="MX", currency_override="USD"))
-
-    assert not set(SETTINGS) & projected.model_dump().keys()
-
-
 # --- what ships beside the code ---------------------------------------------
 
 
@@ -256,7 +250,6 @@ def test_the_contract_declares_the_settings_on_user_and_the_patch_only() -> None
 
     assert set(SETTINGS) <= schemas["User"]["properties"].keys()
     assert schemas["User"]["properties"]["currency"]["readOnly"] is True
-    assert not set(SETTINGS) & schemas["GuestUser"]["properties"].keys()
     assert {"country", "currency_override"} <= schemas["ProfilePatch"]["properties"].keys()
     assert "currency" not in schemas["ProfilePatch"]["properties"]
 

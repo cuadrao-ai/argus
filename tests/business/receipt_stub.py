@@ -24,10 +24,24 @@ from argus.domain.ingestion.documents.preparation import PreparedDocument
 from argus.domain.ingestion.email_intake.budget import business_day
 from argus.llm.local_reader_fixtures import hardware_receipt, purchase
 
+_opened_at: datetime | None = None
+
+
+def reset_receipt_clock() -> None:
+    global _opened_at
+    _opened_at = None
+
+
+def _opened_instant() -> datetime:
+    global _opened_at
+    if _opened_at is None:
+        _opened_at = new_york_now()
+    return _opened_at
+
 
 def receipt_date(at: datetime | None = None) -> str:
     """Use the upload clock's Business day, within the accepted date range."""
-    return business_day(at if at is not None else new_york_now()).isoformat()
+    return business_day(at if at is not None else _opened_instant()).isoformat()
 
 
 def receipt_day(at: datetime | None = None) -> date:
@@ -59,7 +73,7 @@ class ReceiptStub:
         purchase: dict[str, Any] | None = None,
         details: dict[str, Any] | None = None,
     ) -> None:
-        now = new_york_now()
+        now = _opened_instant()
         self.rows: list[dict[str, Any]] = [purchase or receipt_purchase(now)]
         self.details = details or receipt_details(now)
         self.readable = True

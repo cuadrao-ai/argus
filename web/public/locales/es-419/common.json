@@ -34,6 +34,7 @@
     "title": "Invitar a Cuadrao"
   },
   "common": {
+    "language": "Idioma",
     "and": "y",
     "archive": "Archivar",
     "archived": "Archivado",
@@ -238,6 +239,7 @@
     },
     "error_offline": "Cuadrao no puede conectarse con su servicio en este momento. Revisa tu conexión e inténtalo de nuevo en un momento.",
     "error_load": "No se pudo abrir esta conversación. Inténtalo de nuevo.",
+    "opening_app": "Cargando Cuadrao",
     "opening_conversation": "Abriendo la conversación…",
     "error_open_conversation": "No se pudo abrir esta conversación.",
     "error_backtest": "No pude terminar ese turno. Inténtalo otra vez o inicia un chat nuevo si esta conversación venía de una sesión local anterior.",
@@ -275,11 +277,10 @@
       "artifact_action_retry_inactive": "Ese reintento ya no está conectado a una ejecución fallida activa. Usa la acción de reintento más reciente o confirma la configuración que quieres ejecutar.",
       "execution_data_unavailable": "La configuración sigue aquí, pero no pude obtener {{dataLabel}} para esa simulación en este momento. Inténtalo de nuevo, cambia las fechas o elige otro activo compatible.",
       "backtest_capacity_exceeded": "Cuadrao ya está corriendo todas las pruebas que puede en este momento, así que esta no se inició. Nada falló y nada se perdió: tu configuración quedó tal como la dejaste. Vuelve a ejecutarla en unos minutos.",
-      "guest_compute_claim_unavailable": "Cuadrao no pudo iniciar este turno. Inténtalo de nuevo en un momento.",
       "registered_compute_claim_unavailable": "Cuadrao no pudo iniciar este turno. Inténtalo de nuevo en un momento.",
       "daily_cap_reached": "Llegaste al límite de preguntas de hoy. Se reinicia a las {{time}}.",
-      "guest_compute_claim_retry_in_one": "Reintentar en {{count}} segundo",
-      "guest_compute_claim_retry_in_other": "Reintentar en {{count}} segundos",
+      "compute_claim_retry_in_one": "Reintentar en {{count}} segundo",
+      "compute_claim_retry_in_other": "Reintentar en {{count}} segundos",
       "data_kind": {
         "benchmark": "datos de referencia",
         "market": "datos de mercado"
@@ -440,9 +441,7 @@
       "sources_panel_title_withheld": "Dónde buscó Cuadrao",
       "sources_panel_note_withheld": "Cuadrao leyó estas páginas al responder y no pudo verificar la respuesta con ellas. Los enlaces se abren en una pestaña nueva.",
       "sources_panel_close": "Cerrar fuentes",
-      "sources_panel_external_link_new_tab": "Se abre en una pestaña nueva",
-      "allowance_banner": "Cupo de búsqueda con fuentes agotado",
-      "allowance_banner_cta": "Inicia sesión para más búsquedas"
+      "sources_panel_external_link_new_tab": "Se abre en una pestaña nueva"
     },
     "result_breakdown": {
       "aria_label": "Desglose del resultado",
@@ -1239,7 +1238,6 @@
       "results_involving_other": "{{count}} resultados que incluyen {{symbol}}",
       "heading": "Tu historial de Cuadrao",
       "scope_registered": "En todas tus conversaciones",
-      "scope_guest": "En esta conversación temporal",
       "runs_involving_one": "{{count}} ejecución que incluye {{symbol}}",
       "runs_involving_other": "{{count}} ejecuciones que incluyen {{symbol}}",
       "last_touched": "Última actividad: {{date}}"
@@ -1293,9 +1291,6 @@
         "undecided": "Sin decisión",
         "unknown": "Siguiente paso guardado"
       }
-    },
-    "guest": {
-      "discovery_unavailable": "La búsqueda se limita a esta conversación temporal. El descubrimiento fundamentado más amplio aún no está disponible."
     },
     "keep_typing": "Sigue escribiendo",
     "keep_typing_detail": "La búsqueda comienza con un ticker de 2 caracteres o una palabra de 3 caracteres.",
@@ -1563,25 +1558,10 @@
       "unauthorized": "No pudimos verificar los datos de la cuenta. Revísalos e inténtalo de nuevo.",
       "auth_signup_failed": "No pudimos crear la cuenta. Inténtalo de nuevo.",
       "too_many_requests": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
-      "guest_access_unavailable": "El acceso para invitados no está disponible en este momento.",
       "internal_error": "Cuadrao no pudo completar esta solicitud de cuenta. Inténtalo de nuevo.",
-      "account_already_registered": "Esta sesión ya pertenece a una cuenta permanente.",
-      "guest_bootstrap_failed": "No pudimos iniciar una conversación temporal. Inténtalo de nuevo.",
-      "account_exists_use_login": "Ya tienes una cuenta. Inicia sesión: tu conversación te acompaña.",
-      "guest_identity_link_failed": "No pudimos terminar de crear la cuenta. Tu conversación está segura; inténtalo de nuevo.",
       "csrf_origin_rejected": "No pudimos verificar esta solicitud. Actualiza la página e inténtalo de nuevo.",
-      "registered_account_required": "Inicia sesión para conservar esta conversación temporal.",
       "access_request_unavailable": "No pudimos enviar tu solicitud de acceso. Inténtalo de nuevo.",
       "public_account_access_unavailable": "La creación de cuentas no está disponible en este momento.",
-      "guest_session_expired": "Esta sesión temporal venció. Inicia una nueva o inicia sesión.",
-      "guest_handoff_invalid": "Esta transferencia de conversación ya no es válida. Intenta iniciar sesión de nuevo.",
-      "guest_handoff_consumed": "Esta conversación temporal ya fue reclamada.",
-      "guest_handoff_expired": "La transferencia venció. Inicia el proceso de inicio de sesión de nuevo.",
-      "guest_handoff_wrong_destination": "Inicia sesión con la cuenta a la que se envió esta conversación temporal.",
-      "guest_handoff_source_not_anonymous": "Esta conversación ya no pertenece a una cuenta temporal.",
-      "guest_handoff_unsafe_product_graph": "No pudimos transferir esta conversación de forma segura. La conversación original no cambió.",
-      "guest_handoff_workspace_unavailable": "Esta conversación temporal ya no está disponible.",
-      "guest_handoff_claim_unavailable": "No pudimos conservar la conversación temporal en este momento. Inténtalo de nuevo.",
       "otp_rejected": "Ese código no fue aceptado. Revisa el correo e inténtalo de nuevo."
     }
   },
@@ -1701,18 +1681,6 @@
     "legal_prefix": "Al registrarte, aceptas nuestros",
     "terms": "Términos",
     "privacy": "Política de Privacidad"
-  },
-  "guest": {
-    "shell": {
-      "sign_in": "Iniciar sesión",
-      "settings": "Ajustes de invitado",
-      "language": "Idioma",
-      "feedback": "Comentarios",
-      "new_chat_unavailable": "Inicia sesión para conservar esta conversación y comenzar otra.",
-      "search_unavailable": "La búsqueda aún no está disponible para chats temporales.",
-      "decision_unavailable": "Inicia sesión para guardar esta decisión.",
-      "sign_in_unavailable": "El inicio de sesión no está disponible en esta vista previa. Tu chat temporal permanece aquí."
-    }
   },
   "tools": {
     "compute": {
@@ -4147,9 +4115,7 @@
         "reopen_until": "Podrás reabrirlo hasta el {{purgeDate}}."
       },
       "closed_group": "Cerrados",
-      "closed_owner": "Para descargar comprobantes, primero debes reabrir el negocio.",
       "closed_status": "Cerrado",
-      "deadline": "Puedes reabrirlo antes del {{purgeDate}} a las {{purgeTime}} (hora de RD).",
       "deletion": {
         "closed_warning": "{{businessName}} está cerrado. Si borras tu cuenta, nadie podrá reabrirlo y sus datos y comprobantes se borrarán el {{purgeDate}} a las {{purgeTime}} (hora de RD).",
         "failed": "No pudimos revisar tus negocios. Intenta otra vez.",
@@ -4191,7 +4157,6 @@
       "reopen": {
         "action": "Reabrir negocio"
       },
-      "reopen_access": "Al reabrirlo, recuperan el acceso los miembros cuyos permisos siguen vigentes.",
       "transfer": {
         "accept": "Aceptar transferencia",
         "accept_body": "Serás el dueño. Solo tú podrás cerrar o transferir el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.",

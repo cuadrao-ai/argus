@@ -27,7 +27,6 @@ import { useConversationSurface } from "./ChatWorkspace";
 
 type UseRecentConversationsOptions = Readonly<{
   enabled?: boolean;
-  guestExpiresAt?: string | null;
   activityCausalClock?: ConversationActivityCausalClock;
 }>;
 
@@ -72,7 +71,6 @@ export const runHistoryRefreshSafely = (
 
 export function useRecentConversations({
   enabled = true,
-  guestExpiresAt,
   activityCausalClock,
 }: UseRecentConversationsOptions): RecentConversationsState {
   const enabledRef = useRef(enabled);
@@ -112,11 +110,6 @@ export function useRecentConversations({
     new Map<string, Promise<ConversationActivityHistorySnapshot>>(),
   );
   const firstPageConversationIdsRef = useRef<Set<string>>(new Set());
-  const guestExpiresAtRef = useRef(guestExpiresAt);
-
-  useEffect(() => {
-    guestExpiresAtRef.current = guestExpiresAt;
-  }, [guestExpiresAt]);
 
   const loadHistoryPage = useCallback(
     (nextCursor?: string | null, append = false) => {
@@ -140,11 +133,7 @@ export function useRecentConversations({
             .filter(
               (conversation) => conversation.preview?.kind !== "empty",
             )
-            .map((conversation) =>
-              projectConversationToRecentChat(conversation, {
-                guestExpiresAt: guestExpiresAtRef.current,
-              }),
-            );
+            .map(projectConversationToRecentChat);
           if (append) {
             setHistoryActivityState((current) =>
               applyRecentHistoryActivityUpdate(

@@ -1,4 +1,4 @@
-import type { ApiUser, UserResponse } from "./guest-account";
+import type { ApiUser, UserResponse } from "./account-types";
 
 /**
  * Fold a `PATCH /me` response into the shell's account snapshot, which is the
@@ -11,7 +11,6 @@ export function applyProfileUpdate<T extends { user: ApiUser }>(
   return account ? { ...account, user } : account;
 }
 
-/** The one source of the greeting's name. Guests carry none, so they get null. */
 export function greetingNameFor(account: UserResponse | null): string | null {
   return account?.user.preferred_name ?? null;
 }

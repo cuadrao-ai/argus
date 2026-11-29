@@ -22,6 +22,8 @@ import { sampleSetup } from "./inicio/setup-fixture";
  * amount is invented; the preview labels itself as sample data.
  */
 
+const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: ["application/pdf", "image/jpeg", "image/png"] };
+
 const ACCOUNTS: BusinessAccount[] = [
   { id: "acct-ops", nickname: "Cuenta corriente", type: "checking", currency: "DOP" },
   { id: "acct-card", nickname: "Tarjeta del negocio", type: "credit_card", currency: "USD" },
@@ -60,6 +62,7 @@ function receipt(
     sent_by: sampleSender(channel, partial.email_delivery_ids),
     filename: `${partial.id}.jpg`,
     media_type: "image/jpeg",
+    preview_media_type: "image/jpeg",
     size_bytes: 412_000,
     received_at: daysAgo(1),
     error_code: null,
@@ -598,10 +601,7 @@ export function createFixtureBusinessDataSource(
         // The server's default: a typed note starts no draft.
         typed_notes_available: false,
         receiving_channels: { email: { available: true }, whatsapp: { available: true } },
-        receipt_limits: {
-          max_bytes: 10 * 1024 * 1024,
-          media_types: ["application/pdf", "image/jpeg", "image/png"],
-        },
+        receipt_limits: sampleReceiptLimits,
         receipt_reading: receiptReading ? fixtureReceiptReading(receiptReading) : null,
       };
     },
@@ -720,6 +720,7 @@ export function createFixtureBusinessDataSource(
         status: consentToPrepare ? "queued" : "saved",
         filename: file.name,
         media_type: file.type,
+        preview_media_type: sampleReceiptLimits.media_types.includes(file.type) ? "image/jpeg" : null,
         size_bytes: file.size,
         received_at: new Date().toISOString(),
         preparable: !consentToPrepare,

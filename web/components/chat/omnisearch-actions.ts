@@ -1,5 +1,4 @@
 import { retestActionOption } from "@/lib/chat-retest";
-import { decideGuestNewConversationGate } from "@/lib/guest-capability-gates";
 import type { SendOptions } from "./chat-send-selection";
 import type { ChatActionOption } from "./types";
 
@@ -11,9 +10,6 @@ type OmnisearchActionDeps = {
     openAtLeftOff?: boolean,
   ) => Promise<unknown> | unknown;
   startNewChat: () => Promise<unknown> | unknown;
-  /** The existing new-chat request, which offers a guest the non-empty choice. */
-  requestNewChat: () => void;
-  guestGate: () => Parameters<typeof decideGuestNewConversationGate>[0];
   send: (
     text: string,
     action?: ChatActionOption,
@@ -53,18 +49,11 @@ export function omnisearchActionHandlers(
         const action = retestActionOption(sourceRunId);
         void deps.send(action.label, action);
       }),
-    // Ask Argus: the typed text starts a new chat through the ordinary send
-    // path, and nothing runs until the user presses Enter on the row. A guest
-    // whose chat already has content keeps today's rule: the existing choice.
     ask: async (text) => {
       const trimmed = text.trim();
       if (!trimmed) return;
       const deps = readDeps();
       deps.closeOverlay();
-      if (decideGuestNewConversationGate(deps.guestGate()).kind === "choose_non_empty") {
-        deps.requestNewChat();
-        return;
-      }
       await deps.startNewChat();
       void deps.send(trimmed, undefined, undefined, { startNewConversation: true });
     },

@@ -8,7 +8,6 @@ const lifecycleResult = z.object({
   closed_at: z.iso.datetime({ offset: true }).nullable(),
   reopen_until: z.iso.datetime({ offset: true }).nullable(),
 });
-const closedBusinesses = z.object({ spaces: z.array(lifecycleResult) });
 export type BusinessLifecycleResult = z.infer<typeof lifecycleResult>;
 type BusinessCommand = { spaceId: string; idempotencyKey: string; signal?: AbortSignal };
 
@@ -24,10 +23,6 @@ export async function reopenBusinessSpace({ spaceId, idempotencyKey, signal }: B
   return lifecycleResult.parse(await apiFetch<unknown>(`/business/spaces/${encodeURIComponent(spaceId)}/reopen`, {
     method: "POST", headers: { "Idempotency-Key": idempotencyKey }, signal,
   }));
-}
-
-export async function getClosedBusinessSpaces(signal?: AbortSignal): Promise<BusinessLifecycleResult[]> {
-  return closedBusinesses.parse(await apiFetch<unknown>("/business/closed-spaces", { signal })).spaces;
 }
 
 const memberIdentity = z.object({ grant_id: z.uuid(), name: z.string().nullable(), email: z.string().nullable().optional(), shown_as: personShown });

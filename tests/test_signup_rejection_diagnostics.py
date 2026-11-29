@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -55,6 +54,7 @@ def test_closed_admission_reports_internal_reason_without_provider_call(signup_c
 
     assert caught.value.status_code == 400
     assert caught.value.detail["code"] == "auth_signup_failed"
+    assert "access_denied" not in json.dumps(caught.value.detail)
     gateway.signup.assert_not_called()
     rejections = [
         record for record in records if record["message"].startswith("Signup rejected:")
@@ -69,25 +69,6 @@ def test_closed_admission_reports_internal_reason_without_provider_call(signup_c
     assert body.email not in serialized
     assert body.password not in serialized
     assert body.captcha_token not in serialized
-
-
-@pytest.mark.parametrize("surface", ["direct_signup", "guest_conversion"])
-def test_admission_denial_stays_private_on_both_signup_routes(
-    signup_context, monkeypatch, surface
-):
-    request, body, gateway = signup_context
-    monkeypatch.setattr(auth, "_enforce_browser_auth_origin", lambda request: None)
-    monkeypatch.setattr(
-        auth, "account_context", lambda request: SimpleNamespace(kind="guest")
-    )
-    with pytest.raises(HTTPException) as caught:
-        if surface == "direct_signup":
-            auth.signup(request, body, BackgroundTasks())
-        else:
-            auth.signup_guest_account(request, body, user=MagicMock())
-    assert caught.value.detail["code"] == "auth_signup_failed"
-    assert "access_denied" not in json.dumps(caught.value.detail)
-    gateway.signup.assert_not_called()
 
 
 @pytest.mark.parametrize("failure", ["provider", "username"])

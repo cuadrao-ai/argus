@@ -3,7 +3,7 @@ from datetime import date
 
 from argus.domain.business.contracts.facts import Unknown
 from argus.domain.business.dgii_export import fiscal_manifest, line_assessments
-from argus.domain.business.dgii_line import missing_items, reason
+from argus.domain.business.dgii_line import missing_items
 from argus.domain.business.missing_reasons import words
 from argus.domain.business.reporting_projection import with_export_verdicts
 from argus.domain.business.reporting_query import ReportFilters
@@ -246,7 +246,6 @@ class TestFixOrder:
     def test_one_missing_item_is_not_several(self):
         subject = supplier(purchase(), VALID)
         assert missing_items(subject, [required("ncf")]) == ("missing_ncf",)
-        assert reason("fiscal_details_missing", "en") == "Fiscal details missing"
 
     def test_a_row_missing_two_things_says_several(self):
         base = fiscal(supplier(purchase(), VALID), ncf="B0100000001")

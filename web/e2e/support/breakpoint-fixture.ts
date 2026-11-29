@@ -4,13 +4,11 @@ import type { Page, Route } from "@playwright/test";
  * Deterministic whole-app fixture for breakpoint work.
  *
  * Extends the mobile-shell stub to the surfaces a breakpoint pass needs that a
- * shell pass does not: the guest conversion prompt, archived
- * and deleted rows, and a display name long enough to truncate. Every value is
+ * shell pass does not: archived and deleted rows, and a display name long enough to truncate. Every value is
  * fixed, so a capture differing between runs is a real change rather than a
  * different sentence coming back from a model.
  */
 
-export type Account = "registered" | "guest";
 export type Language = "en" | "es-419";
 export type Theme = "dark" | "light";
 
@@ -305,7 +303,6 @@ function searchRow(id: string, title: string, language: Language) {
 export async function installBreakpointFixture(
   page: Page,
   options: {
-    account?: Account;
     language?: Language;
     theme?: Theme;
     emptyChat?: boolean;
@@ -314,13 +311,11 @@ export async function installBreakpointFixture(
     languageChosen?: boolean;
   } = {},
 ): Promise<void> {
-  const account = options.account ?? "registered";
   const language = options.language ?? "en";
   const theme = options.theme ?? "dark";
   const emptyChat = options.emptyChat ?? false;
   const consent = options.consent ?? "accepted";
   const languageChosen = options.languageChosen ?? true;
-  const isGuest = account === "guest";
   const isSpanish = language === "es-419";
 
   await page.addInitScript(
@@ -344,10 +339,10 @@ export async function installBreakpointFixture(
       return json(route, {
         user: {
           id: USER_ID,
-          email: isGuest ? null : "alexandra.breakpoint@example.com",
-          username: isGuest ? null : "alexandra-breakpoint",
+          email: "alexandra.breakpoint@example.com",
+          username: "alexandra-breakpoint",
           /* Long enough to truncate in a 390px profile row on purpose. */
-          display_name: isGuest ? null : "Alexandra Featherstonehaugh",
+          display_name: "Alexandra Featherstonehaugh",
           language,
           locale: isSpanish ? "es-419" : "en-US",
           onboarding: {
@@ -357,18 +352,12 @@ export async function installBreakpointFixture(
             primary_goal: null,
           },
         },
-        account_kind: isGuest ? "guest" : "registered",
-        guest: isGuest
-          ? {
-              expires_at: "2026-08-14T12:00:00Z",
-              workspace_id: "guest-workspace",
-            }
-          : null,
+        account_kind: "registered",
         capabilities: {
-          can_create_additional_conversation: !isGuest,
-          can_manage_conversation: !isGuest,
-          can_save_decision: !isGuest,
-          can_manage_account: !isGuest,
+          can_create_additional_conversation: true,
+          can_manage_conversation: true,
+          can_save_decision: true,
+          can_manage_account: true,
           can_use_omnisearch: true,
           can_search_current_workspace: true,
           can_use_grounded_discovery: true,
@@ -392,9 +381,8 @@ export async function installBreakpointFixture(
     }
 
     if (path.endsWith("/api/v1/conversations")) {
-      const items = isGuest ? [CONVERSATIONS[0]] : CONVERSATIONS;
       return json(route, {
-        items: items.map((entry) =>
+        items: CONVERSATIONS.map((entry) =>
           conversation(
             entry.id,
             isSpanish ? SPANISH_TITLES[entry.id] : entry.title,
@@ -414,14 +402,14 @@ export async function installBreakpointFixture(
     }
 
     if (path.endsWith("/api/v1/history")) {
-      const items = (isGuest ? [CONVERSATIONS[0]] : CONVERSATIONS).map((entry) =>
+      const items = CONVERSATIONS.map((entry) =>
         conversation(entry.id, isSpanish ? SPANISH_TITLES[entry.id] : entry.title),
       );
       return json(route, { items, next_cursor: null });
     }
 
     if (path.endsWith("/api/v1/search")) {
-      const items = (isGuest ? [CONVERSATIONS[0]] : CONVERSATIONS).map((entry) =>
+      const items = CONVERSATIONS.map((entry) =>
         searchRow(
           entry.id,
           isSpanish ? SPANISH_TITLES[entry.id] : entry.title,

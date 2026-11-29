@@ -113,10 +113,7 @@ def test_close_denies_existing_grants_and_reopen_restores_them_without_invites(w
         for person in (users["owner"], users["other"]):
             with pytest.raises(ActionError, match="business_closed"):
                 authorize(db, _actor(person, space.id))
-    assert [
-        s.space_id for s in PostgresBusinessLifecycle(pool).closed_spaces(users["owner"])
-    ] == [space.id]
-    assert PostgresBusinessLifecycle(pool).closed_spaces(users["other"]) == ()
+    assert [s.space_id for s in access.closed_spaces_for(users["owner"])] == [space.id]
     assert _reopen(world).closed_at is None
     restored = access.granted(users["other"], member.id)
     assert restored is not None and restored.capabilities == ("read", "prepare")
@@ -225,7 +222,6 @@ def test_reopen_is_refused_at_or_after_day_30(world, age):  # noqa: ANN001
         )
     with pytest.raises(BusinessLifecycleError, match="business_reopen_expired"):
         _reopen(world)
-    assert PostgresBusinessLifecycle(pool).closed_spaces(users["owner"]) == ()
 
 
 def test_reopen_just_before_deadline_and_revoked_grants_stay_revoked(world):  # noqa: ANN001
@@ -249,7 +245,7 @@ def test_an_owner_reopens_a_business_while_owning_another_open_one(world):  # no
     assert _reopen(world).closed_at is None
     owned = {s.space_id for s in access.spaces_for(users["owner"]) if s.role == "owner"}
     assert owned == {space.id, other.id}
-    assert PostgresBusinessLifecycle(pool).closed_spaces(users["owner"]) == ()
+    assert access.closed_spaces_for(users["owner"]) == ()
     assert PostgresSpaceStore(pool).open_space(users["owner"]).id == space.id
 
 

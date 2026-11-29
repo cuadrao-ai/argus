@@ -12,7 +12,6 @@ export type SendOptions = {
   replacementAssistantId?: string;
   /** Keep the local turn when a pre-persist claim 503 has nothing durable to reload. */
   keepLocalTranscript?: boolean;
-  bypassGuestGate?: boolean;
   /** Start a fresh conversation for this send, whatever the surface shows now. */
   startNewConversation?: boolean;
 };
@@ -21,13 +20,6 @@ export type SendSelection =
   | ChatMention[]
   | ChatActionOption
   | StarterSelectionMetadata;
-
-export type GuestPendingSubmission = {
-  text: string;
-  mentionsOrAction?: SendSelection;
-  actionArg?: ChatActionOption;
-  options?: SendOptions;
-};
 
 export function isStarterSelectionMetadata(
   selection: SendSelection | undefined,

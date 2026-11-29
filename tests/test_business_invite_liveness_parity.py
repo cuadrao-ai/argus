@@ -221,3 +221,55 @@ def test_an_invite_is_alive_by_the_same_rule_in_both_stores(store: str, case: Ca
 
         shown = [i["id"] for i in world.store.invitations_for(world.invitee)]
         assert shown == ([invite.id] if case.alive else [])
+
+
+def _invitation_notices(world: World, invite_id: str) -> list[str]:
+    if isinstance(world.store, InMemoryAccessStore):
+        return [
+            row.subject_id
+            for row in world.store.notifications._rows.values()
+            if row.kind == "invitation_received" and row.subject_id == invite_id
+        ]
+    with psycopg.connect(shared.DSN) as db:
+        return [
+            row[0]
+            for row in db.execute(
+                "select subject_id::text from public.business_notifications"
+                " where kind='invitation_received' and subject_id=%s",
+                (invite_id,),
+            ).fetchall()
+        ]
+
+
+@pytest.mark.parametrize("resolution", ["accept", "revoke"])
+@pytest.mark.parametrize(
+    "store",
+    [
+        pytest.param(
+            store,
+            marks=pytest.mark.skipif(
+                store == "postgres" and not shared.DSN, reason="Disposable database required"
+            ),
+        )
+        for store in BOTH
+    ],
+)
+def test_one_rule_governs_invite_state_and_writes_no_notice(
+    store: str, resolution: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "true")
+    with WORLDS[store](BusinessRole.ADMIN) as world:
+        _, listed = world.store.give(
+            world.space_id, world.issuer, world.invitee_email, BusinessRole.VIEWER
+        )
+        [invite] = [item for item in listed.invites if item.email == world.invitee_email]
+        assert [item["id"] for item in world.store.invitations_for(world.invitee)] == [invite.id]
+        assert _invitation_notices(world, invite.id) == []
+
+        if resolution == "accept":
+            world.store.accept_invite(world.invitee, world.space_id, invite.id)
+        else:
+            world.store.revoke_invite(world.space_id, world.owner, invite.id)
+
+        assert world.store.invitations_for(world.invitee) == ()
+        assert _invitation_notices(world, invite.id) == []

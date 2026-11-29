@@ -507,11 +507,10 @@ jobs:
             marketing/test-results
           retention-days: 14
 
-  # Runs the guest gates and every tests/test_*_postgres.py proof against a
+  # Runs registered Auth and every tests/test_*_postgres.py proof against a
   # local Supabase whose start applies every migration and the seed once.
   # Every event selects the full glob, so new proofs are gated before merge.
-  # The start skips containers no test here reads. Formerly named
-  # guest-release-gates; no branch setting requires either name.
+  # The start skips containers no test here reads.
   database-shards:
     runs-on: ubuntu-latest
     needs: docs-change-gate
@@ -623,26 +622,26 @@ jobs:
           echo "Running ${#files[@]} real-PostgreSQL test files for $GITHUB_EVENT_NAME"
           poetry run pytest \
             "${files[@]}" \
-            --junitxml=temp/guest-postgres-junit.xml \
+            --junitxml=temp/postgres-junit.xml \
             -p scripts.ci.pytest_inventory \
             --ci-inventory=temp/ci-inventory/postgres-${CI_SHARD_INDEX}.json \
             --ci-shard-index "${CI_SHARD_INDEX}" --ci-shard-count "${CI_SHARD_COUNT}" \
             --ci-timings=scripts/ci/timings/postgres.generated.json \
             -q --no-cov
           poetry run python scripts/qa/assert_pytest_gate.py \
-            temp/guest-postgres-junit.xml
+            temp/postgres-junit.xml
 
-      - name: Run required local anonymous Auth matrix
+      - name: Run required local registered Auth matrix
         if: matrix.supabase-cli == 'pinned' && matrix.shard == 0
         run: |
           poetry run pytest \
-            tests/test_guest_auth_local_supabase.py \
-            --junitxml=temp/guest-auth-junit.xml \
+            tests/test_registered_auth_local_supabase.py \
+            --junitxml=temp/registered-auth-junit.xml \
             -p scripts.ci.pytest_inventory \
             --ci-inventory=temp/ci-inventory/auth.json \
             -q --no-cov
           poetry run python scripts/qa/assert_pytest_gate.py \
-            temp/guest-auth-junit.xml
+            temp/registered-auth-junit.xml
 
       - name: Retain database test inventory and timings
         if: always()
@@ -688,7 +687,7 @@ jobs:
           python scripts/ci/test_shards.py temp/ci-inventory/postgres-*.json
           --require-passed --output temp/ci-proof/postgres.json
 
-      - name: Prove anonymous Auth test union
+      - name: Prove registered Auth test union
         if: matrix.supabase-cli == 'pinned'
         run: >-
           python scripts/ci/test_shards.py temp/ci-inventory/auth.json

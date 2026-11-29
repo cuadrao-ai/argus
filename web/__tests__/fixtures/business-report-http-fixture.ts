@@ -186,9 +186,9 @@ export function createBusinessReportHttpFixture() {
       if (file && controls.fileUncertainAt === controls.files) { controls.fileUncertainAt = 0; throw new TypeError("Synthetic response lost"); }
       return Response.json({ result, dossier: dossier(row) });
     }
-    const source = path.match(/\/receipts\/([^/]+)\/source$/);
+    const source = path.match(/\/receipts\/([^/]+)\/(source|preview)$/);
     if (source) {
-      if (controls.readOnly) return problem(403, "permission_denied");
+      if (controls.readOnly && source[2] === "source") return problem(403, "permission_denied");
       if (!controls.originalAvailable && source[1] === fixtureId(700)) return problem(422, "document_source_unavailable");
       const bytes = storage.get(source[1]);
       return bytes ? new Response(bytes, { headers: { "Content-Type": "application/pdf" } }) : problem(404, "document_source_unavailable");

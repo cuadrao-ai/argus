@@ -34,6 +34,7 @@
     "title": "Invite to Cuadrao"
   },
   "common": {
+    "language": "Language",
     "and": "and",
     "archive": "Archive",
     "archived": "Archived",
@@ -238,6 +239,7 @@
     },
     "error_offline": "Cuadrao can’t reach its service right now. Check your connection and try again in a moment.",
     "error_load": "Couldn’t load this conversation. Try again.",
+    "opening_app": "Opening Cuadrao",
     "opening_conversation": "Opening conversation…",
     "error_open_conversation": "Couldn’t open this conversation.",
     "error_backtest": "I couldn't finish that turn. Try once more, or start a fresh chat if this conversation was restored from an older local session.",
@@ -275,11 +277,10 @@
       "artifact_action_retry_inactive": "That retry is no longer attached to an active failed run. Use the latest retry action or confirm the setup you want to run.",
       "execution_data_unavailable": "The setup is still here, but I could not get {{dataLabel}} for that run right now. Try again, change the dates, or choose a different supported asset.",
       "backtest_capacity_exceeded": "Cuadrao is already running as many backtests as it can right now, so this one did not start. Nothing broke and nothing was lost: your setup is exactly as you left it. Run it again in a few minutes.",
-      "guest_compute_claim_unavailable": "Cuadrao could not start this turn. Try again in a moment.",
       "registered_compute_claim_unavailable": "Cuadrao could not start this turn. Try again in a moment.",
       "daily_cap_reached": "You've reached today's question limit. It resets at {{time}}.",
-      "guest_compute_claim_retry_in_one": "Retry in {{count}} second",
-      "guest_compute_claim_retry_in_other": "Retry in {{count}} seconds",
+      "compute_claim_retry_in_one": "Retry in {{count}} second",
+      "compute_claim_retry_in_other": "Retry in {{count}} seconds",
       "data_kind": {
         "benchmark": "benchmark data",
         "market": "market data"
@@ -440,9 +441,7 @@
       "sources_panel_title_withheld": "Where Cuadrao looked",
       "sources_panel_note_withheld": "Cuadrao read these pages while answering and could not verify the answer with them. Links open in a new tab.",
       "sources_panel_close": "Close sources",
-      "sources_panel_external_link_new_tab": "Opens in a new tab",
-      "allowance_banner": "Grounded search allowance used",
-      "allowance_banner_cta": "Sign in for more searches"
+      "sources_panel_external_link_new_tab": "Opens in a new tab"
     },
     "result_breakdown": {
       "aria_label": "Result breakdown",
@@ -1239,7 +1238,6 @@
       "results_involving_other": "{{count}} results involving {{symbol}}",
       "heading": "Your Cuadrao history",
       "scope_registered": "Across your conversations",
-      "scope_guest": "In this temporary conversation",
       "runs_involving_one": "{{count}} run involving {{symbol}}",
       "runs_involving_other": "{{count}} runs involving {{symbol}}",
       "last_touched": "Last touched {{date}}"
@@ -1293,9 +1291,6 @@
         "undecided": "No decision yet",
         "unknown": "Next step saved"
       }
-    },
-    "guest": {
-      "discovery_unavailable": "Search is limited to this temporary conversation. Broader grounded discovery isn’t available yet."
     },
     "keep_typing": "Keep typing",
     "keep_typing_detail": "Search starts with a 2-character ticker or a 3-character word.",
@@ -1563,25 +1558,10 @@
       "unauthorized": "We couldn’t verify those account details. Check them and try again.",
       "auth_signup_failed": "We couldn’t create the account. Please try again.",
       "too_many_requests": "Too many attempts. Wait a moment and try again.",
-      "guest_access_unavailable": "Guest access isn’t available right now.",
       "internal_error": "Cuadrao couldn’t complete this account request. Please try again.",
-      "account_already_registered": "This session already belongs to a permanent account.",
-      "guest_bootstrap_failed": "We couldn’t start a temporary conversation. Please try again.",
-      "account_exists_use_login": "You already have an account. Sign in instead and your conversation comes with you.",
-      "guest_identity_link_failed": "We couldn’t finish creating the account. Your conversation is safe; try again.",
       "csrf_origin_rejected": "We couldn’t verify this request. Refresh the page and try again.",
-      "registered_account_required": "Sign in to claim this temporary conversation.",
       "access_request_unavailable": "We couldn’t send your access request. Please try again.",
       "public_account_access_unavailable": "Account creation isn’t available right now.",
-      "guest_session_expired": "This temporary session has expired. Start a new one or sign in.",
-      "guest_handoff_invalid": "This conversation transfer is no longer valid. Please try signing in again.",
-      "guest_handoff_consumed": "This temporary conversation has already been claimed.",
-      "guest_handoff_expired": "The transfer expired. Start the sign-in flow again.",
-      "guest_handoff_wrong_destination": "Sign in with the account this temporary conversation was sent to.",
-      "guest_handoff_source_not_anonymous": "This conversation no longer belongs to a temporary account.",
-      "guest_handoff_unsafe_product_graph": "We couldn’t transfer this conversation safely. Your original conversation is unchanged.",
-      "guest_handoff_workspace_unavailable": "This temporary conversation is no longer available.",
-      "guest_handoff_claim_unavailable": "We couldn’t claim the temporary conversation right now. Please try again.",
       "otp_rejected": "That code was not accepted. Check the email and try again."
     }
   },
@@ -1701,18 +1681,6 @@
     "legal_prefix": "By signing up, you agree to our",
     "terms": "Terms",
     "privacy": "Privacy Policy"
-  },
-  "guest": {
-    "shell": {
-      "sign_in": "Sign in",
-      "settings": "Guest settings",
-      "language": "Language",
-      "feedback": "Feedback",
-      "new_chat_unavailable": "Sign in to keep this conversation and start another.",
-      "search_unavailable": "Search isn't available for temporary chats yet.",
-      "decision_unavailable": "Sign in to save this decision.",
-      "sign_in_unavailable": "Sign in is not available in this preview. Your temporary chat stays here."
-    }
   },
   "tools": {
     "compute": {
@@ -3801,9 +3769,7 @@
         "reopen_until": "You can reopen it until {{purgeDate}}."
       },
       "closed_group": "Closed businesses",
-      "closed_owner": "To download receipts, you must first reopen the business.",
       "closed_status": "Closed",
-      "deadline": "You can reopen it before {{purgeDate}} at {{purgeTime}} (Dominican Republic time).",
       "deletion": {
         "closed_warning": "{{businessName}} is closed. If you delete your account, nobody can reopen it, and its data and receipts will be deleted on {{purgeDate}} at {{purgeTime}} (Dominican Republic time).",
         "failed": "We couldn't check your businesses. Try again.",
@@ -3845,7 +3811,6 @@
       "reopen": {
         "action": "Reopen business"
       },
-      "reopen_access": "Reopening restores access for members whose permissions are still valid.",
       "transfer": {
         "accept": "Accept transfer",
         "accept_body": "You will become the owner. Only you can close or transfer the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone.",

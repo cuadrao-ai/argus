@@ -76,7 +76,6 @@ async function mountFrontDoor(query: string) {
 }
 
 const SURFACES = [
-  ["intro", ""],
   ["login", "?auth=login"],
   ["signup", "?auth=signup"],
 ] as const;
@@ -94,19 +93,19 @@ describe("the signed-out front door legal links", () => {
     });
   }
 
-  test("intro: with nothing set, the sentence links the published pages", async () => {
-    const page = await mountFrontDoor("");
-    const links = [...page.host.querySelectorAll("a")];
+  test("signup: with nothing set, the sentence links the published pages", async () => {
+    const page = await mountFrontDoor("?auth=signup");
+    const links = [...page.host.querySelectorAll("a[href^=https]")];
     assert.deepEqual(links.map((link) => link.getAttribute("href")), [PUBLISHED_TERMS, PUBLISHED_PRIVACY]);
     assert.match(links[0]!.parentElement!.textContent!, /^Al registrarte, aceptas nuestros .+ y .+\.$/);
     await page.act(async () => page.root.unmount());
   });
 
-  test("intro: set URLs replace the published ones", async () => {
+  test("signup: set URLs replace the published ones", async () => {
     process.env.NEXT_PUBLIC_CUADRAO_TERMS_URL = TERMS;
     process.env.NEXT_PUBLIC_CUADRAO_PRIVACY_URL = PRIVACY;
-    const page = await mountFrontDoor("");
-    const links = [...page.host.querySelectorAll("a")];
+    const page = await mountFrontDoor("?auth=signup");
+    const links = [...page.host.querySelectorAll("a[href^=https]")];
     assert.deepEqual(links.map((link) => link.getAttribute("href")), [TERMS, PRIVACY]);
     const sentence = links[0]!.parentElement!;
     assert.match(sentence.textContent!, /^Al registrarte, aceptas nuestros .+ y .+\.$/);
