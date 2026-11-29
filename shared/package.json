@@ -1,0 +1,8 @@
+{
+  "name": "@cuadrao/shared",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./support-contact.json": "./cuadrao_shared/support_contact.json"
+  }
+}
