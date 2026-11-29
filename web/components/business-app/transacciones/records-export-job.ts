@@ -68,7 +68,7 @@ export function exportFailureText(t: TFunction, problem: ReportFailure, toPlace:
 export class RecordsExportJob {
   private current: Snapshot = { state: { kind: "idle" }, panel: null };
   private listeners = new Set<() => void>();
-  private picking = false;
+  private pending: AbortController | null = null;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -104,28 +104,40 @@ export class RecordsExportJob {
     else this.set({ panel: null });
   }
 
+  /** Workspace retirement releases the old Business without touching its chosen file. */
+  retire() {
+    this.pending?.abort();
+    this.pending = null;
+    this.set({ panel: null, state: { kind: "idle" } });
+  }
+
   /** Call it in the click itself: the browser opens Save As only during the click, before the server builds the file. */
   async start(run: ExportRun) {
-    if (this.picking || this.current.state.kind === "preparing") return;
-    const { state } = this.current;
-    const own = failureOn(state, run.panel, run.choice);
-    // Another file replaces the failed one before Save As opens: the person may pick the same name for it.
-    if (!own && state.kind === "failed") this.letGo(state);
-    this.picking = true;
-    const place = own?.place ?? await chooseSavePlace(run.filename, run.choice.format);
-    this.picking = false;
-    if (place === "cancelled") return;
-    this.set({ panel: null, state: { kind: "preparing", run, at: Date.now() } });
-    let file: RecordsExportFile;
+    if (this.pending) return;
+    const pending = new AbortController();
+    this.pending = pending;
+    const { signal } = pending;
+    let place: SaveAsPlace | null = null;
     try {
-      file = await run.exportFile(run.panel.scope, run.panel.request, run.choice);
+      const { state } = this.current;
+      const own = failureOn(state, run.panel, run.choice);
+      // Another file replaces the failed one before Save As opens: the person may pick the same name for it.
+      if (!own && state.kind === "failed") this.letGo(state);
+      const picked = own?.place ?? await chooseSavePlace(run.filename, run.choice.format);
+      if (signal.aborted || picked === "cancelled") return;
+      place = picked;
+      this.set({ panel: null, state: { kind: "preparing", run, at: Date.now() } });
+      const file = await run.exportFile(run.panel.scope, run.panel.request, run.choice, signal);
+      signal.throwIfAborted();
+      const result = await saveToPlace(place, file.blob, file.filename, signal);
+      if (signal.aborted) return;
+      this.set({ state: { kind: "done", run, at: Date.now() } });
+      run.onSaved(result, file);
     } catch (error) {
-      this.set({ state: { kind: "failed", run, at: Date.now(), problem: reportFailure(error), place } });
-      return;
+      if (!signal.aborted) this.set({ state: { kind: "failed", run, at: Date.now(), problem: reportFailure(error), place } });
+    } finally {
+      if (this.pending === pending) this.pending = null;
     }
-    const result = await saveToPlace(place, file.blob, file.filename);
-    this.set({ state: { kind: "done", run, at: Date.now() } });
-    run.onSaved(result, file);
   }
 }
 

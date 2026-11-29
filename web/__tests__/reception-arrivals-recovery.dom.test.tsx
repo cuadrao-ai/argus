@@ -43,7 +43,7 @@ async function mount(language: "es-419" | "en" = "es-419", panel: BusinessContex
     userId: "recovery-person",
     source: { ...source, receiptPage: async (view: string) => { calls.push(view); if (view === "all" && read.failure) throw read.failure; return { items: receipts, activity: ACTIVITY }; } },
     records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes: [], notesTruncated: false, emails: [], error: false, receiptActivity: ACTIVITY },
-    spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, lostAccess: false, clearLostAccess: () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
+    spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel, openPanel: () => {},
     actions: { create: [], composer: [], starterEntries: [] },
     bridge: null, attachedReceipt: null, clearAttachedReceipt: () => {}, emailRefresh: { refresh: () => {}, refreshing: false, stalled: false }, retrySources: () => {},
@@ -138,7 +138,7 @@ test("after a failed full read, the connection returning asks again without wait
   assert.equal(page.titles().length, 1);
 });
 
-test("a server failure offers Reintentar, and a refusal does not ask again on a tick", async () => {
+test("a server failure offers Reintentar and recovers on retry", async () => {
   const retryable = await mount();
   retryable.breakRead(serverError());
   await retryable.start();
@@ -149,14 +149,6 @@ test("a server failure offers Reintentar, and a refusal does not ask again on a 
   await retryable.wait();
   assert.equal(retryable.alert(), null);
   assert.equal(retryable.titles().length, 1);
-  await cleanup(); cleanup = async () => {};
-
-  const refused = await mount();
-  refused.breakRead(Object.assign(new Error("Business is not available."), { status: 404, code: "business_unavailable" }));
-  await refused.start();
-  const reads = refused.allReads();
-  await refused.tick();
-  assert.equal(refused.allReads(), reads, "asking again would get the same refusal");
 });
 
 const arrivedTitles = (page: Awaited<ReturnType<typeof mount>>) => [...page.host.querySelectorAll('[data-testid="reception-row"][data-arrived="true"]')].map(row => row.textContent ?? "");

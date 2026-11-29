@@ -35,6 +35,9 @@ export function synchronizeBusinessAccount(userId: string | null): void {
   for (const listener of listeners) listener();
 }
 
+/** Changes even when the viewer leaves a Business and returns to the same grant. */
+export function businessSelectionRevision(): number { return selectionRevision; }
+
 export function getChosenGrant(): string | null {
   if (current === undefined) current = typeof window === "undefined" ? null : read();
   return current;

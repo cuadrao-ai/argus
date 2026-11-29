@@ -34,8 +34,8 @@ import {
   type ReceiptSummary,
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
-import { closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
-import { classifyFailure, referenceCode, refusedForGood, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
+import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
+import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { responsiveLayoutSnapshot, subscribeResponsiveLayout } from "@/lib/responsive-layout";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
@@ -50,6 +50,8 @@ import BusinessSidebarNav, { BusinessSidebarFooter } from "./BusinessSidebarNav"
 import BusinessInvitationForm, { clearInvitationDraft } from "./BusinessInvitationForm";
 import BusinessSwitcher, { BusinessMark } from "./BusinessSwitcher";
 import BusinessClosedView from "./BusinessClosedView";
+import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
+import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
 import type { ClosedGrantedSpace } from "@/lib/business-api";
 import { ToastViewport } from "./foundation/ToastViewport";
 import { clearToasts,showToast } from "./foundation/toasts";
@@ -85,7 +87,7 @@ import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, canManageBusiness } from "./business-ui";
 import { applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
 import { loadFailure, type BandejaSource, type LoadFailure } from "./bandeja-sources";
-import { beginBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
+import { beginBusinessAppearance, clearBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
 
 type ReceiptReviewList = Readonly<{ scope: "batch" | "inbox"; receiptIds: readonly string[] }>;
 
@@ -136,9 +138,6 @@ type Records = {
   emails: BusinessEmailDelivery[] | null;
   emailsFailure?: LoadFailure | null;
   error: boolean;
-  /** With error: the server refused this Business on purpose, so asking again cannot help. */
-  refused?: boolean;
-  closed?: boolean;
   serverReference?: string | null;
   /** With error: the reference to show beside its way out (the server's request id, else a generated one). */
   failureReference?: string | null;
@@ -180,9 +179,6 @@ export type BusinessContextValue = Readonly<{
   invitationsAvailable?: boolean;
   /** The one-time access line for the chosen client Business was dismissed. */
   markAccessSeen: () => Promise<void>;
-  /** The chosen grant stopped being live mid-session; the person is back in their own Business. */
-  lostAccess: boolean;
-  clearLostAccess: () => void;
   revision: number;
   reload: () => void;
   /** Reloads and settles once every list has answered, "failed" when any could not. */
@@ -263,8 +259,6 @@ const EMPTY_RECORDS: Records = {
   emails: null,
   emailsFailure: null,
   error: false,
-  refused: false,
-  closed: false,
   serverReference: null,
 };
 
@@ -315,12 +309,18 @@ function writePanelToUrl(view: ChatShellView, panel: BusinessPanelState) {
   }
 }
 
+type WorkspaceAccess = "open" | "closed" | "removed" | "account_refused";
+
 function BusinessWorkspaceContent({
   source: apiSource,
+  closedAccess,
+  setAccess,
   children,
   userId,
 }: {
   source: BusinessDataSource;
+  closedAccess: boolean;
+  setAccess: (access: WorkspaceAccess) => void;
   children: ReactNode;
   userId?:string|null;
 }) {
@@ -375,10 +375,7 @@ function BusinessWorkspaceContent({
   const [directoryStatus, setDirectoryStatus] = useState<BusinessDirectoryStatus>("loading");
   const [directorySpaces, setSpaces] = useState<GrantedSpace[] | null>(null);
   const [closedSpaces, setClosedSpaces] = useState<ClosedGrantedSpace[]>([]);
-  const [closedAccess, setClosedAccess] = useState(false);
   const [accessRevision, setAccessRevision] = useState(0);
-  const [lostAccess, setLostAccess] = useState(false);
-  const clearLostAccess = useCallback(() => setLostAccess(false), []);
   const [invitationBusiness, setInvitationBusiness] = useState<string | null>(null);
   const [invitationsAvailable, setInvitationsAvailable] = useState(false);
   const [canStartBusiness, setCanStartBusiness] = useState(false);
@@ -404,7 +401,7 @@ function BusinessWorkspaceContent({
     const controller=new AbortController();
     beginBusinessAppearance(appearanceBusinessId);
     getBusinessProfile(appearanceBusinessId,controller.signal).then(value=>publishBusinessAppearance(value,controller.signal),()=>{if(!controller.signal.aborted)failBusinessAppearance(appearanceBusinessId);}).catch(()=>{});
-    return()=>controller.abort();
+    return()=>{controller.abort();clearBusinessAppearance(appearanceBusinessId);};
   },[source.mode,appearanceBusinessId,chosenGrant]);
   const renamePreviewBusiness = useCallback((name: string) => {
     if (!localPreview || !chosen || !canManageBusiness(chosen) || !name.trim() || [...name.trim()].length > 80) return;
@@ -416,15 +413,15 @@ function BusinessWorkspaceContent({
   }, [chosen, localPreview]);
   const closedChosen = closedAccess ? closedSpaces.find(space => space.grant_id === chosenGrant) ?? null : null;
   const businessTitle = formatBusinessName((closedChosen ?? chosen)?.name, t("business.overview.title", "My business"));
-  // The listing is the server's; a remembered choice it no longer holds falls back to the own Business.
   useEffect(() => {
     let cancelled = false;
     setDirectoryStatus("loading");
     setDirectoryReference(null);
+    const requestedSelection = businessSelectionRevision();
     const directory = source.spaceDirectory ? source.spaceDirectory() : source.spaces().then(listed => ({ spaces: listed, closed_spaces: [], invitations_available: false, can_start_business: false, notifications_available: false }));
     directory.then(
       ({ spaces: listed, closed_spaces: closed, invitations_available: capability, can_start_business: mayStart, notifications_available: bell }) => {
-        if (cancelled) return;
+        if (cancelled || requestedSelection !== businessSelectionRevision()) return;
         setSpaces(listed);
         setCanStartBusiness(mayStart === true);
         setNotificationsAvailable(bell === true);
@@ -435,9 +432,8 @@ function BusinessWorkspaceContent({
         const selected = listed.find(space => space.grant_id === grant);
         if (grant && !selected) {
           const held = closed.find(space => space.grant_id === grant);
-          if (held) { setClosedAccess(true); return; }
-          setChosenGrant(null);
-          setLostAccess(true);
+          if (held) { setAccess("closed"); return; }
+          setAccess("removed");
         } else if (!grant) {
           // Live, a person always works in a Business the server listed: their own, else the first they were given.
           const defaultGrant = source.mode === "live" ? listed.find(space => space.role === "owner")?.grant_id ?? listed[0]?.grant_id : soleClientGrantId(listed);
@@ -446,14 +442,26 @@ function BusinessWorkspaceContent({
             setRevision((value) => value + 1);
           } else {
             const shown = closedGrantToShow(closed);
-            if (shown) { setChosenGrant(shown); setClosedAccess(true); }
+            if (shown) { setChosenGrant(shown); setAccess("closed"); }
           }
         }
       },
-      (error: unknown) => { if (!cancelled) { setSpaces((current) => current ?? []); setDirectoryStatus("failed"); setDirectoryReference(referenceCode(error)); setInvitationsAvailable(false); setCanStartBusiness(false); setNotificationsAvailable(false); } },
+      (error: unknown) => {
+        if (cancelled || requestedSelection !== businessSelectionRevision()) return;
+        if (classifyFailure(error) === "closed") {
+          setAccess("account_refused");
+          return;
+        }
+        setSpaces(current => current ?? []);
+        setDirectoryStatus("failed");
+        setDirectoryReference(referenceCode(error));
+        setInvitationsAvailable(false);
+        setCanStartBusiness(false);
+        setNotificationsAvailable(false);
+      },
     );
     return () => { cancelled = true; };
-  }, [source, revision, accessRevision]);
+  }, [source, revision, accessRevision, setAccess]);
   const markAccessSeen = useCallback(async () => {
     if (!chosen || chosen.role === "owner") return;
     await source.markAccessSeen(chosen.grant_id);
@@ -501,8 +509,7 @@ function BusinessWorkspaceContent({
     if (grantId === getChosenGrant()) return;
     const choose = () => {
       clearTitleFocusUnless();
-      setLostAccess(false);
-      setClosedAccess(false);
+      setAccess(closedSpaces.some(space => space.grant_id === grantId) ? "closed" : "open");
       setChosenGrant(grantId);
       setPanel({ kind: "overview" });
       writePanelToUrl("workspace", { kind: "overview" });
@@ -515,15 +522,15 @@ function BusinessWorkspaceContent({
     };
     if (panelGuard.current) panelGuard.current({ kind: "overview" }, choose);
     else choose();
-  }, [consent, chosen, invitationBusiness, closedAccess]);
+  }, [consent, chosen, invitationBusiness, closedAccess, closedSpaces, setAccess]);
   const enterBusiness = useRef(chooseBusiness);
   useEffect(() => { enterBusiness.current = chooseBusiness; }, [chooseBusiness]);
   const drafts = useRef(new Map<string, string>());
   const [draftRevision, setDraftRevision] = useState(0);
   // A person the server lists no Business for (their access is an invitation not yet accepted) gets no Business
   // screen: only the bar with their bell. Nothing that needs a Business is asked for, also while the listing loads.
-  const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !lostAccess && !closedAccess;
-  const awaitsBusiness = noBusiness || (source.mode === "live" && !chosenGrant && directoryStatus === "loading");
+  const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !closedAccess;
+  const awaitsBusiness = closedAccess || noBusiness || (source.mode === "live" && !chosenGrant && directoryStatus === "loading");
 
   const reload = useCallback(() => {
     setDirectoryStatus("loading");
@@ -545,6 +552,7 @@ function BusinessWorkspaceContent({
 
   // One export job outlives its panel: the island and the panel read the same run.
   const [exportJob] = useState(() => new RecordsExportJob());
+  useLayoutEffect(() => () => exportJob.retire(), [exportJob, chosenGrant]);
   // One queue outlives the dialog: closing it never drops a running upload.
   const [uploadQueue] = useState(() => new ReceiptUploadQueue(
     (file, consent, key, documentType, onProgress, grant) => runQuietRetries(() => source.uploadReceipt(file, consent, key, documentType, onProgress, grant)),
@@ -581,7 +589,7 @@ function BusinessWorkspaceContent({
 
   useEffect(() => {
     let cancelled = false;
-    if (onRecord || awaitsBusiness || closedAccess) return;
+    if (onRecord || awaitsBusiness) return;
     runQuietRetries(() => Promise.all([
       source.workspace(normalizeEnabledLanguage(i18n.language)),
       source.overview(period.from, period.to),
@@ -589,48 +597,28 @@ function BusinessWorkspaceContent({
     ]))
       .then(([workspace, overview, page]) => {
         if (cancelled) return;
-        setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, inbox: page.items, receiptActivity: page.activity, listVersion: "version" in page ? page.version : null, error: false, refused: false, closed: false, serverReference: null, failureReference: null }));
+        setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, inbox: page.items, receiptActivity: page.activity, listVersion: "version" in page ? page.version : null, error: false, serverReference: null, failureReference: null }));
         reloadWaits.answered("records", revision, true);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
         const kind = classifyFailure(error, { fetch: true });
-        if (kind === "business_closed") {
-          setClosedAccess(true);
-          // The directory read before the close; read it again so the closed listing names this Business.
-          setAccessRevision((value) => value + 1);
-          reloadWaits.answered("records", revision, false);
-          return;
-        }
-        if (kind === "removed" && getChosenGrant()) {
-          setChosenGrant(null);
-          setLostAccess(true);
-          setRevision((value) => value + 1);
-          return;
-        }
         if (kind === "session_ended") {
           window.location.replace(sessionEndedLoginPath(window.location.pathname, window.location.search));
           return;
         }
         reloadWaits.answered("records", revision, false);
-        if (kind === "closed") {
-          setRecords((current) => ({ ...current, error: false, refused: false, closed: true, serverReference: null, failureReference: null }));
-          return;
-        }
-        if (refusedForGood(error)) {
-          setRecords((current) => ({ ...current, error: true, refused: true, closed: false, serverReference: null, failureReference: referenceCode(error) }));
-          return;
-        }
+        if (kind === "closed") setAccessRevision(value => value + 1);
         if (kind === "unavailable" || kind === "server") {
-          setRecords((current) => ({ ...current, error: false, refused: false, closed: false, serverReference: referenceCode(error), failureReference: null }));
+          setRecords((current) => ({ ...current, error: false, serverReference: referenceCode(error), failureReference: null }));
           return;
         }
-        setRecords((current) => ({ ...current, error: true, refused: false, closed: false, serverReference: null, failureReference: referenceCode(error) }));
+        setRecords((current) => ({ ...current, error: true, serverReference: null, failureReference: referenceCode(error) }));
       });
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, closedAccess, period.from, period.to, revision, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, source, reloadWaits]);
 
   const receivingChannels = useMemo(() => businessReceivingChannels(records.workspaceGrant === chosenGrant ? records.workspace : null), [chosenGrant, records.workspace, records.workspaceGrant]);
   const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
@@ -646,8 +634,8 @@ function BusinessWorkspaceContent({
   useReceiptInboxRefresh({
     source,
     // Both lists follow one check, also behind a record opened from them.
-    active: !onRecord && (panel.kind === "inbox" || panel.kind === "transactions" || ((panel.kind === "receipt" || panel.kind === "draft") && panel.list !== undefined)) && bridge?.currentView !== "chat",
-    reading: !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
+    active: !awaitsBusiness && !onRecord && (panel.kind === "inbox" || panel.kind === "transactions" || ((panel.kind === "receipt" || panel.kind === "draft") && panel.list !== undefined)) && bridge?.currentView !== "chat",
+    reading: !awaitsBusiness && !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
     businessKey: chosenGrant,
     known: records.listVersion ?? null,
     epoch: revision,
@@ -747,8 +735,6 @@ function BusinessWorkspaceContent({
       renamePreviewBusiness: localPreview ? renamePreviewBusiness : undefined,
       invitationsAvailable,
       markAccessSeen,
-      lostAccess,
-      clearLostAccess,
       revision,
       reload,
       refresh,
@@ -765,7 +751,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, clearLostAccess, emailRefresh, followReceiptList, invitationsAvailable, lostAccess, markAccessSeen, openPanel, panel, period, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
@@ -922,6 +908,24 @@ function BusinessWorkspaceContent({
 }
 
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
-  return <BusinessReviewShortcutsProvider><BusinessWorkspaceContent {...props} /></BusinessReviewShortcutsProvider>;
+  const [access, setAccess] = useState<WorkspaceAccess>("open");
+  useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
+    // A later answer from the same retired screen cannot replace its first refusal.
+    setAccess(current => current === "open" ? (kind === "business_closed" ? "closed" : "removed") : current);
+  }), []);
+  useLayoutEffect(() => {
+    if (access !== "open") {
+      clearToasts();
+      clearTitleFocusUnless();
+    }
+  }, [access]);
+  if (access === "account_refused") return <main className="flex min-h-dvh items-center justify-center p-6"><BusinessClosedNotice /></main>;
+  if (access === "removed") return <RemovedMemberScreen onReturn={() => {
+    window.history.replaceState(null, "", window.location.pathname);
+    setChosenGrant(null);
+    setAccess("open");
+  }} />;
+  // Changing access retires every list, open drawer and search, including their pending reads.
+  return <BusinessReviewShortcutsProvider><BusinessWorkspaceContent key={access} {...props} closedAccess={access === "closed"} setAccess={setAccess} /></BusinessReviewShortcutsProvider>;
 }
 

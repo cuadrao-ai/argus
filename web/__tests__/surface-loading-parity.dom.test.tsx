@@ -66,7 +66,7 @@ async function mountScreen(width: number, screen: ReactNode, context: (base: Bus
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
   const base = {
-    source: { ...fixture, mode: "live" }, userId: "synthetic-person", chosen: OWNER, spaces: [OWNER], chooseBusiness: () => {}, markAccessSeen: async () => {}, lostAccess: false, clearLostAccess: () => {},
+    source: { ...fixture, mode: "live" }, userId: "synthetic-person", chosen: OWNER, spaces: [OWNER], chooseBusiness: () => {}, markAccessSeen: async () => {},
     receivingChannels: { email: { available: true }, whatsapp: { available: true } },
     records: { workspace: await fixture.workspace(), overview: null, inbox: [], notes: [], notesTruncated: false, emails: [], error: false, receiptActivity: null },
     revision: 0, reload: () => {}, refresh: async () => "updated", retrySources: () => {}, period: { key: "all", from: "", to: null }, setPeriod: () => {},

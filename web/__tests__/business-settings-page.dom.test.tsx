@@ -301,7 +301,9 @@ test("a remembered closed membership shows closure rather than removed access", 
 test("an absent remembered membership still shows removed access", async () => {
   const page = await mount("view=business", CLIENT, { mode: "live", spaceDirectory: async () => ({ spaces: [OWN], closed_spaces: [] }) });
   try {
-    assert.ok(page.host.querySelector('[data-testid="removed-member-screen"]'));
+    const status = page.host.querySelector('[data-testid="removed-member-screen"]');
+    assert.equal(status?.querySelector("h1")?.textContent, "Este negocio no está disponible con tu acceso actual.");
+    assert.equal(status?.querySelector("button")?.textContent, "Ir a mis negocios");
     assert.equal(page.host.querySelector('[data-testid="business-closed"]'), null);
   } finally { await page.close(); }
 });

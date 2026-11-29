@@ -27,7 +27,7 @@ export function getBusinessActivity(cursor: string | null, signal?: AbortSignal,
   const query = new URLSearchParams({ limit: "25" });
   if (cursor) query.set("cursor", cursor);
   if (q) query.set("q", q);
-  return apiFetch(`/business/activity?${query}`, { signal });
+  return apiFetch(`/business/activity?${query}`, { signal, businessRead: "collection" });
 }
 
 /**

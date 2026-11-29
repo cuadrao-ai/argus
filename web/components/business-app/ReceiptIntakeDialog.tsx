@@ -66,9 +66,7 @@ function IntakeSurface(props: IntakeProps) {
   return (
     <AdaptivePanel title={props.target === "inbox" ? t("business.intake.panel_title") : t("business.intake.title")} closeLabel={t("common.close")} onClose={props.onClose} width="record">
       <div className="px-4 pb-4">
-        {records.closed ? (
-          <div className="flex justify-center"><BusinessClosedNotice /></div>
-        ) : failed ? (
+        {failed ? (
           <EmptyState kind="error" compact testId="receipt-intake-error" title={t("business.empty.overview_error", "We couldn't load your business")} body={t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={{ label: t("common.retry", "Retry"), run: reload }} />
         ) : (
           <Settle pending layout="rows" rows={2} />
@@ -101,7 +99,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   /** The photo row is for phones: a camera, file capture and a phone-sized screen. */
   const showCamera = capabilities.cameraCapture && isBelowTablet;
   const canDrag = capabilities.dragAndDrop && !isBelowTablet;
-  const { bridge, clearLostAccess, source, chosen, reload, openPanel } = useBusiness();
+  const { bridge, source, chosen, reload, openPanel } = useBusiness();
   const channels = useReceivingChannels();
   const forwardAddress = useForwardAddress();
   const readingState = useReceiptReading();
@@ -373,7 +371,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
         {failure === "server" || failure === "unavailable" ? (
           <ServerErrorScreen reference={serverReference} onRetry={() => failed && queue.retry(failed.key)} />
         ) : null}
-        {failure === "removed" ? <RemovedMemberScreen onReturn={clearLostAccess} /> : null}
+        {failure === "removed" ? <RemovedMemberScreen onReturn={onClose} /> : null}
         {failure === "closed" ? <BusinessClosedNotice /> : null}
 
         {hasFiles ? (
