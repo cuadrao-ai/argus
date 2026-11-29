@@ -24,8 +24,8 @@ from successful shards.
 ## Reproduce the evidence
 
 Balancing weights come from the successful backend and pinned database inventories of
-[push run 46301355344](https://github.com/cuadrao-ai/argus/actions/runs/46301355344)
-at `e263525fb1040f2c2ab92c26fede6199115b8953`. The sharding comparison baseline below
+[run 46307380239](https://github.com/cuadrao-ai/argus/actions/runs/46307380239)
+on PR #2560, head `83d454cb6dcfe878d0f81b623afee1064643b878`. The sharding comparison baseline below
 is [run 41581850298](https://github.com/cuadrao-ai/argus/actions/runs/41581850298)
 on PR #1724, head `60f8c6196fb5546c04ded11fd720366e96cd9eb8`.
 The generated files contain seconds summed over setup, call and teardown for each
@@ -37,7 +37,7 @@ Both comparison runs use those labels and the same target revision. Download the
 baseline inventories for exact identity comparisons and weight regeneration.
 
 To regenerate the weights, download every `ci-inventory-backend-*` and
-`ci-inventory-database-pinned-*` artifact of one successful push run into
+`ci-inventory-database-pinned-*` artifact of one successful full run into
 `temp/weights/`, then pass all shards of each suite at once:
 
 ```bash
