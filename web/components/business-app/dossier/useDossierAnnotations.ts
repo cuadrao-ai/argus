@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getChosenGrant } from "@/lib/business-grant";
+import type { ReceiptFilePurpose } from "@/lib/business-api";
 import type { BusinessDossier } from "@/lib/business-dossier";
-import { appendBusinessReportSupportingFile, downloadBusinessReportAttachment, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink } from "@/lib/business-reports-api";
+import { appendBusinessReportSupportingFile, fetchBusinessReportAttachment, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink } from "@/lib/business-reports-api";
 import { randomId } from "@/lib/random-id";
 import { useBusiness } from "../BusinessWorkspace";
 import { dismissToast, showToast } from "../foundation/toasts";
@@ -20,9 +21,9 @@ export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: 
   const businessId = dossier?.space_id;
   const scope = useMemo(() => userId && businessId && chosen?.space_id === businessId && source.mode === "live"
     ? { userId, businessId, grantId } : null, [businessId, chosen?.space_id, grantId, source.mode, userId]);
-  const readFile = useCallback(async (receiptId: string, signal: AbortSignal) => {
+  const readFile = useCallback(async (receiptId: string, signal: AbortSignal, purpose: ReceiptFilePurpose) => {
     if (!scope) throw new Error("Record unavailable");
-    return downloadBusinessReportAttachment(scope, receiptId, signal);
+    return fetchBusinessReportAttachment(scope, receiptId, purpose, signal);
   }, [scope]);
   const identity = JSON.stringify([userId, grantId, dossier?.draft_id]);
   const shown = useShownRecord(identity);
@@ -86,7 +87,7 @@ export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: 
   };
   return {
     busy,
-    readFile: scope && chosen?.permissions?.includes("download") ? readFile : undefined,
+    readFile: scope && chosen?.permissions?.includes("read") ? readFile : undefined,
     onSaveNote: scope && dossier?.note_edit_available ? (note: string) => send({ kind: "note", note }, dossier) : undefined,
     onAppend: scope && dossier?.supporting_append_available && !dossier.supporting_limit_reached ? (file: File) => send({ kind: "append", file }, dossier) : undefined,
     onUnlink: scope && dossier ? (sourceId: string) => send({ kind: "unlink", sourceId }, dossier) : undefined,

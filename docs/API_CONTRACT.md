@@ -10311,7 +10311,7 @@ person starts their space, every route below except POST `/space` answers 404
 
 #### Business canonical roles and compatibility
 
-| Role | Read records | Prepare/upload | Approve financial records | Manage Business/members | Invite Owner | Original/download/export |
+| Role | Read records and preview supported files | Prepare/upload | Approve financial records | Manage Business/members | Invite Owner | Download/export |
 | --- | --- | --- | --- | --- | --- | --- |
 | Owner | Yes | Yes | Yes | Yes | Yes | Yes |
 | Admin | Yes | Yes | Yes | Yes | No | Yes |
@@ -10322,10 +10322,9 @@ person starts their space, every route below except POST `/space` answers 404
 for every Owner and `accountant` for the other roles. Legacy `capabilities` projects `read`, `prepare` and `approve` from that role.
 Dueño and Admin share the same legacy capabilities. `permissions` distinguishes
 their authority to transfer ownership or close the Business. Agents never approve. Viewer can read
-receipt and record metadata, but original-object and export endpoints refuse
-before returning bytes. Metadata does not include a signed original URL. The
-Personal document route remains Personal-only. This does not prevent copying
-visible record data and introduces no new document renderer.
+receipt and record metadata and open supported originals in the Business viewer.
+The attachment endpoint requires `download` and exports require `export`. The
+Personal document route remains Personal-only.
 
 A co-Owner can own a separate default Business and still manage, approve, close
 and reopen the selected shared Business. Name reads/writes honor the selected
@@ -10341,8 +10340,7 @@ issuer. Accepted memberships survive inviter loss independently.
 Existing paths and legacy fields remain, but invitation behavior intentionally
 changes: old clients must wire explicit acceptance. The existing web Owner
 selection assumption also needs client work before co-Owners with another
-Business are usable there. Viewer original-preview wiring needs a later client
-pass. Backend/API proof does not claim unchanged clients work end to end.
+Business are usable there.
 
 Each fact keeps its owner. A receipt is a document draft (`id` is its
 connection id). Its review is the import event its purchase created, composed
@@ -10967,7 +10965,19 @@ accept path recorded.
   and `CUADRAO_BUSINESS_READS_PER_MONTH` (2000) a month, kept in Postgres. A
   capture is never refused for budget; the receipt is saved and the read waits
   for the budget's next day or month, or for a person who asks sooner.
-- GET `/api/v1/business/receipts/{id}/source` returns verified original bytes
+- GET `/api/v1/business/receipts/{id}/preview` requires `read` in the selected
+  Business. It serves a PDF or the rebuilt JPEG for a JPEG or PNG receipt with
+  inline disposition, private/no-store caching, and MIME sniffing disabled.
+  The route verifies the same receipt and live grant before releasing bytes.
+  Other file types, including original emails (`.eml`), return 422
+  `document_media_type_unsupported` and remain download-only. The web viewer
+  reads `preview_media_type` on receipt summaries, details, search hits, dossier
+  attachments, supporting files, and compared documents. It is the MIME type
+  returned by the preview route, or null for a download-only format. Read and
+  download grants are checked independently. The viewer uses this route for
+  receipts and supporting files, including assigned WhatsApp
+  receipts. Pending WhatsApp files use the sender's private held-file preview.
+- GET `/api/v1/business/receipts/{id}/source` requires `download` and returns verified original bytes
   for PDF, text, CSV, XLSX, XML and EML, and rebuilt JPEGs for PNG/JPEG images.
   A missing image copy is built on its first download and then reused; no bulk
   rebuild occurs and originals remain retained. These rules also apply to export
