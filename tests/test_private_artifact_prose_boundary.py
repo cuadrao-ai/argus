@@ -10,7 +10,7 @@ from argus.api.artifact_presentation import (
     PRIVATE_ARTIFACT_PROSE_FIELDS,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def prose_reads(source: str, fields: frozenset[str]) -> list[tuple[str, str, str]]:

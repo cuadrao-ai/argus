@@ -9,7 +9,6 @@ name: Agent Runtime Regression
     branches: ["codex/private-alpha-next"]
     paths:
       - "src/argus/agent_runtime/**"
-      - "tests/agent_runtime/**"
       - "tests/test_spine_guardrails.py"
       - ".github/workflows/agent-runtime-regression.yml"
   pull_request:
@@ -17,7 +16,6 @@ name: Agent Runtime Regression
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "src/argus/agent_runtime/**"
-      - "tests/agent_runtime/**"
       - "tests/test_spine_guardrails.py"
       - ".github/workflows/agent-runtime-regression.yml"
 
@@ -60,4 +58,4 @@ jobs:
         env:
           # Hermetic asset catalog: no provider keys or network on CI runners.
           ARGUS_MARKET_DATA_PROVIDER_MODE: synthetic_unit_fixture
-        run: poetry run pytest tests/agent_runtime tests/test_spine_guardrails.py -q --no-cov
+        run: poetry run pytest tests/test_spine_guardrails.py -q --no-cov
