@@ -48,7 +48,7 @@ export default function BusinessSearchDossier({ record, source, accounts }: { re
     const { sender } = record;
     return <section aria-label={t("business.search.region", "Business records")} className="space-y-5">
       <h2 className="font-display text-2xl font-medium break-all">{sender.value || empty}</h2>
-      <Field label={t("business.search.sender_type", "Type")}>{t(`business.search.sender_kind.${sender.kind}`, sender.kind)}</Field>
+      <Field label={t("business.dossier.type_label", "Type")}>{t(`business.search.sender_kind.${sender.kind}`, sender.kind)}</Field>
       <Field label={t("business.search.email_state", "Status")}>{t(`business.search.sender_status.${sender.status}`, sender.status)}</Field>
     </section>;
   }

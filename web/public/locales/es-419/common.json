@@ -37,14 +37,10 @@
     "language": "Idioma",
     "and": "y",
     "archive": "Archivar",
-    "archived": "Archivado",
     "back": "Volver",
-    "backtest": "Simulación",
     "cancel": "Cancelar",
-    "chat": "Chat",
     "close": "Cerrar",
     "collapse": "Contraer",
-    "collection": "Colección",
     "confirm": "Confirmar",
     "conversation": "Conversación",
     "current": "Actual",
@@ -53,7 +49,6 @@
     "error_occurred": "Ha ocurrido un error",
     "expand": "Expandir",
     "form_summary": "Revisa estos campos para seguir:",
-    "history": "Historial",
     "learn_more": "Más información",
     "loading": "Cargando...",
     "more": "Más",
@@ -62,7 +57,6 @@
     "no_items": "No se encontraron elementos",
     "offline_banner": "Estás sin conexión. Lo que hagas ahora no se guarda hasta que vuelva.",
     "or": "o",
-    "permanently_delete": "Eliminar permanentemente",
     "pin": "Anclar",
     "recents": "Recientes",
     "reference": "Ref. {{reference}}",
@@ -74,25 +68,14 @@
     "rename": "Renombrar",
     "restore": "Restaurar",
     "retry": "Reintentar",
-    "run_simulation": "Ejecutar simulación",
     "save": "Guardar",
     "search": "Buscar",
     "settings": "Ajustes",
-    "strategy": "Estrategia",
-    "submit": "Enviar",
-    "tap_to_cancel": "Toca en cualquier otro lugar para cancelar",
-    "today": "hoy",
-    "try_again": "Intentar de nuevo",
     "unpin": "Desanclar",
-    "yes": "Sí",
-    "yesterday": "ayer"
+    "yes": "Sí"
   },
   "feedback": {
     "title": "Enviar comentarios",
-    "title_bug": "Reportar un error",
-    "title_feature": "Sugerir función",
-    "title_general": "Comentarios generales",
-    "title_rating": "Compartir comentarios",
     "eyebrow": "Comentarios",
     "type_label": "Tipo de comentario",
     "submit": "Enviar comentarios",
@@ -102,8 +85,6 @@
     "details": "Detalles",
     "rating_placeholder": "Cuéntanos más sobre tu experiencia...",
     "details_placeholder": "¿Qué tienes en mente?",
-    "consent": "Autorizo al equipo de Cuadrao a procesar estos comentarios y contactarme si necesitan más detalles.",
-    "consent_feature": "Autorizo al equipo de Cuadrao a usar esta solicitud de función y contactarme si necesitan más contexto.",
     "include_conversation_context": "Incluir el contexto aprobado de esta conversación",
     "rating_positive_prompt": "¿Qué salió bien?",
     "rating_negative_prompt": "¿Qué salió mal?",
@@ -121,20 +102,13 @@
       "feature": "Solicitar una función"
     },
     "bug": {
-      "title_field": "Título",
       "title_placeholder": "Descripción breve del problema",
-      "steps_field": "Pasos para reproducirlo",
       "steps_placeholder": "1. Ve a [Página/Vista]\n2. Haz clic en [Botón/Acción]\n3. Observa [Error/Comportamiento]",
       "expected_field": "Resultado esperado",
       "actual_field": "Resultado real",
       "message_title": "Título",
-      "message_steps": "Pasos para reproducirlo",
-      "message_expected": "Resultado esperado",
-      "message_actual": "Resultado real"
+      "message_steps": "Pasos para reproducirlo"
     },
-    "placeholder": "Cuéntanos más...",
-    "placeholder_details": "Compartir detalles (opcional)",
-    "success": "¡Gracias por tus comentarios!",
     "error": "Error al enviar comentarios. Inténtalo de nuevo.",
     "footer_note": "No se adjunta la conversación ni información de contacto.",
     "footer_note_conversation": "Se incluirán identificadores aprobados de la conversación. No se adjunta la transcripción.",
@@ -144,8 +118,7 @@
         "exactly": "Exactamente lo que pedí",
         "fast": "Rápido y receptivo",
         "style": "Buen estilo y tono",
-        "helpful": "Útil e informativo",
-        "other": "Otro"
+        "helpful": "Útil e informativo"
       },
       "negative": {
         "incorrect": "Incorrecto o incompleto",
@@ -955,25 +928,18 @@
       "problem_failed": "No pudimos conectar con WhatsApp. Inténtalo de nuevo.",
       "problem_stale": "La permisión cambió desde la última vez. Lee el texto de nuevo y vuelve a intentarlo."
     },
-    "title": "Ajustes",
     "profile": {
-      "display_name": "Nombre para mostrar",
       "default_user": "Usuario",
-      "edit_display_name": "Editar nombre para mostrar",
       "delete_account": "Eliminar cuenta",
       "delete_account_note": "Elimina para siempre tu cuenta de Cuadrao y tus datos.",
       "display_name_save_error": "No pudimos guardar ese nombre todavía.",
       "display_name_too_long_one": "Usa {{count}} carácter o menos.",
       "display_name_too_long_other": "Usa {{count}} caracteres o menos.",
       "preferred_name": "¿Cómo quieres que te llamemos?",
-      "preferred_name_placeholder": "Déjalo vacío para no usar nombre",
-      "preferred_name_unset": "Sin definir",
       "name": "Nombre",
       "name_team_hint": "Lo ve tu equipo en accesos y en el historial de cada registro.",
       "preferred_name_hint": "Así te saludamos en Inicio.",
       "preferred_name_save_error": "No se pudo guardar ese nombre todavía.",
-      "preferred_name_too_long_one": "Usa {{count}} carácter o menos.",
-      "preferred_name_too_long_other": "Usa {{count}} caracteres o menos.",
       "language_save_error": "No pudimos actualizar el idioma todavía.",
       "country_save_error": "No pudimos actualizar tu país todavía.",
       "currency_save_error": "No pudimos actualizar tu moneda todavía.",
@@ -999,7 +965,6 @@
         "body": "Borramos tu cuenta y tus datos personales, y no se puede deshacer.",
         "business_owner": "Cada negocio necesita otro dueño o cerrarse.",
         "check_failed": "No pudimos revisar tu cuenta. Intenta otra vez.",
-        "confirm": "Eliminar cuenta",
         "submitting": "Eliminando...",
         "success": "Tu cuenta está eliminada. Ya cerraste sesión.",
         "in_progress": "Estamos eliminando tu cuenta. Ya cerraste sesión y terminaremos de eliminarla en unos días. No tienes que hacer nada.",
@@ -1011,15 +976,10 @@
         "pending_one": "{{count}} negocio por resolver",
         "pending_other": "{{count}} negocios por resolver",
         "show_all": "Ver los {{total}} negocios",
-        "show_less": "Ver menos",
         "request_support": "Solicitar eliminación",
         "signs_out_now": "Se cierra tu sesión enseguida.",
         "finishes_later": "Terminamos de eliminar tu cuenta en unos días. No tienes que hacer nada."
       }
-    },
-    "subscription": {
-      "title": "Suscripción",
-      "upgrade_pro": "Prueba Pro gratis"
     },
     "account": {
       "title": "Cuenta"
@@ -1030,7 +990,6 @@
       "close_language_modal": "Cerrar selector de idioma",
       "sidebar": "Barra lateral",
       "switch_labels": "Interruptores con palabras",
-      "security": "Seguridad",
       "appearance": "Apariencia",
       "appearance_options": {
         "light": "Claro",
@@ -1042,7 +1001,6 @@
       "close_home_country": "Cerrar país y moneda",
       "home_country_note": "Cuando Cuadrao busca información, usa tu país como tu ubicación.",
       "country": "País",
-      "currency": "Moneda",
       "no_country": "Sin país",
       "no_currency": "Sin definir",
       "suggested_country": "Sugerido",
@@ -1060,9 +1018,6 @@
       "hover": "Al pasar el cursor",
       "close": "Cerrar modal de preferencias de la barra lateral"
     },
-    "preferences": {
-      "title": "Preferencias"
-    },
     "data": {
       "title": "Controles de datos",
       "personalization": {
@@ -1071,7 +1026,6 @@
         "close": "Cerrar memoria",
         "loading": "Cargando memoria...",
         "load_error": "No se pudo cargar la memoria.",
-        "retry": "Intentar de nuevo",
         "intro": "Cuadrao solo recuerda lo que confirmas. Aquí puedes revisar, editar, borrar o apagar todo.",
         "toggle_label": "Recordar memorias confirmadas",
         "toggle_on_note": "Activado. Las memorias nuevas siguen necesitando tu confirmación.",
@@ -1083,7 +1037,6 @@
         "edit": "Editar memoria",
         "edit_label": "Etiqueta de la memoria",
         "edit_value": "Contenido de la memoria",
-        "save_edit": "Guardar",
         "delete": "Borrar memoria",
         "confirm_delete": "¿Confirmar?",
         "explanation_intro": "Confirmaste esta memoria el {{date}}.",
@@ -1109,36 +1062,21 @@
       },
       "archived_chats": "Chats archivados",
       "recently_deleted": "Borrados recientemente",
-      "close_recently_deleted": "Cerrar borrados recientemente",
       "deleted_retention_note": "Los elementos de esta lista se pueden restaurar actualmente.",
       "deleted_item_note": "Se puede restaurar actualmente.",
       "no_deleted_items": "No hay elementos borrados recientemente",
-      "chat_item": "Chat",
       "security": "Seguridad",
       "close_archived": "Cerrar chats archivados",
       "close_deleted": "Cerrar borrados recientemente"
     },
     "help": {
       "title": "Ayuda y legal",
-      "terms": "Términos",
       "privacy": "Privacidad"
-    },
-    "about": {
-      "title": "Acerca de",
-      "terms": "Términos de Servicio",
-      "privacy": "Política de Privacidad",
-      "report_bug": "Reportar un error",
-      "request_feature": "Sugerir función",
-      "feedback": "Comentarios generales"
     },
     "logout": "Cerrar sesión",
     "logout_error": "No pudimos cerrar la sesión en este navegador. Inténtalo de nuevo.",
     "search_language": "Buscar idioma",
-    "no_languages": "No se encontraron idiomas.",
-    "languages": {
-      "en": "Inglés",
-      "es-419": "Español"
-    }
+    "no_languages": "No se encontraron idiomas."
   },
   "sidebar": {
     "open": "Abrir barra lateral",
@@ -1183,7 +1121,6 @@
     "title": "Atajos de teclado",
     "description": "Formas rápidas de moverte por Cuadrao.",
     "close": "Cerrar atajos de teclado",
-    "menu_item": "Atajos de teclado",
     "groups": {
       "navigation": "Navegación",
       "chat": "Chat",
@@ -1401,13 +1338,11 @@
       "accepted_description": "Gracias. Recibimos tu solicitud. Si se aprueba el acceso, te enviaremos por correo el siguiente paso.",
       "approved_prompt": "¿Ya recibiste aprobación?",
       "approved_action": "Regístrate",
-      "existing_prompt": "¿Ya tienes una cuenta?",
       "existing_action": "Inicia sesión",
       "error": "No pudimos enviar tu solicitud. Inténtalo de nuevo."
     },
     "business_unavailable": {
       "body": "Si crees que es un error, escríbenos a {{supportEmail}}.",
-      "sign_out": "Cerrar sesión",
       "title": "Cuadrao Business aún no está disponible para tu cuenta."
     },
     "form": {
@@ -1421,8 +1356,7 @@
       "names_optional": "Nombre y apellido son opcionales",
       "password_advice": "Consejo: evita palabras comunes, secuencias y repeticiones.",
       "password_hint": "Tu contraseña",
-      "password_required": "Escribe tu contraseña.",
-      "password_short": "Usa al menos {{min}} caracteres."
+      "password_required": "Escribe tu contraseña."
     },
     "invite_landing": {
       "expired": "Esta invitación venció. Pídele una nueva a {{person}}.",
@@ -1431,16 +1365,11 @@
       "signup": "Crea tu cuenta para entrar."
     },
     "invite_only": {
-      "body": "Cuadrao está en acceso anticipado, solo por invitación.",
-      "request_access": "Solicitar acceso"
+      "body": "Cuadrao está en acceso anticipado, solo por invitación."
     },
     "login": {
-      "brand": "cuadrao",
-      "subtitle": "Inicia sesión para continuar",
-      "email_placeholder": "Correo electrónico",
       "hero": "Todo en su sitio. Sigamos.",
       "password_placeholder": "Contraseña",
-      "submit": "Continuar",
       "loading": "Iniciando sesión...",
       "title": "Inicia sesión"
     },
@@ -1448,13 +1377,9 @@
       "first_name_placeholder": "Nombre",
       "hero": "Tus cuentas en orden.",
       "last_name_placeholder": "Apellido",
-      "subtitle": "Crea tu cuenta de Cuadrao",
-      "name_placeholder": "Nombre",
       "submit": "Registrarse",
       "loading": "Creando cuenta...",
       "new_account_cuadrao": "¿Nuevo en Cuadrao?",
-      "new_account": "¿Nuevo en Cuadrao?",
-      "password_requirement": "Mínimo 8 caracteres.",
       "confirmation_title": "Revisa tu correo",
       "confirmation_description": "Escribe el código que te enviamos a <email>{{correo}}</email>.",
       "confirmation_code_incomplete_one": "Completa el {{count}} dígito.",
@@ -1464,7 +1389,6 @@
       "confirmation_code_malformed_other": "Escribe el código de {{count}} dígitos.",
       "confirmation_code_rejected": "Revisa el código e inténtalo de nuevo.",
       "confirmation_rate_limited": "Espera un momento e inténtalo de nuevo.",
-      "confirmation_submit": "Confirmar",
       "confirmation_help": "¿No te llega? Revisa la carpeta de spam. Si ya tienes una cuenta con este correo, te enviamos un enlace para entrar.",
       "confirmation_loading": "Confirmando...",
       "confirmation_resend": "Reenviar código",
@@ -1479,8 +1403,7 @@
     "confirm": {
       "error_title": "Este enlace no funcionó",
       "malformed_body": "Al enlace le falta una parte o se copió mal. Ábrelo desde el correo o pide uno nuevo.",
-      "rejected_body": "No pudimos verificar este enlace. Pide uno nuevo e inténtalo otra vez.",
-      "back_to_sign_in": "Volver a iniciar sesión"
+      "rejected_body": "No pudimos verificar este enlace. Pide uno nuevo e inténtalo otra vez."
     },
     "legal": {
       "continuing_prefix": "Al continuar, aceptas nuestros"
@@ -1500,7 +1423,6 @@
       "forgot": "¿Olvidaste tu contraseña?",
       "title": "¿Olvidaste tu contraseña?",
       "description": "Escribe tu correo y te enviaremos un enlace para restablecer tu contraseña.",
-      "email_label": "Correo electrónico",
       "send": "Enviar enlace",
       "sending": "Enviando...",
       "generic_sent": "Si hay una cuenta habilitada con este correo, recibirás un enlace para restablecer tu contraseña.",
@@ -1510,10 +1432,8 @@
       "checking": "Verificando tu enlace de recuperación...",
       "invalid_link": "Este enlace de recuperación falta, venció o ya fue usado.",
       "request_new": "Solicitar un enlace nuevo",
-      "new_password": "Contraseña nueva",
       "update_password": "Guardar contraseña",
       "updating": "Actualizando...",
-      "reset_error": "Este enlace ya no es válido. Solicita uno nuevo.",
       "password_rejected": "No pudimos actualizar la contraseña. Revisa los requisitos o solicita un enlace de recuperación nuevo.",
       "password_updated": "Tu contraseña fue actualizada.",
       "reset_complete": "Tu contraseña fue actualizada. Inicia sesión de nuevo en cada navegador.",
@@ -1542,7 +1462,6 @@
       "not_found_detail": "Puede que el enlace esté viejo o mal copiado.",
       "not_found_title": "No encontramos esta página.",
       "offline": "Sin conexión. Revisa tu internet.",
-      "removed_title": "No tienes acceso a este negocio.",
       "request_new_link": "Pedir un enlace nuevo",
       "server_title": "Algo salió mal de nuestro lado.",
       "session_ended": "Tu sesión terminó. Entra de nuevo.",
@@ -1558,7 +1477,6 @@
     },
     "errors": {
       "generic": "Algo salio mal. Intentalo de nuevo.",
-      "captcha_unavailable": "Este navegador no pasó la verificación de seguridad. Abre Cuadrao en un navegador normal, o actualiza la página.",
       "browser_check_failed": "No pudimos verificar tu navegador. Intenta de nuevo.",
       "browser_check_retry": "Intentar de nuevo",
       "unauthorized": "No pudimos verificar los datos de la cuenta. Revísalos e inténtalo de nuevo.",
@@ -1639,10 +1557,8 @@
     "back": "Volver a Cuadrao",
     "loading": "Verificando tu sesión...",
     "session_check_unavailable": "Cuadrao no pudo verificar tu sesión en este momento. Inténtalo de nuevo.",
-    "retry": "Reintentar",
     "cookie_sync_warning": "Las sesiones fueron revocadas, pero no se pudo confirmar la limpieza local de cookies.",
     "password": {
-      "title": "Cambiar contraseña",
       "description": "Ingresa tu contraseña actual. Después del cambio, cada navegador deberá iniciar sesión de nuevo.",
       "current": "Contraseña actual",
       "new": "Contraseña nueva",
@@ -1681,7 +1597,6 @@
     }
   },
   "landing": {
-    "sign_up_email": "Registrarse con email",
     "already_account": "¿Ya tienes una cuenta?",
     "sign_in": "Iniciar sesión",
     "legal_prefix": "Al registrarte, aceptas nuestros",
@@ -1975,20 +1890,8 @@
     },
     "dgii": {
       "rnc_check": {
-        "aria": "Estado del RNC: {{label}}",
-        "missing": {
-          "label": "Sin RNC",
-          "reason": "El recibo no tiene RNC. Agrégalo para poder reportarlo en el 606.",
-          "action": "Agregar RNC"
-        },
         "invalid_length": {
-          "label": "RNC con error",
-          "reason": "El RNC debe tener 9 dígitos (empresa) u 11 (cédula). Revisa que esté bien escrito.",
-          "action": "Editar RNC"
-        },
-        "check_digit": {
-          "label": "RNC con error",
-          "reason": "El dígito verificador de este RNC no coincide. Puede tener un número mal escrito."
+          "reason": "El RNC debe tener 9 dígitos (empresa) u 11 (cédula). Revisa que esté bien escrito."
         }
       },
       "business_name": "Nombre del negocio",
@@ -2004,9 +1907,7 @@
       "tax_id_length_cedula": "Una cédula tiene 11 dígitos.",
       "tax_id_none": "606 / 607 · No aplica",
       "business_name_required": "Escribe el nombre del negocio.",
-      "save_profile": "Guardar",
       "profile_failed": "No se pudo leer o guardar el RNC. Revisa el negocio abierto antes de intentar de nuevo.",
-      "review_note": "Usa los montos del comprobante y tu clasificación fiscal. Deja en blanco los datos que no sabes. Guardar crea una revisión; aceptar es otro paso.",
       "field": {
         "category": "$t(business.dossier.placeholder.expense_type)",
         "goods_amount": "Monto Facturado en Bienes",
@@ -2049,7 +1950,6 @@
         "withheld_on": "Fecha de Retención"
       },
       "legal_name": {
-        "copy_review": "approved",
         "confirm_on_save_cedula": "Al guardar, confirmas que esta cédula corresponde a {{business}}.",
         "confirm_on_save_rnc": "Al guardar, confirmas que este RNC corresponde a {{business}}.",
         "label": "Razón social",
@@ -2123,7 +2023,6 @@
       "original_purchase": "Compra original",
       "refund_candidate_refused": "Esa compra no se puede usar para este reembolso. Elige otra.",
       "refund_candidates_none": "No hay compras aceptadas para elegir.",
-      "save": "Guardar",
       "error": {
         "fiscal_duplicate_document": "Este comprobante fiscal ya pertenece a otro registro guardado. Revísalo antes de aceptar.",
         "fiscal_credit_settlement_required": "Registra un reembolso solo después de confirmar que se recibió el dinero y elegir la compra original.",
@@ -2141,10 +2040,8 @@
       "profile_load_failed": "No pudimos cargar el nombre y el RNC."
     },
     "activity": {
-      "all_channels": "La lectura de documentos se administra para tu negocio e incluye correo, WhatsApp y archivos subidos.",
       "error": "No se pudo actualizar la lectura de documentos. Inténtalo de nuevo.",
       "off_notice": "La lectura automática está apagada.",
-      "open_settings": "Abrir configuración de lectura",
       "owner_only": "Tus documentos se guardan sin leer. El dueño del negocio puede activar la lectura.",
       "state_unknown": "No disponible",
       "switch_label": "Leer mis documentos automáticamente",
@@ -2198,10 +2095,7 @@
       },
       "am": "a.m.",
       "areas": {
-        "business": "Negocio",
-        "documents": "Documentos",
-        "invoicing": "Facturación",
-        "records": "Registros"
+        "documents": "Documentos"
       },
       "cols": {
         "area": "Área",
@@ -2216,30 +2110,21 @@
       "filtered_body": "Hay actividad fuera de esta fecha o de estos filtros.",
       "filtered_title": "Nada coincide con estos filtros",
       "filters": {
-        "action": "Acción",
         "all": "Todas las fechas",
-        "area": "Área",
-        "clear": "Limpiar filtros",
         "clear_group": "Limpiar",
-        "date": "Fecha",
-        "month": "Últimos 30 días",
         "person": "Persona",
         "remove": "Quitar filtro:",
         "title": "Filtros",
-        "today": "Hoy",
         "week": "Últimos 7 días"
       },
       "first_run_body": "Cuando alguien suba, revise o acepte algo en este negocio, lo verás aquí.",
       "first_run_title": "Todavía no hay actividad",
       "former_member": "Exmiembro",
-      "go_home": "Ir a Inicio",
       "groups": {
         "access": "Accesos",
         "approvals": "Aceptaciones",
         "edits": "Cambios en registros",
-        "files": "Adjuntos",
         "invoices": "Facturas",
-        "other": "Otros",
         "reading": "Lecturas",
         "reviews": "Revisiones",
         "settings": "Datos del negocio",
@@ -2273,12 +2158,8 @@
       "save_failed": "No pudimos guardar tu aceptación. No cambió nada."
     },
     "export": {
-      "start": "Desde",
-      "end": "Hasta",
       "limit_error": "La exportación supera un límite del paquete. Elige un período más corto.",
       "action": "Exportar",
-      "range": "{{from}} al {{to}}",
-      "pick_end": "Ahora elige el último día",
       "filename": {
         "dgii": "DGII",
         "mixed": "Compras y ventas",
@@ -2314,27 +2195,13 @@
     "transactions": {
       "layout": {
         "annotations": {
-          "actions_for": "Acciones de {{name}}",
           "add_attachment": "Agregar adjunto",
-          "add_note": "Agregar nota",
           "attachment_for": "Adjunto de {{name}}",
-        "drop_release": "Suelta los archivos para seleccionarlos",
-        "drop_title": "Arrastra tus archivos aquí",
           "current_note": "Nota actual",
-          "duplicates_one": "Este archivo ya está en la selección.",
-          "duplicates_other": "Estos {{count}} archivos ya están en la selección.",
           "edit_note_for": "Editar nota de {{name}}",
-          "invalid_name": "Usa un nombre de archivo válido de hasta 255 caracteres.",
           "linked_evidence": "Adjuntos vinculados",
           "linked_unavailable": "El registro tiene un adjunto vinculado, pero no se puede abrir aquí.",
-          "local_files_one": "1 archivo en vista previa local",
-          "local_files_other": "{{count}} archivos en vista previa local",
-          "local_only": "Estos archivos no se han subido ni vinculado. La selección se pierde al recargar.",
-          "local_preview": "Vista previa local, sin vincular",
-          "no_attachment": "Sin adjunto",
-          "preview_failed": "No pudimos preparar la vista previa. No se agregó ningún archivo.",
-          "too_large": "El archivo supera el tamaño permitido.",
-          "unsupported": "Este tipo de archivo no está permitido."
+          "no_attachment": "Sin adjunto"
         },
         "clear": "Limpiar filtros",
         "clear_search": "Limpiar búsqueda",
@@ -2431,26 +2298,10 @@
         },
         "period_summary": "Resumen del período · {{period}}",
         "results": {
-          "basis": "Importes confirmados",
-          "breakdown": "Ver desglose",
           "breakdown_title": "Desglose por moneda",
           "currencies_one": "Importes en {{count}} moneda",
           "currencies_other": "Importes en {{count}} monedas",
-          "exclusions": "Importes excluidos",
-          "metrics": {
-            "expenses": "Compras",
-            "invoiced": "Ventas"
-          },
           "no_currency": "Sin moneda",
-          "partial": "Parcial: {{amount}}",
-          "personal_one": "{{count}} personal",
-          "personal_other": "{{count}} personales",
-          "restore": "Restaurar valores iniciales",
-          "title": "Resumen de resultados",
-          "unavailable_one": "{{count}} sin verificación financiera",
-          "unavailable_other": "{{count}} sin verificación financiera",
-          "unconfirmed_one": "{{count}} sin confirmar",
-          "unconfirmed_other": "{{count}} sin confirmar",
           "view_currencies_one": "Ver la {{count}} moneda",
           "view_currencies_other": "Ver las {{count}} monedas"
         },
@@ -2469,7 +2320,6 @@
           "position_other": "{{name}}, posición {{position}} de {{count}}",
           "restore": "Restaurar valores iniciales"
         },
-        "type": "Tipo",
         "views": {
           "title": "Vistas",
           "empty": "Todavía no tienes vistas guardadas.",
@@ -2489,12 +2339,10 @@
           "save_new": "Guardar como vista nueva"
         },
         "workflow": {
-          "exported": "Exportado",
           "missing_count_one": "Falta {{count}} dato",
           "missing_count_other": "Faltan {{count}} datos",
           "not_ready": "Faltan datos",
           "ready": "Listo",
-          "review": "Por revisar",
           "unknown": "Estado no disponible",
           "missing": {
             "expense_type_missing": "Falta el tipo de gasto",
@@ -2530,7 +2378,6 @@
           }
         }
       },
-      "title": "Registros",
       "coverage": "Banco al día hasta el {{day}}.",
       "reporting": {
         "access_unavailable": "No tienes acceso a esta función.",
@@ -2548,7 +2395,6 @@
           "columns_table_one": "Columnas de tu tabla ({{count}})",
           "columns_table_other": "Columnas de tu tabla ({{count}})",
           "columns_title": "Columnas",
-          "copy_review": "approved",
           "currencies": "Monedas",
           "currencies_all": "Todas las monedas",
           "currencies_current": "Solo {{currency}}",
@@ -2606,7 +2452,7 @@
       "segments": { "label": "Vista", "por_igualar": "Por igualar", "igualadas": "Igualadas", "todas": "Todas" },
       "groups": { "sugerencias": "Sugerencias", "falta_comprobante": "Falta comprobante", "sin_movimiento": "Comprobantes sin movimiento" },
       "states": { "igualada": "Igualada", "sugerencia": "Sugerencia", "falta_comprobante": "Falta comprobante", "no_lleva": "No lleva comprobante", "sin_movimiento": "Sin movimiento" },
-      "columns": { "fecha": "Fecha", "moneda": "Moneda", "ncf": "NCF", "itbis": "ITBIS", "monto": "Monto {{currency}}", "notas": "Notas", "detalle": "Detalle", "categoria": "Categoría", "cuenta": "Cuenta", "rnc_cedula": "RNC o Cédula", "comprobante": "Comprobante" },
+      "columns": { "fecha": "Fecha", "moneda": "Moneda", "ncf": "NCF", "monto": "Monto {{currency}}", "notas": "Notas", "detalle": "Detalle", "categoria": "Categoría", "rnc_cedula": "RNC o Cédula", "comprobante": "Comprobante" },
       "totals": { "entradas": "Entradas", "salidas": "Salidas", "por_igualar": "Por igualar", "igualadas": "Igualadas", "of_one": "de {{count}}", "of_other": "de {{count}}" },
       "sign": { "in": "Entrada de", "out": "Salida de" },
       "detail": {
@@ -2646,7 +2492,7 @@
         "record_date": "Fecha: {{date}}",
         "sort": "Ordenar"
       },
-      "records": { "detail": { "gasto": "Compra", "venta": "Venta" }, "empty_placeholder": { "filters": { "body": "Prueba con otros filtros o limpia los actuales.", "title": "No hay registros con estos filtros" }, "gasto": { "title": "No hay compras en esta selección" }, "search": { "body": "Prueba con otras palabras o borra la búsqueda.", "clear": "Borrar búsqueda", "title": "No hay resultados para esta búsqueda" }, "selection": { "body": "Puedes cambiar el período o la moneda." }, "venta": { "title": "No hay ventas en esta selección" } }, "proof": "Recibo adjunto", "filtered_title": "No hay gastos ni ventas en este período", "filtered_body": "Puede que haya en otros meses.", "error_title": "No pudimos cargar tus gastos y ventas" },
+      "records": { "detail": { "gasto": "Compra", "venta": "Venta" }, "empty_placeholder": { "filters": { "body": "Prueba con otros filtros o limpia los actuales.", "title": "No hay registros con estos filtros" }, "gasto": { "title": "No hay compras en esta selección" }, "search": { "body": "Prueba con otras palabras o borra la búsqueda.", "clear": "Borrar búsqueda", "title": "No hay resultados para esta búsqueda" }, "selection": { "body": "Puedes cambiar el período o la moneda." }, "venta": { "title": "No hay ventas en esta selección" } }, "error_title": "No pudimos cargar tus gastos y ventas" },
       "why": { "title": "Por qué lo sugerimos", "amount": "El monto es exacto", "date_same": "Es del mismo día", "date_one": "El comprobante es de un día antes", "date_many_one": "El comprobante es de {{count}} día antes", "date_many_other": "El comprobante es de {{count}} días antes", "date_after_one": "El comprobante es de un día después", "date_after_many_one": "El comprobante es de {{count}} día después", "date_after_many_other": "El comprobante es de {{count}} días después", "name": "El nombre se parece al del banco" },
       "actions": { "igualar": "Igualar", "rechazar": "No es este", "sin_comprobante": "Sin comprobante", "desigualar": "Desigualar", "agregar": "Agregar comprobante", "more": "Más acciones para {{name}}", "add_for": "Agregar comprobante para {{name}}", "open_for": "Abrir {{name}}" },
       "tray": { "title": "Movimiento", "step_one": "Sugerencia {{index}} de {{count}}", "step_other": "Sugerencia {{index}} de {{count}}", "movement": "Movimiento del banco", "suggested": "Comprobante que sugerimos", "matched": "Comprobante", "date": "Fecha", "account": "Cuenta", "bank_text": "Dice el banco", "recibo": "Compra", "venta": "Venta", "rnc": "RNC", "ncf": "NCF", "itbis": "ITBIS", "total": "Total", "move": "moverte", "close": "cerrar", "back": "Volver" },
@@ -2669,8 +2515,7 @@
           "unavailable": "No pudimos guardar este cambio. Lo demás sigue igual."
         }
       },
-      "history": { "title": "Historial", "match_recibo": "Igualada con un recibo", "match_venta": "Igualada con una venta", "no_receipt": "Sin comprobante: {{reason}}", "between": "del {{from}} al {{until}}", "since": "desde el {{from}}" },
-      "more": "Cargar más",
+      "history": { "match_recibo": "Igualada con un recibo", "match_venta": "Igualada con una venta", "no_receipt": "Sin comprobante: {{reason}}", "between": "del {{from}} al {{until}}", "since": "desde el {{from}}" },
       "other_currencies_one": "También hay {{count}} movimiento en {{currency}}.",
       "other_currencies_other": "También hay {{count}} movimientos en {{currency}}.",
       "other_currencies_show": "Ver en {{currency}}",
@@ -2688,7 +2533,6 @@
         "previous": "Estaba en",
         "purge": "Borrado definitivo"
       },
-      "delete": "Eliminar",
       "deleted_state": "Eliminado",
       "description": "Sale de la Bandeja y de los conteos. Puedes restaurarlo desde Eliminados.",
       "description_record": "Sale de Registros y de los totales. Puedes restaurarlo desde Eliminados.",
@@ -2725,7 +2569,6 @@
       "record_deleted_in_one": "Eliminado. Lo restauras en {{count}} día desde Eliminados.",
       "record_deleted_in_other": "Eliminado. Lo restauras en {{count}} días desde Eliminados.",
       "record_deleted_today": "Eliminado. Lo puedes restaurar hasta hoy desde Eliminados.",
-      "restore": "Restaurar",
       "restore_all": "Restaurar todos",
       "restore_failed": "No se pudo restaurar el documento. Intenta de nuevo.",
       "restored": "Documento restaurado en la Bandeja",
@@ -2893,18 +2736,12 @@
       "settle_failed": "No se pudo marcar el resto como atendido. Revisa el registro actual antes de intentarlo de nuevo.",
       "type_label": "Tipo",
       "type_detected_venta": "La detectamos por el RNC de tu negocio. Completa el RNC del cliente.",
-      "type_detected_recibo": "Lo detectamos como compra. Cámbialo si es una venta.",
       "type_clears_choices": "Cambiar el tipo borra el tipo de gasto y la forma de pago.",
-      "rnc_unknown": "Sin RNC",
       "owner_unknown": "El dueño no sabe",
       "owner_funds": "Dinero del dueño",
       "business_account": "Cuenta del negocio",
-      "amount_unknown": "Monto desconocido",
-      "currency_unknown": "Moneda desconocida",
       "edit": "Editar detalles",
       "business_amount": "Monto del negocio",
-      "default": "Predeterminada · sin verificar",
-      "verified": "Verificado",
       "messages_title_one": "Mensaje original",
       "messages_title_other": "Mensajes originales",
       "proposals": "Propuestas del agente",
@@ -2922,19 +2759,14 @@
       "download_source": "Descarga el original para leer este archivo.",
       "no_receipt": "No se proporcionó un recibo.",
       "no_attachment": "Este registro no tiene un archivo de recibo adjunto.",
-      "history": "Historial de revisiones",
-      "changed_to": "cambió a",
       "not_recorded": "Sin registrar",
-      "grant_used": "Permiso otorgado por {{issuer}}",
       "reviewed_revision": "Se revisó esta versión.",
       "decisions": "Necesita tu decisión",
       "for_accountant": "Para el contador",
       "for_owner": "Para el dueño",
-      "approve": "Aceptar gasto",
       "approve_action": "Aceptar",
       "approve_next": "Aceptar y siguiente",
       "approving": "Aceptando…",
-      "approval_effect": "Aceptar registra esta revisión como un gasto. Guardar los detalles de revisión no lo registra.",
       "prepare_only": "Puedes revisar y preparar este recibo. Lo acepta el dueño o un administrador.",
       "read_only": "Tu permiso permite ver este registro.",
       "confirm": {
@@ -3004,7 +2836,6 @@
         "suggestion": "Leído de la fuente · sugerencia sin verificar",
         "missing": "Falta"
       },
-      "confirm_value": "Confirmar",
       "origin_tag": {
         "member_set": "del revisor",
         "suggested": "sugerida"
@@ -3119,7 +2950,6 @@
         "fiscal": "Fiscal",
         "payment": "Pago"
       },
-      "tab_original": "Original",
       "viewer": {
         "actual_size": "Tamaño real",
         "exit_full_screen": "Salir de pantalla completa",
@@ -3173,8 +3003,7 @@
     },
     "composer": {
       "placeholder_ask": "Pregunta por tus gastos guardados",
-      "placeholder": "Escribe un mensaje",
-      "add": "Agregar"
+      "placeholder": "Escribe un mensaje"
     },
     "create": {
       "label": "Crear"
@@ -3202,7 +3031,6 @@
     },
     "guide_cards": {
       "actividad_intro": {
-        "copy_review": "approved",
         "deleted": {
           "body": "Lo que se borra definitivamente también queda anotado, aunque ya no se pueda abrir.",
           "label": "Nada se pierde de vista"
@@ -3218,7 +3046,6 @@
         "title": "Lo que pasa en tu negocio, en un solo lugar"
       },
       "bandeja_intro": {
-        "copy_review": "approved",
         "pending": {
           "body": "Vuelve a los documentos que todavía necesitan revisión.",
           "label": "Retoma lo pendiente"
@@ -3257,7 +3084,6 @@
           "body": "Cambia entre Compras y Ventas para revisar los datos de cada registro.",
           "label": "Consulta tus registros"
         },
-        "copy_review": "approved",
         "find": {
           "body": "Busca un registro o ajusta las fechas, la moneda y los filtros.",
           "label": "Encuentra lo que buscas"
@@ -3271,20 +3097,16 @@
     },
     "history": {
       "accepted_note": "Pasó a Registros",
-      "am": "a.m.",
       "approved": "Aceptado",
       "arrived": "Llegó por {{channel}}",
       "changed": "{{field}} cambiado de {{before}} a {{after}}",
       "changed_female": "{{field}} cambiada de {{before}} a {{after}}",
-      "channel_email": "Correo",
       "duplicate": { "different_purchase": "Marcado como compra distinta de {{other}}" },
       "fiscal_saved": "Datos del {{form}} guardados",
       "more_changes_one": "Ver {{count}} cambio más",
       "more_changes_other": "Ver {{count}} cambios más",
-      "pm": "p.m.",
       "read": "Leído",
       "reason": { "business_rnc_set": "Lo emitió tu negocio" },
-      "received": "Recibido",
       "rnc_verified": "RNC verificado",
       "set": "{{field}}: {{after}}",
       "supporting": {
@@ -3302,7 +3124,6 @@
       "title": "¿Qué hacemos hoy por tu negocio?"
     },
     "home_setup": {
-      "copy_review": "pending_lucas",
       "done": "Listo, tu negocio está configurado",
       "lead": "Completa estos pasos para empezar a recibir y revisar documentos.",
       "optional": "Opcional",
@@ -3353,10 +3174,8 @@
         "resolve": "Resolver",
         "review": "Revisar",
         "see_all": "Ver todo",
-        "title": "Pendientes",
-        "whatsapp_photo": "Foto por WhatsApp"
+        "title": "Pendientes"
       },
-      "copy_review": "pending_lucas",
       "month": {
         "expenses": "Gastos",
         "first_day": "Las cifras se llenan cuando aceptes tus primeros documentos.",
@@ -3495,18 +3314,15 @@
       "attachments_one": "{{count}} adjunto",
       "attachments_other": "{{count}} adjuntos",
       "original": "Abrir el correo original",
-      "open_receipt": "Abrir recibo",
       "repeat": "Ya recibiste este archivo",
       "repeat_upload": "Ya habías guardado este archivo",
       "body_failed": "No se pudo cargar el mensaje.",
       "waiting_label": "En espera hasta mañana",
       "waiting_resume": "Este correo está pendiente. Se procesará automáticamente a partir del {{time}} UTC. No tienes que enviarlo otra vez.",
       "no_body": "Sin texto en el mensaje.",
-      "reload": "Actualizar",
       "address_failed": "No se pudo cargar la dirección de recepción.",
       "poll_stopped": "Algunos correos todavía se están leyendo. Usa Actualizar para ver el estado más reciente.",
       "empty": "Todavía no has recibido correos.",
-      "retry": "Reintentar",
       "retrying": "Solicitando…",
       "retry_accepted": "Reintento solicitado. El estado se actualiza después de procesarlo.",
       "retry_failed": "No se pudo solicitar el reintento. Los adjuntos guardados no cambian.",
@@ -3572,9 +3388,7 @@
     "intake": {
       "replayed": "Ya estaba guardado.",
       "choose_another": "Elegir otro archivo",
-      "formats": "{{formats}}, hasta {{size}} MB. El original es privado para ti.",
       "heic": "Esta es una foto HEIC de iPhone. Súbela desde el navegador de tu iPhone, que la convierte, o expórtala como JPG primero.",
-      "save": "Guardar en la Bandeja",
       "title": "Subir recibo",
       "type_recibo": "Compra",
       "type_venta": "Venta",
@@ -3611,7 +3425,6 @@
       "time_under_minute": "Menos de 1 min",
       "row_uploading": "Subiendo {{name}}",
       "row_percent": "{{percent}}%",
-      "row_saving": "Guardando…",
       "row_stopped_at": "Se detuvo en {{percent}}%",
       "choose_label": "Elegir archivos para subir",
       "drop_click": "Haz clic para elegir",
@@ -3623,8 +3436,6 @@
       "reading_help_on": "Tú siempre revisas y aceptas.",
       "kind_label": "Compra o venta",
       "kind_auto": "Detectar",
-      "kind_recibo": "Compras",
-      "kind_venta": "Ventas",
       "kind_help_auto": "Se detecta al leer.",
       "kind_help_picked": "Para todo lo que subas.",
       "kind_help_no_reading": "Sin lectura, eliges tú.",
@@ -3646,7 +3457,6 @@
       "title": "¿Cómo se llama tu negocio?",
       "explanation": "Así lo verán tu contador y tu equipo.",
       "example": "Ej. Colmado La Esquina",
-      "save": "Guardar",
       "skip": "Ahora no",
       "continue": "Guardar y continuar",
       "save_failed": "No pudimos guardar el nombre. Inténtalo de nuevo."
@@ -4147,7 +3957,6 @@
         "withdraw_uncertain": "No pudimos confirmar el retiro. Actualiza para comprobar el resultado."
       },
       "export": {
-        "download": "Descargar",
         "downloaded": "Descargado",
         "empty": "No hay registros ni comprobantes para descargar.",
         "failed": "No pudimos iniciar todas las descargas. Reintenta para continuar.",
@@ -4159,7 +3968,6 @@
       "member_closed": "{{businessName}} está cerrado. Para pedir copias de los comprobantes, contacta al dueño del negocio.",
       "owner_title": "Dueño del negocio",
       "purge_consequence": "Si sigue cerrado al vencer ese plazo, sus datos y comprobantes se borrarán y no se podrán recuperar.",
-      "refresh": "Actualizar",
       "reopen": {
         "action": "Reabrir negocio"
       },
@@ -4189,28 +3997,10 @@
       }
     },
     "month_close": {
-      "placeholder": {
-        "copy_review": "pending_lucas",
-        "itbis_purchases_label": "ITBIS en compras",
-        "itbis_sales_label": "ITBIS en ventas"
-      },
       "collections_title": "Cobros y pagos",
-      "overdue_count_one": "{{count}} vencida",
-      "overdue_count_other": "{{count}} vencidas",
       "overdue_included_one": "Incluye {{count}} vencida",
       "overdue_included_other": "Incluye {{count}} vencidas",
       "nothing_open": "Todo al día",
-      "nothing_open_body": "Nadie te debe y no le debes a nadie.",
-      "action_review": "Revisar",
-      "figure_unknown": "Todavía no se puede calcular.",
-      "net_waits_one": "Falta marcar {{count}} documento",
-      "net_waits_other": "Falta marcar {{count}} documentos",
-      "net_waits_in_one": "Falta marcar {{count}} documento en {{currency}}",
-      "net_waits_in_other": "Falta marcar {{count}} documentos en {{currency}}",
-      "net_pending_rate": "Moneda extranjera: pendiente de tasa en {{codes}}",
-      "net_pending_rate_plain": "Moneda extranjera: pendiente de tasa",
-      "net_pending_rate_aside": "Estos montos no están incluidos en el resultado.",
-      "list_and": "y",
       "due_today": "vence hoy",
       "due_in_days_one": "vence en {{count}} día",
       "due_in_days_other": "vence en {{count}} días",
@@ -4221,16 +4011,6 @@
       "show_less": "Ver menos",
       "subtitle": "Ingresos, gastos e ITBIS del mes.",
       "subtitle_in": "Ingresos, gastos e ITBIS del mes en {{currency}}.",
-      "income_label": "Ingresos",
-      "expense_label": "Gastos",
-      "net_label": "Resultado neto",
-      "next_month": "Mes siguiente",
-      "previous_month": "Mes anterior",
-      "itbis_cobrado": "ITBIS cobrado",
-      "approved_figures": {
-        "copy_review": "approved",
-        "net_detail": "Ingresos menos gastos aceptados"
-      },
       "receipts_failed": "No pudimos cargar el conteo de recibos. Aún no se puede cerrar el mes.",
       "receipts_loading": "Cargando el conteo de recibos. Aún no se puede cerrar el mes.",
       "receipts_unknown": "El conteo de recibos no está disponible. Aún no se puede cerrar el mes.",
@@ -4240,30 +4020,11 @@
       "payable_title": "Por pagar",
       "payable_empty": "Todo pagado",
       "payable_empty_body": "No tienes cuentas esperando pago.",
-      "pending_today": "Pendiente hoy",
       "kind_invoice": "Factura",
-      "kind_receipt": "Gasto",
-      "marked_cobrado": "Factura de {{name}} cobrada.",
-      "marked_cobrado_many_one": "{{count}} factura cobrada.",
-      "marked_cobrado_many_other": "{{count}} facturas cobradas.",
-      "marked_pagado": "Gasto de {{name}} pagado.",
-      "marked_pagado_many_one": "{{count}} gasto pagado.",
-      "marked_pagado_many_other": "{{count}} gastos pagados.",
-      "undo_failed": "No pudimos deshacer el cambio. Inténtalo de nuevo.",
-      "mark_cobrado_named": "Marcar cobrado, {{name}}",
-      "mark_pagado_named": "Marcar pagado, {{name}}",
       "choose_month": "Elegir mes",
-      "currency_menu": "Moneda",
       "currency_menu_named": "Moneda: {{currency}}",
       "currency_announce": "Mostrando cifras en {{currency}}",
-      "empty": "No hay facturas ni gastos en este mes.",
-      "empty_title": "Este mes no tiene documentos",
       "error_title": "No pudimos cargar el mes",
-      "retry": "Reintentar",
-      "mark_failed": "No pudimos guardar el cambio. El estado volvió al anterior.",
-      "matched_cobrado": "Esta venta ya está igualada con un depósito del banco, así que cuenta como cobrada. Para cambiarlo, desiguálala en Transacciones.",
-      "matched_pagado": "Este gasto ya está igualado con un cargo del banco, así que cuenta como pagado. Para cambiarlo, desiguálalo en Transacciones.",
-      "ncf_malformed": "NCF con error",
       "loading": "Cargando el mes",
       "open_items_beyond_one": "Y {{count}} más que no se muestra aquí.",
       "open_items_beyond_other": "Y {{count}} más que no se muestran aquí.",
@@ -4273,9 +4034,7 @@
       "copy_forward": "Copiar dirección de reenvío",
       "copy_forward_failed": "No se pudo copiar. Tu dirección de reenvío es {{address}}",
       "export_records": "Exportar registros",
-      "greeting": "Hola, {{name}}",
       "greeting_named": "{{greeting}}, {{name}}",
-      "greeting_unnamed": "Hola",
       "greetings": {
         "afternoon": "Buenas tardes",
         "evening": "Buenas noches",
@@ -4377,9 +4136,7 @@
         "tag_unverified": "Sin verificar",
         "tag_unverified_tip": "No pudimos confirmar que este correo viene de quien dice. Autoriza solo si conoces al remitente.",
         "tag_verified_tip": "El correo pasó la verificación del remitente."
-      },
-      "whatsapp_connect": "Conecta WhatsApp para enviar documentos a {{business}}.",
-      "whatsapp_connected": "Número terminado en {{last4}} conectado a {{business}}."
+      }
     },
     "reception_preview": {
       "all": "Todos",
@@ -4467,16 +4224,11 @@
       "rebind_note": "El acceso que preparó este recibo ya no es válido. Vincúlalo a tu acceso actual y vuelve a prepararlo.",
       "rebind": "Vincular a mi acceso actual",
       "rebind_failed": "No pudimos vincular este recibo. Inténtalo de nuevo.",
-      "amount": "Total",
       "choose": "Elegir",
-      "confirm": "Confirmar gasto",
-      "currency": "Moneda",
       "date": "Fecha",
       "download": "Descargar",
       "evidence": "Lo que dice el recibo",
       "gone": "Ese recibo ya no está",
-      "merchant": "Comercio",
-      "prepare": "Preparar con IA",
       "prepare_failed": "No pudimos iniciar la preparación. Tu recibo está guardado. Reintenta.",
       "reading_off": "Activa la lectura y vuelve a intentarlo.",
       "preparing": "Leyendo tu recibo. Puedes salir de esta página; el resultado te esperará en la bandeja.",
@@ -4487,8 +4239,7 @@
       "retry_consent": "Si reintentas, el recibo se envía a nuestro proveedor de IA.",
       "source": "Recibo original",
       "source_error": "No pudimos abrir el recibo original con tu acceso actual.",
-      "email_original": "Este es el correo en sí. Su adjunto es el recibo que debes revisar.",
-      "tax": "ITBIS"
+      "email_original": "Este es el correo en sí. Su adjunto es el recibo que debes revisar."
     },
     "composer_receipt": {
       "open": "Abrir recibo",
@@ -4510,7 +4261,6 @@
       "failed": "No pudimos buscar en este negocio.",
       "receipts": "Recibos",
       "go_to": "Ir a",
-      "actions": "Acciones",
       "go_team": "Equipo y accesos",
       "keywords_business": "ajustes datos negocio rnc",
       "keywords_team": "equipo contador contadora personas acceso",
@@ -4519,21 +4269,14 @@
       "keywords_copy_forward": "correo email",
       "badge_screen": "Pantalla",
       "badge_action": "Acción",
-      "badge_expense": "Gasto",
       "badge_receipt": "Recibo",
-      "badge_note": "Nota",
-      "badge_account": "Cuenta",
-      "badge_email": "Correo",
       "badge_sender": "Remitente",
-      "badge_venta": "Venta",
       "accounts": "Cuentas",
       "emails": "Correos",
       "senders": "Remitentes",
-      "ventas": "Ventas",
       "email_from": "De",
       "email_received": "Recibido",
       "email_state": "Estado",
-      "sender_type": "Tipo",
       "sender_kind": {
         "address": "Dirección",
         "domain": "Dominio"
@@ -4548,9 +4291,7 @@
       "show_more_one": "Ver más ({{count}})",
       "show_more_other": "Ver más ({{count}})",
       "show_less": "Ver menos",
-      "load_more": "Cargar más",
       "load_more_failed": "No pudimos cargar más resultados. Los que ves siguen aquí.",
-      "retry_load": "Reintentar",
       "no_match": "No encontramos nada con «{{query}}».",
       "keep_typing": "Escribe al menos 3 letras para buscar en tus registros.",
       "chats_failed": "No pudimos cargar tus chats. Tus registros siguen aquí.",
@@ -4661,28 +4402,20 @@
       "configure": "Configurar",
       "change": "Cambiar de negocio",
       "choose": "Elige un negocio",
-      "client": "Cliente",
-      "role_owner": "Dueño",
-      "role_accountant": "Contador",
-      "role_viewer": "Ver",
       "access_line": "Ahora tienes acceso a {{name}} · {{role}}",
       "got_it": "Entendido",
       "settings": "Configurar negocio"
     },
     "marks": {
       "no_fiscal_chip": "Sin comprobante fiscal",
-      "personal_chip": "Personal",
       "marked_by": "Marcado por {{name}}",
       "mark_personal": "Personal",
       "marked_personal": "Marcado como personal. No cuenta en los totales del negocio.",
       "unmarked_personal": "Ya no es personal. Vuelve a contar en los totales.",
-      "undo": "Deshacer",
       "mark_failed": "No pudimos guardar el cambio. Inténtalo de nuevo.",
       "question_606": "¿Incluir en 606?",
       "include_606": "Incluir en el 606",
       "include_607": "Incluir en el 607",
-      "yes": "Sí",
-      "no": "No",
       "pending_606": "Pendiente del contador",
       "included_606": "Incluido en 606",
       "excluded_606": "No incluido en 606",
@@ -4690,7 +4423,6 @@
       "excluded_606_by": "Fuera del 606 por {{name}}",
       "decide_failed": "No pudimos guardar la respuesta. Inténtalo de nuevo.",
       "personal_help": "No cuenta en los totales del negocio.",
-      "mark_sale": "Venta",
       "sale_help_off": "Pásalo al Reporte 607.",
       "sale_help_on": "Va al Reporte 607.",
       "marked_sale": "Ahora es una venta. Va al Reporte 607.",
@@ -4725,9 +4457,7 @@
     "invitation_accept_failed": "No se pudo aceptar esta invitación. Revisa su estado o contacta a quien te invitó.",
     "invitation_accepted": "Invitación aceptada. Revisa tu acceso al negocio.",
     "invitation_expired": "Esta invitación venció. Cancélala para quitarla de la lista.",
-    "invitation_pending_acceptance": "Pendiente de aceptación",
     "invitations_title": "Invitaciones",
-    "nav": "Acceso",
     "member": "Miembro",
     "pending_until": "Vence {{date}}",
     "error": "No pudimos cargar el acceso. Inténtalo de nuevo.",

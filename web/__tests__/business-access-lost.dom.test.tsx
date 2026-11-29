@@ -270,7 +270,7 @@ test("a refused account directory retires the workspace with the account message
   const notice = page.host.querySelector('[data-testid="business-home-closed"]');
   assert.ok(notice);
   assert.ok(notice.textContent?.includes(spanish.auth.business_unavailable.title));
-  assert.equal(notice.querySelector("button")?.textContent, spanish.auth.business_unavailable.sign_out);
+  assert.equal(notice.querySelector("button")?.textContent, spanish.account_security.sessions.this_action);
   assert.equal(page.context(), null);
 });
 

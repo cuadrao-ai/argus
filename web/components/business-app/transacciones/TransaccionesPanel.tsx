@@ -205,7 +205,7 @@ function LegacyTransaccionesPanel() {
       <section ref={screen} tabIndex={-1} data-testid="transacciones" className="pb-6 outline-none">
         {phone || igualar ? <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            {phone ? <h2 className="font-display text-[26px] font-medium tracking-tight text-black dark:text-white">{t("business.transactions.title")}</h2> : null}
+            {phone ? <h2 className="font-display text-[26px] font-medium tracking-tight text-black dark:text-white">{t("business.nav.transactions")}</h2> : null}
             {igualar ? <p className="mt-1 text-[14px] text-[#56635e] dark:text-white/65">{subtitle}</p> : null}
           </div>
           <div className="flex flex-wrap items-center gap-3">{phone ? null : run}{igualar ? exportAction : null}{phone ? <BusinessAddMenu placement="header" /> : null}</div>
@@ -361,7 +361,7 @@ function LoadMore({ controller, view }: { controller: ReturnType<typeof useTrans
         <button type="button" onClick={controller.retryLoad} className={secondaryButtonClass}>{t("business.transactions.error.reload")}</button>
       ) : (
         <button type="button" onClick={() => void controller.loadMore()} disabled={more.kind === "loading"} aria-busy={more.kind === "loading"} className={secondaryButtonClass}>
-          {more.kind === "failed" ? t("common.retry", "Reintentar") : t("business.transactions.more")}
+          {more.kind === "failed" ? t("common.retry", "Reintentar") : t("business.activity_feed.load_more")}
         </button>
       )}
     </div>

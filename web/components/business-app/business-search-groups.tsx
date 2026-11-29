@@ -106,7 +106,7 @@ export function searchKindGroups(ctx: SearchGroupContext, query: string, found: 
       title: expense.merchant ?? (sale ? empty : t("business.expenses.no_merchant", "Expense")),
       detail: line(expense.occurred_on ? formatDay(expense.occurred_on, locale) : empty, expense.dgii_606 ? dgiiAnswerText(t, expense.dgii_606, "expense_type") : null, expense.funding === "owner_funds" ? t("business.dossier.owner_funds", "Owner's money") : expense.account_id ? nickname.get(expense.account_id) : null),
       amount: money(expense.amount, expense.currency),
-      badge: sale ? t("business.search.badge_venta", "Sale") : t("business.search.badge_expense", "Expense"),
+      badge: sale ? t("business.intake.type_venta", "Sale") : t("business.expenses.no_merchant", "Expense"),
       preview: preview({ kind: "expense", expense }),
       open: opened(kind, expense.id, () => openPanel(expensePanel(expense))),
     };
@@ -114,7 +114,7 @@ export function searchKindGroups(ctx: SearchGroupContext, query: string, found: 
 
   return {
     expenses: group("expenses", t("business.expenses.title", "Expenses"), (items) => items.map(expenseHit("expenses"))),
-    ventas: group("ventas", t("business.search.ventas", "Sales"), (items) => items.map(expenseHit("ventas"))),
+    ventas: group("ventas", t("business.transactions.layout.overview.sales", "Sales"), (items) => items.map(expenseHit("ventas"))),
     receipts: group("receipts", t("business.search.receipts", "Receipts"), (items) =>
       items.map((receipt) => ({
         id: receipt.id,
@@ -132,10 +132,10 @@ export function searchKindGroups(ctx: SearchGroupContext, query: string, found: 
       items.map((account) => ({
         id: account.id,
         icon: Landmark,
-        title: account.nickname ?? t("business.search.badge_account", "Account"),
+        title: account.nickname ?? t("settings.account.title", "Account"),
         detail: account.currency,
         amount: null,
-        badge: t("business.search.badge_account", "Account"),
+        badge: t("settings.account.title", "Account"),
       })),
     ),
     email_deliveries: group("email_deliveries", t("business.search.emails", "Emails"), (items) =>
@@ -145,7 +145,7 @@ export function searchKindGroups(ctx: SearchGroupContext, query: string, found: 
         title: email.subject ?? empty,
         detail: line(email.sender ?? empty, email.received_at ? formatDay(email.received_at, locale) : empty, t(`business.email.state.${email.state}`, email.state)),
         amount: null,
-        badge: t("business.search.badge_email", "Email"),
+        badge: t("business.dossier.email", "Email"),
         preview: preview({ kind: "email", email }),
         open: opened("email_deliveries", email.id, () => openPanel({ kind: "email", emailId: email.id })),
       })),

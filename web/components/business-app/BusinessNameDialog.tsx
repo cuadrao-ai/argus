@@ -52,7 +52,7 @@ export default function BusinessNameDialog({ business, required, onSaved, onClos
       ) : null}
       <div className="flex flex-wrap justify-end gap-3 pt-2">
         {!required ? <button type="button" disabled={busy} className={secondaryButtonClass} onClick={onClose}>{t("business.naming.skip", "Not now")}</button> : null}
-        <button type="submit" className={primaryButtonClass} disabled={busy}>{required ? t("business.naming.continue", "Save and continue") : t("business.naming.save", "Save")}</button>
+        <button type="submit" className={primaryButtonClass} disabled={busy}>{required ? t("business.naming.continue", "Save and continue") : t("common.save", "Save")}</button>
       </div>
     </form>
   </AdaptivePanel>;

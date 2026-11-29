@@ -141,7 +141,7 @@ export default function FeedbackDialog({
           { key: "fast", label: t("feedback.tags.positive.fast", "Fast") },
           { key: "style", label: t("feedback.tags.positive.style", "Good format") },
           { key: "helpful", label: t("feedback.tags.positive.helpful", "Helpful") },
-          { key: "other", label: t("feedback.tags.positive.other", "Other") },
+          { key: "other", label: t("feedback.tags.negative.other", "Other") },
         ]
       : [
           { key: "incorrect", label: t("feedback.tags.negative.incorrect", "Incorrect") },
@@ -177,8 +177,8 @@ export default function FeedbackDialog({
       ? [
           `${t("feedback.bug.message_title", "Title")}: ${bugTitle.trim()}`,
           `${t("feedback.bug.message_steps", "Steps to reproduce")}:\n${steps.trim()}`,
-          `${t("feedback.bug.message_expected", "Expected outcome")}:\n${expected.trim()}`,
-          `${t("feedback.bug.message_actual", "Actual outcome")}:\n${actual.trim()}`,
+          `${t("feedback.bug.expected_field", "Expected outcome")}:\n${expected.trim()}`,
+          `${t("feedback.bug.actual_field", "Actual outcome")}:\n${actual.trim()}`,
         ].join("\n\n")
       : message.trim();
 
@@ -331,7 +331,7 @@ export default function FeedbackDialog({
                 <>
                   <div>
                     <label htmlFor={`${formId}-bug-title`} className={fieldLabelClass}>
-                      {t("feedback.bug.title_field", "Title")} *
+                      {t("feedback.bug.message_title", "Title")} *
                     </label>
                     <input
                       id={`${formId}-bug-title`}
@@ -347,7 +347,7 @@ export default function FeedbackDialog({
 
                   <div>
                     <label htmlFor={`${formId}-steps`} className={fieldLabelClass}>
-                      {t("feedback.bug.steps_field", "Steps to reproduce")} *
+                      {t("feedback.bug.message_steps", "Steps to reproduce")} *
                     </label>
                     <textarea
                       id={`${formId}-steps`}

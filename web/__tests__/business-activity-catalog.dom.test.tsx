@@ -7,6 +7,11 @@ import spanish from "@/public/locales/es-419/common.json";
 import { translate } from "./support/i18n-instance";
 
 const copy = spanish.business.activity_feed;
+const words = {
+  areas: { ...copy.areas, records: spanish.business.nav.transactions, business: spanish.business.nav.label },
+  groups: { ...copy.groups, files: spanish.business.email.files },
+  filters: { ...copy.filters, action: spanish.business.search.badge_action, area: spanish.business.activity_feed.cols.area, clear: spanish.business.transactions.layout.clear },
+};
 const openapi = readFileSync(new URL("../../docs/api/openapi.yaml", import.meta.url), "utf8");
 const itemSchema = openapi.match(/^    ActivityItem:\n(?: {5,}.*\n)+/m);
 assert.ok(itemSchema, "the published activity item");
@@ -69,7 +74,7 @@ test("every feed action uses the supplied area and managers-only mark", async ()
   items.forEach((item, i) => {
     const row = rows[i];
     assert.ok(row.textContent.includes(item.actor.display_name));
-    assert.ok(row.textContent.includes(copy.areas[item.area]), item.action);
+    assert.ok(row.textContent.includes(words.areas[item.area]), item.action);
     assert.equal(!!row.querySelector(`[aria-label="${copy.managers_only}"]`), item.restricted, item.action);
   });
   assert.ok(rows.at(-1)?.textContent.includes(copy.actions.other));
@@ -78,8 +83,8 @@ test("every feed action uses the supplied area and managers-only mark", async ()
 test("Actividad filters every feed action by its supplied area and group", async () => {
   const page = await mount("fixture");
   const filters = [
-    ...groups.map(group => ({ tab: copy.filters.action, label: copy.groups[group], items: items.filter(item => item.group === group) })),
-    ...areas.map(area => ({ tab: copy.filters.area, label: copy.areas[area], items: items.filter(item => item.area === area) })),
+    ...groups.map(group => ({ tab: words.filters.action, label: words.groups[group], items: items.filter(item => item.group === group) })),
+    ...areas.map(area => ({ tab: words.filters.area, label: words.areas[area], items: items.filter(item => item.area === area) })),
   ];
   for (const filter of filters) {
     await page.click("button", copy.filters.title);
@@ -92,6 +97,6 @@ test("Actividad filters every feed action by its supplied area and group", async
     const rows = page.rows();
     assert.equal(rows.length, filter.items.length, filter.label);
     filter.items.forEach((item, i) => assert.ok(rows[i].textContent.includes(item.actor.display_name), item.action));
-    await page.click('[data-testid="activity-filter-chips"] button', copy.filters.clear);
+    await page.click('[data-testid="activity-filter-chips"] button', words.filters.clear);
   }
 });

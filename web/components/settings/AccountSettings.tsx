@@ -211,7 +211,7 @@ function DeletionSection({
         <div className="mt-0.5 flex items-center gap-3">
           <p className={`min-w-0 flex-1 text-[14px] leading-5 ${muted}`}>{t("settings.profile.delete_account_note")}</p>
           <button ref={deleteRef} type="button" className={dangerButtonClass} onClick={onDelete}>
-            {t("settings.profile.request_deletion.confirm", "Delete account")}
+            {t("settings.profile.delete_account", "Delete account")}
           </button>
         </div>
       ) : view.kind === "failed" ? (
@@ -280,7 +280,7 @@ function OwnedBusinesses({ businesses, onLeave }: { businesses: OwnedBusiness[];
               className={`${rowBase} font-medium text-[var(--cuadrao-green)]`}
             >
               <span className="min-w-0 flex-1">
-                {expanded ? t("settings.profile.request_deletion.show_less") : t("settings.profile.request_deletion.show_all", { total: businesses.length })}
+                {expanded ? t("business.month_close.show_less") : t("settings.profile.request_deletion.show_all", { total: businesses.length })}
               </span>
               {expanded ? <ChevronUp className="h-[18px] w-[18px] shrink-0" aria-hidden="true" /> : <ChevronDown className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />}
             </button>

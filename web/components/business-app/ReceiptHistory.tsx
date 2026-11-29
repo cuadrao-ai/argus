@@ -73,8 +73,8 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
     unknown: "",
     ownerUnknown: t("business.dossier.owner_unknown", "Owner doesn't know"),
     notRecorded: "",
-    yes: t("business.marks.yes", "Yes"),
-    no: t("business.marks.no", "No"),
+    yes: t("common.yes", "Yes"),
+    no: t("common.no", "No"),
     ownerFunds: t("business.dossier.owner_funds", "Owner's money"),
     businessAccount: t("business.dossier.business_account", "Business account"),
     value: (key: BusinessFactField, value: string) => {
@@ -136,7 +136,7 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
   const events: HistoryEvent[] = [];
   const filesBySource = new Map(supportingFiles.map((file) => [file.source_id, file]));
   if (origin && origin.channel !== "note") {
-    const channel = origin.channel === "whatsapp" ? "WhatsApp" : origin.channel === "email" ? t("business.history.channel_email", "Email") : t("business.dossier.web");
+    const channel = origin.channel === "whatsapp" ? "WhatsApp" : origin.channel === "email" ? t("business.dossier.email", "Email") : t("business.dossier.web");
     events.push({ id: "arrival", at: origin.received_at, kind: "received", line: t("business.history.arrived", { channel }), sub: origin.filename ?? undefined, who: null });
   }
   for (const revision of history) {

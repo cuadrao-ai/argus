@@ -225,7 +225,7 @@ export default function AuthForm({
   const isSignup = mode === "signup";
   const acceptance = acceptanceLinks(i18n.language);
   const labels = {
-    email: t("auth.login.email_placeholder"),
+    email: t("auth.access_request.email_label"),
     password: t("auth.login.password_placeholder"),
   };
   const messages = {
@@ -233,7 +233,7 @@ export default function AuthForm({
     emailInvalid: t("auth.form.email_invalid"),
     emailValid: t("auth.form.email_valid"),
     passwordRequired: t("auth.form.password_required"),
-    passwordShort: t("auth.form.password_short", { min: PASSWORD_MIN_LENGTH }),
+    passwordShort: t("account_security.password.too_short", { min: PASSWORD_MIN_LENGTH }),
   };
   const checks = useFieldChecks({
     email: (values) => !values.email.trim() ? messages.emailRequired
@@ -525,9 +525,9 @@ export default function AuthForm({
               {isConfirming ? <LoaderCircle aria-hidden="true" className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" /> : null}
               {isConfirming
                 ? t("auth.signup.confirmation_loading", "Confirming...")
-                : isVerified && codeErrorKind ? t("auth.login.submit")
+                : isVerified && codeErrorKind ? t("business.consent.continue")
                 : isVerified ? t("auth.signup.confirmation_verified")
-                : t("auth.signup.confirmation_submit", "Confirm")}
+                : t("common.confirm", "Confirm")}
             </button>
           </form>
           <p className="mx-auto mt-[21px] max-w-[400px] text-[14px] leading-relaxed text-black/60 dark:text-white/60">
@@ -662,13 +662,13 @@ export default function AuthForm({
                     : t("auth.login.loading", "Signing in...")}
                 </>
               ) : isIdentityStep ? (
-                t("auth.login.submit")
+                t("business.consent.continue")
               ) : authErrorKind === "captcha_unavailable" ? (
                 t("auth.errors.browser_check_retry", "Try again")
               ) : isSignup ? (
                 t("auth.signup.submit", "Sign up")
               ) : (
-                t("auth.login.submit", "Continue")
+                t("business.consent.continue", "Continue")
               )}
             </button>
           </form>

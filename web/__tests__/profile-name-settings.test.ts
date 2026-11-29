@@ -31,14 +31,12 @@ test("the settings field is separate from display name", () => {
     for (const catalog of [en, es]) {
       for (const key of [
         "preferred_name",
-        "preferred_name_placeholder",
-        "preferred_name_unset",
         "preferred_name_save_error",
       ]) {
         expect(typeof catalog.settings.profile[key]).toBe("string");
       }
       expect(catalog.settings.profile.preferred_name).not.toBe(
-        catalog.settings.profile.display_name,
+        catalog.settings.profile.name,
       );
     }
   });

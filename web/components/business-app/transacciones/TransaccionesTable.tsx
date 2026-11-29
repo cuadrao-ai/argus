@@ -23,7 +23,7 @@ export const COLUMNS: readonly { key: ColumnKey; label_key: string; width: numbe
   { key: "gross_amount", label_key: "business.transactions.columns.monto", width: 136, align: "right" },
   { key: "detail", label_key: "business.transactions.columns.detalle", width: null, align: "left" },
   { key: "category", label_key: "business.transactions.columns.categoria", width: 144, align: "left" },
-  { key: "funding", label_key: "business.transactions.columns.cuenta", width: 176, align: "left" },
+  { key: "funding", label_key: "settings.account.title", width: 176, align: "left" },
   { key: "attachment", label_key: "business.transactions.columns.comprobante", width: 112, align: "right", pin: "right" },
 ];
 
@@ -109,7 +109,7 @@ export function TransaccionesTable({ controller, view, density, onSegmentStep, o
       <table
         ref={table}
         role="grid"
-        aria-label={t("business.transactions.title")}
+        aria-label={t("business.nav.transactions")}
         aria-rowcount={rows.length}
         data-testid="transacciones-grid"
         data-density={density}

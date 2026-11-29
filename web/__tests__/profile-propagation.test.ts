@@ -253,19 +253,13 @@ describe("a name is measured after it is normalized", () => {
       "profileNameExceeds(preferredNameValue, PREFERRED_NAME_MAX_LENGTH)",
     );
     expect(menu).toContain("settings.profile.display_name_too_long");
-    expect(menu).toContain("settings.profile.preferred_name_too_long");
     expect(menu).toContain("normalizeProfileName(nameValue)");
     expect(menu).toContain("normalizeProfileName(preferredNameValue)");
 
     for (const locale of ["en", "es-419"]) {
       const catalog = JSON.parse(source(`public/locales/${locale}/common.json`));
-      for (const key of [
-        "display_name_too_long",
-        "preferred_name_too_long",
-      ]) {
-        expect(typeof catalog.settings.profile[`${key}_other`]).toBe("string");
-        expect(catalog.settings.profile[`${key}_other`]).toContain("{{count}}");
-      }
+      expect(typeof catalog.settings.profile.display_name_too_long_other).toBe("string");
+      expect(catalog.settings.profile.display_name_too_long_other).toContain("{{count}}");
     }
   });
 

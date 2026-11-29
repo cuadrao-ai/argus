@@ -19,7 +19,7 @@ export function InviteOnlyNotice({ linkClassName }: { linkClassName: string }) {
     <>
       {t("auth.invite_only.body", "Cuadrao is in early access, by invitation only.")}{" "}
       <a href={contactPageHref(i18n.resolvedLanguage ?? i18n.language)} className={linkClassName}>
-        {t("auth.invite_only.request_access", "Request access")}
+        {t("auth.access_request.submit", "Request access")}
       </a>
     </>
   );

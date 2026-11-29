@@ -129,7 +129,7 @@ function History({ controller, movement }: { controller: TransaccionesController
   if (!entries?.some((entry) => entry.until !== null)) return null;
   return (
     <section data-testid="transacciones-history">
-      <h4 className="mb-2 text-[13px] font-medium text-[#56635e] dark:text-white/65">{t("business.transactions.history.title")}</h4>
+      <h4 className="mb-2 text-[13px] font-medium text-[#56635e] dark:text-white/65">{t("business.history.title")}</h4>
       <ol className="space-y-1.5 text-[13px] text-[#56635e] dark:text-white/65">
         {entries.map((entry) => (
           <li key={entry.id}>

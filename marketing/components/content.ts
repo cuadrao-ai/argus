@@ -3,22 +3,16 @@ export type { BusinessLocale } from "@/lib/site-routes";
 
 const es = {
   navigation: {
-    business: "Para negocios",
-    approach: "La idea",
-    howItWorks: "Cómo funciona",
-    about: "Nosotros",
     demo: siteCopy.es.cta,
     login: "Iniciar sesión",
     menu: "Abrir menú",
     close: "Cerrar menú",
     label: "Navegación principal",
-    language: "Idioma",
     otherLanguage: "English",
     changeLanguage: "Cambiar idioma",
     back: "Volver a negocios",
     skip: "Ir al contenido",
   },
-  closing: { footerLabel: "Navegación al pie" },
   contact: {
     noScript: `Activa JavaScript para enviar este formulario o escríbenos a ${businessContactEmail}.`,
     name: "Tu nombre",
@@ -65,22 +59,16 @@ const es = {
 };
 const en: typeof es = {
   navigation: {
-    business: "Business",
-    approach: "The idea",
-    howItWorks: "How it works",
-    about: "About",
     demo: siteCopy.en.cta,
     login: "Log in",
     menu: "Open menu",
     close: "Close menu",
     label: "Main navigation",
-    language: "Language",
     otherLanguage: "Español",
     changeLanguage: "Change language",
     back: "Back to Business",
     skip: "Skip to content",
   },
-  closing: { footerLabel: "Footer navigation" },
   contact: {
     noScript: `Enable JavaScript to send this form or email us at ${businessContactEmail}.`,
     name: "Your name",

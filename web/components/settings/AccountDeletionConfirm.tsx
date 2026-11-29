@@ -137,7 +137,7 @@ function AccountDeletionContent({ state, notices, onClose, onBack, onSubmit, can
         {t("common.cancel", "Cancel")}
       </button>
       <button type="button" className={dangerConfirmButtonClass} onClick={onSubmit} disabled={state === "submitting"}>
-        {state === "submitting" ? t("settings.profile.request_deletion.submitting") : t("settings.profile.request_deletion.confirm", "Delete account")}
+        {state === "submitting" ? t("settings.profile.request_deletion.submitting") : t("settings.profile.delete_account", "Delete account")}
       </button>
     </div>
   );
