@@ -743,15 +743,18 @@ refused, the next Santo Domingo day.
 
 **Off means gone.** `WhatsAppSettings` in
 `src/argus/domain/ingestion/whatsapp/config.py` owns the switch.
-`intake_ready` is true only when `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true and
+`webhook_ready` is true only when `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true and
 the verify token, app secret, access token, sender key and number ID are all
-set. `replies_ready` also needs `CUADRAO_WHATSAPP_OUTBOUND_ENABLED`. The API
-builds the WhatsApp runtime at startup only while `intake_ready` is true.
-While it is false, the webhook and every signed-in WhatsApp route answer 404
-`whatsapp_unavailable`, except unlinking and consent revocation. On the
-worker, the reply pass sends nothing without `replies_ready`, the cleanup runs
-only while intake is enabled, and held reads and held expiry run only while
-`intake_ready` is true. Past receipts keep their WhatsApp channel and sender
+set. `replies_ready` needs intake and `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` on,
+plus the access token, sender key and number ID. The API builds the WhatsApp
+runtime at startup only while `webhook_ready` is true. While it is false, the
+webhook and every signed-in WhatsApp route answer 404 `whatsapp_unavailable`,
+except unlinking and consent revocation. On the worker, the reply pass sends
+nothing without `replies_ready`. Held reads, held expiry and read resume run
+whenever `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, with or without webhook
+credentials (`held.py`, `workflows/read_resume.py`). With replies on and no
+`CUADRAO_INGESTION_SECRET_KEY`, a service stops at startup
+(`validate_whatsapp_startup`). Past receipts keep their WhatsApp channel and sender
 while intake is off, because a Bandeja list reads them from stored rows.
 
 ---
