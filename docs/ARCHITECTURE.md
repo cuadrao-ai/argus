@@ -683,6 +683,77 @@ fiscal field its one name, which Datos fiscales and Historial both read.
 rules for them. A sample write keeps what was sent and moves no linked,
 calculated or standing value. A test that needs one sets the field.
 
+### WhatsApp intake
+
+WhatsApp is a way in for documents, not a conversation. A person links one
+number to their account. Each photo or PDF that number sends goes to one
+Business they can upload to, or it waits for them in their WhatsApp settings.
+No agent answers text. What the sender sees and is told lives in
+[the WhatsApp intake spec](specs/lanes/cuadrao-whatsapp-intake.md). How to run it
+lives in [the WhatsApp pilot runbook](runbooks/cuadrao-whatsapp-pilot.md).
+Endpoint shapes are in `docs/API_CONTRACT.md`. Tables are in `docs/DATA_MODEL.md`.
+
+**The API keeps only the webhook.** `receive_whatsapp_webhook` in
+`src/argus/api/routers/whatsapp.py` checks the Meta signature, parses the
+delivery, and calls `WhatsAppIntake.handle` in
+`src/argus/domain/ingestion/whatsapp/intake.py` inside the request. For each
+message the request commits a claim on its `whatsapp_inbound_messages` row,
+finds the active sender link, downloads the media, saves it through
+`DocumentsService.upload`, queues a read where one is allowed, and settles the
+row. Only then does WhatsApp get its 200. If any message is unfinished, the
+request answers 503 `whatsapp_webhook_retry` and WhatsApp delivers again. A
+redelivery retakes a claim whose 90-second lease (`CLAIM_SECONDS`) has run out.
+A message settled as `captured`, `linked` or `rejected` answers 200 with no new
+work, and a `failed` one is tried again once its lease has run out. A crash
+before the save therefore loses nothing. The API starts no WhatsApp task, timer or loop of its
+own. The only tasks are the claim heartbeat and the work of the request itself.
+
+**The sender link decides who sent a file.** The webhook keys every lookup on
+an HMAC of the signed sender number under `CUADRAO_WHATSAPP_SENDER_KEY`
+(`WhatsAppKeys` in `src/argus/domain/ingestion/whatsapp/identity.py`). Message
+text, file names and captions never choose a person or a Business. A number
+with no active link gets no download and no read. Only a code-shaped token in
+its text is looked up, to finish linking.
+
+**Eligible Businesses decide where a file can go.** `SenderBusinesses` in
+`src/argus/domain/ingestion/whatsapp/senders.py` keeps the person's grants that
+have the `prepare` permission, whose Business has an RNC or cédula, and whose
+Business has automatic reading on. `DocumentsDestination` in
+`src/argus/api/whatsapp.py` stages a file in the one eligible Business when
+there is exactly one. With none, or with two or more, it saves a held file: a
+private draft in the sender's Personal partition, marked `whatsapp_held`, with
+a `whatsapp_held_files` row (`src/argus/domain/ingestion/whatsapp/held.py`).
+When the sender has two or more eligible Businesses and the link's consent is
+on, the held file gets one read under the sender's own held read count. `route_document` in
+`src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
+buyer RNC from that read with the eligible Businesses only. One match moves the
+file and its read into that Business through `DocumentsService.adopt`, with no
+second read. Any other result keeps it held with a reason.
+
+**The document worker owns everything after the save.** The read itself runs
+in `python -m workflows.document_worker`, like every other read. The same
+worker's sweep (`workflows/document_worker.py`) runs three WhatsApp passes.
+`FailureReplyUpkeep` in `src/argus/domain/ingestion/whatsapp/document_step.py`
+runs the pass that sends the one reply per forward, at most once a minute. It
+also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
+`src/argus/domain/ingestion/whatsapp/held.py` erases held files `PURGE_AFTER`
+after they arrived, at most once an hour. `ReadResume` in
+`workflows/read_resume.py` also resumes held reads that the held read count
+refused, the next Santo Domingo day.
+
+**Off means gone.** `WhatsAppSettings` in
+`src/argus/domain/ingestion/whatsapp/config.py` owns the switch.
+`intake_ready` is true only when `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true and
+the verify token, app secret, access token, sender key and number ID are all
+set. `replies_ready` also needs `CUADRAO_WHATSAPP_OUTBOUND_ENABLED`. The API
+builds the WhatsApp runtime at startup only while `intake_ready` is true.
+While it is false, the webhook and every signed-in WhatsApp route answer 404
+`whatsapp_unavailable`, except unlinking and consent revocation. On the
+worker, the reply pass sends nothing without `replies_ready`, the cleanup runs
+only while intake is enabled, and held reads and held expiry run only while
+`intake_ready` is true. Past receipts keep their WhatsApp channel and sender
+while intake is off, because a Bandeja list reads them from stored rows.
+
 ---
 # 7. Communication Protocols
 
