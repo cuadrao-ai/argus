@@ -1,10 +1,12 @@
-"""The support address has one owner: argus_display_contract/support_contact.json."""
+"""The support address has one owner: shared/cuadrao_shared/support_contact.json."""
 
 from __future__ import annotations
 
 import json
 import os
 import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -14,7 +16,7 @@ from faker import Faker
 ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = ROOT / "web"
 SUPPORT_EMAIL_ENV = "NEXT_PUBLIC_CUADRAO_SUPPORT_EMAIL"
-OWNER = "web/argus_display_contract/support_contact.json"
+OWNER = "shared/cuadrao_shared/support_contact.json"
 WEB_OWNER = "web/lib/support-email.ts"
 WEB_CODE = tuple(f"web/*{suffix}" for suffix in (".ts", ".tsx", ".js", ".jsx", ".mjs"))
 # Tests and prose quote what was rendered or decided; nothing reads the address from them.
@@ -27,14 +29,13 @@ QUOTES = (
     "docs",
     ".agent/designs",
 )
-# sync-layout.mjs copies the address from the owner; the other generators render emails
-# through that copy. Each --check fails on a stale file.
+# Email generators may render the address into a message. None of them is a second copy
+# of the contract. Each --check fails on a stale file.
 GENERATED = {
     "scripts/emails/sync-business-closed.ts": "src/argus/domain/business/business_closed_email.generated.json",
     "scripts/emails/sync-business-invite.ts": "src/argus/domain/business/business_invite_email.generated.json",
     "scripts/emails/sync-business-transfer.ts": "src/argus/domain/business/business_transfer_email.generated.json",
     "scripts/emails/sync-existing-account.ts": "src/argus/domain/existing_account_email.generated.json",
-    "scripts/emails/sync-layout.mjs": "marketing/lib/email/support-email.generated.ts",
 }
 INQUIRY_INBOX_SETTING = "CUADRAO_INQUIRY_TO"
 LEGAL_TEXT = "published legal text, which changes only with a new legal version"
@@ -56,7 +57,24 @@ OTHER_FACTS = {
 fake = Faker()
 
 
+def _link_shared_package() -> None:
+    linked = subprocess.run(
+        ["node", "shared/link-shared-package.mjs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert linked.returncode == 0, linked.stderr
+
+
+@pytest.fixture(autouse=True)
+def _linked_shared_package() -> None:
+    _link_shared_package()
+
+
 def _web_support_email(configured: str | None) -> str:
+    _link_shared_package()
     env = {key: value for key, value in os.environ.items() if key != SUPPORT_EMAIL_ENV}
     if configured is not None:
         env[SUPPORT_EMAIL_ENV] = configured
@@ -145,6 +163,51 @@ def test_only_the_owner_and_its_generated_files_spell_the_support_address() -> N
         *GENERATED.values(),
         *OTHER_FACTS,
     }
+
+
+def test_layout_sync_does_not_copy_the_support_address() -> None:
+    source = (ROOT / "scripts/emails/sync-layout.mjs").read_text(encoding="utf-8")
+    assert "support_contact" not in source
+    assert "support-email.generated" not in source
+
+
+def test_support_address_ships_in_the_installed_package(tmp_path: Path) -> None:
+    built = subprocess.run(
+        ["poetry", "build", "-f", "wheel", "-o", str(tmp_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert built.returncode == 0, built.stderr
+    wheel = next(tmp_path.glob("*.whl"))
+    with zipfile.ZipFile(wheel) as archive:
+        packaged = [
+            name for name in archive.namelist() if name.endswith("support_contact.json")
+        ]
+        assert packaged == ["cuadrao_shared/support_contact.json"]
+        assert json.loads(archive.read(packaged[0]))["email"] == SUPPORT_EMAIL_ADDRESS
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    subprocess.run(
+        [sys.executable, "-m", "zipfile", "-e", str(wheel), str(installed)],
+        check=True,
+    )
+    read = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json; from importlib.resources import files; "
+            "print(json.loads(files('cuadrao_shared').joinpath('support_contact.json').read_text())['email'])",
+        ],
+        cwd=installed,
+        env={**os.environ, "PYTHONPATH": str(installed)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert read.returncode == 0, read.stderr
+    assert read.stdout.strip() == SUPPORT_EMAIL_ADDRESS
 
 
 @pytest.mark.parametrize("generator", sorted(GENERATED))
