@@ -11,6 +11,7 @@ import { LISTO_GAPS, readBusinessDossier, type BusinessApprovalAction, type Busi
 import type { DgiiDeclaration } from "./business-dgii";
 import { onBusinessReadFailure } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
+import { resendRefusalSchema, type ResendRefusal } from "./business-invite-resend";
 import { businessSettingsRequest } from "./business-profile-api";
 
 /**
@@ -875,6 +876,7 @@ export type BusinessAccessGrant = {
 };
 export type BusinessAccessInvite = { id: string; email: string; created_at: string; expires_at: string; state: "pending" | "expired"; requested_role?: BusinessRole;
   /** Seconds the server asks to wait before Reenviar, counted from its answer. */
+  resend_refusal?: ResendRefusal | null;
   resend_wait_seconds?: number };
 export type BusinessAccess = {
   grants: BusinessAccessGrant[];
@@ -886,7 +888,7 @@ const businessRole = z.enum(["owner","admin","editor","viewer"]);
 const permission = z.enum(["read","prepare","approve","manage","download","export","assign_owner"]);
 const accessProjection = z.object({
   grants:z.array(z.object({id:z.string(),email:z.string().nullable(),display_name:z.string().nullable(),capabilities:z.array(z.enum(["read","prepare","approve"])),created_at:z.string(),owner:z.boolean(),business_role:businessRole.optional(),permissions:z.array(permission).optional()}).passthrough()),
-  invites:z.array(z.object({id:z.string(),email:z.string(),created_at:z.string(),expires_at:z.string(),state:z.enum(["pending","expired"]),requested_role:businessRole.optional(),resend_wait_seconds:z.number().int().nonnegative().optional()})),
+  invites:z.array(z.object({id:z.string(),email:z.string(),created_at:z.string(),expires_at:z.string(),state:z.enum(["pending","expired"]),requested_role:businessRole.optional(),resend_refusal:resendRefusalSchema.nullish(),resend_wait_seconds:z.number().int().nonnegative().optional()})),
   invite_delivery:z.enum(["not_configured","accepted","failed","uncertain"]).nullable().optional(),
   invitations_available: z.boolean().optional().default(false),
 });

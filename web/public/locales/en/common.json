@@ -4726,7 +4726,9 @@
     "pending_until": "Expires {{date}}",
     "error": "We couldn't load access. Try again.",
     "give_error": "We couldn't give access. Try again.",
-    "remove_error": "We couldn't remove access. Try again."
+    "remove_error": "We couldn't remove access. Try again.",
+    "resend_daily_cap": "This business reached today's invitation limit. Try again tomorrow.",
+    "resend_send_cap": "This invitation has reached its send limit."
   },
   "workspace_setup_preview": {
     "access_cancel": "Cancel invitation",
