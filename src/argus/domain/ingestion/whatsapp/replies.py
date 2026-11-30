@@ -47,15 +47,6 @@ REPLIES: dict[str, tuple[str, str]] = {
         "1 quedó sin negocio. Te espera en Cuadrao.",
         "1 has no business yet. It's waiting for you in Cuadrao.",
     ),
-    # Not approved: placeholder words until Iris writes this line (#2562).
-    "batch_cant_read": (
-        "[PLACEHOLDER Iris] No pudimos leer {n} archivos. Envía la foto o el PDF de cada factura.",
-        "[PLACEHOLDER Iris] We couldn't read {n} files. Send a photo or PDF of each invoice.",
-    ),
-    "batch_cant_read_one": (
-        "[PLACEHOLDER Iris] No pudimos leer 1 archivo. Envía la foto o el PDF de la factura.",
-        "[PLACEHOLDER Iris] We couldn't read 1 file. Send a photo or PDF of the invoice.",
-    ),
     "batch_duplicates": ("{n} ya las teníamos.", "We already had {n}."),
     "batch_duplicates_one": ("1 ya la teníamos.", "We already had 1."),
     "batch_reading_follow": (

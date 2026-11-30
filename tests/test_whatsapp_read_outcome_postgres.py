@@ -1,6 +1,7 @@
-"""On real Postgres, a WhatsApp file whose read found nothing to read is held and
-counted as a file we could not read (#2562). It never waits as «Sin RNC del
-comprador» and the reply never counts it as an invoice."""
+"""On real Postgres, a held WhatsApp file whose read was refused waits as
+``read_failed``, which Archivos sin negocio shows as «No se pudo leer» (#2562).
+It never waits as «Sin RNC del comprador» and is never placed by an RNC it
+shows. The WhatsApp reply stays as approved."""
 
 from __future__ import annotations
 
@@ -15,7 +16,6 @@ from argus.domain.ingestion.documents.models import (
     ExtractionResult,
 )
 from argus.domain.ingestion.whatsapp.held import held_files
-from argus.domain.ingestion.whatsapp.replies import compose_reply
 from faker import Faker
 
 from tests.document_extractor_support import start_request
@@ -112,7 +112,7 @@ def _file() -> bytes:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["unreadable", "no_receipt", "raises"])
-async def test_a_held_file_with_nothing_to_read_waits_as_read_failed_not_as_an_invoice(
+async def test_a_held_file_with_nothing_to_read_waits_as_read_failed(
     actions, users, monkeypatch, kind  # noqa: ANN001
 ):
     world, extractor = _rig(actions, users)
@@ -129,12 +129,10 @@ async def test_a_held_file_with_nothing_to_read_waits_as_read_failed_not_as_an_i
     }
     assert extractor.calls == 3
     [body] = await _reply(world)
-    received, held, *rest = body.splitlines()
-    assert (received, held) == (
-        "Recibimos 2 facturas, gracias.",
-        "2 quedaron sin negocio. Te esperan en Cuadrao.",
-    )
-    assert rest == [compose_reply("batch_cant_read_one", language="es-419", n=1)]
+    assert body.splitlines() == [
+        "Recibimos 3 facturas, gracias.",
+        "3 quedaron sin negocio. Te esperan en Cuadrao.",
+    ]
 
 
 @pytest.mark.asyncio
@@ -153,13 +151,17 @@ async def test_a_read_with_nothing_to_read_is_not_placed_by_the_rnc_it_names(
 
     [unread] = await _forward(world, screen)
 
-    assert _reasons(world) == {unread: "read_failed"}
+    [row] = held_files(world.documents.store).list_for_user(world.alice)
+    assert (row.connection_id, row.state, row.reason) == (unread, "held", "read_failed")
     [body] = await _reply(world)
-    assert body == compose_reply("batch_cant_read_one", language="es-419", n=1)
+    assert body.splitlines() == [
+        "Recibimos tu factura, gracias.",
+        "1 quedó sin negocio. Te espera en Cuadrao.",
+    ]
 
 
 @pytest.mark.asyncio
-async def test_the_only_business_keeps_a_file_it_cannot_read_without_calling_it_an_invoice(
+async def test_the_only_business_keeps_a_file_it_cannot_read(
     actions, users, monkeypatch  # noqa: ANN001
 ):
     world, extractor = _rig(actions, users)
@@ -172,11 +174,14 @@ async def test_the_only_business_keeps_a_file_it_cannot_read_without_calling_it_
     draft = world.documents.store.draft(user_id=world.alice, connection_id=connection_id)
     assert (draft.status, draft.error_code) == ("needs_attention", "unreadable_document")
     with world.documents.business_actions.authority.pool.connection() as db:
-        assert db.execute(
-            "select owner_space_id is not null from public.financial_source_connections"
-            " where id=%s",
+        [business] = db.execute(
+            "select s.name from public.financial_source_connections c"
+            " join public.spaces s on s.id=c.owner_space_id where c.id=%s",
             (connection_id,),
-        ).fetchone() == (True,)
+        ).fetchone()
     [body] = await _reply(world)
-    assert "Recibimos" not in body and "Bandeja" not in body
-    assert body == compose_reply("batch_cant_read_one", language="es-419", n=1)
+    assert body.splitlines() == [
+        "Recibimos tu factura, gracias.",
+        "Ya está en la Bandeja:",
+        f"• {business}: 1",
+    ]

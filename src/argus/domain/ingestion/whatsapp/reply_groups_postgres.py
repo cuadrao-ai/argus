@@ -14,7 +14,6 @@ from psycopg_pool import ConnectionPool
 
 from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.read_budget import HELD_READ_REFUSAL
-from argus.domain.business.receipts import cant_read
 from argus.domain.ingestion.email_intake.budget import business_day
 from argus.domain.ingestion.whatsapp.reply_groups import (
     ATTEMPT_TTL,
@@ -56,7 +55,7 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
         "(m.status='failed' and m.claim_until>%s)) as pending "
         "from public.whatsapp_inbound_messages m where m.reply_group_id=%s and m.sender_hash=%s) "
         "select m.provider_message_key,m.status,m.capture_duplicate,c.owner_space_id::text,"
-        "d.draft->>'status',d.draft->>'error_code',h.state,h.reason,m.pending "
+        "d.draft->>'status',d.draft->>'error_code',h.state,m.pending "
         "from members m "
         "left join public.financial_source_connections c on c.id=m.connection_id "
         "left join public.financial_document_extractions d on d.connection_id=m.connection_id and d.user_id=c.user_id "
@@ -72,11 +71,10 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
                 group.owner_id
             )
         }
-    duplicates = held = unread = reading = tomorrow = 0
+    duplicates = held = reading = tomorrow = 0
     failed = set()
     businesses: Counter[str] = Counter()
-    for row in rows:
-        key, status, duplicate, space, draft_status, code, held_state, reason, pending = row
+    for key, status, duplicate, space, draft_status, code, held_state, pending in rows:
         if pending:
             reading += 1
         elif status != "captured":
@@ -87,10 +85,6 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
             duplicates += 1
         elif draft_status in ("queued", "preparing"):
             reading += 1
-        elif reason == "read_failed" and held_state == "held":
-            unread += 1
-        elif cant_read(code) and held_state != "held":
-            unread += 1
         else:
             if held_state != "held" and space in names:
                 businesses[space] += 1
@@ -103,7 +97,6 @@ def _outcomes(db: Connection, group: ReplyGroup, *, now: datetime) -> BatchOutco
             sorted((names[space], count) for space, count in businesses.items())
         ),
         held=held,
-        cant_read=unread,
         duplicates=duplicates,
         not_received=len(failed),
         reading=reading,
@@ -116,7 +109,6 @@ def _represented(outcomes: BatchOutcomes) -> int:
     return (
         sum(n for _, n in outcomes.businesses)
         + outcomes.held
-        + outcomes.cant_read
         + outcomes.duplicates
         + outcomes.not_received
         + outcomes.reading
