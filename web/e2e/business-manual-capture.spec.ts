@@ -10,12 +10,13 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
   const source = createFixtureBusinessDataSource({ chatAvailable: false });
-  const state = { mode: "ok" as CaptureMode, notesUnavailable: false, workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, captures: [] as { input: BusinessCaptureInput; key: string }[] };
+  const state = { mode: "ok" as CaptureMode, notesUnavailable: false, workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, requests: [] as string[], captures: [] as { input: BusinessCaptureInput; key: string }[] };
   if (listedDraftId) await source.captureNote({ text: LISTED_NOTE, draft: { draft_id: listedDraftId, version: (await source.dossier(listedDraftId)).version } }, "fixture-listed-note");
   await page.route("**/api/v1/business/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.split("/business/")[1];
     const method = route.request().method();
+    state.requests.push(`${method} ${path}`);
     try {
       if (path === "space") { state.starts++; return route.fulfill({ json: { id: "fixture-space", name: "Negocio de prueba" } }); }
       if (path === "consent") return fulfillAcceptedBusinessConsent(route);
@@ -128,7 +129,8 @@ test.describe("a phone that lands on a record link", () => {
     await openMore(page);
     await expect(page.getByRole("menu", { name: "Más", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Agregar nota", exact: true })).toHaveCount(0);
-    expect(state.workspaceLoads).toBe(0);
+    await expect.poll(() => state.workspaceLoads).toBe(1);
+    expect(state.requests.filter((request) => /^GET (receipts|overview|captures|email\/.*)$/.test(request))).toEqual([]);
   });
 });
 
