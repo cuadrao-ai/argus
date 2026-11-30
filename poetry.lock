@@ -5214,7 +5214,7 @@ version = "1.6.6"
 description = "QR Code and Micro QR Code generator for Python"
 optional = false
 python-versions = ">=3.5"
-groups = ["dev"]
+groups = ["main"]
 files = [
     {file = "segno-1.6.6-py3-none-any.whl", hash = "sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7"},
     {file = "segno-1.6.6.tar.gz", hash = "sha256:e60933afc4b52137d323a4434c8340e0ce1e58cec71439e46680d4db188f11b3"},
@@ -6567,4 +6567,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.15"
-content-hash = "5e747003fec0827cf4954ed010beb9657a7afb6c00efa568e136bae7933f6a34"
+content-hash = "aa3f1406421ea00fab40d846d2ed36e0a95f15956c7e7b4a49b4df8782c1224c"

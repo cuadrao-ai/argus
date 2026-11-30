@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-11-29-promotion-2",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "5aad995c046c8d42ef9cf137bcafd87f3be9cce4",
+  "versions_sha256": "5d069feb8dfcf017c7844060ba4ebc3cf630e6f45494501d80cf57776b2d31c1",
+  "issued_at": "2026-11-29T23:00:00Z",
+  "expires_at": "2026-12-02T23:00:00Z",
+  "approved_by": "founder",
+  "approval_reference": "Lucas approved on 2026-11-29 (\"Yes, apply them\") applying the 11 migrations production is missing before the production promotion of integration 5aad995c046c8d42ef9cf137bcafd87f3be9cce4 (PR 2575), with WhatsApp off in production. Staging has all 11. Read-only ledger check on 2026-11-29 found none of them on production. Dry run first. Batch 2 of 2, applied right after the production API runs the candidate: 20261127213122 (owners hold many Businesses, PR 2520, which needs the new API first), 20261127214124 (open Business RNC, PR 2519), then 20261128052939 (outcome replies), 20261128053351 (reply membership) and 20261129220223 (file reactions), which must follow in version order. WhatsApp is off in production, so nothing writes those tables in between."
+}
