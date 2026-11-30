@@ -39,6 +39,9 @@ LIST_VERSION_TABLES = (
     "public.profiles",
     "auth.users",
     "public.financial_accounts",
+    "public.business_bank_accounts",
+    "public.business_bank_lines",
+    "public.business_bank_line_outcomes",
 )
 
 # Counts and version sums ride with each newest change time: a purge deletes
@@ -109,7 +112,16 @@ select md5(concat_ws('|',
     where g.space_id = %(space)s),
   (select row(count(*), max(a.updated_at), sum(a.version))::text
      from public.financial_accounts a
-    where a.owner_space_id = %(space)s)
+    where a.owner_space_id = %(space)s),
+  (select row(count(*), max(b.created_at))::text
+     from public.business_bank_accounts b
+    where b.space_id = %(space)s),
+  (select row(count(*), max(l.created_at))::text
+     from public.business_bank_lines l
+    where l.space_id = %(space)s),
+  (select row(count(*), count(o.ended_at), max(greatest(o.created_at, o.ended_at)))::text
+     from public.business_bank_line_outcomes o
+    where o.space_id = %(space)s)
 )) as mark,
 least(
   (select min(g.expires_at)
