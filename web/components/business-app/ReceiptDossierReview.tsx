@@ -44,7 +44,7 @@ import ReceiptReviewQuestions from "./ReceiptReviewQuestions";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptDocumentType from "./ReceiptDocumentType";
 import ReceiptMarksCard from "./ReceiptMarksCard";
-import ReceiptReviewFrame, { DossierLoading } from "./ReceiptReviewFrame";
+import ReceiptReviewFrame, { DossierLoading, useDossierTab, type DossierTabs } from "./ReceiptReviewFrame";
 import { DeleteDocumentMenuItem, RestoreDocumentButton, useDocumentDelete } from "./DocumentDeleteControls";
 import ReceiptReviewFooter, { KEY_HINT_CLASS, MenuItem, ReceiptMoreMenu, usePrimaryKeys } from "./ReceiptReviewFooter";
 import { formatMoney, UNKNOWN_VALUE } from "./business-format";
@@ -115,7 +115,15 @@ export function ReceiptReadPurchases({ dossier, busy, onSettle }: { dossier: Bus
   );
 }
 
-export default function ReceiptDossierReview({ detailsCard, draftId, onUnprepared, receipt, notice, readLanded }: { detailsCard?: DossierDetailsCard; draftId: string; readLanded?: boolean; onUnprepared?: () => void; receipt?: Pick<ReceiptDetail, "id" | "activity"> & { draftVersion: number }; notice?: ReactNode }) {
+type DossierReviewProps = { detailsCard?: DossierDetailsCard; draftId: string; readLanded?: boolean; onUnprepared?: () => void; receipt?: Pick<ReceiptDetail, "id" | "activity"> & { draftVersion: number }; notice?: ReactNode };
+
+/** The dossier of a record opened by its draft, which owns the record's open tab. */
+export default function ReceiptDossierReview(props: DossierReviewProps) {
+  return <DossierReview {...props} tabs={useDossierTab(props.detailsCard)} />;
+}
+
+/** The prepared record. `tabs` comes from whoever opened the record, so the open tab outlives the views before this one. */
+export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, notice, readLanded, tabs: { tab, picked, setTab } }: DossierReviewProps & { tabs: DossierTabs }) {
   const { t } = useTranslation();
   const primaryKeys = usePrimaryKeys();
   const { source, reload, records, openPanel, guardPanel, panel, chosen } = useBusiness();
@@ -148,16 +156,12 @@ export default function ReceiptDossierReview({ detailsCard, draftId, onUnprepare
   const [fields, setFields] = useState<DgiiFields | null>(null);
   const [fieldsFailed, setFieldsFailed] = useState(false);
   const [fieldsAttempt, setFieldsAttempt] = useState(0);
-  const [tab, setTab] = useState<DossierTab>(detailsCard ? "detalles" : "general");
   const tray = useRecordTray();
   const [pickedFile, pickFile] = useState<string | null | undefined>(detailsCard === "support" ? undefined : null);
   const [entry, setEntry] = useState({ panel, visit: 0 });
   if (entry.panel !== panel) {
     setEntry({ panel, visit: entry.visit + 1 });
-    if (detailsCard) {
-      setTab("detalles");
-      if (detailsCard === "support") pickFile(undefined);
-    }
+    if (detailsCard === "support") pickFile(undefined);
   }
   const [flash, setFlash] = useState<RowFlash | null>(null);
   const [checking, setChecking] = useState<"refresh" | "keep_edits" | null>(null);
@@ -409,7 +413,7 @@ export default function ReceiptDossierReview({ detailsCard, draftId, onUnprepare
       <button type="button" disabled={checking !== null} onClick={() => void refresh()} className={`${secondaryButtonClass} mt-4`}>{t("common.retry", "Retry")}</button>
     </section></DossierBare>{captureDialog}{leavingDialog}</>
   );
-  if (!dossier) return <><DossierLoading recordId={draftId} back={origin?.list ?? "inbox"}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
+  if (!dossier) return <><DossierLoading recordId={draftId} back={origin?.list ?? "inbox"} picked={picked} onTab={setTab}>{captureRecovery}</DossierLoading>{captureDialog}{leavingDialog}</>;
   if (finished) return <DossierBare><ReceiptReviewDone onBack={() => openPanel({ kind: "inbox" })} /></DossierBare>;
 
   const accounts = dossier.accounts;
