@@ -379,6 +379,23 @@ test("the dot pops when files first wait, stays put while only the count changes
   expect(page.dot()!.dataset.arrived).toBe("");
 });
 
+test("after a reading the dot comes back in the same visit when the server names a newer waiting file", { timeout: 15000 }, async () => {
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [heldFiles(1, 4)] });
+  await page.until(() => page.dot() !== null, "the dot for the waiting files");
+  await page.press(page.bell());
+  await page.until(() => page.server.read.length === 1, "the server marking the notice read");
+  await page.press(page.bell());
+  page.server.notices = [heldFiles(1, 4, false)];
+  await comeBack();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(page.dot()).toBeNull();
+
+  page.server.notices = [heldFiles(2, 5)];
+  await comeBack();
+  await page.until(() => page.dot() !== null, "the dot for the file that arrived");
+  expect(page.dot()!.dataset.arrived).toBe("");
+});
+
 test("on a phone the held row opens in the sheet and the sheet closes on the way to Ajustes", { timeout: 15000 }, async () => {
   const page = await open({ notices: [heldFiles(1, 2)], width: 390 });
   await page.until(() => page.rows().length === 1, "the held files row in the sheet");
