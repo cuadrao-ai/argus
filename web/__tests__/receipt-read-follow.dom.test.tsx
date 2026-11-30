@@ -100,6 +100,7 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
     nothingNew: () => checked(false),
     hideTab: () => tab(false),
     showTab: () => tab(true),
+    focus: async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle(); },
     checkCurrentRecord: async () => {
       const button = host.querySelector<HTMLButtonElement>('[data-testid="receipt-read-stalled"] button');
       assert.ok(button, "the notice offers its button");
@@ -202,4 +203,19 @@ test("once the notice shows the record stops following until its button reads it
   await page.checkCurrentRecord();
   assert.equal(page.asked(), 2, "the button reads the record once");
   assert.equal(page.reading(), false, "and shows what the server said");
+});
+
+test("after the notice, coming back to the window or the tab reads the record once, as the button would", async () => {
+  const page = await mount([() => Promise.resolve(reading), () => Promise.resolve(reading), () => Promise.resolve(unreadable)]);
+  await page.timePasses(120_000);
+  await page.focus();
+  assert.equal(page.asked(), 2, "focus reads the record");
+  assert.ok(page.stillReadingNotice(), "still reading, so the notice stays");
+  await page.nothingNew();
+  assert.equal(page.asked(), 2);
+  await page.hideTab();
+  assert.equal(page.asked(), 2, "hiding the tab reads nothing");
+  await page.showTab();
+  assert.equal(page.asked(), 3, "showing the tab reads the record");
+  assert.equal(page.reading(), false);
 });
