@@ -75,7 +75,7 @@ import { AmountsToggle } from "./foundation/AmountsToggle";
 import BusinessNotifications from "./foundation/BusinessNotifications";
 import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
-import { afterListCheck, useReceiptInboxRefresh } from "./useReceiptInboxRefresh";
+import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } from "./useReceiptInboxRefresh";
 import { useBusinessSearch } from "./useBusinessSearch";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
@@ -126,6 +126,8 @@ type Records = {
   receiptActivity?: ReceiptActivityCounts | null;
   /** The version of the Business's lists that `inbox` and `receiptActivity` came with; the change check sends it back. Null until the server names one. */
   listVersion?: string | null;
+  /** The `due_at` that came with `listVersion`. */
+  listDueAt?: string | null;
   /** Counts the times the change check brought something new; a list that follows it reads itself again. */
   listChanges?: number;
   /** Counts every answered change check, also the ones that brought nothing; a list whose own read failed asks again on it. */
@@ -598,7 +600,7 @@ function BusinessWorkspaceContent({
     ]))
       .then(([workspace, overview, page]) => {
         if (cancelled) return;
-        setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, inbox: page.items, receiptActivity: page.activity, listVersion: "version" in page ? page.version : null, error: false, serverReference: null, failureReference: null }));
+        setRecords((current) => ({ ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, error: false, serverReference: null, failureReference: null }));
         reloadWaits.answered("records", revision, true);
       })
       .catch((error: unknown) => {
@@ -655,14 +657,15 @@ function BusinessWorkspaceContent({
 
   useReceiptInboxRefresh({
     source,
-    active: !awaitsBusiness && !onRecord && bridge?.currentView !== "chat",
+    active: !awaitsBusiness && bridge?.currentView !== "chat",
     reading: !awaitsBusiness && !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
     businessKey: chosenGrant,
     known: records.listVersion ?? null,
+    due: records.listDueAt ?? null,
     epoch: revision,
     onRefresh: (page) => {
+      setRecords((value) => (onRecord ? afterVersionCheck : afterListCheck)(value, page));
       if (onRecord) return;
-      setRecords((value) => afterListCheck(value, page));
       // A long read outlasts the email poll; each receipt refresh asks again while an email is still moving.
       if (emailDeliveries.items && !emailDeliveries.refreshing && emailDeliveriesNeedRefresh(emailDeliveries.items)) emailDeliveries.refresh();
     },

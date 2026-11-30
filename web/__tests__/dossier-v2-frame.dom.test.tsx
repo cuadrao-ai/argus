@@ -30,7 +30,7 @@ async function mount({ permissions = ["read", "download"], fetchFile, detailsCar
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } }, interpolation: { escapeValue: false } });
   const sent: Sent[] = [];
   const opened: BusinessPanelState[] = [];
-  const context = {
+  let context = {
     source: {
       mode: "live",
       dossier: async () => dossier,
@@ -61,10 +61,18 @@ async function mount({ permissions = ["read", "download"], fetchFile, detailsCar
   }
   const target = receipt ? { kind: "receipt" as const, id: receipt.id } : { kind: "draft" as const, id: dossier.draft_id };
   const { ToastViewport } = await import("@/components/business-app/foundation/ToastViewport");
-  const tree = <I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Panel target={target} detailsCard={detailsCard} /><ToastViewport /></BusinessContext.Provider></I18nextProvider>;
+  const tree = () => <I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Panel target={target} detailsCard={detailsCard} /><ToastViewport /></BusinessContext.Provider></I18nextProvider>;
   const root = createRoot(host);
-  await act(async () => root.render(size === "page" ? tree : <Tray>{tree}</Tray>));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const render = async () => {
+    await act(async () => root.render(size === "page" ? tree() : <Tray>{tree()}</Tray>));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  };
+  await render();
+  const listChanged = async () => {
+    const records = context.records as { listChanges?: number; listChecks?: number };
+    context = { ...context, records: { ...context.records, listChanges: (records.listChanges ?? 0) + 1, listChecks: (records.listChecks ?? 0) + 1 } } as BusinessContextValue;
+    await render();
+  };
   const all = <T extends Element>(selector: string) => [...document.body.querySelectorAll<T>(selector)];
   const tabs = () => all<HTMLButtonElement>('[role="tab"]').map((tab) => tab.textContent?.replace(/\d+$/, "") ?? "");
   const tab = (name: string) => all<HTMLButtonElement>('[role="tab"]').find((item) => item.textContent?.startsWith(name));
@@ -72,7 +80,7 @@ async function mount({ permissions = ["read", "download"], fetchFile, detailsCar
   const button = (label: string) => all<HTMLButtonElement>("button").find((item) => item.textContent?.trim() === label);
   const click = async (node: HTMLElement | null | undefined) => { assert.ok(node, "the control is on screen"); await act(async () => node.click()); await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
   const close = async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; await GlobalRegistrator.unregister(); };
-  return { act, all, tabs, tab, panelOf, button, click, sent, opened, resizes, close, text: () => document.body.textContent ?? "" };
+  return { act, all, tabs, tab, panelOf, button, click, sent, opened, resizes, close, listChanged, text: () => document.body.textContent ?? "" };
 }
 
 const photoOrigin = {
@@ -252,7 +260,7 @@ describe("the v2 dossier frame", () => {
     try {
       assert.equal(page.all('[data-testid="receipt-current-facts"]').length, 0);
       current = completed;
-      await page.act(async () => { window.dispatchEvent(new Event("focus")); });
+      await page.listChanged();
       assert.ok(page.all('[data-fact="rnc"]').length, "the server supplied the draft");
       if (reduced) assert.deepEqual(effects, [], "all fields are visible immediately");
       else {

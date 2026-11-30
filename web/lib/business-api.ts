@@ -656,7 +656,7 @@ export function approveBusinessListos(items: readonly ListoItem[], idempotencyKe
 }
 
 /** `version` names the Business's lists as this answer saw them; null when the server sent none. */
-export type ReceiptPage = { items: ReceiptSummary[]; activity: ReceiptActivityCounts; version?: string | null };
+export type ReceiptPage = { items: ReceiptSummary[]; activity: ReceiptActivityCounts; version?: string | null; due_at?: string | null };
 
 export async function getBusinessReceiptPage(view: "inbox" | "all", signal?: AbortSignal): Promise<ReceiptPage> {
   const answer = await apiFetchIfChanged<ReceiptPage>(`/business/receipts?view=${view}`, null, { signal, businessRead: "collection" });

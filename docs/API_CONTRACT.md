@@ -10714,7 +10714,7 @@ accept path recorded.
   Upload domain failures log only HTTP status, domain code and exception type;
   source bytes, filenames, identifiers and exception messages are excluded.
 - GET `/api/v1/business/receipts?view=inbox|all` returns `{items:
-  ReceiptSummary[]}`, newest first. `inbox` leaves out `confirmed` and
+  ReceiptSummary[], activity, due_at}`, newest first. `inbox` leaves out `confirmed` and
   `dismissed`. Neither view lists a `dismissed` receipt with no deleted mark.
   `channel` is `whatsapp` for a document that WhatsApp intake
   captured for the scope's destination, `email` for a document whose earliest
@@ -10730,21 +10730,30 @@ accept path recorded.
   with a new `ETag` once something did. The version is opaque. One owner
   derives it (`argus.domain.business.list_version`) in one statement over the
   records' own change marks (count, newest change time and version sum per
-  table), so no writer keeps a counter. It reads
-  `financial_source_connections`, `financial_document_extractions`,
-  `financial_import_events`, `business_action_receipts`,
-  `business_email_deliveries`, `business_email_address_events`, the caller's
-  `business_receipt_read_states`, `business_receipt_reading_consents`,
-  `business_document_settlements`, `business_dgii_export_lines` and
-  `business_document_purges`, all for the one Business. It also names the
-  person and their capabilities, and a five-minute window, so a state that
-  moves with the clock is never held longer than that. The version is read
-  before the page is built: a write that lands in between shows as a change on
-  the next check. The web checks every 15 s (5 s while a receipt is being
-  read), never from a hidden tab, and backs off after failures; Bandeja and
-  Registros both follow that one check. The in-memory app keeps no change
-  marks and derives the version from the answer itself. `ETag` is in the CORS
-  exposed headers.
+  table), so no writer keeps a counter. `LIST_VERSION_TABLES` in that module
+  names every table it reads, all for the one Business, and the caller's own
+  `business_receipt_read_states`. Each grant is hashed with its person's
+  profile name and account email, since rows name people live from both. The
+  mark also names the leases live now, so a read whose lease ends moves it. The version also names the person and
+  their capabilities, and `due_at`: the next moment the lists change with the
+  clock alone. That is the earliest of a grant that expires (names and reading
+  consent follow live grants), the end of a deleted document's restore window
+  (7 days), and the start of the next Business day (America/Santo_Domingo).
+  The version changes only by a write, a lease that ends or once `due_at`
+  passes. A lease end is no `due_at`: every renewal would be a new version, and
+  the web checks every 5 s while a read runs. The in-memory
+  app keeps no change marks, derives the version from the answer itself and
+  sends `due_at: null`. The version is read before the page is built: a write
+  that lands in between shows as a change on the next check. The web checks
+  every 15 s (5 s while a receipt is being read), and at `due_at` when that
+  comes first, never from a hidden tab, and backs off after failures. Bandeja,
+  Registros and an open record that is still reading follow that one check.
+  The web counts a change whenever it takes a version other than the one it
+  held, also from its own list read. A screen's rows stand for the count when
+  their read began, or for the version their answer names, and the screen
+  reads again while they may miss a counted change. A record opened from
+  its link runs the check too, without loading the lists. `ETag` is in the
+  CORS exposed headers.
 - GET `/api/v1/business/receipts/{id}` returns a `ReceiptDetail`. The summary, detail and
   search hit include the same nullable `title`, including before a draft exists. `version` is
   the import event's version, and `0` while there is no purchase to review.

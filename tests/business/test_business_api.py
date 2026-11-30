@@ -586,6 +586,7 @@ def test_confirm_saves_one_expense_across_replays(alice: Owner) -> None:
             "dismissed_count": 0,
             "bandeja_eliminados_count": 0,
         },
+        "due_at": None,
     }
     [saved] = alice.get("/receipts", view="all").json()["items"]
     assert (saved["status"], saved["expense_id"]) == ("confirmed", expense_id)
@@ -750,6 +751,7 @@ def test_source_returns_only_rebuilt_bytes_to_the_owner(alice: Owner, bob: Owner
             "dismissed_count": 0,
             "bandeja_eliminados_count": 0,
         },
+        "due_at": None,
     }
     window = {"from": receipt_date(), "to": receipt_date()}
     assert bob.get("/expenses", **window).json() == {"items": []}
