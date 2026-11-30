@@ -39,15 +39,20 @@ function readingNow(receipt: ReceiptDetail | null): boolean {
   return receipt?.bandeja?.leyendo === true && receipt.attention !== "read_budget_day" && receipt.attention !== "read_budget_month";
 }
 
-type ReadView = { detail: ReceiptDetail | null; readLanded: boolean };
+/** What the open record shows: the last read that landed, and the reference of a load that failed after it. */
+type ReadView = { detail: ReceiptDetail | null; readLanded: boolean; failure: string | null };
+type ReadEvent = { landed: ReceiptDetail } | { failure: string | null };
 type RecoveryAction = { key: string; label: string; run: () => void | Promise<void>; testId?: string; icon?: typeof RotateCcw };
 
-function showReceipt(previous: ReadView, detail: ReceiptDetail): ReadView {
+function readView(previous: ReadView, event: ReadEvent): ReadView {
+  if ("failure" in event) return { ...previous, failure: event.failure };
+  const detail = event.landed;
   const sameReceipt = previous.detail?.id === detail.id;
   const readLanded = Boolean(sameReceipt && detail.draft_id && (
     readingNow(previous.detail) || (previous.readLanded && previous.detail?.draft_id === detail.draft_id)
   ));
-  return { detail, readLanded };
+  // The record a read brought is newer than any load error, so every read that lands takes the error away here.
+  return { detail, readLanded, failure: null };
 }
 
 /** A record that did not load: the shared retry line and its reference. */
@@ -74,9 +79,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
   const consent = useBusinessConsent();
-  const [{ detail, readLanded }, setDetail] = useReducer(showReceipt, { detail: null, readLanded: false });
-  // The reference of the last load that failed.
-  const [failure, setFailure] = useState<string | null>(null);
+  const [{ detail, readLanded, failure }, setView] = useReducer(readView, { detail: null, readLanded: false, failure: null });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<"prepare" | "rebind" | "refresh" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -95,7 +98,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   // A receipt that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   const loadFailed = (error: unknown) => {
     if (!recordGone(error)) {
-      setFailure(referenceCode(error));
+      setView({ failure: referenceCode(error) });
       return;
     }
     openPanel({ kind: origin?.list ?? "inbox" });
@@ -110,7 +113,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     pending: waitingForAi,
     records,
     onRead: (next) => {
-      setDetail(next);
+      setView({ landed: next });
       if (!readingNow(next)) setUnprepared(false);
     },
   });
@@ -122,8 +125,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       .receipt(receiptId, controller.signal)
       .then((next) => {
         if (cancelled || !read.lands()) return;
-        setDetail(next);
-        setFailure(null);
+        setView({ landed: next });
       })
       .catch((error: unknown) => {
         if (!cancelled && !read.stale()) onLoadFailed(error);
@@ -136,7 +138,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
 
   const { canPrepare, canApprove } = detail ? receiptReviewAccess(detail) : { canPrepare: false, canApprove: false };
 
-  const retry = () => { setFailure(null); setAttempt((value) => value + 1); };
+  const retry = () => { setView({ failure: null }); setAttempt((value) => value + 1); };
   const openDraft = unprepared ? null : detail?.draft_id ?? null;
   // An open dossier stays mounted through a failed refetch: its rows hold what the person typed.
   if (failure !== null && !openDraft) {
@@ -220,7 +222,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       await source.prepareReceipt(detail.id);
       const read = begin();
       const next = await source.receipt(detail.id);
-      if (read.lands()) setDetail(next);
+      if (read.lands()) setView({ landed: next });
       setUnprepared(false);
       reload();
     } catch (error) {
@@ -244,7 +246,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     // The bind's answers count as one read that began here: a read sent before the bind never lands over them.
     const read = begin();
     try {
-      await rebindAndPrepare(source, detail.id, (next) => { if (read.lands()) setDetail(next); });
+      await rebindAndPrepare(source, detail.id, (next) => { if (read.lands()) setView({ landed: next }); });
       setUnprepared(false);
       reload();
     } catch {
@@ -261,7 +263,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     try {
       const next = await source.receipt(detail.id);
       if (!shown(asked) || !read.lands()) return;
-      setDetail(next);
+      setView({ landed: next });
       setUnprepared(false);
     } catch (error) {
       if (shown(asked) && !read.stale()) loadFailed(error);
