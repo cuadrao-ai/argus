@@ -24307,7 +24307,7 @@ components:
       - id
       - count
       - unread
-      description: '``id`` names the waiting run: its first held file.'
+      description: '``id`` names the newest waiting file.'
     HeldFilesResponse:
       properties:
         files:

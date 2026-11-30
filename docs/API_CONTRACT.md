@@ -10179,19 +10179,23 @@ accept path recorded.
   (`waiting_count`) gives both this `count` and `held_count` in GET
   `/api/v1/whatsapp/link`. The item
   lasts one waiting run, from a file held while none waited until none waits,
-  and `id` is that run's first held file. It is unread when the run starts; a
-  run that only grows or shrinks keeps its reading. A run sorts by its first
-  file's `held_at`, an invitation by the time it was sent.
+  and `id` is the newest waiting file, so it changes when a file arrives. A
+  reading names the newest waiting file it read. The item is unread while its
+  newest waiting file arrived after that file: a file that arrives makes it
+  unread again, and a file that is assigned or expires does not. A run sorts
+  by its first file's `held_at`, an invitation by the time it was sent.
 - POST `/api/v1/business/notifications/read` takes `{ids: [<notice id>]}`
   and marks those of the caller's live notices read. It returns
   `{updated: <count newly read>}`. A replay keeps the first reading time. An id
-  that is not one of the caller's live notices changes nothing.
+  that is not one of the caller's live notices changes nothing. A reading of
+  the WhatsApp item only moves forward: a late request that names an older
+  file never replaces a reading of a newer one.
 - `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
   owns `notifications_available` in `GET /api/v1/business/spaces`, the route
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
   read state is a `business_notifications` row per person and invitation, and
-  a `whatsapp_held_notice_reads` row per person naming the run they read.
+  a `whatsapp_held_notice_reads` row per person naming the held file they read.
   Enabled writers mirror pending senders for every active owner into that
   table. Invitation rows are read marks only. No route lists sender rows.
   A writer failure logs a safe classification and never fails the source action.
