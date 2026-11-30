@@ -10171,7 +10171,9 @@ accept path recorded.
   While WhatsApp receiving is available and the caller's own WhatsApp files wait
   in Archivos sin negocio, one more item lists them: `{id, kind:
   whatsapp_files_waiting, count, unread}`. `count` is the caller's
-  `whatsapp_held_files` rows in state `held`; the web never counts. The item
+  `whatsapp_held_files` rows in state `held`; the web never counts. One function
+  (`waiting_count`) gives both this `count` and `held_count` in GET
+  `/api/v1/whatsapp/link`. The item
   lasts one waiting run, from a file held while none waited until none waits,
   and `id` is that run's first held file. It is unread when the run starts; a
   run that only grows or shrinks keeps its reading. A run sorts by its first

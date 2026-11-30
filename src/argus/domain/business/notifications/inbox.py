@@ -94,13 +94,17 @@ def mark_read(
     ids: Collection[str],
     run: HeldRun | None,
 ) -> int:
-    """Marks the named live notices read and says how many were unread."""
+    """Marks the named live notices read and says how many were unread.
+    ``notices`` alone says which are unread."""
 
-    named = [i for i in invitations if i["id"] in ids]
-    read = marks.read_subjects(person_id, INVITATION, [i["id"] for i in named])
-    unread = [(i["space_id"], i["id"]) for i in named if i["id"] not in read]
-    marks.mark_read(person_id, INVITATION, unread)
-    if run is None or run.id not in ids or marks.held_run_read(person_id) == run.id:
-        return len(unread)
-    marks.read_held_run(person_id, run.id)
-    return len(unread) + 1
+    listed = notices(marks, person_id, invitations, run)
+    named = [n for n in listed if n.unread and n.id in ids]
+    marks.mark_read(
+        person_id,
+        INVITATION,
+        [(n.business_id, n.id) for n in named if isinstance(n, InvitationNotice)],
+    )
+    for notice in named:
+        if isinstance(notice, HeldFilesNotice):
+            marks.read_held_run(person_id, notice.id)
+    return len(named)

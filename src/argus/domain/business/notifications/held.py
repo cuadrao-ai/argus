@@ -1,6 +1,7 @@
-"""The bell's notice for WhatsApp files waiting in Archivos sin negocio.
+"""What waits for a person in Archivos sin negocio.
 
-The held files own the count: their rows in state ``held``. The notice lasts
+``waiting_count`` is the one count of a person's waiting files: the bell's
+notice and the Ajustes WhatsApp section both show it. The bell's notice lasts
 one waiting run, from a file held while nothing waited until nothing waits.
 The run is named by its first file, so a reading holds while the run only
 grows or shrinks, and a run that starts later is unread again.
@@ -22,6 +23,12 @@ class HeldRun:
     count: int
 
 
+def waiting_count(files: Iterable[HeldFile]) -> int:
+    """The person's held rows still in state ``held``."""
+
+    return sum(row.state == "held" for row in files)
+
+
 def waiting_run(files: Iterable[HeldFile]) -> HeldRun | None:
     rows = sorted(files, key=lambda row: (row.held_at, row.id))
     first: HeldFile | None = None
@@ -34,4 +41,4 @@ def waiting_run(files: Iterable[HeldFile]) -> HeldRun | None:
             until = None if row.settled_at is None else max(until, row.settled_at)
     if first is None or until is not None:
         return None
-    return HeldRun(first.id, first.held_at, sum(row.state == "held" for row in rows))
+    return HeldRun(first.id, first.held_at, waiting_count(rows))

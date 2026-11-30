@@ -175,6 +175,69 @@ def test_no_notice_while_the_bell_is_off(pool, people, bell, monkeypatch):
     assert bell.as_person(sender).get("/notifications").status_code == 404
 
 
+@pytest.fixture
+def ajustes(pool, monkeypatch):
+    """Ajustes' WhatsApp status route over the same rows, with WhatsApp on."""
+
+    from argus.api import whatsapp
+    from argus.api.routers import whatsapp as routes
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    documents = SimpleNamespace(
+        store=PostgresDocumentStore(pool, InMemorySourceObjects())
+    )
+    monkeypatch.setattr(routes, "documents_service", lambda: documents)
+    monkeypatch.setattr(routes, "whatsapp_receiving_available", lambda *_: True)
+    monkeypatch.setattr(routes, "sender_businesses_with_tax_ids", lambda _: ())
+    person = {"id": ""}
+    app = FastAPI()
+    app.include_router(routes.link_router)
+    app.dependency_overrides[whatsapp.require_whatsapp_sender] = lambda: (
+        whatsapp.WhatsAppSenderContext(SimpleNamespace(), person["id"], None)
+    )
+    with TestClient(app) as client:
+
+        def held_count(person_id: str) -> int:
+            person["id"] = person_id
+            response = client.get("/whatsapp/link")
+            assert response.status_code == 200
+            return response.json()["held_count"]
+
+        yield held_count
+
+
+def test_the_bell_and_ajustes_show_one_waiting_count(pool, people, bell, ajustes):
+    from argus.domain.business.notifications.held import waiting_count
+    from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
+
+    files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
+    sender, other = people
+
+    def shown(person_id: str) -> tuple[int, int, int]:
+        items = bell.as_person(person_id).get("/notifications").json()["items"]
+        bell_count = next(
+            (i["count"] for i in items if i["kind"] == "whatsapp_files_waiting"), 0
+        )
+        owner = waiting_count(files_of.list_for_user(person_id))
+        return bell_count, ajustes(person_id), owner
+
+    earlier = hold(pool, sender, -60)
+    assign(pool, earlier, -50)
+    hold(pool, other, 0)
+    files = [hold(pool, sender, minutes) for minutes in (0, 2, 4)]
+    assert shown(sender) == (3, 3, 3)
+    files.append(hold(pool, sender, 6))
+    assert shown(sender) == (4, 4, 4)
+    assign(pool, files[0], 7)
+    expire(pool, files[1], 8)
+    assert shown(sender) == (2, 2, 2)
+    assign(pool, files[2], 9)
+    assign(pool, files[3], 10)
+    assert shown(sender) == (0, 0, 0)
+    assert shown(other) == (1, 1, 1)
+
+
 @contextmanager
 def acting_as(db, role, user_id):
     with db.transaction(force_rollback=True):
