@@ -14,11 +14,21 @@ export const cardClass =
  * danger is the red confirm of a delete. All are fully round with a 44px target.
  * Secondary and both reds darken while pressed (#1495, Ajustes · Cuenta estados).
  */
-export const pillButtonClass =
-  `inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-[16px] font-medium transition-[opacity,background-color] hover:opacity-90 ${FOCUS_RING} disabled:opacity-40`;
+const pillLook = `inline-flex items-center justify-center gap-2 rounded-full font-medium transition-[opacity,background-color] hover:opacity-90 ${FOCUS_RING} disabled:opacity-40`;
+export const pillButtonClass = `${pillLook} min-h-11 px-5 text-[16px]`;
+/**
+ * The compact size for an action inside a dense row (#2587): 36px to the eye, with 4px of invisible reach above and
+ * below keeping the 44px target. Busy callers set aria-busy and aria-disabled, never disabled, so focus stays.
+ * The two `!` outrank unlayered globals: the phone sheet's 44px min-height and the not-allowed cursor of aria-disabled.
+ */
+const compactPillLook = `${pillLook} relative h-9 min-h-0! whitespace-nowrap px-4 text-[14px] leading-5 after:absolute after:inset-x-0 after:-inset-y-1 aria-busy:cursor-wait! aria-busy:opacity-100`;
 
-export const primaryButtonClass = `${pillButtonClass} bg-[var(--cuadrao-green)] text-[var(--cuadrao-cream)]`;
-export const secondaryButtonClass = `${pillButtonClass} border border-[#7d8a84]/60 bg-white text-[#172b26] hover:bg-[#F7F5EE] hover:opacity-100 active:bg-[#EFEDE6] dark:border-white/20 dark:bg-[#1f2225] dark:text-white dark:hover:bg-white/[0.06] dark:active:bg-white/10`;
+const primaryLook = "bg-[var(--cuadrao-green)] text-[var(--cuadrao-cream)]";
+const secondaryLook = "border border-[#7d8a84]/60 bg-white text-[#172b26] hover:bg-[#F7F5EE] hover:opacity-100 active:bg-[#EFEDE6] dark:border-white/20 dark:bg-[#1f2225] dark:text-white dark:hover:bg-white/[0.06] dark:active:bg-white/10";
+export const primaryButtonClass = `${pillButtonClass} ${primaryLook}`;
+export const secondaryButtonClass = `${pillButtonClass} ${secondaryLook}`;
+export const compactPrimaryButtonClass = `${compactPillLook} ${primaryLook}`;
+export const compactSecondaryButtonClass = `${compactPillLook} ${secondaryLook}`;
 export const quietButtonClass = `inline-flex min-h-11 items-center gap-1.5 rounded-full px-1 text-[16px] font-medium text-[var(--cuadrao-green)] underline-offset-4 hover:underline ${FOCUS_RING} disabled:opacity-40`;
 export const trashButtonClass = "flex h-11 w-11 shrink-0 items-center justify-center rounded-item text-black/55 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:text-white/65 dark:hover:bg-white/5";
 /** A destructive action: red, and always behind a confirmation. */
