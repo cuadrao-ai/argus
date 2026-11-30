@@ -155,6 +155,48 @@ def test_the_sender_alone_sees_the_held_count_until_nothing_waits(pool, people, 
     assert bell.as_person(sender).get("/notifications").json()["unread_count"] == 1
 
 
+def test_only_a_file_that_arrives_after_the_reading_makes_the_notice_unread_again(
+    pool, people, bell
+):
+    sender, other = people
+    files = [hold(pool, sender, minutes) for minutes in (0, 2, 4, 6)]
+    mine = bell.as_person(sender)
+
+    def shown() -> tuple[int, bool] | None:
+        body = mine.get("/notifications").json()
+        assert body["unread_count"] == sum(item["unread"] for item in body["items"])
+        return next(((item["count"], item["unread"]) for item in body["items"]), None)
+
+    def read() -> int:
+        ids = [item["id"] for item in mine.get("/notifications").json()["items"]]
+        return mine.post("/notifications/read", json={"ids": ids}).json()["updated"]
+
+    assert shown() == (4, True)
+    assert (read(), read()) == (1, 0)
+    assert shown() == (4, False)
+
+    files.append(hold(pool, sender, 8))
+    assert shown() == (5, True)
+    assert read() == 1
+    assert shown() == (5, False)
+
+    assign(pool, files[1], 9)
+    assert shown() == (4, False)
+    expire(pool, files[0], 10)
+    assert shown() == (3, False)
+    assign(pool, files[4], 11)
+    assert shown() == (2, False)
+
+    hold(pool, other, 12)
+    assert shown() == (2, False)
+    assign(pool, files[2], 13)
+    expire(pool, files[3], 14)
+    assert shown() is None
+
+    hold(pool, sender, 30)
+    assert shown() == (1, True)
+
+
 def test_no_notice_while_whatsapp_receiving_is_off(pool, people, bell):
     sender, _ = people
     waiting = hold(pool, sender, 0)

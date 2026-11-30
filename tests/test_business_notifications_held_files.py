@@ -1,8 +1,11 @@
 """The bell's notice for WhatsApp files waiting in Archivos sin negocio."""
 
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+import pytest
 from argus.domain.business.access import INVITE_LIFETIME
 from argus.domain.business.notifications.held import HeldRun, waiting_run
 from argus.domain.business.notifications.inbox import (
@@ -32,6 +35,10 @@ def held(minutes: int, settled: int | None = None) -> HeldFile:
         state="held" if settled is None else "expired",
         settled_at=None if settled is None else START + timedelta(minutes=settled),
     )
+
+
+def gone(file: HeldFile, minutes: int) -> HeldFile:
+    return replace(file, state="expired", settled_at=START + timedelta(minutes=minutes))
 
 
 def test_nothing_waiting_is_no_run():
@@ -73,6 +80,52 @@ def test_the_notice_is_unread_once_per_run_and_a_count_change_keeps_it_read():
     later = HeldRun(fake.uuid4(), START + timedelta(hours=2), 1)
     assert notices(store, person, [], later)[0].unread is True
     assert notices(store, fake.uuid4(), [], run)[0].unread is True
+
+
+@pytest.mark.parametrize(
+    ("change", "shown"),
+    [
+        pytest.param(lambda files: [*files, held(10)], (5, True), id="a_file_arrives"),
+        pytest.param(
+            lambda files: [gone(files[0], 10), *files[1:]],
+            (3, False),
+            id="an_older_file_leaves",
+        ),
+        pytest.param(
+            lambda files: [*files[:-1], gone(files[-1], 10)],
+            (3, False),
+            id="the_newest_file_leaves",
+        ),
+        pytest.param(
+            lambda files: [*(gone(file, 10) for file in files), held(11)],
+            (1, True),
+            id="a_file_arrives_after_nothing_waited",
+        ),
+    ],
+)
+def test_only_a_file_that_arrives_after_the_reading_makes_the_notice_unread_again(
+    change: Callable[[list[HeldFile]], list[HeldFile]], shown: tuple[int, bool]
+):
+    store = InMemoryNotificationStore()
+    person = fake.uuid4()
+    files = [held(0), held(2), held(4), held(6)]
+    (notice,) = notices(store, person, [], waiting_run(files))
+    assert (notice.count, notice.unread) == (4, True)
+    assert mark_read(store, person, [], {notice.id}, waiting_run(files)) == 1
+    assert notices(store, person, [], waiting_run(files))[0].unread is False
+
+    (notice,) = notices(store, person, [], waiting_run(change(files)))
+    assert (notice.count, notice.unread) == shown
+
+
+def test_a_reading_sent_before_a_file_arrived_does_not_cover_that_file():
+    store = InMemoryNotificationStore()
+    person = fake.uuid4()
+    files = [held(0), held(2)]
+    (shown,) = notices(store, person, [], waiting_run(files))
+    later = waiting_run([*files, held(5)])
+    assert mark_read(store, person, [], {shown.id}, later) == 0
+    assert notices(store, person, [], later)[0].unread is True
 
 
 def test_marking_another_id_leaves_the_run_unread():
