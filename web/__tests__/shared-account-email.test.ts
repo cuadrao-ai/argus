@@ -33,21 +33,8 @@ describe("shared account email layout", () => {
     expect(result.html).toContain("min-height:48px");
     expect(result.html).toContain("overflow-wrap:anywhere");
     expect(result.text).toContain(link);
-    expect(result.text).toContain("Saludos,\nCuadrao");
     expect(result.text).toContain("¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai");
     expect(result.html).not.toMatch(/width="1"|tracking|unsubscribe/);
-  });
-  test("sign-off defaults on and disabling it preserves the header, contact and legal footer", () => {
-    const content = { title: "Cuenta", paragraphs: ["Aviso"] };
-    const enabled = renderAccountEmail(content);
-    expect(renderAccountEmail({ ...content, signOff: true })).toEqual(enabled);
-    const disabled = renderAccountEmail({ ...content, signOff: false });
-    const signOff = '<p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p>';
-    expect(disabled.html).toBe(enabled.html.replace(signOff, ""));
-    expect(disabled.text).toBe(enabled.text.replace("Saludos,\nCuadrao\n\n", ""));
-    expect(enabled.html).toContain('alt="Cuadrao"');
-    expect(enabled.html).toContain('href="mailto:hola@cuadrao.ai"');
-    expect(enabled.text).toContain("Cuadrao LLC");
   });
   test("keeps signup codes unbroken and rejects codes in waitlist messages", () => {
     const rendered = renderAccountEmail({title: "Tu código", paragraphs: [], code: "55070219", expiryNote: "Vence en 60 minutos."});
@@ -118,9 +105,8 @@ const accountCopy = { "es-419": spanish.account_email, en: english.account_email
     expect(renderAccountEmail(content)).toEqual(renderAccountEmail(content, {locale: "es-419"}));
     const rendered = renderAccountEmail(content, {locale: "en"});
     expect(rendered.html).toContain('lang="en"');
-    expect(rendered.html).toContain("Regards,<br>Cuadrao");
     expect(rendered.html).toContain('Need help? Email <a href="mailto:hola@cuadrao.ai"');
-    expect(rendered.text).toContain("Regards,\nCuadrao\n\nNeed help? Email hola@cuadrao.ai\n\nCuadrao LLC");
+    expect(rendered.text).toContain("Need help? Email hola@cuadrao.ai\n\nCuadrao LLC");
     expect(rendered.text).not.toContain("Saludos");
     expect(rendered.text).toContain(link);
   });

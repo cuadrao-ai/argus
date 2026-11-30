@@ -23,6 +23,7 @@ import { createFixtureBusinessDataSource, type FixtureOptions } from "./fixture-
 import { getBusinessDirectory } from "@/lib/business-api";
 import BusinessLifecycleEntry from "./BusinessLifecycleEntry";
 import BusinessTransferEntry from "./BusinessTransferEntry";
+import { businessLifecycleControlsEnabled } from "@/lib/private-alpha-flags";
 import { primaryButtonClass } from "./business-ui";
 
 /** `openBusiness` is a Business the address names (the closed-Business email's link): the shell opens in it. */
@@ -85,7 +86,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
     if (isLeavingSession()) return null;
     return <SessionRecoveryScreen state={session.kind} busy={session.busy} onRetry={recovery.retry} continueDisabled={session.kind === "different-owner" && !session.canContinue} onContinue={() => recovery.continueTo(() => window.location.replace("/biz"))} />;
   }
-  if (lifecycle?.action === "close") return <BusinessLifecycleEntry key={`${scopeKey}/${lifecycle.spaceId}`} spaceId={lifecycle.spaceId} />;
+  if (lifecycle?.action === "close" && businessLifecycleControlsEnabled()) return <BusinessLifecycleEntry key={`${scopeKey}/${lifecycle.spaceId}`} spaceId={lifecycle.spaceId} />;
   const currentDirectory = directory?.scope === session && directory.attempt === attempt ? directory : null;
   const lifecycleHome = discoverDirectory ? currentDirectory?.home ?? "loading" : "workspace";
   if (lifecycleHome === "loading") return <FullscreenLoading />;

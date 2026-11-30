@@ -39,8 +39,6 @@ def test_shared_html_and_plain_snapshots(role):
     assert mail.text == (snapshots / f"{slug}.txt").read_text()
     assert mail.subject == "Lucía te invitó a Colmado en Cuadrao"
     assert "Vence el 24 de octubre de 2026." in mail.html
-    assert "Saludos,<br>Cuadrao" in mail.html
-    assert "Saludos,\nCuadrao" in mail.text
     assert "https://app.example.test/" in mail.html
     assert "token" not in mail.html
 

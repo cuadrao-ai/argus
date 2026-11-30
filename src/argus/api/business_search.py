@@ -73,10 +73,10 @@ def fiscal_numbers(context: BusinessContext) -> dict[str, tuple[str, ...]]:
 def _email_hits(
     context: BusinessContext, query: SearchQuery
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Past deliveries stay searchable; sender setup needs receiving available."""
+    """Nothing email while receiving is off; sender setup also needs manage."""
 
     runtime = email_history()
-    if runtime is None:
+    if runtime is None or not email_receiving_available():
         return [], []
     space_id = context.scope.owner.space_id
     deliveries = [
@@ -97,7 +97,7 @@ def _email_hits(
         {"id": rule.id, "kind": rule.kind, "value": rule.value, "status": rule.status}
         for rule in runtime.store.list_senders(space_id)
         if business_search.matches(query, rule.value)
-    ] if email_receiving_available() and "manage" in context.scope.permissions else []
+    ] if "manage" in context.scope.permissions else []
     return deliveries, senders
 
 

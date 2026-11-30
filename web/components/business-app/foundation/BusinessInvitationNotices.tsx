@@ -6,10 +6,11 @@ import { Building2, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { acceptBusinessInvitation } from "@/lib/business-api";
-import type { BusinessNotice } from "@/lib/business-notifications";
+import type { InvitationNotice } from "@/lib/business-notifications";
 import { forgetPendingInvite, pendingInviteId } from "@/lib/business-pending-invite";
 import { formatBusinessName } from "../business-format";
-import { primaryButtonClass, quietButtonClass } from "../business-ui";
+import { compactPrimaryButtonClass, compactSecondaryButtonClass, quietButtonClass } from "../business-ui";
+import BusinessHeldFilesNotice from "./BusinessHeldFilesNotice";
 import styles from "./business-notifications.module.css";
 import type { BusinessNotices } from "./useBusinessNotices";
 
@@ -29,9 +30,10 @@ type Props = {
   gone: boolean;
   listRef: RefObject<HTMLDivElement | null>;
   onAccepted: (grantId: string, via: AcceptedVia) => void;
+  onOpenHeldFiles?: () => void;
 };
 
-export default function BusinessInvitationNotices({ notices, fresh, linked, gone, listRef, onAccepted }: Props) {
+export default function BusinessInvitationNotices({ notices, fresh, linked, gone, listRef, onAccepted, onOpenHeldFiles }: Props) {
   const { t } = useTranslation();
   const [accepting, setAccepting] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export default function BusinessInvitationNotices({ notices, fresh, linked, gone
     (listRef.current?.querySelector<HTMLButtonElement>("li button:not(:disabled)") ?? emptyHeading.current)?.focus();
   }, [notices.items, listRef]);
 
-  const accept = async (notice: BusinessNotice) => {
+  const accept = async (notice: InvitationNotice) => {
     if (accepting || leaving || refused.has(notice.id)) return;
     setAccepting(notice.id);
     setFailed((current) => new Set([...current].filter((id) => id !== notice.id)));
@@ -85,14 +87,18 @@ export default function BusinessInvitationNotices({ notices, fresh, linked, gone
     <p className={styles.goneBody}>{t("business.notifications.invitation_gone_body")}</p>
   </div></div> : null;
   if (notices.load === "loading") return <>{goneNotice}<div className="m-5 h-24 animate-pulse rounded-item bg-black/5 dark:bg-white/[0.06]" aria-busy="true" /></>;
+  const invitations = notices.items.filter((item) => item.kind === "invitation_received").length;
   return <>
     {goneNotice}
-    {notices.items.length ? <ul aria-label={t("business_access.invitations_title")}>
+    {notices.items.length ? <ul aria-label={t("business.notifications.title")}>
       {notices.items.map((notice) => {
+        if (notice.kind === "whatsapp_files_waiting") return <BusinessHeldFilesNotice key={notice.id} notice={notice} fresh={fresh.includes(notice.id)} onOpen={onOpenHeldFiles} />;
         const named = Boolean(notice.business_name?.trim());
         const name = formatBusinessName(notice.business_name, t("business.overview.title", "My business"));
         const busy = accepting === notice.id;
-        const off = refused.has(notice.id) || (Boolean(accepting) && !busy) || Boolean(leaving);
+        const off = !busy && (refused.has(notice.id) || Boolean(accepting) || Boolean(leaving));
+        // One green at a time: with several invitations only the one the email link opened stays Principal.
+        const lead = invitations === 1 || linked === notice.id;
         return <li key={notice.id} data-notice={notice.id} data-linked={linked === notice.id ? "" : undefined} data-leaving={leaving === notice.id ? "" : undefined} className={styles.invitation}>
           <span aria-hidden="true" className={`rounded-item ${styles.tile} ${named ? "" : styles.tileUnnamed}`}>{named ? name.trim().charAt(0).toUpperCase() : <Building2 size={18} />}</span>
           <div className="min-w-0">
@@ -102,7 +108,7 @@ export default function BusinessInvitationNotices({ notices, fresh, linked, gone
             </div>
             <p className={styles.invitationMeta}>{t(`workspace_setup_preview.permission_${notice.requested_role}`)} · {t("workspace_setup_preview.invite_pending")}</p>
             {failed.has(notice.id) ? <p role="alert" className={styles.acceptFailed}>{t("business_access.invitation_accept_failed")}</p> : null}
-            <button type="button" className={`${primaryButtonClass} ${styles.accept}`} disabled={off || busy} aria-busy={busy} onClick={() => void accept(notice)}>
+            <button type="button" className={`${lead ? compactPrimaryButtonClass : compactSecondaryButtonClass} ${styles.accept}`} disabled={off} aria-disabled={busy || undefined} aria-busy={busy} onClick={() => void accept(notice)}>
               {busy ? <Loader2 aria-hidden="true" size={16} className="animate-spin motion-reduce:animate-none" /> : null}{t("business_access.accept_invitation")}
             </button>
           </div>

@@ -3475,6 +3475,8 @@ paths:
           description: '`business_grant_not_live`: the chosen grant (`X-Business-Grant`) is
             missing, someone else''s, revoked or expired; `business_permission_denied`: the
             live grant does not allow this.'
+        '404':
+          description: 'email_intake_unavailable: email receiving is off or not configured.'
         '422':
           description: Validation Error
           content:
@@ -3526,6 +3528,8 @@ paths:
           description: '`business_grant_not_live`: the chosen grant (`X-Business-Grant`) is
             missing, someone else''s, revoked or expired; `business_permission_denied`: the
             live grant does not allow this.'
+        '404':
+          description: 'email_intake_unavailable: email receiving is off or not configured.'
         '422':
           description: Validation Error
           content:
@@ -3624,6 +3628,8 @@ paths:
           description: '`business_grant_not_live`: the chosen grant (`X-Business-Grant`) is
             missing, someone else''s, revoked or expired; `business_permission_denied`: the
             live grant does not allow this.'
+        '404':
+          description: 'email_intake_unavailable: email receiving is off or not configured.'
         '422':
           description: Validation Error
           content:
@@ -18683,7 +18689,14 @@ components:
       properties:
         items:
           items:
-            $ref: '#/components/schemas/InvitationNotice'
+            oneOf:
+            - $ref: '#/components/schemas/InvitationNotice'
+            - $ref: '#/components/schemas/HeldFilesNotice'
+            discriminator:
+              propertyName: kind
+              mapping:
+                invitation_received: '#/components/schemas/InvitationNotice'
+                whatsapp_files_waiting: '#/components/schemas/HeldFilesNotice'
           type: array
         unread_count:
           type: integer
@@ -24277,6 +24290,24 @@ components:
       - expires_at
       - media_type
       - preview_url
+    HeldFilesNotice:
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          const: whatsapp_files_waiting
+          default: whatsapp_files_waiting
+        count:
+          type: integer
+        unread:
+          type: boolean
+      type: object
+      required:
+      - id
+      - count
+      - unread
+      description: '``id`` names the waiting run: its first held file.'
     HeldFilesResponse:
       properties:
         files:

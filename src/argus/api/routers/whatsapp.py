@@ -35,6 +35,7 @@ from argus.api.whatsapp import (
 )
 from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.contracts.dgii import TaxId
+from argus.domain.business.notifications.held import waiting_count
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.domain.ingestion.documents.models import DocumentExtractionError
 from argus.domain.ingestion.documents.objects import (
@@ -431,7 +432,7 @@ def get_whatsapp_link(
     documents = documents_service()
     assert documents is not None
     held = held_files(documents.store).list_for_user(context.person_id)
-    held_count = sum(item.state == "held" for item in held)
+    held_count = waiting_count(held)
     link = context.link
     if not link and not held_count and not whatsapp_receiving_available(context.person_id):
         raise unavailable_problem(request)

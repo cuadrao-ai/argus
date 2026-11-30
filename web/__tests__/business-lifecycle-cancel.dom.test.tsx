@@ -9,11 +9,14 @@ import { setChosenGrant } from "@/lib/business-grant";
 const spaceId = "39d12d09-bebe-4992-b6dc-cb1a84d52438";
 const originalFetch = globalThis.fetch;
 const originalAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
+const LIFECYCLE_SWITCH = "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED";
+const originalLifecycle = process.env[LIFECYCLE_SWITCH];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "https://app.example.test/biz" });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  process.env[LIFECYCLE_SWITCH] = "true";
 });
 
 afterAll(async () => {
@@ -21,6 +24,8 @@ afterAll(async () => {
   setChosenGrant(null);
   if (originalAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
   else process.env.NEXT_PUBLIC_MOCK_AUTH = originalAuth;
+  if (originalLifecycle === undefined) delete process.env[LIFECYCLE_SWITCH];
+  else process.env[LIFECYCLE_SWITCH] = originalLifecycle;
   await GlobalRegistrator.unregister();
 });
 

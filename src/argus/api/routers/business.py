@@ -495,6 +495,7 @@ def _access_store(request: Request) -> AccessStore:
 def _access(found: AccessList) -> dict[str, Any]:
     from argus.api.business_invite_delivery import invitations_available
 
+    available = invitations_available()
     # A photo reaches the Business only once its person has acted on the grant.
     photos = picture_urls("person", [g.grantee_id for g in found.grants if g.seen])
     return {
@@ -524,8 +525,9 @@ def _access(found: AccessList) -> dict[str, Any]:
                 "resend_wait_seconds": invite.resend_wait_seconds,
             }
             for invite in found.invites
+            if available
         ],
-        "invitations_available": invitations_available(),
+        "invitations_available": available,
     }
 
 
@@ -617,6 +619,9 @@ def accept_invitation(
     request: Request,
     person: Annotated[BusinessPerson, Depends(require_business_person)],
 ) -> dict[str, str]:
+    from argus.api.business_invite_delivery import require_invitations_available
+
+    require_invitations_available(request)
     grant_id = _access_store(request).accept_invite(
         person.person_id, str(body.space_id), str(invite_id)
     )
@@ -670,14 +675,13 @@ def give_access(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
     manager_only(request, context)
+    from argus.api.business_invite_delivery import require_invitations_available
 
+    require_invitations_available(request)
     response.headers.update(NO_STORE)
     store = _access_store(request)
     space_id, owner_id = context.scope.owner.space_id, context.scope.acting_person_id
     _require_named_business(request, space_id)
-    from argus.api.business_invite_delivery import require_invitations_available
-
-    require_invitations_available(request)
     try:
         created, found = store.give(
             space_id,
@@ -799,6 +803,9 @@ def revoke_access_invite(
     context: Annotated[BusinessContext, Depends(require_business_workspace)],
 ) -> Response:
     manager_only(request, context)
+    from argus.api.business_invite_delivery import require_invitations_available
+
+    require_invitations_available(request)
     store = _access_store(request)
     if not store.revoke_invite(
         context.scope.owner.space_id, context.scope.acting_person_id, str(invite_id)

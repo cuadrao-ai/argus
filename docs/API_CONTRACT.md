@@ -8194,7 +8194,7 @@ The stored setting is the only consent for a Business read, on every path: web u
 
 Receipt summary/detail add `activity:{state,unread,completion_cursor}` after canonical Business draft overlay. State is `saved_unread|reading|ready|read_failed|blocked|inactive`; blocked is reserved for a security denial. `GET /business/receipt-activity` returns server `reading_count`, `unread_count`, `presentation:working|unread|none`, `pending_review_count`, `ready_to_review_count`, `bandeja_listo_count`, `bandeja_attention_count`, `bandeja_eliminados_count` and `por_igualar_count`. A saved receipt counts as unread until this person opens it. A completed read has a new cursor and counts as unread until opened. Security-blocked receipts and context originals do not count. Existing completions before the migration baseline start read. A new completion on an older receipt is unread.
 
-The Bandeja's counts each have one meaning and one name. `unread_count` is new activity this person has not opened; the web shows it as the badge's activity dot, never as the Bandeja number. `pending_review_count` is every row the Bandeja lists, opened or not: each receipt that is neither `confirmed` nor `dismissed` and is not an email original, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source (the drafts `GET /business/captures?view=inbox` lists), plus each email the caller may read whose `standing` is not null (see email deliveries). `reading_count` also counts each email whose `standing` is `reading`, and `presentation` is `working` while any receipt or email is being read. An email's `standing` is `null` when it is no row of its own: it saved a new file (one no earlier email and no earlier upload brought), so that receipt is the row; it saved its own text as the original and no attachment, so that original is the row; or it settled with every saved file a repeat and nothing refused. Otherwise it is `reading` while the delivery is `received` or `processing` or any part is `pending`, and `no_receipt` once it settled and it is `rejected`, has no parts, or has a refused part. Mail from a blocked sender is `no_receipt`. Once a retry saves a new file, the email stops counting and that receipt counts instead, so nothing counts twice. `ready_to_review_count` is the "por revisar" number, the web's `porRevisar` rule: each receipt that is not `confirmed`, not `dismissed`, not an email original, not still being read (`queued`, `preparing`, `read_pending`, or `activity.state` `reading`) and whose `attention` is not `unreadable`, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source, one per draft. An email never counts here, whatever its `standing`. `por_igualar_count` is the Transacciones "Por igualar" number: every bank movement whose state is `sugerencia` or `falta_comprobante` plus every `sin_movimiento` document, from any period, by the movements read rule (`docs/contracts/business-bank-matching.md`). It is null while bank matching is off. `GET /business/email/deliveries`, `/{id}` and `/inbox` return `standing` on each delivery. `GET /business/receipts` returns the same object as `activity` for either view, and `GET /business/overview` returns the same `ready_to_review_count` from the same server projection. The sidebar badge and the Resumen's "En tu bandeja" render `pending_review_count`. An unknown count renders no number, never 0. The in-memory app keeps no notes and counts none. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}` carries `bandeja: {por_revisar, con_problema, leyendo}`, its membership in three buckets: `por_revisar` is the `ready_to_review_count` rule for that receipt, `con_problema` is true while the receipt is `needs_attention` and no count sums it, `leyendo` is the `reading_count` rule (its `activity.state` is `reading`). A `confirmed` or `dismissed` receipt and an email original have all three false. So `ready_to_review_count` equals the receipts flagged `por_revisar` plus the notes, and `reading_count` the receipts flagged `leyendo` plus the `reading` emails. The web renders the flags; it does not recompute them. `ReceiptActivityCounts` also carries `confirmed_count` and `dismissed_count`, the receipts that left the Bandeja each way (never the email original), counted over every receipt of the Business whichever `view` is read, so `view=inbox` says what it does not list and the web needs no second fetch of `view=all`.
+The Bandeja's counts each have one meaning and one name. `unread_count` is new activity this person has not opened; the web shows it as the badge's activity dot, never as the Bandeja number. `pending_review_count` is every row the Bandeja lists, opened or not: each receipt that is neither `confirmed` nor `dismissed` and is not an email original, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source (the drafts `GET /business/captures?view=inbox` lists), plus each email the caller may read whose `standing` is not null, while email receiving is available (see email deliveries). `reading_count` also counts each email whose `standing` is `reading`, and `presentation` is `working` while any receipt or email is being read. An email's `standing` is `null` when it is no row of its own: it saved a new file (one no earlier email and no earlier upload brought), so that receipt is the row; it saved its own text as the original and no attachment, so that original is the row; or it settled with every saved file a repeat and nothing refused. Otherwise it is `reading` while the delivery is `received` or `processing` or any part is `pending`, and `no_receipt` once it settled and it is `rejected`, has no parts, or has a refused part. Mail from a blocked sender is `no_receipt`. Once a retry saves a new file, the email stops counting and that receipt counts instead, so nothing counts twice. `ready_to_review_count` is the "por revisar" number, the web's `porRevisar` rule: each receipt that is not `confirmed`, not `dismissed`, not an email original, not still being read (`queued`, `preparing`, `read_pending`, or `activity.state` `reading`) and whose `attention` is not `unreadable`, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source, one per draft. An email never counts here, whatever its `standing`. `por_igualar_count` is the Transacciones "Por igualar" number: every bank movement whose state is `sugerencia` or `falta_comprobante` plus every `sin_movimiento` document, from any period, by the movements read rule (`docs/contracts/business-bank-matching.md`). It is null while bank matching is off. `GET /business/email/deliveries`, `/{id}` and `/inbox` return `standing` on each delivery. `GET /business/receipts` returns the same object as `activity` for either view, and `GET /business/overview` returns the same `ready_to_review_count` from the same server projection. The sidebar badge and the Resumen's "En tu bandeja" render `pending_review_count`. An unknown count renders no number, never 0. The in-memory app keeps no notes and counts none. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}` carries `bandeja: {por_revisar, con_problema, leyendo}`, its membership in three buckets: `por_revisar` is the `ready_to_review_count` rule for that receipt, `con_problema` is true while the receipt is `needs_attention` and no count sums it, `leyendo` is the `reading_count` rule (its `activity.state` is `reading`). A `confirmed` or `dismissed` receipt and an email original have all three false. So `ready_to_review_count` equals the receipts flagged `por_revisar` plus the notes, and `reading_count` the receipts flagged `leyendo` plus the `reading` emails. The web renders the flags; it does not recompute them. `ReceiptActivityCounts` also carries `confirmed_count` and `dismissed_count`, the receipts that left the Bandeja each way (never the email original), counted over every receipt of the Business whichever `view` is read, so `view=inbox` says what it does not list and the web needs no second fetch of `view=all`.
 
 One server module, `bandeja_group`, puts each Bandeja row in one group and gives it one label. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}`, each note of `GET /business/captures` and each delivery of `GET /business/email/deliveries`, `/{id}` and `/inbox` carries `bandeja_group: {group, reason, label, draft_id, version}`. `group` is `listo`, `attention`, `reading` or `eliminados`; it is null for a `confirmed` receipt, an unmarked `dismissed` receipt and an email original. A dismissed receipt with `resolution.deleted` belongs to `eliminados` and does not enter the open groups or counts. A `dismissed` receipt with no deleted mark is a legacy import's: it has no label and `GET /business/receipts` does not list it in either view, while `dismissed_count` still counts it. A receipt row is in `reading` while its own read is pending, while another original receipt on its open draft is being read, or while the Business read limit holds its read (`attention` `read_budget_day` or `read_budget_month`), and its `reason` is `reading`; a failed read is `attention`. A receipt whose one draft is being approved (`accepting`) is `listo` with null `draft_id` and `version`, so it shows as ready and a list approval cannot name it; naming it anyway is refused with `business_draft_not_open`. `reason` is null for `listo` and otherwise one word, and the first gap below names it. `draft_id` and `version` are what an approval of this row names; they are null while the row has no open draft.
 
@@ -10015,13 +10015,17 @@ person starts their space, every route below except POST `/space` answers 404
     when the person set none (the row then shows its `email`; #2219). Pending
     invitations expose the same shape for known and
     unknown recipient accounts. `invitations_available` matches
-    `GET /business/spaces`.
+    `GET /business/spaces`. While it is false, `invites` is empty and the bell
+    lists no invitation; saved invitations show again when it is true.
   - POST `/api/v1/business/access`, POST `/api/v1/business/access/invitations`,
-    and POST `/api/v1/business/access/invites/{id}/resend` answer 409
+    POST `/api/v1/business/access/invites/{id}/resend`, DELETE
+    `/api/v1/business/access/invites/{id}` and POST
+    `/api/v1/business/invitations/{invite_id}/accept` answer 409
     `business_invitations_unavailable` with `Cache-Control: no-store` while
-    `invitations_available` is false, before any invitation, idempotency,
-    expiry, supersedes, or delivery mutation. Auth, tenant, and manager checks
-    still run first. The three routes then answer 409 `business_name_required`
+    `invitations_available` is false, before any invitation, grant,
+    idempotency, expiry, supersedes, or delivery read or mutation. Auth,
+    tenant, and manager checks still run first. The first three routes then
+    answer 409 `business_name_required`
     while the Business has no name of its own, before any invitation or email.
     One rule says whether an invitation is alive, and every reader uses it:
     not accepted, not revoked, not expired, its Business open, and its inviter
@@ -10168,15 +10172,26 @@ accept path recorded.
   Which invitations are alive is the access store's one rule (`LIVE_INVITE`);
   an accepted, withdrawn or dead invitation is not listed. A person with no
   Business of their own may read it.
-- POST `/api/v1/business/notifications/read` takes `{ids: [<invitation id>]}`
-  and marks those of the caller's live invitations read. It returns
+  While WhatsApp receiving is available and the caller's own WhatsApp files wait
+  in Archivos sin negocio, one more item lists them: `{id, kind:
+  whatsapp_files_waiting, count, unread}`. `count` is the caller's
+  `whatsapp_held_files` rows in state `held`; the web never counts. One function
+  (`waiting_count`) gives both this `count` and `held_count` in GET
+  `/api/v1/whatsapp/link`. The item
+  lasts one waiting run, from a file held while none waited until none waits,
+  and `id` is that run's first held file. It is unread when the run starts; a
+  run that only grows or shrinks keeps its reading. A run sorts by its first
+  file's `held_at`, an invitation by the time it was sent.
+- POST `/api/v1/business/notifications/read` takes `{ids: [<notice id>]}`
+  and marks those of the caller's live notices read. It returns
   `{updated: <count newly read>}`. A replay keeps the first reading time. An id
-  that is not one of the caller's live invitations changes nothing.
+  that is not one of the caller's live notices changes nothing.
 - `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
   owns `notifications_available` in `GET /api/v1/business/spaces`, the route
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
-  read state is a `business_notifications` row per person and invitation.
+  read state is a `business_notifications` row per person and invitation, and
+  a `whatsapp_held_notice_reads` row per person naming the run they read.
   Enabled writers mirror pending senders for every active owner into that
   table. Invitation rows are read marks only. No route lists sender rows.
   A writer failure logs a safe classification and never fails the source action.
@@ -10285,16 +10300,16 @@ accept path recorded.
   the authenticated person's identity, including after a Business transfer.
   A missing address or linked number is setup state, not channel availability.
   The Business web context treats unknown or false as unavailable for channel
-  offers, preferences, sender management and new intake requests. Switching
-  Business clears capability and address state; historical delivery reads use
-  the newly selected Business's scope independently of receiving readiness.
-  Stored receipts retain their channel labels, source filters, original email
-  links, messages, search results and contribution to inbox counts. Historical
-  email reads remain authenticated and scope-checked while receiving is off,
-  including when no intake worker is running. No receiving client or worker is
-  started by a history read. The two WhatsApp revocation routes above remain
-  callable while off; intake setup and mutations still answer 404 while
-  unavailable.
+  offers, preferences, sender management, email reads and new intake requests.
+  It asks for no email route before the workspace answer arrives or while
+  email is unavailable; the Bandeja then lists no email row, and a link to an
+  email opens the Bandeja. Switching Business clears capability and address
+  state. Stored receipts keep their channel labels, source filters, messages
+  and search results. While email is unavailable, every route under
+  `/api/v1/business/email` answers 404 `email_intake_unavailable`, search lists
+  no email, and the inbox counts leave out email rows. The two WhatsApp
+  revocation routes above remain callable while off; intake setup and
+  mutations still answer 404 while unavailable.
 - Business email receiving (default off; `CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED`,
   `CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED`, `CUADRAO_BUSINESS_EMAIL_DOMAIN`,
   `RESEND_BUSINESS_API_KEY`, `CUADRAO_RESEND_WEBHOOK_SECRET`; the older
@@ -10326,13 +10341,11 @@ accept path recorded.
   - GET `/api/v1/business/email` returns
     `{enabled, receiving_address, alias, review_required}`: current
     address readiness for the caller's Business, not channel availability or
-    provider health. Address setup/readiness, alias selection, sender management,
-    retries and the receiving webhook answer 404 `email_intake_unavailable`
-    while the shared availability check is false. GET `/inbox`, `/deliveries`
-    and `/deliveries/{delivery_id}` under `/api/v1/business/email` instead read
-    stored history with the caller's normal Business access. They remain
-    available while receiving is off, with `retryable: false`; historical
-    receipt metadata, search and inbox counts use the same history reader.
+    provider health. Every route under `/api/v1/business/email` and the
+    receiving webhook answer 404 `email_intake_unavailable` while the shared
+    availability check is false, before the session is checked. That includes
+    GET `/inbox`, `/deliveries` and `/deliveries/{delivery_id}`; stored
+    deliveries stay saved and show again when receiving is back on.
     With availability true and no address, this read succeeds with
     `enabled: false` and `receiving_address: null`, allowing setup. `alias` is null
     and `review_required` is false when no usable route exists.

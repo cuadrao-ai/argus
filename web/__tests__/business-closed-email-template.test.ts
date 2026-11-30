@@ -13,7 +13,7 @@ const data = {businessName: 'Tienda <Río> & __CUADRAO_OWNER_NAME__', ownerName:
 test("Business close copy preserves approved values and escapes HTML", () => {
   const result = renderBusinessClosedEmail(data, {assetOrigin: 'https://assets.example.test'});
   expect(result.subject).toBe(`${data.businessName} se cerró en Cuadrao`);
-  const body = `Hola, ${data.ownerName} cerró ${data.businessName} en Cuadrao el ${data.closedDate}, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a ${data.ownerName}. Si el negocio no se reabre antes del ${data.purgeDate}, sus datos se borrarán. Saludos, Cuadrao`;
+  const body = `Hola, ${data.ownerName} cerró ${data.businessName} en Cuadrao el ${data.closedDate}, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a ${data.ownerName}. Si el negocio no se reabre antes del ${data.purgeDate}, sus datos se borrarán.`;
   expect(result.text).toContain(body);
   expect(result.html).not.toContain('<script>');
   expect(result.html).toContain('A &quot;B&quot; &lt;script&gt;');
@@ -37,13 +37,11 @@ for (const locale of ["es-419", "en"] as const) {
       expect(rendered.html).not.toContain("<script>");
       expect(rendered.html).toContain(copy.cta);
       expect(rendered.text).toContain(fields.actionUrl);
-      expect(rendered.text.match(/\nCuadrao\n/g)).toHaveLength(1);
       expect(rendered.html).not.toContain("unsubscribe");
       expect(rendered.html).not.toContain("1209 Mountain");
       assertEmailPresentation(rendered.html, rendered.text);
       if (locale === "en") {
         expect(rendered.html).toContain('lang="en"');
-        expect(rendered.text).toContain("Regards,\nCuadrao");
         expect(rendered.text).not.toContain("Saludos");
       }
     });

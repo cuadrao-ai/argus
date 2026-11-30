@@ -1,11 +1,14 @@
 from fastapi import HTTPException, Response
 
 from argus.api.business_spaces import business_access
-from argus.api.documents import NO_STORE
+from argus.api.documents import NO_STORE, documents_service
+from argus.api.whatsapp import whatsapp_receiving_available
 from argus.domain.business.access import InMemoryAccessStore, PostgresAccessStore
 from argus.domain.business.notifications.config import notifications_available
+from argus.domain.business.notifications.held import HeldRun, waiting_run
 from argus.domain.business.notifications.inbox import ReadMarks
 from argus.domain.business.notifications.store import PostgresNotificationStore
+from argus.domain.ingestion.whatsapp.held import held_files
 
 
 def require_notifications(response: Response) -> None:
@@ -25,3 +28,13 @@ def read_marks(access: InMemoryAccessStore | PostgresAccessStore) -> ReadMarks:
     if isinstance(access, InMemoryAccessStore):
         return access.notifications
     return PostgresNotificationStore(access.pool)
+
+
+def held_run(person_id: str) -> HeldRun | None:
+    """The person's WhatsApp files waiting for a Business. None while WhatsApp
+    receiving is off: Ajustes then has no WhatsApp section to open."""
+
+    documents = documents_service()
+    if documents is None or not whatsapp_receiving_available():
+        return None
+    return waiting_run(held_files(documents.store).list_for_user(person_id))

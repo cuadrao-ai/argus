@@ -164,7 +164,8 @@ type Frame = { onClose: () => void; onBack?: () => void; backLabel?: string };
 type Issued = { code: WhatsAppLinkCode; seconds: number; expired: boolean; language: ArgusLanguage; token: string };
 const remaining = (expires: string) => Math.max(0, Math.ceil((Date.parse(expires) - Date.now()) / 1000));
 
-export default function WhatsAppLinkModal(frame: Frame) {
+/** `heldFiles` opens straight on Archivos sin negocio, as the bell's notice asks. */
+export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame & { heldFiles?: boolean }) {
   const { t, i18n } = useTranslation();
   const inWindow = useInSettingsWindow();
   const business = useContext(BusinessContext);
@@ -172,18 +173,20 @@ export default function WhatsAppLinkModal(frame: Frame) {
   const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(null);
   const status = answer?.language === language ? answer.status : null;
   const [refresh, setRefresh] = useState(0);
+  const [listOpen, setListOpen] = useState(heldFiles);
+  // The server's count until the list reports its own; none while neither has answered.
   const [listCount, setListCount] = useState<number | null>(null);
   const heldButton = useRef<HTMLButtonElement>(null);
   const sectionBody = useRef<HTMLDivElement>(null);
-  const listOpen = listCount !== null;
   const heldLabel = t(key("held_title"));
-  const listTitle = useMemo(() => listCount === null ? null : <>
-    {heldLabel}{listCount > 0 && <span className={`ml-2 align-middle ${countChip}`}>{listCount}</span>}
-  </>, [heldLabel, listCount]);
+  const listTitle = useMemo(() => listOpen ? <>
+    {heldLabel}{listCount ? <span className={`ml-2 align-middle ${countChip}`}>{listCount}</span> : null}
+  </> : null, [heldLabel, listOpen, listCount]);
   function backToLink() {
     if (listCount !== null) {
       setAnswer(current => current && { ...current, status: { ...current.status, held_count: listCount } });
     }
+    setListOpen(false);
     setListCount(null);
     setRefresh(value => value + 1);
     requestAnimationFrame(() => (heldButton.current ?? sectionBody.current)?.focus());
@@ -303,7 +306,7 @@ export default function WhatsAppLinkModal(frame: Frame) {
       </div>
     </SettingsSurface>;
   }
-  const heldRow = status && <HeldFilesRow count={status.held_count} buttonRef={heldButton} onOpen={() => setListCount(status.held_count)} />;
+  const heldRow = status && <HeldFilesRow count={status.held_count} buttonRef={heldButton} onOpen={() => { setListCount(status.held_count); setListOpen(true); }} />;
   const cancel = <button type="button" className={secondaryButtonClass} onClick={() => { setIssued(null); setProblem(null); }}>{t(key("cancel"))}</button>;
   const create = (label: string) => <button type="button" disabled={busy || !status?.disclosure || !status.disclosure_token} className={primaryButtonClass} onClick={createCode}>{t(key(label))}</button>;
   const blocked = problem === "setup_required" || status?.receiving_businesses.length === 0;
