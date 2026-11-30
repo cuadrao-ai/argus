@@ -113,7 +113,9 @@ eligible Businesses at capture.
   `src/argus/domain/ingestion/whatsapp/routing.py` then compares the issuer and
   buyer RNC or cédula from that read with the sender's eligible Businesses
   only. One match places the file and its read in that Business. A sale matches
-  the issuer's Business and a purchase matches the buyer's Business.
+  the issuer's Business and a purchase matches the buyer's Business. A read the
+  Bandeja would label «No se pudo leer» is never placed by an RNC it shows. The
+  file waits as `read_failed`.
 - **None.** The file is held unread, with no read.
 
 ## Held files
@@ -130,7 +132,7 @@ appear in the document list. The row's `reason` is one of these:
 | `two_matches` | More than one eligible Business matches. |
 | `no_eligible_business` | The sender had no eligible Business, so the file was not read. |
 | `held_read_cap` | The held read count for the day is spent. The read runs again the next Santo Domingo day. |
-| `read_failed` | The read failed, or the link ended before the read started. |
+| `read_failed` | The read failed or found nothing to read, or the link ended before the read started. |
 
 The held read count allows `CUADRAO_WHATSAPP_HELD_READS_PER_DAY` reads per
 person per Santo Domingo day (default 100). It counts only reads whose Business

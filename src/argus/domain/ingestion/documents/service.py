@@ -1375,14 +1375,19 @@ class DocumentsService:
         *,
         new_delivery: bool,
     ) -> tuple[str, DocumentOutcome] | None:
+        from argus.domain.business.actions.mutations import read_refusal
         from argus.domain.business.document_type import buyer_tax_id, issuer_tax_id
+        from argus.domain.business.receipts import cant_read
         from argus.domain.ingestion.whatsapp.routing import route_document
         from argus.domain.ingestion.whatsapp.senders import postgres_senders
 
         grants = {
             g.space_id: g for g in postgres_senders(db).eligible_businesses(row.user_id)
         }
-        if new_delivery and len(grants) == 1:
+        if batch is not None and cant_read(read_refusal(batch)):
+            # The Business hand-off refuses this read, so placing it would fail.
+            route = "read_failed"
+        elif new_delivery and len(grants) == 1:
             route = BusinessSpace(next(iter(grants)))
         else:
             # A file held for a read must still match a fiscal party if another
