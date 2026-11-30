@@ -4,7 +4,6 @@ import { emailExpiry } from "./expiry";
 export async function renderResetPasswordEmail(recoveryUrl: string, expirySeconds: number, options: EmailLayoutOptions = {}) {
   const expires = emailExpiry(expirySeconds);
   return { subject: "Cambio de contraseña en Cuadrao", ...renderAccountEmail({
-    signOff: false,
     title: "Cambio de contraseña en Cuadrao",
     preheader: `Usa el enlace para crear una contraseña nueva. Vence en ${expires}.`,
     intro: [],
