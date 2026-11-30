@@ -38,6 +38,7 @@ from argus.domain.ingestion.documents.config import (
 )
 from argus.domain.ingestion.documents.failures import (
     READS_PAUSED,
+    FailureKind,
     alert_config,
     classify,
     held_back,
@@ -979,46 +980,12 @@ class DocumentsService:
             if failure.kind == "config":
                 alert_config(connection_id, code, error)
             try:
-                withdrawn = code == "document_reading_not_allowed"
-                # A withdrawn permission or a spent budget is not a failure:
-                # the receipt waits saved and unread, the budget with its reason.
-                unread = withdrawn or code in READ_BUDGET_REFUSALS
                 if requeue is not None:
                     # The draft stays claimed and shows as being read: the
                     # puller writes its next take once the lease is released.
                     error.requeue = requeue
                 else:
-                    if not unread:
-                        logger.warning(
-                            "document_read_failed connection_id={} code={} kind={}",
-                            *(connection_id, code, failure.kind),
-                        )
-                    if draft.source_available:
-                        self._update(
-                            user_id,
-                            draft,
-                            holder=holder,
-                            status="saved" if unread else "needs_attention",
-                            error_code=None if withdrawn else code,
-                            **({"consent": False} if unread else {}),
-                            source_available=code != "document_source_unavailable",
-                        )
-                    if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_enabled:
-                        if isinstance(self.store, PostgresDocumentStore):
-                            with PostgresHeldFiles(self.store).pool.connection() as db:
-                                db.execute(
-                                    "update public.whatsapp_held_files set reason=%s where user_id=%s"
-                                    " and connection_id=%s and state='held'",
-                                    ("held_read_cap" if code == HELD_READ_REFUSAL else "read_failed",
-                                     user_id, connection_id),
-                                )
-                    repo.record_failure(
-                        connection_id=connection_id,
-                        holder=holder,
-                        code=code,
-                        status="error",
-                        now=self.hub.clock(),
-                    )
+                    self._settle_failed_read(connection, draft, holder, code, failure.kind)
             except (ConnectionNotFound, DocumentServiceError):
                 pass
             business_id = space_id(scope)
@@ -1093,6 +1060,55 @@ class DocumentsService:
         ):
             raise DocumentServiceError("document_lease_lost", retryable=True)
         return draft, attached
+
+    def _settle_failed_read(
+        self,
+        connection: SourceConnection,
+        draft: DocumentDraft,
+        holder: str,
+        code: str,
+        kind: FailureKind,
+    ) -> DocumentDraft:
+        """The one place a read that ended on ``code`` settles: the draft shows
+        why, and the connection records the failure."""
+        user_id, connection_id = connection.user_id, connection.id
+        withdrawn = code == "document_reading_not_allowed"
+        # A withdrawn permission or a spent budget is not a failure:
+        # the receipt waits saved and unread, the budget with its reason.
+        unread = withdrawn or code in READ_BUDGET_REFUSALS
+        if not unread:
+            logger.warning(
+                "document_read_failed connection_id={} code={} kind={}",
+                *(connection_id, code, kind),
+            )
+        settled = draft
+        if draft.source_available:
+            settled = self._update(
+                user_id,
+                draft,
+                holder=holder,
+                status="saved" if unread else "needs_attention",
+                error_code=None if withdrawn else code,
+                **({"consent": False} if unread else {}),
+                source_available=code != "document_source_unavailable",
+            )
+        if is_held(draft) and not withdrawn and load_whatsapp_settings().intake_enabled:
+            if isinstance(self.store, PostgresDocumentStore):
+                with PostgresHeldFiles(self.store).pool.connection() as db:
+                    db.execute(
+                        "update public.whatsapp_held_files set reason=%s where user_id=%s"
+                        " and connection_id=%s and state='held'",
+                        ("held_read_cap" if code == HELD_READ_REFUSAL else "read_failed",
+                         user_id, connection_id),
+                    )
+        self.hub.connections.record_failure(
+            connection_id=connection_id,
+            holder=holder,
+            code=code,
+            status="error",
+            now=self.hub.clock(),
+        )
+        return settled
 
     def _charge_held_read(
         self, user_id: str, draft: DocumentDraft, holder: str, attempt_id: str | None
@@ -1611,6 +1627,8 @@ class DocumentsService:
         batch: ExtractionBatch | None,
     ) -> DocumentOutcome:
         from argus.api.documents import record_dispatch_preparation
+        from argus.domain.business.actions.mutations import read_refusal
+        from argus.domain.business.authority import ActionError
 
         scope, owner = BusinessSpace(grant.space_id), grant.owner_id
         permission = self._business_permission(scope, owner)
@@ -1666,14 +1684,18 @@ class DocumentsService:
         ):
             raise DocumentServiceError("document_lease_lost", retryable=True)
         job = self.store.job(user_id=owner, connection_id=target)
-        draft, _ = self._finish_read(
-            connection,
-            self._stored_draft(connection),
-            rebound,
-            holder,
-            job.attempt_id,
-            True,
-        )
+        draft = self._stored_draft(connection)
+        try:
+            draft, _ = self._finish_read(
+                connection, draft, rebound, holder, job.attempt_id, True
+            )
+        except ActionError as error:
+            # A saved read the hand-off refuses lands as a refused web read does.
+            if error.code != read_refusal(rebound):
+                raise
+            draft = self._settle_failed_read(
+                connection, draft, holder, error.code, classify(error).kind
+            )
         self.hub.connections.release(connection_id=target, holder=holder)
         return DocumentOutcome(
             target, result.replayed, len(rebound.candidates), draft.status
