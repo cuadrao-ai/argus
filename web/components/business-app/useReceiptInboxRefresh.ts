@@ -2,24 +2,25 @@
 
 import { useEffect, useRef } from "react";
 import type { ReceiptActivityCounts, ReceiptSummary } from "@/lib/business-api";
-import type { PollClock } from "./receipt-read-poll";
 import type { BusinessDataSource } from "./business-data";
 
 export const RECEIPT_DISCOVERY_MS = 15000;
 export const RECEIPT_READING_MS = 5000;
 const MAX_REFRESH_DELAY_MS = 60000;
+/** The server's clock may run behind the browser's, so the check at a named moment waits this long past it. */
+const DUE_MARGIN_MS = 1000;
+type PollClock = (fn: () => void, ms: number) => () => void;
 const realClock: PollClock = (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); };
-type Page = { items: ReceiptSummary[]; activity: ReceiptActivityCounts | null; version?: string | null };
-type Lists = { inbox: ReceiptSummary[] | null; receiptActivity?: ReceiptActivityCounts | null; listVersion?: string | null; listChanges?: number; listChecks?: number };
+type Page = { items: ReceiptSummary[]; activity: ReceiptActivityCounts | null; version?: string | null; due_at?: string | null };
+type Lists = { inbox: ReceiptSummary[] | null; receiptActivity?: ReceiptActivityCounts | null; listVersion?: string | null; listDueAt?: string | null; listChanges?: number; listChecks?: number };
 
-/**
- * What an answered check leaves behind. The items, the counts and their version change together, so the next check
- * names what the screen shows. Every answer is counted, also "nothing changed": a list that reads on its own and
- * failed has no other signal to ask again.
- */
 export function afterListCheck<Held extends Lists>(held: Held, page: Page | null): Held {
   const checked = { ...held, listChecks: (held.listChecks ?? 0) + 1 };
-  return page ? { ...checked, inbox: page.items, receiptActivity: page.activity, listVersion: page.version ?? null, listChanges: (held.listChanges ?? 0) + 1 } : checked;
+  return page ? { ...checked, inbox: page.items, receiptActivity: page.activity, listVersion: page.version ?? null, listDueAt: page.due_at ?? null, listChanges: (held.listChanges ?? 0) + 1 } : checked;
+}
+
+export function afterVersionCheck<Held extends Lists>(held: Held, page: Page | null): Held {
+  return { ...afterListCheck(held, page), inbox: held.inbox, receiptActivity: held.receiptActivity };
 }
 
 /**
@@ -28,9 +29,9 @@ export function afterListCheck<Held extends Lists>(held: Held, page: Page | null
  * server says nothing changed. A reload (`epoch`) drops a check in flight: the
  * reload asked later, so its answer is the one to show.
  */
-export function useReceiptInboxRefresh({ source, active, reading, businessKey, known = null, epoch = 0, onRefresh, clock = realClock }: {
+export function useReceiptInboxRefresh({ source, active, reading, businessKey, known = null, due = null, epoch = 0, onRefresh, clock = realClock }: {
   source: BusinessDataSource; active: boolean; reading: boolean; businessKey: string | null;
-  known?: string | null; epoch?: number;
+  known?: string | null; due?: string | null; epoch?: number;
   onRefresh: (page: Page | null) => void; clock?: PollClock;
 }) {
   const latest = useRef(onRefresh);
@@ -45,10 +46,13 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
     let request: AbortController | null = null;
     const eligible = active || reading;
     const visible = () => document.visibilityState !== "hidden";
+    const dueAt = due === null ? Number.NaN : Date.parse(due) + DUE_MARGIN_MS;
     const schedule = () => {
       cancel();
       const interval = reading ? RECEIPT_READING_MS : RECEIPT_DISCOVERY_MS;
-      if (current && visible() && eligible) cancel = clock(() => void refresh(), Math.min(interval * 2 ** failures.current, MAX_REFRESH_DELAY_MS));
+      const wait = Math.min(interval * 2 ** failures.current, MAX_REFRESH_DELAY_MS);
+      const untilDue = dueAt - Date.now();
+      if (current && visible() && eligible) cancel = clock(() => void refresh(), untilDue >= 0 ? Math.min(wait, untilDue) : wait);
     };
     const refresh = async () => {
       if (!current || !visible() || request) return;
@@ -82,5 +86,5 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [source, active, reading, businessKey, epoch, clock]);
+  }, [source, active, reading, businessKey, epoch, due, clock]);
 }

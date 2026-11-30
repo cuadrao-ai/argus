@@ -50,19 +50,20 @@ async function mount(paged: boolean, listVersion: string | null = "version-1") {
       context = { ...context, records: { ...context.records, listChecks: (context.records.listChecks ?? 0) + 1, ...next } };
       await render();
     },
+    reloaded: async () => { context = { ...context, revision: context.revision + 1 }; await render(); },
   };
 }
 
 for (const paged of [true, false]) {
   const method = paged ? "receiptPage" : "receipts";
 
-  test(`${method}: a new list version updates Todos while the inbox stays identical`, async () => {
+  test(`${method}: a change the list check reports updates Todos while the inbox stays identical`, async () => {
     const page = await mount(paged);
     const inbox = page.inbox();
     assert.match(page.titles(), /Recibo aceptado/);
     assert.equal(page.reads(), 1);
     page.editAccepted();
-    await page.tick({ listVersion: "version-2" });
+    await page.tick({ listVersion: "version-2", listChanges: 1 });
     assert.strictEqual(page.inbox(), inbox);
     assert.match(page.titles(), /Recibo corregido/);
     assert.doesNotMatch(page.titles(), /Recibo aceptado/);
@@ -70,26 +71,26 @@ for (const paged of [true, false]) {
     assert.equal(page.host.querySelector('[role="status"], [role="progressbar"]'), null, "refresh stays quiet");
   });
 
-  test(`${method}: the same list version costs no extra Todos read`, async () => {
-    const page = await mount(paged);
+  for (const listVersion of ["version-1", null]) test(`${method}: with ${listVersion ? "a" : "no"} list version, nothing but a reported change reads Todos again`, async () => {
+    const page = await mount(paged, listVersion);
     page.editAccepted();
     await page.tick();
     await page.tick({ inbox: page.inbox()!.map(row => ({ ...row })) });
     assert.equal(page.reads(), 1, "answered checks and new array identities do not re-read");
     await page.tick({ inbox: page.inbox()!.map(row => ({ ...row, title: "Cambio en inbox", merchant: "Cambio en inbox" })) });
-    assert.equal(page.reads(), 1, "inbox content is not a second trigger when a version exists");
+    assert.equal(page.reads(), 1, "the list compares no content of its own");
+    await page.tick({ listVersion: "version-2" });
+    assert.equal(page.reads(), 1, "a version the check did not report as a change is no change");
     assert.match(page.titles(), /Recibo aceptado/, "Todos still comes from the all response");
     assert.doesNotMatch(page.titles(), /Cambio en inbox|Recibo corregido/);
   });
 
-  test(`${method}: an unversioned fixture keeps the inbox-content fallback`, async () => {
-    const page = await mount(paged, null);
+  test(`${method}: a reload reads Todos once, though its answer names a new version`, async () => {
+    const page = await mount(paged);
     page.editAccepted();
-    await page.tick({ inbox: page.inbox()!.map(row => ({ ...row })) });
-    assert.equal(page.reads(), 1);
-    await page.tick({ inbox: page.inbox()!.map(row => ({ ...row, title: "Cambio en inbox", merchant: "Cambio en inbox" })) });
+    await page.reloaded();
+    await page.tick({ listVersion: "version-2" });
     assert.equal(page.reads(), 2);
     assert.match(page.titles(), /Recibo corregido/);
-    assert.doesNotMatch(page.titles(), /Cambio en inbox/, "the fallback triggers a read; it never supplies Todos rows");
   });
 }

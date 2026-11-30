@@ -4138,7 +4138,6 @@
       "prepare_failed": "We couldn't start preparation. Your receipt is saved. Try again.",
       "reading_off": "Turn on reading and try again.",
       "preparing": "Reading your receipt. You can leave this page; the result will wait in your inbox.",
-      "poll_stopped": "Still reading. Check the current record to see the latest state.",
       "saved_prepare_only": "Saved, unread. Press “Prepare with AI” so Cuadrao reads it.",
       "saved_waiting": "Saved, unread.",
       "date": "Date",

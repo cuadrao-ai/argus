@@ -120,8 +120,6 @@ function ReceptionWorkspace() {
   const applyFilters = (next: ReceptionFiltersValue) => { setFilters(next); setSelectedIds([]); setPage(1); };
   const [query, setQuery] = useState(returnPosition?.query ?? "");
   const [preferences, setPreferences] = useReceptionPreferences();
-  // Unversioned fixtures and mocks keep their inbox-content trigger; the server's version owns live changes.
-  const listChange = records.listVersion ?? JSON.stringify(records.inbox);
   useEffect(() => {
     let current = true;
     const controller = new AbortController();
@@ -130,7 +128,7 @@ function ReceptionWorkspace() {
       if (current) setLoaded(previous => ({ scope, source, items: previous?.scope === scope && previous.source === source ? previous.items : [], failure: loadFailure(error) }));
     });
     return () => { current = false; controller.abort(); };
-  }, [source, scope, revision, attempt, listChange]);
+  }, [source, scope, revision, attempt, records.listChanges]);
   const arrivals = loaded?.scope === scope && loaded.source === source ? loaded : null;
   const arrivalsDown = !!arrivals?.failure;
   const sourcesDown = (["notes", "emails"] as const).filter(key => { const failure = key === "notes" ? records.notesFailure : records.emailsFailure; return failure && !failure.refused; });

@@ -14,7 +14,7 @@ import ReceiptReadNotice from "./ReceiptReadNotice";
 import DossierReadFields from "./dossier/DossierReadFields";
 import DossierReadFailure, { ReadStateDelete } from "./dossier/DossierReadFailure";
 import { rebindAndPrepare } from "./receipt-rebind";
-import { useReceiptReadPoll } from "./receipt-read-poll";
+import { useReceiptReadFollow } from "./receipt-read-follow";
 import type { DossierTab } from "./dossier-attention";
 import DossierDetails from "./dossier/DossierDetails";
 import DossierDocument from "./dossier/DossierDocument";
@@ -69,7 +69,7 @@ function LoadFailure({ reference, onRetry }: { reference: string; onRetry: () =>
 
 function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCard?: DossierDetailsCard }) {
   const { t } = useTranslation();
-  const { source, reload, openPanel, revision, panel, actions, chosen } = useBusiness();
+  const { source, reload, openPanel, revision, panel, actions, chosen, records } = useBusiness();
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
@@ -124,19 +124,16 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const { canPrepare, canApprove } = detail ? receiptReviewAccess(detail) : { canPrepare: false, canApprove: false };
   // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
   const waitingForAi = readingNow(detail);
-  const [readStalled, setReadStalled] = useState(false);
-  // The read settles on the server; this page asks again until it has, so the same page moves on.
-  useReceiptReadPoll({
+  useReceiptReadFollow({
     source,
     receiptId,
     pending: waitingForAi,
-    onSettled: (next) => {
+    listChanges: records.listChanges ?? 0,
+    listChecks: records.listChecks ?? 0,
+    onRead: (next) => {
       setDetail(next);
-      setUnprepared(false);
-      setReadStalled(false);
-      reload();
+      if (!readingNow(next)) setUnprepared(false);
     },
-    onStalled: () => setReadStalled(true),
   });
 
   const retry = () => { setFailure(null); setAttempt((value) => value + 1); };
@@ -315,12 +312,6 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       <ReceiptShortcutRegistration actions={moves} />
       {frame(
         <DossierReadFields wait="reading">
-          {readStalled ? (
-            <div role="status" data-testid="receipt-read-stalled" className="text-[15px] leading-[22px] text-[#56635e] dark:text-white/70">
-              <p>{t("business.review.poll_stopped", "Still reading. Check the current record to see the latest state.")}</p>
-              <button type="button" disabled={busy !== null} className={`${secondaryButtonClass} mt-3`} onClick={() => void refresh()}>{t("business.dossier.refresh", "Check current record")}</button>
-            </div>
-          ) : null}
           {detail.activity?.state === "reading" ? <ReceiptReadingControl /> : null}
         </DossierReadFields>,
       )}
