@@ -14,7 +14,7 @@ import ReceiptReadNotice from "./ReceiptReadNotice";
 import DossierReadFields from "./dossier/DossierReadFields";
 import DossierReadFailure, { ReadStateDelete } from "./dossier/DossierReadFailure";
 import { rebindAndPrepare } from "./receipt-rebind";
-import { useReceiptReadPoll } from "./receipt-read-poll";
+import { useReceiptReadFollow } from "./receipt-read-follow";
 import type { DossierTab } from "./dossier-attention";
 import DossierDetails from "./dossier/DossierDetails";
 import DossierDocument from "./dossier/DossierDocument";
@@ -39,15 +39,20 @@ function readingNow(receipt: ReceiptDetail | null): boolean {
   return receipt?.bandeja?.leyendo === true && receipt.attention !== "read_budget_day" && receipt.attention !== "read_budget_month";
 }
 
-type ReadView = { detail: ReceiptDetail | null; readLanded: boolean };
+/** What the open record shows: the last read that landed, and the reference of a load that failed after it. */
+type ReadView = { detail: ReceiptDetail | null; readLanded: boolean; failure: string | null };
+type ReadEvent = { landed: ReceiptDetail } | { failure: string | null };
 type RecoveryAction = { key: string; label: string; run: () => void | Promise<void>; testId?: string; icon?: typeof RotateCcw };
 
-function showReceipt(previous: ReadView, detail: ReceiptDetail): ReadView {
+function readView(previous: ReadView, event: ReadEvent): ReadView {
+  if ("failure" in event) return { ...previous, failure: event.failure };
+  const detail = event.landed;
   const sameReceipt = previous.detail?.id === detail.id;
   const readLanded = Boolean(sameReceipt && detail.draft_id && (
     readingNow(previous.detail) || (previous.readLanded && previous.detail?.draft_id === detail.draft_id)
   ));
-  return { detail, readLanded };
+  // The record a read brought is newer than any load error, so every read that lands takes the error away here.
+  return { detail, readLanded, failure: null };
 }
 
 /** A record that did not load: the shared retry line and its reference. */
@@ -69,14 +74,12 @@ function LoadFailure({ reference, onRetry }: { reference: string; onRetry: () =>
 
 function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCard?: DossierDetailsCard }) {
   const { t } = useTranslation();
-  const { source, reload, openPanel, revision, panel, actions, chosen } = useBusiness();
+  const { source, reload, openPanel, revision, panel, actions, chosen, records } = useBusiness();
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
   const consent = useBusinessConsent();
-  const [{ detail, readLanded }, setDetail] = useReducer(showReceipt, { detail: null, readLanded: false });
-  // The reference of the last load that failed.
-  const [failure, setFailure] = useState<string | null>(null);
+  const [{ detail, readLanded, failure }, setView] = useReducer(readView, { detail: null, readLanded: false, failure: null });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<"prepare" | "rebind" | "refresh" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -90,51 +93,47 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   // A receipt that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   const loadFailed = (error: unknown) => {
     if (!recordGone(error)) {
-      setFailure(referenceCode(error));
+      setView({ failure: referenceCode(error) });
       return;
     }
     openPanel({ kind: origin?.list ?? "inbox" });
     showToast({ kind: "info", text: t("business.review.gone") });
   };
   const onLoadFailed = useEffectEvent(loadFailed);
+  // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
+  const waitingForAi = readingNow(detail);
+  const { begin, stalled: readStalled } = useReceiptReadFollow({
+    source,
+    receiptId,
+    pending: waitingForAi,
+    records,
+    onRead: (next) => {
+      setView({ landed: next });
+      if (!readingNow(next)) setUnprepared(false);
+    },
+  });
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    const read = begin();
     source
       .receipt(receiptId, controller.signal)
       .then((next) => {
-        if (cancelled) return;
-        setDetail(next);
-        setFailure(null);
+        if (cancelled || !read.lands()) return;
+        setView({ landed: next });
       })
       .catch((error: unknown) => {
-        if (!cancelled) onLoadFailed(error);
+        if (!cancelled && !read.stale()) onLoadFailed(error);
       });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [receiptId, source, revision, attempt]);
+  }, [receiptId, source, revision, attempt, begin]);
 
   const { canPrepare, canApprove } = detail ? receiptReviewAccess(detail) : { canPrepare: false, canApprove: false };
-  // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
-  const waitingForAi = readingNow(detail);
-  const [readStalled, setReadStalled] = useState(false);
-  // The read settles on the server; this page asks again until it has, so the same page moves on.
-  useReceiptReadPoll({
-    source,
-    receiptId,
-    pending: waitingForAi,
-    onSettled: (next) => {
-      setDetail(next);
-      setUnprepared(false);
-      setReadStalled(false);
-      reload();
-    },
-    onStalled: () => setReadStalled(true),
-  });
 
-  const retry = () => { setFailure(null); setAttempt((value) => value + 1); };
+  const retry = () => { setView({ failure: null }); setAttempt((value) => value + 1); };
   const openDraft = unprepared ? null : detail?.draft_id ?? null;
   // An open dossier stays mounted through a failed refetch: its rows hold what the person typed.
   if (failure !== null && !openDraft) {
@@ -216,7 +215,9 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     setProblem(null);
     try {
       await source.prepareReceipt(detail.id);
-      setDetail(await source.receipt(detail.id));
+      const read = begin();
+      const next = await source.receipt(detail.id);
+      if (read.lands()) setView({ landed: next });
       setUnprepared(false);
       reload();
     } catch (error) {
@@ -237,8 +238,10 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     }
     setBusy("rebind");
     setProblem(null);
+    // The bind's answers count as one read that began here: a read sent before the bind never lands over them.
+    const read = begin();
     try {
-      await rebindAndPrepare(source, detail.id, setDetail);
+      await rebindAndPrepare(source, detail.id, (next) => { if (read.lands()) setView({ landed: next }); });
       setUnprepared(false);
       reload();
     } catch {
@@ -251,13 +254,14 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const refresh = async () => {
     const asked = receiptId;
     setBusy("refresh");
+    const read = begin();
     try {
       const next = await source.receipt(detail.id);
-      if (!shown(asked)) return;
-      setDetail(next);
+      if (!shown(asked) || !read.lands()) return;
+      setView({ landed: next });
       setUnprepared(false);
     } catch (error) {
-      if (shown(asked)) loadFailed(error);
+      if (shown(asked) && !read.stale()) loadFailed(error);
     } finally {
       setBusy(null);
     }

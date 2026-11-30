@@ -60,10 +60,12 @@ async function mount(language: "es-419" | "en" = "es-419", panel: BusinessContex
     start: async () => { await render(); await wait(); },
     breakRead: (error: Error) => { read.failure = error; },
     healRead: () => { read.failure = null; },
-    /** The poll hands a new array each tick; the content is the same unless `next` says otherwise. */
+    /** An answered check hands a new array each tick; with `next` it reported a change and brought those rows. */
     tick: async (next?: ReceiptSummary[]) => {
       if (next) receipts = next;
-      context = { ...context, records: { ...context.records, inbox: receipts.map(item => ({ ...item })) } };
+      const records = context.records;
+      const changed = next ? { listChanges: (records.listChanges ?? 0) + 1 } : {};
+      context = { ...context, records: { ...records, inbox: receipts.map(item => ({ ...item })), listChecks: (records.listChecks ?? 0) + 1, ...changed } };
       await render(); await wait();
     },
     /** A check the server answered with nothing new: the lists stay the same objects and only the count of checks moves. */
@@ -79,16 +81,16 @@ async function mount(language: "es-419" | "en" = "es-419", panel: BusinessContex
 const serverError = () => Object.assign(new Error("API error 500"), { status: 500, code: "internal_error" });
 const offlineError = () => new TypeError("Failed to fetch");
 
-test("a healthy list re-reads only when the poll carries changed content", async () => {
+test("a healthy list re-reads only when the check reports a change", async () => {
   const page = await mount();
   await page.start();
   assert.equal(page.alert(), null);
   assert.equal(page.allReads(), 1, "one full read on arrival");
   await page.tick();
   await page.tick();
-  assert.equal(page.allReads(), 1, "ticks with the same content do not re-read");
+  assert.equal(page.allReads(), 1, "checks with nothing new do not re-read");
   await page.tick([...page.receipts(), page.receipt("dos")]);
-  assert.equal(page.allReads(), 2, "a changed tick re-reads once");
+  assert.equal(page.allReads(), 2, "a reported change re-reads once");
   assert.equal(page.titles().length, 2, "the new arrival is in the list");
 });
 

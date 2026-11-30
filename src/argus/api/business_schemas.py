@@ -483,6 +483,7 @@ class ReceiptDetail(ReceiptSummary):
 class ReceiptPage(_Wire):
     items: list[ReceiptSummary]
     activity: ReceiptActivityCounts | None = None
+    due_at: datetime | None = None
 
 
 class ConfirmBody(_Wire):

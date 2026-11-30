@@ -25,6 +25,7 @@ import { useListosApproval } from "./useListosApproval";
 import type { ListoTarget } from "./reception-approval";
 import ReceptionAddMenu from "./ReceptionAddMenu";
 import { useListArrivals } from "../foundation/list-arrivals";
+import { useListFollow } from "../list-follow";
 import { barSearchAvailable, useLendListSearch } from "../foundation/list-search";
 import ReceptionFilters, { ReceptionFilterChips } from "./ReceptionFilters";
 import { emptyReceptionFilters, receptionFilterMatches, receptionArrivedInPeriod, type SenderOption, type ReceptionFiltersValue } from "./reception-filters";
@@ -120,18 +121,23 @@ function ReceptionWorkspace() {
   const applyFilters = (next: ReceptionFiltersValue) => { setFilters(next); setSelectedIds([]); setPage(1); };
   const [query, setQuery] = useState(returnPosition?.query ?? "");
   const [preferences, setPreferences] = useReceptionPreferences();
-  // Unversioned fixtures and mocks keep their inbox-content trigger; the server's version owns live changes.
-  const listChange = records.listVersion ?? JSON.stringify(records.inbox);
+  const { begin, owed } = useListFollow(records);
   useEffect(() => {
     let current = true;
     const controller = new AbortController();
-    const request = source.receiptPage ? source.receiptPage("all", controller.signal).then(page => page.items) : source.receipts("all");
-    void request.then(items => { if (current) setLoaded({ scope, source, items, failure: null }); }, error => {
+    const asked = begin();
+    const request = source.receiptPage ? source.receiptPage("all", controller.signal) : source.receipts("all").then(items => ({ items, version: null }));
+    void request.then(page => {
+      if (!current || !asked.lands(page.version ?? null)) return;
+      setLoaded({ scope, source, items: page.items, failure: null });
+    }, error => {
       if (current) setLoaded(previous => ({ scope, source, items: previous?.scope === scope && previous.source === source ? previous.items : [], failure: loadFailure(error) }));
     });
     return () => { current = false; controller.abort(); };
-  }, [source, scope, revision, attempt, listChange]);
+  }, [source, scope, revision, attempt, begin]);
   const arrivals = loaded?.scope === scope && loaded.source === source ? loaded : null;
+  const followLists = useEffectEvent(() => { if (arrivals && !arrivals.failure && owed()) setAttempt(value => value + 1); });
+  useEffect(() => { followLists(); }, [records.listChanges, records.listVersion, arrivals]);
   const arrivalsDown = !!arrivals?.failure;
   const sourcesDown = (["notes", "emails"] as const).filter(key => { const failure = key === "notes" ? records.notesFailure : records.emailsFailure; return failure && !failure.refused; });
   const askAgain = useEffectEvent(() => { if (arrivalsDown) setAttempt(value => value + 1); if (sourcesDown.length) retrySources(sourcesDown); });

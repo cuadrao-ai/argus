@@ -16,6 +16,7 @@ def test_no_change_answers_304_with_no_list_and_a_change_sends_the_page(
     first = _check(alice)
     version = first.headers["ETag"]
     assert first.status_code == 200 and first.json()["items"] == []
+    assert first.json()["due_at"] is None, "the in-memory app names no clock moment"
 
     same = _check(alice, version)
     assert (same.status_code, same.content, same.headers["ETag"]) == (304, b"", version)
