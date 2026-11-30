@@ -62,7 +62,7 @@ try {
     await password.fill("synthetic long password 47");
     await submit.click();
     const refusal = page.getByTestId("invite-only-refusal");
-    await expect(refusal).toHaveText(`${copy.auth.invite_only.body} ${copy.auth.invite_only.request_access}`);
+    await expect(refusal).toHaveText(`${copy.auth.invite_only.body} ${copy.auth.access_request.submit}`);
     assert.equal(await refusal.locator("a").getAttribute("href"), CONTACT_PAGE[language]);
     assert.equal(await refusal.locator("a").getAttribute("target"), null);
     assert.equal(signups, 1);

@@ -87,7 +87,7 @@ export default function ProfileNameFields(props: {
         label={t("settings.profile.name")}
         hint={t("settings.profile.name_team_hint")}
         value={profile?.display_name}
-        emptyLabel={t("settings.profile.preferred_name_unset", "Not set")}
+        emptyLabel={t("settings.app.no_currency", "Not set")}
         editing={props.editingName}
         draft={props.nameValue}
         setDraft={props.setNameValue}
@@ -102,7 +102,7 @@ export default function ProfileNameFields(props: {
           label={t("settings.profile.preferred_name")}
           hint={t("settings.profile.preferred_name_hint")}
           value={profile?.preferred_name}
-          emptyLabel={t("settings.profile.preferred_name_unset", "Not set")}
+          emptyLabel={t("settings.app.no_currency", "Not set")}
           editing={props.editingPreferredName}
           draft={props.preferredNameValue}
           setDraft={props.setPreferredNameValue}

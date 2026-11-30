@@ -38,8 +38,6 @@
   {"consumer": "scripts/generate_home_country_codes.py", "owner": "src/argus/domain/home_country.py", "how": "literal path/import or generated-copy credit", "fact": "API/app contract agreement", "issue": "#2009"},
   {"consumer": "scripts/generate_home_country_codes.py", "owner": "web", "how": "literal path/import or generated-copy credit; directory read/scan", "fact": "API/app contract agreement", "issue": "#2009"},
   {"consumer": "scripts/generate_home_country_codes.py", "owner": "web/lib/home-country-codes.json", "how": "literal path/import or generated-copy credit", "fact": "API/app contract agreement", "issue": "#2009"},
-  {"consumer": "scripts/generate_records_file_words.py", "owner": "src", "how": "literal path/import or generated-copy credit; directory read/scan", "fact": "API/app contract agreement", "issue": "#2009"},
-  {"consumer": "scripts/generate_records_file_words.py", "owner": "src/argus/domain/business/records_file_words.generated.json", "how": "literal path/import or generated-copy credit", "fact": "API/app contract agreement", "issue": "#2009"},
   {"consumer": "scripts/generate_records_file_words.py", "owner": "src/argus/domain/business/reporting_columns.py", "how": "literal path/import or generated-copy credit", "fact": "Registros column names from the column registry", "issue": "#2077"},
   {"consumer": "scripts/generate_records_file_words.py", "owner": "web", "how": "literal path/import or generated-copy credit; directory read/scan", "fact": "API/app contract agreement", "issue": "#2009"},
   {"consumer": "scripts/generate_records_file_words.py", "owner": "web/public/locales", "how": "literal path/import or generated-copy credit; directory read/scan", "fact": "API/app contract agreement", "issue": "#2009"},

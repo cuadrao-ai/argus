@@ -134,8 +134,8 @@ export function useDocumentDelete(target: DeleteDocumentTarget | null, { initial
     }
   };
   const error = failure ? <>{t("business.document_delete.failed")} <ReferenceCode reference={failure} /></> : null;
-  const button = <button type="button" onClick={() => void confirm()} disabled={busy} style={{ backgroundColor: CONFIRM_ACTION }} className={`min-h-11 rounded-full px-4 text-[16px] font-medium text-white disabled:opacity-50 ${FOCUS_RING}`}>{t("business.document_delete.delete")}</button>;
-  const dialog = target && mode === "dialog" ? <ConfirmDialog isOpen title={t("business.document_delete.title")} description={description} confirmLabel={t("business.document_delete.delete")} cancelLabel={t("common.cancel")} isBusy={busy} onCancel={close} onConfirm={() => void confirm()} error={error} leadingAction={onView ? <button type="button" className={quietButtonClass} disabled={busy} onClick={() => { setMode(null); onView(); }}>{t("business.document_delete.view_document")}</button> : null}><DeleteFacts target={target} /></ConfirmDialog> : null;
+  const button = <button type="button" onClick={() => void confirm()} disabled={busy} style={{ backgroundColor: CONFIRM_ACTION }} className={`min-h-11 rounded-full px-4 text-[16px] font-medium text-white disabled:opacity-50 ${FOCUS_RING}`}>{t("common.delete")}</button>;
+  const dialog = target && mode === "dialog" ? <ConfirmDialog isOpen title={t("business.document_delete.title")} description={description} confirmLabel={t("common.delete")} cancelLabel={t("common.cancel")} isBusy={busy} onCancel={close} onConfirm={() => void confirm()} error={error} leadingAction={onView ? <button type="button" className={quietButtonClass} disabled={busy} onClick={() => { setMode(null); onView(); }}>{t("business.document_delete.view_document")}</button> : null}><DeleteFacts target={target} /></ConfirmDialog> : null;
   const confirmBar = target && mode === "preview" ? <div data-testid="document-delete-bar" className="flex flex-wrap items-center gap-3">
     <div className="min-w-0 flex-1 text-[14px]"><p className="font-medium">{t("business.document_delete.title")}</p><p className="text-[#56635e] dark:text-white/70">{description}</p>{error ? <p role="alert" className="text-[#9e2f39] dark:text-[#ec9aa0]">{error}</p> : null}</div>
     <button type="button" className={secondaryButtonClass} disabled={busy} onClick={close}>{t("common.cancel")}</button>{button}
@@ -189,7 +189,7 @@ export function RestoreDocumentButton({ id, target, onRestored, className = seco
     } finally { inFlight.current = false; setBusy(false); }
   };
   if (!chosen?.capabilities.includes("approve") || !source.restoreDocument) return null;
-  return <span className="inline-flex flex-col items-start"><button type="button" className={className} disabled={busy} onClick={() => void restore()}>{t("business.document_delete.restore")}</button>{failure ? <span role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.document_delete.restore_failed")} <ReferenceCode reference={failure} /></span> : null}</span>;
+  return <span className="inline-flex flex-col items-start"><button type="button" className={className} disabled={busy} onClick={() => void restore()}>{t("common.restore")}</button>{failure ? <span role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.document_delete.restore_failed")} <ReferenceCode reference={failure} /></span> : null}</span>;
 }
 
 /** "Eliminar definitivamente" in Eliminados: the owner confirms, the server purges, and there is no undo. */

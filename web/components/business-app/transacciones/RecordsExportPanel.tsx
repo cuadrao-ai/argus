@@ -128,7 +128,7 @@ export default function RecordsExportPanel({ panel, transport, onReviewFiscal, o
   </li>);
   const pendingFiscalSentence = dgii?.pending_fiscal_count ? t("business.transactions.reporting.export.pending_fiscal_purchases", { count: dgii.pending_fiscal_count }) : null;
   const reviewFiscal = dgii ? <button type="button" className={noticeLinkClass} onClick={() => { onClose(); onReviewFiscal(pendingFiscalReview(panel, dgii.currency)); }}>{t("business.transactions.reporting.export.review")}</button> : null;
-  const pendingRate = dgii?.pending_rate_count ? t("business.transactions.reporting.export.pending_rate_purchases", { count: dgii.pending_rate_count, currencies: joinCurrencyList(dgii.pending_rate_currencies, t("business.month_close.list_and")) }) : null;
+  const pendingRate = dgii?.pending_rate_count ? t("business.transactions.reporting.export.pending_rate_purchases", { count: dgii.pending_rate_count, currencies: joinCurrencyList(dgii.pending_rate_currencies, t("common.and")) }) : null;
   // The 606 notices, then the Bandeja's count for the period in either mode, inside the chosen option.
   const formNotices = dgii && mode === "dgii";
   const noticeItems = preview ? [

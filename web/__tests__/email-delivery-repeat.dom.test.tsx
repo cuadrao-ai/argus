@@ -123,7 +123,7 @@ test("opened capped mail does not fetch an unread body or offer an immediate ret
     assert.ok(host.textContent?.includes("Se procesará automáticamente"));
     assert.ok(!host.textContent?.includes(spanish.business.email.no_body));
     assert.equal(host.querySelector('[role="alert"]'), null);
-    assert.equal([...host.querySelectorAll("button")].some((b) => b.textContent === spanish.business.email.retry), false);
+    assert.equal([...host.querySelectorAll("button")].some((b) => b.textContent === spanish.business.activity_feed.retry), false);
   }
   await act(async () => root.unmount());
   host.remove();
@@ -149,13 +149,13 @@ test("email off reads historical attachments and the message without offering an
     assert.equal(requests, 1);
     assert.ok(host.textContent?.includes("Mensaje guardado"));
     assert.ok(host.textContent?.includes("recibo-prueba-ferreteria.pdf"));
-    assert.ok(!host.textContent?.includes(spanish.business.email.retry));
+    assert.ok(!host.textContent?.includes(spanish.business.activity_feed.retry));
     await render(true);
     assert.equal(requests, 1);
     assert.ok(host.textContent?.includes("Mensaje guardado"));
     await render(false);
     assert.equal(requests, 1);
     assert.ok(host.textContent?.includes("Mensaje guardado"));
-    assert.ok(!host.textContent?.includes(spanish.business.email.retry));
+    assert.ok(!host.textContent?.includes(spanish.business.activity_feed.retry));
   } finally { await act(async () => root.unmount()); host.remove(); }
 });

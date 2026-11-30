@@ -44,10 +44,6 @@ async def test_linked_text_queues_guidance_without_an_instant_reply(
             Mock(), access,
             SenderBusinesses(access, lambda _: SYNTHETIC_TAX_ID, lambda _: {"enabled": True}).eligible_businesses,
         )
-    pool = Mock()
-    pool.connection.side_effect = AssertionError(
-        "Linked text must only use the intake store"
-    )
     async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as client:
         runtime = build_whatsapp(
             load_whatsapp_settings(),
@@ -57,7 +53,6 @@ async def test_linked_text_queues_guidance_without_an_instant_reply(
             store=store,
             client=client,
             app_origin="https://app.test",
-            pool=pool,
         )
         issued = runtime.intake.issue_code(
             destination_owner_id=person, reply_language="en", disclosure=ENGLISH_NOTICE
@@ -79,4 +74,3 @@ async def test_linked_text_queues_guidance_without_an_instant_reply(
     [pending] = store.reply_failures
     assert pending.sample["key"] == keys.message(message.id).hex()
     assert pending.sample["kind"] == "guidance"
-    pool.connection.assert_not_called()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
+from typing import Literal
 
 from psycopg import Connection, sql
 from psycopg_pool import ConnectionPool
@@ -16,6 +17,7 @@ from argus.domain.ingestion.whatsapp.ai_consent import (
     record_link_consent,
     require_link_disclosure,
 )
+from argus.domain.ingestion.whatsapp.reactions import PostgresReactions, saved
 from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
 from argus.domain.ingestion.whatsapp.senders import postgres_senders
@@ -78,6 +80,7 @@ class PostgresWhatsAppStore:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
         self.reply_groups = PostgresReplyGroups(pool)
+        self.reactions = PostgresReactions(pool)
 
     def claim(
         self,
@@ -222,6 +225,8 @@ class PostgresWhatsAppStore:
             if publisher is not None and settlement.route_held_id is not None:
                 settlement = publisher.route_saved(connection, settlement)
             if reply_failure is not None:
+                if saved(settlement):
+                    self.reactions.enroll_on(connection, provider_message_key, reply_failure)
                 self.reply_groups.enqueue_on(connection, reply_failure)
             if settlement_seconds(claim_until, settlement_time(now), deadline) <= 0:
                 raise TimeoutError("whatsapp_settlement_timeout")
@@ -373,6 +378,17 @@ class PostgresWhatsAppStore:
     def destination_link(self, *, destination_owner_id: str) -> SenderLink | None:
         with self._pool.connection() as db:
             return self._active(db, "destination_owner_id", destination_owner_id)
+
+    def held_read_refusal(
+        self, *, owner_id: str, sender_link_id: str
+    ) -> Literal["no_eligible_business", "read_failed"] | None:
+        with self._pool.connection() as db:
+            active = self._active(db, "destination_owner_id", owner_id)
+            if active is None or active.id != sender_link_id:
+                return "read_failed"
+            if not postgres_senders(db).eligible_businesses(owner_id):
+                return "no_eligible_business"
+            return None
 
     def revoke(self, *, destination_owner_id: str, now: datetime) -> bool:
         with self._pool.connection() as connection, connection.transaction():

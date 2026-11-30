@@ -60,7 +60,7 @@ export function BusinessClosedNotice({
         className={`${primaryButtonClass} mt-[21px] w-full`}
         onClick={signOut}
       >
-        {t("auth.business_unavailable.sign_out")}
+        {t("account_security.sessions.this_action")}
       </button>
       {signOutFailed ? <p className="mt-[13px] text-[16px] leading-relaxed" role="alert">{t("settings.logout_error")}</p> : null}
     </div>

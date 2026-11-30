@@ -86,7 +86,7 @@ export default function ReceiptUploadRow({ item, stage, size, problem, restoreCo
           <span className={`${styles.bar} ${styles.striped} rounded-full`} role="progressbar" aria-label={t("business.intake.row_uploading", { name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={stage.percent}><i style={{ width: `${stage.percent}%` }} /></span>
           <span className="min-w-[34px] text-right">{t("business.intake.row_percent", { percent: stage.percent })}</span>
         </> : null}
-        {stage.kind === "saving" ? <><span className={`${styles.bar} ${styles.unknown} rounded-full`} aria-hidden="true"><i /></span>{t("business.intake.row_saving")}</> : null}
+        {stage.kind === "saving" ? <><span className={`${styles.bar} ${styles.unknown} rounded-full`} aria-hidden="true"><i /></span>{t("business.capture.saving")}</> : null}
         {stage.kind === "saved" ? <><Check className={`h-4 w-4 shrink-0 ${styles.pop}`} strokeWidth={2.2} aria-hidden="true" />{t("business.intake.row_saved")}</> : null}
         {stage.kind === "deleted" ? restoreControl : null}
         {stage.kind === "stopped" ? <>

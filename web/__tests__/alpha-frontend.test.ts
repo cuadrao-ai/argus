@@ -2495,7 +2495,7 @@ describe("Argus Alpha frontend contract", () => {
       "settings.profile.request_deletion.requested",
     );
     expect(deleteRequestDialog).toContain(
-      "settings.profile.request_deletion.confirm",
+      "settings.profile.delete_account",
     );
     expect(deleteRequestDialog).toContain(
       "settings.profile.request_deletion.unavailable",
@@ -2568,8 +2568,8 @@ describe("Argus Alpha frontend contract", () => {
     expect(settingsWindow).not.toContain("onDeleteAccount");
     expect(settingsWindow).not.toContain("cursor-not-allowed");
     expect(settingsWindow).not.toContain("settings.app.security");
-    expect(legalBlock).toContain("keyboard_shortcuts.menu_item");
-    expect(legalBlock).toContain("settings.help.terms");
+    expect(legalBlock).toContain("keyboard_shortcuts.title");
+    expect(legalBlock).toContain("landing.terms");
     expect(legalBlock).toContain("settings.help.privacy");
     expect(legalBlock).not.toContain('href="/terms"');
     expect(legalBlock).not.toContain('href="/privacy"');

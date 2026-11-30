@@ -34,6 +34,7 @@ from argus.domain.ingestion.documents.service import (
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.secrets import SecretBox
+from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from loguru import logger
 from PIL import Image
@@ -255,12 +256,13 @@ def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
         None,
         connection_id,
     )
-    [reply] = webhook.replies
+    [reply, reaction] = webhook.replies
     assert reply == {
         "messaging_product": "whatsapp",
         "status": "read",
         "message_id": MESSAGE_ID,
     }
+    assert reaction == reaction_payload(to=ALICE_PHONE, message_id=MESSAGE_ID, emoji="👀")
     return (draft, job, binding, inbound, reply)
 
 

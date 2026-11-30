@@ -62,7 +62,7 @@ async function refusedSignup(language: "es-419" | "en", code: string) {
 describe("a refused direct sign-up", () => {
   test("says access is by invitation and offers Solicitar acceso to the contact page, never try again", async () => {
     const { alert, host } = await refusedSignup("es-419", "auth_signup_failed");
-    assert.equal(alert.textContent, `${es419.auth.invite_only.body} ${es419.auth.invite_only.request_access}`);
+    assert.equal(alert.textContent, `${es419.auth.invite_only.body} ${es419.auth.access_request.submit}`);
     assert.ok(!alert.textContent!.includes(TRY_AGAIN));
     const link = alert.querySelector("a");
     assert.equal(link?.getAttribute("href"), "https://cuadrao.ai/contacto");
@@ -72,7 +72,7 @@ describe("a refused direct sign-up", () => {
 
   test("in English the link goes to the English contact page", async () => {
     const { alert } = await refusedSignup("en", "auth_signup_failed");
-    assert.equal(alert.textContent, `${en.auth.invite_only.body} ${en.auth.invite_only.request_access}`);
+    assert.equal(alert.textContent, `${en.auth.invite_only.body} ${en.auth.access_request.submit}`);
     assert.equal(alert.querySelector("a")?.getAttribute("href"), "https://cuadrao.ai/en/contact");
   });
 

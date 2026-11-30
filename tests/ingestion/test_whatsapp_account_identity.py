@@ -1,8 +1,6 @@
 """Channel account authority belongs to the caller across Business ownership changes."""
 
 
-from types import SimpleNamespace
-
 import pytest
 from argus.api.business_spaces import business_access, business_spaces
 from argus.api.documents import documents_service
@@ -59,13 +57,6 @@ def test_transferred_business_never_uses_creators_channel_account(
     assert issued.status_code == 201
     assert {code.owner for code in store._codes.values()} == {caller}
 
-    from argus.api.routers import whatsapp as routes
-
-    revoked = []
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    monkeypatch.setattr(routes, "_consent_pool", lambda request: object())
-    monkeypatch.setattr(routes, "AIConsentStore", lambda *args: SimpleNamespace(revoke=revoked.append))
     assert wa_client.delete(LINK, headers=headers).status_code == 204
-    assert wa_client.delete("/api/v1/whatsapp/ai-consent", headers=headers).status_code == 204
-    assert [str(owner) for owner in revoked] == [caller]
     assert store.destination_link(destination_owner_id=creator) == creator_link

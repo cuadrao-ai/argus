@@ -123,14 +123,27 @@ def reply_payload(*, to: str, in_reply_to: str | None, body: str) -> dict[str, A
     return payload
 
 
+def reaction_payload(*, to: str, message_id: str, emoji: str) -> dict[str, Any]:
+    return {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": to,
+        "type": "reaction",
+        "reaction": {"message_id": message_id, "emoji": emoji},
+    }
+
+
 class ReplyTransport(Protocol):
     async def send(self, payload: dict[str, Any]) -> None: ...
 
 
 class ReplyFailed(Exception):
-    def __init__(self, reason: str, *, outcome_unknown: bool = False) -> None:
+    def __init__(
+        self, reason: str, *, outcome_unknown: bool = False, graph_code: str | None = None
+    ) -> None:
         super().__init__(reason)
         self.outcome_unknown = outcome_unknown
+        self.graph_code = graph_code
 
 
 class CloudApiTransport:
@@ -165,5 +178,6 @@ class CloudApiTransport:
 
             code = graph_error(response).get("code")
             raise ReplyFailed(
-                f"{response.status_code}:{code}" if code else str(response.status_code)
+                f"{response.status_code}:{code}" if code else str(response.status_code),
+                graph_code=code,
             )

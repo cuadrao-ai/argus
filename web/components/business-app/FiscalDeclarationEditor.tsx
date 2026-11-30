@@ -216,7 +216,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
       })}
     </div>
     {form === "606" && noteKind === "credit" ? <section className={styles.card}><ul className={styles.rows}>
-      <DossierRow row="actual_refund" label={refundLabel} value={t(actualRefund ? "business.marks.yes" : "business.marks.no")} edit={edit("actual_refund", refundControl)} below={<>
+      <DossierRow row="actual_refund" label={refundLabel} value={t(actualRefund ? "common.yes" : "common.no")} edit={edit("actual_refund", refundControl)} below={<>
         {originalPurchase && editing !== "actual_refund" ? <RefundCandidates candidates={[originalPurchase]} chosen={originalPurchase.id} refused={null} disabled locale={locale} /> : null}
         {note("actual_refund")}
       </>} />

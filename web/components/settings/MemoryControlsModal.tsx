@@ -213,7 +213,7 @@ function MemoryRecordRow({ record, locale, onEdited, onDeleted }: RecordRowProps
               className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#191c1f] px-3.5 text-[12px] font-medium text-white hover:bg-black disabled:opacity-55 dark:bg-white dark:text-[#191c1f] dark:hover:bg-white/90"
             >
               <Check className="h-3.5 w-3.5" />
-              {t("settings.data.personalization.save_edit", "Save")}
+              {t("common.save", "Save")}
             </button>
           </div>
         </div>
@@ -456,7 +456,7 @@ export default function MemoryControlsModal({
                 className="flex min-h-11 items-center gap-2 rounded-xl bg-black/[0.06] px-3.5 py-2 text-[12px] font-medium text-black/70 hover:bg-black/[0.09] dark:bg-white/[0.08] dark:text-white/70 dark:hover:bg-white/[0.12]"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                {t("settings.data.personalization.retry", "Try again")}
+                {t("auth.errors.browser_check_retry", "Try again")}
               </button>
             </div>
           ) : (

@@ -194,7 +194,7 @@ export default function HomeCountryModal({
               <span className="text-[12px] opacity-70">
                 {entry === "country"
                   ? t("settings.app.country", "Country")
-                  : t("settings.app.currency", "Currency")}
+                  : t("business.dossier.field.currency", "Currency")}
               </span>
               <span className="max-w-full truncate text-[14px] font-medium">
                 {settingValue(entry)}

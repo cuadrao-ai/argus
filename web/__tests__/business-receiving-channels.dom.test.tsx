@@ -199,6 +199,6 @@ test("email off: Ver correo opens the stored email and body while intake and ret
   assert.equal(intakeRequests, 0);
   assert.equal(retryRequests, 0);
   assert.ok(!page.text().includes("Obtener una dirección"));
-  const retryLabel = (await import("@/public/locales/es-419/common.json")).default.business.email.retry;
+  const retryLabel = (await import("@/public/locales/es-419/common.json")).default.business.activity_feed.retry;
   assert.ok(![...page.host.querySelectorAll("button")].some(button => button.textContent === retryLabel));
 });

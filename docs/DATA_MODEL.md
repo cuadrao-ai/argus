@@ -3535,6 +3535,30 @@ Migrations `20261128052939_whatsapp_outcome_replies.sql` and
 `whatsapp_inbound_pending_sender_idx` covers claimed arrivals. The membership migration
 backfills `reply_group_id` from the first migration’s temporary `member_keys` array and drops it.
 
+### WhatsApp file reactions (#2562)
+
+Migration `20261129220223_whatsapp_file_reactions.sql` adds four columns to
+`whatsapp_inbound_messages`. Only a newly saved file (`captured`, not
+`capture_duplicate`) uses them.
+
+- `reaction_envelope` holds the sealed reply sample (sender, message id, file label) that a
+  reaction answers. `reaction_window_ends_at` is the end of the 24-hour service window. The
+  capture transaction sets both. Both are erased when ✅ is shown, when Graph refuses the
+  request itself (codes 100, 131008, 131009, 131051), or by the document worker once the
+  window or the sender link ends. Any other send failure, throttling included, is retried.
+  The worker's hourly cleanup runs while intake is on, as the reply groups' cleanup does.
+- `reaction` is the reaction WhatsApp accepted: null, `👀` or `✅`. It only moves forward.
+- `reaction_due_at` is the claim that one sender holds for 60 seconds, and then the next time
+  the document worker checks the file. A file being read is checked every minute. A file that
+  the read limit holds is checked every ten minutes.
+
+`whatsapp_inbound_reaction_shape` keeps the envelope and window end together and limits
+them to newly saved files. The `forget_erased_whatsapp_reaction` trigger erases all three
+when account erasure drops a retained row's `sender_hash`. `whatsapp_inbound_reaction_due_idx`
+covers the files whose reaction can still change. The state that picks the reaction is
+`in_leyendo` in `bandeja_group.py` for a Business file and the held-file read for a file in
+Archivos sin negocio (`src/argus/domain/ingestion/whatsapp/reactions.py`).
+
 ### Business date floor (#2175)
 
 `supabase/migrations/20261115060328_business_dates_floor.sql` owns the fixed
@@ -3907,9 +3931,12 @@ held reads records the exact notice accepted when requesting a link code.
 The pending challenge holds the notice in `whatsapp_link_codes.disclosure` until
 redemption clears it. Codes issued before this column existed require a fresh
 request. The receipt’s sender-link ID identifies the verified number. The Business and grant
-record authority at redemption. While the link remains active, held reads require a
-current eligible Business for the sender, an unrevoked receipt, and the matching
-disclosure and route. Losing the recorded grant preserves the original receipt.
+record authority at redemption. The receipt is the record of consent, never a
+read gate. While the link remains active, held reads require only a current
+eligible Business for the sender. A link with no receipt reads the same way.
+Older rows can carry a revocation from the removed opt-out route. No code
+writes or reads it now. Unlinking ends the consent.
+Losing the recorded grant preserves the original receipt.
 Business automatic reading has its own
 consent in `business_receipt_reading_consents`.
 Removing the parent link or erasing the account removes its consent receipts.

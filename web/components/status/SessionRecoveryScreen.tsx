@@ -32,7 +32,7 @@ export function SessionRecoveryScreen({
     },
     error: {
       title: t("auth.session_recovery.error_title"),
-      actionLabel: t("account_security.retry"),
+      actionLabel: t("common.retry"),
       onAction: onRetry,
     },
     "different-owner": {

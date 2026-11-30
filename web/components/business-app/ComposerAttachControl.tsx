@@ -14,7 +14,7 @@ import { useBusiness } from "./BusinessWorkspace";
 export default function ComposerAttachControl() {
   const { t } = useTranslation();
   const { actions, attachedReceipt, clearAttachedReceipt, openPanel } = useBusiness();
-  const label = t("business.composer.add", "Add");
+  const label = t("business.actions.add", "Add");
 
   return (
     <div className="relative">
