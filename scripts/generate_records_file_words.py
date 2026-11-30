@@ -1,7 +1,8 @@
 """Copy the words the Registros file uses from the web locales.
 
-The locale owns the words; the server reads this generated copy so the file
-says what the screen says. Run with --check in CI to prove they agree.
+The locale owns the words. The server reads this generated copy from the shared
+package so the file says what the screen says, and the web locale lint counts its
+paths as read. Run with --check in CI to prove they agree.
 """
 
 from __future__ import annotations
@@ -16,9 +17,7 @@ from argus.domain.business.reporting_columns import COLUMN_LABELS, CURRENCY_LABE
 ROOT = Path(__file__).resolve().parents[1]
 LOCALES = ROOT / "web" / "public" / "locales"
 LANGUAGES = ("es-419", "en")
-TARGET = (
-    ROOT / "src" / "argus" / "domain" / "business" / "records_file_words.generated.json"
-)
+TARGET = ROOT / "shared" / "cuadrao_shared" / "records_file_words.generated.json"
 #: Every column's name comes from the registry; these are the file's other words.
 PATHS = (
     *sorted(COLUMN_LABELS | {CURRENCY_LABEL}),

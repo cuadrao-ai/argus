@@ -159,7 +159,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
       size={fileSize(item.file.size)}
       problem={item.status === "rejected" ? rejectionText[item.reason] : null}
       restoreControl={item.status === "saved" && item.receipt.deleted ? <span className="inline-flex flex-col items-end">
-        {canRestore && item.receipt.restore_available ? <button type="button" className={intakeLinkClass} disabled={restoring} onClick={() => void restore([item.receipt.id], "receipt")}>{t("business.document_delete.restore")}</button> : null}
+        {canRestore && item.receipt.restore_available ? <button type="button" className={intakeLinkClass} disabled={restoring} onClick={() => void restore([item.receipt.id], "receipt")}>{t("common.restore")}</button> : null}
         {restoreFailure ? <span role="alert" className={`text-[13px] ${DANGER}`}>{t("business.document_delete.restore_failed")} <ReferenceCode reference={restoreFailure} /></span> : null}
       </span> : null}
       onRemove={() => queue.remove(item.key)}
@@ -359,8 +359,8 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
               label={t("business.intake.kind_label")}
               segments={[
                 { key: "auto" as const, label: t("business.intake.kind_auto"), disabled: noDetect },
-                { key: "recibo" as const, label: t("business.intake.kind_recibo") },
-                { key: "venta" as const, label: t("business.intake.kind_venta") },
+                { key: "recibo" as const, label: t("business.transactions.layout.overview.purchases") },
+                { key: "venta" as const, label: t("business.transactions.layout.overview.sales") },
               ]}
               value={documentType ?? "auto"}
               onChange={(key) => setPicked(key === "auto" ? null : key)}

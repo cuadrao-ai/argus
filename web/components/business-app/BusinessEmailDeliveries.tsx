@@ -230,7 +230,7 @@ export function EmailDeliveryDetail({ delivery, loadDetail, openReceipt, retryDe
                 </span>
                 {part.state === "captured" && part.document_id ? (
                   <button type="button" className={quietButtonClass} onClick={() => openReceipt(part.document_id!)}>
-                    {t("business.email.open_receipt", "Open receipt")}<ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    {t("business.composer_receipt.open", "Open receipt")}<ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 ) : null}
               </li>
@@ -244,8 +244,8 @@ export function EmailDeliveryDetail({ delivery, loadDetail, openReceipt, retryDe
           {emailAvailable && !waiting && delivery.retryable ? <button type="button" className={primaryButtonClass} disabled={retry === "sending" || retry === "accepted"} onClick={async () => {
             setRetry("sending");
             try { await retryDelivery(delivery.id); setRetry("accepted"); } catch { setRetry("error"); }
-          }}>{retry === "sending" ? t("business.email.retrying", "Requesting…") : t("business.email.retry", "Try again")}</button> : null}
-          {delivery.original_document_id ? <button type="button" className={secondaryButtonClass} onClick={() => openReceipt(delivery.original_document_id!)}>{savedCount ? t("business.email.original", "Open the original email") : t("business.email.open_receipt", "Open receipt")}</button> : null}
+          }}>{retry === "sending" ? t("business.email.retrying", "Requesting…") : t("business.activity_feed.retry", "Try again")}</button> : null}
+          {delivery.original_document_id ? <button type="button" className={secondaryButtonClass} onClick={() => openReceipt(delivery.original_document_id!)}>{savedCount ? t("business.email.original", "Open the original email") : t("business.composer_receipt.open", "Open receipt")}</button> : null}
         </div>
       ) : null}
       {retry === "accepted" ? <p role="status" className="text-[13px] text-[#56635e] dark:text-white/70">{t("business.email.retry_accepted", "Retry requested. The status updates after processing.")}</p> : null}
@@ -362,7 +362,7 @@ export function EmailHistory({ onClose }: { onClose?: () => void } = {}) {
     <section aria-labelledby="email-history-title" data-testid="email-history">
       <div className="flex items-center justify-between gap-2">
         <h3 id="email-history-title" className="text-[14px] font-medium text-[#56635e] dark:text-white/70">{t("business.settings.correo_history", "History")}</h3>
-        <button type="button" aria-label={t("business.email.reload", "Refresh")} data-testid="email-refresh" onClick={emailRefresh.refresh} className="flex h-11 w-11 items-center justify-center rounded-full text-[#56635e] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/10">
+        <button type="button" aria-label={t("business.transactions.error.reload", "Refresh")} data-testid="email-refresh" onClick={emailRefresh.refresh} className="flex h-11 w-11 items-center justify-center rounded-full text-[#56635e] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/10">
           <RefreshCw className={`h-4 w-4 ${emailRefresh.refreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
         </button>
       </div>

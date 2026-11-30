@@ -47,7 +47,7 @@ export function RecordNoteLink({ row, compact = false }: { row: RecordRow; compa
     ? t(`${COPY}.edit_note_for`, { name: row.counterparty ?? t("business.dossier.row.no_data") })
     : t(`${COPY}.current_note`);
   const glyph = note ? <StickyNote size={16} aria-hidden="true" /> : <Pencil size={16} aria-hidden="true" />;
-  return <Tooltip content={note || t(`${COPY}.add_note`)} side="top">
+  return <Tooltip content={note || t("business.capture.add_note")} side="top">
     <button type="button" data-record-note={recordRowKey(row)} className={note && !compact ? cells.noteButton : ICON} aria-label={label} onClick={open}>
       {compact ? glyph : note || <EmptyAction icon={Pencil} />}
     </button>

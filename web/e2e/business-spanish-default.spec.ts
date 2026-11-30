@@ -142,7 +142,7 @@ test("an en-US browser with nothing stored and a Spanish account opens Business 
   expect(painted!.langs, "the document was seen with a lang").toContain("es");
   expect(painted!.langs.filter((lang) => lang !== "es"), "the document never took another lang").toEqual([]);
   for (const word of [spanishGreeting, "Inicio", "Bandeja", "Agregar"]) expect(painted!.texts, `${word} painted`).toContain(word);
-  const firstScreenEnglish = [`business.overview.greetings.${PINNED_PERIOD}`, "business.overview.greeting_unnamed", "business.nav.overview", "business.nav.inbox", "business.nav.transactions", "business.actions.add", "business.month_close.action_review"].map((key) => en(key));
+  const firstScreenEnglish = [`business.overview.greetings.${PINNED_PERIOD}`, "business.nav.overview", "business.nav.inbox", "business.nav.transactions", "business.actions.add"].map((key) => en(key));
   expect(painted!.texts.filter((text) => firstScreenEnglish.includes(text)), "no English word painted before Spanish").toEqual([]);
   await expect(page.getByRole("heading", { name: "Pendientes", exact: true })).toBeVisible();
   await expect(page.getByTestId("home-attention").getByTestId("status-pill")).toHaveText("Necesita atención");
@@ -227,16 +227,16 @@ test("an en-US browser with nothing stored sees a Spanish sign-in and can choose
   await page.goto("/?preview=true");
   const switcher = page.getByTestId("auth-language-switch");
   await expect(page.getByRole("heading", { name: es("auth.login.title") })).toBeVisible();
-  await expect(page.getByRole("button", { name: es("auth.login.submit"), exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: es("business.consent.continue"), exact: true })).toBeVisible();
   await expect(switcher.getByRole("button")).toHaveText(["English"]);
   await switcher.getByRole("button", { name: "English" }).click();
   await expect(page.getByRole("heading", { name: en("auth.login.title") })).toBeVisible();
-  await expect(page.getByRole("button", { name: en("auth.login.submit"), exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: es("auth.login.submit"), exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: en("business.consent.continue"), exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: es("business.consent.continue"), exact: true })).toHaveCount(0);
   await expect(switcher.getByRole("button")).toHaveText(["Español"]);
   await page.reload();
   await expect(page.getByRole("heading", { name: en("auth.login.title") })).toBeVisible();
-  await expect(page.getByRole("button", { name: en("auth.login.submit"), exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: en("business.consent.continue"), exact: true })).toBeVisible();
   await expect(switcher.getByRole("button")).toHaveText(["Español"]);
 });
 
@@ -265,7 +265,6 @@ test("an account that never chose a language, saved as en by default, opens Busi
   await expect(page.getByTestId("business-sidebar-nav")).toContainText("Bandeja");
   await expect(page.locator("html")).toHaveAttribute("lang", "es");
   await expect(page.getByText(englishGreeting, { exact: true })).toHaveCount(0);
-  await expect(page.getByText(en("business.overview.greeting_unnamed"), { exact: true })).toHaveCount(0);
 });
 
 test("English chosen in Preferencias is saved on the account and wins on another device", async ({ browser }) => {

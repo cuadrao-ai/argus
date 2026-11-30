@@ -204,7 +204,6 @@ test("the live status poll sees redemption and stops; unlink requires confirmati
   expect(requests.reads).toBe(2);
   expect(host.textContent).toContain("Número que termina en 4821");
   expect(host.querySelector('a[href="/biz?view=inbox"]')).toBeNull();
-  expect(host.textContent).not.toContain(spanish.business.activity.open_settings);
   expect(host.textContent).not.toContain("Esperando tu mensaje…");
   await click("Desvincular número");
   expect(requests.deletes).toBe(0);

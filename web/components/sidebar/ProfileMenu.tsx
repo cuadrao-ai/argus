@@ -541,7 +541,7 @@ export default function ProfileMenu({
     }
     if (profileNameExceeds(preferredNameValue, PREFERRED_NAME_MAX_LENGTH)) {
       setPreferredNameError(
-        t("settings.profile.preferred_name_too_long", {
+        t("settings.profile.display_name_too_long", {
           defaultValue: "Keep this to {{count}} characters or fewer.",
           count: PREFERRED_NAME_MAX_LENGTH,
         }),
@@ -783,7 +783,7 @@ export default function ProfileMenu({
         legalLinks={LEGAL_LINK_IDS.map((id) => ({
           id,
           href: legalHref[id],
-          label: id === "terms" ? t("settings.help.terms", "Terms") : t("settings.help.privacy", "Privacy"),
+          label: id === "terms" ? t("landing.terms", "Terms") : t("settings.help.privacy", "Privacy"),
         }))}
         returnFocusRef={anchorRef}
         onClose={closeSettingsWindow}
@@ -930,7 +930,7 @@ export default function ProfileMenu({
             >
               <Keyboard className="h-3.5 w-3.5" />
               <span className="whitespace-nowrap">
-                {t("keyboard_shortcuts.menu_item", "Keyboard shortcuts")}
+                {t("keyboard_shortcuts.title", "Keyboard shortcuts")}
               </span>
               <span className="ml-auto flex shrink-0">{quickJumpBadge("keyboard-shortcuts")}</span>
             </button>
@@ -945,7 +945,7 @@ export default function ProfileMenu({
               >
                 {id === "terms" ? <FileText className="h-3.5 w-3.5" /> : <Shield className="h-3.5 w-3.5" />}
                 <span className="whitespace-nowrap">
-                  {t(id === "terms" ? "settings.help.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
+                  {t(id === "terms" ? "landing.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
                 </span>
                 <span className="ml-auto flex shrink-0">{quickJumpBadge(id)}</span>
               </a>
@@ -993,7 +993,7 @@ export default function ProfileMenu({
               rel="noreferrer"
               className="inline-flex min-h-11 items-center rounded-mark px-1 transition-colors hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:hover:text-white"
             >
-              {t(id === "terms" ? "settings.help.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
+              {t(id === "terms" ? "landing.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
             </a>
           </span>
         ))}

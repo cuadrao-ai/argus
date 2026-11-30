@@ -117,9 +117,9 @@ export default function ActivityDraft() {
   const locale = lang === "en" ? "en-US" : "es-419";
   const c = {
     cols: { who: t("business.activity_feed.cols.who"), what: t("business.activity_feed.cols.what"), record: t("business.activity_feed.cols.record"), area: t("business.activity_feed.cols.area"), time: t("business.activity_feed.cols.time") },
-    filters: { title: t("business.activity_feed.filters.title"), date: t("business.activity_feed.filters.date"), person: t("business.activity_feed.filters.person"), area: t("business.activity_feed.filters.area"), action: t("business.activity_feed.filters.action"), clear: t("business.activity_feed.filters.clear"), clearGroup: t("business.activity_feed.filters.clear_group"), remove: t("business.activity_feed.filters.remove"), all: t("business.activity_feed.filters.all"), today: t("business.activity_feed.filters.today"), week: t("business.activity_feed.filters.week"), month: t("business.activity_feed.filters.month") },
-    areas: { documents: t("business.activity_feed.areas.documents"), records: t("business.activity_feed.areas.records"), invoicing: t("business.activity_feed.areas.invoicing"), business: t("business.activity_feed.areas.business") },
-    groups: { uploads: t("business.activity_feed.groups.uploads"), reading: t("business.activity_feed.groups.reading"), reviews: t("business.activity_feed.groups.reviews"), approvals: t("business.activity_feed.groups.approvals"), edits: t("business.activity_feed.groups.edits"), files: t("business.activity_feed.groups.files"), invoices: t("business.activity_feed.groups.invoices"), access: t("business.activity_feed.groups.access"), settings: t("business.activity_feed.groups.settings") },
+    filters: { title: t("business.activity_feed.filters.title"), date: t("business.review.date"), person: t("business.activity_feed.filters.person"), area: t("business.activity_feed.cols.area"), action: t("business.search.badge_action"), clear: t("business.transactions.layout.clear"), clearGroup: t("business.activity_feed.filters.clear_group"), remove: t("business.activity_feed.filters.remove"), all: t("business.activity_feed.filters.all"), today: t("business.history.today"), week: t("business.activity_feed.filters.week"), month: t("business.period.last_30_days") },
+    areas: { documents: t("business.activity_feed.areas.documents"), records: t("business.nav.transactions"), invoicing: t("business.invoicing_preview.title"), business: t("business.nav.label") },
+    groups: { uploads: t("business.activity_feed.groups.uploads"), reading: t("business.activity_feed.groups.reading"), reviews: t("business.activity_feed.groups.reviews"), approvals: t("business.activity_feed.groups.approvals"), edits: t("business.activity_feed.groups.edits"), files: t("business.email.files"), invoices: t("business.activity_feed.groups.invoices"), access: t("business.activity_feed.groups.access"), settings: t("business.activity_feed.groups.settings") },
     viaChat: t("business.activity_feed.via_chat"),
     formerMember: t("business.activity_feed.former_member"),
     unmarkPersonal: t("business.activity_feed.unmark_personal"),
@@ -134,7 +134,7 @@ export default function ActivityDraft() {
     filteredBody: t("business.activity_feed.filtered_body"),
     errorTitle: t("business.activity_feed.error_title"),
     errorBody: t("business.activity_feed.error_body"),
-    goHome: t("business.activity_feed.go_home"),
+    goHome: t("auth.screen.go_home"),
     loadMoreFailed: t("business.activity_feed.load_more_failed"),
     retry: t("business.activity_feed.retry"),
     recordPlaceholder: t("business.activity_feed.record_placeholder"),

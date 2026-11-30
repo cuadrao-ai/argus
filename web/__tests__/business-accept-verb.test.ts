@@ -6,8 +6,6 @@ import spanish from "@/public/locales/es-419/common.json";
 type Tree = { [key: string]: string | Tree };
 
 const BUSINESS_COPY = /^(business|business_access|workspace_setup_preview)\.|^settings\.whatsapp\./;
-/** A review marker, not copy a person reads. */
-const MARKER = /\.copy_review$/;
 
 function leaves(tree: Tree, prefix = ""): [string, string][] {
   return Object.entries(tree).flatMap(([key, value]) => {
@@ -16,7 +14,7 @@ function leaves(tree: Tree, prefix = ""): [string, string][] {
   });
 }
 
-const copy = (tree: unknown) => leaves(tree as Tree).filter(([key]) => BUSINESS_COPY.test(key) && !MARKER.test(key));
+const copy = (tree: unknown) => leaves(tree as Tree).filter(([key]) => BUSINESS_COPY.test(key));
 
 test("the owner accepts a document: no Business text says aprobar or approve", () => {
   assert.ok(copy(spanish).length > 1000 && copy(english).length > 1000, "the Business strings were found");

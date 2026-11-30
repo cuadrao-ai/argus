@@ -440,25 +440,4 @@ describe("shared CAPTCHA acquisition UX", () => {
       "captcha_unavailable",
     );
   });
-
-  test("localizes the sign-in CAPTCHA error", () => {
-    const en = JSON.parse(
-      readFileSync(join(root, "public/locales/en/common.json"), "utf-8"),
-    );
-    const es = JSON.parse(
-      readFileSync(join(root, "public/locales/es-419/common.json"), "utf-8"),
-    );
-
-    expect(en.auth.errors.captcha_unavailable).toBe(
-      "This browser didn’t pass the security check. Open Cuadrao in a regular browser, or reload the page.",
-    );
-    expect(es.auth.errors.captcha_unavailable).toBe(
-      "Este navegador no pasó la verificación de seguridad. Abre Cuadrao en un navegador normal, o actualiza la página.",
-    );
-    expect(en.auth.errors.captcha_unavailable).not.toBe("captcha_unavailable");
-    expect(es.auth.errors.captcha_unavailable).not.toBe("captcha_unavailable");
-    expect(en.auth.errors.captcha_unavailable.toLowerCase()).not.toContain(
-      "try again",
-    );
-  });
 });

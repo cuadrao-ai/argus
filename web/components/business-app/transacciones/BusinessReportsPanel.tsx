@@ -82,7 +82,7 @@ function startingReport(scopeKey: string | null, initial?: ReportRequest) {
 function RecordsHeading() {
   const { isBelowTablet: phone } = useResponsiveLayout();
   const { t } = useTransaccionesWords();
-  return phone ? <div data-surface-block="heading" className="mb-5 flex flex-wrap items-end justify-between gap-3"><h2 className="font-display text-[26px] font-medium tracking-tight text-black dark:text-white">{t("business.transactions.title")}</h2><BusinessAddMenu placement="header" /></div> : null;
+  return phone ? <div data-surface-block="heading" className="mb-5 flex flex-wrap items-end justify-between gap-3"><h2 className="font-display text-[26px] font-medium tracking-tight text-black dark:text-white">{t("business.nav.transactions")}</h2><BusinessAddMenu placement="header" /></div> : null;
 }
 
 /** Until the first wait has lasted the shared delay, the screen paints nothing, then all of its placeholders at once. */

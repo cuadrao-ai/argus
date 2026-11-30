@@ -125,13 +125,13 @@ export function MonthCurrencyMenu({
           role="listbox"
           tabIndex={-1}
           data-testid="month-close-currency-picker"
-          aria-label={t("business.month_close.currency_menu")}
+          aria-label={t("business.dossier.field.currency")}
           aria-activedescendant={currencies[active] ? `${listId}-${currencies[active]}` : undefined}
           style={{ left: position.left, top: position.top }}
           className="fixed z-[100] w-80 max-w-[calc(100vw-16px)] rounded-surface border border-black/10 bg-white p-1.5 shadow-lg focus-visible:outline-none dark:border-white/10 dark:bg-[var(--cuadrao-menu-surface)]"
         >
           <li role="presentation" aria-hidden="true" className="px-3 pb-1 pt-1.5 text-[12px] font-medium text-[#56635e] dark:text-white/70">
-            {t("business.month_close.currency_menu")}
+            {t("business.dossier.field.currency")}
           </li>
           {currencies.map((currency, index) => {
             const selected = currency === value;

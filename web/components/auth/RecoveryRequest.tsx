@@ -67,7 +67,7 @@ export function RecoveryRequest({ request = requestPasswordRecovery }: { request
     {screen === "email" ? <>
       <p className={styles.description}>{t("auth.recovery.description")}</p>
       <form noValidate onSubmit={submit} aria-busy={state === "sending"} className={styles.form}>
-        <FormField ref={field} id="recovery-email" type="email" label={t("auth.recovery.email_label")}
+        <FormField ref={field} id="recovery-email" type="email" label={t("auth.access_request.email_label")}
           placeholder={t("auth.form.email_hint")} autoComplete="email" autoCapitalize="none" spellCheck={false}
           required readOnly={state === "sending"} value={email}
           onChange={event => { setEmail(event.target.value); if (state === "error") setState("idle"); }}

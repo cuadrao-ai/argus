@@ -138,7 +138,7 @@ export default function RequestAccess({
           </button>
         </p>
         <p>
-          {t("auth.access_request.existing_prompt")}{" "}
+          {t("landing.already_account")}{" "}
           <button
             type="button"
             onClick={onShowLogin}

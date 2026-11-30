@@ -28,7 +28,7 @@ describe("Business access-unavailable notice", () => {
       expect(notice.querySelector("p")?.textContent).toBe(i18n.t("auth.business_unavailable.body", { supportEmail }));
       expect(notice.querySelector("a")?.getAttribute("href")).toBe(`mailto:${supportEmail}`);
       const action = notice.querySelector("button")!;
-      expect(action.textContent).toBe(i18n.t("auth.business_unavailable.sign_out"));
+      expect(action.textContent).toBe(i18n.t("account_security.sessions.this_action"));
       // Only layout utilities may accompany the shared button owner.
       const classes = action.className.split(/\s+/);
       const shared = primaryButtonClass.split(/\s+/);

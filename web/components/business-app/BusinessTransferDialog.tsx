@@ -73,7 +73,7 @@ export default function BusinessTransferDialog({ view, state, onDismiss, onRefre
   const notice = (role: "status" | "alert", message: string) => <p role={role} className={role === "alert" ? alertTextClass : bodyTextClass}>{message}</p>;
 
   let footer: ReactNode = null;
-  if (onRefresh && failed) footer = <button type="button" className={primaryButtonClass} onClick={onRefresh}>{t("business.lifecycle.refresh")}</button>;
+  if (onRefresh && failed) footer = <button type="button" className={primaryButtonClass} onClick={onRefresh}>{t("business.transactions.error.reload")}</button>;
   else if (view.kind === "request" && firstEligible >= 0) footer = <>
     <button type="button" className={secondaryButtonClass} disabled={submitting} onClick={onDismiss}>{t("common.cancel")}</button>
     <button type="button" className={primaryButtonClass} disabled={!canRequest} aria-busy={submitting || undefined} onClick={request}>{submitting ? <Spinner /> : null}{t("business.lifecycle.transfer.request")}</button>

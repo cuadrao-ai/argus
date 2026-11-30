@@ -164,7 +164,7 @@ export function MonthSwitcher({
         type="button"
         data-testid="month-close-month-prev"
         className={monthArrowClass}
-        aria-label={t("business.month_close.previous_month", "Mes anterior")}
+        aria-label={t("business.date_picker.previous_month", "Mes anterior")}
         disabled={!canStepMonth(month, -1, current, earliest)}
         onClick={() => onMonth(shiftMonthKey(month, -1))}
       >
@@ -193,7 +193,7 @@ export function MonthSwitcher({
         type="button"
         data-testid="month-close-month-next"
         className={monthArrowClass}
-        aria-label={t("business.month_close.next_month", "Mes siguiente")}
+        aria-label={t("business.date_picker.next_month", "Mes siguiente")}
         disabled={!canStepMonth(month, 1, current, earliest)}
         onClick={() => onMonth(shiftMonthKey(month, 1))}
       >
@@ -242,7 +242,7 @@ type Text = (key: string, fallback: string, options?: Record<string, unknown>) =
 
 /** The counterparty, or the document's kind from the catalog when the record names none. */
 function nameOf(document: MonthCloseDocument, text: Text): string {
-  return document.counterparty ?? (document.kind === "invoice" ? text("business.month_close.kind_invoice", "Invoice") : text("business.month_close.kind_receipt", "Expense"));
+  return document.counterparty ?? (document.kind === "invoice" ? text("business.month_close.kind_invoice", "Invoice") : text("business.expenses.no_merchant", "Expense"));
 }
 
 export type MonthCloseReview =
@@ -592,7 +592,7 @@ function BusinessMonthCloseContent({
   function loadFailure(title: string, failedReference: string | null, retry: () => void) {
     return (
       <>
-        <EmptyState kind="error" compact title={title} body={t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={{ label: t("business.month_close.retry", "Try again"), run: retry }} />
+        <EmptyState kind="error" compact title={title} body={t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={{ label: t("business.activity_feed.retry", "Try again"), run: retry }} />
         {failedReference ? <div className="flex justify-center pb-2"><ReferenceCode reference={failedReference} /></div> : null}
       </>
     );

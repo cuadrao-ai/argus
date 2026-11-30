@@ -73,7 +73,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
       setUndoToast(showToast({
         kind: "success",
         text: next ? t("business.marks.marked_personal", "Marked as personal. It does not count in the Business totals.") : t("business.marks.unmarked_personal", "No longer personal. It counts in the totals again."),
-        action: { label: t("business.marks.undo", "Undo"), run: () => void run(() => source.markPersonal(dossier.draft_id, marked.version, !next, crypto.randomUUID()), t("business.marks.mark_failed", "We could not save the change. Try again.")) },
+        action: { label: t("business.transactions.undo", "Undo"), run: () => void run(() => source.markPersonal(dossier.draft_id, marked.version, !next, crypto.randomUUID()), t("business.marks.mark_failed", "We could not save the change. Try again.")) },
       }));
     } catch (error) {
       fail(t("business.marks.mark_failed", "We could not save the change. Try again."), () => void markPersonal(next).catch(() => undefined));
@@ -122,7 +122,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
         setUndoToast(showToast({
           kind: "success",
           text: next ? t("business.marks.marked_sale") : t("business.marks.marked_purchase"),
-          action: { label: t("business.marks.undo", "Undo"), run: () => void run(() => source.setDocumentType(dossier.draft_id, typed.version, type(!next), crypto.randomUUID()), failed) },
+          action: { label: t("business.transactions.undo", "Undo"), run: () => void run(() => source.setDocumentType(dossier.draft_id, typed.version, type(!next), crypto.randomUUID()), failed) },
         }));
       } catch (error) {
         fail(failed, () => void once(markSale)(next).catch(() => undefined));
@@ -135,7 +135,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
         {personal && dossier.fiscal_question_applies === true ? (
           <MenuCheckItem icon={ReceiptText} testId="receipt-606" label={sale ? t("business.marks.include_607") : t("business.marks.include_606", "Include in the 606")} checked={inclusion === true} disabled={disabled || !canPrepare || !dossier.fiscal_inclusion_available} onChange={once(decide606)} />
         ) : null}
-        {retype ? <MenuCheckItem icon={ArrowRightLeft} testId="receipt-mark-sale" label={t("business.marks.mark_sale")} hint={sale ? t("business.marks.sale_help_on") : t("business.marks.sale_help_off")} checked={sale} disabled={disabled} onChange={once(markSale)} /> : null}
+        {retype ? <MenuCheckItem icon={ArrowRightLeft} testId="receipt-mark-sale" label={t("business.intake.type_venta")} hint={sale ? t("business.marks.sale_help_on") : t("business.marks.sale_help_off")} checked={sale} disabled={disabled} onChange={once(markSale)} /> : null}
         {problemLine}
       </>
     );
@@ -158,8 +158,8 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
             <>
               <p className="text-[14px] font-medium text-black dark:text-white">{t("business.marks.question_606", "Include in the 606?")}</p>
               <div className="mt-3 flex gap-2">
-                <button type="button" data-testid="receipt-606-yes" disabled={disabled} onClick={() => void run(() => source.decideFiscalInclusion(dossier.draft_id, dossier.version, true, crypto.randomUUID()), t("business.marks.decide_failed", "We could not save the answer. Try again."))} className={primaryButtonClass}>{t("business.marks.yes", "Yes")}</button>
-                <button type="button" data-testid="receipt-606-no" disabled={disabled} onClick={() => void run(() => source.decideFiscalInclusion(dossier.draft_id, dossier.version, false, crypto.randomUUID()), t("business.marks.decide_failed", "We could not save the answer. Try again."))} className={secondaryButtonClass}>{t("business.marks.no", "No")}</button>
+                <button type="button" data-testid="receipt-606-yes" disabled={disabled} onClick={() => void run(() => source.decideFiscalInclusion(dossier.draft_id, dossier.version, true, crypto.randomUUID()), t("business.marks.decide_failed", "We could not save the answer. Try again."))} className={primaryButtonClass}>{t("common.yes", "Yes")}</button>
+                <button type="button" data-testid="receipt-606-no" disabled={disabled} onClick={() => void run(() => source.decideFiscalInclusion(dossier.draft_id, dossier.version, false, crypto.randomUUID()), t("business.marks.decide_failed", "We could not save the answer. Try again."))} className={secondaryButtonClass}>{t("common.no", "No")}</button>
               </div>
             </>
           ) : (

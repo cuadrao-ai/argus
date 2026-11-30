@@ -115,7 +115,7 @@ describe("keyboard shortcuts overlay", () => {
     // Ayuda y legal is the one submenu left; Ajustes holds the rest.
     expect(profileMenu.match(/min-w-\[248px\]/g)).toHaveLength(1);
     expect(profileMenu).toContain("min-h-[38px]");
-    expect(profileMenu).toContain("keyboard_shortcuts.menu_item");
+    expect(profileMenu).toContain("keyboard_shortcuts.title");
     expect(profileMenu).not.toContain('href="/terms"');
     expect(profileMenu).not.toContain('href="/privacy"');
     expect(profileMenu).not.toContain("settings.help.release_notes");

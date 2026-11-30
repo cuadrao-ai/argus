@@ -10,7 +10,7 @@ export type PageHeadingScreen = Exclude<NavGlyph["name"], "overview"> | "busines
 
 const TITLE: Record<PageHeadingScreen, string> = {
   inbox: "business.inbox.title",
-  transactions: "business.transactions.title",
+  transactions: "business.nav.transactions",
   invoicing: "business.invoicing_preview.title",
   activity: "business.nav.activity",
   business: "business.settings.title",
