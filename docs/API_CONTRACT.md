@@ -10168,15 +10168,24 @@ accept path recorded.
   Which invitations are alive is the access store's one rule (`LIVE_INVITE`);
   an accepted, withdrawn or dead invitation is not listed. A person with no
   Business of their own may read it.
-- POST `/api/v1/business/notifications/read` takes `{ids: [<invitation id>]}`
-  and marks those of the caller's live invitations read. It returns
+  While WhatsApp receiving is available and the caller's own WhatsApp files wait
+  in Archivos sin negocio, one more item lists them: `{id, kind:
+  whatsapp_files_waiting, count, unread}`. `count` is the caller's
+  `whatsapp_held_files` rows in state `held`; the web never counts. The item
+  lasts one waiting run, from a file held while none waited until none waits,
+  and `id` is that run's first held file. It is unread when the run starts; a
+  run that only grows or shrinks keeps its reading. A run sorts by its first
+  file's `held_at`, an invitation by the time it was sent.
+- POST `/api/v1/business/notifications/read` takes `{ids: [<notice id>]}`
+  and marks those of the caller's live notices read. It returns
   `{updated: <count newly read>}`. A replay keeps the first reading time. An id
-  that is not one of the caller's live invitations changes nothing.
+  that is not one of the caller's live notices changes nothing.
 - `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
   owns `notifications_available` in `GET /api/v1/business/spaces`, the route
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
-  read state is a `business_notifications` row per person and invitation.
+  read state is a `business_notifications` row per person and invitation, and
+  a `whatsapp_held_notice_reads` row per person naming the run they read.
   Enabled writers mirror pending senders for every active owner into that
   table. Invitation rows are read marks only. No route lists sender rows.
   A writer failure logs a safe classification and never fails the source action.

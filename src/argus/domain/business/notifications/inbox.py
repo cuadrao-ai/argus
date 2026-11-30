@@ -1,17 +1,22 @@
-"""A person's notices: one per live invitation addressed to them.
+"""A person's notices: one per live invitation addressed to them, and one for
+their WhatsApp files waiting for a Business.
 
-The access store says which invitations are alive (its one liveness rule).
-This module adds only what the bell owns: whether the person has read each.
+The access store says which invitations are alive (its one liveness rule) and
+the held files say what waits. This module adds only what the bell owns:
+whether the person has read each.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
+from datetime import datetime
 from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
+from argus.domain.business.access import INVITE_LIFETIME
 from argus.domain.business.memberships import RecipientInvitation
+from argus.domain.business.notifications.held import HeldRun
 from argus.domain.business.notifications.store import Kind
 from argus.domain.business.roles import BusinessRole
 
@@ -27,6 +32,10 @@ class ReadMarks(Protocol):
         self, recipient_user_id: str, kind: Kind, subjects: Iterable[tuple[str, str]]
     ) -> None: ...
 
+    def held_run_read(self, recipient_user_id: str) -> str | None: ...
+
+    def read_held_run(self, recipient_user_id: str, run_id: str) -> None: ...
+
 
 class InvitationNotice(BaseModel):
     """``id`` is the invitation's id: the same one the email link carries."""
@@ -39,25 +48,43 @@ class InvitationNotice(BaseModel):
     unread: bool
 
 
+class HeldFilesNotice(BaseModel):
+    """``id`` names the waiting run: its first held file."""
+
+    id: str
+    kind: Literal["whatsapp_files_waiting"] = "whatsapp_files_waiting"
+    count: int
+    unread: bool
+
+
 def notices(
-    marks: ReadMarks, person_id: str, invitations: Sequence[RecipientInvitation]
-) -> list[InvitationNotice]:
-    """Newest invitation first. Invitations share one lifetime, so the later
-    expiry is the newer invitation."""
+    marks: ReadMarks,
+    person_id: str,
+    invitations: Sequence[RecipientInvitation],
+    run: HeldRun | None,
+) -> list[InvitationNotice | HeldFilesNotice]:
+    """Newest first. Invitations share one lifetime, so one was sent a lifetime
+    before it expires; the waiting run arrived with its first file."""
 
     read = marks.read_subjects(person_id, INVITATION, [i["id"] for i in invitations])
-    return [
-        InvitationNotice(
-            id=i["id"],
-            business_id=i["space_id"],
-            business_name=i["name"] or None,
-            requested_role=i["requested_role"],
-            unread=i["id"] not in read,
+    dated: list[tuple[tuple[datetime, str], InvitationNotice | HeldFilesNotice]] = [
+        (
+            (i["expires_at"] - INVITE_LIFETIME, i["id"]),
+            InvitationNotice(
+                id=i["id"],
+                business_id=i["space_id"],
+                business_name=i["name"] or None,
+                requested_role=i["requested_role"],
+                unread=i["id"] not in read,
+            ),
         )
-        for i in sorted(
-            invitations, key=lambda i: (i["expires_at"], i["id"]), reverse=True
-        )
+        for i in invitations
     ]
+    if run is not None:
+        unread = marks.held_run_read(person_id) != run.id
+        notice = HeldFilesNotice(id=run.id, count=run.count, unread=unread)
+        dated.append(((run.started_at, run.id), notice))
+    return [notice for _, notice in sorted(dated, key=lambda d: d[0], reverse=True)]
 
 
 def mark_read(
@@ -65,11 +92,15 @@ def mark_read(
     person_id: str,
     invitations: Sequence[RecipientInvitation],
     ids: Collection[str],
+    run: HeldRun | None,
 ) -> int:
-    """Marks the named live invitations read and says how many were unread."""
+    """Marks the named live notices read and says how many were unread."""
 
     named = [i for i in invitations if i["id"] in ids]
     read = marks.read_subjects(person_id, INVITATION, [i["id"] for i in named])
     unread = [(i["space_id"], i["id"]) for i in named if i["id"] not in read]
     marks.mark_read(person_id, INVITATION, unread)
-    return len(unread)
+    if run is None or run.id not in ids or marks.held_run_read(person_id) == run.id:
+        return len(unread)
+    marks.read_held_run(person_id, run.id)
+    return len(unread) + 1

@@ -6,12 +6,14 @@ from pydantic import BaseModel, Field
 
 from argus.api.business import BusinessPerson, require_business_person
 from argus.api.business_notifications import (
+    held_run,
     notification_access,
     read_marks,
     require_notifications,
 )
 from argus.domain.business.memberships import RecipientInvitation
 from argus.domain.business.notifications.inbox import (
+    HeldFilesNotice,
     InvitationNotice,
     mark_read,
     notices,
@@ -19,7 +21,9 @@ from argus.domain.business.notifications.inbox import (
 
 
 class BusinessNotifications(BaseModel):
-    items: list[InvitationNotice]
+    items: list[
+        Annotated[InvitationNotice | HeldFilesNotice, Field(discriminator="kind")]
+    ]
     unread_count: int
 
 
@@ -52,7 +56,9 @@ def list_notifications(person: Person) -> dict:
         {**invitation, "name": _name(person, invitation)}
         for invitation in access.invitations_for(person.person_id)
     ]
-    items = notices(read_marks(access), person.person_id, invitations)
+    items = notices(
+        read_marks(access), person.person_id, invitations, held_run(person.person_id)
+    )
     return {"items": items, "unread_count": sum(item.unread for item in items)}
 
 
@@ -65,5 +71,6 @@ def read_notifications(body: ReadNotifications, person: Person) -> dict[str, int
             person.person_id,
             access.invitations_for(person.person_id),
             {str(found) for found in body.ids},
+            held_run(person.person_id),
         )
     }

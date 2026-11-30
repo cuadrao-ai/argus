@@ -164,7 +164,8 @@ type Frame = { onClose: () => void; onBack?: () => void; backLabel?: string };
 type Issued = { code: WhatsAppLinkCode; seconds: number; expired: boolean; language: ArgusLanguage; token: string };
 const remaining = (expires: string) => Math.max(0, Math.ceil((Date.parse(expires) - Date.now()) / 1000));
 
-export default function WhatsAppLinkModal(frame: Frame) {
+/** `heldFiles` opens straight on Archivos sin negocio, as the bell's notice asks. */
+export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame & { heldFiles?: boolean }) {
   const { t, i18n } = useTranslation();
   const inWindow = useInSettingsWindow();
   const business = useContext(BusinessContext);
@@ -172,7 +173,7 @@ export default function WhatsAppLinkModal(frame: Frame) {
   const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(null);
   const status = answer?.language === language ? answer.status : null;
   const [refresh, setRefresh] = useState(0);
-  const [listCount, setListCount] = useState<number | null>(null);
+  const [listCount, setListCount] = useState<number | null>(heldFiles ? 0 : null);
   const heldButton = useRef<HTMLButtonElement>(null);
   const sectionBody = useRef<HTMLDivElement>(null);
   const listOpen = listCount !== null;

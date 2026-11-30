@@ -49,6 +49,13 @@
 .tileUnnamed { background: #f0eee7; color: var(--notification-muted); }
 :global(.dark) .tileUnnamed { background: rgb(255 255 255 / 6%); }
 .invitationMeta { margin: 3px 0 0; font-size: 14px; line-height: 1.5; color: var(--notification-muted); }
+.heldFiles { border-top: 1px solid var(--notification-border); }
+.heldFilesOpen { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; align-items: start; width: 100%; padding: 14px 16px; color: inherit; text-align: left; transition: background-color 80ms ease-out; }
+.heldFilesOpen:hover:not(:disabled) { background: color-mix(in srgb, currentColor 4%, transparent); }
+.heldFilesOpen:focus-visible { outline: 2px solid var(--cuadrao-green); outline-offset: -2px; }
+.heldFilesBody { display: flex; align-items: center; gap: 12px; }
+.heldFilesBody > :first-child { flex: 1; min-width: 0; }
+.heldFilesChevron { flex-shrink: 0; margin-right: -6px; color: var(--notification-muted); }
 .acceptFailed { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: #9e2f39; }
 :global(.dark) .acceptFailed { color: #ec9aa0; }
 .accept { margin: 10px 0 6px; }

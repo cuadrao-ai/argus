@@ -28,6 +28,7 @@ class InMemoryNotificationStore:
     def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._rows: dict[str, Notification] = {}
+        self._held_runs: dict[str, str] = {}
         self._lock = RLock()
 
     def put(
@@ -93,6 +94,14 @@ class InMemoryNotificationStore:
                         row.resolved_at is None and row.read_at is None
                     ):
                         row.read_at = self.clock()
+
+    def held_run_read(self, recipient_user_id: str) -> str | None:
+        with self._lock:
+            return self._held_runs.get(recipient_user_id)
+
+    def read_held_run(self, recipient_user_id: str, run_id: str) -> None:
+        with self._lock:
+            self._held_runs[recipient_user_id] = run_id
 
 
 def put(
@@ -168,3 +177,20 @@ class PostgresNotificationStore:
                     "coalesce(public.business_notifications.read_at,excluded.read_at)",
                     (business_id, recipient_user_id, kind, subject_id),
                 )
+
+    def held_run_read(self, recipient_user_id: str) -> str | None:
+        with self.pool.connection() as db:
+            row = db.execute(
+                "select run_id::text from public.whatsapp_held_notice_reads"
+                " where user_id=%s",
+                (recipient_user_id,),
+            ).fetchone()
+        return row[0] if row else None
+
+    def read_held_run(self, recipient_user_id: str, run_id: str) -> None:
+        with self.pool.connection() as db:
+            db.execute(
+                "insert into public.whatsapp_held_notice_reads(user_id,run_id)"
+                " values(%s,%s) on conflict(user_id) do update set run_id=excluded.run_id",
+                (recipient_user_id, run_id),
+            )

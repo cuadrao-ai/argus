@@ -37,6 +37,8 @@ type LegalLink = { id: string; href: string; label: string };
 type SettingsWindowProps = {
   /** The sections this account has, in order. */
   sections: readonly SettingsPanel[];
+  /** The section to open on instead of the first; a phone opens it over the list. */
+  opening?: SettingsPanel;
   renderSection: (panel: SettingsPanel) => ReactNode;
   legalLinks: readonly LegalLink[];
   returnFocusRef: RefObject<HTMLElement | null>;
@@ -115,7 +117,7 @@ function CloseButton({ label, onClick, buttonRef }: { label: string; onClick: ()
   );
 }
 
-function DesktopWindow({ sections, renderSection, legalLinks, returnFocusRef, onClose, deletion }: SettingsWindowProps & { deletion: AccountDeletionAnswer | null }) {
+function DesktopWindow({ sections, opening, renderSection, legalLinks, returnFocusRef, onClose, deletion }: SettingsWindowProps & { deletion: AccountDeletionAnswer | null }) {
   const { t } = useTranslation();
   const overlayId = useId();
   const titleId = useId();
@@ -123,7 +125,7 @@ function DesktopWindow({ sections, renderSection, legalLinks, returnFocusRef, on
   const panelRef = useRef<HTMLDivElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  const [active, setActive] = useState<SettingsPanel | undefined>(sections[0]);
+  const [active, setActive] = useState<SettingsPanel | undefined>(opening ?? sections[0]);
   const [sectionStep, setStep] = useState<SettingsStep | null>(null);
   const deletionTitle = useAccountDeletionTitle();
   const step = deletion ? { title: deletionTitle } : sectionStep;
@@ -286,14 +288,14 @@ function PhoneHeader({ titleId, title, closes = false, exitLabel, onExit, exitRe
   );
 }
 
-function PhoneScreen({ sections, renderSection, legalLinks, returnFocusRef, onClose }: SettingsWindowProps) {
+function PhoneScreen({ sections, opening, renderSection, legalLinks, returnFocusRef, onClose }: SettingsWindowProps) {
   const { t } = useTranslation();
   const overlayId = useId();
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const [section, setSection] = useState<SettingsPanel | null>(null);
+  const [section, setSection] = useState<SettingsPanel | null>(opening ?? null);
   if (section !== null && !sections.includes(section)) {
     setSection(sections[0] ?? null);
   }

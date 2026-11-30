@@ -40,6 +40,8 @@ type SettingsPanelContext = {
   sidebar?: SidebarPreference;
   /** What Cuenta needs from the menu; only the Ajustes window lists Cuenta. */
   account?: AccountActions;
+  /** Ajustes opened for WhatsApp's Archivos sin negocio. */
+  heldFiles?: boolean;
 };
 
 export type SidebarPreference = { mode: SidebarMode; business: boolean; onSelect: (mode: SidebarMode) => void };
@@ -60,8 +62,8 @@ const SETTINGS_PANELS = {
   whatsapp: {
     parent: "settings",
     nav: { label: ["settings.whatsapp.title", "WhatsApp"], icon: CHANNEL_ICON.whatsapp },
-    render: ({ onClose, onBack, backLabel }) => (
-      <WhatsAppLinkModal onClose={onClose} onBack={onBack} backLabel={backLabel} />
+    render: ({ onClose, onBack, backLabel, heldFiles }) => (
+      <WhatsAppLinkModal onClose={onClose} onBack={onBack} backLabel={backLabel} heldFiles={heldFiles} />
     ),
   },
   appearance: {
@@ -197,6 +199,7 @@ type ProfileSettingsPanelsProps = {
   profile: ApiUser | null;
   sidebar?: SidebarPreference;
   account?: AccountActions;
+  heldFiles?: boolean;
 };
 
 export default function ProfileSettingsPanels({
@@ -211,6 +214,7 @@ export default function ProfileSettingsPanels({
   profile,
   sidebar,
   account,
+  heldFiles,
 }: ProfileSettingsPanelsProps) {
   const { t } = useTranslation();
   const { parent, render } = SETTINGS_PANELS[panel];
@@ -227,5 +231,6 @@ export default function ProfileSettingsPanels({
     profile,
     sidebar,
     account,
+    heldFiles,
   });
 }

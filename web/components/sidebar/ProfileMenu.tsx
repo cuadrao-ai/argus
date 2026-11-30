@@ -79,6 +79,8 @@ export type InvitationOpenRequest = Readonly<{ id: number; trigger: HTMLElement 
 type ProfileMenuProps = {
   isOpen: boolean;
   invitationOpenRequest?: InvitationOpenRequest | null;
+  /** Each change opens Ajustes on WhatsApp's Archivos sin negocio. */
+  heldFilesRequest?: number;
   onClose: () => void;
   onLogout: (options?: LogoutOptions) => void;
   onFeedback?: (type: "bug" | "feature" | "general") => void;
@@ -115,6 +117,7 @@ const LEGAL_LINK_IDS = ["terms", "privacy"] as const;
 export default function ProfileMenu({
   isOpen,
   invitationOpenRequest,
+  heldFilesRequest = 0,
   onClose,
   onLogout,
   onFeedback,
@@ -163,9 +166,13 @@ export default function ProfileMenu({
   // A changed workspace answer triggers a fresh account check while Ajustes is open.
   const receivingAvailable = useReceivingChannels().whatsapp.available;
   const [whatsappAccount, setWhatsAppAccount] = useState<string | null>(null);
+  // Ajustes opened for the held files: the server listed them, so WhatsApp is there before its own check answers.
+  const [heldFiles, setHeldFiles] = useState(false);
+  const previousHeldFilesRequest = useRef(heldFilesRequest);
   const settingsAccount = activeModal === "settings-window" && accountKind === "registered" ? profile?.id : null;
   const settingsLanguage = normalizeEnabledLanguage(i18n.resolvedLanguage);
   const whatsappLinkAvailable = Boolean(settingsAccount && whatsappAccount === settingsAccount);
+  if (heldFiles && whatsappLinkAvailable) setHeldFiles(false);
 
   useEffect(() => {
     if (!settingsAccount) return;
@@ -182,7 +189,7 @@ export default function ProfileMenu({
     language: true,
     country: homeCountryAvailable,
     sidebar: Boolean(sidebarPreference),
-    whatsapp: whatsappLinkAvailable,
+    whatsapp: whatsappLinkAvailable || heldFiles,
     memory: memoryControlsAvailable,
     archived: !isBusiness,
     // Business keeps no deleted chats, so it never asks for that list.
@@ -279,7 +286,7 @@ export default function ProfileMenu({
 
   // Fetch profile on open
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen || heldFiles) {
       setNameError(null);
       setPreferredNameError(null);
       // Queued too, so it cannot snapshot a row before a pending write and
@@ -291,7 +298,7 @@ export default function ProfileMenu({
         })
         .catch(() => null);
     }
-  }, [applyPatchedProfile, isOpen]);
+  }, [applyPatchedProfile, isOpen, heldFiles]);
 
   // Reset submenu state when menu closes
   useEffect(() => {
@@ -471,6 +478,13 @@ export default function ProfileMenu({
     openModal("invite-cuadrao");
     invitationReturnFocusRef.current = invitationOpenRequest.trigger;
   }, [invitationOpenRequest, invitationPreviewAvailable, openModal]);
+
+  useEffect(() => {
+    if (heldFilesRequest === previousHeldFilesRequest.current) return;
+    previousHeldFilesRequest.current = heldFilesRequest;
+    openModal("settings-window");
+    setHeldFiles(true);
+  }, [heldFilesRequest, openModal]);
 
   const handleOpenKeyboardShortcuts = useCallback(() => {
     setActiveSubmenu(null);
@@ -678,6 +692,7 @@ export default function ProfileMenu({
       return;
     }
     setActiveModal(null);
+    setHeldFiles(false);
   }, [onLogout]);
   const handleAccountDeleted = useCallback(() => {
     onLogout({ afterAccountDeletion: true });
@@ -755,9 +770,11 @@ export default function ProfileMenu({
     return (
       <SettingsWindow
         sections={windowSections}
-        renderSection={(panel) => panel === "whatsapp" && !whatsappLinkAvailable ? null : (
+        opening={heldFiles ? "whatsapp" : undefined}
+        renderSection={(panel) => panel === "whatsapp" && !whatsappLinkAvailable && !heldFiles ? null : (
           <ProfileSettingsPanels
             panel={panel}
+            heldFiles={heldFiles}
             asSheet={false}
             locale={locale}
             anchorRef={anchorRef}

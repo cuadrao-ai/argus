@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import type { GrantedSpace } from "@/lib/business-api";
-import type { BusinessNotice } from "@/lib/business-notifications";
+import type { BusinessNotice, InvitationNotice } from "@/lib/business-notifications";
 import type { ChatShellBridge } from "@/components/chat/ChatWorkspace";
 import spanish from "@/public/locales/es-419/common.json";
 
@@ -14,7 +14,8 @@ mock.module("next/navigation", () => ({ useSearchParams: () => new URLSearchPara
 const ROLES = ["owner", "admin", "editor", "viewer"] as const;
 const id = (group: number, index: number) => `${String(group).repeat(8)}-${String(group).repeat(4)}-4${String(group).repeat(3)}-8${String(group).repeat(3)}-${String(index).padStart(12, "0")}`;
 const space = (index: number, name: string, role: (typeof ROLES)[number] = "owner"): GrantedSpace => ({ space_id: id(6, index), name, grant_id: id(7, index), role: role === "owner" ? "owner" : "accountant", business_role: role, permissions: ["read"], capabilities: ["read"], access_seen: true }) as GrantedSpace;
-const invitation = (index: number, name: string, role: BusinessNotice["requested_role"], unread = true): BusinessNotice => ({ id: id(5, index), kind: "invitation_received", business_id: id(6, 50 + index), business_name: name, requested_role: role, unread });
+const invitation = (index: number, name: string, role: InvitationNotice["requested_role"], unread = true): BusinessNotice => ({ id: id(5, index), kind: "invitation_received", business_id: id(6, 50 + index), business_name: name, requested_role: role, unread });
+const heldFiles = (run: number, count: number, unread = true): BusinessNotice => ({ id: id(4, run), kind: "whatsapp_files_waiting", count, unread });
 const copy = spanish.business.notifications;
 
 const originalFetch = globalThis.fetch;
@@ -58,7 +59,7 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
     window.history.replaceState(null, "", link ? `/biz?invite=${link}` : "/biz");
   }
   capturePendingInvite();
-  const server = { spaces: [...spaces], notices: [...notices], listFails, read: [] as string[][], accepted: [] as { invite: string; space_id: string }[] };
+  const server = { spaces: [...spaces], notices: [...notices], listFails, read: [] as string[][], accepted: [] as { invite: string; space_id: string }[], heldOpened: 0 };
   const requests: string[] = [];
   const businessLoads: string[] = [];
   globalThis.fetch = async (input, init) => {
@@ -75,7 +76,7 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
     const accept = /\/business\/invitations\/([^/]+)\/accept$/.exec(url);
     if (accept) {
       if (acceptStatus !== 200) return Response.json({ code: "business_invite_not_live" }, { status: acceptStatus });
-      const found = server.notices.find((item) => item.id === accept[1])!;
+      const found = server.notices.find((item): item is InvitationNotice => item.id === accept[1] && item.kind === "invitation_received")!;
       const body = JSON.parse(String(init?.body)) as { space_id: string };
       server.accepted.push({ invite: accept[1], space_id: body.space_id });
       server.notices = server.notices.filter((item) => item !== found);
@@ -98,7 +99,7 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
     spaces: async () => server.spaces,
     spaceDirectory: async () => ({ spaces: server.spaces, closed_spaces: [], invitations_available: true, can_start_business: false, notifications_available: true }),
   };
-  const shell = { currentView: "workspace", conversationId: null, isBelowTablet: width < 768, sidebarCollapsed: false, greetingName: null, memberEmail: "bell@example.test", showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined } as unknown as ChatShellBridge;
+  const shell = { currentView: "workspace", conversationId: null, isBelowTablet: width < 768, sidebarCollapsed: false, greetingName: null, memberEmail: "bell@example.test", showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined, openHeldFiles: () => { server.heldOpened += 1; } } as unknown as ChatShellBridge;
   let business: ReturnType<typeof useBusiness> | undefined;
   function Probe() {
     business = useBusiness();
@@ -308,4 +309,80 @@ test("on a phone the bell opens in the sheet with the same rows", { timeout: 150
   const page = await open({ notices: [mine], width: 390 });
   await page.until(() => page.rows().length === 1, "the invitation in the sheet");
   expect(page.rows()[0].textContent).toContain("Dueño · Pendiente de aceptación");
+});
+
+const comeBack = async () => act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+
+test("WhatsApp files waiting are one row with the server's count, in the plural and the singular", { timeout: 15000 }, async () => {
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [heldFiles(1, 3)] });
+  await page.press(page.bell());
+  await page.until(() => page.rows().length === 1, "the held files row");
+  const row = page.rows()[0];
+  expect(row.querySelector("button")!.textContent).toBe("Archivos sin negocioTienes 3 archivos de WhatsApp esperando un negocio.");
+  expect(row.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe(copy.unread_label);
+  expect(row.querySelectorAll("button").length).toBe(1);
+
+  await page.press(page.bell());
+  page.server.notices = [heldFiles(1, 1, false)];
+  await page.press(page.bell());
+  await page.until(() => page.rows()[0]?.textContent?.includes("Tienes 1 archivo de WhatsApp esperando un negocio.") === true, "the singular");
+  expect(page.rows()[0].querySelector('[role="img"]')).toBeNull();
+});
+
+test("the whole row closes the bell and opens Ajustes on Archivos sin negocio", { timeout: 15000 }, async () => {
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [heldFiles(1, 2)] });
+  await page.press(page.bell());
+  await page.until(() => page.rows().length === 1, "the held files row");
+  await page.press(page.rows()[0].querySelector("button"));
+  expect(page.server.heldOpened).toBe(1);
+  expect(page.panel()).toBeNull();
+});
+
+test("the held row sits where the server puts it, newest on top beside an invitation", { timeout: 15000 }, async () => {
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [heldFiles(1, 3), invitation(1, "Panadería La Espiga", "admin")] });
+  await page.press(page.bell());
+  await page.until(() => page.rows().length === 2, "both rows");
+  expect(page.rows().map((row) => row.dataset.notice)).toEqual([id(4, 1), id(5, 1)]);
+  expect(page.rows().map((row) => row.querySelector('[role="img"]')?.getAttribute("aria-label"))).toEqual([copy.unread_label, copy.unread_label]);
+});
+
+test("the dot pops when files first wait, stays put while only the count changes, and pops again for a later run", { timeout: 15000 }, async () => {
+  const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [] });
+  expect(page.dot()).toBeNull();
+  page.server.notices = [heldFiles(1, 2)];
+  await comeBack();
+  await page.until(() => page.dot() !== null, "the dot for the first files");
+  const first = page.dot()!;
+  expect(first.dataset.arrived).toBe("");
+
+  page.server.notices = [heldFiles(1, 5)];
+  await comeBack();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(page.dot()).toBe(first);
+
+  await page.press(page.bell());
+  await page.until(() => page.server.read.length === 1, "the server marking the run read");
+  expect(page.server.read).toEqual([[id(4, 1)]]);
+  await page.press(page.bell());
+  page.server.notices = [heldFiles(1, 1, false)];
+  await comeBack();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(page.dot()).toBeNull();
+
+  page.server.notices = [];
+  await comeBack();
+  page.server.notices = [heldFiles(2, 1)];
+  await comeBack();
+  await page.until(() => page.dot() !== null, "the dot for a later run");
+  expect(page.dot()).not.toBe(first);
+  expect(page.dot()!.dataset.arrived).toBe("");
+});
+
+test("on a phone the held row opens in the sheet and the sheet closes on the way to Ajustes", { timeout: 15000 }, async () => {
+  const page = await open({ notices: [heldFiles(1, 2)], width: 390 });
+  await page.until(() => page.rows().length === 1, "the held files row in the sheet");
+  expect(page.rows()[0].textContent).toContain("Tienes 2 archivos de WhatsApp esperando un negocio.");
+  await page.press(page.rows()[0].querySelector("button"));
+  expect(page.server.heldOpened).toBe(1);
+  await page.until(() => page.panel() === null, "the sheet closing");
 });
