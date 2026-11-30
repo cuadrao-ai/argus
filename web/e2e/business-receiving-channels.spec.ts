@@ -230,6 +230,8 @@ for (const width of [1440, 390]) {
     const observed = await setup(page, false, true);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/biz?receipt=rcpt-ferreteria");
+    // A slow record shows a loading frame with its own tabs, and a tab picked there is lost when the record arrives.
+    await expect(page.getByRole("heading", { name: "Ferretería La Esquina", exact: true })).toBeVisible();
     if (width < 720) await page.getByRole("tab", { name: "Documento", exact: true }).click();
     await page.getByTestId("receipt-see-email").click();
     const message = "Buenas tardes, adjunto la factura de hoy. Gracias por su compra.";
