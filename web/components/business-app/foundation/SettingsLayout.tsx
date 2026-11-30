@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { FOCUS_RING } from "./presentation";
@@ -19,7 +19,8 @@ export function SettingsLayout({ tabs, children }: { tabs: ReactNode; children: 
   );
 }
 
-type Compact = { label: string; detail?: string; content: ReactNode };
+/** The caller owns `open`: the fold leaves the page while a section is open and comes back as the person left it. */
+type Compact = { label: string; detail?: string; content: ReactNode; open: boolean; onOpenChange: (open: boolean) => void };
 
 /** The main card keeps the same 40rem on every tab; `aside` never widens or narrows it. */
 export function SettingsColumns({ main, aside, compact }: { main: ReactNode; aside?: ReactNode; compact?: Compact }) {
@@ -32,12 +33,11 @@ export function SettingsColumns({ main, aside, compact }: { main: ReactNode; asi
   );
 }
 
-function CompactAside({ label, detail, content }: Compact) {
-  const [open, setOpen] = useState(false);
+function CompactAside({ label, detail, content, open, onOpenChange }: Compact) {
   const id = useId();
   return (
     <section className="rounded-surface border border-[#DCE0DA] bg-[#FFFEFA] p-2 dark:border-white/10 dark:bg-[#1f2225]">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)} className={`flex min-h-11 w-full items-center gap-3 rounded-item px-4 py-2 text-left ${FOCUS_RING}`}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onOpenChange(!open)} className={`flex min-h-11 w-full items-center gap-3 rounded-item px-4 py-2 text-left ${FOCUS_RING}`}>
         <span className="min-w-0 flex-1">
           <span className="block text-[16px] font-medium text-[#172b26] dark:text-white">{label}</span>
           {detail ? <span className="block text-[14px] text-[#56635e] dark:text-white/70">{detail}</span> : null}
