@@ -14,11 +14,13 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const SLOW_TIMER_MS = 1000;
 
-/** Timers of a second or more wait for the test to move the clock; shorter ones run as usual. */
+/** Timers of a second or more wait for the test to move the clock, and so does `Date.now`; shorter ones run as usual. */
 function heldClock() {
-  const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+  const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout, now: Date.now };
   const later = new Map<number, { at: number; fn: () => void }>();
+  const start = real.now();
   let now = 0;
+  Date.now = () => start + now;
   let id = 1_000_000;
   globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
     if ((ms ?? 0) < SLOW_TIMER_MS) return real.set(fn, ms, ...rest);
@@ -31,13 +33,21 @@ function heldClock() {
       now += ms;
       for (const [key, timer] of [...later].sort(([, a], [, b]) => a.at - b.at)) if (timer.at <= now && later.delete(key)) timer.fn();
     },
-    restore: () => { globalThis.setTimeout = real.set; globalThis.clearTimeout = real.clear; },
+    restore: () => { globalThis.setTimeout = real.set; globalThis.clearTimeout = real.clear; Date.now = real.now; },
   };
 }
 
 async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
   const time = heldClock();
-  cleanup = async () => time.restore();
+  let hidden = false;
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => hidden ? "hidden" : "visible" });
+  const restore = () => {
+    time.restore();
+    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+    else delete (document as unknown as Record<string, unknown>).visibilityState;
+  };
+  cleanup = async () => restore();
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
@@ -75,7 +85,12 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
     await render();
   };
   await render();
-  cleanup = async () => { time.restore(); await act(async () => root.unmount()); host.remove(); };
+  cleanup = async () => { restore(); await act(async () => root.unmount()); host.remove(); };
+  const tab = async (shown: boolean) => {
+    hidden = !shown;
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+  };
   return {
     asked: () => asked,
     reading: () => host.querySelector(`[role="status"][aria-label="${es.business.reading.document}"]`) !== null,
@@ -83,6 +98,14 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
     timePasses: async (ms = 5000) => { await act(async () => time.advance(ms)); await settle(); },
     listChanged: () => checked(true),
     nothingNew: () => checked(false),
+    hideTab: () => tab(false),
+    showTab: () => tab(true),
+    checkCurrentRecord: async () => {
+      const button = host.querySelector<HTMLButtonElement>('[data-testid="receipt-read-stalled"] button');
+      assert.ok(button, "the notice offers its button");
+      await act(async () => button.click());
+      await settle();
+    },
   };
 }
 
@@ -152,4 +175,31 @@ test("after two minutes of reading the record says the read is still going, aski
   assert.ok(notice, "the notice shows at two minutes");
   assert.ok(notice.includes(es.business.review.poll_stopped) && notice.includes(es.business.dossier.refresh), notice);
   assert.equal(page.asked(), 1, "the notice comes from the clock, not from a request");
+});
+
+test("the two minutes count only while the tab is shown", async () => {
+  const page = await mount([() => Promise.resolve(reading)]);
+  await page.timePasses(60_000);
+  await page.hideTab();
+  await page.timePasses(120_000);
+  await page.showTab();
+  assert.equal(page.stillReadingNotice(), null, "time with the tab hidden does not count");
+  await page.timePasses(59_000);
+  assert.equal(page.stillReadingNotice(), null);
+  await page.timePasses(1_000);
+  assert.ok(page.stillReadingNotice(), "two minutes shown in all");
+  assert.equal(page.asked(), 1);
+});
+
+test("once the notice shows the record stops following until its button reads it", async () => {
+  const page = await mount([() => Promise.resolve(reading), () => Promise.resolve(unreadable)]);
+  await page.timePasses(120_000);
+  assert.ok(page.stillReadingNotice());
+  await page.listChanged();
+  await page.nothingNew();
+  assert.equal(page.asked(), 1, "a counted change after the notice reads nothing");
+  assert.ok(page.reading() && page.stillReadingNotice(), "the record stays on the notice");
+  await page.checkCurrentRecord();
+  assert.equal(page.asked(), 2, "the button reads the record once");
+  assert.equal(page.reading(), false, "and shows what the server said");
 });
