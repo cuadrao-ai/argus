@@ -3,29 +3,35 @@
 import { useEffect, useRef } from "react";
 import type { ReceiptDetail } from "@/lib/business-api";
 import type { BusinessDataSource } from "./business-data";
+import { useListFollow } from "./list-follow";
 
-export function useReceiptReadFollow({ source, receiptId, pending, listChanges, listChecks, onRead }: {
+/**
+ * The open record follows the workspace's lists while the server says its read is pending: each change the record
+ * may not show reads it once. `begin` is for every other read of the record, so a change counted while one was out
+ * is still read. Nothing here asks the server on a timer.
+ */
+export function useReceiptReadFollow({ source, receiptId, pending, records, onRead }: {
   source: Pick<BusinessDataSource, "receipt">;
   receiptId: string;
   pending: boolean;
-  listChanges: number;
-  listChecks: number;
+  records: { listChanges?: number; listChecks?: number; listVersion?: string | null };
   onRead: (next: ReceiptDetail) => void;
 }) {
   const latest = useRef(onRead);
   useEffect(() => { latest.current = onRead; });
-  const followedChange = useRef(listChanges);
+  const { begin, owed } = useListFollow(records);
   const asking = useRef<AbortController | null>(null);
   useEffect(() => () => { asking.current?.abort(); asking.current = null; }, [source, receiptId]);
   useEffect(() => {
-    if (!pending) { followedChange.current = listChanges; return; }
-    if (followedChange.current === listChanges || asking.current) return;
+    if (!pending || asking.current || !owed()) return;
     const controller = new AbortController();
     asking.current = controller;
+    const shown = begin();
     source.receipt(receiptId, controller.signal).then((next) => {
       if (controller.signal.aborted) return;
-      followedChange.current = listChanges;
+      shown();
       latest.current(next);
     }, () => {}).finally(() => { if (asking.current === controller) asking.current = null; });
-  }, [source, receiptId, pending, listChanges, listChecks]);
+  }, [source, receiptId, pending, records.listChanges, records.listVersion, records.listChecks, begin, owed]);
+  return { begin };
 }

@@ -74,7 +74,7 @@ import { AmountsToggle } from "./foundation/AmountsToggle";
 import BusinessNotifications from "./foundation/BusinessNotifications";
 import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
-import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh } from "./useReceiptInboxRefresh";
+import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } from "./useReceiptInboxRefresh";
 import { useBusinessSearch } from "./useBusinessSearch";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
@@ -599,7 +599,7 @@ function BusinessWorkspaceContent({
     ]))
       .then(([workspace, overview, page]) => {
         if (cancelled) return;
-        setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, inbox: page.items, receiptActivity: page.activity, listVersion: "version" in page ? page.version : null, listDueAt: "due_at" in page ? page.due_at : null, error: false, serverReference: null, failureReference: null }));
+        setRecords((current) => ({ ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, error: false, serverReference: null, failureReference: null }));
         reloadWaits.answered("records", revision, true);
       })
       .catch((error: unknown) => {

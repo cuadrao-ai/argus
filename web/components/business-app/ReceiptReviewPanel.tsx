@@ -102,13 +102,27 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     showToast({ kind: "info", text: t("business.review.gone") });
   };
   const onLoadFailed = useEffectEvent(loadFailed);
+  // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
+  const waitingForAi = readingNow(detail);
+  const { begin } = useReceiptReadFollow({
+    source,
+    receiptId,
+    pending: waitingForAi,
+    records,
+    onRead: (next) => {
+      setDetail(next);
+      if (!readingNow(next)) setUnprepared(false);
+    },
+  });
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    const landed = begin();
     source
       .receipt(receiptId, controller.signal)
       .then((next) => {
         if (cancelled) return;
+        landed();
         setDetail(next);
         setFailure(null);
       })
@@ -119,22 +133,9 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       cancelled = true;
       controller.abort();
     };
-  }, [receiptId, source, revision, attempt]);
+  }, [receiptId, source, revision, attempt, begin]);
 
   const { canPrepare, canApprove } = detail ? receiptReviewAccess(detail) : { canPrepare: false, canApprove: false };
-  // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
-  const waitingForAi = readingNow(detail);
-  useReceiptReadFollow({
-    source,
-    receiptId,
-    pending: waitingForAi,
-    listChanges: records.listChanges ?? 0,
-    listChecks: records.listChecks ?? 0,
-    onRead: (next) => {
-      setDetail(next);
-      if (!readingNow(next)) setUnprepared(false);
-    },
-  });
 
   const retry = () => { setFailure(null); setAttempt((value) => value + 1); };
   const openDraft = unprepared ? null : detail?.draft_id ?? null;
@@ -254,8 +255,10 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     const asked = receiptId;
     setBusy("refresh");
     try {
+      const landed = begin();
       const next = await source.receipt(detail.id);
       if (!shown(asked)) return;
+      landed();
       setDetail(next);
       setUnprepared(false);
     } catch (error) {

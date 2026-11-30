@@ -14,9 +14,18 @@ const realClock: PollClock = (fn, ms) => { const timer = setTimeout(fn, ms); ret
 type Page = { items: ReceiptSummary[]; activity: ReceiptActivityCounts | null; version?: string | null; due_at?: string | null };
 type Lists = { inbox: ReceiptSummary[] | null; receiptActivity?: ReceiptActivityCounts | null; listVersion?: string | null; listDueAt?: string | null; listChanges?: number; listChecks?: number };
 
+/**
+ * The workspace takes lists with the version they came with. A version other than the one it held counts as a change,
+ * also when the workspace's own read brought it: a screen that read its own rows before then may not show it.
+ */
+export function withLists<Held extends Lists>(held: Held, page: Page, moved = (page.version ?? null) !== (held.listVersion ?? null)): Held {
+  return { ...held, inbox: page.items, receiptActivity: page.activity, listVersion: page.version ?? null, listDueAt: page.due_at ?? null, listChanges: (held.listChanges ?? 0) + (moved ? 1 : 0) };
+}
+
 export function afterListCheck<Held extends Lists>(held: Held, page: Page | null): Held {
   const checked = { ...held, listChecks: (held.listChecks ?? 0) + 1 };
-  return page ? { ...checked, inbox: page.items, receiptActivity: page.activity, listVersion: page.version ?? null, listDueAt: page.due_at ?? null, listChanges: (held.listChanges ?? 0) + 1 } : checked;
+  // The server answers a check with lists only when they moved from the version it was sent.
+  return page ? withLists(checked, page, true) : checked;
 }
 
 export function afterVersionCheck<Held extends Lists>(held: Held, page: Page | null): Held {

@@ -33,6 +33,7 @@ import loading from "./records-loading-preview.module.css";
 import RecordsOverviewPreview from "./RecordsOverviewPreview";
 import { RecordArrivalsContext, RecordGlanceContext, type OpenRecordGlance } from "./RecordGlanceContext";
 import { useListArrivals } from "../foundation/list-arrivals";
+import { useListFollow } from "../list-follow";
 import { focusKey, focusRequest } from "./records-focus";
 import { recordRowKey } from "./records-row-preview";
 import { useFiscalStageToggle } from "./useFiscalStageToggle";
@@ -195,20 +196,21 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   // The Business's one change check says when something changed; the table reads itself again without leaving the screen.
   const arrivals = useListArrivals(screen, "data-record-key");
   const { hold, arrived } = arrivals;
-  // The table owes a read until one lands for the latest change. A read that did not land is asked again on the next answered check.
+  // The table owes a read until one that began after the latest change lands. A read that did not land is asked again on the next answered check.
   const listChanges = records.listChanges ?? 0;
-  const delivered = useRef(listChanges);
+  const { begin, owed } = useListFollow(records);
   const asked = useRef<number | null>(null);
   useEffect(() => { const stop = controller.subscribe(() => { if (asked.current !== null) hold(); }); return () => { stop(); }; }, [controller, hold]);
   useEffect(() => {
-    if (delivered.current === listChanges || asked.current === listChanges) return;
+    if (!owed() || asked.current === listChanges) return;
     asked.current = listChanges;
+    const shown = begin();
     void controller.refreshQuietly().then((landed) => {
       if (!landed) return;
-      delivered.current = listChanges;
+      shown();
       arrived(landed);
     }).finally(() => { if (asked.current === listChanges) asked.current = null; });
-  }, [listChanges, records.listChecks, controller, arrived]);
+  }, [listChanges, records.listVersion, records.listChecks, controller, arrived, begin, owed]);
   // A first-version answer from a server that has the current format is asked again in it, so it is not the answer yet.
   const upgrading = state.load.kind === "ready" && state.request.schema_version === 1 && Boolean(state.load.answer.overview && state.load.answer.effective_sort);
   useEffect(() => {
