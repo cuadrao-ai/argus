@@ -3832,7 +3832,12 @@
       "unread_count_one": "{{count}} unread notification",
       "unread_count_other": "{{count}} unread notifications",
       "unread_label": "Unread notification",
-      "view_all": "View all"
+      "view_all": "View all",
+      "whatsapp_files": {
+        "body_one": "You have 1 WhatsApp file waiting for you to assign it a business.",
+        "body_other": "You have {{count}} WhatsApp files waiting for you to assign them a business.",
+        "title": "Files without a business"
+      }
     },
     "amounts": {
       "hide": "Hide amounts"
@@ -4457,7 +4462,6 @@
     "invitation_accept_failed": "This invitation could not be accepted. Check its status or contact the person who invited you.",
     "invitation_accepted": "Invitation accepted. Check your access to the business.",
     "invitation_expired": "This invitation has expired. Cancel it to remove it from the list.",
-    "invitations_title": "Invitations",
     "member": "Member",
     "pending_until": "Expires {{date}}",
     "error": "We couldn't load access. Try again.",

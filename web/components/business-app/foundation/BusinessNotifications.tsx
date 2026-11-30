@@ -39,6 +39,8 @@ type Props = {
   /** Opens by itself when the person has a notice waiting: they have no Business to work in yet. */
   openWhenWaiting?: boolean;
   onInvitationAccepted?: (grantId: string, via: AcceptedVia) => void;
+  /** Opens Ajustes on WhatsApp's Archivos sin negocio. */
+  onOpenHeldFiles?: () => void;
 };
 
 function NotificationFilter({ value, onChange }: { value: Filter; onChange: (value: Filter) => void }) {
@@ -86,7 +88,7 @@ function NotificationFilter({ value, onChange }: { value: Filter; onChange: (val
  * The bell is the person's, not the Business's: live, it shows the notices the
  * server holds for them from any Business, and the server keeps what was read.
  */
-export default function BusinessNotifications({ businessId, businessName, preview = false, emailAvailable = false, onAction, openWhenWaiting = false, onInvitationAccepted }: Props) {
+export default function BusinessNotifications({ businessId, businessName, preview = false, emailAvailable = false, onAction, openWhenWaiting = false, onInvitationAccepted, onOpenHeldFiles }: Props) {
   const { t } = useTranslation();
   const { isBelowTablet } = useResponsiveLayout();
   const [open, setOpen] = useState(false);
@@ -176,7 +178,7 @@ export default function BusinessNotifications({ businessId, businessName, previe
       {!preview ? <BusinessInvitationNotices notices={live} fresh={fresh} linked={linked} gone={gone} listRef={bodyRef} onAccepted={(grantId, via) => {
         if (via === "link") close();
         onInvitationAccepted?.(grantId, via);
-      }} /> : visible.length ? <ul>
+      }} onOpenHeldFiles={onOpenHeldFiles && (() => { dismiss(); onOpenHeldFiles(); })} /> : visible.length ? <ul>
         {visible.map((notice) => <li key={notice.id} data-notice={notice.id} className={`${styles.row} ${notice.id === "profile" ? styles.productUpdate : ""}`}>
           <div className={styles.rowHeading}>
             <span className={styles.dotSlot}>{isUnread(notice) ? <span role="img" aria-label={t("business.notifications.unread_label")} className={styles.dot} /> : null}</span>

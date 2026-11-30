@@ -3255,7 +3255,12 @@
       "unread_count_one": "{{count}} notificación sin leer",
       "unread_count_other": "{{count}} notificaciones sin leer",
       "unread_label": "Notificación sin leer",
-      "view_all": "Ver todas"
+      "view_all": "Ver todas",
+      "whatsapp_files": {
+        "body_one": "Tienes 1 archivo de WhatsApp esperando que le asignes un negocio.",
+        "body_other": "Tienes {{count}} archivos de WhatsApp esperando que les asignes un negocio.",
+        "title": "Archivos sin negocio"
+      }
     },
     "amounts": {
       "hide": "Ocultar montos"
@@ -4457,7 +4462,6 @@
     "invitation_accept_failed": "No se pudo aceptar esta invitación. Revisa su estado o contacta a quien te invitó.",
     "invitation_accepted": "Invitación aceptada. Revisa tu acceso al negocio.",
     "invitation_expired": "Esta invitación venció. Cancélala para quitarla de la lista.",
-    "invitations_title": "Invitaciones",
     "member": "Miembro",
     "pending_until": "Vence {{date}}",
     "error": "No pudimos cargar el acceso. Inténtalo de nuevo.",

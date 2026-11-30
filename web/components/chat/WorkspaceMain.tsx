@@ -23,6 +23,7 @@ type ShellBridgeInput = {
   dismissGuideCard?: ChatShellBridge["dismissGuideCard"];
   openSearch?: (query?: string) => void;
   openPersonalInvitation?: (trigger: HTMLElement) => void;
+  openHeldFiles?: () => void;
   resetToEmptyChatSurface: (conversationId?: string | null, view?: ChatShellView) => void;
   closeTransientSidebar: () => void;
 };
@@ -46,6 +47,7 @@ export function useChatShellBridge({
   dismissGuideCard,
   openSearch,
   openPersonalInvitation,
+  openHeldFiles,
   resetToEmptyChatSurface,
   closeTransientSidebar,
 }: ShellBridgeInput): ShellBridgeWithSlots {
@@ -64,6 +66,7 @@ export function useChatShellBridge({
       dismissGuideCard,
       openSearch,
       openPersonalInvitation,
+      openHeldFiles,
       showWorkspace: () => {
         resetToEmptyChatSurface(null, "workspace");
         closeTransientSidebar();
@@ -90,6 +93,7 @@ export function useChatShellBridge({
       isBelowTablet,
       openSearch,
       openPersonalInvitation,
+      openHeldFiles,
       resetToEmptyChatSurface,
       sidebarCollapsed,
     ],

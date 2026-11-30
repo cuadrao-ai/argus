@@ -1,0 +1,292 @@
+"""The bell's WhatsApp held-files notice over a disposable database."""
+
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+from argus.domain.ingestion.documents.objects import InMemorySourceObjects
+from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
+from faker import Faker
+from psycopg_pool import ConnectionPool
+
+from tests import test_financial_accounts_postgres as shared
+
+pytestmark = pytest.mark.skipif(not shared.DSN, reason="Disposable database required")
+fake = Faker()
+START = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def pool():
+    with ConnectionPool(shared.DSN, min_size=0, max_size=4) as pool:
+        yield pool
+
+
+@pytest.fixture
+def people(pool):
+    sender, other = fake.uuid4(), fake.uuid4()
+    with pool.connection() as db:
+        db.execute("insert into auth.users(id) values(%s),(%s)", (sender, other))
+    try:
+        yield sender, other
+    finally:
+        with pool.connection() as db:
+            db.execute("delete from auth.users where id in (%s,%s)", (sender, other))
+
+
+@pytest.fixture
+def bell(pool, monkeypatch):
+    """The bell's routes over Postgres, with WhatsApp receiving switched by the test."""
+
+    from argus.api import business_notifications as api
+    from argus.api.business import BusinessPerson, require_business_person
+    from argus.api.routers.business_notifications import router
+    from argus.domain.business.access import PostgresAccessStore
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "true")
+    monkeypatch.setattr(api, "business_access", lambda: PostgresAccessStore(pool))
+    documents = SimpleNamespace(
+        store=PostgresDocumentStore(pool, InMemorySourceObjects())
+    )
+    monkeypatch.setattr(api, "documents_service", lambda: documents)
+    whatsapp = {"on": True}
+    monkeypatch.setattr(api, "whatsapp_receiving_available", lambda: whatsapp["on"])
+    person = {"id": ""}
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_business_person] = lambda: BusinessPerson(
+        person["id"], None
+    )
+    with TestClient(app) as client:
+
+        def as_person(person_id: str) -> TestClient:
+            person["id"] = person_id
+            return client
+
+        yield SimpleNamespace(as_person=as_person, whatsapp=whatsapp)
+
+
+def hold(pool, user_id: str, minutes: int) -> str:
+    with pool.connection() as db:
+        (held_id,) = db.execute(
+            "insert into public.whatsapp_held_files"
+            "(user_id,sender_link_id,provider_message_key,connection_id,reason,held_at)"
+            " values(%s,%s,%s,%s,%s,%s) returning id::text",
+            (
+                user_id,
+                fake.uuid4(),
+                fake.binary(length=32),
+                fake.uuid4(),
+                fake.random_element(["no_buyer_rnc", "no_match", "read_failed"]),
+                START + timedelta(minutes=minutes),
+            ),
+        ).fetchone()
+    return held_id
+
+
+def assign(pool, held_id: str, minutes: int) -> None:
+    with pool.connection() as db:
+        db.execute(
+            "update public.whatsapp_held_files set state='assigned',"
+            "assigned_space_id=%s,assigned_connection_id=%s,settled_at=%s where id=%s",
+            (fake.uuid4(), fake.uuid4(), START + timedelta(minutes=minutes), held_id),
+        )
+
+
+def expire(pool, held_id: str, minutes: int) -> None:
+    with pool.connection() as db:
+        db.execute(
+            "update public.whatsapp_held_files set state='expired',settled_at=%s where id=%s",
+            (START + timedelta(minutes=minutes), held_id),
+        )
+
+
+def held_notice(run_id: str, count: int, unread: bool) -> dict:
+    return {
+        "id": run_id,
+        "kind": "whatsapp_files_waiting",
+        "count": count,
+        "unread": unread,
+    }
+
+
+def test_the_sender_alone_sees_the_held_count_until_nothing_waits(pool, people, bell):
+    sender, other = people
+    files = [hold(pool, sender, minutes) for minutes in (0, 2, 4)]
+    mine = bell.as_person(sender)
+    assert mine.get("/notifications").json() == {
+        "items": [held_notice(files[0], 3, True)],
+        "unread_count": 1,
+    }
+    assert bell.as_person(other).get("/notifications").json() == {
+        "items": [],
+        "unread_count": 0,
+    }
+
+    mine = bell.as_person(sender)
+    for updated in (1, 0):
+        assert mine.post("/notifications/read", json={"ids": [files[0]]}).json() == {
+            "updated": updated
+        }
+    files.append(hold(pool, sender, 6))
+    assert mine.get("/notifications").json() == {
+        "items": [held_notice(files[0], 4, False)],
+        "unread_count": 0,
+    }
+    assign(pool, files[0], 7)
+    expire(pool, files[1], 8)
+    assert mine.get("/notifications").json()["items"] == [held_notice(files[0], 2, False)]
+    assign(pool, files[2], 9)
+    assign(pool, files[3], 10)
+    assert mine.get("/notifications").json() == {"items": [], "unread_count": 0}
+
+    again = hold(pool, sender, 30)
+    assert mine.get("/notifications").json() == {
+        "items": [held_notice(again, 1, True)],
+        "unread_count": 1,
+    }
+    assert bell.as_person(other).post(
+        "/notifications/read", json={"ids": [again]}
+    ).json() == {"updated": 0}
+    assert bell.as_person(sender).get("/notifications").json()["unread_count"] == 1
+
+
+def test_no_notice_while_whatsapp_receiving_is_off(pool, people, bell):
+    sender, _ = people
+    waiting = hold(pool, sender, 0)
+    bell.whatsapp["on"] = False
+    client = bell.as_person(sender)
+    assert client.get("/notifications").json() == {"items": [], "unread_count": 0}
+    assert client.post("/notifications/read", json={"ids": [waiting]}).json() == {
+        "updated": 0
+    }
+    bell.whatsapp["on"] = True
+    assert client.get("/notifications").json()["items"] == [held_notice(waiting, 1, True)]
+
+
+def test_no_notice_while_the_bell_is_off(pool, people, bell, monkeypatch):
+    sender, _ = people
+    hold(pool, sender, 0)
+    monkeypatch.setenv("CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED", "false")
+    assert bell.as_person(sender).get("/notifications").status_code == 404
+
+
+@pytest.fixture
+def ajustes(pool, monkeypatch):
+    """Ajustes' WhatsApp status route over the same rows, with WhatsApp on."""
+
+    from argus.api import whatsapp
+    from argus.api.routers import whatsapp as routes
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    documents = SimpleNamespace(
+        store=PostgresDocumentStore(pool, InMemorySourceObjects())
+    )
+    monkeypatch.setattr(routes, "documents_service", lambda: documents)
+    monkeypatch.setattr(routes, "whatsapp_receiving_available", lambda *_: True)
+    monkeypatch.setattr(routes, "sender_businesses_with_tax_ids", lambda _: ())
+    person = {"id": ""}
+    app = FastAPI()
+    app.include_router(routes.link_router)
+    app.dependency_overrides[whatsapp.require_whatsapp_sender] = lambda: (
+        whatsapp.WhatsAppSenderContext(SimpleNamespace(), person["id"], None)
+    )
+    with TestClient(app) as client:
+
+        def held_count(person_id: str) -> int:
+            person["id"] = person_id
+            response = client.get("/whatsapp/link")
+            assert response.status_code == 200
+            return response.json()["held_count"]
+
+        yield held_count
+
+
+def test_the_bell_and_ajustes_show_one_waiting_count(pool, people, bell, ajustes):
+    from argus.domain.business.notifications.held import waiting_count
+    from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
+
+    files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
+    sender, other = people
+
+    def shown(person_id: str) -> tuple[int, int, int]:
+        items = bell.as_person(person_id).get("/notifications").json()["items"]
+        bell_count = next(
+            (i["count"] for i in items if i["kind"] == "whatsapp_files_waiting"), 0
+        )
+        owner = waiting_count(files_of.list_for_user(person_id))
+        return bell_count, ajustes(person_id), owner
+
+    earlier = hold(pool, sender, -60)
+    assign(pool, earlier, -50)
+    hold(pool, other, 0)
+    files = [hold(pool, sender, minutes) for minutes in (0, 2, 4)]
+    assert shown(sender) == (3, 3, 3)
+    files.append(hold(pool, sender, 6))
+    assert shown(sender) == (4, 4, 4)
+    assign(pool, files[0], 7)
+    expire(pool, files[1], 8)
+    assert shown(sender) == (2, 2, 2)
+    assign(pool, files[2], 9)
+    assign(pool, files[3], 10)
+    assert shown(sender) == (0, 0, 0)
+    assert shown(other) == (1, 1, 1)
+
+
+@contextmanager
+def acting_as(db, role, user_id):
+    with db.transaction(force_rollback=True):
+        db.execute("set local role " + role)
+        db.execute(
+            "select set_config('request.jwt.claims',%s,true)",
+            ('{"sub":"' + user_id + '"}',),
+        )
+        yield
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated"])
+def test_clients_cannot_read_or_write_held_notice_reads(pool, people, role):
+    from argus.domain.business.notifications.store import PostgresNotificationStore
+
+    sender, _ = people
+    run = hold(pool, sender, 0)
+    PostgresNotificationStore(pool).read_held_run(sender, run)
+    with pool.connection() as db:
+        assert db.execute(
+            "select relrowsecurity from pg_class"
+            " where oid='public.whatsapp_held_notice_reads'::regclass"
+        ).fetchone() == (True,)
+        for statement in (
+            "select * from public.whatsapp_held_notice_reads",
+            "update public.whatsapp_held_notice_reads set run_id=user_id",
+            f"insert into public.whatsapp_held_notice_reads values('{sender}','{run}')",
+        ):
+            with (
+                pytest.raises(psycopg.errors.InsufficientPrivilege),
+                acting_as(db, role, sender),
+            ):
+                db.execute(statement)
+
+
+def test_a_reading_belongs_to_its_person_and_goes_with_their_account(pool, people):
+    from argus.domain.business.notifications.store import PostgresNotificationStore
+
+    sender, other = people
+    first, later = hold(pool, sender, 0), hold(pool, sender, 5)
+    store = PostgresNotificationStore(pool)
+    assert store.held_run_read(sender) is None
+    store.read_held_run(sender, first)
+    store.read_held_run(sender, later)
+    assert store.held_run_read(sender) == later
+    assert store.held_run_read(other) is None
+    with pool.connection() as db, db.transaction(force_rollback=True):
+        db.execute("delete from auth.users where id=%s", (sender,))
+        assert db.execute(
+            "select count(*) from public.whatsapp_held_notice_reads where user_id=%s",
+            (sender,),
+        ).fetchone() == (0,)
