@@ -104,7 +104,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const onLoadFailed = useEffectEvent(loadFailed);
   // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
   const waitingForAi = readingNow(detail);
-  const { begin } = useReceiptReadFollow({
+  const { begin, stalled: readStalled } = useReceiptReadFollow({
     source,
     receiptId,
     pending: waitingForAi,
@@ -315,6 +315,12 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       <ReceiptShortcutRegistration actions={moves} />
       {frame(
         <DossierReadFields wait="reading">
+          {readStalled ? (
+            <div role="status" data-testid="receipt-read-stalled" className="text-[15px] leading-[22px] text-[#56635e] dark:text-white/70">
+              <p>{t("business.review.poll_stopped", "Still reading. Check the current record to see the latest state.")}</p>
+              <button type="button" disabled={busy !== null} className={`${secondaryButtonClass} mt-3`} onClick={() => void refresh()}>{t("business.dossier.refresh", "Check current record")}</button>
+            </div>
+          ) : null}
           {detail.activity?.state === "reading" ? <ReceiptReadingControl /> : null}
         </DossierReadFields>,
       )}

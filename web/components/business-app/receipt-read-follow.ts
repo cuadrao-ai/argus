@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReceiptDetail } from "@/lib/business-api";
 import type { BusinessDataSource } from "./business-data";
 import { useListFollow } from "./list-follow";
+
+/** After this long reading, the record says the read is still going and offers to check the current record. */
+export const READ_NOTICE_MS = 2 * 60 * 1000;
 
 /**
  * The open record follows the workspace's lists while the server says its read is pending: each change the record
@@ -33,5 +36,11 @@ export function useReceiptReadFollow({ source, receiptId, pending, records, onRe
       latest.current(next);
     }, () => {}).finally(() => { if (asking.current === controller) asking.current = null; });
   }, [source, receiptId, pending, records.listChanges, records.listVersion, records.listChecks, begin, owed]);
-  return { begin };
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setStalled(true), READ_NOTICE_MS);
+    return () => { clearTimeout(timer); setStalled(false); };
+  }, [pending, receiptId]);
+  return { begin, stalled: pending && stalled };
 }
