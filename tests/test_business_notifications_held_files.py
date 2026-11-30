@@ -134,6 +134,22 @@ def test_a_reading_sent_before_a_file_arrived_does_not_cover_that_file():
     assert notices(store, person, [], later)[0].unread is True
 
 
+@pytest.mark.parametrize("apart", [5, 0], ids=["a_later_minute", "the_same_instant"])
+def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(apart: int):
+    store = InMemoryNotificationStore()
+    person = fake.uuid4()
+    older, newer = sorted(
+        [held(0), held(apart)], key=lambda file: (file.held_at, file.id)
+    )
+    before, after = waiting_run([older]), waiting_run([older, newer])
+    assert before is not None and after is not None
+
+    assert mark_read(store, person, [], {newer.id}, after) == 1
+    mark_read(store, person, [], {older.id}, before)
+    assert store.held_file_read(person) == newer.id
+    assert notices(store, person, [], after)[0].unread is False
+
+
 def test_marking_another_id_leaves_the_run_unread():
     store = InMemoryNotificationStore()
     person = fake.uuid4()

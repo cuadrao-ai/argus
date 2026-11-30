@@ -197,6 +197,39 @@ def test_only_a_file_that_arrives_after_the_reading_makes_the_notice_unread_agai
     assert shown() == (1, True)
 
 
+@pytest.mark.parametrize("apart", [5, 0], ids=["a_later_minute", "the_same_instant"])
+def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(
+    pool, people, bell, apart
+):
+    from argus.domain.business.notifications.held import waiting_run
+    from argus.domain.business.notifications.inbox import mark_read
+    from argus.domain.business.notifications.store import PostgresNotificationStore
+    from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
+
+    sender, _ = people
+    files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
+    store = PostgresNotificationStore(pool)
+    mine = bell.as_person(sender)
+    (_, older), (_, newer) = sorted(
+        (minutes, hold(pool, sender, minutes)) for minutes in (0, apart)
+    )
+    # What a request that started before the newer file arrived still holds.
+    before = waiting_run(
+        [file for file in files_of.list_for_user(sender) if file.id == older]
+    )
+    assert before is not None and before.newest == older
+
+    assert mine.post("/notifications/read", json={"ids": [newer]}).json() == {
+        "updated": 1
+    }
+    mark_read(store, sender, [], {older}, before)
+    assert store.held_file_read(sender) == newer
+    assert mine.get("/notifications").json() == {
+        "items": [held_notice(newer, 2, False)],
+        "unread_count": 0,
+    }
+
+
 def test_no_notice_while_whatsapp_receiving_is_off(pool, people, bell):
     sender, _ = people
     waiting = hold(pool, sender, 0)
