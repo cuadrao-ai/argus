@@ -37,6 +37,14 @@ function heldClock() {
   };
 }
 
+/** A read whose answer the test gives when it chooses. */
+function heldRead() {
+  let answer: (next: ReceiptDetail) => void = () => {};
+  let fail: () => void = () => {};
+  const read = new Promise<ReceiptDetail>((resolve, reject) => { answer = resolve; fail = () => reject(new Error("offline")); });
+  return { read: () => read, answer, fail };
+}
+
 async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
   const time = heldClock();
   let hidden = false;
@@ -61,7 +69,7 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
   let asked = 0;
   const receipt = async () => { const answer = answers[Math.min(asked, answers.length - 1)]; asked += 1; return answer(); };
   let context = {
-    source: { mode: "live", receipt, receipts: async () => [] },
+    source: { mode: "live", receipt, receipts: async () => [], prepareReceipt: async () => undefined, rebindReceipt: async () => bindable },
     reload: () => undefined,
     records: { inbox: [], workspace: null, listChanges: 0, listChecks: 0 },
     openPanel: () => undefined,
@@ -96,8 +104,16 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
     reading: () => host.querySelector(`[role="status"][aria-label="${es.business.reading.document}"]`) !== null,
     stillReadingNotice: () => host.querySelector('[data-testid="receipt-read-stalled"]')?.textContent ?? null,
     timePasses: async (ms = 5000) => { await act(async () => time.advance(ms)); await settle(); },
+    loadFailed: () => host.querySelector('[data-testid="receipt-load-error"]') !== null,
     listChanged: () => checked(true),
     nothingNew: () => checked(false),
+    reloaded: async () => { context = { ...context, revision: context.revision + 1 }; await render(); },
+    press: async (label: string) => {
+      const button = [...host.querySelectorAll("button")].find((candidate) => candidate.textContent === label);
+      assert.ok(button, `the record offers ${label}`);
+      await act(async () => button.click());
+      await settle();
+    },
     hideTab: () => tab(false),
     showTab: () => tab(true),
     focus: async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle(); },
@@ -114,6 +130,8 @@ const reading = { id: "r1", draft_id: null, status: "queued", read_pending: true
   received_at: "2026-11-30T14:00:00Z", activity: { state: "reading", unread: false, completion_cursor: null }, bandeja: { por_revisar: false, con_problema: false, leyendo: true } } as unknown as ReceiptDetail;
 const unreadable = { ...reading, status: "needs_attention", read_pending: false, attention: "unreadable", activity: { state: "ready", unread: false, completion_cursor: null },
   bandeja: { por_revisar: false, con_problema: true, leyendo: false }, bandeja_group: { group: "attention", reason: "unreadable", label: "cant_read", draft_id: null, version: null } } as unknown as ReceiptDetail;
+const bindable = { ...unreadable, attention: "interrupted", preparable: true, error_code: "business_record_not_found", bandeja_group: null,
+  record_context: { space_id: "s", space_name: "Taller", accounts: [], capabilities: ["read", "prepare", "approve"] } } as unknown as ReceiptDetail;
 
 test("an open record that is reading makes no request of its own, however long it waits", async () => {
   const page = await mount([() => Promise.resolve(reading)]);
@@ -219,3 +237,50 @@ test("after the notice, coming back to the window or the tab reads the record on
   assert.equal(page.asked(), 3, "showing the tab reads the record");
   assert.equal(page.reading(), false);
 });
+
+type Page = Awaited<ReturnType<typeof mount>>;
+
+// Each pair is two reads of the open record, the one named first sent first. The later one shows the finished record before the earlier one answers.
+const readPairs: { name: string; send: (page: Page) => Promise<void> }[] = [
+  { name: "the focus read, then the button's read", send: async (page) => { await page.timePasses(120_000); await page.focus(); await page.checkCurrentRecord(); } },
+  { name: "the button's read, then the focus read", send: async (page) => { await page.timePasses(120_000); await page.checkCurrentRecord(); await page.focus(); } },
+  { name: "a reload read, then a followed change's read", send: async (page) => { await page.reloaded(); await page.listChanged(); } },
+];
+
+for (const pair of readPairs) {
+  for (const older of ["answers that it is reading", "fails"] as const) {
+    test(`${pair.name}: the earlier read ${older} after the later one shows the finished record, and the record stays`, async () => {
+      const earlier = heldRead();
+      const page = await mount([() => Promise.resolve(reading), earlier.read, () => Promise.resolve(unreadable)]);
+      await pair.send(page);
+      assert.equal(page.asked(), 3, "both reads were sent");
+      assert.equal(page.reading(), false, "the later read shows the finished record");
+      if (older === "fails") earlier.fail(); else earlier.answer(reading);
+      await page.nothingNew();
+      assert.equal(page.reading(), false, "the earlier read is older than the screen, so the reading state does not come back");
+      assert.equal(page.loadFailed(), false, "and its failure does not replace the record");
+      assert.equal(page.asked(), 3, "a check with nothing new asks nothing more");
+    });
+  }
+}
+
+for (const action of ["retry", "rebind"] as const) {
+  test(`a read sent before ${action} does not put the record from before it back`, async () => {
+    const es = (await import("@/public/locales/es-419/common.json")).default;
+    const button = heldRead();
+    const focus = heldRead();
+    const page = await mount([() => Promise.resolve(reading), button.read, focus.read, () => Promise.resolve(reading)]);
+    await page.timePasses(120_000);
+    await page.checkCurrentRecord();
+    await page.focus();
+    assert.equal(page.asked(), 3, "the button's read and the focus read are out");
+    button.answer(bindable);
+    await page.nothingNew();
+    await page.press(es.business.review[action]);
+    assert.equal(page.asked(), 4, "the action reads the record");
+    assert.equal(page.reading(), true, "the record is being read again");
+    focus.answer(bindable);
+    await page.nothingNew();
+    assert.equal(page.reading(), true, "the focus read was sent before the action, so its answer is older than the screen");
+  });
+}
