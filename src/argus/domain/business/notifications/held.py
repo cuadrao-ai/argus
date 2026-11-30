@@ -5,7 +5,8 @@ notice and the Ajustes WhatsApp section both show it. The bell's notice lasts
 one waiting run, from a file held while nothing waited until nothing waits.
 The notice is named by its newest waiting file, and a reading keeps that
 name. So the notice is unread again when a file arrives after the reading, and
-it stays read while files only leave.
+it stays read while files only leave. Files are ordered by ``held_at``, then
+``id``; a reading only moves forward in that order.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from argus.domain.ingestion.whatsapp.held import HeldFile
 @dataclass(frozen=True)
 class HeldRun:
     newest: str
+    newest_at: datetime
     started_at: datetime
     count: int
     # The newest waiting file and each file that arrived after it and left.
@@ -48,6 +50,7 @@ def waiting_run(files: Iterable[HeldFile]) -> HeldRun | None:
     newest = max(at for at, row in enumerate(rows) if row.settled_at is None)
     return HeldRun(
         rows[newest].id,
+        rows[newest].held_at,
         first.held_at,
         waiting_count(rows),
         frozenset(row.id for row in rows[newest:]),

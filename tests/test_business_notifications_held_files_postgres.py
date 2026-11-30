@@ -330,7 +330,7 @@ def test_clients_cannot_read_or_write_held_notice_reads(pool, people, role):
 
     sender, _ = people
     run = hold(pool, sender, 0)
-    PostgresNotificationStore(pool).read_held_file(sender, run)
+    PostgresNotificationStore(pool).read_held_file(sender, run, START)
     with pool.connection() as db:
         assert db.execute(
             "select relrowsecurity from pg_class"
@@ -355,8 +355,8 @@ def test_a_reading_belongs_to_its_person_and_goes_with_their_account(pool, peopl
     first, later = hold(pool, sender, 0), hold(pool, sender, 5)
     store = PostgresNotificationStore(pool)
     assert store.held_file_read(sender) is None
-    store.read_held_file(sender, first)
-    store.read_held_file(sender, later)
+    store.read_held_file(sender, first, START)
+    store.read_held_file(sender, later, START + timedelta(minutes=5))
     assert store.held_file_read(sender) == later
     assert store.held_file_read(other) is None
     with pool.connection() as db, db.transaction(force_rollback=True):
@@ -365,3 +365,14 @@ def test_a_reading_belongs_to_its_person_and_goes_with_their_account(pool, peopl
             "select count(*) from public.whatsapp_held_notice_reads where user_id=%s",
             (sender,),
         ).fetchone() == (0,)
+
+
+def test_a_reading_that_names_no_held_file_gives_way(pool, people):
+    from argus.domain.business.notifications.store import PostgresNotificationStore
+
+    sender, _ = people
+    store = PostgresNotificationStore(pool)
+    store.read_held_file(sender, fake.uuid4(), START)
+    waiting = hold(pool, sender, -5)
+    store.read_held_file(sender, waiting, START - timedelta(minutes=5))
+    assert store.held_file_read(sender) == waiting

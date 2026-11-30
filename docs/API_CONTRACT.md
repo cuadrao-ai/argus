@@ -10187,7 +10187,9 @@ accept path recorded.
 - POST `/api/v1/business/notifications/read` takes `{ids: [<notice id>]}`
   and marks those of the caller's live notices read. It returns
   `{updated: <count newly read>}`. A replay keeps the first reading time. An id
-  that is not one of the caller's live notices changes nothing.
+  that is not one of the caller's live notices changes nothing. A reading of
+  the WhatsApp item only moves forward: a late request that names an older
+  file never replaces a reading of a newer one.
 - `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
   owns `notifications_available` in `GET /api/v1/business/spaces`, the route
   guards and the event writers. Disabled routes answer 404 before authentication

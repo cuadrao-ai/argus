@@ -28,7 +28,7 @@ class InMemoryNotificationStore:
     def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._rows: dict[str, Notification] = {}
-        self._held_read: dict[str, str] = {}
+        self._held_read: dict[str, tuple[datetime, str]] = {}
         self._lock = RLock()
 
     def put(
@@ -97,11 +97,19 @@ class InMemoryNotificationStore:
 
     def held_file_read(self, recipient_user_id: str) -> str | None:
         with self._lock:
-            return self._held_read.get(recipient_user_id)
+            read = self._held_read.get(recipient_user_id)
+            return read[1] if read else None
 
-    def read_held_file(self, recipient_user_id: str, file_id: str) -> None:
+    def read_held_file(
+        self, recipient_user_id: str, file_id: str, held_at: datetime
+    ) -> None:
+        """Moves the reading forward only: one of an older file changes nothing."""
+
         with self._lock:
-            self._held_read[recipient_user_id] = file_id
+            place = (held_at, file_id)
+            self._held_read[recipient_user_id] = max(
+                self._held_read.get(recipient_user_id, place), place
+            )
 
 
 def put(
@@ -190,10 +198,18 @@ class PostgresNotificationStore:
             ).fetchone()
         return row[0] if row else None
 
-    def read_held_file(self, recipient_user_id: str, file_id: str) -> None:
+    def read_held_file(
+        self, recipient_user_id: str, file_id: str, held_at: datetime
+    ) -> None:
+        """Moves the reading forward only: one of an older file changes nothing.
+        The stored file's place comes from its held row. A reading that names
+        no held row gives way."""
+
         with self.pool.connection() as db:
             db.execute(
-                "insert into public.whatsapp_held_notice_reads(user_id,run_id)"
-                " values(%s,%s) on conflict(user_id) do update set run_id=excluded.run_id",
-                (recipient_user_id, file_id),
+                "insert into public.whatsapp_held_notice_reads as r(user_id,run_id)"
+                " values(%s,%s) on conflict(user_id) do update set run_id=excluded.run_id"
+                " where ((%s::timestamptz,excluded.run_id)>(select h.held_at,h.id"
+                " from public.whatsapp_held_files h where h.id=r.run_id)) is not false",
+                (recipient_user_id, file_id, held_at),
             )
