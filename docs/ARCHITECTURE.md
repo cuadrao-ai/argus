@@ -749,7 +749,7 @@ set. `replies_ready` needs intake and `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` on,
 plus the access token, sender key and number ID. The API builds the WhatsApp
 runtime at startup only while `webhook_ready` is true. While it is false, the
 webhook and every signed-in WhatsApp route answer 404 `whatsapp_unavailable`,
-except unlinking and consent revocation. On the worker, the reply pass sends
+except unlinking. On the worker, the reply pass sends
 nothing without `replies_ready`. Held reads, held expiry and read resume run
 whenever `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, with or without webhook
 credentials (`held.py`, `workflows/read_resume.py`). With replies on and no

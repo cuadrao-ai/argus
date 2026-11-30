@@ -10,7 +10,7 @@ import asyncio
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from argus.domain.business.spaces import PostgresSpaceStore
@@ -22,7 +22,6 @@ from argus.domain.ingestion.whatsapp.reactions import (
     SavedFiles,
     file_state,
 )
-from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
 from argus.domain.ingestion.whatsapp.replies import ReplyFailed
 from faker import Faker
 
@@ -183,6 +182,12 @@ async def test_a_business_that_does_not_read_receipts_gets_check_right_after_sav
     world.transport.sent.clear()
     message_id = f"wamid.{fake.uuid4()}"
     await _send(world, message_id)
+    # A Business that does not read is not a destination: the file waits unread.
+    [held] = held_files(world.documents.store).list_for_user(world.alice)
+    assert (held.provider_message_key, held.reason) == (
+        world.keys.message(message_id),
+        "no_eligible_business",
+    )
     assert world.transport.read_ids() == [message_id]
     assert world.transport.reactions() == [(message_id, "✅")]
     await _pass(world)
@@ -317,24 +322,6 @@ async def test_a_held_file_shows_eyes_until_its_read_settles(actions, users, mon
     await _pass(world)
     assert world.transport.reactions() == [(message_id, "👀"), (message_id, "✅")]
     assert extractor.calls == 1
-
-
-@pytest.mark.asyncio
-async def test_a_held_file_nobody_reads_gets_check_right_after_save(actions, users, monkeypatch):  # noqa: ANN001
-    world, extractor = _rig(actions, users)
-    _second_business(world, monkeypatch)
-    await world.link(world.alice, ALICE_PHONE)
-    receipt_consent_store(world.documents.business_actions.authority.pool).revoke(
-        UUID(world.alice)
-    )
-    world.transport.sent.clear()
-    message_id = f"wamid.{fake.uuid4()}"
-    await _send(world, message_id)
-    assert [held.provider_message_key for held in held_files(
-        world.documents.store
-    ).list_for_user(world.alice)] == [world.keys.message(message_id)]
-    assert world.transport.reactions() == [(message_id, "✅")]
-    assert extractor.calls == 0
 
 
 @pytest.mark.asyncio

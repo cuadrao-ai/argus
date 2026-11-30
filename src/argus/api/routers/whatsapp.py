@@ -33,7 +33,6 @@ from argus.api.whatsapp import (
     unavailable_problem,
     whatsapp_receiving_available,
 )
-from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
@@ -45,7 +44,6 @@ from argus.domain.ingestion.documents.objects import (
 from argus.domain.ingestion.documents.rebuilt import rebuild_image
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.whatsapp.ai_consent import (
-    AIConsentStore,
     ConsentError,
     accepted_link_disclosure,
     link_disclosure,
@@ -132,55 +130,6 @@ class LinkStatusResponse(BaseModel):
     last4: str | None = None
     linked_at: datetime | None = None
     reply_language: ReplyLanguage | None = None
-
-
-async def _consent_call(request: Request, callback, *args):
-    try:
-        return await run_in_threadpool(callback, *args)
-    except (ConsentError, ActionError) as error:
-        raise problem(
-            request,
-            status_code=getattr(error, "status", 403),
-            code=error.code,
-            title="WhatsApp AI permission unavailable",
-            detail=error.code,
-        ) from None
-    except (OperationalError, PoolTimeout):
-        raise problem(
-            request,
-            status_code=503,
-            code="whatsapp_ai_consent_unavailable",
-            title="Service Unavailable",
-            detail="The AI permission could not be reached. Retry.",
-        ) from None
-
-
-@link_router.delete("/ai-consent", status_code=204)
-async def revoke_whatsapp_ai_consent(
-    request: Request,
-    user: Annotated[User, Depends(current_user)],
-) -> Response:
-    await _consent_call(
-        request, AIConsentStore(_consent_pool(request), lambda: {}).revoke, UUID(user.id)
-    )
-    return Response(status_code=204)
-
-
-def _consent_pool(request: Request):
-    pool = getattr(request.app.state, "financial_accounts_pool", None)
-    if pool is None:
-        if api_state.PERSISTENCE_MODE != "supabase" or not api_state.DATABASE_URL:
-            raise problem(
-                request,
-                status_code=503,
-                code="whatsapp_ai_consent_unavailable",
-                title="Service Unavailable",
-                detail="AI permission storage is unavailable.",
-            )
-        from argus.api.account_deletion_runtime import deletion_pool
-
-        pool = deletion_pool(api_state.DATABASE_URL)
-    return pool
 
 
 @webhook_router.get("", response_class=PlainTextResponse)
@@ -291,9 +240,18 @@ async def create_whatsapp_link_code(
     body: LinkCodeRequest,
     context: WhatsAppSenderContext = Depends(require_link_setup),  # noqa: B008
 ) -> LinkCodeResponse:
-    disclosure = await _consent_call(
-        request, accepted_link_disclosure, context.person_id, body.language, body.disclosure_token
-    )
+    try:
+        disclosure = accepted_link_disclosure(
+            context.person_id, body.language, body.disclosure_token
+        )
+    except ConsentError as error:
+        raise problem(
+            request,
+            status_code=error.status,
+            code=error.code,
+            title="WhatsApp AI permission unavailable",
+            detail=error.code,
+        ) from None
     retry = _code_limiter.record_or_retry_after(
         keys=(context.person_id,), limit=5, window_seconds=600
     )

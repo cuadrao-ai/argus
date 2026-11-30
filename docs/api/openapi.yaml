@@ -15087,22 +15087,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/v1/whatsapp/ai-consent:
-    delete:
-      tags:
-      - financial-accounts
-      - whatsapp
-      responses:
-        '204':
-          description: Successful Response
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/v1/whatsapp/held-files:
     get:
       tags:

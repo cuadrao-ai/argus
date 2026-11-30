@@ -2,7 +2,7 @@
 
 Default-off behind ``CUADRAO_WHATSAPP_INTAKE_ENABLED`` and nested inside the
 document surface and the Business pilot. Receipts go to an eligible Business
-or wait privately for the linked sender. Every route but unlinking and consent revocation answers 404 when off.
+or wait privately for the linked sender. Every route but unlinking answers 404 when off.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import logging
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
-from uuid import UUID
 
 import httpx
 from fastapi import Depends, HTTPException, Request
@@ -39,7 +38,6 @@ from argus.domain.ingestion.documents.service import (
     DocumentsService,
     document_ref,
 )
-from argus.domain.ingestion.whatsapp.ai_consent import AIConsentStore
 from argus.domain.ingestion.whatsapp.config import (
     WhatsAppSettings,
     load_whatsapp_settings,
@@ -54,10 +52,6 @@ from argus.domain.ingestion.whatsapp.intake import (
 )
 from argus.domain.ingestion.whatsapp.media import GraphMedia
 from argus.domain.ingestion.whatsapp.reactions import FileState, file_state
-from argus.domain.ingestion.whatsapp.receipt_consent import (
-    held_read_refusal,
-    receipt_consent_store,
-)
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
 from argus.domain.ingestion.whatsapp.senders import (
@@ -72,7 +66,6 @@ from argus.domain.ingestion.whatsapp.store import (
     WhatsAppStore,
 )
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, scope_of, space_id
-from argus.domain.postgres_connection import BorrowedConnection
 
 WEBHOOK_PATH = "/api/v1/webhooks/whatsapp"
 
@@ -325,23 +318,13 @@ class DocumentsDestination:
                 is not None
             )
         )
-        reason = "no_match" if grants else "no_eligible_business"
-        reading = False
-        if grants and connection is not None and not route_saved:
-            receipts = receipt_consent_store(BorrowedConnection(connection))
-            consent = receipts.status(UUID(person))
-            refusal = held_read_refusal(consent)
-            reading = refusal is None
-            if refusal is not None:
-                reason = refusal
-                logger.info("WhatsApp held read refused: {reason}", reason=refusal)
-
+        reading = bool(grants) and connection is not None and not route_saved
         held = held_files(documents.store).hold(
             user_id=person,
             sender_link_id=settlement.sender_link_id,
             provider_message_key=message_key,
             connection_id=connection_id,
-            reason=reason,
+            reason="no_match" if grants else "no_eligible_business",
             now=documents.hub.clock(),
         )
         published = documents.publish_capture(
@@ -505,7 +488,6 @@ class DocumentsDestination:
 class WhatsAppRuntime:
     intake: WhatsAppIntake
     settings: WhatsAppSettings
-    receipts: AIConsentStore | None = None
 
 
 _runtime: WhatsAppRuntime | None = None
@@ -529,7 +511,6 @@ def build_whatsapp(
     store: WhatsAppStore,
     client: httpx.AsyncClient,
     app_origin: str | None = None,
-    pool=None,
 ) -> WhatsAppRuntime:
     access_token = settings.access_token.get_secret_value()
     max_bytes = load_document_extraction_settings().max_bytes
@@ -559,8 +540,7 @@ def build_whatsapp(
         send_enabled=lambda: load_whatsapp_settings().replies_ready,
         reply_codec=reply_codec,
     )
-    receipts = receipt_consent_store(pool) if pool is not None else None
-    return WhatsAppRuntime(intake, settings, receipts)
+    return WhatsAppRuntime(intake, settings)
 
 
 def start_whatsapp(app: object) -> None:
@@ -593,7 +573,6 @@ def start_whatsapp(app: object) -> None:
                 store=store,
                 client=httpx.AsyncClient(),
                 app_origin=settings.app_origin,
-                pool=pool if api_state.PERSISTENCE_MODE == "supabase" else None,
             )
         )
     except Exception as exc:

@@ -1,11 +1,10 @@
 """A new link and the notice accepted for that number are recorded together."""
 
 from datetime import timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from argus.domain.business.spaces import PostgresSpaceStore
-from argus.domain.ingestion.whatsapp.ai_consent import AIConsentStore
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from faker import Faker
 from psycopg_pool import ConnectionPool
@@ -57,23 +56,19 @@ def test_redeem_checks_setup_and_records_only_the_notice_accepted_for_this_link(
         turn_reading(setting, space.id, owner, enabled=False)
     link = store.redeem_code(code_digest=code, sender_hash=sender, last4="1234", now=now)
     assert (link is not None) == reading_at_redemption
-    if link:
-        assert AIConsentStore(pool, route).status(UUID(owner))["enabled"] == route_available
-        assert AIConsentStore(pool, lambda: ROUTE).status(UUID(owner))["enabled"]
-        assert not AIConsentStore(pool, lambda: {"gateway": "different-fixture"}).status(UUID(owner))["enabled"]
     assert (
         store.redeem_code(code_digest=code, sender_hash=sender, last4="1234", now=now)
         is None
     )
     with pool.connection() as db:
         rows = db.execute(
-            "select c.disclosure,c.owner_id::text,l.wa_id_hash=c.sender_hash"
+            "select c.disclosure,c.owner_id::text,l.wa_id_hash=c.sender_hash,c.route"
             " from public.business_whatsapp_ai_consents c"
             " join public.whatsapp_sender_links l on l.id=c.sender_link_id"
             " where c.owner_id=%s and l.status='active' and c.revoked_at is null",
             (owner,),
         ).fetchall()
-    assert rows == ([(NOTICE, owner, True)] if reading_at_redemption else [])
+    assert rows == ([(NOTICE, owner, True, ROUTE)] if reading_at_redemption else [])
 
 
 @pytest.mark.parametrize(("language", "notice"), [("es-419", NOTICE), ("en", ENGLISH_NOTICE)])
@@ -152,7 +147,6 @@ def test_link_consent_survives_loss_of_the_recorded_grant_until_the_last_eligibl
     pool: ConnectionPool, users: dict[str, str], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from argus.domain.business.access import PostgresAccessStore
-    from argus.domain.ingestion.whatsapp.receipt_consent import receipt_reading_enabled
 
     owner, editor = users["owner"], users["other"]
     monkeypatch.setattr(
@@ -176,19 +170,23 @@ def test_link_consent_survives_loss_of_the_recorded_grant_until_the_last_eligibl
         destination_owner_id=editor, code_digest=code, reply_language="es-419",
         disclosure=NOTICE, now=now, expires_at=now + timedelta(minutes=10),
     )
-    assert store.redeem_code(code_digest=code, sender_hash=sender, last4="4321", now=now)
-    permission = AIConsentStore(pool, lambda: ROUTE)
-    assert receipt_reading_enabled(permission, editor)
+    link = store.redeem_code(code_digest=code, sender_hash=sender, last4="4321", now=now)
+    assert link is not None
+
+    def refusal() -> str | None:
+        return store.held_read_refusal(owner_id=editor, sender_link_id=link.id)
+
+    assert refusal() is None
     with pool.connection() as db:
         original_space, original_grant = db.execute(
             "select space_id::text,grant_id::text from public.business_whatsapp_ai_consents"
             " where owner_id=%s", (editor,),
         ).fetchone()
     access.revoke_grant(original_space, owner, original_grant)
-    assert receipt_reading_enabled(permission, editor)
+    assert refusal() is None
     [remaining] = access.spaces_for(editor)
     access.revoke_grant(remaining.space_id, owner, remaining.grant_id)
-    assert not receipt_reading_enabled(permission, editor)
+    assert refusal() == "no_eligible_business"
     with pool.connection() as db:
         assert db.execute(
             "select space_id::text,grant_id::text,revoked_at from public.business_whatsapp_ai_consents"
