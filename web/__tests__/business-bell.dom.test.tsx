@@ -318,14 +318,14 @@ test("WhatsApp files waiting are one row with the server's count, in the plural 
   await page.press(page.bell());
   await page.until(() => page.rows().length === 1, "the held files row");
   const row = page.rows()[0];
-  expect(row.querySelector("button")!.textContent).toBe("Archivos sin negocioTienes 3 archivos de WhatsApp esperando un negocio.");
+  expect(row.querySelector("button")!.textContent).toBe("Archivos sin negocioTienes 3 archivos de WhatsApp esperando que les asignes un negocio.");
   expect(row.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe(copy.unread_label);
   expect(row.querySelectorAll("button").length).toBe(1);
 
   await page.press(page.bell());
   page.server.notices = [heldFiles(1, 1, false)];
   await page.press(page.bell());
-  await page.until(() => page.rows()[0]?.textContent?.includes("Tienes 1 archivo de WhatsApp esperando un negocio.") === true, "the singular");
+  await page.until(() => page.rows()[0]?.textContent?.includes("Tienes 1 archivo de WhatsApp esperando que le asignes un negocio.") === true, "the singular");
   expect(page.rows()[0].querySelector('[role="img"]')).toBeNull();
 });
 
@@ -381,7 +381,7 @@ test("the dot pops when files first wait, stays put while only the count changes
 test("on a phone the held row opens in the sheet and the sheet closes on the way to Ajustes", { timeout: 15000 }, async () => {
   const page = await open({ notices: [heldFiles(1, 2)], width: 390 });
   await page.until(() => page.rows().length === 1, "the held files row in the sheet");
-  expect(page.rows()[0].textContent).toContain("Tienes 2 archivos de WhatsApp esperando un negocio.");
+  expect(page.rows()[0].textContent).toContain("Tienes 2 archivos de WhatsApp esperando que les asignes un negocio.");
   await page.press(page.rows()[0].querySelector("button"));
   expect(page.server.heldOpened).toBe(1);
   await page.until(() => page.panel() === null, "the sheet closing");

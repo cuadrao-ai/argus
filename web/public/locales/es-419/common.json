@@ -3258,8 +3258,8 @@
       "unread_label": "Notificación sin leer",
       "view_all": "Ver todas",
       "whatsapp_files": {
-        "body_one": "Tienes 1 archivo de WhatsApp esperando un negocio.",
-        "body_other": "Tienes {{count}} archivos de WhatsApp esperando un negocio.",
+        "body_one": "Tienes 1 archivo de WhatsApp esperando que le asignes un negocio.",
+        "body_other": "Tienes {{count}} archivos de WhatsApp esperando que les asignes un negocio.",
         "title": "Archivos sin negocio"
       }
     },
