@@ -1087,15 +1087,21 @@ def list_receipts(
         from argus.domain.business.receipt_activity import listed
         from argus.domain.business.receipts import CLOSED
 
-        version = versions.stored_version(context)
-        if version and versions.unchanged(if_none_match, version):
-            return versions.not_modified(version)
+        stored = versions.stored_version(context)
+        if stored and versions.unchanged(if_none_match, stored.version):
+            return versions.not_modified(stored.version)
         items, activity = receipts_now(context)
         items = [item for item in items if listed(item)]
         if view == "inbox":
             items = [item for item in items if item["status"] not in CLOSED]
-        answer = {"items": items, "activity": activity}
-        if version is None:
+        answer = {
+            "items": items,
+            "activity": activity,
+            "due_at": stored.due_at if stored else None,
+        }
+        if stored:
+            version = stored.version
+        else:
             version = versions.answer_version(context, answer)
             if versions.unchanged(if_none_match, version):
                 return versions.not_modified(version)

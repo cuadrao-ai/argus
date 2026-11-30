@@ -30400,6 +30400,11 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ReceiptActivityCounts'
           - type: 'null'
+        due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
       additionalProperties: false
       type: object
       required:

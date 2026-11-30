@@ -6,7 +6,7 @@ Each currency is totaled on its own. Nothing is converted.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -44,6 +44,15 @@ def business_day(at: datetime) -> date:
     from argus.domain.recording.records import DEFAULT_TIME_ZONE
 
     return at.astimezone(ZoneInfo(DEFAULT_TIME_ZONE)).date()
+
+
+def next_day_start(at: datetime) -> datetime:
+    from argus.domain.recording.records import DEFAULT_TIME_ZONE
+
+    start = datetime.combine(
+        business_day(at) + timedelta(days=1), time.min, ZoneInfo(DEFAULT_TIME_ZONE)
+    )
+    return start.astimezone(timezone.utc)
 
 
 def today() -> date:

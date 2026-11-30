@@ -1,6 +1,3 @@
-"""The Business's list version moves with every write the lists show, and
-stays put when nothing was written (#2033). Real Postgres; values made up."""
-
 from __future__ import annotations
 
 import re
@@ -11,11 +8,12 @@ from uuid import uuid4
 import pytest
 from argus.api.business_list_version import etag, stored_version
 from argus.api.routers.business import list_receipts
+from argus.domain.business.ledger import next_day_start
 from argus.domain.business.list_version import (
     LIST_VERSION_TABLES,
-    WINDOW_SECONDS,
+    ListState,
     list_version,
-    records_mark,
+    records_state,
 )
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
@@ -46,12 +44,35 @@ phone = uploading.phone
 pytestmark = [shared.pytestmark, pytest.mark.owner_acts]
 
 
-def _mark(service, context) -> str:
-    return records_mark(
+def _state(service, context, now: datetime) -> ListState:
+    return records_state(
         service.authority.pool,
         space_id=str(context.actor.space_id),
         person_id=str(context.owner_id),
+        now=now,
     )
+
+
+def _mark(service, context) -> str:
+    return _state(service, context, datetime.now(timezone.utc)).mark
+
+
+def _version_at(service, context, now: datetime) -> str:
+    state = _state(service, context, now)
+    return list_version(
+        state.mark,
+        due_at=state.due_at,
+        space_id=str(context.actor.space_id),
+        person_id=str(context.owner_id),
+        capabilities=("read",),
+    )
+
+
+NINE_AM = timedelta(hours=9)
+
+
+def _tomorrow_morning() -> datetime:
+    return next_day_start(datetime.now(timezone.utc)) + NINE_AM
 
 
 class _Moves:
@@ -254,11 +275,12 @@ def test_a_finished_bridge_read_moves_the_version(actions):
 
 def test_one_person_seeing_a_receipt_moves_only_their_version(actions, users):
     service, context, cid, _, web = deleting._ready(actions)
-    other = lambda: records_mark(  # noqa: E731
+    other = lambda: records_state(  # noqa: E731
         service.authority.pool,
         space_id=str(context.actor.space_id),
         person_id=users["other"],
-    )
+        now=datetime.now(timezone.utc),
+    ).mark
     mine, theirs = _mark(service, context), other()
     with service.authority.pool.connection() as db:
         db.execute(
@@ -272,24 +294,68 @@ def test_one_person_seeing_a_receipt_moves_only_their_version(actions, users):
 
 def test_another_business_never_moves_this_one(actions, users):
     service, context, _ = actions
-    elsewhere = lambda: records_mark(  # noqa: E731
-        service.authority.pool, space_id=str(uuid4()), person_id=users["owner"]
-    )
+    elsewhere = lambda: records_state(  # noqa: E731
+        service.authority.pool,
+        space_id=str(uuid4()),
+        person_id=users["owner"],
+        now=datetime.now(timezone.utc),
+    ).mark
     before = elsewhere()
     deleting._captured_purchase(service, context)
     assert elsewhere() == before
 
 
-def test_the_version_names_the_person_their_capabilities_and_the_window():
-    now = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
-    base = {"space_id": "s", "person_id": "p", "capabilities": ("read",), "now": now}
-    version = list_version("m", **base)
-    assert version == list_version("m", **{**base, "now": now + timedelta(seconds=1)})
-    assert version != list_version("other", **base)
-    assert version != list_version("m", **{**base, "person_id": "q"})
-    assert version != list_version("m", **{**base, "capabilities": ("read", "approve")})
-    later = now + timedelta(seconds=WINDOW_SECONDS)
-    assert version != list_version("m", **{**base, "now": later})
+def test_the_version_holds_across_five_minutes_while_nothing_is_due(actions):
+    service, context, _ = actions
+    deleting._ready(actions)
+    at = _tomorrow_morning()
+    later = at + timedelta(minutes=5, seconds=1)
+    assert next_day_start(later) == next_day_start(at)
+    assert _state(service, context, at).due_at == next_day_start(at)
+    assert _version_at(service, context, later) == _version_at(service, context, at)
+
+
+def test_the_version_changes_when_the_business_day_turns(actions):
+    service, context, _ = actions
+    midnight = next_day_start(_tomorrow_morning())
+    before = _version_at(service, context, midnight - timedelta(seconds=1))
+    assert _version_at(service, context, midnight) != before
+    assert _state(service, context, midnight).due_at == midnight + timedelta(days=1)
+
+
+def test_a_grant_that_expires_is_due_and_moves_the_version_when_it_does(actions, users):
+    service, context, _ = actions
+    at = _tomorrow_morning()
+    ends = at + timedelta(hours=1)
+    assert next_day_start(ends) == next_day_start(at)
+    with service.authority.pool.connection() as db:
+        db.execute(
+            "insert into public.business_client_grants"
+            "(space_id,grantee_id,issuer_id,capabilities,expires_at) values (%s,%s,%s,%s,%s)",
+            (context.actor.space_id, users["other"], users["owner"], ["read"], ends),
+        )
+    assert _state(service, context, at).due_at == ends
+    held = _version_at(service, context, at)
+    assert _version_at(service, context, ends - timedelta(seconds=1)) == held
+    assert _version_at(service, context, ends) != held
+
+
+def test_a_deleted_documents_restore_window_end_is_due(actions):
+    service, context, _ = actions
+    draft_id = deleting._captured_purchase(service, context)
+    client = deleting._client(service, context)
+    assert deleting._act(client, draft_id, "delete").status_code == 200
+    with service.authority.pool.connection() as db:
+        deleted = db.execute(
+            "select (resolution->'deleted'->>'at')::timestamptz"
+            " from public.financial_import_events where id = %s",
+            (draft_id,),
+        ).fetchone()[0]
+    ends = deleted + timedelta(days=7)
+    just_before = ends - timedelta(seconds=1)
+    assert _state(service, context, just_before).due_at == ends
+    held = _version_at(service, context, just_before)
+    assert _version_at(service, context, ends) != held
 
 
 def _request(version: str | None = None) -> Request:
@@ -299,7 +365,7 @@ def _request(version: str | None = None) -> Request:
 
 def test_the_receipts_route_answers_no_change_from_the_stored_version(actions):
     service, context, cid, _, web = deleting._ready(actions)
-    held = etag(stored_version(web))
+    held = etag(stored_version(web).version)
 
     same = list_receipts(_request(held), Response(), "inbox", held, web)
     assert (same.status_code, same.body, same.headers["etag"]) == (304, b"", held)
@@ -309,6 +375,7 @@ def test_the_receipts_route_answers_no_change_from_the_stored_version(actions):
     page = list_receipts(_request(held), fresh, "inbox", held, web)
     assert [item["id"] for item in page["items"]] == [cid]
     assert fresh.headers["etag"] not in (held, "")
+    assert page["due_at"] == stored_version(web).due_at
 
 
 def test_the_statement_reads_only_the_tables_it_names():

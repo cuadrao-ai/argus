@@ -8,11 +8,15 @@ person sees are the same; a different version means read them again.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Iterable
 
 from psycopg_pool import ConnectionPool
+
+from argus.domain.business.contracts.deletion import PURGE_AFTER
+from argus.domain.business.ledger import next_day_start
 
 # Every table the statement reads. A list that starts to depend on another
 # table adds it here and to the statement, with a test that its write moves
@@ -31,15 +35,20 @@ LIST_VERSION_TABLES = (
     "public.business_document_settlements",
     "public.business_dgii_export_lines",
     "argus_private.business_document_purges",
+    "public.business_client_grants",
 )
 
 # Counts and version sums ride with each newest change time: a purge deletes
 # rows, and a few writers change a row without touching its time.
+#
+# A read's lease also ends with the clock, but it stays in the mark, not in
+# due_at: each read renews its lease, and as a due moment every renewal would
+# be a new version. While a read runs the web checks every 5 s anyway.
 _STATEMENT = """
 select md5(concat_ws('|',
   (select row(count(*), max(c.updated_at), sum(c.version),
               string_agg(c.id::text, ',' order by c.id)
-                filter (where c.lease_until > clock_timestamp()))::text
+                filter (where c.lease_until > %(now)s))::text
      from public.financial_source_connections c
     where c.owner_space_id = %(space)s),
   (select row(count(*), sum((d.draft->>'version')::bigint),
@@ -84,36 +93,62 @@ select md5(concat_ws('|',
   (select row(count(*), max(p.purged_at))::text
      from argus_private.business_document_purges p
     where p.space_id = %(space)s)
-))
+)) as mark,
+least(
+  (select min(g.expires_at)
+     from public.business_client_grants g
+    where g.space_id = %(space)s and g.revoked_at is null and g.expires_at > %(now)s),
+  (select min((e.resolution->'deleted'->>'at')::timestamptz) + %(restorable)s
+     from public.financial_import_events e
+    where e.owner_space_id = %(space)s and e.state = 'dismissed'
+      and e.resolution ? 'deleted'
+      and (e.resolution->'deleted'->>'at')::timestamptz + %(restorable)s > %(now)s),
+  (select min((d.draft->'resolution'->'deleted'->>'at')::timestamptz) + %(restorable)s
+     from public.financial_document_extractions d
+     join public.financial_source_connections c
+       on c.id = d.connection_id and c.user_id = d.user_id
+    where c.owner_space_id = %(space)s and (d.draft->>'status') = 'dismissed'
+      and (d.draft->'resolution') ? 'deleted'
+      and (d.draft->'resolution'->'deleted'->>'at')::timestamptz + %(restorable)s
+          > %(now)s)
+) as due_at
 """
 
-# A list also shows states that move with the clock and not with a write (a
-# read that timed out, the day in the Business calendar). The window bounds
-# how long a "no change" answer can stand for those.
-WINDOW_SECONDS = 300
+
+@dataclass(frozen=True)
+class ListState:
+    mark: str
+    due_at: datetime
 
 
-def records_mark(pool: ConnectionPool, *, space_id: str, person_id: str) -> str:
-    """The Business's records as one mark, for this person's read states."""
-
+def records_state(
+    pool: ConnectionPool, *, space_id: str, person_id: str, now: datetime
+) -> ListState:
     with pool.connection() as connection:
-        row = connection.execute(
-            _STATEMENT, {"space": space_id, "person": person_id}
+        mark, due = connection.execute(
+            _STATEMENT,
+            {
+                "space": space_id,
+                "person": person_id,
+                "now": now,
+                "restorable": PURGE_AFTER,
+            },
         ).fetchone()
-    return str(row[0])
+    today_ends = next_day_start(now)
+    return ListState(str(mark), min(due, today_ends) if due else today_ends)
 
 
 def list_version(
     mark: str,
     *,
+    due_at: datetime | None,
     space_id: str,
     person_id: str,
     capabilities: Iterable[str],
-    now: datetime | None = None,
 ) -> str:
     """The version a client holds and sends back. It names who is looking and
-    what they may do, since both shape the list, and the current window."""
+    what they may do, since both shape the list."""
 
-    window = int((now or datetime.now(timezone.utc)).timestamp()) // WINDOW_SECONDS
-    parts = (mark, space_id, person_id, ",".join(sorted(capabilities)), str(window))
+    due = due_at.astimezone(timezone.utc).isoformat() if due_at else ""
+    parts = (mark, due, space_id, person_id, ",".join(sorted(capabilities)))
     return sha256("|".join(parts).encode()).hexdigest()[:32]
