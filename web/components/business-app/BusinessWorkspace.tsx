@@ -25,6 +25,7 @@ import {
 import {
   businessChatAvailable,
   businessReceivingChannels,
+  NO_RECEIVING_CHANNELS,
   type ReceivingChannels,
   businessInvoicingAvailable,
   type BusinessCapture,
@@ -608,6 +609,8 @@ function BusinessWorkspaceContent({
           return;
         }
         reloadWaits.answered("records", revision, false);
+        // The email list may be waiting on this answer to learn whether email is on. The refresh has failed either way, so it stops waiting.
+        reloadWaits.answered("emails", revision, false);
         if (kind === "closed") setAccessRevision(value => value + 1);
         if (kind === "unavailable" || kind === "server") {
           setRecords((current) => ({ ...current, error: false, serverReference: referenceCode(error), failureReference: null }));
@@ -620,9 +623,27 @@ function BusinessWorkspaceContent({
     };
   }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, source, reloadWaits]);
 
-  const workspaceAnswer = records.workspaceGrant === chosenGrant ? records.workspace : null;
-  const receivingChannels = useMemo(() => businessReceivingChannels(workspaceAnswer), [workspaceAnswer]);
-  const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, receiving: workspaceAnswer ? receivingChannels.email.available : null, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
+  // A phone that lands on a record skips the lists, but the record still learns whether email is on before it links to an email.
+  // A failed answer leaves it unknown, and the record links to no email.
+  const [recordWorkspace, setRecordWorkspace] = useState<{ grant: string | null; workspace: BusinessWorkspaceInfo } | null>(null);
+  useEffect(() => {
+    if (!onRecord || awaitsBusiness) return;
+    let cancelled = false;
+    runQuietRetries(() => source.workspace(normalizeEnabledLanguage(i18n.language))).then(
+      (workspace) => { if (!cancelled) setRecordWorkspace({ grant: chosenGrant, workspace }); },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, source]);
+
+  const workspaceAnswer = records.workspaceGrant === chosenGrant ? records.workspace : recordWorkspace?.grant === chosenGrant ? recordWorkspace.workspace : null;
+  const answeredChannels = useMemo(() => businessReceivingChannels(workspaceAnswer), [workspaceAnswer]);
+  // Null until the server answers for this Business; only its answer of off hides email.
+  const emailReceiving = answeredChannels?.email.available ?? null;
+  const receivingChannels = answeredChannels ?? NO_RECEIVING_CHANNELS;
+  const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, receiving: emailReceiving, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
   const workspaceRecords = useMemo<Records>(
     () => ({ ...records, emails: emailDeliveries.items, emailsFailure: emailDeliveries.failure }),
     [records, emailDeliveries.items, emailDeliveries.failure],
@@ -711,12 +732,11 @@ function BusinessWorkspaceContent({
     writePanelToUrl("workspace", { kind: "overview" });
   }, [invoicing, panel.kind]);
   // A link to an email while email receiving is off lands on the Bandeja.
-  const emailOff = workspaceAnswer !== null && !receivingChannels.email.available;
   useEffect(() => {
-    if (panel.kind !== "email" || !emailOff) return;
+    if (panel.kind !== "email" || emailReceiving !== false) return;
     setPanel({ kind: "inbox" });
     writePanelToUrl("workspace", { kind: "inbox" });
-  }, [emailOff, panel.kind]);
+  }, [emailReceiving, panel.kind]);
 
   const actions = useBusinessActions({
     records,
