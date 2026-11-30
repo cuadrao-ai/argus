@@ -1,0 +1,10 @@
+{
+  "name": "@cuadrao/shared",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./brand.json": "./cuadrao_shared/brand.json",
+    "./records-file-words.json": "./cuadrao_shared/records_file_words.generated.json",
+    "./support-contact.json": "./cuadrao_shared/support_contact.json"
+  }
+}

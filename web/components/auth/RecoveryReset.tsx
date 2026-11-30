@@ -89,7 +89,7 @@ export function RecoveryReset({ actions = getAuthSecurityActions }: { actions?: 
     },
     { password },
   );
-  const passwordLabel = t("auth.recovery.new_password", "New password");
+  const passwordLabel = t("account_security.password.new", "New password");
   const revocationAuthorityMissing = result?.revocation === "failed" && result.revocationAuthority === "absent";
 
   const retryRevocation = async () => {

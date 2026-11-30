@@ -65,6 +65,8 @@ class OwnedBusiness(BaseModel):
     space_id: str
     name: GivenName
     grant_id: str
+    #: Another live Owner holds this Business, so it needs no transfer.
+    has_other_owner: bool
     #: Live members who lose access when the Business closes.
     member_count: int
     #: The reopen deadline a close now would set.
@@ -75,10 +77,6 @@ class OwnedBusiness(BaseModel):
 
 class OwnedBusinesses(BaseModel):
     spaces: list[OwnedBusiness]
-
-
-class ClosedBusinesses(BaseModel):
-    spaces: list[BusinessLifecycleResponse]
 
 
 def require_lifecycle(request: Request) -> PostgresBusinessLifecycle:
@@ -105,7 +103,7 @@ _PROBLEMS = {
     "invalid_idempotency_key": (422, "A command key is required."),
     "business_record_not_found": (404, "No such Business."),
     "business_reopen_expired": (409, "The reopening period has ended."),
-    "business_already_open": (409, "Another Business is already open."),
+    "business_rnc_registered": (409, "business_rnc_registered"),
     "idempotency_conflict": (409, "This command key was already used."),
 }
 
@@ -136,13 +134,6 @@ def owned_businesses(person: Person, service: Lifecycle) -> OwnedBusinesses:
     )
 
 
-@router.get("/closed-spaces", response_model=ClosedBusinesses)
-def closed_businesses(person: Person, service: Lifecycle) -> ClosedBusinesses:
-    return ClosedBusinesses(
-        spaces=[response(row) for row in service.closed_spaces(person.person_id)]
-    )
-
-
 @router.post("/spaces/{space_id}/close", response_model=BusinessLifecycleResponse)
 def close_business(
     request: Request,
@@ -165,7 +156,18 @@ def close_business(
         raise lifecycle_problem(request, error) from None
 
 
-@router.post("/spaces/{space_id}/reopen", response_model=BusinessLifecycleResponse)
+@router.post(
+    "/spaces/{space_id}/reopen",
+    response_model=BusinessLifecycleResponse,
+    responses={
+        409: {
+            "description": "`business_reopen_expired`, `idempotency_conflict`, or "
+            "`business_rnc_registered` when another open Business holds the number. "
+            "A registration conflict leaves the Business closed and returns no holder data.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+        },
+    },
+)
 def reopen_business(
     request: Request,
     space_id: UUID,

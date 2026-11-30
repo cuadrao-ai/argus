@@ -103,10 +103,10 @@ def _is_non_canonical_ipv4(value: str) -> bool:
 
 
 def canonical_client_ip(value: str) -> str | None:
-    """Validate an address and return the visitor-key form.
+    """Validate an address and return its rate-limit key.
 
     IPv4 stays per-address. IPv6 is grouped by its /64 so rotating
-    addresses inside one prefix cannot mint a fresh guest cap. IPv4-mapped
+    addresses inside one prefix share a rate limit. IPv4-mapped
     IPv6 follows the embedded IPv4 address. Garbage is rejected.
     """
     parsed = _parse_ip(value)

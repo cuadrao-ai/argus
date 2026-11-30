@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { requestAccess } from "../lib/access-request";
 
 const originalFetch = globalThis.fetch;
 const webRoot = join(import.meta.dir, "..");
@@ -11,18 +12,6 @@ afterEach(() => {
 
 describe("public alpha access request client", () => {
   test("posts the selected language and returns the generic accepted result", async () => {
-    const guestApi = await import("../lib/guest-api");
-    const requestAccess = (
-      guestApi as Record<string, unknown>
-    ).requestAccess as
-      | ((payload: {
-          email: string;
-          language: "en" | "es-419";
-        }) => Promise<{ accepted: true }>)
-      | undefined;
-    expect(typeof requestAccess).toBe("function");
-    if (!requestAccess) return;
-
     let requestUrl = "";
     let requestInit: RequestInit | undefined;
     globalThis.fetch = (async (input, init) => {
@@ -76,7 +65,6 @@ describe("public alpha access request client", () => {
         "Thanks, we received your request. If access is approved, we’ll email you with the next step.",
       approved_prompt: "Already approved?",
       approved_action: "Sign up",
-      existing_prompt: "Already have an account?",
       existing_action: "Sign in",
       error:
         "We couldn’t send your request. Please try again.",
@@ -93,7 +81,6 @@ describe("public alpha access request client", () => {
         "Gracias. Recibimos tu solicitud. Si se aprueba el acceso, te enviaremos por correo el siguiente paso.",
       approved_prompt: "¿Ya recibiste aprobación?",
       approved_action: "Regístrate",
-      existing_prompt: "¿Ya tienes una cuenta?",
       existing_action: "Inicia sesión",
       error:
         "No pudimos enviar tu solicitud. Inténtalo de nuevo.",

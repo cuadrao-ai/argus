@@ -35,6 +35,17 @@ def test_generated_and_checked_artifacts_are_structurally_compatible(
     assert failures == [], "\n".join(failures)
 
 
+def test_missing_public_security_declaration_fails_the_compatibility_gate(
+    generated: dict, checked: dict
+) -> None:
+    changed = copy.deepcopy(checked)
+    path = "/api/v1/business/invitations/landing"
+    assert changed["paths"][path]["post"].pop("security") == []
+    assert openapi_compat.structural_failures(generated, changed) == [
+        f"POST {path}/security: generated=[] checked=null"
+    ]
+
+
 def test_draft_reopen_is_absent_from_the_published_api(generated: dict, checked: dict) -> None:
     for document in (generated, checked):
         assert "/api/v1/business/drafts/{draft_id}/reopen" not in document["paths"]

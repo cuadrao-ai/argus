@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
+from typing import Literal
 
-from psycopg import Connection
+from psycopg import Connection, sql
 from psycopg_pool import ConnectionPool
 
+from argus.domain.business.access import GrantedSpace
 from argus.domain.business.transactions import lock_owner
+from argus.domain.ingestion.whatsapp.ai_consent import (
+    matches_link_disclosure,
+    record_link_consent,
+    require_link_disclosure,
+)
+from argus.domain.ingestion.whatsapp.reactions import PostgresReactions, saved
 from argus.domain.ingestion.whatsapp.reply_groups import PendingFailure
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
+from argus.domain.ingestion.whatsapp.senders import postgres_senders
 from argus.domain.ingestion.whatsapp.store import (
     UNLINKED_REPLY_RESERVED,
+    BusinessCopy,
+    CapturePublisher,
     Claim,
     InboundRecord,
-    PrepareCapture,
     SenderLink,
     Settlement,
     dominican_day,
@@ -25,16 +35,28 @@ from argus.domain.ingestion.whatsapp.store import (
     settlement_time,
     unlinked_reply_key,
 )
+from argus.domain.owner_scope import scope_of
 
 _INBOUND_COLUMNS = (
     "provider_message_key, sender_hash, status, destination_owner_id::text, "
-    "connection_id::text, error_code, claim_until, received_at, updated_at"
+    "connection_id::text, error_code, claim_until, received_at, updated_at, sender_link_id::text"
 )
 
 
 def _record(row: tuple) -> InboundRecord:
     key, sender, *rest = row
-    return InboundRecord(bytes(key), bytes(sender), *rest)
+    return InboundRecord(bytes(key), bytes(sender) if sender is not None else None, *rest)
+
+
+@contextmanager
+def _on_publication_failure() -> Iterator[ExitStack]:
+    """Clean uncommitted object writes after releasing the claim transaction."""
+    callbacks = ExitStack()
+    try:
+        yield callbacks
+    except BaseException:
+        callbacks.close()
+        raise
 
 
 def _limit_statement_time(
@@ -58,6 +80,7 @@ class PostgresWhatsAppStore:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
         self.reply_groups = PostgresReplyGroups(pool)
+        self.reactions = PostgresReactions(pool)
 
     def claim(
         self,
@@ -94,6 +117,21 @@ class PostgresWhatsAppStore:
             ).fetchone()
         return Claim(_record(row), False)
 
+    def previous_business_copy(
+        self, person_id: str, refs: list[str]
+    ) -> BusinessCopy | None:
+        with self._pool.connection() as db:
+            row = db.execute(
+                "select c.id::text, c.user_id::text, c.owner_space_id::text "
+                "from public.financial_source_connections c "
+                "join public.whatsapp_inbound_messages m on m.connection_id=c.id "
+                "where c.external_ref=any(%s) and c.source='statement' and c.status<>'disconnected' "
+                "and c.owner_space_id is not null and m.status='captured' and m.destination_owner_id=%s "
+                "order by m.received_at, m.id limit 1",
+                (refs, person_id),
+            ).fetchone()
+        return BusinessCopy(*row) if row else None
+
     def settle(
         self,
         *,
@@ -102,7 +140,7 @@ class PostgresWhatsAppStore:
         settlement: Settlement,
         now: datetime | Callable[[], datetime],
         reply_failure: PendingFailure | None = None,
-        prepare: PrepareCapture | None = None,
+        publisher: CapturePublisher | None = None,
         deadline: float | None = None,
     ) -> Settlement | None:
         if claim_until is None:
@@ -111,6 +149,7 @@ class PostgresWhatsAppStore:
         if seconds <= 0:
             return None
         with (
+            _on_publication_failure() as rollback,
             self._pool.connection(timeout=seconds) as connection,
             connection.transaction(),
         ):
@@ -120,7 +159,8 @@ class PostgresWhatsAppStore:
             if settlement.status == "captured" and owner is not None:
                 # Document purge takes the owner lock before deleting receipts and
                 # their inbound rows. Use the same order when publishing a receipt.
-                lock_owner(connection, owner)
+                for user in sorted({owner, settlement.storage_user_id or owner}):
+                    lock_owner(connection, user)
                 if _limit_statement_time(connection, claim_until, now, deadline) is None:
                     return None
             holder = connection.execute(
@@ -131,28 +171,46 @@ class PostgresWhatsAppStore:
             ).fetchone()
             if holder is None:
                 return None
-            # Held until commit, so a revoke cannot land between this read and
-            # the write; whatsapp_capture_same_space checks the same fact.
+            # Hold the exact link through publication so revoke and capture serialize.
+            link_id = None
             if settlement.connection_id is not None:
                 if _limit_statement_time(connection, claim_until, now, deadline) is None:
                     return None
-                link = connection.execute(
-                    "select 1 from public.whatsapp_sender_links "
-                    "where wa_id_hash = %s and destination_owner_id = %s "
-                    "and status = 'active' for share",
-                    (holder[0], settlement.destination_owner_id),
-                ).fetchone()
-                if link is None:
+                link = self._active(connection, "wa_id_hash", holder[0])
+                if link is None or not link.authorizes(settlement):
+                    if (
+                        publisher is not None
+                        and not settlement.duplicate
+                        and not connection.execute(
+                            "select 1 from public.whatsapp_inbound_messages where connection_id=%s "
+                            "and status='captured' limit 1",
+                            (settlement.connection_id,),
+                        ).fetchone()
+                    ):
+                        publisher.discard(connection, settlement)
                     settlement = revoked(settlement)
+                else:
+                    staged = connection.execute(
+                        "select owner_space_id from public.financial_source_connections "
+                        "where id=%s and user_id=%s for share",
+                        (settlement.connection_id, settlement.storage_user_id),
+                    ).fetchone()
+                    if staged is None or scope_of(staged[0]) != scope_of(settlement.space_id):
+                        raise LookupError("whatsapp_staged_source_missing")
+                    link_id = link.id
             # Check expiry after acquiring the locks. The inbound row remains
             # unavailable to another claimant through publication and commit.
             settled_at = _limit_statement_time(connection, claim_until, now, deadline)
             if settled_at is None:
                 return None
+            if publisher is not None and settlement.status == "captured":
+                settlement = publisher.prepare(
+                    connection, settlement, provider_message_key, rollback=rollback
+                )
             connection.execute(
                 "update public.whatsapp_inbound_messages set status = %s, "
                 "destination_owner_id = %s, connection_id = %s, error_code = %s, "
-                "claim_until = null, updated_at = %s "
+                "claim_until = null, updated_at = %s, sender_link_id = %s "
                 "where provider_message_key = %s",
                 (
                     settlement.status,
@@ -160,14 +218,15 @@ class PostgresWhatsAppStore:
                     settlement.connection_id,
                     settlement.error_code,
                     settled_at,
+                    link_id,
                     provider_message_key,
                 ),
             )
-            if prepare is not None and settlement.status == "captured":
-                if _limit_statement_time(connection, claim_until, now, deadline) is None:
-                    raise TimeoutError("whatsapp_settlement_timeout")
-                settlement = replace(settlement, reading=prepare(connection, settlement))
+            if publisher is not None and settlement.route_held_id is not None:
+                settlement = publisher.route_saved(connection, settlement)
             if reply_failure is not None:
+                if saved(settlement):
+                    self.reactions.enroll_on(connection, provider_message_key, reply_failure)
                 self.reply_groups.enqueue_on(connection, reply_failure)
             if settlement_seconds(claim_until, settlement_time(now), deadline) <= 0:
                 raise TimeoutError("whatsapp_settlement_timeout")
@@ -222,9 +281,9 @@ class PostgresWhatsAppStore:
     def captured_connections(self, *, destination_owner_id: str) -> frozenset[str]:
         with self._pool.connection() as connection:
             rows = connection.execute(
-                "select distinct connection_id::text from public.whatsapp_inbound_messages "
-                "where destination_owner_id = %s and status = 'captured' "
-                "and connection_id is not null",
+                "select distinct m.connection_id::text from public.whatsapp_inbound_messages m"
+                " join public.financial_source_connections c on c.id=m.connection_id"
+                " where c.user_id=%s and c.owner_space_id is not null and m.status='captured'",
                 (destination_owner_id,),
             ).fetchall()
         return frozenset(row[0] for row in rows)
@@ -235,10 +294,13 @@ class PostgresWhatsAppStore:
         destination_owner_id: str,
         code_digest: bytes,
         reply_language: str,
+        disclosure: str,
         now: datetime,
         expires_at: datetime,
     ) -> None:
+        require_link_disclosure(reply_language, disclosure)
         with self._pool.connection() as connection, connection.transaction():
+            lock_owner(connection, destination_owner_id)
             connection.execute(
                 "delete from public.whatsapp_link_codes "
                 "where destination_owner_id = %s and consumed_at is null",
@@ -247,8 +309,8 @@ class PostgresWhatsAppStore:
             connection.execute(
                 "insert into public.whatsapp_link_codes "
                 "(destination_owner_id, code_digest, reply_language, created_at, "
-                "expires_at) values (%s, %s, %s, %s, %s)",
-                (destination_owner_id, code_digest, reply_language, now, expires_at),
+                "expires_at, disclosure) values (%s, %s, %s, %s, %s, %s)",
+                (destination_owner_id, code_digest, reply_language, now, expires_at, disclosure),
             )
 
     def redeem_code(
@@ -256,47 +318,77 @@ class PostgresWhatsAppStore:
     ) -> SenderLink | None:
         with self._pool.connection() as connection, connection.transaction():
             row = connection.execute(
-                "update public.whatsapp_link_codes set consumed_at = %s "
-                "where code_digest = %s and consumed_at is null and expires_at > %s "
-                "returning destination_owner_id::text, reply_language",
-                (now, code_digest, now),
+                "select destination_owner_id::text, reply_language, disclosure"
+                " from public.whatsapp_link_codes"
+                " where code_digest=%s and consumed_at is null and expires_at>%s for update",
+                (code_digest, now),
             ).fetchone()
             if row is None:
                 return None
-            owner, reply_language = row
+            owner, reply_language, disclosure = row
+            connection.execute(
+                "update public.whatsapp_link_codes set consumed_at=%s, disclosure=null where code_digest=%s",
+                (now, code_digest),
+            )
+            if not matches_link_disclosure(reply_language, disclosure):
+                return None
+            grants = postgres_senders(connection).eligible_businesses(owner)
+            if not grants:
+                return None
             connection.execute(
                 "update public.whatsapp_sender_links "
                 "set status = 'revoked', revoked_at = %s "
                 "where status = 'active' and (wa_id_hash = %s or destination_owner_id = %s)",
                 (now, sender_hash, owner),
             )
-            connection.execute(
+            link = connection.execute(
                 "insert into public.whatsapp_sender_links "
                 "(destination_owner_id, wa_id_hash, last4, reply_language, status, "
-                "linked_at) values (%s, %s, %s, %s, 'active', %s)",
+                "linked_at) values (%s, %s, %s, %s, 'active', %s) returning id",
                 (owner, sender_hash, last4, reply_language, now),
-            )
-        return SenderLink(owner, last4, now, reply_language)
-
-    def _active(self, column: str, value: object) -> SenderLink | None:
-        from psycopg import sql
-
-        with self._pool.connection() as connection:
-            row = connection.execute(
-                sql.SQL(
-                    "select destination_owner_id::text, last4, linked_at, reply_language "
-                    "from public.whatsapp_sender_links "
-                    "where {} = %s and status = 'active'"
-                ).format(sql.Identifier(column)),
-                (value,),
             ).fetchone()
+            # Keep one reproducible grant as evidence of authority at redemption.
+            # Consent belongs to the link and checks current eligibility at read time.
+            record_link_consent(
+                connection, grant=min(grants, key=lambda grant: grant.grant_id),
+                link_id=link[0], sender_hash=sender_hash,
+                language=reply_language, disclosure=disclosure,
+            )
+        return SenderLink(owner, last4, now, reply_language, str(link[0]))
+
+    def eligible_businesses(self, person_id: str) -> tuple[GrantedSpace, ...]:
+        with self._pool.connection() as db:
+            return postgres_senders(db).eligible_businesses(person_id)
+
+    @staticmethod
+    def _active(connection: Connection, column: str, value: object) -> SenderLink | None:
+        row = connection.execute(
+            sql.SQL(
+                "select destination_owner_id::text, last4, linked_at, reply_language, id::text "
+                "from public.whatsapp_sender_links where {} = %s and status = 'active' for share"
+            ).format(sql.Identifier(column)),
+            (value,),
+        ).fetchone()
         return SenderLink(*row) if row else None
 
     def sender_link(self, *, sender_hash: bytes) -> SenderLink | None:
-        return self._active("wa_id_hash", sender_hash)
+        with self._pool.connection() as db:
+            return self._active(db, "wa_id_hash", sender_hash)
 
     def destination_link(self, *, destination_owner_id: str) -> SenderLink | None:
-        return self._active("destination_owner_id", destination_owner_id)
+        with self._pool.connection() as db:
+            return self._active(db, "destination_owner_id", destination_owner_id)
+
+    def held_read_refusal(
+        self, *, owner_id: str, sender_link_id: str
+    ) -> Literal["no_eligible_business", "read_failed"] | None:
+        with self._pool.connection() as db:
+            active = self._active(db, "destination_owner_id", owner_id)
+            if active is None or active.id != sender_link_id:
+                return "read_failed"
+            if not postgres_senders(db).eligible_businesses(owner_id):
+                return "no_eligible_business"
+            return None
 
     def revoke(self, *, destination_owner_id: str, now: datetime) -> bool:
         with self._pool.connection() as connection, connection.transaction():

@@ -9,17 +9,20 @@ from uuid import UUID
 from argus.domain.business.actions.listos import linked_standings
 from argus.domain.business.bandeja_group import group_of
 from argus.domain.business.receipt_activity import (
+    SAVED_STATUSES,
+    acknowledge,
     aggregate_activity,
     awaiting_owner,
     bandeja,
     inbox_counts,
     project_activity,
 )
-from argus.domain.business.sent_by import receipt_senders
 from argus.domain.business.transactions import GrantImportStore, transaction
 
 
 def _stamp(draft: dict, view: dict) -> str | None:
+    if view["status"] in SAVED_STATUSES:
+        return "saved" if draft.get("status") in SAVED_STATUSES else None
     if draft.get("status") not in ("review_ready", "needs_attention") or view.get(
         "preparable"
     ):
@@ -52,12 +55,8 @@ def project(
             from argus.api.business_drafts import draft_overlay, linked_drafts
 
             drafts = linked_drafts(tx, [view["id"] for view in views])
-            sent_by = receipt_senders(tx, views)
             views = [
-                {
-                    **draft_overlay(view, drafts.get(view["id"], [])),
-                    "sent_by": sent_by.get(view["id"]),
-                }
+                draft_overlay(view, drafts.get(view["id"], []))
                 for view in views
             ]
             states = {str(row["connection_id"]): row for row in rows}
@@ -70,15 +69,11 @@ def project(
             if acknowledge_id:
                 chosen = next(view for view in result if view["id"] == acknowledge_id)
                 activity = chosen["activity"]
-                if (
-                    activity["state"] == "ready"
-                    and cursor == activity["completion_cursor"]
-                ):
+                if acknowledge(activity, cursor):
                     tx.rows(
                         "insert into public.business_receipt_read_states(space_id,person_id,connection_id,completion_cursor) values (%s,%s,%s,%s) on conflict (space_id,person_id,connection_id) do update set completion_cursor=excluded.completion_cursor,seen_at=clock_timestamp()",
                         (business, person, acknowledge_id, cursor),
                     )
-                    activity["unread"] = False
             return result
     if not hasattr(documents, "receipt_seen"):
         documents.receipt_seen = {}
@@ -99,9 +94,8 @@ def project(
     if acknowledge_id:
         chosen = next(view for view in result if view["id"] == acknowledge_id)
         activity = chosen["activity"]
-        if activity["state"] == "ready" and cursor == activity["completion_cursor"]:
+        if acknowledge(activity, cursor):
             documents.receipt_seen[(business, person, acknowledge_id)] = cursor
-            activity["unread"] = False
     return result
 
 
@@ -172,7 +166,7 @@ def inbox(
 
             por_igualar = por_igualar_count(store.authority.pool, store.context)
     if emails is None:
-        emails = email_standings(str(context.scope.owner.space_id))
+        emails = email_standings(context.scope)
     result = inbox_counts(views, notes, emails, por_igualar, accepting_notes)
     result["bandeja_eliminados_count"] += eliminated_notes
     return result
@@ -232,7 +226,7 @@ def counts(context, views: list[dict]) -> dict:  # noqa: ANN001
 
     from argus.api.email_intake import email_standings
 
-    emails = email_standings(str(context.scope.owner.space_id))
+    emails = email_standings(context.scope)
     return {
         **aggregate_activity(views, reading_emails=emails.count("reading")),
         **inbox(context, views, emails),

@@ -13,7 +13,7 @@ on:
       - web/app/globals.css
       - web/app/layout.tsx
       - web/argus_display_contract/result_display_policy.json
-      - web/argus_display_contract/support_contact.json
+      - shared/cuadrao_shared/support_contact.json
       - web/bun.lock
       - web/components/CuadraoLockup.tsx
       - web/components/CuadraoMark.tsx
@@ -21,6 +21,7 @@ on:
       - web/components/FullscreenLoading.tsx
       - web/components/I18nProvider.tsx
       - web/components/ThemeProvider.tsx
+      - web/components/auth/BusinessInviteDoor.tsx
       - web/components/business-app/*
       - web/components/business-app/actividad/*
       - web/components/business-app/dossier/*

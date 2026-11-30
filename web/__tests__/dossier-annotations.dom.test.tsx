@@ -23,7 +23,7 @@ function revision(dossier: BusinessDossier, version: number, extra: Partial<Busi
 function supporting(sourceId: string, extra: Partial<BusinessSupportingFile> = {}): BusinessSupportingFile {
   return {
     source_id: sourceId, receipt_id: `receipt-${sourceId}`, filename: `${sourceId}.pdf`,
-    media_type: "application/pdf", size_bytes: 1024, state: "linked", purge_at: null,
+    media_type: "application/pdf", preview_media_type: "application/pdf", size_bytes: 1024, state: "linked", purge_at: null,
     unlink_available: false, restore_available: false, ...extra,
   };
 }
@@ -47,8 +47,8 @@ async function mount() {
   const field = () => host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Nota']");
   return {
     act, host,
-    details: (props: Omit<DetailsProps, "origin">) => render(<Details origin={{}} {...props} />),
-    history: (dossier: BusinessDossier) => render(<History history={dossier.history} sources={dossier.sources} accounts={[]} supportingFiles={dossier.supporting_files} />),
+    details: (props: DetailsProps) => render(<Details {...props} />),
+    history: (dossier: BusinessDossier) => render(<History history={dossier.history} origin={dossier.origin} sources={dossier.sources} accounts={[]} supportingFiles={dossier.supporting_files} />),
     button: (label: string, area: ParentNode = host) => [...area.querySelectorAll("button")].find((button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === label),
     click: async (node?: HTMLButtonElement) => {
       assert.ok(node, "the action is available");
@@ -141,11 +141,11 @@ test("A stale note save shows the new server note alongside the user's draft", a
 test("Detalles follows server note, add, remove and restore permissions", async () => {
   const a = supporting("a", { unlink_available: true });
   const b = supporting("b");
-  const dossier = await sample({ current_note: null, note_edit_available: false, supporting_files: [a, b, supporting("quitado", { state: "unlinked" })] });
+  const dossier = await sample({ current_note: null, note_edit_available: false, retained_source_ids: [a.source_id, b.source_id], supporting_files: [a, b, supporting("quitado", { state: "unlinked" })] });
   const page = await mount();
   const changes: string[] = [];
   try {
-    await page.details({ dossier, detailsCard: "note", onSaveNote: async () => {}, onAppend: async () => {}, onViewFile: (id) => { changes.push(`view-${id}`); }, onUnlink: async (id) => { changes.push(`unlink-${id}`); } });
+    await page.details({ dossier, detailsCard: "note", onSaveNote: async () => {}, onAppend: async () => {}, viewableFiles: [a, b], onViewFile: (id) => { changes.push(`view-${id}`); }, onUnlink: async (id) => { changes.push(`unlink-${id}`); } });
     assert.match(page.host.textContent ?? "", /Sin nota\./);
     assert.equal(page.field(), null);
     assert.equal(page.button("Editar nota"), undefined);
@@ -171,9 +171,9 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
   const dossier = await sample({ supporting_file_limit: 1, supporting_limit_reached: false, supporting_append_available: true });
   const page = await mount();
   const restored: string[] = [];
-  const showFiles = (supporting_files: BusinessSupportingFile[]) => page.details({
-    dossier: { ...dossier, supporting_files }, onRestore: async (id: string) => { restored.push(id); },
-    onAppend: async () => {}, onViewFile: () => {}, onUnlink: async () => {},
+  const showFiles = (supporting_files: BusinessSupportingFile[], retained_source_ids: string[] = []) => page.details({
+    dossier: { ...dossier, supporting_files, retained_source_ids }, onRestore: async (id: string) => { restored.push(id); },
+    onAppend: async () => {}, viewableFiles: supporting_files.filter(item => retained_source_ids.includes(item.source_id)), onViewFile: () => {}, onUnlink: async () => {},
   });
   const card = () => page.host.querySelector('[data-testid="dossier-supporting"]');
   const time = () => card()?.querySelector("time");
@@ -203,7 +203,7 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
     await page.act(async () => restore.focus());
     await page.click(restore);
     assert.deepEqual(restored, [file.source_id]);
-    await showFiles([supporting("evidencia", { unlink_available: true })]);
+    await showFiles([supporting("evidencia", { unlink_available: true })], [file.source_id]);
     assert.equal(time(), null);
     assert.ok(page.button("Ver evidencia.pdf"));
     assert.ok(document.activeElement === page.button("Quitar evidencia.pdf"), "keyboard focus stays on the file action");

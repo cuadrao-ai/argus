@@ -307,61 +307,31 @@ describe("a list that did not load", () => {
   });
 });
 
-describe("a list the server refused for good", () => {
-  // The Business routes answer 404 business_unavailable and email receiving answers
-  // 503 email_capture_unavailable. Asking again gets the same answer.
-  const NOTHING = { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none" as const, pending_review_count: 0, ready_to_review_count: 0, bandeja_attention_count: 0, bandeja_listo_count: 0 } };
-  const BUSINESS_OFF = () => Object.assign(new Error("Business is not available."), { status: 404, code: "business_unavailable" });
-  const EMAIL_OFF = () => Object.assign(new Error("Email receiving is unavailable."), { status: 503, code: "email_capture_unavailable" });
-  const actions = (page: { host: HTMLElement }) => [...(failureOf(page)?.querySelectorAll("button") ?? [])].filter((button) => button.dataset.testid !== "error-reference").map((button) => button.textContent);
-
-  test("offers no Reintentar, claims no empty state and no count", async () => {
-    const calls = { notes: 0, emails: 0 };
-    const page = await mount({ panel: { kind: "inbox" }, overrides: () => ({
-      receiptPage: async () => ({ ...NOTHING, activity: { ...NOTHING.activity, bandeja_attention_count: 3 } }),
-      captures: async () => { calls.notes += 1; throw BUSINESS_OFF(); },
-      emailDeliveries: async () => { calls.emails += 1; throw EMAIL_OFF(); },
-    }) });
-    await page.settle(() => Boolean(page.api().records.emailsFailure) && failureOf(page) !== null, "the email failure in the settled Bandeja");
-    assert.deepEqual(actions(page), [], "asking again gets the same refusal");
-    assert.match(failureOf(page)!.textContent ?? "", /No pudimos cargar tus notas ni tus correos\./, "the line names what was refused");
-    assert.match(failureOf(page)!.textContent ?? "", /escríbenos a hola@cuadrao\.ai/, "a refusal always has a way out");
-    assert.equal(tabCount(page.host, "attention"), "-", "a 3 beside a list that failed would contradict it");
-    assert.equal(page.host.querySelector('[data-testid="reception-empty"]'), null);
-    const before = { ...calls };
-    window.dispatchEvent(new Event("offline"));
-    window.dispatchEvent(new Event("online"));
-    await page.settle(() => true, "a reconnect");
-    assert.deepEqual(calls, before, "a reconnect does not ask again for a list the server refused");
-  });
-
-  test("a refused Bandeja says so with no Reintentar and without blaming the connection", async () => {
-    const page = await mount({ panel: { kind: "inbox" }, overrides: () => ({ receiptPage: async () => { throw BUSINESS_OFF(); } }) });
-    await page.settle(() => failureOf(page) !== null, "the Bandeja error");
-    assert.equal(failureOf(page)!.querySelectorAll("button").length, 0);
-    assert.match(failureOf(page)!.textContent ?? "", /Cuadrao Business aún no está disponible para tu cuenta\./);
-    assert.match(failureOf(page)!.textContent ?? "", /escríbenos a hola@cuadrao\.ai/);
-    assert.doesNotMatch(failureOf(page)!.textContent ?? "", /conexión/);
-  });
-
-  test("beside a list that can pass, Reintentar asks again only for that one", async () => {
-    const calls = { notes: 0, emails: 0 };
-    let emailsDown = true;
-    const page = await mount({ panel: { kind: "inbox" }, overrides: () => ({
-      receiptPage: async () => NOTHING,
-      captures: async () => { calls.notes += 1; throw BUSINESS_OFF(); },
-      emailDeliveries: async () => { calls.emails += 1; if (emailsDown) throw Object.assign(new Error("API error 500"), { status: 500, code: "internal_error" }); return []; },
-    }) });
-    await page.settle(() => Boolean(page.api().records.emailsFailure) && failureOf(page) !== null, "the email failure in the settled Bandeja");
-    assert.deepEqual(actions(page), ["Reintentar"]);
-    assert.doesNotMatch(failureOf(page)!.textContent ?? "", /escríbenos/, "a retry is the way out while one list can pass");
-    const before = { ...calls };
-    emailsDown = false;
-    await page.act(async () => [...failureOf(page)!.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")!.click());
-    await page.settle(() => calls.emails > before.emails, "the emails back");
-    assert.equal(calls.notes, before.notes, "the refused notes are not asked for again");
-    assert.deepEqual(actions(page), [], "only the refusal is left, so no Reintentar");
-  });
+test("a notes outage beside a refused email channel retries only the notes", async () => {
+  const calls = { notes: 0, emails: 0 };
+  let notesDown = true;
+  const page = await mount({ panel: { kind: "inbox" }, overrides: () => ({
+    captures: async () => {
+      calls.notes += 1;
+      if (notesDown) throw Object.assign(new Error("API error 500"), { status: 500, code: "internal_error" });
+      return { items: [] };
+    },
+    emailDeliveries: async () => {
+      calls.emails += 1;
+      throw Object.assign(new Error("Email receiving is unavailable."), { status: 503, code: "email_capture_unavailable" });
+    },
+  }) });
+  await page.settle(() => Boolean(page.api().records.emailsFailure) && failureOf(page) !== null, "the email and notes failures");
+  const retry = () => [...failureOf(page)!.querySelectorAll("button")].find(button => button.textContent === "Reintentar");
+  assert.ok(retry());
+  assert.doesNotMatch(failureOf(page)!.textContent ?? "", /escríbenos/);
+  const before = { ...calls };
+  notesDown = false;
+  await page.act(async () => retry()!.click());
+  await page.settle(() => calls.notes > before.notes && !page.api().records.notesFailure, "the recovered notes");
+  assert.equal(calls.emails, before.emails);
+  assert.equal(retry(), undefined);
+  assert.match(failureOf(page)!.textContent ?? "", /escríbenos a hola@cuadrao\.ai/);
 });
 
 describe("what arrived since the last visit", () => {

@@ -153,8 +153,8 @@ for the access token lifetime and an HttpOnly refresh cookie for 30 days.
 A cookie-authenticated request with no access cookie or an expired access token
 renews through Supabase using its refresh cookie. Both cookies are replaced;
 the refresh cookie receives a new 30-day lifetime. The renewed access token
-still passes the existing live-session, guest-workspace and account-access
-checks. Invalid, revoked or mismatched refresh credentials fail closed.
+passes the live-session and account-access checks. Invalid, revoked or
+mismatched refresh credentials fail closed.
 Bearer requests keep their existing behavior and never use browser refresh
 cookies. The API retains no per-user Supabase session between requests.
 
@@ -1087,12 +1087,10 @@ Application-facing user object.
     person typed a name at sign-up, `preferred_name` starts as the first word of
     it (whitespace separated, at most 40 characters, otherwise left empty). That
     write happens once and never touches an existing row, so a name the person
-    chose, changed or cleared is never overwritten. Guests, and sign-ins that
-    carry no typed name such as Apple, start with it empty.
+    chose, changed or cleared is never overwritten. Sign-ins that carry no typed
+    name start with it empty.
   - Bounded at 40 characters. Blank or whitespace clears it, which is how a user
     opts out after opting in.
-  - A registered-account preference. Guest responses omit it entirely, and the
-    database policies keep it off the guest surface.
 - `country` is where the user lives, an ISO 3166-1 alpha-2 code chosen in
   Settings. It is stated, never inferred from conversation, IP or behavior
   (decision 8). Research sends it as the reader's location; null sends none.
@@ -1100,11 +1098,9 @@ Application-facing user object.
   otherwise the currency the country implies (the first tender currency CLDR
   records there with no end date), and null when neither is known. Only the
   override is stored.
-  - All three are registered-account preferences. Guest responses omit them.
 - `table_density` is the row height the person chose for dense tables such as
   Transacciones: `compacto` (40px), `normal` (48px), or `amplio` (56px). It is
   `normal` until they choose. Type size does not change, and phones ignore it.
-  A registered-account preference; guest responses omit it.
 - `email` is for auth/contact, not primary UX identity.
 - `username` is optional for Alpha unless implemented.
 - Supabase Auth owns identity/session.
@@ -1146,8 +1142,8 @@ their earlier clear/edit history cannot be proven. They retain ordinary editing.
 No request accepts a user ID, Apple subject, email, preferred name or eligibility
 marker. Missing Apple identity returns 409 `apple_identity_missing`; an unavailable
 identity/database returns 503 `apple_name_unavailable`; an account closed or
-admitted to deletion returns 403 `account_unavailable`. Ordinary session and guest
-denials still apply. This server command does not establish native callback,
+admitted to deletion returns 403 `account_unavailable`. Ordinary session
+checks still apply. This server command does not establish native callback,
 journal/relaunch or real first-authorization acceptance. Those remain separate
 work. Name initialization and deletion admission serialize on the same Auth-parent
 lock. A deletion run admitted before initialization acquires that lock prevents
@@ -1213,7 +1209,7 @@ produces `unavailable`, never a saved-prose fallback.
 - `system`
 - `tool`
 
-Saved-message fields and stream frame fields are recorded in [Message and stream shapes](message-and-stream-shapes.md). `Message` in `src/argus/api/schemas.py` owns the saved object. The OpenAPI component `Message` is generated from that model. The metadata keys below are not fields of the model.
+Saved-message fields are recorded in [Saved message shapes](message-shapes.md). `Message` in `src/argus/api/schemas.py` owns the saved object. The OpenAPI component `Message` is generated from that model. The metadata keys below are not fields of the model.
 
 Message `metadata` may include structured continuity artifacts. Assistant
 messages may store `pending_strategy`, `confirmation_card`,
@@ -1419,8 +1415,7 @@ constant through the existing Perplexity Agent client with only `web_search`
 and `fetch_url`. Its public message kind stays `result_breakdown`; it is no
 longer an OpenRouter task. The chat and context environment keys retain their
 other task owners. Before dispatch, Breakdown claims capacity through the same
-request-scoped research admission owner as research answers. Guest allowance or
-global capacity refusal makes no provider call and selects the complete template
+request-scoped research admission owner as research answers. Capacity refusal makes no provider call and selects the complete template
 with `result_readout_failure_mode = research_capacity_exhausted`.
 
 Breakdown uses the same three-field internal draft contract. Its short request
@@ -2415,13 +2410,13 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   the access a live Business grant gives, so an owner is offboarded by setting
   `disabled_at`, never by deleting the row. No allowlist row is written: the
   invitation and grant tables own the fact. With the flag on, nothing changes.
-- Admission does not chain, under the same switch. Starting a Business
-  (`POST /business/space`, `POST /business/spaces`), inviting people to one
-  (`POST /business/access`, `POST /business/access/invitations`, an invite
-  resend) and accepting an ownership transfer need an account the allowlist
-  or open sign-up admits on its own; an account admitted only by a Business
-  invitation or grant gets `403 private_alpha_access_required` there and works
-  inside the Businesses that admitted it. With the switch off, no account is
+- Under the same switch, starting a Business (`POST /business/space`,
+  `POST /business/spaces`) and accepting an ownership transfer need an account
+  the allowlist or open sign-up admits on its own; an account admitted only by
+  a Business invitation or grant gets `403 private_alpha_access_required`
+  there. Inside the Businesses that admitted it, what it may do follows its
+  role alone: an Admin who joined by invitation invites and resends like any
+  other Admin, and those invitations die with the Admin's role. With the switch off, no account is
   admitted only by a Business, and these routes add no check.
 - `POST /auth/signup` must apply that gate before calling Supabase Auth signup, so denied emails do not create auth users or profiles.
 - `POST /auth/login` must also apply it before creating a browser session, so denied emails cannot enter the app.
@@ -2525,9 +2520,6 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   scope, cancel pending work and retire the private chat view. A stale draft
   must never be submitted or displayed in the replacement account's chat.
   Refreshing credentials for the same user does not change ownership.
-- The existing explicit guest claim is the only supported cross-identity
-  continuation. Its verified destination and transferred action, rather than
-  an arbitrary auth event, authorize resuming the claimed work.
 - This is client-side ownership protection, not a replacement for server
   authentication or owner-scoped authorization.
 
@@ -2633,131 +2625,33 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
 - username + password mapped to email-backed identity
 - OAuth
 
-## Guest identity and policy endpoints
+## Account identity
 
-Guest access is additive and server-authoritative.
-`CUADRAO_GUEST_ACCESS_ENABLED` defaults to `true`; explicit `false` is the
-emergency bootstrap kill switch. `NEXT_PUBLIC_GUEST_ACCESS_ENABLED` also
-defaults to `true` and controls presentation only. The independent
-`CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` policy is `false` in production, so a
-guest may create a permanent account only with an active allowlist row. That
-policy is the one flag here that fails closed when unset, so an environment
-omitting it denies permanent accounts rather than allowing them.
+Authenticated endpoints require a registered session. An anonymous identity,
+including one issued before guest mode was retired, receives `401 unauthorized`.
 
-- `POST /api/v1/auth/guest` creates or reuses one verified Supabase anonymous
-  session. Origin, feature flag, bounded CAPTCHA input, and IP throttling are
-  checked before Auth creation. Non-loopback production entry acquires a
-  Cloudflare Turnstile token through the public site key before calling this
-  endpoint; missing CAPTCHA configuration falls back to the preserved auth
-  landing. It uses the existing secure cookie rules.
-  The response always includes `renewed_after_expiry` and the server-owned
-  `public_account_access_enabled` presentation permission. An expired verified
-  anonymous session is replaced with a fresh guest identity and returns
-  `renewed_after_expiry=true`; the expired workspace is never revived.
-  Disabling the flag stops new anonymous identities while already-verified
-  guests remain usable until conversion, fixed expiry, or cleanup.
-- `POST /api/v1/auth/guest/signup` creates a new permanent Supabase Auth user
-  through ordinary password signup. It never adds email/password credentials to
-  the anonymous Auth user. It requires a fresh CAPTCHA token, a prepared
-  `new_account_signup` handoff cookie, and
-  `permanent_account_access_allowed` as its permanent-account gate. When public
-  account access is disabled, only active allowlisted roles may register; when
-  enabled, any email not explicitly disabled may register.
-- The guest projection returned by `GET /api/v1/me` includes the active
-  workspace `conversation_id` alongside its expiry and allowances. The client
-  uses this server-owned id as the handoff source if conversation hydration has
-  not yet selected the route locally.
-- Before provider signup, the client calls `POST /api/v1/auth/guest/handoffs`
-  with `handoff_kind=new_account_signup`, the source conversation, and optional
-  typed pending action. That response first sets the HttpOnly claim cookies for
-  a handoff whose expiry equals the fixed guest workspace expiry. The signup
-  route validates that prepared handoff. A server-only proof in signup metadata
-  lets a database trigger bind the newly inserted Auth UUID to the handoff
-  atomically and remove the proof in the same transaction. If email
-  confirmation is required, the guest workspace remains active until first
-  verified login claims it. If signup returns a session immediately, the route
-  claims it before returning.
-- Retrying the same unconfirmed guest signup resends the signup confirmation
-  without changing the password or creating another Auth user. If the same
-  bound Auth user is already confirmed but its claim was interrupted, Argus
-  verifies the submitted password and resumes that exact handoff. This includes
-  replaying the committed claim when its response was lost; the claimed source
-  session is accepted only on this retry route and only the same bound
-  destination can receive the replay. An email owned by any other permanent
-  identity returns `409 account_exists_use_login` before provider mutation;
-  transfer to an existing account still requires login.
-- `POST /api/v1/auth/guest/handoffs` binds one active guest workspace,
-  normalized destination-email hash, source conversation, and optional typed
-  pending action without resolving whether that account exists. Its optional
-  `handoff_kind` defaults to `existing_account`, which expires in ten minutes;
-  `new_account_signup` expires with the fixed guest workspace. The response
-  exposes only the handoff id and expiry; the id and opaque secret used for
-  reconciliation exist in Secure/SameSite/HttpOnly cookies before any signup
-  provider mutation.
-- `POST /api/v1/auth/login` consumes a cookie-bound handoff before returning
-  the permanent session. Its optional `guest_claim` contains the original
-  conversation id and verified typed pending action. Retrying the same login
-  after an ambiguous response returns the same claim result without repeating
-  transfer. If an ordinary signup committed before its profile write, this
-  login creates the missing permanent profile before claim. The explicit claim
-  endpoint remains strict single-use.
-- `POST /api/v1/auth/guest/handoffs/{handoff_id}/claim` verifies that cookie and
-  the signed-in destination, then atomically transfers the complete mutable
-  product graph. It is single-use and returns the original conversation id plus
-  the verified typed pending action.
-- `POST /api/v1/conversations/guest/replace` is the only guest Start over
-  mutation. It locks the active workspace, removes the current temporary
-  conversation graph, creates one replacement conversation, and preserves the
-  anonymous identity, fixed expiry, and lifetime usage counters.
-- Conversation create/manage and evidence-decision routes enforce the same
-  server capabilities returned by `GET /api/v1/me`. Direct guest requests for
-  gated durable mutations fail with `403 account_conversion_required`;
-  owner-scoped reads and the guest Start over route remain available.
-- `GET /api/v1/me` returns the verified account kind, guest expiry and limits,
-  and server capabilities with the ordinary profile. It also returns the
-  person's dismissed Business guide cards (see Business guide cards).
+The following guest authentication operations were removed in #2170.
 
-The response includes `user`, `account_kind`, a nullable `guest` summary with
-expiry plus limits `1/2/5`, typed `capabilities`, and the
-server-authoritative `public_account_access_enabled` presentation permission.
-`GET /api/v1/me` also returns nullable `apple_identity: {"subject": "..."}`
+| Method | Path | Status |
+| --- | --- | --- |
+| `POST` | `/api/v1/auth/guest` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/handoffs` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/handoffs/{handoff_id}/claim` | Retired (404) |
+| `POST` | `/api/v1/auth/guest/signup` | Retired (404) |
+
+`GET /api/v1/me` returns the registered profile, `account_kind: "registered"`,
+`capabilities`, the `public_account_access_enabled` presentation permission
+and the person's dismissed Business guide cards. It also returns nullable `apple_identity: {"subject": "..."}`
 beside `user`. For registered owners it derives from the shared `auth.identities`
 reader. A successful read without an Apple identity returns null; unavailable,
 malformed or conflicting identity data returns `503 apple_identity_unavailable`.
-Guests never trigger this read and always receive null. The explicit in-memory
-mock-auth development path has no provider identity. Native clients hold this
-projection only in the current session snapshot and use it for Apple credential
+The in-memory mock-auth development path has no provider identity. Native clients
+hold this projection only in the current session snapshot and use it for Apple credential
 validation on launch and foreground return. This is linked-account identity,
 not evidence of the current sign-in method. The native session journal records
 the successful grant method; its [validation contract](../native/Packages/ArgusSession/README.md)
 keeps known email and Google sessions independent of a linked Apple identity.
 It is not a profile preference.
-The presentation permission is false in production, so the guest surface does
-not offer account creation there.
-Guest capability truth distinguishes owner-scoped current-workspace search
-(`can_search_current_workspace`) from broader Grounded Discovery
-(`can_use_grounded_discovery`). Both guest and registered accounts report the
-latter as true. Guest discovery is metered separately at two searches per
-visitor per day; capability truth does not imply remaining allowance.
-
-All guest mutation failures use the existing Problem Details, request-ID,
-same-origin, secure-cookie, and idempotency conventions.
-The authenticated browser-event relay is additionally capped per verified
-guest; server-owned funnel events never depend on that convenience endpoint.
-
-`usage_counters.period = guest_session` adds the `guest_session` period. Its `period_start` is the
-guest workspace creation time and its `period_end` is the fixed seven-day
-expiry. The existing message settlement and backtest admission transactions
-own completed-turn and unique-simulation charges; feedback insert and charge
-are one transaction. Replays, failures, and interruptions add no unit.
-
-New-account signup creates a different Auth UUID. Both new-account signup and
-existing-account login use the same claim transaction to move the complete
-conversation-owned product graph atomically. The anonymous source remains the
-owner until that claim commits.
-`cost_ledger_entries`, security evidence, and route evidence are deliberately
-excluded from owner rewriting: they retain anonymous attribution or become
-null through their existing foreign-key behavior.
 
 `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` is `false` in production, so permanent
 signup and login admit active allowlist roles and, while
@@ -2772,21 +2666,19 @@ emailless permanent identities require a separate schema and Auth slice.
 
 ## Age confirmation for new entry
 
-`POST /api/v1/auth/signup` and `POST /api/v1/auth/guest/signup` accept an optional
+`POST /api/v1/auth/signup` accepts an optional
 `age_confirmed_at`, a string containing an RFC 3339 timestamp with an explicit
 timezone offset. The client sends that instant only when it has an attestation
 to store. English says "I confirm I'm 18 or older." Spanish says
 "Confirmo que tengo 18 años o más." The browser does not store the confirmation.
-`POST /api/v1/auth/guest` does not accept or require it. Reusing an already
-verified guest session stays compatible.
 
 A missing `age_confirmed_at` and an explicit null are stored as null. Neither
 returns `422` or `age_confirmation_required`. An invalid or unsavable value
 returns `422` with code `age_confirmation_invalid`. That includes a boolean, a
 number, a naive timestamp, a time more than five minutes ahead, and an instant
 the clock cannot store. The provider is not called. The API normalizes valid
-offsets to UTC. Existing admission, CAPTCHA, email-confirmation and handoff
-rules still apply. The server stores the first real attestation in
+offsets to UTC. Admission, CAPTCHA and email-confirmation rules still apply.
+The server stores the first real attestation in
 `profiles.age_confirmed_at`; retries cannot replace it. Provider user metadata
 carries the timestamp only to recover an interrupted initial profile write.
 This is a client attestation, never verified age or an authorization claim.
@@ -2870,81 +2762,6 @@ not change, and a failed send is logged without the address.
 }
 ```
 
-## `POST /auth/guest/signup`
-
-Create a permanent account from an active guest workspace and preserve the
-workspace through the existing handoff transaction.
-
-**Request:**
-```json
-{
-  "email": "user@email.com",
-  "password": "string",
-  "captcha_token": "bounded-turnstile-token",
-  "age_confirmed_at": "2026-10-17T12:00:00Z",
-  "display_name": "Alex",
-  "username": "alex",
-  "language": "es-419"
-}
-```
-
-The authenticated caller must be the active anonymous owner recorded by a
-prepared `new_account_signup` handoff. Its HttpOnly cookies must match the
-request's normalized email. The handoff preparation request owns
-`source_conversation_id` and the optional typed `pending_action`. CAPTCHA,
-language, username, and permanent-account access rules match ordinary signup.
-
-**Confirmation-required response:**
-```json
-{
-  "user": {},
-  "session": null
-}
-```
-
-The already prepared Secure/SameSite/HttpOnly handoff cookies remain valid
-through the guest workspace expiry. The response does not replace the active
-guest session. The client shows the localized check-your-email state and must
-not refresh registered-account surfaces until confirmation and login complete
-the claim.
-
-**Immediate-session response:**
-```json
-{
-  "user": {},
-  "session": {},
-  "guest_claim": {
-    "conversation_id": "uuid",
-    "pending_action": null
-  }
-}
-```
-
-The claim commits before the permanent session is returned. A retry that maps
-to the same already-bound unconfirmed Auth user resends the signup confirmation
-and returns the confirmation-required shape without calling signup again. If
-that same bound user is already confirmed but the claim was interrupted, the
-route verifies the submitted password through normal login and finishes the
-claim. A different Auth UUID or an invalid password never receives the guest
-workspace.
-
-An email bound to any other Auth user returns the existing explicit guest
-conversion response:
-
-```json
-{
-  "type": "https://api.argus.app/problems/account-exists-use-login",
-  "title": "Account Already Exists",
-  "status": 409,
-  "detail": "This email already has an Argus account. Sign in instead; your conversation comes with you.",
-  "code": "account_exists_use_login",
-  "request_id": "uuid"
-}
-```
-
-This route replaces `POST /api/v1/auth/guest/link`. No active guest registration
-path calls the authenticated Supabase user-update endpoint.
-
 ## `POST /auth/login`
 
 **Request:**
@@ -2960,7 +2777,8 @@ Username login is deferred unless explicitly implemented.
 
 `captcha_token` is required and bounded to 1–4,096 characters. The browser
 acquires a fresh token for each password-login submission; Argus forwards it to
-Supabase Auth without logging or persistence.
+Supabase Auth without logging or persistence. Login ignores any legacy guest
+handoff cookies and returns the registered user's own session.
 
 **Response:**
 ```json
@@ -3029,7 +2847,7 @@ once per request; there is no automatic code replay or durable capture receipt.
 | --- | --- | --- |
 | 404 | none: body `{"detail": "Not Found"}` | Flag off. The plain answer of a route that doesn't exist, given before the body is read or the session checked, so invalid JSON, no session and a valid call all get it |
 | 503 | `apple_sign_in_unconfigured` | Flag on, but an Apple client-secret input, the credential key or durable storage is missing. Fails closed |
-| 401 / 403 | `unauthorized` / `account_conversion_required` | No session, or a guest session |
+| 401 | `unauthorized` | Missing or invalid registered session |
 | 409 | `apple_identity_missing` | The account has no Apple identity |
 | 409 | `apple_identity_mismatch` | The code belongs to another Apple ID, or the linked identity changed before storage. The returned token is not saved, and a single best-effort revoke is attempted. The answer remains 409 whatever that revoke returns |
 | 400 | `apple_authorization_invalid` | Apple says the code expired, was used, or is malformed |
@@ -3107,8 +2925,6 @@ csrf_origin_rejected` problem response and does not clear cookies.
 }
 ```
 
-Guest sessions omit registered-account preferences, including `avatar_theme`.
-
 ---
 
 # 8. User / Preferences
@@ -3146,8 +2962,7 @@ Retrieve the current authenticated user profile and preferences.
 ```
 
 `photo_url` is a signed URL to the person's 256 px profile photo, valid for
-about an hour, or null without one (always null for a guest). Re-read `/me`
-for a fresh one.
+about an hour, or null without one. Re-read `/me` for a fresh one.
 
 ## `GET /me/usage`
 
@@ -3251,9 +3066,6 @@ Update profile preferences. Partial update semantics are supported.
   Omitting it leaves it untouched, so editing another preference cannot wipe it.
 - `avatar_theme` accepts only `ocean`, `plum`, `teal`, `ember`, `gold`,
   `indigo`, or `slate`; it cannot be `null`, and invalid values return 422.
-- Avatar themes are registered-account preferences. Guests cannot update a
-  profile, and guest-facing `/me` and `/auth/session` responses omit
-  `avatar_theme`.
 - `country` accepts an officially assigned ISO 3166-1 alpha-2 code in any
   case. A grouping or user-assigned region such as `EU` or `XK`, or a country
   name, returns 422. `null` or an empty value clears it, and a user with no
@@ -3269,8 +3081,6 @@ Update profile preferences. Partial update semantics are supported.
   `null`, and other values return 422. Omitting it leaves it untouched.
 - `currency` is derived and cannot be written; a patch that sends it is
   ignored.
-- Country and currency are registered-account preferences. Guests cannot
-  update a profile, and guest-facing responses omit all three fields.
 - A legacy `onboarding` object or `theme` from an old client is ignored; the
   API cannot write either. The chosen theme stays in the browser, so the
   account holds no theme.
@@ -3283,8 +3093,7 @@ Argus supports English and Spanish (Latin America) in Alpha.
 
 ## `POST /account/delete`
 
-Deletes the signed-in person's account, in the app. A guest session is deleted
-by the same command. Off unless
+Deletes the signed-in person's account, in the app. Off unless
 `CUADRAO_ACCOUNT_DELETION_ENABLED` is on; while off it answers `404` before any
 authentication. The account is always the session's. The body requires a
 confirmation and accepts an optional `apple_authorization_code` of 1–512 ASCII
@@ -3335,8 +3144,7 @@ subject (live: not past its `not_after`, GoTrue's session time-box, when one is
 set), a run in flight for that subject, and a subject that is not a
 placeholder. Anything else is `401`. Anyone not locked goes through the usual session check. The route
 is rate limited per account per API worker (6 a minute, `429 too_many_requests`
-with `Retry-After`; N workers permit up to 6N). A guest create-then-delete loop makes a new account each time,
-so it is bounded where guests are made (captcha and the guest limits).
+with `Retry-After`; N workers permit up to 6N).
 
 **Response `200`:** everything is deleted, every third party has confirmed,
 and the auth user is gone.
@@ -3455,7 +3263,6 @@ and session as the command (`404 not_found` while
 `429 too_many_requests` with `Retry-After`). Ajustes reads it each time the Cuenta
 section opens. The limit is counted apart from the command's (which
 stays at six), so a screen that checks often cannot use up the delete's requests.
-A guest session is checked the same way.
 
 **Response `200`:**
 
@@ -3539,9 +3346,8 @@ re-encodes it to a 256 px WebP square and drops every EXIF, GPS, ICC and XMP
 block; a non-square picture is center-cropped. The reply is the `GET /me`
 document with the fresh `photo_url`. Errors: 415 `image_media_type_unsupported`,
 413 `image_too_large`, 422 `image_invalid` (`context.reason` is `undecodable`,
-`too_small`, `animated` or `too_many_pixels`), 403
-`account_conversion_required` for a guest, 503 `profile_images_unavailable` or
-`profile_image_storage_unavailable`.
+`too_small`, `animated` or `too_many_pixels`), or 503
+`profile_images_unavailable` or `profile_image_storage_unavailable`.
 
 ## `DELETE /me/photo`
 
@@ -3558,8 +3364,6 @@ Remove the person's profile photo. 204, also when there is none.
 ## Source of Truth Rules
 - **Authenticated Users**: `profiles.language` and `profiles.locale` are the persisted source of truth. Profile preference wins over browser detection.
 - **Logged-out Users**: Frontend may store pre-session hints in `localStorage`.
-  For a guest, the resolved language is persisted on the real anonymous
-  profile and becomes authoritative after bootstrap.
 - Successful signup writes both profile values from the validated signup
   language before the authenticated application renders. Login, session
   hydration, and reload replace browser/local hints with the stored profile;
@@ -3727,7 +3531,7 @@ Rename, pin, archive, or restore a soft-deleted conversation.
 *Note: Recently deleted restore actions clear `deleted_at` by sending `null`.*
 
 Every emitted `Conversation` includes the additive `activity` projection,
-including create, guest replacement, patch, and paginated list responses. The
+including create, patch, and paginated list responses. The
 schema field remains optional for wire compatibility, but this API version does
 not omit it from emitted conversation records.
 
@@ -3804,11 +3608,10 @@ remains unseen.
 
 Attention cursors are versioned and opaque and encode only source kind and
 UUID. The server reloads the timestamp and revalidates owner, conversation, and
-terminal eligibility under lock. Missing, deleted, foreign, or guest-out-of-
-workspace conversations return `404 not_found`; guest `mark_unread` returns
-`403 account_conversion_required`; a well-shaped but invalid/stale source
-returns `409 attention_cursor_conflict`; malformed actions or cursor shapes
-return `422`. All errors use the standard RFC 9457 Problem Details envelope.
+terminal eligibility under lock. Missing, deleted or foreign conversations
+return `404 not_found`. A Business grant without owner access returns 403.
+An invalid or stale source returns `409 attention_cursor_conflict`. Malformed
+actions or cursor shapes return 422. Errors use RFC 9457 Problem Details.
 
 Activity reads may perform the existing evidence-based stale-turn
 reconciliation, bounded to 20 rows across at most 100 supplied task ids. They
@@ -4076,6 +3879,9 @@ history compatibility. The direct backtest endpoint may still resolve an owned
 historical `strategy_id`; no endpoint creates or mutates those records.
 
 ### Research Responses
+
+This section records the former investing chat contract, including its historical
+guest allowances. The chat operations were retired in #2001.
 
 Behind `ARGUS_RESEARCH_RAIL_ENABLED` (enabled 2026-08-10; flag-off behavior is
 byte-identical to the pre-rail router), a question turn the interpreter
@@ -5723,16 +5529,9 @@ Mixed recent activity feed.
 `system_default`, clients should render a localized "New chat" placeholder
 instead of the stored default title.
 
-`activity` is present on every `chat` item, including the guest workspace row,
-and omitted from `run` items and read-compatible legacy `strategy` and
-`collection` items. It is projected in one bounded owner-scoped batch after the
-History page is selected, so it cannot change mixed-feed ordering or cursors.
-
-A verified guest receives at most its one workspace-bound conversation.
-`expires_at` is the exact fixed workspace expiry. Clients may localize its
-visible presentation but must not infer or extend it. Guest Recents exposes no
-rename, archive, delete, Strategy, or Collection controls and presents the
-sign-in path for keeping history.
+`activity` is present on every `chat` item and omitted from `run` items and
+read-compatible legacy `strategy` and `collection` items. The API projects activity
+in one owner-scoped batch after selecting the page, preserving order and cursors.
 
 ---
 
@@ -5861,9 +5660,8 @@ PostHog any more: the earlier product events (`evidence_capture`,
 event, and the research settlement event. `decision_capture`,
 `receipt_created`, and `account_registration_completed` still have call sites
 inside the old chat evidence path. Those calls stop at the sink. The auth and
-share-link call sites no longer emit them. The guest funnel milestone claim
-stays. Research work kind and outcome stay on the cost ledger and the research
-sidecar (`capability_class`), which are not analytics.
+share-link call sites no longer emit them. Research work kind and outcome stay
+on the cost ledger and the research sidecar (`capability_class`), which are not analytics.
 
 Implemented operational surface:
 - The append-only first-party `cost_ledger_entries` table is the server-owned
@@ -5888,8 +5686,7 @@ such as explanations and recall notes.
 
 Exposure model, checked in this order on every endpoint:
 
-1. Verified session required; a verified Guest receives
-   `403 account_conversion_required` before any memory code runs.
+1. A verified registered session is required before any memory code runs.
 2. The default-off `ARGUS_ENABLE_PERSONALIZATION_MEMORY` flag, a wired
    process service, and a `private_alpha_allowlist` role of `admin` or
    `developer` are all required. Any missing piece returns
@@ -5957,11 +5754,8 @@ Transfers, refunds, imports, plans, extra spaces and household remain outside th
 Behind the default-off `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` flag. While it is
 off, or when durable mode has no `DATABASE_URL`, every route below returns
 `404 financial_accounts_unavailable` before authentication, so the surface
-does not exist for anyone. When on, each route requires a verified session
-(`401 unauthorized` otherwise) and the registered account kind: a verified
-guest receives `403 account_conversion_required` before any read or write.
-Registration is the gate, not payment. Guest chat behavior and quotas are
-unchanged.
+does not exist for anyone. When enabled, each route requires a registered session
+and returns `401 unauthorized` if authentication fails.
 
 ## Account shape
 
@@ -6353,8 +6147,8 @@ account is the current projection, while the operation item identifies the accep
 revision. A changed body returns 409 idempotency_conflict. No partial record,
 coverage or receipt survives a failed transaction. One account row lock serializes
 metadata, opening, activity and check writes. Reads use one coherent snapshot.
-All relation keys enforce the same owner/account; guest and cross-owner requests
-retain the existing refusal shape. No production client holds a direct write grant.
+All relation keys enforce the same owner/account. Cross-owner requests retain
+the existing refusal shape. No production client holds a direct write grant.
 
 ---
 
@@ -6394,8 +6188,7 @@ metadata. Raw browser URLs are not persisted; when a URL or legacy
 with UUID-like path segments redacted. Unknown nested blobs, prompts, emails,
 tokens, and arbitrary browser metadata are dropped.
 
-Guest feedback does not require an email and does not consume chat or simulation
-allowance. A one-tap rating, from message thumbs or the chat's feedback ask,
+A one-tap rating, from message thumbs or the chat's feedback ask,
 carries the identifiers of the message it rates. Written feedback from the
 feedback dialog attaches conversation and artifact identifiers only after the
 user opts in. Raw transcript content is never attached.
@@ -6407,8 +6200,8 @@ message thumbs send for the result it follows, such as `conversation_id` and
 opt-in above. The detail keeps the ask's `source` but carries no rating, so only
 the tap's row holds the rating. Message thumbs send `positive` or `negative`.
 
-Every accepted submission, guest or registered and of any type, is emailed to
-the support address (`web/argus_display_contract/support_contact.json`) after
+Every accepted submission is emailed to
+the support address (`shared/cuadrao_shared/support_contact.json`) after
 the response is sent, through the Resend SMTP
 credential the access welcome email already uses
 (`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`). The email carries the type, account kind,
@@ -7488,7 +7281,7 @@ renumbered all four ingestion migrations into this reserved range at verified
 Registered-only, behind `ARGUS_INGESTION_ENABLED` nested inside
 `ARGUS_FINANCIAL_ACCOUNTS_ENABLED`. The flag is checked before authentication:
 while either is off every route answers 404 `financial_connections_unavailable`.
-Guests receive 403 `account_conversion_required`. Lane spec and the shared
+Enabled routes require a registered session. Lane spec and the shared
 import-candidate contract:
 [financial-ingestion-connectors](specs/lanes/financial-ingestion-connectors.md).
 
@@ -7823,6 +7616,14 @@ an approval flag. Approval remains owned by reconciliation events on that connec
 The response can be `queued` even when a puller finishes the read before the
 client reads it. Poll `GET /financial-documents/{connection_id}` for current state.
 
+Held WhatsApp files wait privately in the sender's Personal scope. Their
+`resolution.whatsapp_held` provenance marker excludes them from the collection
+before pagination, even while intake is off. A held read creates no import event
+or record. Its daily refusal code is `whatsapp_held_read_budget_day`: the draft
+stays saved and unread, and the existing resume pass can queue it on the next
+Santo Domingo day while intake is ready. `CUADRAO_WHATSAPP_HELD_READS_PER_DAY`
+defaults to 100. W8 adds no held-file endpoint or webhook caller.
+
 - `GET /financial-documents?limit=50&offset=0` returns bounded draft metadata and
   `next_offset`; maximum limit is 100. Full preparation is not included in lists.
 - `GET /financial-documents/{connection_id}` returns source metadata, lifecycle,
@@ -8093,15 +7894,15 @@ uncertain fields, and more than 18 digits leaves the amount unresolved.
 
 Off unless `CUADRAO_WHATSAPP_INTAKE_ENABLED` is true, its credentials are set and
 the document surface above is on. While off, every route below except
-`DELETE /api/v1/whatsapp/link` and `DELETE /api/v1/whatsapp/ai-consent` answers
-404 `whatsapp_unavailable`. Selected client Businesses are also unavailable for
-WhatsApp setup and consent reads or enables. A WhatsApp receipt becomes a document draft with
+`DELETE /api/v1/whatsapp/link` answers
+404 `whatsapp_unavailable`. The link belongs to the registered person. Linking
+requires at least one open Business where the person has current `prepare`
+permission, the Business has an RNC or cédula, and automatic reading is on. A WhatsApp receipt becomes a document draft with
 `consent: false` and `status: saved`; AI preparation still waits for the
 owner's consent on the web. Spec and activation:
 [cuadrao-whatsapp-intake](specs/lanes/cuadrao-whatsapp-intake.md).
 
-Owners send or forward receipts from their own WhatsApp number to the one
-receiving number, and only those owner-initiated messages are processed. A
+People send or forward receipts from their linked number to the receiving number. A
 forwarded message (`context.forwarded` or `context.frequently_forwarded`) or
 one with a caption is captured exactly like a direct send. A caption is kept
 verbatim (at most 1024 characters) as the document's `source_text`, returned on
@@ -8111,9 +7912,10 @@ a third kind, and they are off by default. It never reads message history,
 contacts or profiles.
 
 Intake is on only while the Business pilot (below) is on too. A receipt lands
-in the owner's Business space, read through `resolve_business_scope`; it never
-appears in Personal documents or imports. Link codes and link status answer
-404 `business_space_missing` until the person starts their space. A capture whose
+in the sender's default Business, resolved through `resolve_business_scope`.
+The sender needs a live `prepare` permission there at capture and publication.
+Link setup considers the person's Businesses across grants. The Business selected
+in the app does not change the result. A capture whose
 sender link ended before settlement is recorded as `rejected` with
 `sender_link_revoked`. The claim has no document connection, and the sender gets no reply.
 
@@ -8134,7 +7936,7 @@ Santo Domingo day. Other unlinked text is silent.
   a WhatsApp `messages` change is 400 `whatsapp_webhook_invalid`. With
   intake off, the route answers 404 `whatsapp_unavailable` before a claim.
   The request claims each message, checks its sender link and saves accepted
-  media in the owner's default Business. When the sender is still linked and
+  media in the sender's default Business. When the sender is still linked and
   Business reading is on, the read job and captured claim commit together.
   The webhook then acknowledges the sender. With reading off, the file waits
   saved and unread. Media and ordinary text from an unlinked sender settle
@@ -8146,16 +7948,48 @@ Santo Domingo day. Other unlinked text is silent.
   The document worker reads queued files and sends due grouped failure replies.
   Post-read replies are off until W11. The webhook query string is redacted
   from access logs.
-- POST `/api/v1/whatsapp/link-codes` (registered-only) takes an optional
-  `{language}`, the web app's current language (`es-419` or `en`, default
-  `es-419`; anything else is 422), and returns 201
-  `{code, message_text, expires_at, wa_me_url}`. The link the code creates keeps
+- GET `/api/v1/whatsapp/held-files` returns the signed-in sender's pending files,
+  newest first. Each row includes `id`, `reason`, `reading`, `held_at`, `expires_at`,
+  `media_type` and a relative `preview_url`. The expiration is seven days after
+  receipt. `receiving_businesses` contains the current eligible destinations with
+  their `space_id` and `name`. A sender can recover files after unlinking.
+- GET `/api/v1/whatsapp/held-files/{held_id}/preview` serves a PDF or a
+  metadata-free JPEG to the sender while the file is held. An unknown, assigned,
+  expired or other sender's file returns 404 `held_file_unavailable`. Listing
+  and preview use `Cache-Control: private, no-store`. Preview leaves the
+  draft, extraction job and read budget unchanged.
+- POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
+  Adoption rechecks the sender's grant and returns 204 after the file reaches
+  the selected Business. A completed read travels with the file. Its original
+  charge moves to the Business in the same transaction when capacity permits.
+  At the Business limit the sender retains the charge. A lost grant returns
+  403 `business_permission_denied` and a read in progress returns 409
+  `document_busy`. Retrying a completed assignment to the same eligible
+  Business returns 204. A different eligible destination for that file
+  returns 409 `held_file_already_assigned`.
+- POST `/api/v1/whatsapp/link-codes` (registered-only) takes `{language, disclosure_token}`.
+  The token must match the notice returned for this person and language. A stale
+  notice returns 409 `whatsapp_consent_disclosure_stale`. Success returns 201
+  `{code, message_text, expires_at, wa_me_url, qr_data_url}`. The PNG data URL
+  encodes the same one-tap link. Both URLs are null without a display number. The link the code creates keeps
   that language for every WhatsApp reply. The code is single use, lives
-  10 minutes and replaces any unused code for the same destination.
+  10 minutes and replaces any unused code for that person. When they send
+  the code, they must still hold `prepare` in an open Business. The signed
+  sender number replaces the person's previous number only after that check.
   `message_text` is `CUADRAO <code>`; `wa_me_url` is null until
   `CUADRAO_WHATSAPP_DISPLAY_PHONE_NUMBER` is set. Five codes per 10 minutes, then
   429 `whatsapp_link_code_rate_limited`.
-- GET `/api/v1/whatsapp/link` returns `{linked, last4, linked_at, reply_language}`.
+- GET `/api/v1/whatsapp/link` takes a `language` query parameter (`es-419` by
+  default, or `en`). It returns the localized consent notice in `disclosure` and
+  its `disclosure_token`. The panel shows the returned text and sends the token
+  when the person requests a code. Redeeming the code records that exact text
+  on the new link's consent row. The response also includes `linked`, `last4`, `linked_at`,
+  `reply_language`, `receiving_businesses` (each with `space_id`, `name` and its fiscal profile’s
+  `tax_id: {type, value}`, only for Businesses where this sender can upload and reading is active),
+  and `held_count` for the signed-in person. An active link or held file keeps this account panel available
+  after the person loses their last prepare grant. A preparer whose Businesses still
+  need setup receives an empty list. A link-code request with no eligible
+  Business returns 409 `whatsapp_setup_required`.
 - DELETE `/api/v1/whatsapp/link` revokes the signed-in person's active link and
   every unused code, and answers 204, also when nothing was linked. It is never
   gated: it works with the Business pilot, intake or the document surface off,
@@ -8165,8 +7999,8 @@ Santo Domingo day. Other unlinked text is silent.
   holds a link and it answers 204. Unauthenticated calls answer 401.
 
 The webhook handles linked text directly, including when the legacy Business
-agent switch is enabled. The receipt-reading permission can always be revoked
-through `DELETE /api/v1/whatsapp/ai-consent`.
+agent switch is enabled. Unlinking through `DELETE /api/v1/whatsapp/link` always
+ends the receipt-reading permission.
 
 Replies are sent only when `CUADRAO_WHATSAPP_OUTBOUND_ENABLED` is true, always as
 a free-form answer to the person's own message, in one language: the sender
@@ -8175,76 +8009,17 @@ whose bytes the owner's inbox already holds gets the duplicate reply. A message 
 timestamp is more than 24 hours old is still captured but gets no reply, so
 nothing is sent outside the service window.
 
-#### Linked-number receipt reading permission
+#### Linked-number consent for held reads
 
-This channel-specific permission remains historical compatibility state. The new Business receipt-reading opt-in above governs Business automatic reading across every channel. It does not inherit this permission. The web now links to the Business setting rather than presenting the old switch as effective reading authority.
-
-The one WhatsApp AI switch (`/api/v1/whatsapp/ai-consent`) is the owner's
-permission to read the receipts they send by WhatsApp: scope version 2, purpose
-`business_whatsapp_receipt_reading`, route `document_extraction`. `GET` takes an
-optional `language`; a Spanish language returns the Spanish disclosure text for
-display. The stored and hashed disclosure is the text shown. One active
-permission exists per linked number: turning receipt reading on replaces an
-agent permission (scope 1) and the reverse, never a second row. The read also
-returns `active_scope_version`, the scope of any active permission, so a screen
-can say another permission is on. `POST` takes an optional `language`; the text
-shown in that language is the one stored and hashed, and the token binds it.
-Changing the words an owner was shown asks for consent again. With the
-Business receipt-reading setting off, a received receipt is saved unread, and
-`POST /api/v1/business/receipts/{id}/prepare` returns 422
-`business_receipt_reading_off`. When the webhook queues a new receipt for
-reading, its acknowledgement says the receipt is being read and carries no
-link. The webhook then returns. The document worker checks the owner's
-reading setting again before the provider call. The read outcome is available
-in the Business inbox. Completing the read sends no follow-up, review link or
-summary to WhatsApp.
-
-#### Linked-number Business AI permission
-
-The owner must explicitly opt in before WhatsApp text and necessary authorized
-Business draft context can be sent to AI providers. Phone linking, document
-consent and a prepare grant do not imply this permission. Recording remains a
-separate exact-version human approval.
-
-`GET /api/v1/whatsapp/ai-consent` is an authenticated registered-account read
-behind the same channel availability and selected-Business eligibility check as
-link setup. It answers 404 `whatsapp_unavailable` when that check fails. It returns
-`linked`, `available`, `reason`, `last4`, `scope_version`, `purpose`,
-`disclosure`, `route`, `disclosure_token`, `enabled`, `consented_at` and
-`revoked_at`. The server derives the current link, owner, Business and effective
-provider routes. `route` contains the gateway and interpretation/reply route
-lists, each with the actual model and provider-routing payload; a null provider
-means automatic routing, not a promised fixed vendor. The owner is always the
-authenticated caller; accountant grants cannot select another owner's link.
-No link is explicit (`linked=false`, `reason="whatsapp_link_required"`), while
-unreachable storage returns 503. `last4`, `route` and `disclosure_token` may be
-null. A token exists only when `available=true`: the current owner, Business,
-prepare grant, link, route and runtime are eligible. Unavailable reasons are
-`whatsapp_unavailable`, `whatsapp_ai_route_unavailable`, `business_unavailable`
-or `business_permission_denied`. `enabled` reflects valid original consent,
-independently of temporary intake availability. This read creates nothing.
-
-`POST /api/v1/whatsapp/ai-consent` takes an `Idempotency-Key` of 1–80 characters
-and `{action: "enable", disclosure_token}`. Extra identity or route fields are
-rejected. The current registered Business owner needs live read/prepare access
-and an active linked sender. The token binds the displayed scope, route and
-link generation. A stale disclosure, changed idempotent input or already-active
-consent returns 409. Replay preserves the original consent and never clears its
-revocation. A new affirmative action after revocation requires a new key and
-current disclosure. Enable requires the existing WhatsApp surface.
-
-`DELETE /api/v1/whatsapp/ai-consent` revokes the authenticated owner's permissions
-idempotently and returns 204. It remains reachable with intake/pilot/provider
-flags off and does not unlink the phone or erase canonical sources. Unavailable
-permission storage returns 503; it never acts as implicit consent.
-
-New encrypted captures bind the consent in effect at capture. Old/unconsented
-captures never adopt later permission. Every provider attempt, resumed/retried
-call and agent reply send rechecks that original consent, link, route, grant,
-issuer and lease. Revocation blocks subsequent dispatches; it cannot retract an
-HTTP request already sent. Model/composition/send unknown outcomes retain the
-existing no-blind-retry rule. Business checkpoint persistence remains disabled
-pending proof of its authorization and deletion lifecycle.
+Pressing the link button accepts the notice displayed for the current language.
+The active link is that consent. A file from a linked number is read when at
+least one Business it can go to has an RNC or cédula and automatic reading on,
+within the read limit. The link's consent record keeps the notice the person
+accepted and the reading route in use when the number linked. Reads never
+compare them with today's notice or route, so a new notice or reading model
+does not stop reading. Unlinking ends the consent. A file that arrived on an
+earlier link is not read after that link ends.
+Business automatic reading continues to use the Business’s own receipt-reading consent.
 
 ### Business accepted dates (#2175, part 1)
 
@@ -8289,7 +8064,7 @@ Amounts remain outside this change (#2176).
 
 `POST /business/drafts/{draft_id}/delete` and
 `POST /business/drafts/{draft_id}/restore` require `Idempotency-Key` and the
-same owner-only `approve` permission as approval. The identifier is a draft
+`approve` permission held by Dueño and Admin. The identifier is a draft
 UUID or the receipt connection UUID already used by the Bandeja when no draft
 exists. No body is required. Both return `{document_id, deleted,
 inbox_counts}` and `Cache-Control: no-store`. `inbox_counts` is the
@@ -8304,12 +8079,12 @@ the count of all current Registros rows in the selected Business. It matches
 A repeat of the same key returns the saved outcome with current counts.
 Reusing the key for another action or document returns 409 `business_action_conflict`.
 
-The owner may delete an open draft, an unlinked accepted Business record, or
+A member with `approve` may delete an open draft, an unlinked accepted Business record, or
 a document without a draft that has finished reading. Delete returns 422
 `business_document_linked` for an accepted record linked to a refund, credit
 note, settlement or active bank match. Other ineligible states return 422
 `business_document_not_open`. A read in progress returns 422
-`business_document_reading`. A non-owner receives 403 `business_permission_denied`.
+`business_document_reading`. A member without `approve` receives 403 `business_permission_denied`.
 
 Restore requires a deletion marker. A missing marker returns 422
 `business_document_not_deleted`. At `purge_at`, restore returns 422
@@ -8323,7 +8098,7 @@ Receipt summary, detail and dossier responses expose `deleted`,
 `delete_available` and `restore_available`. Registros reads `delete_available`
 from the accepted record's dossier. The deletion metadata contains
 `actor: {actor_id, display_name, email, shown_as}` (named live for the reader, as in the dossier), `at`, `key`, and `previous_state: {state, group}`,
-plus `reason: "duplicate"` when the owner deleted it as a duplicate (absent
+plus `reason: "duplicate"` when the actor deleted it as a duplicate (absent
 for a plain delete).
 The previous group is `attention` or `listo` for a Bandeja row and null for an accepted
 record. For several generic read candidates, `previous_state.events` retains their IDs and prior states for
@@ -8361,7 +8136,7 @@ purges it for good. The deletion metadata adds a read-only `purge_at`, which
 is the deletion `at` plus 7 days; the stored marker does not hold it.
 
 `POST /business/drafts/{draft_id}/purge` purges one deleted document at once.
-It requires `Idempotency-Key`, the owner-only `approve` permission and a person
+It requires `Idempotency-Key`, the `approve` permission and a person
 actor, takes no body, and returns `{document_id, deleted: true,
 inbox_counts}` with `Cache-Control: no-store`; `inbox_counts` is the same
 object delete and restore return. The identifier rules match delete and restore. A
@@ -8377,7 +8152,7 @@ questions and source links, and the draft's own message sources. A message
 source that another draft also uses stays. Purging an accepted record also
 erases its reversed activity and its own money records and revisions.
 The Activity entries stay. A purge
-by the owner adds `purge_document` and the expiry adds `expire_document` with
+by a member adds `purge_document` and the expiry adds `expire_document` with
 the Cuadrao actor; neither names the document or links to it. Older entries
 of the purged document keep their `object` with `purged: true` and `label:
 null`, so the client says "un documento" and opens nothing. After the purge every
@@ -8411,15 +8186,15 @@ it returns 503 `business_guide_unavailable` with a request reference.
 
 ### Business receipt automatic reading and attention
 
-A Business owner explicitly enables scope version 3 `business_receipt_reading` for email, WhatsApp and upload together. The server stores the affirmative owner's identity, Business, consent generation and acceptance time. Existing WhatsApp consent does not satisfy it. Turning reading off revokes that generation and prevents new dispatch and result use. Receipt intake still saves the source unread. Reading never approves financial records.
+A member with `approve` can enable or disable scope version 3 `business_receipt_reading` for email, WhatsApp and upload together. The server stores the consenting member's identity, Business, consent generation and acceptance time. Existing WhatsApp consent does not satisfy it. Turning reading off revokes that generation and prevents new dispatch and result use. Receipt intake still saves the source unread. Reading never approves financial records.
 
-`GET /business/workspace?language=en|es-419` returns the current permission and disclosure in `receipt_reading`. The disclosure is the one sentence the Recepción card shows under its title, and the web shows it as the server sends it. The web also shows it once, under the reading row of the upload panel, the Bandeja and the dossier, before the first enable, while `consented_at` is null. For a Business with an earlier consent the row enables reading without showing it again: it sends the current `disclosure_token`, and the server stores the current words as the new generation's record. `DISCLOSURES` in `src/argus/domain/business/receipt_consent.py` owns its words. A new scope version is required when the processing changes; scope 3 names invoices, receipts and PDFs. The consent stores the scope version, configured route and exact words shown as its acceptance record. For the Business and its live consenting Owner, `enabled` depends on that generation remaining unrevoked. A change of model, gateway, scope version or disclosure keeps reading on with the same consent ID and never asks for consent again. An accepted ownership transfer or loss of the consenting person's Owner role still revokes the generation; the recipient must enable reading explicitly. `POST /business/receipt-reading` takes `{enabled,scope_version,disclosure_token,language}` and `Idempotency-Key` from the owner. `scope_version` is the version in `receipt_reading` (3); any other version is refused with 422 `business_receipt_consent_changed`. The displayed disclosure and current processor/model route bind acceptance. Every enable, no-op enable and disable command is replay-safe; a delayed command cannot reverse a later choice. Enable queues saved unread receipts with no prior failure or extraction under the newly accepted generation. Failed and provider-unknown outcomes require explicit recovery. The existing document job and preparation binding remain the only reader. Email originals with attached receipt files provide context and are not read or counted twice.
+`GET /business/workspace?language=en|es-419` returns the setting and disclosure in `receipt_reading`. Its `can_change` field reflects the caller's `approve` permission. The disclosure is the one sentence the Recepción card shows under its title, and the web shows it as the server sends it. The web also shows it once, under the reading row of the upload panel, the Bandeja and the dossier, before the first enable, while `consented_at` is null. For a Business with an earlier consent the row enables reading without showing it again: it sends the current `disclosure_token`, and the server stores the current words as the new generation's record. `DISCLOSURES` in `src/argus/domain/business/receipt_consent.py` owns its words. A new scope version is required when the processing changes; scope 3 names invoices, receipts and PDFs. The consent stores the scope version, configured route and exact words shown as its acceptance record. `enabled` requires an active consent generation from a member with live approval authority. A change of model, gateway, scope version or disclosure keeps reading on with the same consent ID and never asks for consent again. An accepted ownership transfer or loss of the consenting person's approval authority ends that generation. A member with `approve` can enable reading again. `POST /business/receipt-reading` takes `{enabled,scope_version,disclosure_token,language}` and `Idempotency-Key` from a member with `approve`. `scope_version` is the version in `receipt_reading` (3); any other version is refused with 422 `business_receipt_consent_changed`. The displayed disclosure and current processor/model route bind acceptance. Every enable, no-op enable and disable command is replay-safe; a delayed command cannot reverse a later choice. Enable queues saved unread receipts with no prior failure or extraction under the newly accepted generation. Failed and provider-unknown outcomes require explicit recovery. The existing document job and preparation binding remain the only reader. Email originals with attached receipt files provide context and are not read or counted twice.
 
 The stored setting is the only consent for a Business read, on every path: web upload, the legacy `/prepare`, email, WhatsApp, and the reader (`python -m workflows.document_worker`). A receipt is queued under the setting's current generation and read only while that generation is still on. Each read asks again before it reads the source and again just before the provider call; a setting turned off in between leaves the receipt `saved`, unread, with no provider call. A reader built without the setting never reads a Business receipt. `X-Extraction-Consent` on `POST /business/receipts` is ignored for every caller, owner or grantee: the receipt is `queued` while the setting is on and `saved` while it is off.
 
-Receipt summary/detail add `activity:{state,unread,completion_cursor}` after canonical Business draft overlay. State is `saved_unread|reading|ready|read_failed|blocked|inactive`; blocked is reserved for a security denial. `GET /business/receipt-activity` returns server `reading_count`, `unread_count`, `presentation:working|unread|none`, `pending_review_count`, `ready_to_review_count`, `bandeja_listo_count`, `bandeja_attention_count`, `bandeja_eliminados_count` and `por_igualar_count`. Saved unread and unread ready receipts count as unread; security-blocked and context originals do not. Existing completions before the migration baseline start read. A new completion on an older receipt is unread.
+Receipt summary/detail add `activity:{state,unread,completion_cursor}` after canonical Business draft overlay. State is `saved_unread|reading|ready|read_failed|blocked|inactive`; blocked is reserved for a security denial. `GET /business/receipt-activity` returns server `reading_count`, `unread_count`, `presentation:working|unread|none`, `pending_review_count`, `ready_to_review_count`, `bandeja_listo_count`, `bandeja_attention_count`, `bandeja_eliminados_count` and `por_igualar_count`. A saved receipt counts as unread until this person opens it. A completed read has a new cursor and counts as unread until opened. Security-blocked receipts and context originals do not count. Existing completions before the migration baseline start read. A new completion on an older receipt is unread.
 
-The Bandeja's counts each have one meaning and one name. `unread_count` is new activity this person has not opened; the web shows it as the badge's activity dot, never as the Bandeja number. `pending_review_count` is every row the Bandeja lists, opened or not: each receipt that is neither `confirmed` nor `dismissed` and is not an email original, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source (the drafts `GET /business/captures?view=inbox` lists), plus each email whose `standing` is not null (see email deliveries). `reading_count` also counts each email whose `standing` is `reading`, and `presentation` is `working` while any receipt or email is being read. An email's `standing` is `null` when it is no row of its own: it saved a new file (one no earlier email and no earlier upload brought), so that receipt is the row; it saved its own text as the original and no attachment, so that original is the row; or it settled with every saved file a repeat and nothing refused. Otherwise it is `reading` while the delivery is `received` or `processing` or any part is `pending`, and `no_receipt` once it settled and it is `rejected`, has no parts, or has a refused part. Mail from a blocked sender is `no_receipt`. Once a retry saves a new file, the email stops counting and that receipt counts instead, so nothing counts twice. `ready_to_review_count` is the "por revisar" number, the web's `porRevisar` rule: each receipt that is not `confirmed`, not `dismissed`, not an email original, not still being read (`queued`, `preparing`, `read_pending`, or `activity.state` `reading`) and whose `attention` is not `unreadable`, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source, one per draft. An email never counts here, whatever its `standing`. `por_igualar_count` is the Transacciones "Por igualar" number: every bank movement whose state is `sugerencia` or `falta_comprobante` plus every `sin_movimiento` document, from any period, by the movements read rule (`docs/contracts/business-bank-matching.md`). It is null while bank matching is off. `GET /business/email/deliveries`, `/{id}` and `/inbox` return `standing` on each delivery. `GET /business/receipts` returns the same object as `activity` for either view, and `GET /business/overview` returns the same `ready_to_review_count` from the same server projection. The sidebar badge and the Resumen's "En tu bandeja" render `pending_review_count`. An unknown count renders no number, never 0. The in-memory app keeps no notes and counts none. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}` carries `bandeja: {por_revisar, con_problema, leyendo}`, its membership in three buckets: `por_revisar` is the `ready_to_review_count` rule for that receipt, `con_problema` is true while the receipt is `needs_attention` and no count sums it, `leyendo` is the `reading_count` rule (its `activity.state` is `reading`). A `confirmed` or `dismissed` receipt and an email original have all three false. So `ready_to_review_count` equals the receipts flagged `por_revisar` plus the notes, and `reading_count` the receipts flagged `leyendo` plus the `reading` emails. The web renders the flags; it does not recompute them. `ReceiptActivityCounts` also carries `confirmed_count` and `dismissed_count`, the receipts that left the Bandeja each way (never the email original), counted over every receipt of the Business whichever `view` is read, so `view=inbox` says what it does not list and the web needs no second fetch of `view=all`.
+The Bandeja's counts each have one meaning and one name. `unread_count` is new activity this person has not opened; the web shows it as the badge's activity dot, never as the Bandeja number. `pending_review_count` is every row the Bandeja lists, opened or not: each receipt that is neither `confirmed` nor `dismissed` and is not an email original, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source (the drafts `GET /business/captures?view=inbox` lists), plus each email the caller may read whose `standing` is not null (see email deliveries). `reading_count` also counts each email whose `standing` is `reading`, and `presentation` is `working` while any receipt or email is being read. An email's `standing` is `null` when it is no row of its own: it saved a new file (one no earlier email and no earlier upload brought), so that receipt is the row; it saved its own text as the original and no attachment, so that original is the row; or it settled with every saved file a repeat and nothing refused. Otherwise it is `reading` while the delivery is `received` or `processing` or any part is `pending`, and `no_receipt` once it settled and it is `rejected`, has no parts, or has a refused part. Mail from a blocked sender is `no_receipt`. Once a retry saves a new file, the email stops counting and that receipt counts instead, so nothing counts twice. `ready_to_review_count` is the "por revisar" number, the web's `porRevisar` rule: each receipt that is not `confirmed`, not `dismissed`, not an email original, not still being read (`queued`, `preparing`, `read_pending`, or `activity.state` `reading`) and whose `attention` is not `unreadable`, plus each draft awaiting review (`open` or `accepting`) with a saved note and no receipt source, one per draft. An email never counts here, whatever its `standing`. `por_igualar_count` is the Transacciones "Por igualar" number: every bank movement whose state is `sugerencia` or `falta_comprobante` plus every `sin_movimiento` document, from any period, by the movements read rule (`docs/contracts/business-bank-matching.md`). It is null while bank matching is off. `GET /business/email/deliveries`, `/{id}` and `/inbox` return `standing` on each delivery. `GET /business/receipts` returns the same object as `activity` for either view, and `GET /business/overview` returns the same `ready_to_review_count` from the same server projection. The sidebar badge and the Resumen's "En tu bandeja" render `pending_review_count`. An unknown count renders no number, never 0. The in-memory app keeps no notes and counts none. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}` carries `bandeja: {por_revisar, con_problema, leyendo}`, its membership in three buckets: `por_revisar` is the `ready_to_review_count` rule for that receipt, `con_problema` is true while the receipt is `needs_attention` and no count sums it, `leyendo` is the `reading_count` rule (its `activity.state` is `reading`). A `confirmed` or `dismissed` receipt and an email original have all three false. So `ready_to_review_count` equals the receipts flagged `por_revisar` plus the notes, and `reading_count` the receipts flagged `leyendo` plus the `reading` emails. The web renders the flags; it does not recompute them. `ReceiptActivityCounts` also carries `confirmed_count` and `dismissed_count`, the receipts that left the Bandeja each way (never the email original), counted over every receipt of the Business whichever `view` is read, so `view=inbox` says what it does not list and the web needs no second fetch of `view=all`.
 
 One server module, `bandeja_group`, puts each Bandeja row in one group and gives it one label. Each receipt item of `GET /business/receipts` (either view) and of `GET /business/receipts/{id}`, each note of `GET /business/captures` and each delivery of `GET /business/email/deliveries`, `/{id}` and `/inbox` carries `bandeja_group: {group, reason, label, draft_id, version}`. `group` is `listo`, `attention`, `reading` or `eliminados`; it is null for a `confirmed` receipt, an unmarked `dismissed` receipt and an email original. A dismissed receipt with `resolution.deleted` belongs to `eliminados` and does not enter the open groups or counts. A `dismissed` receipt with no deleted mark is a legacy import's: it has no label and `GET /business/receipts` does not list it in either view, while `dismissed_count` still counts it. A receipt row is in `reading` while its own read is pending, while another original receipt on its open draft is being read, or while the Business read limit holds its read (`attention` `read_budget_day` or `read_budget_month`), and its `reason` is `reading`; a failed read is `attention`. A receipt whose one draft is being approved (`accepting`) is `listo` with null `draft_id` and `version`, so it shows as ready and a list approval cannot name it; naming it anyway is refused with `business_draft_not_open`. `reason` is null for `listo` and otherwise one word, and the first gap below names it. `draft_id` and `version` are what an approval of this row names; they are null while the row has no open draft.
 
@@ -8454,7 +8229,7 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 | Nothing else blocks approval | `blocked`, such as an open question. A possible repeat is `duplicate` alone |
 | A verified sender, if it came by email | `unverified_sender` |
 
-The upload year is the year, on the Business calendar (America/Santo_Domingo), of the `received_at` of the draft's first source. A date from the QR (`qr_decoded`) or from a person is never a year to check, so a person's edit of the date ends it. `bandeja_group.year_to_check` owns the rule. The dossier carries its two answers, `upload_year` (null with no source) and `year_to_check`. The review calendar offers the date in the upload year exactly when `year_to_check` is true and the date field holds no edit; the web compares no years. Both fields are excluded from the model-facing dossier.
+The upload year is the year, on the Business calendar (America/Santo_Domingo), when the record's first file or message reached the Business. A date from the QR (`qr_decoded`) or from a person is never a year to check, so a person's edit of the date ends it. `bandeja_group.year_to_check` owns the rule. The dossier carries its two answers, `upload_year` (null with no source) and `year_to_check`. The review calendar offers the date in the upload year exactly when `year_to_check` is true and the date field holds no edit; the web compares no years. Both fields are excluded from the model-facing dossier.
 
 `BusinessDossier` carries the same standing for its one record. `bandeja_group: {group, reason, label}` holds the three values the rule above gives the row of a receipt linked to this draft alone; the dossier's own `draft_id` and `version` name the record. An `accepted` record has a null `group` and `reason` and the `label` `accepted`. A record being approved is `listo` with `ready`, a deleted record is `eliminados` with a null `label`, and a record whose receipt is being read is `reading`. `listo_gaps` lists each distinct reason once, in the rule's order, when `group` is `attention`, and is empty for every other record. `confirmable` lists the subset the person may accept over, in that same order, as defined by `bandeja_group.RULE`. For a record in attention, `reason` is always one of its gaps: it is the first gap, except that a possible repeat no person settled shows `duplicate` before an earlier gap, as the list does. `bandeja_group.group_of` and `bandeja_group.listo_gaps` own both values, and the web renders them without a rule of its own. The dossier's `blockers` still decide `approval_available`; they are not the Listos gaps.
 
@@ -8487,7 +8262,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 
 `ReceiptActivityCounts` also carries `bandeja_listo_count` and `bandeja_attention_count`, the Bandeja's Listos and Por resolver tabs. `bandeja_listo_count` equals the rows whose `bandeja_group.group` is `listo`, a note being approved included. `bandeja_attention_count` is every other row the Bandeja lists outside the `reading` group: receipts in `attention`, open notes, and emails whose `standing` is `no_receipt`. A receipt with `bandeja_group.group` `reading` (and `reason` `reading`) and an email whose `standing` is `reading` are in neither number and show only on Todos. `reading_count` counts those being read now. A receipt the read limit holds is in the `reading` group and nothing is reading it, so `reading_count` and `presentation` leave it out and only `pending_review_count` counts it: the two tabs plus `reading_count` plus the held receipts sum to `pending_review_count`. `ready_to_review_count` keeps its own rule and still counts a held receipt. A failed read is in `attention`. `GET /business/receipt-activity`, the `activity` of `GET /business/receipts` and `GET /business/overview` return the same pair, from one function. Bandeja, Inicio and the sidebar render this pair and no other count for these two tabs. `ready_to_review_count` stays the "por revisar" number. `overview.needs_review` of `POST /business/reports/query` is a different count: the records of a period that have an approval blocker, for the Registros card.
 
-`POST /business/receipts/{receipt_id}/read` takes `{completion_cursor}` and returns current activity under the caller's live read grant. Only the current server cursor advances that person's boundary. A stale cursor leaves newer content unread. Seeing is separate for each person and Business. GET, opening a panel and seen mutations never change financial records or list ordering. Automatic web acknowledgement requires hydrated canonical ready content intersecting the visible, focused record viewport. Explicit mark read is also supported.
+`POST /business/receipts/{receipt_id}/read` takes `{completion_cursor}` and returns current activity under the caller's live read grant. Only the current server cursor advances that person's boundary. A stale cursor leaves newer content unread. Seeing is separate for each person and Business. GET, opening a panel and seen mutations never change financial records or list ordering. Automatic web acknowledgement requires hydrated saved or ready content intersecting the visible, focused record viewport. Explicit mark read is also supported.
 
 The web discovers arrivals every 15 seconds while Inbox is visible and polls every 5 seconds while reading is known. Hidden and unmounted views stop polling. Requests are scoped to the selected Business. One row marker shows a reading ring or an unread dot. The sidebar badge and collapsed icon share the server projection.
 
@@ -8574,15 +8349,14 @@ that names one answers 422
 `recorded_correction_unsupported`. An open funding question still blocks with
 `business_questions_unresolved`, as every open question does.
 
-`POST /business/drafts/approve-listos` is how the owner approves a named list
+`POST /business/drafts/approve-listos` lets a member with `approve` accept a named list
 of Listos receipts. It takes `{items: [{draft_id, version}]}` and an
 `Idempotency-Key`, and the versions are the ones `bandeja_group` listed. A list
 holds at most 50 items, each draft once. Each item is its own approval, run in
 turn, so a longer selection is sent as several requests. An empty list, a longer
 list or a repeated draft answers 422 `validation_error` and approves nothing. A
 missing key answers 400 `idempotency_key_required`. A caller without `approve`
-answers 403 `business_permission_denied` and nothing runs, so only the owner
-reaches an item.
+answers 403 `business_permission_denied` before any item runs.
 
 The answer is 200 with `{results: [{draft_id, outcome, code, activity_id,
 existing_record_id}], inbox_counts}`, one result per item in the order named.
@@ -8608,7 +8382,7 @@ Business or an unknown id is `refused` with `business_record_not_found` and leav
 no ledger row. The route takes no `accept_gaps`, and nothing but a person's
 request reaches it.
 
-Owners can correct accepted records through `PATCH /business/drafts/{draft_id}/review`.
+Members with `approve` can correct accepted records through `PATCH /business/drafts/{draft_id}/review`.
 The record stays accepted and keeps its money activity ID. Each save writes one
 draft revision and one action receipt. A correction to the posted amount, date,
 currency, counterparty or document type also writes one revision to the existing
@@ -8621,8 +8395,8 @@ A linked money posting or an activity the draft did not record does not offer
 money edits. An account-backed posting keeps its currency; a posting with
 funding keeps its expense type. A linked sale and credit note keep their fiscal
 number and the original number the credit note names. Fiscal and amount details
-that do not alter those links remain available to the owner. An accepted expense
-with an incorrect refund flag offers `actual_refund` so the owner can clear it.
+that do not alter those links remain editable. An accepted expense
+with an incorrect refund flag offers `actual_refund` so the reviewer can clear it.
 `declaration_editable` and `payment_split_editable` still govern the separate 606
 choices and 607 payment split. A new value must still pass the review rules,
 including required total, currency and transaction date. The server returns
@@ -8675,8 +8449,22 @@ immutable before/after `history`, live `capabilities`, `blockers`,
 approve action this draft takes, by its kind (`record_expense`,
 `record_income`, `record_refund`, the `action` the approve route's body
 discriminates on), and null while `approval_available` is false.
+The dossier's `origin` gives the original upload's `channel`, `sent_by`, `received_at`,
+`filename` and `size_bytes`. The receipt summary carries the same five fields directly.
+`record_origins` reads both from the saved upload and its intake history for the current
+viewer. Arrival is the time the first file or message reached the Business. A later
+file save or a repeat delivery keeps the original arrival.
+`original_connection_id` names the retained original upload. It is null for a
+message or when the stored copies are missing. The record keeps its origin.
+`retained_source_ids` lists the evidence files with stored content, including supporting files.
+A disconnected source can retain its file identity in the dossier. Opening it returns HTTP 410.
+Supporting files cannot supply the record's origin. For a message written on the web,
+`origin.channel` is `note`. A WhatsApp message keeps `whatsapp`. A message has no filename
+or size, and a record without a source has a null origin. The dossier, receipt and saved record responses share `record_title`. It takes a linked draft's
+known counterparty, or the stored read's merchant when the receipt has no draft. It uses
+the original filename when the merchant is absent and returns null when both are absent.
 The dossier exposes `facts_editable` for review writes. Open drafts require
-`prepare`. Accepted records require the owner. `document_type_editable` follows
+`prepare`. Accepted records also require `approve`. `document_type_editable` follows
 the same permission. `declaration_editable` also requires a purchase eligible
 for the 606. `payment_split_editable` requires a sale. `sale_payment` is null
 on anything but a sale; on a sale it holds `form`, the one bucket of the 607
@@ -8716,9 +8504,9 @@ nobody writes a source, and one sent on a review is replaced by the stored
 one.
 `fiscal_inclusion_available` is true when the caller may answer
 `POST /business/drafts/{id}/fiscal-inclusion` now, by the gate that action
-enforces: a member holding `prepare` who is not the owner, on an `open` or
+enforces: a member holding `prepare` without `assign_owner`, on an `open` or
 `accepted` draft whose facts make the 606 question apply (a personal receipt
-with a fiscal number); the owner reads false. `refund_candidates` is the
+with a fiscal number). It is false for the current Dueño. `refund_candidates` is the
 server's list of purchases this draft may refund, `[{id, merchant,
 occurred_on, amount, currency}]` with `id` the activity the declaration's
 `purchase_activity_id` names: empty unless the draft's kind is `refund` or its
@@ -8767,7 +8555,7 @@ A recorded `approval_result` carries `activity_id`, the approving `actor`,
 `reviewed_version` (the draft version the approval named, which also counts
 approvals and settlements), `approved_revision` (the latest `history` version
 at or below `reviewed_version`: the facts revision the person approved) and
-`approved_at` (when the approval receipt was written). Owner corrections, marks and 606 answers
+`approved_at` (when the approval receipt was written). Corrections, marks and 606 answers
 after approval add `history` revisions without changing either field. So does
 an expense approval whose draft holds no 606 declaration, or whose saved
 declaration leaves the Tipo Id or the Forma de Pago unknown: it adds one
@@ -8842,8 +8630,7 @@ number, or two sales with one fiscal number regardless of buyer RNC, are one
 comprobante, which approval accepts once, so
 `different_purchase` on such a pair answers 422 `duplicate_same_comprobante`.
 
-`same_purchase` deletes the target document as a duplicate. It is the
-owner's alone and follows every rule of
+`same_purchase` deletes the target document as a duplicate. It follows every rule of
 `POST /business/drafts/{draft_id}/delete`: it needs `approve`, an open
 document that is not being read and shares no attachment, and it answers the
 same refusals. The pair must be a pending receipt-fact pair or share one
@@ -8902,7 +8689,7 @@ review and unchanged preparation retry preserve it; changed facts or attached
 evidence reopen the approval blocker. Approval checks current evidence again,
 including comparison changes. Replay requires current human `prepare` authority
 and the still-valid pair decision; changed input under the same key answers 409.
-Every other review and owner-approval condition remains in force.
+Every other review and approval condition remains in force.
 
 `PATCH /business/drafts/{draft_id}/review` takes `{version, facts: BusinessFactPatch}`
 and `Idempotency-Key`. The body's `purchase` carries the 606 fields a person
@@ -8953,7 +8740,7 @@ Nothing else is folded: a word typed in the field (`no tiene`), a separator
 beside a letter (`ab-123`) and a letter that upper-cases to two (`ß`) are still
 a 422 `validation_error`.
 
-On an accepted record the owner can send `facts`, `document_type`, `montos`,
+On an accepted record a member with `approve` can send `facts`, `document_type`, `montos`,
 `dgii`, `purchase`, `payment_split`, `sale_payment_form` or `due_on` through this route. A prepare
 grant alone returns 403 `business_permission_denied`. Total, currency and the
 transaction date must have values. Clearing one returns 422 `fact_required`.
@@ -8994,8 +8781,8 @@ chat. A change
 is one revision: a `venta` becomes income and loses a payable bill mark, a
 `recibo` becomes an expense, and a declaration saved under the other type is
 cleared unless the same request saves one. The printed RNC, NCF and ITBIS stay
-as read. Setting the type, changed or not, ends `document_type_detected`. The
-owner can change the type after approval. A stale `version` is still `409`
+as read. Setting the type, changed or not, ends `document_type_detected`. A member with `approve`
+can change the type after approval. A stale `version` is still `409`
 `stale_version` first.
 
 The type is the one answer to purchase or sale; a known `facts.kind` is always
@@ -9021,7 +8808,7 @@ The same review may carry `due_on`, alone or with other review input.
 `{"state": "unknown"}` clears it. Absent, the due date stays as it is. Only a
 person sets it: no read, default or issue date fills it. A change is one
 revision, and each `history` entry carries `before_due_on` and `after_due_on`.
-The owner can also set or clear the due date after approval. `BusinessDossier.due_on`, `ReceiptDetail.due_on` and every
+A member with `approve` can also set or clear the due date after approval. `BusinessDossier.due_on`, `ReceiptDetail.due_on` and every
 month-close and open-items line carry the date as `YYYY-MM-DD`, or `null` while
 it is unknown. Open items list the soonest due date first (see the
 [month-close contract](contracts/business-month-close.md)).
@@ -9190,12 +8977,11 @@ declaration, which remains the only 606 column owner. A suggested
 expense type is not confirmed and stays out of the export column. The 606
 manifest keeps blocking problems in `issues` and lists warn-only gaps in
 `warnings`, including an unverified or inactive supplier RNC. An RNC registry
-state never blocks approval or the export file. The owner can correct fiscal facts and declarations on an accepted record
+state never blocks approval or the export file. A member with `approve` can correct fiscal facts and declarations on an accepted record
 through the review route above.
 The existing approval endpoint also accepts human `record_refund`, requiring an
 explicit actual refund linked to an original purchase. Other credit-note
-settlements remain unsupported. The owner alone approves income, expense or
-refund. Under the existing per-owner transaction lock, fiscal duplicate approval
+settlements remain unsupported. A Dueño or Admin can approve income, expense or refund. Under the existing per-owner transaction lock, fiscal duplicate approval
 is refused before money recording. A purchase or refund whose supplier RNC and
 NCF match one already approved or being approved in the Business is refused with
 422 `duplicate_comprobante`, and the problem's `context.existing_record_id` names
@@ -9225,7 +9011,7 @@ the unsaved fiscal form: an optional `declaration`, and the
 `montos`. A name in both lists is refused with 422, and so is a name that
 follows no source (`business_amount_inheritance_invalid`). It requires the
 same selected Business, human actor, permission and current version as amount
-review. A prepare holder can preview an open draft. The owner can also
+review. A prepare holder can preview an open draft. A member with `approve` can also
 preview an accepted record. The response contains `net_amount`, `mismatch`
 (the existing `amounts_mismatch` review flag, or null) and `inheritance`: the
 map the dossier shows once that draft is saved, with the same entries. It also
@@ -9345,7 +9131,7 @@ recorded (null) keeps the fill its export has always had: each blank amount
 from the approved facts, and a blank `paid_on` from `occurred_on` when the
 stored bill mark is `Factura pagada`.
 
-An accepted expense saved with no declaration is the one exception. The
+An accepted expense can have no saved declaration. The
 dossier and the 606 read the declaration its facts state, the one an open
 review builds: `id_type` from the RNC, the payment form of the stated Business
 account (archived or not), each linked field at the value it follows, and every answer a person
@@ -9353,6 +9139,12 @@ never gave blank. The dossier carries the `inheritance` entries of an open
 draft for it. It is built on each read and never stored; the first 606 write
 on the record starts from it and saves it. A saved 606 declaration whose
 `id_type` is null reads the Tipo Id its RNC states.
+
+An accepted sale with no saved declaration shows a 607 line on read. Its
+`billed_amount`, `itbis` and `legal_tip` follow their approved sources.
+Unanswered fields stay blank. Full 607 validation reports the specific fields
+it still needs. Reading the dossier or export summary does not save the line.
+A purchase refund belongs to the 606 and requires its original purchase link.
 
 `amounts_mismatch` is a warning review flag with `field: amount`, `confirm:
 false`, `computed_sum`, `difference` and `includes_extra_charges`. The exact
@@ -9406,7 +9198,7 @@ record is accepted only by an approve request that names its gaps in
 approval refuses. The 606 export still refuses the
 same check digit and NCF format. Month close lists a present but malformed NCF
 in `ncf_malformed` as well as in `missing_ncf`; the reason codes are unchanged.
-Spanish copy for these codes is `dgii_line.COPY`.
+The web reads the Spanish for these flags from `business.dossier.review_flag`.
 
 ### Business activity feed
 
@@ -9419,7 +9211,7 @@ the caller's own), newest first. It is read-only and additive: no existing route
 changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|null}`;
 `limit` defaults to 25 and accepts only 25, 50 and 100 (any other value is 422
 `validation_error`). Each item is
-`{id, occurred_at, actor, action, object, area, restricted, role, personal, include}`.
+`{id, occurred_at, actor, action, object, area, group, restricted, role, personal, include, decision}`.
 `id` is an opaque, stable string per row. `occurred_at` is the row's server
 timestamp.
 
@@ -9450,7 +9242,7 @@ grant history exists (the extractor, an erased account).
 `business_propose_allocation`, `business_ask`, `owner_grant`, `grant_access`, `invite_access`, `accept_invite`,
 `revoke_grant`, `revoke_invite`, `change_role`), two events read from other
 tables (`ownership_transferred`: an accepted ownership transfer, the new owner
-as actor at its acceptance; `receipt_reading_enabled`: the owner turning
+as actor at its acceptance; `receipt_reading_enabled`: the consenting member turning
 Business receipt reading on, at its consent), plus `other`, which only a reader
 whose live grant allows `manage` sees, for an action the feed does not know
 yet; the server never echoes the stored command. Turning receipt reading off
@@ -9466,9 +9258,11 @@ does not list yet: the consent table records when, not who.
 `business_ask`), `business` (`set_business_rnc`, `set_business_legal_name`,
 the access changes,
 `ownership_transferred`, `receipt_reading_enabled`); `invoicing` is reserved
-and empty until invoice events carry an actor. `other` has `area: null`.
-`restricted` is `true` on a row only a reader who may manage sees (the access
-changes, the two derived events and `other`), so the client can mark it.
+and empty until invoice events carry an actor. `group` is the server catalog's
+value for the `action_group` filter below. Both fields are `null` on `other`.
+`restricted` is `true` for access changes, Business settings changes and
+`other`. Only owners and admins receive these rows, and the client marks them
+with a lock.
 
 `object` is `{kind: draft|receipt|grant|invite, id, label, purged}` when the action names one
 and the server knows its id, else `null`. It is the one thing the row is about,
@@ -9539,11 +9333,12 @@ are not changes and never list, and neither does `email_ai_consent_declined`,
 the owner's own answer to the one-time email AI notice, which changes no
 Business record. `business_ask` lists, because an applied Ask opens a question
 on the draft it names. A member whose live grant allows `read` sees only the
-listed actions that are not access changes; an action the feed does not list
+listed actions with a member audience; an action the feed does not list
 never reaches a member, so a new ledger action stays hidden from members until
 the feed names it. The access changes (`owner_grant`, `grant_access`,
 `invite_access`, `accept_invite`, `revoke_grant`, `revoke_invite`,
-`change_role`), `ownership_transferred`, `receipt_reading_enabled` and
+`change_role`), `ownership_transferred`, the Business settings changes
+(`set_business_rnc`, `set_business_legal_name`, `receipt_reading_enabled`) and
 `other` list only for a reader whose live grant allows `manage`, the same rule
 as `GET /business/access`, in rows, in `actors` and under every filter. The
 page is scoped to one Business; a cursor from another Business positions
@@ -9691,21 +9486,33 @@ Probe JSON is exactly `{message:"Test message"}` and creates no fiscal observati
 `GET /business/fiscal-profile` returns `{name, tax_id, legal_name, can_edit}` under the same live read
 grant. Optional `draft_id` supplies the existing canonical Business anchor.
 `name` is the Business name the switcher lists, null while the Business keeps a default name.
-`tax_id` is null until the owner sets one.
+`tax_id` is null until a member with `manage` sets one.
 A set tax id is `{type, value}` where `type` is `rnc` or `cedula` and `value` is digits only.
 An RNC is 9 digits. A cédula is 11 digits. Leading zeros stay. `legal_name` is null until a
 person who manages the Business confirms one, else `{value, confirmed_at}`: the razón social
-and when it was confirmed. `can_edit` is true only for
-the space owner. Another member of that Business receives the same profile with `can_edit`
-false. The route does not take a space id, so another Business is not addressable here.
+and when it was confirmed. `can_edit` is true for a person with `manage` in that Business. The route does not take a space id, so another Business is not addressable here.
 
-`PATCH /business/fiscal-profile` requires the space owner, approve permission, and
+`PATCH /business/fiscal-profile` requires a person with `manage` and
 `Idempotency-Key`. The body is `{name, previous_name, tax_id, previous_tax_id}`.
 `name` is 1 to 80 characters after trimming. `previous_name` and `previous_tax_id` must
 match the stored profile. `previous_name` is null for a Business that keeps a default name, and a default name sent there is read as null. A mismatch is 409 `stale_version`. Spaces and hyphens in
 `value` are removed before storage. `tax_id: null` clears the filer id. The 606 and 607
 header and file name use the stored digits. The switcher reads the stored name on the
 next space list.
+
+Only one open Business can hold a given RNC or cédula. A changed number held by
+another open Business returns 409 `business_rnc_registered`. The attempted
+profile change is discarded. When the caller has a live grant there, the problem
+includes `context.existing_grant_id` so the app can switch to that Business.
+The refusal omits the holder's space id, name and owner. A closed Business
+releases its number for reuse.
+
+A person can make five registration checks in ten minutes across their Businesses.
+A check occurs when a valid save claims a changed, non-null number. Clearing the
+number, editing only the name and replaying an accepted save consume no checks.
+The sixth check returns 429 `too_many_requests` with `Retry-After` in seconds
+before the server checks who holds the number. The window is per API process
+and resets on restart.
 
 Validation failures are 422 and the problem `code` says what to fix.
 
@@ -9715,8 +9522,7 @@ Validation failures are 422 and the problem `code` says what to fix.
 - `tax_id_all_zero` means every digit is zero.
 - `business_name_invalid` means the name is blank or longer than 80 characters.
 
-A member who is not the owner and holds approve receives 403 `business_owner_required`.
-A member without approve receives 403 `business_permission_denied`. Each accepted change
+A member without `manage` receives 403 `business_permission_denied`. Each accepted change
 is an immutable action receipt with the actor and the time. Replaying the same key returns
 the saved profile and does not write again. The first tax id a Business saves
 (none stored before) types its open drafts once more by the read's rule: a `recibo`
@@ -10073,7 +9879,11 @@ person starts their space, every route below except POST `/space` answers 404
   answer. POST `/api/v1/business/consent` takes `{version}` and answers the same
   shape with the first acceptance time. It is idempotent per person and
   wording, and names the Business the caller works in: the chosen grant's, else
-  their own, or 404 `business_space_missing` with neither. The web derives the
+  their own, else the first Business they joined, else the Business of their
+  live invitation that expires first, or 404 `business_space_missing` with
+  none of these. A member's or an invitee's consent therefore saves without a
+  Business of their own; the web starts one (`POST
+  /business/space`) only after that 404. The web derives the
   version from the words the screen shows in both languages, so an edited
   wording asks everyone again. A version that is not 16 lowercase hex
   characters is 422.
@@ -10092,26 +9902,26 @@ person starts their space, every route below except POST `/space` answers 404
     GET `/api/v1/business/spaces` lists every Business the caller may enter
     through a live grant, their own first: `{spaces: [{space_id, name,
     logo_url, grant_id, role: owner|accountant, capabilities, business_role,
-    permissions, access_seen}], closed_spaces, invitations_available}`; names
-    come from the spaces. `invitations_available` is the server's pure readiness
+    permissions, access_seen}], closed_spaces, invitations_available,
+    can_start_business, notifications_available}`; names come from the spaces.
+    `notifications_available` says whether the person's bell is on; the web
+    shows the bell and asks for notices only when it is true. `can_start_business` is
+    the server's answer to "may this account start a Business of its own" (the
+    standing check `POST /business/space` and `POST /business/spaces` apply),
+    and the web offers a new Business only when it is true.
+    `invitations_available` is the server's pure readiness
     for owner invitation actions: Business invite email on, invitation admission
     on, and a configured app origin. It is false while any prerequisite is off. Listing, profile
     reads and sign-in never accept invitations. `access_seen` is the server's memory of the one-time
     "you now have access" line, per grant: POST
     `/api/v1/business/spaces/{grant_id}/seen` (204, idempotent, one
     `access_seen` ledger row by the person) records it; it is always true
-    for the own Business, and a new grant shows the line again. Through a
-    grant the accountant reads (`workspace`, `overview`, `receipts`,
-    `expenses`, `search`, `updates`, `captures`, `exports`, email deliveries)
-    and prepares (upload without consent, review by hand) that Business
-    only; a record of another Business is 404, as today. Owner-only on
-    purpose, 403 `business_permission_denied` for a grantee: `/space`,
-    `/access*`, POST `/accounts`, POST `/expenses`, email address creation
-    and stop, WhatsApp, Business chat, every approve (`approve`, `settle
-    remainder`, legacy `confirm`), and sending a document to the AI
-    provider (`/receipts/{id}/prepare`). A grantee's upload is not refused
-    for `X-Extraction-Consent`: the header is ignored and the owner's
-    receipt-reading setting decides whether the receipt is read.
+    for the own Business, and a new grant shows the line again. The grant
+    scopes reads and writes to that Business. A record of another Business is
+    404. Upload and draft review require `prepare`. Confirming a receipt,
+    approving a draft and settling its remainder require `approve`. The legacy
+    POST `/expenses` stays Owner-only. Upload ignores `X-Extraction-Consent`
+    and uses the Business receipt-reading setting.
     Every legacy write under a grant leaves a `business_action_receipts` row
     (`receipt_upload`, `receipt_review`, `receipt_confirm`) naming the grant
     and its issuer.
@@ -10121,12 +9931,9 @@ person starts their space, every route below except POST `/space` answers 404
     under it, whatever other grants the caller holds, and with no header the
     own Business is the only one in scope. Notes (`/business/captures`) and
     exports (`/business/exports`) run in the chosen Business under the
-    grantee's own `read` and `prepare`; approval is the owner's alone whatever
-    a grant row says (`approve` is dropped for anyone but the Business owner
-    on every route: approve, settle, confirm). Business conversations stay
-    the owner's: a stored conversation belongs to its space's creator
-    (`conversations_owner_space_fkey`), so a chosen grant is refused with 403
-    `business_permission_denied` wherever the chat is a Business one: `POST`
+    grantee's permissions. Business chat requires the current Owner role. A stored conversation belongs to its space's creator
+    (`conversations_owner_space_fkey`). A caller with a non-Owner grant receives
+    403 `business_permission_denied` for Business chat: `POST`
     and `GET /conversations` with `surface=business`, and on a Business
     conversation `PATCH` and `DELETE /conversations/{id}`, `GET
     /conversations/{id}/messages`. Retired chat, action and run endpoints
@@ -10134,23 +9941,15 @@ person starts their space, every route below except POST `/space` answers 404
     404 regardless of the selected Business. The web client sends
     `X-Business-Grant` only on `/business` calls and on `/conversations`
     with `surface=business`, never on Personal chat. A
-    client's `GET /business/workspace` reports
+    non-Owner member's `GET /business/workspace` reports
     `chat_available: false`. With no header and no own Business nothing is
     in scope: the Business routes answer 404 `business_space_missing`, record
     ids included. `GET /business/spaces` reports effective capabilities:
-    `approve` never appears on a grant that is not the owner's own.
-    The own Business's routes refuse a chosen grant with 403
-    `business_permission_denied`: GET and PATCH `/business/space`, creating,
-    stopping or re-running the receiving email address and its deliveries
-    (`POST` and `DELETE /business/email`, `POST
-    /business/email/deliveries/{id}/retry`; a grantee reads them), and every WhatsApp link route
-    (WhatsApp is the owner's channel; ending one's own sender link is never
-    gated). GET `/business/workspace` under a grant reads the client's
-    Business as it is and never heals an owner grant. A grant is live only
-    while the owner who issued it keeps owner access: once the issuer's own
-    owner grant is revoked with no live one since, every grant they gave
-    answers 403 `business_grant_not_live`, and comes back when owner access is
-    restored. Each grantee write on the legacy receipt surface (upload, review,
+    `approve` appears on Dueño and Admin grants. Creating or stopping a receiving
+    email address and retrying a delivery require `manage`. WhatsApp link setup
+    requires an eligible Business as defined under WhatsApp receipt intake. A person can always revoke their own link. GET `/business/workspace` under a grant reads the
+    selected Business and never heals an owner grant. Accepted memberships
+    survive loss of the issuer's access. Each legacy receipt write (upload, review,
     confirm) leaves one `business_action_receipts` row naming the grant,
     keyed by the record and the request's `Idempotency-Key` (a replay repeats
     its row, a second review gets its own); the upload row is written in the
@@ -10159,21 +9958,19 @@ person starts their space, every route below except POST `/space` answers 404
     `business_share` is `none` and a person stated it (origin `owner_stated`
     for the owner, `member_set` for anyone else): POST
     `/api/v1/business/drafts/{id}/personal` (`Idempotency-Key`, body
-    `{version, personal}`), the owner or anyone holding prepare through a
-    live grant (403 `business_permission_denied` for a read-only grant), on
-    an open or an approved draft, reversible with `personal: false` by the
-    same people, so the owner can always take back anyone's mark; each way is
-    a new revision in the history and one `mark_personal` ledger row naming
-    the actor, the grant used and its issuer. A `none` of any other origin
-    (a model's reading, a match, a default) marks nothing. Approval stays the
-    owner's alone. Approval admits a
-    personal receipt and records it as today; a partial share stays refused.
+    `{version, personal}`). A member holding `prepare` may set or clear the
+    mark on an open draft. On an approved draft the mark is a correction and
+    needs `approve`. Anyone else receives 403
+    `business_permission_denied`. Each change writes a revision and a
+    `mark_personal` ledger row naming the actor, the grant used and its issuer. A `none` of any other origin
+    (a model's reading, a match, a default) marks nothing. A person with
+    `approve` may accept a personal receipt. A partial share stays refused.
     "Has fiscal value" is an NCF or an e-CF the draft knows, of any origin
     (the e-CF check state comes later); the 606 itself is not built. A
-    prepare-holder who is not the owner answers POST
+    prepare-holder without `assign_owner` answers POST
     `/api/v1/business/drafts/{id}/fiscal-inclusion` (`Idempotency-Key`, body
     `{version, include}`) for a personal receipt with a fiscal number (the
-    owner acting as owner is 403 `business_permission_denied`; otherwise 409
+    current Dueño receives 403 `business_permission_denied`; otherwise 409
     `business_606_not_applicable`); the answer is the fact
     `fiscal.include_606`, a revision and a `decide_606` ledger row. Receipt
     summaries and details, expenses and their detail, and the draft dossier
@@ -10223,23 +10020,47 @@ person starts their space, every route below except POST `/space` answers 404
     and POST `/api/v1/business/access/invites/{id}/resend` answer 409
     `business_invitations_unavailable` with `Cache-Control: no-store` while
     `invitations_available` is false, before any invitation, idempotency,
-    expiry, supersedes, or delivery mutation. Auth, standing, tenant, and
-    manager checks still run first.
+    expiry, supersedes, or delivery mutation. Auth, tenant, and manager checks
+    still run first. The three routes then answer 409 `business_name_required`
+    while the Business has no name of its own, before any invitation or email.
+    One rule says whether an invitation is alive, and every reader uses it:
+    not accepted, not revoked, not expired, its Business open, and its inviter
+    still holding the permission to grant that role (`manage`, or
+    `assign_owner` for Owner). An invitation that is not alive is not listed to
+    its recipient, admits no sign-up, cannot be accepted or delivered, and does
+    not block a new invitation to the same email; `GET /business/access` lists
+    it with `state: "expired"`.
   - POST `/api/v1/business/access` takes `{email, role?}`; omitted `role` is
     `editor` for old clients. Every new invitation remains pending for seven
     days, including confirmed accounts. It confers no access until explicit
     acceptance. An optional `Idempotency-Key` binds the actor, Business,
     normalized email and requested role. Exact replay converges; changed input
-    with the same key is refused. New invitation returns 201, replay 200.
+    with the same key is refused. A live member keeps their grant and role for
+    every requested role. An existing membership or replay returns 200, a new invitation 201.
   - POST `/api/v1/business/access/invitations` takes `recipients` (1–50 entries),
     each `{email, role, command_key}`. Results are per recipient and include
     `command_key`, `email`, `invite_id`, `state`, and `delivery`, or a refusal
-    code. Successful entries are not rolled back by another person's failure.
+    code. A new command for a live member returns `already_member` with null
+    `invite_id` and `delivery`. Successful entries are not rolled back by another person's failure.
     A canceled/expired/accepted command replay cannot create another membership
     or invitation. Clients retry the same key for the same intent.
-  - GET `/api/v1/business/invitations` lists current pending invitations for the
-    verified recipient, bound to the known account ID when one existed at
-    invitation creation and to the current email. POST
+  - POST `/api/v1/business/invitations/landing` is a signed-out, read-only
+    lookup. It accepts `{invite_id, code}` in the body, never the URL. New
+    invitation emails put the private code in the fragment; it is bound to
+    the invitation and its expiry. The response to a live proof is
+    `{state: "pending", business_name, inviter_name, role, expires_at}`. It
+    never includes the recipient email or grants. Invalid, expired, revoked,
+    accepted, and otherwise unavailable invitations return only
+    `{state: "unavailable"}`; every result is `Cache-Control: no-store`. The
+    server permits 20 requests per client IP per minute and returns 429 with
+    `Retry-After` when that limit is reached. Older ID-only links use the
+    generic signed-out page and keep the existing signed-in flow. The code
+    does not authorize acceptance. If a preview already shown expires on
+    screen, the page can name the inviter it already received; a fresh expired
+    link never receives that name.
+  - GET `/api/v1/business/notifications` is the one list of the invitations
+    waiting for the verified recipient, bound to the known account ID when one
+    existed at invitation creation and to the current email. POST
     `/api/v1/business/invitations/{invite_id}/accept` takes `{space_id}` and
     activates that exact invitation for that recipient. The database checks
     expiry after acquiring the Business lock and checks the actual inviter's
@@ -10247,58 +10068,82 @@ person starts their space, every route below except POST `/space` answers 404
     Wrong recipient, Business, revoked or expired generation is refused.
     An accepted replay returns the existing live grant; removal cannot be undone
     by replay. Acceptance does not record document-reading or AI consent.
-  - POST `/api/v1/business/access/invites/{id}/resend` retries an unaccepted,
-    unrevoked invitation. A live generation keeps its ID and expiry; successful
-    delivery is not repeated. An expired generation becomes terminal and a new
-    seven-day generation gets a new ID. Repeating the old resend converges on
+  - POST `/api/v1/business/access/invites/{id}/resend` sends an unaccepted,
+    unrevoked invitation again. A live invitation keeps its ID and expiry;
+    when the signing key is unchanged, the private code also stays the same.
+    The email goes out again, also after a delivered or uncertain send.
+    Resends are limited on the server, counted in
+    `argus_private.business_invite_sends`: a cooldown after the last send of
+    that invitation (`CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS`, 60), a
+    total of sends per invitation (`CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE`,
+    5, the first send included) and resends per Business in 24 hours
+    (`CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY`, 20). A refused resend is 429
+    with `business_invite_resend_cooldown`, `business_invite_send_cap_reached`
+    or `business_invite_daily_cap_reached`, `context.retry_after_seconds` and a
+    `Retry-After` header (0 when waiting does not help), and sends nothing.
+    Each invitation in `GET /business/access` and in the answers of these
+    routes carries `resend_refusal` (the current refusal code above, or null)
+    and `resend_wait_seconds` (the cooldown left, or 0 for either cap or no
+    refusal). The web counts down a cooldown and disables Reenviar for either
+    listed cap without an attempted resend. Each send writes
+    one `business_invite_email_send` log line with the invitation and Business
+    ids, the send number and the outcome, and no address or link. An
+    invitation that is not alive becomes terminal and a new
+    seven-day generation gets a new ID for a non-member. An expired historical
+    role-change invitation cannot issue a replacement. Repeating the old resend converges on
     that replacement; the old ID can never accept. Missing, canceled and
     accepted invitations return 404 `business_access_not_found`.
   - Email activation remains separate and off unless configured. Delivery is
     `not_configured`, `accepted`, `failed`, or `uncertain`. `accepted` means
-    transport acceptance, not recipient receipt. Known rejection can retry;
+    transport acceptance, not recipient receipt. The email links to
+    `<app origin>/biz?invite=<invitation id>`, with `&auth=signup` when the
+    address had no account at send time: signed out, that opens sign-up, any
+    other link opens sign-in, and both return to `/biz?invite=<id>`. The link
+    carries no token; the server still checks the recipient on acceptance.
+    Known rejection can retry;
     timeout, crash or unknown send outcome cannot automatically retry. A durable
     send claim precedes transport. This avoids automatic duplicates after an
     uncertain result but may conservatively leave an unsent message uncertain;
     it is not an exactly-once delivery guarantee. Reads never send email.
-  - PATCH `/api/v1/business/access/grants/{id}` takes `{role}`. Promotion to Owner
-    or Admin creates a pending invitation and preserves the current membership
-    until recipient acceptance. Viewer-to-Editor promotion is immediate.
-    All demotions, including Owner-to-Admin, are immediate. The invitation pins the membership version, so a
-    later removal or role change invalidates the old upgrade. Self-demotion and
-    self-removal are refused. The final live Owner cannot be removed or demoted.
+  - PATCH `/api/v1/business/access/grants/{id}` takes `{role}`. For a live member,
+    the command updates the grant's `business_role` immediately and returns the
+    updated access list. It creates no invitation or bell notice. An Owner or
+    Admin can change a non-Owner member to any role, including Owner. Only an
+    Owner can change another Owner. Self-changes and self-removal are refused.
+    The final live Owner cannot be removed or demoted. Becoming Owner preserves
+    ownership admission checks and clears any expiry on the grant.
   - DELETE `/api/v1/business/access/grants/{id}` revokes immediately; 409
     `owner_grant_required` for the caller's own grant and 404
     `business_access_not_found` for a missing grant. DELETE
     `/api/v1/business/access/invites/{id}` cancels a pending invitation.
-    Admin cannot grant Owner, change/remove an Owner, or approve an Owner invite.
+    Only an Owner can invite a new Owner or change or remove an existing Owner.
   - Access changes retain the existing action ledger and add `change_role` with
     the canonical role and membership version. Old action receipts stay intact.
 
 #### Business canonical roles and compatibility
 
-| Role | Read records | Prepare/upload | Approve financial records | Manage Business/members | Invite Owner | Original/download/export |
+| Role | Read records and preview supported files | Prepare/upload | Approve financial records | Manage Business/members | Invite Owner | Download/export |
 | --- | --- | --- | --- | --- | --- | --- |
 | Owner | Yes | Yes | Yes | Yes | Yes | Yes |
-| Admin | Yes | Yes | No | Yes | No | Yes |
+| Admin | Yes | Yes | Yes | Yes | No | Yes |
 | Editor | Yes | Yes | No | No | No | Yes |
 | Viewer | Yes | No | No | No | No | No |
 
 `permissions` is derived from the canonical role. Legacy `role` remains `owner`
-for every Owner and `accountant` for the other roles. Legacy `capabilities` stays
-within `read`, `prepare`, `approve`; it cannot distinguish Admin from Editor and
-is not independently writable authority. Agents never approve. Viewer can read
-receipt and record metadata, but original-object and export endpoints refuse
-before returning bytes. Metadata does not include a signed original URL. The
-Personal document route remains Personal-only. This does not prevent copying
-visible record data and introduces no new document renderer.
+for every Owner and `accountant` for the other roles. Legacy `capabilities` projects `read`, `prepare` and `approve` from that role.
+Dueño and Admin share the same legacy capabilities. `permissions` distinguishes
+their authority to transfer ownership or close the Business. Agents never approve. Viewer can read
+receipt and record metadata and open supported originals in the Business viewer.
+The attachment endpoint requires `download` and exports require `export`. The
+Personal document route remains Personal-only.
 
 A co-Owner can own a separate default Business and still manage, approve, close
 and reopen the selected shared Business. Name reads/writes honor the selected
 grant and require management permission for writes. `spaces.created_by` remains
 record custody. `current_owner_id` remains the legacy default/transfer anchor;
 it cannot restore membership. The one-open-created/default Business restriction
-is retained. The existing transfer command requires a live Owner who also
-matches that anchor; this batch adds no co-Owner transfer workflow. Transfer
+is retained. The existing transfer command requires `assign_owner` on a live grant in the selected Business,
+including when a co-Owner initiates it. Transfer
 cancels pending invitations whose actual issuer loses the necessary authority,
 while invitations from other authorized Owners/Admins survive without changing
 issuer. Accepted memberships survive inviter loss independently.
@@ -10306,36 +10151,38 @@ issuer. Accepted memberships survive inviter loss independently.
 Existing paths and legacy fields remain, but invitation behavior intentionally
 changes: old clients must wire explicit acceptance. The existing web Owner
 selection assumption also needs client work before co-Owners with another
-Business are usable there. Viewer original-preview wiring needs a later client
-pass. Backend/API proof does not claim unchanged clients work end to end.
+Business are usable there.
 
 Each fact keeps its owner. A receipt is a document draft (`id` is its
 connection id). Its review is the import event its purchase created, composed
 by `receipt_review`. Its expense is the canonical activity that the import
 accept path recorded.
 
-- GET `/api/v1/business/notifications?business_id=<uuid>` returns `{items,
-  unread_count}` for the authenticated recipient in that Business. A pending
-  invite recipient needs no existing membership. Items contain `id`, `business_id`,
-  `recipient_user_id`, `kind`, `subject_id`, `created_at`, `read_at`, `resolved_at`.
-  Unresolved items and items resolved within 30 days sort by creation time and ID,
-  newest first. Unread count includes only unresolved, unread items.
-- POST `/api/v1/business/notifications/{notification_id}/read?business_id=<uuid>`
-  marks the caller's one item read; POST `/api/v1/business/notifications/read-all?business_id=<uuid>`
-  marks their items in that Business read. Both return `{updated: <count>}`.
-  Replays preserve the first read time.
-  Neither action changes another recipient or Business.
+- GET `/api/v1/business/notifications` returns `{items, unread_count}` for the
+  authenticated person. The bell belongs to the person, not to a Business: the
+  route takes no Business id and `X-Business-Grant` does not change the answer.
+  One item per live invitation addressed to the person, from any Business,
+  newest first: `{id, kind: invitation_received, business_id, business_name,
+  requested_role, unread}`. `id` is the invitation's id, the same one the email
+  link carries and `POST /api/v1/business/invitations/{invite_id}/accept` takes.
+  Which invitations are alive is the access store's one rule (`LIVE_INVITE`);
+  an accepted, withdrawn or dead invitation is not listed. A person with no
+  Business of their own may read it.
+- POST `/api/v1/business/notifications/read` takes `{ids: [<invitation id>]}`
+  and marks those of the caller's live invitations read. It returns
+  `{updated: <count newly read>}`. A replay keeps the first reading time. An id
+  that is not one of the caller's live invitations changes nothing.
 - `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
-  owns `notifications_available` in the workspace, route guards and event writers.
-  Disabled routes answer 404 before authentication and writers perform no writes.
-  Responses use `Cache-Control: no-store`. Enabled writes mirror invitations for
-  known recipients and pending senders for every active owner, resolving when the
-  source action clears them. Reads resolve expired invitation items using the original
-  invitation expiry time, preserving the 30-day history window. Notification failure logs a safe classification and
-  never fails the source action. This backend slice enables no hosted setting.
+  owns `notifications_available` in `GET /api/v1/business/spaces`, the route
+  guards and the event writers. Disabled routes answer 404 before authentication
+  and writers perform no writes. Responses use `Cache-Control: no-store`. The
+  read state is a `business_notifications` row per person and invitation.
+  Enabled writers mirror pending senders for every active owner into that
+  table. Invitation rows are read marks only. No route lists sender rows.
+  A writer failure logs a safe classification and never fails the source action.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,
-  currencies, assistant_available: false, chat_available, invoicing_available, notifications_available,
+  currencies, assistant_available: false, chat_available, invoicing_available,
   settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types}, receipt_reading, logo_url}`. `settlement_available` is the
   server's one answer on Por cobrar and Por pagar, true only while `CUADRAO_BUSINESS_SETTLEMENT_ENABLED`
   is on (default off). While it is false the month close carries no settlement state, its net result
@@ -10398,7 +10245,7 @@ accept path recorded.
   requires `Idempotency-Key`, and `X-Document-Filename` is URL-encoded. A
   receipt's identity is its bytes, so a retry returns the same receipt. It
   ignores `X-Extraction-Consent`. It answers a `ReceiptSummary` that is
-  `queued` while the owner's receipt-reading setting is on and `saved`
+  `queued` while the Business receipt-reading setting is on and `saved`
   while it is off. Optional `X-Document-Type` is `recibo` or `venta`. `recibo`
   is a purchase. `venta` is an invoice the business has already issued: the
   same capture, prepared as income, so month close and the 607 selection can
@@ -10424,7 +10271,7 @@ accept path recorded.
   type (`recibo` until a read or a person sets it),
   `document_type_detected` is true while the read's choice stands, and
   `document_type_editable` is true for a caller with `prepare` on an open draft
-  or the owner on an accepted record. Both flags are left out of the wire when false. The
+  or `approve` on an accepted record. Both flags are left out of the wire when false. The
   field meanings are in the
   [month-close contract](contracts/business-month-close.md).
 - Receiving channel availability is owned by the server. GET
@@ -10433,9 +10280,8 @@ accept path recorded.
   Each channel has one predicate shared by this response and its API dependency.
   Email requires current capture and receiving readiness, a runtime with its
   receiving adapter, and a configured domain. It does not require an existing
-  address. WhatsApp uses current intake readiness and the selected Business's
-  owner eligibility and requires that Business to be the authenticated person's
-  supported intake destination. Link status, link codes and consent always use
+  address. WhatsApp requires current intake readiness and an eligible selected
+  Business (live `prepare`, tax ID and automatic reading). Link status, link codes and consent always use
   the authenticated person's identity, including after a Business transfer.
   A missing address or linked number is setup state, not channel availability.
   The Business web context treats unknown or false as unavailable for channel
@@ -10514,7 +10360,8 @@ accept path recorded.
   - POST `/api/v1/business/email/address` (owner) replaces the live alias.
     The previous recipient is reserved and mail to it is recorded as rejected
     with `email_alias_retired`. Deliveries stay on the route id.
-  - GET `/api/v1/business/email/senders` lists sender rules for any member.
+  - GET `/api/v1/business/email/senders` lists sender rules for a member
+    holding `manage`. Anyone else receives 403 `business_permission_denied`.
     POST (owner) authorizes or blocks one address or one domain. A public
     mail domain cannot be authorized as a whole. A repeated rule returns 200
     with the same id. DELETE `/api/v1/business/email/senders/{sender_id}`
@@ -10581,9 +10428,9 @@ accept path recorded.
     `email_sender_unauthorized` refusal and response shapes are unchanged.
     A separate authenticated direct upload retains its own authority, including
     when its bytes match a captured email attachment. Receipt reading must also
-    remain enabled, and final Business approval stays with the owner.
-  - GET `/api/v1/business/email/inbox` groups deliveries as
-    `remitentes_nuevos`, then `bandeja`. A first scan from an authorized
+    remain enabled. Final Business approval requires a person with `approve`.
+  - GET `/api/v1/business/email/inbox` groups the deliveries the caller may
+    read (see `/deliveries`) as `remitentes_nuevos`, then `bandeja`. A first scan from an authorized
     sender sets `notice` to "Prueba recibida". Every item carries
     `sender_standing`: `authorized`, `blocked` or `new`, the sender's current
     standing on the list (the same field is on `/deliveries` and `/{id}`).
@@ -10602,8 +10449,11 @@ accept path recorded.
     delivery the draft came from has one, null otherwise.
   - DELETE `/api/v1/business/email` switches the address off. A route can be
     switched off, never pointed at another Business or person.
-  - GET `/api/v1/business/email/deliveries` and `/{id}` list the Business's
-    deliveries with state, error code, subject, sender, `retryable` and one
+  - GET `/api/v1/business/email/deliveries` and `/{id}` list the deliveries
+    the caller may read. A member holding `manage` reads every delivery of the
+    Business. Anyone else reads only the mail sent from their own account
+    address, and `/{id}` answers 404 `email_delivery_not_found` for any other.
+    `/inbox` and the search below apply the same rule. Each delivery carries state, error code, subject, sender, `retryable` and one
     `parts[]` row per attachment (`pending|captured|rejected`, `document_id`,
     `repeat_of_delivery_id`: the earliest delivery of this Business that brought
     the same bytes, when this part replayed that document and added no receipt;
@@ -10639,7 +10489,7 @@ accept path recorded.
     allowance resets returns normal received/processing state.
     POST `/{id}/retry` (prepare capability) re-queues a `partial` delivery.
   - Every captured part is an ordinary saved document with `consent=false`; AI
-    preparation still waits for the owner's choice. The grant is checked again
+    preparation still requires Business receipt-reading consent. The grant is checked again
     before each fetch, and the provider's recipients must equal the signed
     event's recipients. Retries back off and stop after eight attempts until an
     explicit retry.
@@ -10652,20 +10502,22 @@ accept path recorded.
   and each delivery of `GET /business/email/deliveries`, `/{id}` and `/inbox`
   carries `sent_by`, who brought the row in, as
   `{id, kind, person, address, phone_last4}`. One server module, `sent_by`,
-  builds it. `kind` names the one field that is set:
-  - `member`: a web upload or a typed note. `person` is
-    `{display_name, email, shown_as}`, named live for the reader by the same
-    rule as `personal_marked_by`, so another member's email shows only to a
-    reader who manages the Business. A web upload reads the first applied
-    `receipt_upload` ledger row of the receipt; a note reads who typed it.
-  - `email`: `address` is the bare lowercase address the email came from. A
-    receipt reads the earliest delivery that brought it, however old.
-  - `whatsapp`: `phone_last4` is the last digits of the linked number, the
-    only part stored.
-  `id` is `member:<user id>`, `email:<address>` or `whatsapp:<link id>`: the
-  same sender has the same `id` on every row, and a number linked again keeps
-  the id of its first link to the Business. The web filters by `id` and
-  works out no sender of its own. `sent_by` is null when nothing stored says
+  builds it. Each kind carries one value.
+
+  - `member` carries `person` with `{display_name, email, shown_as}`. Web
+    uploads read the actor of the first applied `receipt_upload`. Notes read
+    their author. WhatsApp receipts read the person on the link recorded at
+    capture, using the earliest capture of a duplicate file. All members see
+    profile names. The people rule limits email visibility to the person and
+    members with `manage`.
+  - `email` carries the bare lowercase `address` of the earliest delivery.
+  - `whatsapp` carries only `phone_last4` when the linked person has no
+    visible profile name. The receipt channel remains `whatsapp` in either case.
+
+  The web filters by `id`. A person has one `member:<user id>` across uploads,
+  notes, and WhatsApp captures. An erased WhatsApp sender uses
+  `whatsapp:<link id>` and an email sender uses `email:<address>`.
+  `sent_by` is null when nothing stored says
   who sent the row, and for receipts where no ledger is kept (the in-memory
   app).
 - Duplicates never record money twice. Uploading the same bytes again, from
@@ -10876,7 +10728,8 @@ accept path recorded.
   Registros both follow that one check. The in-memory app keeps no change
   marks and derives the version from the answer itself. `ETag` is in the CORS
   exposed headers.
-- GET `/api/v1/business/receipts/{id}` returns a `ReceiptDetail`. `version` is
+- GET `/api/v1/business/receipts/{id}` returns a `ReceiptDetail`. The summary, detail and
+  search hit include the same nullable `title`, including before a draft exists. `version` is
   the import event's version, and `0` while there is no purchase to review.
   `evidence` is what the receipt says, and corrections never change it.
   `missing_fields` lists the review fields still needed. A receipt nobody has
@@ -10909,7 +10762,7 @@ accept path recorded.
   is `business_read_budget_day` or `business_read_budget_month`, the receipt
   is saved unread with `preparable: true`, and a consented `/prepare` reads it
   once the budget allows; with no one asking, the document worker queues the
-  same read again once the budget's day or month has turned, while the owner's
+  same read again once the budget's day or month has turned, while the Business
   reading setting is on), `read_deadline_passed` (the read waited 6 hours
   from the upload, or from the owner's own ask, with the reading service
   unavailable; `error_code` is `document_read_deadline_passed`, the receipt
@@ -10923,7 +10776,19 @@ accept path recorded.
   and `CUADRAO_BUSINESS_READS_PER_MONTH` (2000) a month, kept in Postgres. A
   capture is never refused for budget; the receipt is saved and the read waits
   for the budget's next day or month, or for a person who asks sooner.
-- GET `/api/v1/business/receipts/{id}/source` returns verified original bytes
+- GET `/api/v1/business/receipts/{id}/preview` requires `read` in the selected
+  Business. It serves a PDF or the rebuilt JPEG for a JPEG or PNG receipt with
+  inline disposition, private/no-store caching, and MIME sniffing disabled.
+  The route verifies the same receipt and live grant before releasing bytes.
+  Other file types, including original emails (`.eml`), return 422
+  `document_media_type_unsupported` and remain download-only. The web viewer
+  reads `preview_media_type` on receipt summaries, details, search hits, dossier
+  attachments, supporting files, and compared documents. It is the MIME type
+  returned by the preview route, or null for a download-only format. Read and
+  download grants are checked independently. The viewer uses this route for
+  receipts and supporting files, including assigned WhatsApp
+  receipts. Pending WhatsApp files use the sender's private held-file preview.
+- GET `/api/v1/business/receipts/{id}/source` requires `download` and returns verified original bytes
   for PDF, text, CSV, XLSX, XML and EML, and rebuilt JPEGs for PNG/JPEG images.
   A missing image copy is built on its first download and then reused; no bulk
   rebuild occurs and originals remain retained. These rules also apply to export
@@ -10935,7 +10800,7 @@ accept path recorded.
   original reads remain unchanged. No public audit endpoint is introduced.
 - POST `/api/v1/business/receipts/{id}/prepare` requires
   `X-Extraction-Consent: true`, else 422
-  `document_extraction_consent_required`. While the owner's receipt-reading
+  `document_extraction_consent_required`. While the Business receipt-reading
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
   `document_entered_by_owner`, here and on `/financial-documents`. It queues preparation as an
@@ -10956,7 +10821,9 @@ accept path recorded.
   draft is linked to several receipts or to none still opens its record.
   Optional `kind` is `expense` (default) or `income`: `income` lists the
   period's ventas in the same shape, `merchant` being the client, each item in
-  its own currency. Any other value is 422.
+  its own currency. For a draft-backed record, the list, detail and search use the full
+  reviewed title, including when the counterparty exceeds 200 characters. Any other
+  value of `kind` is 422.
 - GET `/api/v1/business/expenses/{expense_id}` returns that expense with
   `recorded_at` and `revision` from the money read; 404 `expense_not_found`
   for any other id, including another Business's. An expense entered by hand
@@ -10977,7 +10844,8 @@ accept path recorded.
   `{currency, amount, count}`, with no conversion. Beside the totals it returns
   the Business `country` and `currency`; the Business currency does not filter
   or convert the totals. It also returns `ready_to_review_count`,
-  `last_received_at` and `last_confirmed_at`.
+  `last_received_at` and `last_confirmed_at`. The former is the latest receipt arrival
+  shown in Bandeja.
   `ready_to_review_count` is the Bandeja's `ready_to_review_count` (see
   receipt activity). `bandeja_listo_count` and `bandeja_attention_count` are
   the same pair receipt activity returns. `por_igualar_count` is the same number
@@ -10998,7 +10866,9 @@ accept path recorded.
   become one row, anchored as `draft:<id>` with `linked_activity_ids`; a
   standalone activity uses `activity:<id>`. These IDs do not define a future
   invoice/payment allocation. Disconnected originals never remove the financial
-  row. A deleted record leaves until it is restored.
+  row. A deleted record leaves until it is restored. Each row carries its display
+  `title` from the dossier's title rule. A filename can name a record whose
+  `counterparty` and fiscal export supplier are empty.
   Recorded amounts and document facts use current Money and the actual approved
   fact revision; current workflow blockers may still require review. Sources,
   account legs, approval receipts and payment annotations are not extra rows.
@@ -11025,7 +10895,9 @@ accept path recorded.
   Old requests, stored tabs and saved views with `ready: true` read as null.
   It reads each row's `ready` verdict from `readiness` in
   `reporting_projection.py`; `overview.not_ready` counts false verdicts over
-  the same filtered rows before pagination. Search, period, family, currency
+  the same filtered rows before pagination. Each row supplies the same ordered
+  `missing` codes and `reasons` map as its dossier. The web renders the locale key
+  in each reason. Search, period, family, currency
   and every other filter apply to that count too.
   The nullable `fiscal_data` filter accepts `complete`, `missing` or null (all).
   Each row's `fiscal_data` comes from its current 606/607 verdict, independently
@@ -11041,8 +10913,7 @@ accept path recorded.
   `currencies`, `counterparties`, `categories` and `expense_types`.
   The server drops `funding_sources`, `document_kinds` and `fiscal_classifications`
   on read and logs each retired field name. `expense_types` takes 606 tipo de
-  gasto codes (`01` to `11`) and `missing`, a purchase that still needs one. `has_document` is a live linked attachment, separate
-  from download availability and fiscal number. Each row carries `personal`, the
+  gasto codes (`01` to `11`) and `missing`, a purchase that still needs one. `has_document` requires a live linked attachment with stored content. Each row carries `personal`, the
   owner's Personal mark, and `include_606`, the accountant's 606 answer (`null`
   while no answer applies), both read from the draft as it stands now, after
   approval too, the same source month close and the export handoff read.
@@ -11247,7 +11118,7 @@ accept path recorded.
   name, `required` says every file holds it (the name and Moneda), and `shown`
   says the modal offers it checked. The registry gives each column a file rule.
   `as_shown` follows the table's visibility. `always` is the name
-  (`counterparty`): the file holds it even while the table hides it. `default` is
+  (`counterparty`): the file writes the row’s `title` even while the table hides the column. `default` is
   Forma de pago on Compras: it is offered checked while the table hides it, and
   then it is the last column. The modal renders this list.
   `dgii` is null on Ventas, which offers only Lo que ves. On Compras it
@@ -11432,7 +11303,8 @@ accept path recorded.
   `annotation_unavailable_reason`; standalone activities cannot be annotated.
   `revision` is the exact draft version for these commands. `attachment_sources`
   carries source/receipt IDs, filename, media type, nullable source availability
-  and current download permission. Missing storage is distinct from no evidence.
+  and `download_available` for the current viewer. `attachment_count` counts linked
+  files with retained content. Evidence stays linked when its stored content is missing.
 
 - PUT `/api/v1/business/drafts/{draft_id}/current-note` accepts
   `{expected_version, note}` and `Idempotency-Key` (1..80 characters). A current
@@ -11555,11 +11427,10 @@ accept path recorded.
   shows no Tipo de gasto for it. `q` is
   1 to 512 characters and `limit` is 1 to 20 (default 5), applied to each
   list. There is no index of its own: every request reads the records from
-  their owners. Expenses, ventas and accounts are the space's hits from the
-  canonical financial search (`financial_search.hits` with the Business scope)
-  and match as `/financial-search` matches: an expense or a venta on its note
-  (the merchant or the client), kind and category, an account on its nickname,
-  type and currency. A Business space has no plans, so no plan hits. Ventas are
+  their owners. Expenses and ventas match the reviewed record title, kind, category
+  and source ID. Standalone activities use their activity note for the name. Accounts
+  match nickname, type and currency. Both use the financial search text matcher.
+  A Business space has no plans, so no plan hits. Ventas are
   saved income (an approved Venta); `merchant` is the client, as on a Venta's
   receipt. Receipts match by the same rule on the reviewed merchant, the
   filename and the reviewed amount as written.
@@ -11574,9 +11445,9 @@ accept path recorded.
   `b01-0000-0001`, `199-99002-1`); part of a number never matches. A receipt
   takes the numbers of the draft it is linked to, and the latest draft of a
   saved record speaks for it.
-  Email deliveries match on sender and subject, among the Business's newest
-  200; sender rules match on their address. Both lists are empty while email
-  receiving is off. `EmailDeliveryHit` is `{id, sender, subject, received_at,
+  Email deliveries match on sender and subject, among the newest 200 the
+  caller may read; sender rules match on their address, for a member holding
+  `manage` only. Both lists are empty while email receiving is off. `EmailDeliveryHit` is `{id, sender, subject, received_at,
   state, inbox_group}`; GET `/business/email/deliveries/{id}` opens it.
   `EmailSenderHit` is `{id, kind, value, status}`, as
   `/business/email/senders` lists it.
@@ -11642,8 +11513,13 @@ The service keeps existing grants and invitations unchanged.
 The owner may list their closed Businesses within 30 days, then reopen one
 strictly before `closed_at + 30 days`. Reopening clears `closed_at`; only grants
 that are still live regain access. Revoked and expired grants stay unavailable.
-No new invitation is required or generated. Another open Business prevents
-reopening under the existing one-open-Business-per-owner constraint.
+No new invitation is required or generated. An owner with other open Businesses
+can reopen this one. If another open Business has claimed its RNC or cédula,
+the reopen returns
+`409 business_rnc_registered`. The refusal identifies neither the holder nor
+its owner and includes no grant. The original Business stays closed. If the
+number becomes available within the reopening period, the owner can retry
+with the same command key.
 
 Close and reopen commands retain their original result per Business/key. An
 identical delayed replay returns that result without reversing a later command.
@@ -11661,8 +11537,6 @@ dependency returns `404 business_unavailable` even if it is mounted accidentally
 Only isolated tests override the dependency. Enabling requires the complete
 custody, account-deletion retention and full-purge work plus root acceptance.
 
-- `GET /business/closed-spaces` returns `{spaces: [...]}` for the authenticated
-  person, independently of the selected Business grant.
 - `POST /business/spaces/{space_id}/close` requires `Idempotency-Key` and
   `{confirmation: string}`. The body rejects extra fields and preserves exact
   whitespace and case for the domain's current-name comparison. A Business that
@@ -11671,9 +11545,9 @@ custody, account-deletion retention and full-purge work plus root acceptance.
 - `POST /business/spaces/{space_id}/reopen` requires `Idempotency-Key`.
 - Each result contains `space_id`, `name`, `closed_at` and `reopen_until`. The
   server owns the dates. Responses and domain refusals use `Cache-Control: no-store`.
-- Foreign, member, guest and missing-actor commands return the same
+- Foreign, member and missing-actor commands return the same
   `404 business_record_not_found`. Name mismatch and an invalid command key
-  return 422. Expired reopening, another open Business and conflicting command
+  return 422. Expired reopening and conflicting command
   replay return 409. Normal authentication and Business availability remain
   required when the gate is eventually opened.
 
@@ -11690,13 +11564,13 @@ is changed by this checkpoint.
 This legacy domain slice separates the default/transfer anchor from record custody.
 `spaces.current_owner_id` owns that anchor; canonical active Owner membership
 now owns ordinary Business authority. Existing financial `user_id` and
-`spaces.created_by` keep custody. A transfer requests an existing live Editar
+`spaces.created_by` keep custody. A transfer requests an existing live Administrador
 member and exact current name. It changes no authority until that same member
-accepts. Acceptance serializes with close, checks the current owner and live
-member again, promotes the recipient and leaves the former owner with read and
-prepare. The owner may cancel a pending request. No transfer email is sent.
-Receipt reading requires the current owner's own consent generation after
-transfer. Historical consent never becomes the recipient's consent.
+accepts. Acceptance serializes with close, rechecks the initiator's
+`assign_owner` permission and the recipient's live membership, promotes the
+recipient and assigns the outgoing Owner the Editor role. The initiating Owner may cancel a pending request. Transfer mail is described below.
+A member with `approve` must enable receipt reading again after transfer.
+Historical consent never becomes the recipient's consent.
 Full account-deletion custody retention, purge, mounted routes and UI remain
 unavailable until their separate acceptance evidence is complete.
 
@@ -11825,14 +11699,27 @@ Global account deletion keeps its own switch and is unchanged.
 `GET /business/owned-spaces` is the close preview. Each Business now also carries
 `member_count` (the live members who lose access on close), `reopen_until` (the
 deadline a close now would set, from the database clock) and `export_windows`.
+`has_other_owner` is true when another live Owner holds the Business; it then
+needs no transfer and the owner card offers none. The transfer request reads the
+same check: `POST /business/spaces/{space_id}/ownership-transfers` for such a
+Business answers `409 business_transfer_other_owner`, whoever the target is, and
+creates no transfer. A replay of a request made earlier still returns that
+request. Accepting reads the check too: if another Owner joined while a request
+waited, `POST /business/ownership-transfers/{transfer_id}/accept` answers the
+same `409 business_transfer_other_owner` and changes nothing. That request can
+still be declined or withdrawn.
 `members` lists every live member as `{grant_id, name, email, shown_as, eligible, reason}`;
 `name` is the profile name or `null`, and `email` stands in only without one
 (only the owner reads this list, so `shown_as` is `name`, `email`, or `member`
 for an account with no email).
 `reason` is null for an eligible member, otherwise `account_unavailable`,
-`not_editor`, `email_unconfirmed` or `owns_open_business`. Eligibility and the
-transfer request read one shared query, so a request naming an ineligible member
-still answers `409 business_transfer_target_invalid` and creates no transfer.
+`not_admin` or `email_unconfirmed`. Owning another open Business is no reason:
+a person can own several. Only an Administrador
+is eligible: an Editor or a Lector answers `not_admin`, and an Owner is not listed.
+Preview, request and acceptance use the same eligibility query. A confirmed, active
+Administrador admitted only by Business invitation can accept and become Dueño.
+A request naming an ineligible member answers `409 business_transfer_target_invalid`
+and creates no transfer.
 
 `export_windows` is a list of `{start, end}` dates. Downloaded in order through
 the unchanged `GET /business/exports` (at most 366 days each), the windows cover

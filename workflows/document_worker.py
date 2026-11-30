@@ -6,7 +6,8 @@ attempt on its row and never reads it. Every worker pulls under the same
 ``drain_seconds``. Its sweep loop also purges, at most once an hour, the
 documents that spent their days in Eliminados, and starts again, at most once
 every ten minutes, the reads a spent Business read budget left waiting.
-The same sweep sends grouped WhatsApp intake failures and expires reply state.
+The same sweep moves saved WhatsApp files' reactions, sends grouped WhatsApp
+intake replies and expires their state.
 """
 
 from __future__ import annotations
@@ -15,12 +16,20 @@ import asyncio
 import signal
 from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 
 from argus.domain.business.actions.document_purge import DocumentExpiry
 from argus.domain.connection_budget import worker_pool_max
 from argus.domain.ingestion.documents.config import load_document_job_settings
 from argus.domain.ingestion.documents.worker import DocumentWorker
+from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
 from argus.domain.ingestion.whatsapp.document_step import FailureReplyUpkeep
+from argus.domain.ingestion.whatsapp.held import HeldFileExpiry
+from argus.domain.ingestion.whatsapp.reactions import (
+    PostgresReactions,
+    SavedFiles,
+    file_state,
+)
 from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyGroups
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
@@ -67,16 +76,22 @@ async def serve() -> None:
         expiry = DocumentExpiry(
             pool, objects, every=timedelta(seconds=settings.purge_every_seconds)
         )
-        replies = FailureReplyUpkeep(PostgresReplyGroups(pool), clock=service.hub.clock)
-        upkeep = in_turn(
-            expiry.tick, ReadResume(service).tick, replies.cleanup, replies.send_due
+        replies = FailureReplyUpkeep(
+            PostgresReplyGroups(pool),
+            clock=service.hub.clock,
+            reactions=SavedFiles(PostgresReactions(pool), partial(file_state, service)),
         )
-        await DocumentWorker(service, settings, upkeep).run(stop)
+        upkeep = in_turn(
+            expiry.tick, ReadResume(service).tick, replies.cleanup,
+            HeldFileExpiry(pool, objects, clock=service.hub.clock).tick,
+        )
+        await DocumentWorker(service, settings, upkeep, scheduled_upkeep=replies.send_due).run(stop)
 
 
 def main() -> None:
     configure_logging()
     validate_hosted_openrouter_configuration()
+    validate_whatsapp_startup(webhook=False)
     asyncio.run(serve())
 
 

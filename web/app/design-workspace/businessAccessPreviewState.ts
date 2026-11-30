@@ -1,13 +1,23 @@
 import type { TFunction } from "i18next";
+import type { BusinessPermission } from "@/lib/business-api";
 import type { AccessRoleOption } from "./AccessRolePicker";
 
 export const accessRoles = ["owner", "admin", "editor", "viewer"] as const;
 export type AccessRole = typeof accessRoles[number];
 export const defaultInvitationRole: AccessRole = "viewer";
-const offeredRoles: readonly AccessRole[] = ["owner", "viewer"];
-/** Every role stays visible; only the ones the pilot offers can be picked. */
-export function accessRoleOptions(t: TFunction, canAssignOwner: boolean): AccessRoleOption[] {
-  return accessRoles.map(role => ({value:role,label:t(`workspace_setup_preview.permission_${role}`),description:t(`workspace_setup_preview.permission_${role}_detail`),disabled:!offeredRoles.includes(role)||(role === "owner"&&!canAssignOwner)}));
+const invitationPermission: Record<AccessRole, BusinessPermission> = { owner: "assign_owner", admin: "manage", editor: "manage", viewer: "manage" };
+export function accessRoleOptions(
+  t: TFunction,
+  permissions: readonly BusinessPermission[] | undefined,
+  editingMember = false,
+): AccessRoleOption[] {
+  return accessRoles
+    .filter(role => permissions?.includes(editingMember ? "manage" : invitationPermission[role]))
+    .map(role => ({
+      value: role,
+      label: t(`workspace_setup_preview.permission_${role}`),
+      description: t(`workspace_setup_preview.permission_${role}_detail`),
+    }));
 }
 /** Who has access changed: the open Acceso list reads it again, live or in the sample. */
 export const businessAccessChangedEvent = "business-access-changed";
@@ -76,7 +86,7 @@ export function accessActionGuard(snapshot: ReturnType<typeof readAccessPreview>
   if (!actor || !["owner", "admin"].includes(actor.permission)) return "owner_only";
   const target = [...snapshot.members, ...snapshot.pending].find(person => person.email === emailKey(action.email));
   if (!target) return "missing";
-  if ((target.permission === "owner" || (action.kind === "role" && action.permission === "owner")) && actor.permission !== "owner") return "owner_only";
+  if ((target.permission === "owner" || (target.status === "pending" && action.kind === "role" && action.permission === "owner")) && actor.permission !== "owner") return "owner_only";
   if (target.status === "granted" && target.permission === "owner" && (action.kind === "remove" || (action.kind === "role" && action.permission !== "owner")) && snapshot.members.filter(person => person.permission === "owner").length <= 1) return "last_owner";
   if (target.status === "granted" && target.email === emailKey(actor.email)) return "self";
   if ((action.kind === "cancel" || action.kind === "resend") && target.status !== "pending") return "missing";

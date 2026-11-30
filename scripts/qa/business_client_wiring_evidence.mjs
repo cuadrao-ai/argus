@@ -35,7 +35,7 @@ const grants = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb
 const permissions = ["read", "prepare", "approve", "manage", "download", "export", "assign_owner"];
 const profiles = new Map(ids.map((id, index) => [id, { space_id: id, name: index ? "Taller Sol" : "Colmado Luna", country: "DO", currency: "DOP", revision: 1, details: { address: index ? "Calle Sol 8" : "Calle Luna 12", province: "Distrito Nacional", municipality: "Santo Domingo", email: "contacto@example.test", phone: "809 555 0100", website: "https://negocio.example.test", description: "Negocio de muestra" }, appearance: { kind: "avatar", token: index ? "gold" : "teal", mark: "initials" }, image: null }]));
 const access = { grants: [{ id: grants[0], email: "pilot@example.test", display_name: "José de muestra", business_role: "owner", permissions, owner: true, capabilities: ["read", "prepare", "approve"], created_at: "2026-10-01T12:00:00Z" }, { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", email: "equipo@example.test", display_name: "Persona de muestra", business_role: "editor", permissions: ["read", "prepare", "download", "export"], owner: false, capabilities: ["read", "prepare"], created_at: "2026-10-02T12:00:00Z" }], invites: [] };
-let invitations = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", space_id: "44444444-4444-4444-8444-444444444444", name: "Taller Invitado", requested_role: "admin", expires_at: "2026-11-02T12:00:00Z" }];
+let invitations = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", kind: "invitation_received", business_id: "44444444-4444-4444-8444-444444444444", business_name: "Taller Invitado", requested_role: "admin", unread: true }];
 let config = { profileRefused:false,refuseInvitation:false,accessRefreshFailure:false, profileFailure: false, conflict: false, appearanceFailure: false, role: "owner", acceptFailure: false };
 let creates = 0;
 const history = [];
@@ -72,7 +72,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: fixturePort, async fetch
     return json({ asset_id: asset, width: 64, height: 32, source_url: fixtureOrigin + "/assets/" + asset, rendered_url: null });
   }
   if (path === "/me")
-    return json({ user: { id: "mock-auth-user", email: "pilot@example.test", username: null, display_name: "José de muestra", preferred_name: "José", language: "es-419", locale: "es-419", country: "DO", currency: "DOP", avatar_theme: "teal", onboarding: { completed: true, stage: "completed", language_confirmed: true, primary_goal: null } }, account_kind: "registered", guest: null, capabilities: { can_manage_account: true, can_submit_feedback: true, can_create_additional_conversation: true, can_manage_conversation: true, can_save_decision: true, can_use_omnisearch: true, can_search_current_workspace: true, can_use_grounded_discovery: false }, public_account_access_enabled: true });
+    return json({ user: { id: "mock-auth-user", email: "pilot@example.test", username: null, display_name: "José de muestra", preferred_name: "José", language: "es-419", locale: "es-419", country: "DO", currency: "DOP", avatar_theme: "teal", onboarding: { completed: true, stage: "completed", language_confirmed: true, primary_goal: null } }, account_kind: "registered", capabilities: { can_manage_account: true, can_submit_feedback: true, can_create_additional_conversation: true, can_manage_conversation: true, can_save_decision: true, can_use_omnisearch: true, can_search_current_workspace: true, can_use_grounded_discovery: false }, public_account_access_enabled: true });
   if (path === "/conversations")
     return json({ items: [], next_cursor: null });
   if (path === "/business/consent")
@@ -159,10 +159,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: fixturePort, async fetch
   if (path.startsWith("/business/access/grants/") && request.method === "PATCH") {
     const body = await request.json();
     const person = access.grants.find((person) => person.id === path.split("/").at(-1));
-    if (["owner", "admin"].includes(body.role))
-      access.invites.push({ id: crypto.randomUUID(), email: person.email, requested_role: body.role, state: "pending", created_at: "2026-10-26T12:00:00Z", expires_at: "2026-11-02T12:00:00Z" });
-    else
-      person.business_role = body.role;
+    person.business_role = body.role;
     return json(access);
   }
   if (path.startsWith("/business/access/") && request.method === "DELETE") {
@@ -171,8 +168,12 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: fixturePort, async fetch
     access.invites = access.invites.filter((invite) => invite.id !== target);
     return new Response(null, { status: 204, headers });
   }
-  if (path === "/business/invitations")
-    return json(invitations);
+  if (path === "/business/notifications")
+    return json({ items: invitations, unread_count: invitations.filter((item) => item.unread).length });
+  if (path === "/business/notifications/read") {
+    invitations = invitations.map((item) => ({ ...item, unread: false }));
+    return json({ updated: invitations.length });
+  }
   if (path.endsWith("/accept")) {
     if (config.acceptFailure)
       return json({ code: "business_invitation_expired" }, 409);
@@ -186,7 +187,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: fixturePort, async fetch
     invitations = [];
     return json({ space_id: body.space_id, grant_id: grant });
   }
-  if (path === "/business/owned-spaces" || path === "/business/closed-spaces")
+  if (path === "/business/owned-spaces")
     return json({ spaces: [] });
   if (path === "/business/search/recents")
     return json({ items: [] });
@@ -266,9 +267,9 @@ try{
  await expect(members.getByText("equipo@example.test",{exact:true})).toBeVisible();
  for(const width of [390,768,1440]){await page.setViewportSize({width,height:1000});await page.waitForTimeout(180);await capture(`MOCK-access-${width}`);}
  await page.getByRole("combobox",{name:/Acceso de equipo@example.test/}).click();await page.getByRole("option",{name:/Administrador/}).click();
- await expect(page.getByText("Invitación creada. Todavía no tiene acceso; falta que acepte la invitación.",{exact:true})).toBeVisible();
- await expect(members.getByRole("combobox",{name:/Acceso de equipo@example.test/})).toContainText("Editor");
- record("Admin promotion keeps the existing membership pending recipient acceptance");
+ await expect(members.getByRole("combobox",{name:/Acceso de equipo@example.test/})).toContainText("Administrador");
+ await expect(page.getByTestId("business-access-preview").locator("details")).toHaveCount(0);
+ record("the existing member has the selected role immediately and no new invitation");
  await page.getByRole("button",{name:"Invita a un colaborador",exact:true}).click();await page.getByLabel("Correo electrónico",{exact:true}).fill("nueva@example.test");
  await page.getByRole("combobox",{name:/Acceso Editor/}).click();await page.getByRole("option",{name:/Lector/}).click();await page.getByRole("button",{name:"Enviar invitaciones",exact:true}).click();
  await expect(page.getByText("No pudimos confirmar el envío del correo. Revisa su estado antes de volver a intentarlo.",{exact:true})).toBeVisible();await capture("MOCK-invitation-uncertain-1440");

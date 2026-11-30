@@ -15,7 +15,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const titles = {
   inbox: "business.inbox.title",
-  transactions: "business.transactions.title",
+  transactions: "business.nav.transactions",
   activity: "business.nav.activity",
   invoicing: "business.invoicing_preview.title",
   business: "business.settings.title",

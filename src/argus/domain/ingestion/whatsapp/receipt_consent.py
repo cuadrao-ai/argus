@@ -1,11 +1,9 @@
-"""The owner's permission to read the receipts they send by WhatsApp."""
+"""The model route that reads receipts sent by WhatsApp, email or upload."""
 
 from __future__ import annotations
 
 from typing import Any
-from uuid import UUID
 
-from argus.domain.ingestion.whatsapp.ai_consent import AIConsentStore
 from argus.llm.openrouter import resolve_openrouter_model
 
 
@@ -16,13 +14,3 @@ def receipt_provider_route() -> dict[str, Any]:
     if not model:
         raise ValueError("no receipt reading model is configured")
     return {"gateway": "openrouter", "interpretation": [{"model": model}], "reply": []}
-
-
-def receipt_consent_store(pool) -> AIConsentStore:  # noqa: ANN001
-    return AIConsentStore(pool, receipt_provider_route)
-
-
-def receipt_reading_enabled(store: AIConsentStore, owner_id: str) -> bool:
-    """True only while the owner's permission is on, current and unrevoked."""
-
-    return bool(store.status(UUID(owner_id))["enabled"])

@@ -2,7 +2,9 @@ import { z } from "zod";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
+import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
+import { parseRetryAfterDelaySeconds } from "./retry-after";
 import type { IdentityAppearance, IdentityCrop } from "./identity-appearance";
 
 const crop = z.object({ mode: z.enum(["fit", "fill"]), zoom: z.number().min(1).max(4), x: z.number().min(-1).max(1), y: z.number().min(-1).max(1) });
@@ -16,19 +18,31 @@ type Scope = { selection: string | null; grant: string | null; userId?:string };
 const currentScope = (): Scope => ({ selection: getChosenGrant(), grant: getChosenGrant() });
 
 /** Pin both the selected context and the header before auth resolves. A late reply cannot update another Business. */
-export async function businessSettingsRequest<T>(path: string, options: RequestInit = {}, scope = currentScope()): Promise<T> {
+export async function businessSettingsRequest<T>(path: string, options: RequestInit & { businessRead?: BusinessReadScope } = {}, scope = currentScope()): Promise<T> {
+  const { businessRead, ...requestOptions } = options;
+  const report = businessRead && onBusinessReadFailure(businessRead, scope.grant);
   const generation = browserAuthGeneration();
   const check = () => { options.signal?.throwIfAborted(); requireBrowserAuthGeneration(generation); if (getChosenGrant() !== scope.selection) throw new Error("Business selection changed"); };
   const auth = await authenticatedRequestHeaders(scope.userId);
   check();
   const headers = argusApiRequestHeaders(options.headers, auth, scope.grant);
-  const response = await fetch(`${CUADRAO_API_BASE_URL}${path}`, { ...options, headers, credentials: "include", cache: "no-store" });
+  const response = await fetch(`${CUADRAO_API_BASE_URL}${path}`, { ...requestOptions, headers, credentials: "include", cache: "no-store" });
   check();
   const text = await response.text();
   const body = text ? JSON.parse(text) : undefined;
   check();
   if (!response.ok) {
-    throw Object.assign(new Error("Business settings unavailable"), { status: response.status, code: body.code ?? "unknown", requestId: serverRequestId(response, body), fieldErrors: body.context?.field_errors });
+    const grant = body?.context?.existing_grant_id;
+    const error = Object.assign(new Error("Business settings unavailable"), {
+      status: response.status,
+      code: body?.code ?? "unknown",
+      requestId: serverRequestId(response, body ?? {}),
+      context: typeof grant === "string" ? { existing_grant_id: grant } : undefined,
+      fieldErrors: body?.context?.field_errors,
+      retryAfterSeconds: parseRetryAfterDelaySeconds(response.headers.get("Retry-After")),
+    });
+    report?.(error);
+    throw error;
   }
   return body;
 }
@@ -48,7 +62,9 @@ function selectedProfile(value:unknown,id:string){
   return saved;
 }
 export async function getBusinessProfile(id: string, signal?: AbortSignal, scope?: Scope): Promise<BusinessProfile> {
-  return selectedProfile(await businessSettingsRequest(profilePath(id), { signal }, scope),id);
+  // Creation can read the new Business before the viewer has switched to it.
+  const businessRead = scope && scope.grant !== scope.selection ? undefined : "resource";
+  return selectedProfile(await businessSettingsRequest(profilePath(id), { signal, businessRead }, scope), id);
 }
 export async function saveBusinessProfile(id: string, patch: BusinessProfilePatch, key: string, scope?: Scope): Promise<BusinessProfile> {
   const result = selectedProfile(await businessSettingsRequest(profilePath(id), { method: "PATCH", headers: { "Idempotency-Key": key }, body: JSON.stringify(patch) }, scope),id);

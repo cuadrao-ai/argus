@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-11-29-whatsapp-reactions",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "a8420fcb8285168887c65c1eee77f77abe6b33d3",
+  "versions_sha256": "7b0fd74cd3b787262a250e8e73aae1924768d87e514f6fe2b59ef4dc95d5114c",
+  "issued_at": "2026-11-30T00:24:06Z",
+  "expires_at": "2026-12-01T00:24:06Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-11-29 the WhatsApp reactions build (#2562, \"go ahead and do the eyes, checkmark work\"), merged as PR 2571. Applies 20261129220223 (whatsapp_file_reactions: four nullable columns, one check, one partial index, one erase trigger; additive) to staging skedzwocnmrhfigiwyzi ahead of the next staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}

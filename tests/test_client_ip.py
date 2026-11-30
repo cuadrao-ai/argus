@@ -11,11 +11,6 @@ from argus.api.client_ip import (
     resolve_client_ip,
     trusted_client_ip_header_name,
 )
-from argus.api.guest_access import client_identity
-from argus.domain.visitor_usage import (
-    guest_session_compute_key,
-    registered_account_usage_key,
-)
 from starlette.requests import Request
 
 
@@ -63,7 +58,6 @@ def test_helper_uses_trusted_header_and_ignores_xff() -> None:
         peer="192.0.2.10",
     )
     assert resolve_client_ip(request) == "203.0.113.50"
-    assert client_identity(request) == "203.0.113.50"
 
 
 def test_helper_ignores_xff_when_trusted_header_is_absent() -> None:
@@ -77,22 +71,6 @@ def test_helper_ignores_xff_when_trusted_header_is_absent() -> None:
 def test_helper_falls_back_to_unknown_without_peer_or_trusted_header() -> None:
     request = _request(headers={"X-Forwarded-For": "198.51.100.1"}, peer=None)
     assert resolve_client_ip(request) == "unknown"
-
-
-def test_session_compute_key_is_the_authenticated_guest_id() -> None:
-    assert (
-        guest_session_compute_key("00000000-0000-4000-8000-000000000051")
-        == "session:00000000-0000-4000-8000-000000000051"
-    )
-    assert guest_session_compute_key("  ") == "session:unknown"
-
-
-def test_registered_compute_key_is_the_signed_in_account_id() -> None:
-    assert (
-        registered_account_usage_key("00000000-0000-0000-0000-000000000001")
-        == "user:00000000-0000-0000-0000-000000000001"
-    )
-    assert registered_account_usage_key("  ") == "user:unknown"
 
 
 def test_configured_header_is_the_only_trusted_read(monkeypatch) -> None:

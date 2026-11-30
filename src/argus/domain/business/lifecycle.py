@@ -8,9 +8,11 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from psycopg import Connection
+from psycopg.errors import UniqueViolation
 from psycopg_pool import ConnectionPool
 
 from argus.domain.business.people import person_name
+from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
 from argus.domain.business.space_name import typed_name
 
 REOPEN_WINDOW = timedelta(days=30)
@@ -126,7 +128,7 @@ class PostgresBusinessLifecycle:
         access = PostgresAccessStore(self._pool)
         result = []
         for space in access.spaces_for(owner_id):
-            if space.role != "owner":
+            if "assign_owner" not in space.permissions:
                 continue
             grants = access.list(space.space_id, owner_id).grants
             with self._pool.connection() as db, db.transaction():
@@ -156,6 +158,7 @@ class PostgresBusinessLifecycle:
                             "reason": found[1],
                         }
                     )
+                has_other_owner = self.other_owner_holds(db, space.space_id, owner_id)
                 now = db.execute("select clock_timestamp()").fetchone()[0]
             # History loads outside the owner and Business locks above.
             with self._pool.connection() as db:
@@ -165,6 +168,7 @@ class PostgresBusinessLifecycle:
                     "space_id": space.space_id,
                     "name": space.name,
                     "grant_id": space.grant_id,
+                    "has_other_owner": has_other_owner,
                     "member_count": len(members),
                     "reopen_until": now + REOPEN_WINDOW,
                     "export_windows": export_windows(*history),
@@ -172,6 +176,17 @@ class PostgresBusinessLifecycle:
                 }
             )
         return tuple(result)
+
+    @staticmethod
+    def other_owner_holds(db: Connection, space_id: str, owner_id: str) -> bool:
+        """Another live Dueño holds the Business, so it needs no transfer."""
+        return db.execute(
+            "select exists(select 1 from public.business_client_grants g"
+            " where g.space_id=%s and g.grantee_id<>%s and g.business_role='owner'"
+            " and g.revoked_at is null"
+            " and (g.expires_at is null or g.expires_at>clock_timestamp()))",
+            (space_id, owner_id),
+        ).fetchone()[0]
 
     def _export_history(
         self, db: Connection, space_id: str
@@ -206,20 +221,6 @@ class PostgresBusinessLifecycle:
                 (custodian, space_id),
             ).fetchall()
         return activities, drafts
-
-    def closed_spaces(self, owner_id: str) -> tuple[LifecycleResult, ...]:
-        with self._pool.connection() as connection:
-            rows = connection.execute(
-                "select s.id::text,s.name,s.closed_at from public.spaces s"
-                " join public.business_client_grants g on g.space_id=s.id"
-                " join auth.users u on u.id=g.grantee_id"
-                " where g.grantee_id=%s and g.business_role='owner' and g.revoked_at is null and s.kind='business'"
-                " and s.closed_at>clock_timestamp()-%s"
-                " and coalesce(u.is_anonymous,false)=false"
-                " order by s.closed_at desc,s.id",
-                (owner_id, REOPEN_WINDOW),
-            ).fetchall()
-        return tuple(LifecycleResult(*row) for row in rows)
 
     def _command(
         self,
@@ -257,20 +258,6 @@ class PostgresBusinessLifecycle:
                 reopened_from = closed_at
                 if closed_at is not None and now >= closed_at + REOPEN_WINDOW:
                     raise BusinessLifecycleError("business_reopen_expired")
-                if connection.execute(
-                    "select 1 from public.spaces where current_owner_id=%s and id<>%s"
-                    " and kind='business' and closed_at is null and business_legacy_default"
-                    " and (select business_legacy_default from public.spaces where id=%s)",
-                    (
-                        connection.execute(
-                            "select current_owner_id from public.spaces where id=%s",
-                            (space_id,),
-                        ).fetchone()[0],
-                        space_id,
-                        space_id,
-                    ),
-                ).fetchone():
-                    raise BusinessLifecycleError("business_already_open")
                 closed_at = None
             if action == "close":
                 connection.execute(
@@ -278,10 +265,17 @@ class PostgresBusinessLifecycle:
                     " where space_id=%s and status='pending'",
                     (space_id,),
                 )
-            connection.execute(
-                "update public.spaces set closed_at=%s where id=%s",
-                (closed_at, space_id),
-            )
+            try:
+                connection.execute(
+                    "update public.spaces set closed_at=%s where id=%s",
+                    (closed_at, space_id),
+                )
+            except UniqueViolation as error:
+                from argus.domain.business.fiscal_profile import OPEN_BUSINESS_RNC_INDEX
+
+                if action == "reopen" and error.diag.constraint_name == OPEN_BUSINESS_RNC_INDEX:
+                    raise BusinessLifecycleError("business_rnc_registered") from None
+                raise
             connection.execute(
                 "insert into public.business_lifecycle_commands"
                 " (space_id,owner_id,idempotency_key,action,confirmation,result_closed_at,result_name)"
@@ -319,15 +313,17 @@ class PostgresBusinessLifecycle:
             " where id=%s and kind='business' for update",
             (space_id,),
         ).fetchone()
+        grant = connection.execute(
+            "select business_role from public.business_client_grants where space_id=%s"
+            " and grantee_id=%s and revoked_at is null"
+            " and (expires_at is null or expires_at>clock_timestamp())"
+            " and 'read'=any(capabilities) for share",
+            (space_id, owner_id),
+        ).fetchone()
         if (
             row is None
-            or not connection.execute(
-                "select 1 from public.business_client_grants where space_id=%s"
-                " and grantee_id=%s and business_role='owner' and revoked_at is null"
-                " and (expires_at is null or expires_at>clock_timestamp())"
-                " and 'read'=any(capabilities)",
-                (space_id, owner_id),
-            ).fetchone()
+            or grant is None
+            or "assign_owner" not in ROLE_PERMISSIONS[BusinessRole(grant[0])]
         ):
             raise BusinessLifecycleError("business_record_not_found")
         return row

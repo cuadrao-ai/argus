@@ -12,7 +12,7 @@ from argus.api.business_drafts import (
     DraftContext,
     action_problem,
     require_drafts,
-    with_source_channels,
+    with_review_note,
 )
 from argus.api.business_receipt_activity import counts_now
 from argus.api.business_schemas import (
@@ -148,10 +148,9 @@ def _run(request, response, context, draft_id, command=None, key=None):
             or dossier.approval_result.activity_id != result.activity_id
         ):
             raise ActionError("stale_version", "stale_version")
-        return with_source_channels(
+        return with_review_note(
             dossier,
             space_id=str(actor.actor.space_id),
-            owner_id=actor.owner_id,
             service=context.service,
         )
     except ActionError as error:
@@ -232,8 +231,8 @@ def mark_personal(
     context: Annotated[DraftContext, Depends(require_drafts)],
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
-    """The owner or anyone holding prepare marks the receipt as personal or
-    takes the mark back; a read-only grant is refused."""
+    """Anyone holding prepare marks an open receipt as personal or takes the
+    mark back. On an accepted record the mark needs approve."""
 
     return _run(
         request, response, context, draft_id, body, _key(request, idempotency_key)
@@ -302,7 +301,7 @@ def approve_listos(
     counts: Counts,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
-    """The owner approves a named list of Listos receipts. Each one runs alone
+    """A member with approve can accept a named list of Listos receipts. Each one runs alone
     on the approval path, and the answer holds one result per item in the order
     named. Replaying the key repeats each item's answer."""
 

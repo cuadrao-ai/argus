@@ -9,6 +9,7 @@ from hashlib import sha256
 from typing import Any
 
 import pytest
+from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.actions import BusinessActions
 from argus.domain.business.authority import ActionError
 from argus.domain.business.spaces import PostgresSpaceStore
@@ -19,7 +20,6 @@ from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionRes
 from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
-from argus.domain.ingestion.whatsapp.replies import compose_reply
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 
 from tests import test_business_actions_postgres as shared
@@ -29,6 +29,7 @@ from tests.document_reads_support import read_receipt
 from tests.document_sources_support import source_objects
 from tests.ingestion import whatsapp_cases as cases
 from tests.ingestion.whatsapp_support import ALICE_PHONE, RECEIPT_PNG, Media
+from tests.test_business_lifecycle_postgres import world as transfer_world  # noqa: F401
 
 actions = shared.actions
 users = shared.users
@@ -141,6 +142,7 @@ def _rig(actions, users):  # noqa: ANN001, ANN202
         alice=owner,
         bob=users["other"],
         spaces=PostgresSpaceStore(pool),
+        access=PostgresAccessStore(pool),
     )
     return world, extractor
 
@@ -173,15 +175,15 @@ async def test_a_whatsapp_receipt_is_read_through_the_owners_grant(actions, user
 
 
 @pytest.mark.asyncio
-async def test_the_acknowledgement_is_the_only_reply_for_a_completed_read(  # noqa: ANN201
+async def test_a_completed_read_sends_no_per_file_reply(  # noqa: ANN201
     actions,
     users,  # noqa: ANN001
 ):
     world, extractor = _rig(actions, users)
     connection_id = await _capture(world)
     replies = world.transport.bodies()
-    assert len(replies) == 2
-    assert replies[-1] == compose_reply("captured_reading", language="es-419")
+    assert len(replies) == 1
+    assert world.transport.read_ids() == ["wamid.READ-PG"]
     await read_receipt(world.documents, world.alice, connection_id)
     assert extractor.calls == 1
     assert _draft(world, connection_id).status == "review_ready"
@@ -214,7 +216,7 @@ async def test_only_the_receiving_owner_can_be_the_actor(actions, users):  # noq
 
 
 @pytest.mark.asyncio
-async def test_a_read_that_cannot_start_waits_saved_with_its_reason(  # noqa: ANN201
+async def test_authority_refusal_after_eligibility_keeps_the_original_private(  # noqa: ANN201
     actions,
     users,
     monkeypatch,  # noqa: ANN001
@@ -225,20 +227,22 @@ async def test_a_read_that_cannot_start_waits_saved_with_its_reason(  # noqa: AN
         raise ActionError("permission_denied", "business_permission_denied")
 
     monkeypatch.setattr(BusinessActions, "resolve_actor", refused)
-    connection_id = await _capture(world)
-    draft = _draft(world, connection_id)
-    assert (draft.status, draft.error_code) == ("saved", "business_permission_denied")
+    from argus.domain.ingestion.whatsapp.held import held_files
+
+    await world.link(world.alice, ALICE_PHONE)
+    media = "700000000000201"
+    world.graph.media[media] = Media(RECEIPT_PNG, "image/png")
+    await world.deliver(cases.image(media, "wamid.LATE-REFUSAL"))
+    [held] = held_files(world.documents.store).list_for_user(world.alice)
+    assert held.reason == "no_eligible_business"
+    assert held.connection_id == world.record("wamid.LATE-REFUSAL").connection_id
     assert extractor.calls == 0
 
 
 @pytest.mark.asyncio
-async def test_a_read_refused_by_the_owners_own_grant_records_the_literal_code(
+async def test_loss_of_prepare_while_staging_holds_the_receipt_privately(
     actions, users, monkeypatch
 ):  # noqa: ANN001
-    """No fake: the owner's grant loses prepare in the table the authority
-    reads, so the read cannot start, and the saved draft records
-    ``business_permission_denied``."""
-
     world, extractor = _rig(actions, users)
     _, context, _ = actions
     documents = world.documents
@@ -261,7 +265,49 @@ async def test_a_read_refused_by_the_owners_own_grant_records_the_literal_code(
         return outcome
 
     monkeypatch.setattr(documents, "upload", revoke_after_save)
-    connection_id = await _capture(world)
-    draft = _draft(world, connection_id)
-    assert (draft.status, draft.error_code) == ("saved", "business_permission_denied")
+    await world.link(world.alice, ALICE_PHONE)
+    media_id = "700000000000201"
+    world.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
+    await world.deliver(cases.image(media_id, "wamid.READ-DEMOTED"))
+    record = world.record("wamid.READ-DEMOTED")
+    from argus.domain.ingestion.whatsapp.held import held_files
+
+    [held] = held_files(documents.store).list_for_user(world.alice)
+    assert (record.status, record.connection_id) == ("captured", held.connection_id)
+    assert held.reason == "no_eligible_business"
+    row = documents.hub.connections.get_any_scope(user_id=world.alice, connection_id=held.connection_id)
+    assert row.scope == cases.PERSONAL
+    assert not documents.store.job(user_id=world.alice, connection_id=held.connection_id)
     assert extractor.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_after_transfer_the_new_owners_number_captures_in_the_same_business(
+    transfer_world,  # noqa: ANN001, F811
+) -> None:
+    from argus.domain.business.transfer import PostgresBusinessTransfer
+    from argus.domain.owner_scope import BusinessSpace
+
+    from tests.test_business_transfer_postgres import _request
+    from tests.test_whatsapp_intake_postgres import _world
+
+    pool, space, people, _, _ = transfer_world
+    request = _request(transfer_world)
+    PostgresBusinessTransfer(pool).accept(
+        actor_id=people["other"], transfer_id=request.id
+    )
+    world = _world(pool, {"owner": people["other"], "other": people["owner"]})
+    await world.link(world.alice, ALICE_PHONE)
+    media_id = "700000000000201"
+    world.graph.media[media_id] = Media(RECEIPT_PNG, "image/png")
+    await world.deliver(cases.image(media_id, "wamid.AFTER-TRANSFER"))
+    record = world.record("wamid.AFTER-TRANSFER")
+    assert (record.status, record.destination_owner_id) == ("captured", world.alice)
+    stored = world.documents.hub.connections.get(
+        user_id=people["owner"],
+        connection_id=record.connection_id,
+        scope=BusinessSpace(space.id),
+    )
+    assert stored.id in world.store.captured_connections(
+        destination_owner_id=people["owner"]
+    )

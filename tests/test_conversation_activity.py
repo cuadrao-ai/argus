@@ -6,12 +6,16 @@ from unittest.mock import MagicMock
 
 import pytest
 from argus.api import state as api_state
-from argus.api.business_spaces import business_spaces, configure_business_spaces
+from argus.api.business_spaces import (
+    business_access,
+    business_spaces,
+    configure_business_access,
+    configure_business_spaces,
+)
 from argus.api.conversation_activity import _as_datetime
-from argus.api.dependencies import current_user
-from argus.api.guest_access import guest_account_context, store_account_context
 from argus.api.main import app
 from argus.api.schemas import BacktestRun, ConversationActivity, EvidenceArtifact
+from argus.domain.business.access import InMemoryAccessStore
 from argus.domain.business.spaces import InMemorySpaceStore
 from argus.domain.conversation_activity import (
     ActivityReadState,
@@ -22,12 +26,10 @@ from argus.domain.conversation_activity import (
     encode_attention_cursor,
     project_conversation_activity,
 )
-from argus.domain.guest_workspaces import GuestWorkspace
 from argus.domain.supabase_conversation_activity import (
     SupabaseConversationActivityMixin,
 )
 from faker import Faker
-from fastapi import Request
 from fastapi.testclient import TestClient
 
 from tests.conversation_activity_job_scenarios import (
@@ -518,9 +520,13 @@ def test_supabase_activity_gateway_mutation_passes_verified_source_identity() ->
 def business_conversation_scope(monkeypatch):
     monkeypatch.setenv("CUADRAO_BUSINESS_CHAT_ENABLED", "true")
     previous = business_spaces()
-    configure_business_spaces(InMemorySpaceStore())
+    previous_access = business_access()
+    access = InMemoryAccessStore()
+    configure_business_spaces(InMemorySpaceStore(access))
+    configure_business_access(access)
     yield
     configure_business_spaces(previous)
+    configure_business_access(previous_access)
 
 
 def _api_client() -> TestClient:
@@ -528,7 +534,9 @@ def _api_client() -> TestClient:
     client.post("/api/v1/dev/reset")
     spaces = business_spaces()
     assert spaces is not None
-    spaces.create(api_state.store.get_or_create_dev_user().id, "Business")
+    user_id = api_state.store.get_or_create_dev_user().id
+    space, _ = spaces.create(user_id, "Business")
+    business_access().ensure_owner_grant(space.id, user_id)
     return client
 
 
@@ -746,44 +754,6 @@ def test_activity_endpoints_hide_deleted_foreign_and_unowned_memory_tasks() -> N
         response = client.get(f"/api/v1/conversations/{conversation_id}/activity")
         assert response.status_code == 404
         assert response.json()["code"] == "not_found"
-
-
-def test_guest_cannot_mark_unread() -> None:
-    client = _api_client()
-    conversation = client.post("/api/v1/conversations", json={}).json()[
-        "conversation"
-    ]
-    user = api_state.store.get_or_create_dev_user()
-    workspace = GuestWorkspace(
-        user_id=user.id,
-        conversation_id=conversation["id"],
-        status="active",
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
-        claimed_by=None,
-        claimed_at=None,
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
-    )
-
-    def _guest_user(request: Request):
-        store_account_context(request, guest_account_context(workspace))
-        return user
-
-    app.dependency_overrides[current_user] = _guest_user
-    try:
-        allowed = client.patch(
-            f"/api/v1/conversations/{conversation['id']}/activity",
-            json={"action": "mark_read", "through_attention_cursor": None},
-        )
-        response = client.patch(
-            f"/api/v1/conversations/{conversation['id']}/activity",
-            json={"action": "mark_unread"},
-        )
-    finally:
-        app.dependency_overrides.pop(current_user, None)
-
-    assert allowed.status_code == 200
-    assert response.status_code == 403
 
 
 def test_memory_succeeded_job_checks_until_finalized_run_can_hydrate() -> None:

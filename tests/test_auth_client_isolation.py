@@ -131,17 +131,14 @@ def test_each_auth_call_carries_only_the_public_key(fake_auth) -> None:
     _login(gateway, "alice@example.com")
     _login(gateway, "bob@example.com")
     gateway.signup(email="carol@example.com", password="password-1", captcha_token="c")
-    gateway.resend_signup_confirmation(email="carol@example.com", captcha_token="c")
-    gateway.sign_in_anonymously(captcha_token="c", language="en")
 
-    assert [r["authorization"] for r in fake.requests] == [PUBLIC_AUTHORIZATION] * 5
+    assert [r["authorization"] for r in fake.requests] == [PUBLIC_AUTHORIZATION] * 3
 
 
 def test_argus_never_refreshes_a_session_it_returned(fake_auth) -> None:
     fake, gateway = fake_auth
 
     _login(gateway, "alice@example.com")
-    gateway.sign_in_anonymously(captcha_token="c", language="en")
     time.sleep(3)
 
     assert fake.grants("refresh_token") == []

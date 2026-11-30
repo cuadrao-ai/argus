@@ -12,7 +12,7 @@ from argus.domain.ingestion.plaid.connector import PlaidConnector
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.owner_scope import PERSONAL
 
-from tests.ingestion.conftest import ALICE, BOB, GUEST, bearer
+from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
 from tests.ingestion.plaid_fakes import PUBLIC_TOKEN, FakePlaid, page, txn
 from tests.ingestion.shortcuts_support import EVENTS, enroll, tap
 
@@ -152,7 +152,7 @@ def test_imports_are_private_and_versioned(client, plaid):  # noqa: ANN001, F811
     [event] = client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
     assert client.get(IMPORTS, headers=bearer(BOB)).json()["items"] == []
     assert client.get(f"{IMPORTS}/{event['id']}", headers=bearer(BOB)).status_code == 404
-    assert client.get(IMPORTS, headers=bearer(GUEST)).status_code == 403
+    assert client.get(IMPORTS, headers=bearer(ANONYMOUS_TOKEN)).status_code == 401
     stale = client.post(
         f"{IMPORTS}/{event['id']}/dismiss",
         json={"version": event["version"] + 5},

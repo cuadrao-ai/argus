@@ -9,7 +9,7 @@ export function RemovedMemberScreen({ onReturn }: { onReturn: () => void }) {
   return (
     <BrandedStatusScreen
       testId="removed-member-screen"
-      title={t("auth.screen.removed_title", "You do not have access to this business.")}
+      title={<span role="alert">{t("business.lifecycle.errors.business_unavailable")}</span>}
       actionLabel={t("auth.screen.go_to_businesses", "Go to my businesses")}
       onAction={onReturn}
     />

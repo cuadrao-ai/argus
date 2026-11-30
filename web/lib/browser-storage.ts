@@ -45,8 +45,6 @@ export const STORAGE_REGISTRY = {
   // Whether every switch shows its Sí and No words, until the account keeps the choice.
   "cuadrao:switch_labels": "appearance",
   "argus:command_palette_layout": "layout",
-  "argus:guest-hint:confirmation:v1": "tips",
-  "argus:guest-hint:result:v1": "tips",
   "argus:feedback-ask:v1": "tips",
   "argus.memoryOptOutConversations.v1": "temporary",
   "argus:daily-cap-notice:v1": "temporary",
@@ -57,6 +55,8 @@ export const STORAGE_REGISTRY = {
   // The last few Business searches that led to a record, per Business, on this device only.
   "cuadrao:business_recent_searches:v1": "layout",
   "cuadrao:business_creation:v1": "temporary",
+  // The Business invitation an email link pointed at, until it is answered.
+  "cuadrao:pending_invite:v1": "temporary",
   "cuadrao:invoice_commands:v1": "temporary",
   "cuadrao:receipt_rotations:v1": "layout",
   // Which Bandeja columns show, their order and the row height.

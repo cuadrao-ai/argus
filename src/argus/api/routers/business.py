@@ -7,7 +7,6 @@ Default-off. Each person's Business records live in their own space (see
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -68,7 +67,6 @@ from argus.api.business_schemas import (
     BusinessInvitationBatchResult,
     BusinessNamingState,
     BusinessOverview,
-    BusinessRecipientInvitation,
     BusinessSearch,
     BusinessSpaceInfo,
     BusinessSpaces,
@@ -100,7 +98,12 @@ from argus.api.business_spaces import (
 )
 from argus.api.business_workspace import router as business_workspace_router
 from argus.api.business_workspace_images import router as business_workspace_images_router
-from argus.api.dependencies import problem, require_standing_account
+from argus.api.dependencies import (
+    current_user,
+    problem,
+    require_standing_account,
+    standing_account,
+)
 from argus.api.documents import (
     NO_STORE,
     dispatch_preparation,
@@ -109,7 +112,6 @@ from argus.api.documents import (
     read_document_upload,
 )
 from argus.api.email_intake import (
-    arrived_by_email,
     email_receipt_flags,
     email_receiving_available,
 )
@@ -126,6 +128,7 @@ from argus.api.routers.business_notifications import (
 )
 from argus.api.routers.business_search import router as business_search_router
 from argus.api.routers.business_setup import router as business_setup_router
+from argus.api.schemas import User
 from argus.api.whatsapp import whatsapp_receiving_available
 from argus.domain.business.access import AccessList, AccessStore, InvalidEmail
 from argus.domain.business.actions import BusinessActions
@@ -138,6 +141,7 @@ from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.document_type import parse_document_type
 from argus.domain.business.lifecycle import REOPEN_WINDOW
 from argus.domain.business.notifications.config import notifications_available
+from argus.domain.business.receipt_consent import RECEIPT_READING_PERMISSION
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
 from argus.domain.business.scope import BusinessScope
 from argus.domain.business.search import SearchKind
@@ -200,28 +204,6 @@ _CONFLICTS = frozenset(
         "possible_duplicate",
     }
 )
-
-
-def _email_flagged(context: BusinessContext, receipts: list) -> list:  # noqa: ANN001
-    """Receipts that arrived by email carry their deliveries; a grouped original
-    is context for its attachment and loses prepare and enter."""
-
-    flags = email_receipt_flags(context.scope.owner.space_id)
-    if not flags:
-        return receipts
-    return [
-        replace(
-            receipt,
-            channel="email"
-            if arrived_by_email(receipt.draft.created_at, flags[receipt.id][2])
-            else receipt.channel,
-            email_delivery_ids=flags[receipt.id][0],
-            email_original=flags[receipt.id][1],
-        )
-        if receipt.id in flags
-        else receipt
-        for receipt in receipts
-    ]
 
 
 def _refuse_email_original(
@@ -353,6 +335,7 @@ def list_spaces(
     request: Request,
     response: Response,
     person: BusinessPerson = Depends(require_business_person),  # noqa: B008
+    user: User = Depends(current_user),  # noqa: B008
 ) -> dict[str, Any]:
     """Every Business the caller may enter through a live grant of theirs,
     their own first. Pending invites for the caller's confirmed email become
@@ -396,6 +379,8 @@ def list_spaces(
             for closed in access.closed_spaces_for(person.person_id)
         ],
         "invitations_available": invitations_available(),
+        "can_start_business": standing_account(user),
+        "notifications_available": notifications_available(),
     }
 
 
@@ -433,15 +418,26 @@ def accept_consent(
     person: BusinessPerson = Depends(require_business_person),  # noqa: B008
 ) -> dict[str, Any]:
     """Idempotent: one acceptance per person and wording, naming the Business
-    they work in (the chosen grant's, else their own), answered with the first
-    acceptance time. No Business yet is a 404."""
+    they work in (the chosen grant's, else their own), else one they joined,
+    else the one that invited them, answered with the first acceptance time.
+    None of these is a 404."""
 
     scope = working_scope(request, person.spaces, person.person_id)
-    if scope is None:
-        raise space_missing_problem(request)
-    accepted_at = person.spaces.accept_consent(
-        person.person_id, scope.owner.space_id, body.version
-    )
+    if scope is not None:
+        space_id = scope.owner.space_id
+    else:
+        access = _access_store(request)
+        joined = access.spaces_for(person.person_id)
+        invited = sorted(
+            access.invitations_for(person.person_id), key=lambda i: i["expires_at"]
+        )
+        if joined:
+            space_id = joined[0].space_id
+        elif invited:
+            space_id = invited[0]["space_id"]
+        else:
+            raise space_missing_problem(request)
+    accepted_at = person.spaces.accept_consent(person.person_id, space_id, body.version)
     return {"version": body.version, "accepted_at": accepted_at}
 
 
@@ -524,11 +520,23 @@ def _access(found: AccessList) -> dict[str, Any]:
                 "expires_at": invite.expires_at,
                 "state": invite.state,
                 "requested_role": invite.requested_role,
+                "resend_refusal": invite.resend_refusal,
+                "resend_wait_seconds": invite.resend_wait_seconds,
             }
             for invite in found.invites
         ],
         "invitations_available": invitations_available(),
     }
+
+
+def _require_named_business(request: Request, space_id: str) -> None:
+    """No invitation leaves a Business that has no name of its own: the person
+    invited would read the fallback name, the same for every unnamed Business."""
+
+    spaces = business_spaces()
+    if spaces is None:
+        raise space_missing_problem(request)
+    require_business_name(request, spaces, space_id)
 
 
 class AcceptInvitationBody(BaseModel):
@@ -547,16 +555,13 @@ class InvitationBatch(BaseModel):
     recipients: list[InvitationRecipient] = Field(min_length=1, max_length=50)
 
 
-@router.post(
-    "/access/invitations",
-    response_model=BusinessInvitationBatchResult,
-    dependencies=[Depends(require_standing_account)],
-)
+@router.post("/access/invitations", response_model=BusinessInvitationBatchResult)
 def invite_recipients(
     body: InvitationBatch,
     request: Request,
     context: Annotated[BusinessContext, Depends(require_business_workspace)],
 ) -> dict:
+    """Invite people without live grants. A live member returns already_member with no delivery."""
     from argus.api.business_invite_delivery import (
         deliver_invite,
         require_invitations_available,
@@ -566,6 +571,7 @@ def invite_recipients(
     manager_only(request, context)
     require_invitations_available(request)
     space_id, actor_id = context.scope.owner.space_id, context.scope.acting_person_id
+    _require_named_business(request, space_id)
     store = _access_store(request)
     results = []
     for recipient in body.recipients:
@@ -574,7 +580,9 @@ def invite_recipients(
                 space_id, actor_id, recipient.email, recipient.role, recipient.command_key
             )
             command = store.invitation_command(space_id, actor_id, recipient.command_key)
-            if command is None:
+            if command is None or (
+                command["state"] == "pending" and listing.has_member(recipient.email)
+            ):
                 command = {"invite_id": None, "state": "already_member", "delivery": None}
             if command["state"] == "pending":
                 invite = next(i for i in listing.invites if i.id == command["invite_id"])
@@ -600,13 +608,6 @@ def invite_recipients(
     return {"results": results}
 
 
-@router.get("/invitations", response_model=list[BusinessRecipientInvitation])
-def list_invitations(
-    request: Request, person: Annotated[BusinessPerson, Depends(require_business_person)]
-) -> list[dict]:
-    return list(_access_store(request).invitations_for(person.person_id))
-
-
 @router.post(
     "/invitations/{invite_id}/accept", response_model=BusinessInvitationAcceptance
 )
@@ -629,6 +630,11 @@ def change_member_role(
     request: Request,
     context: Annotated[BusinessContext, Depends(require_business_workspace)],
 ) -> dict[str, Any]:
+    """Update a live grant immediately without an invitation or notification.
+
+    An Owner or Admin may assign any role to another non-Owner member.
+    Only an Owner may change another Owner. Self-changes and last-Owner demotion are refused.
+    """
     manager_only(request, context)
     return _access(
         _access_store(request).change_role(
@@ -655,12 +661,7 @@ def list_access(
     )
 
 
-@router.post(
-    "/access",
-    response_model=BusinessAccess,
-    status_code=201,
-    dependencies=[Depends(require_standing_account)],
-)
+@router.post("/access", response_model=BusinessAccess, status_code=201)
 def give_access(
     request: Request,
     response: Response,
@@ -673,10 +674,7 @@ def give_access(
     response.headers.update(NO_STORE)
     store = _access_store(request)
     space_id, owner_id = context.scope.owner.space_id, context.scope.acting_person_id
-    spaces = business_spaces()
-    if spaces is None:
-        raise space_missing_problem(request)
-    require_business_name(request, spaces, space_id)
+    _require_named_business(request, space_id)
     from argus.api.business_invite_delivery import require_invitations_available
 
     require_invitations_available(request)
@@ -699,24 +697,21 @@ def give_access(
         ) from None
     response.status_code = 201 if created else 200
     payload = _access(found)
-    if found.invites:
+    email = body.email.strip().lower()
+    if found.invites and not found.has_member(email):
         invite = next(
-            (i for i in found.invites if i.email == body.email.strip().lower()), None
+            (i for i in found.invites if i.email == email), None
         )
         if invite is not None:
             from argus.api.business_invite_delivery import deliver_invite
 
-            payload["invite_delivery"] = deliver_invite(
-                request, found, invite, space_id, owner_id
-            )
+            delivery = deliver_invite(request, found, invite, space_id, owner_id)
+            # Listed again so the wait before Reenviar starts at this send.
+            payload = {**_access(store.list(space_id, owner_id)), "invite_delivery": delivery}
     return payload
 
 
-@router.post(
-    "/access/invites/{invite_id}/resend",
-    response_model=BusinessAccess,
-    dependencies=[Depends(require_standing_account)],
-)
+@router.post("/access/invites/{invite_id}/resend", response_model=BusinessAccess)
 def resend_access_invite(
     invite_id: UUID,
     request: Request,
@@ -728,6 +723,7 @@ def resend_access_invite(
     manager_only(request, context)
     require_invitations_available(request)
     space_id, owner_id = context.scope.owner.space_id, context.scope.acting_person_id
+    _require_named_business(request, space_id)
     found = _access_store(request).resend(space_id, owner_id, str(invite_id))
     if found is None:
         raise problem(
@@ -740,13 +736,27 @@ def resend_access_invite(
         )
     response.headers.update(NO_STORE)
     from argus.api.business_invite_delivery import deliver_invite
+    from argus.domain.business.memberships import InviteSendRefused
 
     invite = next((i for i in found.invites if i.id == str(invite_id)), None)
     if invite is None:
         invite = next(i for i in found.invites if i.supersedes_id == str(invite_id))
+    try:
+        delivery = deliver_invite(request, found, invite, space_id, owner_id, resend=True)
+    except InviteSendRefused as refused:
+        raise problem(
+            request,
+            status_code=429,
+            code=refused.code,
+            title="Too Many Requests",
+            detail="This invitation cannot be sent again now.",
+            context={"retry_after_seconds": refused.retry_after_seconds},
+            headers={**NO_STORE, "Retry-After": str(refused.retry_after_seconds)},
+        ) from None
+    # Listed again so the wait the web counts down is the one this send started.
     return {
-        **_access(found),
-        "invite_delivery": deliver_invite(request, found, invite, space_id, owner_id),
+        **_access(_access_store(request).list(space_id, owner_id)),
+        "invite_delivery": delivery,
     }
 
 
@@ -832,12 +842,13 @@ def get_workspace(
         **context.service.workspace(context.scope),
         "records_default_currency": context.scope.records_default_currency,
         "invoicing_available": invoicing_available(request),
-        "notifications_available": notifications_available(),
         "settlement_available": business_settlement_enabled(),
         "typed_notes_available": business_typed_notes_enabled(),
         "receiving_channels": {
             "email": {"available": email_receiving_available()},
-            "whatsapp": {"available": whatsapp_receiving_available(context.scope)},
+            "whatsapp": {
+                "available": whatsapp_receiving_available(context.scope.acting_person_id, space_id),
+            },
         },
         "logo_url": picture_urls("business", [space_id])[space_id],
         "receipt_reading": (
@@ -846,7 +857,7 @@ def get_workspace(
             else None
         ),
     }
-    if not context.scope.acting_as_owner:
+    if "assign_owner" not in context.scope.permissions:
         # Business chat is the owner's: the client's shell shows no composer.
         workspace = {**workspace, "chat_available": False}
     return {**workspace, **_identity(context.scope)}
@@ -898,7 +909,7 @@ async def upload_receipt(
     context: BusinessContext = Depends(require_business_document_write),  # noqa: B008
 ) -> dict[str, Any]:
     """The receipt's identity is its bytes, so a retry returns the same receipt.
-    The owner's stored receipt-reading setting decides whether it is read."""
+    The Business receipt-reading setting decides whether it is read."""
 
     _required_idempotency_key(request, idempotency_key)
     try:
@@ -966,7 +977,7 @@ def receipt_reading(
         **permission.status(
             context.scope.owner.space_id, context.scope.person_id, language
         ),
-        "can_change": context.scope.acting_as_owner,
+        "can_change": RECEIPT_READING_PERMISSION in context.scope.permissions,
     }
 
 
@@ -977,7 +988,8 @@ async def set_receipt_reading(
     context: Annotated[BusinessContext, Depends(require_business_document_write)] = None,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> dict:
-    owner_only(request, context)
+    """A member with approve can turn automatic reading on or off."""
+
     key = _required_idempotency_key(request, idempotency_key)
     permission = context.service.documents.business_receipt_consent
     if permission is None:
@@ -1100,9 +1112,7 @@ def get_receipt(
     context: BusinessContext = Depends(require_business),  # noqa: B008
 ) -> dict[str, Any]:
     try:
-        [receipt] = _email_flagged(
-            context, [context.service.receipt(context.scope, receipt_id)]
-        )
+        receipt = context.service.receipt(context.scope, receipt_id)
         return receipt_detail(context, receipt)
     except Exception as error:
         raise _problem(request, error) from None
@@ -1150,7 +1160,6 @@ async def prepare_receipt(
     consent: str | None = Header(default=None, alias="X-Extraction-Consent"),
     context: BusinessContext = Depends(require_business_document_write),  # noqa: B008
 ) -> dict[str, Any]:
-    # Sending a document to the AI provider is the owner's choice alone.
     try:
         if consent != "true":
             raise DocumentServiceError("document_extraction_consent_required")
@@ -1166,7 +1175,6 @@ async def prepare_receipt(
         receipt = await run_in_threadpool(
             context.service.receipt, context.scope, receipt_id
         )
-        [receipt] = await run_in_threadpool(_email_flagged, context, [receipt])
         return await run_in_threadpool(receipt_summary, context, receipt)
     except Exception as error:
         raise _problem(request, error) from None

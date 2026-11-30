@@ -22,11 +22,26 @@ from argus.domain.ingestion.documents.models import (
 )
 from argus.domain.ingestion.documents.preparation import PreparedDocument
 from argus.domain.ingestion.email_intake.budget import business_day
+from argus.llm.local_reader_fixtures import hardware_receipt, purchase
+
+_opened_at: datetime | None = None
+
+
+def reset_receipt_clock() -> None:
+    global _opened_at
+    _opened_at = None
+
+
+def _opened_instant() -> datetime:
+    global _opened_at
+    if _opened_at is None:
+        _opened_at = new_york_now()
+    return _opened_at
 
 
 def receipt_date(at: datetime | None = None) -> str:
     """Use the upload clock's Business day, within the accepted date range."""
-    return business_day(at if at is not None else new_york_now()).isoformat()
+    return business_day(at if at is not None else _opened_instant()).isoformat()
 
 
 def receipt_day(at: datetime | None = None) -> date:
@@ -41,34 +56,11 @@ def receipt_month(at: datetime | None = None) -> tuple[date, date]:
 
 
 def receipt_purchase(at: datetime | None = None) -> dict[str, Any]:
-    return {
-        "page": 1,
-        "row": 1,
-        "evidence": "transaction",
-        "status": "posted",
-        "amount": "3450.00",
-        "currency": "DOP",
-        "occurred_on": receipt_date(at),
-        "direction": "outflow",
-        "kind_hint": "expense",
-        "merchant": "FERRETERIA LA ESQUINA SRL",
-    }
+    return purchase(receipt_details(at))
 
 
 def receipt_details(at: datetime | None = None) -> dict[str, Any]:
-    return {
-        "payment_status": "paid",
-        "merchant": "FERRETERIA LA ESQUINA SRL",
-        "occurred_on": receipt_date(at),
-        "currency": "DOP",
-        "items": [
-            {"id": "1", "description": "Pintura blanca 1 gal", "total": "1850.00"},
-            {"id": "2", "description": "Brochas x3", "total": "1073.73"},
-        ],
-        "subtotal": "2923.73",
-        "tax": "526.27",
-        "total": "3450.00",
-    }
+    return hardware_receipt(receipt_date(at))
 
 
 class ReceiptStub:
@@ -81,7 +73,7 @@ class ReceiptStub:
         purchase: dict[str, Any] | None = None,
         details: dict[str, Any] | None = None,
     ) -> None:
-        now = new_york_now()
+        now = _opened_instant()
         self.rows: list[dict[str, Any]] = [purchase or receipt_purchase(now)]
         self.details = details or receipt_details(now)
         self.readable = True

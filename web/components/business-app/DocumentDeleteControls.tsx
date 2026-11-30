@@ -1,7 +1,8 @@
 "use client";
 
+import { useReceiptSource } from "./useReceiptSource";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { FileText, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -14,11 +15,12 @@ import { randomId } from "@/lib/random-id";
 import type { ReceiptSummary } from "@/lib/business-api";
 import { counterpartyTerm, documentFamily, type RecordFamily } from "@/lib/counterparty-term";
 import { useBusiness, type BusinessPanelState } from "./BusinessWorkspace";
-import { formatDay, formatMoney, todayIso, UNKNOWN_VALUE } from "./business-format";
+import { formatDay, formatMoney, todayIso } from "./business-format";
 import { resolveLanguage } from "@/lib/language-features";
 import { secondaryButtonClass, quietButtonClass } from "./business-ui";
 import { CONFIRM_ACTION, FOCUS_RING } from "./foundation/presentation";
 import { showToast } from "./foundation/toasts";
+import { Unknown } from "./transacciones/transacciones-parts";
 import { MenuItem } from "./ReceiptReviewFooter";
 
 export type DeleteDocumentTarget = {
@@ -34,11 +36,11 @@ export type DeleteDocumentTarget = {
   /** The server's Bandeja label in words; null when the server gave the document none. */
   state: string | null;
   accepted?: boolean;
-  receipt?: ReceiptSummary;
+  receipt?: Pick<ReceiptSummary, "id" | "preview_media_type">;
 };
 
 export function receiptDeleteTarget(receipt: ReceiptSummary, state: string | null, unnamed: string): DeleteDocumentTarget {
-  return { id: receipt.id, name: receipt.merchant || receipt.filename || unnamed, merchant: receipt.merchant, family: documentFamily(receipt.document_type), date: receipt.occurred_on, amount: receipt.amount, currency: receipt.currency, filename: receipt.filename, state, accepted: receipt.bandeja_group?.label === "accepted", receipt };
+  return { id: receipt.id, name: receipt.title ?? unnamed, merchant: receipt.merchant, family: documentFamily(receipt.document_type), date: receipt.occurred_on, amount: receipt.amount, currency: receipt.currency, filename: receipt.filename, state, accepted: receipt.bandeja_group?.label === "accepted", receipt };
 }
 
 export function documentPurgeDistance(purgeAt: string | null | undefined) {
@@ -48,23 +50,9 @@ export function documentPurgeDistance(purgeAt: string | null | undefined) {
   return dueDistance(todayIso(deadline), todayIso());
 }
 
-function DocumentThumbnail({ receipt }: { receipt?: ReceiptSummary }) {
-  const { source } = useBusiness();
-  const [image, setImage] = useState<string | null>(null);
-  useEffect(() => {
-    if (!receipt?.media_type.startsWith("image/")) return;
-    let live = true;
-    void source.receiptSource(receipt.id)
-      .then(blob => new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      }))
-      .then(url => { if (live) setImage(url); })
-      .catch(() => undefined);
-    return () => { live = false; };
-  }, [receipt?.id, receipt?.media_type, source]);
+function DocumentThumbnail({ receipt }: { receipt?: Pick<ReceiptSummary, "id" | "preview_media_type"> }) {
+  const { current } = useReceiptSource(receipt?.preview_media_type?.startsWith("image/") ? receipt : undefined);
+  const image = current.kind === "ready" ? current.url : null;
   return <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-item border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-white/5">
     {image ? <Image unoptimized src={image} alt="" width={64} height={80} className="h-full w-full object-contain" /> : <FileText size={24} aria-hidden="true" />}
   </div>;
@@ -73,14 +61,15 @@ function DocumentThumbnail({ receipt }: { receipt?: ReceiptSummary }) {
 function DeleteFacts({ target, withState = true }: { target: DeleteDocumentTarget; withState?: boolean }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
+  const empty = t("business.dossier.row.no_data");
   const facts = {
-    counterparty: target.merchant || UNKNOWN_VALUE,
-    date: target.date ? formatDay(target.date, locale) : UNKNOWN_VALUE,
-    total: formatMoney(target.amount, target.currency, locale) || UNKNOWN_VALUE,
-    file: target.filename || UNKNOWN_VALUE,
+    counterparty: target.merchant || empty,
+    date: target.date ? formatDay(target.date, locale) : empty,
+    total: formatMoney(target.amount, target.currency, locale) || <Unknown />,
+    file: target.filename || empty,
     ...(withState && target.state ? { state: target.state } : {}),
   };
-  return <div className="mt-4 flex items-start gap-3" data-testid="document-delete-facts">
+  return <div className="mt-4 flex items-start gap-3" role="group" aria-label={target.name} data-testid="document-delete-facts">
     <DocumentThumbnail receipt={target.receipt} />
     <dl className="min-w-0 flex-1 space-y-2 text-[14px]">
       {Object.entries(facts).map(([key, value]) => <div key={key} className="flex flex-wrap justify-between gap-x-3"><dt className="text-[#56635e] dark:text-white/70">{key === "counterparty" ? counterpartyTerm(t, target.family) : t(`business.document_delete.fields.${key}`)}</dt><dd className={`min-w-0 break-words text-right ${key === "total" ? "cuadrao-amount tabular-nums" : ""}`}>{value}</dd></div>)}
@@ -145,8 +134,8 @@ export function useDocumentDelete(target: DeleteDocumentTarget | null, { initial
     }
   };
   const error = failure ? <>{t("business.document_delete.failed")} <ReferenceCode reference={failure} /></> : null;
-  const button = <button type="button" onClick={() => void confirm()} disabled={busy} style={{ backgroundColor: CONFIRM_ACTION }} className={`min-h-11 rounded-full px-4 text-[16px] font-medium text-white disabled:opacity-50 ${FOCUS_RING}`}>{t("business.document_delete.delete")}</button>;
-  const dialog = target && mode === "dialog" ? <ConfirmDialog isOpen title={t("business.document_delete.title")} description={description} confirmLabel={t("business.document_delete.delete")} cancelLabel={t("common.cancel")} isBusy={busy} onCancel={close} onConfirm={() => void confirm()} error={error} leadingAction={onView ? <button type="button" className={quietButtonClass} disabled={busy} onClick={() => { setMode(null); onView(); }}>{t("business.document_delete.view_document")}</button> : null}><DeleteFacts target={target} /></ConfirmDialog> : null;
+  const button = <button type="button" onClick={() => void confirm()} disabled={busy} style={{ backgroundColor: CONFIRM_ACTION }} className={`min-h-11 rounded-full px-4 text-[16px] font-medium text-white disabled:opacity-50 ${FOCUS_RING}`}>{t("common.delete")}</button>;
+  const dialog = target && mode === "dialog" ? <ConfirmDialog isOpen title={t("business.document_delete.title")} description={description} confirmLabel={t("common.delete")} cancelLabel={t("common.cancel")} isBusy={busy} onCancel={close} onConfirm={() => void confirm()} error={error} leadingAction={onView ? <button type="button" className={quietButtonClass} disabled={busy} onClick={() => { setMode(null); onView(); }}>{t("business.document_delete.view_document")}</button> : null}><DeleteFacts target={target} /></ConfirmDialog> : null;
   const confirmBar = target && mode === "preview" ? <div data-testid="document-delete-bar" className="flex flex-wrap items-center gap-3">
     <div className="min-w-0 flex-1 text-[14px]"><p className="font-medium">{t("business.document_delete.title")}</p><p className="text-[#56635e] dark:text-white/70">{description}</p>{error ? <p role="alert" className="text-[#9e2f39] dark:text-[#ec9aa0]">{error}</p> : null}</div>
     <button type="button" className={secondaryButtonClass} disabled={busy} onClick={close}>{t("common.cancel")}</button>{button}
@@ -200,7 +189,7 @@ export function RestoreDocumentButton({ id, target, onRestored, className = seco
     } finally { inFlight.current = false; setBusy(false); }
   };
   if (!chosen?.capabilities.includes("approve") || !source.restoreDocument) return null;
-  return <span className="inline-flex flex-col items-start"><button type="button" className={className} disabled={busy} onClick={() => void restore()}>{t("business.document_delete.restore")}</button>{failure ? <span role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.document_delete.restore_failed")} <ReferenceCode reference={failure} /></span> : null}</span>;
+  return <span className="inline-flex flex-col items-start"><button type="button" className={className} disabled={busy} onClick={() => void restore()}>{t("common.restore")}</button>{failure ? <span role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.document_delete.restore_failed")} <ReferenceCode reference={failure} /></span> : null}</span>;
 }
 
 /** "Eliminar definitivamente" in Eliminados: the owner confirms, the server purges, and there is no undo. */

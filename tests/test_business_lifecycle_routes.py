@@ -45,6 +45,7 @@ class Service:
                 "name": "Taller Luna",
                 "grant_id": str(uuid4()),
                 "member_count": 1,
+                "has_other_owner": True,
                 "reopen_until": CLOSED,
                 "export_windows": [
                     {
@@ -59,15 +60,11 @@ class Service:
                         "name": "Rosa",
                         "shown_as": "name",
                         "eligible": False,
-                        "reason": "not_editor",
+                        "reason": "not_admin",
                     }
                 ],
             },
         )
-
-    def closed_spaces(self, owner_id):
-        self.calls.append(("list", owner_id))
-        return (LifecycleResult(SPACE, "Taller Luna", CLOSED),)
 
 
 @pytest.fixture
@@ -116,7 +113,6 @@ def test_command_uses_authenticated_actor_and_preserves_key(client, action):
         ("invalid_idempotency_key", 422),
         ("business_record_not_found", 404),
         ("business_reopen_expired", 409),
-        ("business_already_open", 409),
         ("idempotency_conflict", 409),
     ],
 )
@@ -152,14 +148,6 @@ def test_invalid_commands_never_reach_the_service(client, body, key):
     assert service.calls == []
 
 
-def test_owner_identity_cannot_be_selected_in_query_or_payload(client):
-    browser, service, _ = client
-    response = browser.get("/api/v1/business/closed-spaces?owner_id=someone-else")
-    assert response.status_code == 200
-    assert service.calls == [("list", ACTOR)]
-    assert response.json()["spaces"][0]["space_id"] == SPACE
-
-
 @pytest.mark.skipif(not shared.DSN, reason="Disposable database required")
 @pytest.mark.parametrize("actor", ["owner", "other", "guest", "missing"])
 def test_real_database_route_enforces_owner_and_closed_member_access(
@@ -186,8 +174,8 @@ def test_real_database_route_enforces_owner_and_closed_member_access(
     if actor == "owner":
         assert result.status_code == 200, result.text
         assert access.spaces_for(identities["other"]) == ()
-        listed = browser.get("/api/v1/business/closed-spaces")
-        assert [item["space_id"] for item in listed.json()["spaces"]] == [space.id]
+        listed = access.closed_spaces_for(identities["owner"])
+        assert [item.space_id for item in listed] == [space.id]
         reopened = browser.post(
             f"/api/v1/business/spaces/{space.id}/reopen",
             headers={"Idempotency-Key": "route-reopen"},
@@ -197,20 +185,17 @@ def test_real_database_route_enforces_owner_and_closed_member_access(
     else:
         assert result.status_code == 404
         assert result.json()["detail"]["code"] == "business_record_not_found"
-        assert browser.get("/api/v1/business/closed-spaces").json() == {"spaces": []}
+        assert access.closed_spaces_for(identities["owner"]) == ()
 
 
-@pytest.mark.parametrize("path", ["owned-spaces", "closed-spaces"])
-def test_discovery_uses_authenticated_owner_without_a_pilot_gate(
-    client, path
-):
+def test_discovery_uses_authenticated_owner_without_a_pilot_gate(client):
     browser, service, app = client
-    answer = browser.get(f"/api/v1/business/{path}?owner_id=someone-else")
+    answer = browser.get("/api/v1/business/owned-spaces?owner_id=someone-else")
     assert answer.status_code == 200
     assert service.calls[0][1] == ACTOR
     service.calls.clear()
     del app.dependency_overrides[require_business_surface]
-    answer = browser.get(f"/api/v1/business/{path}?owner_id=someone-else")
+    answer = browser.get("/api/v1/business/owned-spaces?owner_id=someone-else")
     assert answer.status_code == 200
     assert service.calls[0][1] == ACTOR
 
@@ -219,6 +204,7 @@ def test_preview_carries_member_count_reopen_deadline_and_eligibility(client):
     browser, _, _ = client
     [owned] = browser.get("/api/v1/business/owned-spaces").json()["spaces"]
     assert owned["member_count"] == 1
+    assert owned["has_other_owner"] is True
     assert owned["reopen_until"] == "2026-10-18T00:00:00Z"
     assert owned["export_windows"] == [
         {
@@ -228,7 +214,7 @@ def test_preview_carries_member_count_reopen_deadline_and_eligibility(client):
         }
     ]
     assert owned["members"][0]["eligible"] is False
-    assert owned["members"][0]["reason"] == "not_editor"
+    assert owned["members"][0]["reason"] == "not_admin"
 
 
 def test_actual_application_mounts_lifecycle_and_transfer_behind_the_surface_gate():

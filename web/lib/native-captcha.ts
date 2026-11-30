@@ -1,4 +1,4 @@
-import { acquirePasswordAuthCaptchaToken } from "./guest-captcha";
+import { acquirePasswordAuthCaptchaToken } from "./auth-captcha";
 
 export type NativeCaptchaMessage =
   | { type: "token"; token: string }

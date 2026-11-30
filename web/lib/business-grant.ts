@@ -35,6 +35,9 @@ export function synchronizeBusinessAccount(userId: string | null): void {
   for (const listener of listeners) listener();
 }
 
+/** Changes even when the viewer leaves a Business and returns to the same grant. */
+export function businessSelectionRevision(): number { return selectionRevision; }
+
 export function getChosenGrant(): string | null {
   if (current === undefined) current = typeof window === "undefined" ? null : read();
   return current;
@@ -44,6 +47,11 @@ export function getChosenGrant(): string | null {
 export function soleClientGrantId(spaces: readonly { grant_id: string; role: string }[]): string | null {
   if (spaces.length !== 1 || spaces[0].role === "owner") return null;
   return spaces[0].grant_id;
+}
+
+/** With no open Business, the closed one the shell shows: the person's own first. */
+export function closedGrantToShow(closed: readonly { grant_id: string; role: string }[]): string | null {
+  return (closed.find(space => space.role === "owner") ?? closed[0])?.grant_id ?? null;
 }
 
 export function setChosenGrant(grantId: string | null): void {

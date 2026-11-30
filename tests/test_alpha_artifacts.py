@@ -332,50 +332,22 @@ def test_active_openapi_uses_alpha_contract_names() -> None:
     )
 
 
-def test_guest_identity_policy_contract_is_active_across_canon_and_openapi() -> None:
+def test_registered_profile_contract() -> None:
     architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
     api_contract = (ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
     data_model = (ROOT / "docs" / "DATA_MODEL.md").read_text(encoding="utf-8")
-    design = (ROOT / ".agent" / "designs" / "argus" / "DESIGN.md").read_text(
-        encoding="utf-8"
-    )
+    assert "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED" in architecture
+    assert "cost_ledger_entries" in api_contract
+    assert "profiles.email" in data_model
     openapi = yaml.safe_load(
         (ROOT / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8")
     )
 
-    # The flag's value belongs to the release profile, asserted against every
-    # standing doc by test_private_alpha_release_docs.py. Pinning it here too
-    # is what let PRODUCT.md keep claiming `false` after production opened.
-    assert "CUADRAO_GUEST_ACCESS_ENABLED" in architecture
-    assert "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED" in architecture
-    assert "`POST /api/v1/auth/guest`" in api_contract
-    assert "`POST /api/v1/auth/guest/signup`" in api_contract
-    assert "`POST /api/v1/auth/guest/handoffs`" in api_contract
-    assert "`POST /api/v1/auth/guest/handoffs/{handoff_id}/claim`" in api_contract
-    assert "`guest_session`" in api_contract
-    assert "cost_ledger_entries" in api_contract
-    assert "profiles.email" in data_model
-    assert "verified anonymous Auth user" in data_model
-    assert "fixed seven-day" in data_model
-    assert "centered auth modal" in design
-    assert "/api/v1/auth/guest" in openapi["paths"]
-    assert "/api/v1/auth/guest/signup" in openapi["paths"]
-    assert "/api/v1/auth/guest/link" not in openapi["paths"]
-    guest_bootstrap = openapi["paths"]["/api/v1/auth/guest"]["post"]
-    assert guest_bootstrap["requestBody"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/GuestBootstrapRequest"
-    }
-    captcha = openapi["components"]["schemas"]["GuestBootstrapRequest"]["properties"][
-        "captcha_token"
-    ]
-    assert captcha == {"type": "string", "minLength": 1, "maxLength": 4096}
-    assert "GuestAccountSummary" in openapi["components"]["schemas"]
     assert "AccountCapabilities" in openapi["components"]["schemas"]
     user_response = openapi["components"]["schemas"]["UserResponse"]
     assert set(user_response["required"]) == {
         "user",
         "account_kind",
-        "guest",
         "capabilities",
         "public_account_access_enabled",
     }
@@ -386,18 +358,12 @@ def test_guest_identity_policy_contract_is_active_across_canon_and_openapi() -> 
         ),
     }
     assert user_response["properties"]["user"] == {
-        "anyOf": [
-            {"$ref": "#/components/schemas/User"},
-            {"$ref": "#/components/schemas/GuestUser"},
-        ]
+        "$ref": "#/components/schemas/User"
     }
     assert openapi["components"]["schemas"]["User"]["properties"]["email"] == {
         "anyOf": [{"type": "string"}, {"type": "null"}]
     }
     assert "avatar_theme" in openapi["components"]["schemas"]["User"]["properties"]
-    assert (
-        "avatar_theme" not in openapi["components"]["schemas"]["GuestUser"]["properties"]
-    )
 
 
 def test_logout_openapi_declares_browser_origin_rejection() -> None:
@@ -440,19 +406,10 @@ def test_authenticated_openapi_declares_session_verification_unavailable() -> No
     assert "AuthSessionVerificationUnavailable" in text
     assert "auth_session_verification_unavailable" in text
     contract = yaml.safe_load(text)
-    unauthenticated_paths = {
-        "/api/v1/auth/signup",
-        "/api/v1/auth/login",
-        "/api/v1/auth/access-requests",
-        "/api/v1/auth/guest",
-        "/api/v1/auth/logout",
-    }
     for path, path_contract in contract["paths"].items():
-        if path in unauthenticated_paths:
-            continue
         for method in ("get", "post", "patch", "put", "delete"):
             operation = path_contract.get(method)
-            if operation is None:
+            if operation is None or operation.get("security") == []:
                 continue
             if path == "/api/v1/me":
                 response = operation["responses"]["503"]

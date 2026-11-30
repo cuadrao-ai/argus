@@ -37,6 +37,7 @@ export type { IntakeTarget } from "./receipt-upload-queue";
 
 type IntakeProps = {
   target: IntakeTarget;
+  focusAttention?: boolean;
   queue: ReceiptUploadQueue;
   onClose: () => void;
   /** Every saved receipt of this target, in the order the dossier walks them. */
@@ -65,9 +66,7 @@ function IntakeSurface(props: IntakeProps) {
   return (
     <AdaptivePanel title={props.target === "inbox" ? t("business.intake.panel_title") : t("business.intake.title")} closeLabel={t("common.close")} onClose={props.onClose} width="record">
       <div className="px-4 pb-4">
-        {records.closed ? (
-          <div className="flex justify-center"><BusinessClosedNotice /></div>
-        ) : failed ? (
+        {failed ? (
           <EmptyState kind="error" compact testId="receipt-intake-error" title={t("business.empty.overview_error", "We couldn't load your business")} body={t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={{ label: t("common.retry", "Retry"), run: reload }} />
         ) : (
           <Settle pending layout="rows" rows={2} />
@@ -92,7 +91,7 @@ function useOnlyShrinks(value: number | null, active: boolean): number | null {
   return next;
 }
 
-function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & { limits: ReceiptLimits }) {
+function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }: IntakeProps & { limits: ReceiptLimits }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const capabilities = useInputCapabilities();
@@ -100,7 +99,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
   /** The photo row is for phones: a camera, file capture and a phone-sized screen. */
   const showCamera = capabilities.cameraCapture && isBelowTablet;
   const canDrag = capabilities.dragAndDrop && !isBelowTablet;
-  const { bridge, clearLostAccess, source, chosen, reload, openPanel } = useBusiness();
+  const { bridge, source, chosen, reload, openPanel } = useBusiness();
   const channels = useReceivingChannels();
   const forwardAddress = useForwardAddress();
   const readingState = useReceiptReading();
@@ -116,7 +115,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
   const [copyFailed, setCopyFailed] = useState(false);
   const addressRef = useRef<HTMLParagraphElement>(null);
   const copyLabels = useCopyLabels(forwardAddress ?? "");
-  const batch = uploadBatchView(entries, queue.retryWaiting);
+  const batch = uploadBatchView(entries, queue.retryWaiting, queue.attempts);
   const saved = batch.savedReceipts;
   const [deletedOpen, setDeletedOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -160,7 +159,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
       size={fileSize(item.file.size)}
       problem={item.status === "rejected" ? rejectionText[item.reason] : null}
       restoreControl={item.status === "saved" && item.receipt.deleted ? <span className="inline-flex flex-col items-end">
-        {canRestore && item.receipt.restore_available ? <button type="button" className={intakeLinkClass} disabled={restoring} onClick={() => void restore([item.receipt.id], "receipt")}>{t("business.document_delete.restore")}</button> : null}
+        {canRestore && item.receipt.restore_available ? <button type="button" className={intakeLinkClass} disabled={restoring} onClick={() => void restore([item.receipt.id], "receipt")}>{t("common.restore")}</button> : null}
         {restoreFailure ? <span role="alert" className={`text-[13px] ${DANGER}`}>{t("business.document_delete.restore_failed")} <ReferenceCode reference={restoreFailure} /></span> : null}
       </span> : null}
       onRemove={() => queue.remove(item.key)}
@@ -170,8 +169,8 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
   };
   const [savedOpen, setSavedOpen] = useState(false);
   const many = target === "inbox";
-  const progress = many && queue.progress?.target === target ? queue.progress : null;
-  const batchSummary = uploadSummaryText(t, batch, progress, "panel");
+  const batchSummary = uploadSummaryText(t, batch, many ? "panel" : "composer");
+  const firstAttention = useRef<HTMLElement | null>(null);
   const timeLeft = uploadTimeLeftText(t, batch, useOnlyShrinks(batch.secondsLeft, batch.busy));
   const failed = entries.find((item) => item.status === "failed");
   const failure: FailureClass | null = failed?.status === "failed" ? failed.failure : null;
@@ -284,6 +283,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
       closeLabel={t("common.close")}
       onClose={onClose}
       width="record"
+      initialFocusRef={focusAttention ? firstAttention : undefined}
       summary={batchSummary || undefined}
       snaps={["peek", "half", "full"]}
       initialSnap={isBelowTablet ? "full" : "half"}
@@ -302,7 +302,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
         </div>
       ) : undefined}
     >
-      <div className="flex flex-col gap-4 px-4 pb-6 pt-5 desktop:px-6">
+      <div data-upload-form="" className="flex flex-col gap-4 px-4 pb-6 pt-5 desktop:px-6">
         <ReceiptDropZone
           compact={hasFiles}
           drag={drag}
@@ -359,8 +359,8 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
               label={t("business.intake.kind_label")}
               segments={[
                 { key: "auto" as const, label: t("business.intake.kind_auto"), disabled: noDetect },
-                { key: "recibo" as const, label: t("business.intake.kind_recibo") },
-                { key: "venta" as const, label: t("business.intake.kind_venta") },
+                { key: "recibo" as const, label: t("business.transactions.layout.overview.purchases") },
+                { key: "venta" as const, label: t("business.transactions.layout.overview.sales") },
               ]}
               value={documentType ?? "auto"}
               onChange={(key) => setPicked(key === "auto" ? null : key)}
@@ -371,7 +371,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
         {failure === "server" || failure === "unavailable" ? (
           <ServerErrorScreen reference={serverReference} onRetry={() => failed && queue.retry(failed.key)} />
         ) : null}
-        {failure === "removed" ? <RemovedMemberScreen onReturn={clearLostAccess} /> : null}
+        {failure === "removed" ? <RemovedMemberScreen onReturn={onClose} /> : null}
         {failure === "closed" ? <BusinessClosedNotice /> : null}
 
         {hasFiles ? (
@@ -389,7 +389,9 @@ function IntakeForm({ limits, target, queue, onClose, onReview }: IntakeProps & 
                 {timeLeft ? <span data-testid="receipt-upload-time-left" aria-live="polite" className={`shrink-0 text-[12.5px] font-medium tabular-nums ${MUTED}`}>{timeLeft}</span> : null}
               </div>
             ) : null}
-            <ul className="py-1" data-testid="receipt-upload-queue">
+            <ul className="py-1" data-testid="receipt-upload-queue" ref={list => {
+              firstAttention.current = list?.querySelector<HTMLElement>('[data-status="failed"] button, [data-status="rejected"] button') ?? null;
+            }}>
               {[...batch.attention, ...batch.active, ...batch.waiting].map(renderRow)}
             </ul>
             {batch.saved.length > 0 ? (

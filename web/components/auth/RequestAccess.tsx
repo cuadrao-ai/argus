@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { normalizeApiLanguage } from "@/lib/argus-api";
-import { requestAccess } from "@/lib/guest-api";
+import { requestAccess } from "@/lib/access-request";
 
 type RequestAccessProps = {
   headingId?: string;
@@ -138,7 +138,7 @@ export default function RequestAccess({
           </button>
         </p>
         <p>
-          {t("auth.access_request.existing_prompt")}{" "}
+          {t("landing.already_account")}{" "}
           <button
             type="button"
             onClick={onShowLogin}

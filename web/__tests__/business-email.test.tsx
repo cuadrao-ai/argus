@@ -127,13 +127,13 @@ for (const [locale, resources, label, resume] of [
       assert.ok(html.includes(label) && html.includes(resume) && html.includes("UTC"));
       assert.ok(!html.includes(resources.business.email.error.other));
       assert.ok(!html.includes(resources.business.email.no_body));
-      assert.ok(!html.includes(resources.business.email.retry));
+      assert.ok(!html.includes(resources.business.activity_feed.retry));
       assert.equal(emailDeliveriesNeedRefresh([item]), false);
       assert.equal(emailDeliveriesNeedRefresh([item, delivery({ state: "processing" })]), true);
     }
     const legacy = render(delivery({ state: "partial", error_code: "email_capture_incomplete", retryable: true }));
     assert.ok(legacy.includes(resources.business.email.error.email_capture_incomplete));
-    assert.ok(legacy.includes(resources.business.email.retry));
+    assert.ok(legacy.includes(resources.business.activity_feed.retry));
     assert.equal(emailDeliveriesNeedRefresh([delivery({ state: "rejected" })]), false);
     assert.equal(emailDeliveriesNeedRefresh([delivery({ state: "received" })]), true);
   });

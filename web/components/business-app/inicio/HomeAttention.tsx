@@ -3,7 +3,6 @@
 import { CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { resolveLanguage } from "@/lib/language-features";
-import { supportEmail } from "@/lib/support-email";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { useBusiness } from "../BusinessWorkspace";
 import { formatRelativeTime } from "../business-format";
@@ -74,10 +73,8 @@ export function HomeAttention({ firstDay }: { firstDay: boolean | null }) {
     return card(
       <div role="alert" data-testid="home-attention-error" className="flex flex-col items-center gap-3 px-5 py-6 text-center">
         <p className="text-[16px] text-[#172b26] dark:text-white">{t("business.inicio.attention.error")}</p>
-        {/* A refusal for good offers no Reintentar, which cannot help, and says whom to write instead. */}
-        {records.refused ? <p className={`${HOME_TYPE.secondary} ${HOME_MUTED}`}>{t("auth.business_unavailable.body", { supportEmail })}</p> : null}
         {reference ? <ReferenceCode reference={reference} /> : null}
-        {records.refused ? null : <button type="button" className={secondaryButtonClass} onClick={reload}>{t("common.retry")}</button>}
+        <button type="button" className={secondaryButtonClass} onClick={reload}>{t("common.retry")}</button>
       </div>,
     );
   }
@@ -106,11 +103,7 @@ export function HomeAttention({ firstDay }: { firstDay: boolean | null }) {
     );
   }
 
-  const title = (row: ReceptionRow) => {
-    // The supplier once read; before that, the source: a WhatsApp photo has no file name of its own.
-    if (row.kind === "receipt" && row.source === "whatsapp" && !row.receipt.filename?.trim() && !(row.receipt.merchant?.trim() && row.receipt.attention !== "unreadable")) return t("business.inicio.attention.whatsapp_photo");
-    return receptionDocumentTitle(row, { untitled: t("business.inicio.attention.untitled"), pending: t("business.reception_preview.intake_pending"), exception: t("business.reception_preview.intake_exception"), text: t("business.reception_preview.text_intake") });
-  };
+  const title = (row: ReceptionRow) => receptionDocumentTitle(row, { untitled: t("business.document_delete.unnamed"), pending: t("business.reception_preview.intake_pending"), exception: t("business.reception_preview.intake_exception"), text: t("business.reception_preview.text_intake") });
   return card(
     <ul data-testid="home-attention-rows">
       {attentionRows(waiting).map((row) => {

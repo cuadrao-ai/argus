@@ -495,7 +495,8 @@ and login; it should not be exposed as a frontend product surface.
   accepted grant admits it until it is revoked or its Business is closed. A
   row here with `disabled_at` set still refuses that email, and deleting a row
   does not end the access a live grant gives. An account admitted only this
-  way starts no Business and invites no one. Business admission writes
+  way starts no Business; inside the Business it acts by its role. A live
+  invitation is one whose inviter still may grant that role. Business admission writes
   nothing to this table.
 - For a denied email, `/auth/signup` and `/auth/login` check this table before
   provider signup/session work, but public auth responses are normalized to
@@ -3429,22 +3430,63 @@ per-person advisory lock, so the five-device limit holds under concurrency. Row 
 with no policies and every client grant revoked, so no client role can read or
 write it. Proven by `tests/test_ingestion_shortcuts_postgres.py`.
 
+Held WhatsApp files (migration `20261125001000_whatsapp_held_files.sql`) are
+Personal uploads with `financial_source_connections.owner_space_id` null:
+
+- `whatsapp_held_files`: `id`, `user_id`, captured `sender_link_id`, unique
+  32-byte `provider_message_key`, `connection_id`, `reason`, `state`,
+  `assigned_space_id`, `assigned_connection_id`, `held_at` and `settled_at`.
+  This row owns state (`held`, `assigned`, `expired`) and reason (`no_buyer_rnc`,
+  `no_match`, `two_matches`, `no_eligible_business`, `held_read_cap`, `read_failed`).
+  Captured message and connection identifiers survive expiry as tombstones;
+  they are not foreign keys. Identical bytes can have multiple message rows
+  sharing one Personal draft. `resolution.whatsapp_held` is immutable provenance,
+  not a second state or reason.
+- `whatsapp_held_read_usage`: primary key `(user_id, day)`, with nonnegative
+  `reads`. `business_day` owns the Santo Domingo day. `read_budget.py` owns the
+  counter and `hand_over`: one transaction uses the existing Business
+  `refusal()` rule and advisory lock to add one Business read and subtract one
+  held read, or changes neither count when full. A specific read supplies its
+  actual `charged_at`, not its upload time. Without it the oldest outstanding
+  charge is transferred. W9 must transfer and settle once inside
+  `PostgresHeldFiles.assignment`, using `BoundPool` for the same transaction.
+
+Both tables cascade from `auth.users`, enable RLS, and grant authenticated
+users SELECT only with `user_id = auth.uid()`. Client writes are revoked.
+The existing account-deletion source step erases the owner's objects before
+auth deletion; the new rows then cascade. No new deletion step is introduced.
+
+The partial `(held_at, id)` index selects live rows for hourly expiry inside
+the existing worker upkeep. `PURGE_AFTER` remains the only retention age.
+Expiry and assignment share owner, source and held-row locks. Expiry rejects
+moved or assigned files, active readers, newer messages sharing the draft,
+shared original/rebuilt paths, Business source and custody references, and
+account deletion in progress. It calls `PostgresDocumentStore.forget` on that
+same transaction. Failed erasure retains the draft; a partial erase cannot
+settle as assigned. Success erases the draft, connection and unshared objects,
+then keeps the expired held row. An assignment winner stays safe on retry.
+
+The rebuilt `financial_document_extractions_refused_idx` includes
+`whatsapp_held_read_budget_day`. The existing ten-minute resume pass includes
+live held Personal refusals. Neither expiry nor resume queries WhatsApp tables
+while WhatsApp intake is disabled. W9 owns routing, adoption and the webhook caller.
+
 WhatsApp receipt intake keeps three service-role-only tables (migration
 `20261008130000_whatsapp_intake.sql`). Phone numbers, provider message ids and
 link codes are stored only as HMAC-SHA256 digests under
 `CUADRAO_WHATSAPP_SENDER_KEY`. `destination_owner_id` references `auth.users`
-and is the person today; it becomes the business principal if the Business
-boundary proposal is approved.
+and identifies the person who linked the number.
 
 - `whatsapp_link_codes`: `destination_owner_id`, `code_digest` (unique),
   `reply_language` (`es-419` or `en`, from the web app when the code was
-  issued), `created_at`, `expires_at`, `consumed_at`. Single use; issuing a new code or
+  issued), the pending `disclosure`, `created_at`, `expires_at`, `consumed_at`. Issuing a new code or
   revoking the link deletes the owner's unused ones.
 - `whatsapp_sender_links`: `destination_owner_id`, `wa_id_hash`, `last4`,
   `reply_language` (copied from the redeemed code; replies use it, not
   `profiles.language`), `status` (`active` or `revoked`), `linked_at`, `revoked_at`. Partial unique
-  indexes allow one active link per sender and one per destination; linking
-  revokes whichever active link it replaces.
+  indexes allow one active link per sender hash and one per person. Linking
+  revokes whichever active link it replaces. Closing or transferring a Business
+  leaves the person's link in place.
 - `whatsapp_inbound_messages`: one row per provider message, unique on
   `provider_message_key`, with `sender_hash`, `destination_owner_id`,
   `status` (`received`, `linked`, `rejected`, `captured`, `failed`),
@@ -3453,15 +3495,69 @@ boundary proposal is approved.
   are final. A received row whose claim lapsed, or a failed row, is reclaimed by
   a redelivery of the same message. The webhook renews its lease during the
   bounded save. Only the holder of the current lease can settle the claim.
+  A captured document retains the active `sender_link_id` from settlement.
+  Pre-W4 captures use the signed sender hash and the person's link active at
+  settlement. A historical capture with no provable link stays unattributed.
   The captured row points to the draft in `financial_document_extractions`.
   If the file is eligible for a read, the bound read job and the captured
   claim become visible in the same transaction.
-  The legacy `claim_envelope` and `recovery_attempts` columns remain in the
-  schema. New claims use neither column. The platform retries an unfinished
-  delivery after its lease expires.
+  Claims store no recovery payload. The platform retries an unfinished delivery
+  after its lease expires. When an account is erased, a link referenced by a
+  surviving document retains only its last four digits as contact information.
+  The revoked link and the receipt lose the person and sender hash. Removing
+  the last such document removes the masked link.
 
 Row level security is enabled with no policies and every client grant revoked.
 Proven by `tests/test_whatsapp_intake_postgres.py`.
+
+### WhatsApp forward replies
+
+Migrations `20261128052939_whatsapp_outcome_replies.sql` and
+`20261128053351_whatsapp_reply_membership.sql` extend four service-role tables.
+
+- `whatsapp_reply_groups.id` identifies one forward or guidance group for a sender and link.
+  `kind`, `member_count`, `last_arrival` and `send_after` govern its next worker check.
+  The worker can close a forward after one quiet minute when its files have outcomes.
+  At three minutes from the last arrival, a pending download or unfinished read counts as in progress.
+- `whatsapp_inbound_messages.reply_group_id` records each file’s membership before download.
+  It survives consumption of the group, so a late save or redelivery cannot create another reply.
+  A failed settlement releases its own claim and stays retryable without a receipt.
+  The capture transaction records `capture_duplicate`. The worker reads the saved connection,
+  extraction, held-file state and current Business grants to compose the summary.
+- `whatsapp_reply_attempts` reserves a dispatch. Its `member_count` covers the group.
+  A null `day` permits a summary without a daily failure charge. A known drop releases its
+  reservation. An uncertain send retains its charge and is never replayed automatically.
+- `whatsapp_reply_days` counts sent and reserved failure notices per sender and UTC day.
+  `guidance_reserved` separately limits guidance to one per Santo Domingo day.
+
+`whatsapp_reply_groups_forward_idx` supports finding the sender’s open group.
+`whatsapp_inbound_reply_members_idx` locates its members, and
+`whatsapp_inbound_pending_sender_idx` covers claimed arrivals. The membership migration
+backfills `reply_group_id` from the first migration’s temporary `member_keys` array and drops it.
+
+### WhatsApp file reactions (#2562)
+
+Migration `20261129220223_whatsapp_file_reactions.sql` adds four columns to
+`whatsapp_inbound_messages`. Only a newly saved file (`captured`, not
+`capture_duplicate`) uses them.
+
+- `reaction_envelope` holds the sealed reply sample (sender, message id, file label) that a
+  reaction answers. `reaction_window_ends_at` is the end of the 24-hour service window. The
+  capture transaction sets both. Both are erased when ✅ is shown, when Graph refuses the
+  request itself (codes 100, 131008, 131009, 131051), or by the document worker once the
+  window or the sender link ends. Any other send failure, throttling included, is retried.
+  The worker's hourly cleanup runs while intake is on, as the reply groups' cleanup does.
+- `reaction` is the reaction WhatsApp accepted: null, `👀` or `✅`. It only moves forward.
+- `reaction_due_at` is the claim that one sender holds for 60 seconds, and then the next time
+  the document worker checks the file. A file being read is checked every minute. A file that
+  the read limit holds is checked every ten minutes.
+
+`whatsapp_inbound_reaction_shape` keeps the envelope and window end together and limits
+them to newly saved files. The `forget_erased_whatsapp_reaction` trigger erases all three
+when account erasure drops a retained row's `sender_hash`. `whatsapp_inbound_reaction_due_idx`
+covers the files whose reaction can still change. The state that picks the reaction is
+`in_leyendo` in `bandeja_group.py` for a Business file and the held-file read for a file in
+Archivos sin negocio (`src/argus/domain/ingestion/whatsapp/reactions.py`).
 
 ### Business date floor (#2175)
 
@@ -3558,8 +3654,8 @@ onto the receipt. A dismissed item without this marker is not deleted.
 
 The marker holds `{actor: {actor_id}, at, key, previous_state}` and an
 optional `reason`. A marker written before #2219 also holds the actor's
-`display_name`; no reader uses it, and every response names the person live for the reader, never storing `shown_as`. The only reason is `duplicate`, written when the
-owner settles a possible repeat as the same purchase; a plain delete stores no
+`display_name`; no reader uses it, and every response names the person live for the reader, never storing `shown_as`. The only reason is `duplicate`, written when a
+member with `approve` marks a repeat as the same purchase. A plain delete stores no
 `reason` key. It needs no migration: the marker is JSON.
 The actor uses the existing account-deletion identity shape, so departure replaces
 its ID with the Business alias and its name with `Exmiembro`. Delete and restore
@@ -3699,14 +3795,17 @@ row-level security is as before.
 `20261025223500_business_workspace_persistence.sql` adds
 `spaces.business_legacy_default`, `business_workspace_revision`,
 `business_provided_details`, and `business_appearance`. Existing open and historical
-rows retain the default marker. The unique open default index is scoped to marked
-rows and `current_owner_id`; explicit additional rows are unmarked. Both types keep
+rows retain the default marker; explicit additional rows are unmarked. Both types keep
 `current_owner_id` as the legacy transfer anchor and `created_by` as custody.
-`business_space_of` resolves only a marked open row with live membership. Closing A
-never promotes B. Reopening a marked historical row still conflicts with another
-marked open default, while an additional row does not consume that slot. Legacy
-transfer eligibility remains conservative; transfer of an additional row does not
-move the marked default. Directory ordering puts the live marked default first.
+`20261127213122_owners_hold_many_businesses.sql` drops the unique open default index
+`spaces_one_open_business_idx`: a person can own several open Businesses, marked or
+not, so a member who owns one can receive a transfer, and reopening a marked
+historical row never conflicts with another open one. The first Business is still
+created once per person, under the lock on the person's row.
+`business_space_of` resolves only a marked open row with live membership. When a
+person holds several, it returns one the person created before one received by
+transfer, then the oldest. Closing A never promotes B. Directory ordering puts the
+person's own marked rows first.
 
 Workspace details and appearance are Business-scoped JSON objects, written only
 through the service. The revision trigger covers changes to canonical display name,
@@ -3767,7 +3866,7 @@ storage.
 
 ### Business receipt reading consent and attention
 
-`20261014130000_business_receipt_reading_activity.sql` adds server-only `business_receipt_reading_consents`. Each generation records the Business, affirmative owner, scope version, displayed disclosure, disclosed configured route and accepted time. Revocation ends that generation. `20261103040226_business_receipt_reading_scope_2.sql` widens the scope check from 1 to 1 or 2 and changes no row. `20261109070949_business_receipt_reading_scope_3.sql` widens it to 1, 2 or 3 and changes no row; scope 3 names invoices, receipts and PDFs. `SCOPE_VERSION` in `src/argus/domain/business/receipt_consent.py` names the current scope. The stored scope version, route and disclosure record what the Owner accepted. Reading stays enabled across model, gateway, scope version and disclosure changes until that generation is revoked. An accepted transfer revokes the existing generation; the recipient must enable reading explicitly. Losing the consenting person's Owner role also revokes their generation. Storage ownership remains separate from the consenting Owner's identity. `business_receipt_consent_commands` records every scoped enable, no-op and disable key/hash under the owner lock. Replays cannot override later choices. Existing channel-specific consent does not backfill it. DocumentDraft JSON captures `business_reading_consent_id` at capture or explicit backlog/recovery queue. Dispatch and result use validate the same active generation and original grant through the shared Business consent store. Completion holds the consent row lock through its transaction and rechecks before commit; current model, gateway and scope do not invalidate the recorded permission.
+`20261014130000_business_receipt_reading_activity.sql` adds server-only `business_receipt_reading_consents`. Each generation records the Business, consenting member, scope version, displayed disclosure, disclosed configured route and accepted time. Revocation ends that generation. `20261103040226_business_receipt_reading_scope_2.sql` widens the scope check from 1 to 1 or 2 and changes no row. `20261109070949_business_receipt_reading_scope_3.sql` widens it to 1, 2 or 3 and changes no row; scope 3 names invoices, receipts and PDFs. `SCOPE_VERSION` in `src/argus/domain/business/receipt_consent.py` names the current scope. The stored scope version, route and disclosure record what the member accepted. Reading stays enabled across model, gateway, scope version and disclosure changes until that generation is revoked. An accepted transfer revokes the existing generation. A member with `approve` can enable reading again. The generation also ends if the consenting member loses approval authority. The stored `owner_id` identifies the consenting person. `business_receipt_consent_commands` records every scoped enable, no-op and disable key/hash under the owner lock. Replays cannot override later choices. Existing channel-specific consent does not backfill it. DocumentDraft JSON captures `business_reading_consent_id` at capture or explicit backlog/recovery queue. Dispatch and result use validate the same active generation and original grant through the shared Business consent store. Completion holds the consent row lock through its transaction and rechecks before commit; current model, gateway and scope do not invalidate the recorded permission.
 
 This table is the only Business reading consent. Two earlier migrations stay in the repo because staging already applied them, so a fresh database and staging run the same files in order and end identical. `20261014090000_business_email_receipt_reading_consent.sql` created a per-address `business_email_ai_consents` table and a unique index `business_email_routes_consent_key` on `business_email_routes(id, space_id, principal_id)`. `20261014120000_business_ai_consents.sql` drops that table, its trigger function and that index, and adds `business_ai_consents`, a per-Business owner setting (service role only, RLS with no policies). No code reads or writes `business_ai_consents`. It is empty, superseded by `business_receipt_reading_consents`, and must not gain a reader.
 
@@ -3822,20 +3921,35 @@ same rule for memory mode.
 ### Business WhatsApp AI permission
 
 `business_whatsapp_ai_consents` is server-only, with RLS and no client grants.
-Migration `20261011100000_business_whatsapp_ai_consent.sql` binds each receipt
-through the existing sender-link composite identity to one Business owner and
-sender generation. It stores the consenting owner, actual grant/issuer, versioned
-purpose/disclosure, selected provider-route snapshot/hash, database timestamp,
-idempotency key/input hash and monotonic owner revocation. Identity and disclosure
-cannot be rewritten or directly erased; parent link/space/account deletion
-cascades without a retention exception. Service-role TRUNCATE is denied.
+Each consent receipt belongs to one sender link. Its Business, person, grant and
+issuer record the authority used to give permission. The grant must hold
+`prepare` for that Business when the receipt is written. The receipt also stores
+the versioned purpose and disclosure, selected route and hash, database
+timestamp, idempotency key, input hash and irreversible revocation. Existing
+scope-1 receipts retain their original disclosure. The scope-2 receipt for
+held reads records the exact notice accepted when requesting a link code.
+The pending challenge holds the notice in `whatsapp_link_codes.disclosure` until
+redemption clears it. Codes issued before this column existed require a fresh
+request. The receipt’s sender-link ID identifies the verified number. The Business and grant
+record authority at redemption. The receipt is the record of consent, never a
+read gate. While the link remains active, held reads require only a current
+eligible Business for the sender. A link with no receipt reads the same way.
+Older rows can carry a revocation from the removed opt-out route. No code
+writes or reads it now. Unlinking ends the consent.
+Losing the recorded grant preserves the original receipt.
+Business automatic reading has its own
+consent in `business_receipt_reading_consents`.
+Removing the parent link or erasing the account removes its consent receipts.
+Erasing a different grant issuer preserves the consent and replaces the issuer
+with their Business departure alias, or clears the issuer when no alias survives.
+Service-role TRUNCATE is denied.
 
 The nullable immutable `whatsapp_inbound_messages.ai_consent_id` references the
 same consent/link/Business/owner/sender composite. Existing and unconsented rows
 remain null. A revoked receipt cannot be attached to a new capture, and an old
 capture cannot switch to a fresh opt-in. This keeps permission separate from
 financial facts, original evidence, action receipts, document extraction and
-Personal memory. No permission is created by migration or link establishment.
+Personal memory. Existing links retain their consent history.
 
 ## Import reconciliation
 
@@ -3930,7 +4044,7 @@ declaration and the API, so no client reads or sets it. No migration.
 
 The resolution's `due_on` is the due date a person set in review: a date, or
 absent while it is unknown. No read, default or issue date fills it. A change
-writes a draft revision. The owner may correct the date after approval. Migration `20261020120000_business_due_on.sql` adds the
+writes a draft revision. A member with `approve` may correct the date after approval. Migration `20261020120000_business_due_on.sql` adds the
 nullable `business_draft_revisions.before_due_on` and `after_due_on` date
 columns, so each revision keeps the value before and after it. The table keeps
 row-level security with no client policy; anon and authenticated hold no
@@ -3944,15 +4058,15 @@ open items read the date from the resolution, not from the revision.
 | `business_bank_lines` | Immutable raw statement lines. Unique `(bank_account_id, occurred_on, amount, normalized_description, line_hash)`. `raw_line` is the source cells. Updates are refused. Re-import returns the existing row. Keep 10 years. No delete API. |
 | `business_bank_line_outcomes` | One live outcome per bank line (unique `line_id` where `ended_at` is null): `match` to one recorded document (`target_kind`, `target_id` = activity id) or `no_receipt` with `reason` (`cargo_banco`, `entre_cuentas`, `compra_informal`, `personal`). One live match per document (unique `(space_id, target_id)` among live matches). A match stores the settlement it replaced (`prior_*`) and the one it wrote (`applied_*`); a trigger on `business_document_settlements` refuses any other settlement while the match is live. Ending sets `ended_at`, `ended_by`, `end_key` once; the row stays as history. Other updates and direct deletes are refused (`business_evidence_immutable`); account deletion nulls `created_by` and `ended_by`. Unique `(line_id, create_key)` for idempotency. Row-level security with no client policy; service role only, with select, insert and update and no delete or truncate (`20261021060000_business_bank_line_outcomes_no_delete.sql`, as the other bank tables). Migration `20261020210000_business_bank_line_outcomes.sql`, which also turned each `confirmed` suggestion into a live match with its settlement and set it back to `pending`. Keep with the Business record. |
 | `business_bank_suggestions` | One offer per line and target. `target_id` is the recorded activity id of the receipt (expense) or venta (income). Status is `pending` or `declined`; a suggestion reads `confirmed` while its line holds a live match to its target. A declined row is how that pair stays out of later offers. Score parts are the historical offer. Confidence is derived, not stored. Import and the movements read store new pending offers. The movement state (`igualada`, `sugerencia`, `falta_comprobante`, `no_lleva_comprobante`) and the bank coverage date (the newest line date per account) are derived on read, not stored. Keep 10 years. |
-| `business_client_grants` | Canonical accepted membership: stable ID, Business, grantee, issuer, `business_role` (`owner`, `admin`, `editor`, `viewer`), creation/expiry/revocation and `membership_version`. `capabilities` is a trigger-derived legacy projection, never a second authority. Multiple Owners are allowed; active Owner grants cannot expire. Revocation is terminal. Membership mutations write the Business serialization version and a deferred constraint preserves at least one Owner for an open Business, including concurrent direct SQL under read committed and repeatable read. |
-| `business_access_invites` | Explicit recipient acceptance for all new roles and accounts: Business, actual issuer, lowercased email, optional known `recipient_id`, `requested_role`, seven-day expiry, acceptance/grant and revocation. `target_grant_id`/`target_version` bind a pending upgrade to an unchanged membership. `supersedes_id` binds an expired resend to one new generation. Accepted/revoked rows and expired generations cannot revive. `delivery_state` preserves pending/sending/accepted/failed/not_configured/uncertain independently of membership acceptance. While public account access is closed and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true (default false), a pending row on an open Business admits exactly its `email` to sign-up and sign-in, and the accepted grant admits it until revoked or the Business closes (section 6). Existing server-only RLS remains. |
+| `business_client_grants` | Canonical accepted membership: stable ID, Business, grantee, issuer, `business_role` (`owner`, `admin`, `editor`, `viewer`), creation/expiry/revocation and `membership_version`. `capabilities` is a trigger-derived legacy projection, never a second authority. The member role-change command writes `business_role` directly on the existing grant. Multiple Owners are allowed; active Owner grants cannot expire. Revocation is terminal. Membership mutations write the Business serialization version and a deferred constraint preserves at least one Owner for an open Business, including concurrent direct SQL under read committed and repeatable read. |
+| `business_access_invites` | New invitations require a recipient without a live grant in the Business: Business, actual issuer, lowercased email, optional known `recipient_id`, `requested_role`, seven-day expiry, acceptance/grant and revocation. `target_grant_id`/`target_version` bind historical promotion invitations to the membership version they were issued for. `supersedes_id` binds an expired resend to one new generation. Accepted/revoked rows and expired generations cannot revive. `delivery_state` preserves pending/sending/accepted/failed/not_configured/uncertain independently of membership acceptance. While public account access is closed and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true (default false), a pending row on an open Business admits exactly its `email` to sign-up and sign-in, and the accepted grant admits it until revoked or the Business closes (section 6). Existing server-only RLS remains. |
 | `business_consent_acceptances` | One row per person (`user_id`) and wording (`copy_version`, 16 hex characters the web derives from the words a person accepts: title, body, opt-in and Continuar, in Spanish and English) with the Business they worked in (`space_id`) and the database's `accepted_at`. Never edited. Row security: a signed-in person reads only their own rows and inserts only their own row, naming a Business they hold a live grant on, without choosing the time; the API writes as the service role. Deleting the person or the space cascades the row. Migration `20261019050000_business_consent_acceptances.sql`. |
 | `business_guide_dismissals` | One row per registered person (`user_id`) and guide (`card_id`, 1 to 64 lowercase letters, digits or hyphens). The database sets `dismissed_at` on the first dismissal. The row follows the person across Businesses and is deleted with the person. Row-level security allows a registered person to read or insert only their own row. Insert privileges cover only `user_id` and `card_id`. The API uses the server pool and keys both operations to the signed-in person. Migration `20261108204256_business_guide_dismissals.sql`. |
 | `business_sources` | Stable source identity and idempotent `(space_id, source_key)` for one original message, attachment, agent proposal or human `web_action`. Web actions require channel `web` and retain immutable canonical submitted command text, with server-derived source key and actual `member_set` provenance. Direct source updates/deletes fail; owning connection/client deletion cascades through source links and answered questions under the existing deletion policy. Message/proposal/web-action text is immutable; attachment references the existing source connection rather than copying bytes or extraction. A composite FK prevents another space's connection. |
 | `business_draft_sources` | Many-to-many source relationships pinned by composite FKs to the same client as the canonical candidate. No facts. |
 | `business_draft_revisions` | Append-only `(draft_id, version)` before/after typed fact snapshots, actual actor and grant/issuer display provenance, source IDs, optional turn key and timestamp. Every source ID is checked and locked against the same client on insertion. They are readable history, never an alternative current draft. Updates and direct deletes fail; deletion of the owning candidate/space cascades. |
 | `business_questions` | Stable field question, recipient, channel, prompt, allowed answer states and answer-source reference. An owner-does-not-know answer requires its source and moves recipient to accountant. It does not trigger another owner question. Composite FKs scope draft and answer source. Deleting the owning source cascades the answered question instead of clearing its provenance. |
-| `business_notifications` | Migration `20261104074419`. UUID `id`, `business_id` referencing `spaces`, `recipient_user_id` referencing `auth.users`, `kind` (`invitation_received` or `new_sender_waiting`), UUID `subject_id`, and `created_at`, nullable `read_at` and `resolved_at`. Both foreign keys cascade on deletion; notifications are personal state and never move to custody aliases. The unresolved `(business_id, recipient_user_id, kind, subject_id)` tuple is unique. Server-only table: all privileges revoked from `anon` and `authenticated`, with RLS enabled. The API scopes reads and read-state updates to the caller; server writers create and resolve rows. Reads include unresolved items and items resolved within 30 days, newest first. No notification text or delivery credentials. |
+| `business_notifications` | Migration `20261104074419`. UUID `id`, `business_id` referencing `spaces`, `recipient_user_id` referencing `auth.users`, `kind` (`invitation_received` or `new_sender_waiting`), UUID `subject_id`, and `created_at`, nullable `read_at` and `resolved_at`. Both foreign keys cascade on deletion; notifications are personal state and never move to custody aliases. The unresolved `(business_id, recipient_user_id, kind, subject_id)` tuple is unique. Server-only table: all privileges revoked from `anon` and `authenticated`, with RLS enabled. The bell reads only `read_at`: a person has read an invitation when a row of theirs for it carries `read_at`, and marking one read creates the row or sets `read_at` once. Which invitations the bell lists comes from `business_access_invites` and its one liveness rule, never from `resolved_at`. Server writers create and resolve rows for pending senders. No notification text or delivery credentials. |
 | `business_search_recents` | A member's recent Business searches: `space_id`, `user_id` (the member, owner or grantee), the query as typed (1 to 512 characters), `query_key` (the query folded as search folds it) and `searched_at`. Unique `(space_id, user_id, query_key)`: searching again replaces the text and moves it to the top. The API keeps the 10 newest per member and Business. Row security on, no client grants; only the service-role API reads and writes, for the signed-in member in the Business their live grant names. Deleting the member or the space cascades the row. Migration `20261020200000_business_search_memory.sql`. |
 | `business_search_opens` | Records a member opened from a Business search result: `space_id`, `user_id`, `kind` (one of the search lists), `record_id`, `opened_count` and `last_opened_at`, primary key `(space_id, user_id, kind, record_id)`. `record_id` is not a foreign key: a record gone from search simply ranks nothing. Search ranks that member's opened records first. The API keeps the 200 most recently opened per member and Business. Row security on, no client grants; same owner, cascade and migration as `business_search_recents`. |
 | `business_fiscal_observations` | Server-only immutable semantic evidence from response, authenticated callback, exact-ID poll, artifact read or unknown contact. Ordered identity key, source and digest dedupe, sanitized code/body hash, private artifact locators, applied/quarantined disposition and optional composite `(operation_id,space_id)` foreign key. At most 256 observations per operation and 1000 unmatched quarantine rows through the service. No raw body, free-text diagnostic, bearer, actor or callback-selected Business. Business/operation purge cascades; unmatched callbacks remain bounded quarantine. One pure projector derives statuses; no mutable provider-status copy. |
@@ -3998,6 +4112,16 @@ retain immutable typed declaration snapshots alongside the existing facts,
 actual actor, grant, source IDs and version. Current additional tax fields live
 only in `financial_import_events.resolution.business.dgii`; canonical fiscal
 identity and ITBIS remain in `BusinessFacts.fiscal`.
+
+`spaces_open_business_rnc_uidx` enforces one open Business per RNC or cédula
+where `kind = 'business'`, `closed_at is null` and `business_rnc is not null`.
+The index, the migration's duplicate check and the fiscal save's holder lookup
+use `argus_private.business_rnc_digits(text)`. It removes ASCII spaces and
+hyphens, retains leading zeros and accepts 9 or 11 ASCII digits with at least
+one nonzero digit. The migration checks for duplicate open holders in the same
+transaction as index creation. A duplicate aborts the migration and leaves
+every row intact. Closing a Business frees the number. Reopening it is subject
+to the same uniqueness constraint.
 
 `after_dgii` is the declaration stored once the revision is written, or null
 with none. `before_dgii` is the declaration the history compares against. It
@@ -4048,7 +4172,7 @@ person's profile `home_country` never decides a Business. See the
 
 The existing human `ReviewCommand` carries the tax input. It updates the current
 resolution and appends one source-linked revision atomically. Every later
-revision preserves the declaration. Owner approval binds the reviewed revision.
+revision preserves the declaration. Approval binds the reviewed revision.
 When the draft holds no declaration, or one whose Tipo Id or Forma de Pago is
 unknown, an expense approval appends one revision at the next version with the
 606 declaration built from the reviewed facts, or the saved one with only those
@@ -4056,13 +4180,13 @@ two filled in; its expense type stays unknown and its payment form is known
 only from the Business account that paid. If the money write then fails, the
 reopened draft appends one revision that puts the declaration back as it was
 before the approval; if it cannot, the next approval writes from that earlier
-declaration. An owner's review of an accepted record appends a draft revision and an
+declaration. A correction to an accepted record appends a draft revision and an
 action receipt in one transaction. A change to posted money facts advances
 the same activity's current revision in that transaction. A declaration-only
 change keeps its money revision. The event resolution records `accepted_edit_version`.
 Fiscal reports and exports use the latest posted facts and their source IDs,
 plus the current declaration. The original approval receipt continues to
-identify the revision that the owner first approved. Records accepted before
+identify the revision the approver accepted. Records accepted before
 in-place editing use the facts from their approval until corrected.
 
 Migration `20261123003924_business_accepted_edit_history.sql` adds nullable
@@ -4370,6 +4494,10 @@ this bounded domain slice.
 
 ### Business canonical membership and invitation migration
 
+Who created the Business never decides a permission. Every check, in order: the person may use Cuadrao; for WhatsApp, the phone is linked to them; then their current role in that Business. The creator stays only as a recorded fact.
+
+`ROLE_PERMISSIONS` in `src/argus/domain/business/roles.py` maps each current role to its permissions. Migration `20261125204143_business_admin_approve.sql` replaces `business_grant_approve_owner_only` with `business_grant_role_capabilities`. On each grant insert or update, the trigger derives `capabilities` from `business_role`. Dueño and Admin receive `approve`. The migration also backfills existing Admin grants. It creates no reading consent.
+
 `20261025182039_business_membership_roles.sql` maps existing active legacy grants
 without inventing historical acceptance: legacy anchor plus approve becomes
 Owner, prepare becomes Editor, and read-only becomes Viewer. No collaborator
@@ -4386,8 +4514,17 @@ or another authority. Writing it on membership mutation makes a stale repeatable
 read transaction abort instead of validating against an old membership snapshot.
 The service locks the Business before rechecking actor permissions and executing
 membership/acceptance commands. The database's actual clock checks expiry after
-lock acquisition. Role loss invalidates that Owner's live consent generations;
-new membership never creates consent.
+lock acquisition. Loss of approval authority ends the member's Business receipt-reading consent.
+Owner-specific AI consent ends on loss of the Owner role. New membership never creates consent.
+
+`argus_private.business_invite_sends` (migration
+`20261127074336_business_invite_sends.sql`) owns "which invitation emails a
+Business sent": one row per send with `invite_id`, `space_id`, `resend` (true for
+Reenviar, false for the first send) and `sent_at`. The Reenviar cooldown, the
+per-invitation send total and the per-Business daily resend total are counted
+from it and from nowhere else. RLS is enabled with no policy and browser roles
+have no table access; the service role selects and inserts. Deleting the
+invitation or the Business cascades its rows.
 
 `argus_private.business_invitation_commands` owns per-recipient idempotency:
 primary key `(space_id, actor_id, command_key)` binds email, requested role and
@@ -4406,9 +4543,8 @@ Known rejection can retry and accepted sends converge. SMTP exactly-once deliver
 is not asserted.
 
 Legacy record custody, source IDs, object paths, retained documents and historical
-action provenance stay unchanged. The one-open-default-Business creation limit,
-legacy anchor-only transfer admission and existing account-deletion custody guards
-remain. Reverting application code alone after applying the schema is unsafe:
+action provenance stay unchanged. The one-open-default-Business creation limit and account-deletion
+custody guards remain. Transfer requires `assign_owner` on the initiator's live grant. Reverting application code alone after applying the schema is unsafe:
 older code can auto-accept invitations and cannot interpret all canonical roles.
 Hosted migration and any forward rollback require separate authorization and
 review of pending invitations and active grants. This PR supplies local proof only.
@@ -4420,7 +4556,8 @@ separates `spaces.current_owner_id`, now the legacy default/transfer anchor,
 from `spaces.created_by`, the unchanged record custodian. Canonical active Owner
 membership now supplies ordinary authority. The new owner column is
 backfilled, indexed, nullable only for a closed Business and references Auth
-with SET NULL. The one-open-Business unique index uses current ownership.
+with SET NULL. The one-open-Business unique index used current ownership until
+`20261127213122_owners_hold_many_businesses.sql` dropped it.
 The legacy financial composite custody keys are unchanged.
 
 `business_ownership_transfers` stores the Business lifetime key, original owner,
@@ -4438,7 +4575,7 @@ commands are server-only. Current owner lookup and pending recipient queries
 have indexes. Replay and target acceptance are tested on actual Postgres.
 Financial values, record IDs, revisions, sources and object paths do not move on
 transfer. Historical consent stays attributed to its original person and is
-revoked. The current owner must consent separately. Private/client behavior,
+revoked. A member with `approve` must enable Business receipt reading again. Private/client behavior,
 retention and account-deletion custody movement remain WIP, with global account
 deletion and lifecycle readiness still closed.
 

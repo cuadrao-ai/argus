@@ -290,7 +290,7 @@ test("a remembered closed membership shows closure rather than removed access", 
     ensureSpace: async () => { creates += 1; throw new Error("closed membership must not create a workspace"); },
   });
   try {
-    assert.ok(page.host.querySelector('[data-testid="business-member-closed"]'));
+    assert.ok(page.host.querySelector('[data-testid="business-closed"]'));
     assert.ok(page.host.textContent?.includes("Colmado Peña está cerrado."));
     assert.equal(page.host.textContent?.includes("Ya no tienes acceso"), false);
     assert.equal(page.host.querySelector('[data-testid="business-settings"]'), null);
@@ -298,26 +298,13 @@ test("a remembered closed membership shows closure rather than removed access", 
   } finally { await page.close(); }
 });
 
-test("a live workspace offers a dismissible recovery banner for an owned closed business", async () => {
-  const page = await mount("view=business", CLIENT, { mode: "live", spaceDirectory: async () => ({ spaces: [CLIENT], closed_spaces: [{ space_id: "s-closed", grant_id: "g-closed", name: "Taller Nube", role: "owner", closed_at: "2026-10-21T17:45:00Z", reopen_until: "2026-11-20T17:45:00Z" }] }) });
-  try {
-    const banner = page.host.querySelector('[data-testid="business-closed-owner-banner"]');
-    assert.ok(banner);
-    assert.ok(banner.textContent?.includes("Taller Nube"));
-    assert.ok(banner.textContent?.includes("hora de RD"));
-    assert.ok(banner.querySelector('a[href*="lifecycle=manage"]'));
-    await page.click(banner.querySelector('button')!);
-    assert.equal(page.host.querySelector('[data-testid="business-closed-owner-banner"]'), null);
-    assert.ok(page.host.querySelector('[data-testid="business-settings"]'));
-  } finally { await page.close(); }
-});
-
-
 test("an absent remembered membership still shows removed access", async () => {
   const page = await mount("view=business", CLIENT, { mode: "live", spaceDirectory: async () => ({ spaces: [OWN], closed_spaces: [] }) });
   try {
-    assert.ok(page.host.querySelector('[data-testid="removed-member-screen"]'));
-    assert.equal(page.host.querySelector('[data-testid="business-member-closed"]'), null);
+    const status = page.host.querySelector('[data-testid="removed-member-screen"]');
+    assert.equal(status?.querySelector("h1")?.textContent, "Este negocio no está disponible con tu acceso actual.");
+    assert.equal(status?.querySelector("button")?.textContent, "Ir a mis negocios");
+    assert.equal(page.host.querySelector('[data-testid="business-closed"]'), null);
   } finally { await page.close(); }
 });
 
@@ -345,7 +332,7 @@ test("with the switch on, only the owner finds lifecycle controls in Datos, and 
   const previousFetch = globalThis.fetch; const previousAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   process.env[LIFECYCLE_SWITCH] = "true";
-  globalThis.fetch = async url => Response.json({ spaces: String(url).includes("owned-spaces") ? [{ space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", name: OWN.name, grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", member_count: 0, reopen_until: "2026-11-20T17:45:00Z", export_windows: [], members: [] }] : [] });
+  globalThis.fetch = async url => Response.json({ spaces: String(url).includes("owned-spaces") ? [{ space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", name: OWN.name, grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", has_other_owner: false, member_count: 0, reopen_until: "2026-11-20T17:45:00Z", export_windows: [], members: [] }] : [] });
   const owner = { ...OWN, space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438" };
   const page = await mount("view=business", owner, { mode: "live", spaceDirectory: async () => ({ spaces: [owner], closed_spaces: [] }) });
   try {

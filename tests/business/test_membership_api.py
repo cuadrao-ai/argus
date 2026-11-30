@@ -154,6 +154,74 @@ def test_viewer_reads_receipt_metadata_but_cannot_read_original_or_use_personal_
     assert personal.status_code == 404
 
 
+@pytest.mark.parametrize(
+    "role,can_change", [("admin", True), ("editor", False), ("viewer", False)]
+)
+def test_reading_controls_and_writes_follow_selected_grant(
+    alice, bob, role, can_change, faker
+):
+    selected = {**bob.auth, "X-Business-Grant": join(alice, bob, role)}
+    workspace = bob.client.get("/api/v1/business/workspace", headers=selected)
+    assert workspace.status_code == 200, workspace.text
+    setting = workspace.json()["receipt_reading"]
+    assert setting["can_change"] is can_change
+
+    for enabled in (True, False):
+        result = bob.client.post(
+            "/api/v1/business/receipt-reading",
+            headers={**selected, "Idempotency-Key": faker.uuid4()},
+            json={
+                "enabled": enabled,
+                "scope_version": setting["scope_version"],
+                "disclosure_token": setting["disclosure_token"],
+            },
+        )
+        assert result.status_code == (200 if can_change else 403), result.text
+        if can_change:
+            assert result.json()["enabled"] is enabled
+        else:
+            assert result.json()["code"] == "business_permission_denied"
+        assert alice.reading_status()["enabled"] is (can_change and enabled)
+
+
+def test_new_admin_grant_does_not_reactivate_its_predecessors_consent(alice, bob, faker):
+    grant = join(alice, bob, "admin")
+    headers = {**bob.auth, "X-Business-Grant": grant}
+    setting = alice.reading_status()
+    body = {
+        "enabled": True,
+        "scope_version": setting["scope_version"],
+        "disclosure_token": setting["disclosure_token"],
+    }
+    first = bob.client.post(
+        "/api/v1/business/receipt-reading",
+        json=body,
+        headers={**headers, "Idempotency-Key": faker.uuid4()},
+    )
+    assert first.status_code == 200, first.text
+    removed = alice.client.delete(
+        f"/api/v1/business/access/grants/{grant}", headers=alice.auth
+    )
+    assert removed.status_code == 204, removed.text
+    replacement = join(alice, bob, "admin")
+    assert replacement != grant
+    assert not alice.reading_status()["enabled"]
+    fresh = bob.client.post(
+        "/api/v1/business/receipt-reading",
+        json=body,
+        headers={
+            **bob.auth,
+            "X-Business-Grant": replacement,
+            "Idempotency-Key": faker.uuid4(),
+        },
+    )
+    assert fresh.status_code == 200, fresh.text
+    assert (
+        fresh.json()["enabled"]
+        and fresh.json()["consent_id"] != first.json()["consent_id"]
+    )
+
+
 def test_coowner_reading_consent_is_explicit_and_stops_with_role_loss(alice, bob):
     grant = join(alice, bob, "owner")
     selected = {**bob.auth, "X-Business-Grant": grant}
@@ -186,41 +254,94 @@ def test_coowner_reading_consent_is_explicit_and_stops_with_role_loss(alice, bob
         json=body,
     )
     assert replay.status_code == 403
-
-
-@pytest.mark.parametrize(
-    "current,requested,pending",
-    [
-        ("viewer", "admin", True),
-        ("editor", "admin", True),
-        ("admin", "owner", True),
-        ("viewer", "editor", False),
-        ("owner", "admin", False),
-    ],
-)
-def test_existing_member_promotion_acceptance_boundary(
-    alice, bob, current, requested, pending
-):
-    grant = join(alice, bob, current)
-    changed = alice.client.patch(
+    promotion = alice.client.patch(
         f"/api/v1/business/access/grants/{grant}",
         headers=alice.auth,
+        json={"role": "admin"},
+    )
+    assert promotion.status_code == 200, promotion.text
+    assert promotion.json()["invites"] == []
+    assert not alice.reading_status()["enabled"]
+
+
+@pytest.mark.parametrize("current,requested", [("editor", "admin"), ("viewer", "owner")])
+def test_admin_changes_an_existing_members_role_immediately(
+    alice, bob, faker, current, requested
+):
+    admin = join(alice, bob, "admin")
+    space = alice.scope().owner.space_id
+    store = business_access()
+    recipient, email = faker.uuid4(), faker.email()
+    store.confirm(recipient, email)
+    _, listing = store.give(space, alice.person, email, current)
+    grant = store.accept_invite(recipient, space, listing.invites[0].id)
+    headers = {**bob.auth, "X-Business-Grant": admin}
+    changed = bob.client.patch(
+        f"/api/v1/business/access/grants/{grant}",
+        headers=headers,
         json={"role": requested},
     )
     assert changed.status_code == 200, changed.text
-    membership = next(g for g in changed.json()["grants"] if g["id"] == grant)
-    assert membership["business_role"] == (current if pending else requested)
-    if pending:
-        invitation = changed.json()["invites"][0]
-        accepted = bob.post(
-            f"/invitations/{invitation['id']}/accept",
-            {"space_id": alice.scope().owner.space_id},
+    reread = bob.client.get("/api/v1/business/access", headers=headers)
+    for response in (changed, reread):
+        assert (
+            next(
+                g["business_role"] for g in response.json()["grants"] if g["id"] == grant
+            )
+            == requested
         )
-        assert accepted.status_code == 200, accepted.text
-        assert accepted.json()["grant_id"] == grant
-        assert business_access().granted(bob.person, grant).business_role == requested
-    else:
-        assert changed.json()["invites"] == []
+        assert response.json()["invites"] == []
+    assert store.invitations_for(recipient) == ()
+
+
+@pytest.mark.parametrize("requested", ["editor", "admin", "owner"])
+def test_inviting_a_member_keeps_the_grant_and_returns_already_member(
+    alice, bob, requested
+):
+    grant = join(alice, bob, "editor")
+    recipient = {
+        "email": "member@example.test",
+        "role": requested,
+        "command_key": "again",
+    }
+    for _ in range(2):
+        reply = alice.post("/access/invitations", {"recipients": [recipient]})
+        [result] = reply.json()["results"]
+        assert result["state"] == "already_member"
+        assert result["invite_id"] is None and result["delivery"] is None
+    assert business_access().granted(bob.person, grant).business_role == "editor"
+    assert alice.get("/access").json()["invites"] == []
+
+
+def test_replaying_an_older_invitation_does_not_send_to_a_live_member(
+    alice, bob, monkeypatch
+):
+    store = business_access()
+    email = "member@example.test"
+    store.confirm(bob.person, email)
+    _, listing = store.give(
+        alice.scope().owner.space_id, alice.person, email, "admin", "older"
+    )
+    # A stored invitation can coexist with access granted before this release.
+    grant = store._insert_grant(alice.scope().owner.space_id, bob.person, alice.person)
+    monkeypatch.setattr(
+        "argus.api.business_invite_delivery.deliver_invite",
+        lambda *args: pytest.fail("repeat invitation attempted delivery"),
+    )
+    reply = alice.post("/access", {"email": email, "role": "admin"})
+    assert reply.status_code == 200, reply.text
+    assert [i["id"] for i in reply.json()["invites"]] == [listing.invites[0].id]
+    repeated = alice.post(
+        "/access/invitations",
+        {"recipients": [{"email": email, "role": "admin", "command_key": "older"}]},
+    )
+    [result] = repeated.json()["results"]
+    assert (result["state"], result["invite_id"], result["delivery"]) == (
+        "already_member",
+        None,
+        None,
+    )
+    assert store.granted(bob.person, grant["id"]).business_role == "editor"
 
 
 @pytest.mark.parametrize("role", ["editor", "viewer"])

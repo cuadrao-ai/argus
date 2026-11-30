@@ -78,9 +78,7 @@ describe("Recents projection", () => {
     };
 
     expect(
-      projectConversationToRecentChat(conversation, {
-        guestExpiresAt: "2026-07-29T12:00:00Z",
-      }),
+      projectConversationToRecentChat(conversation),
     ).toEqual({
       type: "chat",
       id: "chat-1",
@@ -91,7 +89,7 @@ describe("Recents projection", () => {
       pinned: true,
       created_at: timestamp(1),
       conversation_id: "chat-1",
-      expires_at: "2026-07-29T12:00:00Z",
+      expires_at: null,
       activity: workingActivity,
     });
   });

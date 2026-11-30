@@ -22,6 +22,7 @@ import pytest
 import pytest_asyncio
 from argus.api import whatsapp
 from argus.api.main import app
+from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.ingestion.documents.jobs import PreparationJobs
@@ -33,6 +34,7 @@ from argus.domain.ingestion.documents.service import (
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.secrets import SecretBox
+from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from loguru import logger
 from PIL import Image
@@ -41,7 +43,12 @@ from psycopg_pool import ConnectionPool
 from tests import test_business_actions_postgres as shared
 from tests.business_reading_support import reading_setting, turn_reading
 from tests.document_sources_support import source_objects
-from tests.ingestion.whatsapp_cases import ALICE_PHONE, Clock, image
+from tests.ingestion.whatsapp_cases import (
+    ALICE_PHONE,
+    Clock,
+    image,
+)
+from tests.ingestion.whatsapp_link_support import NOTICE, prepare_phone_business
 from tests.ingestion.whatsapp_support import (
     ENV,
     PHONE_NUMBER_ID,
@@ -122,7 +129,7 @@ async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Web
         business_preparation_required=True,
     )
     documents.business_receipt_consent = reading_setting(pool)
-    turn_reading(documents.business_receipt_consent, space, owner)
+    prepare_phone_business(pool, space, owner)
     graph, replies = FakeGraph(), []
 
     def fake_graph(request: httpx.Request) -> httpx.Response:
@@ -142,6 +149,7 @@ async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Web
     monkeypatch.setattr(whatsapp, "documents_service", lambda: documents)
     monkeypatch.setattr(whatsapp, "ingestion_hub", lambda: hub)
     monkeypatch.setattr(whatsapp, "business_spaces", lambda: PostgresSpaceStore(pool))
+    monkeypatch.setattr(whatsapp, "business_access", lambda: PostgresAccessStore(pool))
     previous = whatsapp.whatsapp_runtime()
     async with (
         httpx.AsyncClient(transport=httpx.MockTransport(fake_graph)) as provider,
@@ -161,7 +169,7 @@ async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Web
             assert isinstance(store, PostgresWhatsAppStore)
             keys = runtime.intake.keys
             issued = runtime.intake.issue_code(
-                destination_owner_id=owner, reply_language="es-419"
+                destination_owner_id=owner, reply_language="es-419", disclosure=NOTICE
             )
             assert (
                 store.redeem_code(
@@ -188,6 +196,44 @@ async def webhook(actions, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Web
             objects.delete(owner_prefix(owner))
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("outbound", "files"), [(False, 1), (False, 2), (True, 1)])
+async def test_linked_intake_without_a_reply_codec(
+    webhook: Webhook, monkeypatch: pytest.MonkeyPatch, outbound: bool, files: int
+) -> None:
+    monkeypatch.setattr(webhook.documents.hub, "box", None)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", str(outbound).lower())
+    whatsapp.start_whatsapp(app)
+    intake = whatsapp.whatsapp_runtime().intake
+    assert intake.reply_codec is None and intake.send_enabled() == outbound
+
+    payload = image(MEDIA_ID, MESSAGE_ID)
+    messages = payload["entry"][0]["changes"][0]["value"]["messages"]
+    messages.clear()
+    for index in range(files):
+        media_id = str(int(MEDIA_ID) + index)
+        webhook.graph.media[media_id] = Media(RECEIPT_PNG + bytes([index]), "image/png")
+        message = image(media_id, f"{MESSAGE_ID}-{index}")
+        messages.extend(message["entry"][0]["changes"][0]["value"]["messages"])
+    response = await webhook.post(encode(payload, webhook.clock.now))
+    assert webhook.replies == []
+    if outbound:
+        assert (response.status_code, response.json()["code"]) == (503, "whatsapp_webhook_retry")
+        assert webhook.drafts() == []
+        return
+
+    assert response.status_code == 200, response.text
+    saved = {row[0] for row in webhook.drafts()}
+    assert len(saved) == files
+    for message in messages:
+        row = webhook.store.inbound(intake.keys.message(message["id"]))
+        assert row.status == "captured" and row.connection_id in saved
+    with webhook.pool.connection() as db:
+        assert db.execute(
+            "select 1 from public.whatsapp_reply_groups where owner_id=%s", (webhook.owner,)
+        ).fetchone() is None
+
+
 def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
     [(connection_id, draft, job, binding)] = webhook.drafts()
     assert (draft["status"], draft["source_available"], draft["size_bytes"]) == (
@@ -210,9 +256,13 @@ def _assert_captured(webhook: Webhook, content: bytes) -> tuple:
         None,
         connection_id,
     )
-    [reply] = webhook.replies
-    assert reply["context"] == {"message_id": MESSAGE_ID}
-    assert reply["to"] == ALICE_PHONE
+    [reply, reaction] = webhook.replies
+    assert reply == {
+        "messaging_product": "whatsapp",
+        "status": "read",
+        "message_id": MESSAGE_ID,
+    }
+    assert reaction == reaction_payload(to=ALICE_PHONE, message_id=MESSAGE_ID, emoji="👀")
     return (draft, job, binding, inbound, reply)
 
 
@@ -249,7 +299,7 @@ async def test_preparation_stays_invisible_until_the_capture_commits(
 
 
 @pytest.mark.asyncio
-async def test_reading_withdrawn_before_settlement_leaves_the_receipt_unread(
+async def test_reading_withdrawn_before_settlement_holds_the_receipt_unread(
     webhook: Webhook, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     upload = webhook.documents.upload

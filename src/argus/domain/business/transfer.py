@@ -10,15 +10,18 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
 
-from argus.domain.business.access import MEMBER_CAPABILITIES, OWNER_CAPABILITIES, _lock
+from argus.domain.business.access import _lock
 from argus.domain.business.authority import ActionError, authorize
 from argus.domain.business.contracts.authority import PersonShown, TrustedActor
 from argus.domain.business.lifecycle import (
     BusinessLifecycleError,
     PostgresBusinessLifecycle,
 )
-from argus.domain.business.notifications.events import invitation_changed
 from argus.domain.business.people import named, people
+from argus.domain.business.roles import (
+    BusinessRole,
+    legacy_capabilities,
+)
 from argus.domain.business.space_name import typed_name
 from argus.domain.business.transfer_mail import (
     deliver_transfer_mail,
@@ -51,10 +54,8 @@ class TransferDetails(TransferResult):
 
 
 #: Why a live member cannot take ownership: the account is unusable, the
-#: grant is not Editar, the email is unconfirmed, or they own an open Business.
-TransferIneligible = Literal[
-    "account_unavailable", "not_editor", "email_unconfirmed", "owns_open_business"
-]
+#: role is not Administrador, or the email is unconfirmed.
+TransferIneligible = Literal["account_unavailable", "not_admin", "email_unconfirmed"]
 
 _COLUMNS = "id::text,space_id::text,owner_id::text,target_id::text,case when status='pending' and expires_at<=clock_timestamp() then 'expired' else status end,expires_at"
 
@@ -106,12 +107,6 @@ class PostgresBusinessTransfer:
             confirmation = typed_name(name, confirmation)
             if closed_at is not None:
                 raise BusinessLifecycleError("business_record_not_found")
-            _lock(db, space_id)
-            if not db.execute(
-                "select 1 from public.spaces where id=%s and current_owner_id=%s",
-                (space_id, owner_id),
-            ).fetchone():
-                raise BusinessLifecycleError("business_record_not_found")
             db.execute(
                 "update public.business_ownership_transfers set status='expired',resolved_at=clock_timestamp()"
                 " where space_id=%s and status='pending' and expires_at<=clock_timestamp()",
@@ -127,6 +122,8 @@ class PostgresBusinessTransfer:
                 return TransferResult(*old[:6])
             if confirmation != name:
                 raise BusinessLifecycleError("business_name_mismatch")
+            if PostgresBusinessLifecycle.other_owner_holds(db, space_id, owner_id):
+                raise BusinessLifecycleError("business_transfer_other_owner")
             target = self._target(db, space_id, target_grant_id, owner_id)
             if db.execute(
                 "select 1 from public.business_ownership_transfers where space_id=%s and status='pending'",
@@ -246,10 +243,6 @@ class PostgresBusinessTransfer:
                     if accept
                     else "business_record_not_found"
                 )
-            space = db.execute(
-                "select current_owner_id::text,closed_at from public.spaces where id=%s for update",
-                (command[1],),
-            ).fetchone()
             _lock(db, command[1])
             command = db.execute(
                 f"select {_COLUMNS},target_grant_id::text from public.business_ownership_transfers where id=%s for update",
@@ -265,9 +258,11 @@ class PostgresBusinessTransfer:
             resolved_at = db.execute("select clock_timestamp()").fetchone()[0]
             if resolved_at >= command[5]:
                 raise BusinessLifecycleError("business_transfer_expired")
-            if not space or space != (command[2], None):
+            _, closed_at = PostgresBusinessLifecycle._owned_space(
+                db, command[2], command[1]
+            )
+            if closed_at is not None:
                 raise BusinessLifecycleError("business_record_not_found")
-            PostgresBusinessLifecycle._owned_space(db, command[2], command[1])
             if recipient:
                 try:
                     authorize(
@@ -284,6 +279,10 @@ class PostgresBusinessTransfer:
                         "business_transfer_target_invalid"
                     ) from None
             if accept:
+                if PostgresBusinessLifecycle.other_owner_holds(
+                    db, command[1], command[2]
+                ):
+                    raise BusinessLifecycleError("business_transfer_other_owner")
                 self._target(db, command[1], command[6], command[2])
                 db.execute(
                     "update public.business_receipt_reading_consents set revoked_at=clock_timestamp() where space_id=%s and revoked_at is null",
@@ -295,7 +294,7 @@ class PostgresBusinessTransfer:
                 )
                 db.execute(
                     "update public.business_client_grants set capabilities=%s::text[],business_role='editor' where space_id=%s and grantee_id=%s and revoked_at is null",
-                    (list(MEMBER_CAPABILITIES), command[1], command[2]),
+                    (list(legacy_capabilities(BusinessRole.EDITOR)), command[1], command[2]),
                 )
                 db.execute(
                     "update public.spaces set current_owner_id=%s where id=%s",
@@ -307,14 +306,12 @@ class PostgresBusinessTransfer:
                 )
                 db.execute(
                     "update public.business_client_grants set capabilities=%s::text[],business_role='owner',expires_at=null where id=%s",
-                    (list(OWNER_CAPABILITIES), command[6]),
+                    (list(legacy_capabilities(BusinessRole.OWNER)), command[6]),
                 )
-                revoked = db.execute(
-                    "update public.business_access_invites set revoked_at=clock_timestamp() where space_id=%s and issuer_id=%s and accepted_at is null and revoked_at is null returning id::text",
+                db.execute(
+                    "update public.business_access_invites set revoked_at=clock_timestamp() where space_id=%s and issuer_id=%s and accepted_at is null and revoked_at is null",
                     (command[1], command[2]),
-                ).fetchall()
-                for (invite_id,) in revoked:
-                    invitation_changed(db, command[1], invite_id)
+                )
             row = db.execute(
                 f"update public.business_ownership_transfers set status=%s,resolved_at=%s where id=%s returning {_COLUMNS}",
                 (expected, resolved_at, transfer_id),
@@ -339,9 +336,8 @@ class PostgresBusinessTransfer:
             "select g.grantee_id::text,"
             " not coalesce(u.is_anonymous,false) and (u.banned_until is null or u.banned_until<=clock_timestamp())"
             "  and not exists(select 1 from argus_private.account_deletion_runs d where d.user_id=g.grantee_id),"
-            " 'prepare'=any(g.capabilities) and not 'approve'=any(g.capabilities),"
-            " u.email_confirmed_at is not null,"
-            " not exists(select 1 from public.spaces s where s.current_owner_id=g.grantee_id and s.kind='business' and s.closed_at is null)"
+            " g.business_role,"
+            " u.email_confirmed_at is not null"
             " from public.business_client_grants g join auth.users u on u.id=g.grantee_id"
             " where g.id=%s and g.space_id=%s and g.grantee_id<>%s and g.revoked_at is null"
             " and (g.expires_at is null or g.expires_at>clock_timestamp()) and 'read'=any(g.capabilities)"
@@ -350,12 +346,12 @@ class PostgresBusinessTransfer:
         ).fetchone()
         if not row:
             return None
-        grantee, *facts = row
+        grantee, active, role, confirmed = row
+        facts = (active, BusinessRole(role) is BusinessRole.ADMIN, confirmed)
         reasons: tuple[TransferIneligible, ...] = (
             "account_unavailable",
-            "not_editor",
+            "not_admin",
             "email_unconfirmed",
-            "owns_open_business",
         )
         return grantee, next(
             (r for r, ok in zip(reasons, facts, strict=True) if not ok), None

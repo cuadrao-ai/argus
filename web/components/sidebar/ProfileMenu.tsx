@@ -20,6 +20,7 @@ import ProfileSettingsPanels, {
   type SidebarPreference,
 } from "./ProfileSettingsPanels";
 import { useReceivingChannels } from "@/components/business-app/business-context";
+import { getWhatsAppLink } from "@/lib/whatsapp-link-api";
 import SettingsWindow from "@/components/settings/SettingsWindow";
 import {
   SHEET_SUBMENU_CLASS,
@@ -127,7 +128,6 @@ export default function ProfileMenu({
 }: ProfileMenuProps) {
   const { t, i18n } = useTranslation();
   const isBusiness = useConversationSurface() === "business";
-  const receivingChannels = useReceivingChannels();
   const invitationPreviewAvailable = isBusiness && process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true";
   const [localInvitations, setLocalInvitations] = useState<LocalInvitation[]>([]);
   const previousInvitationRequest = useRef(invitationOpenRequest?.id);
@@ -155,15 +155,27 @@ export default function ProfileMenu({
   const [activeSubmenu, setActiveSubmenu] = useState<SubMenu>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [profile, setProfile] = useState<ApiUser | null>(null);
-  const [accountKind, setAccountKind] = useState<"guest" | "registered" | null>(
+  const [accountKind, setAccountKind] = useState<"registered" | null>(
     null,
   );
   const [memoryControlsAvailable, setMemoryControlsAvailable] = useState(false);
-  // A country is a registered-account setting; a guest has nowhere to keep one.
   const homeCountryAvailable = !isBusiness && accountKind === "registered";
-  const whatsappLinkAvailable =
-    accountKind === "registered" &&
-    (!isBusiness || receivingChannels.whatsapp.available);
+  // A changed workspace answer triggers a fresh account check while Ajustes is open.
+  const receivingAvailable = useReceivingChannels().whatsapp.available;
+  const [whatsappAccount, setWhatsAppAccount] = useState<string | null>(null);
+  const settingsAccount = activeModal === "settings-window" && accountKind === "registered" ? profile?.id : null;
+  const settingsLanguage = normalizeEnabledLanguage(i18n.resolvedLanguage);
+  const whatsappLinkAvailable = Boolean(settingsAccount && whatsappAccount === settingsAccount);
+
+  useEffect(() => {
+    if (!settingsAccount) return;
+    const request = new AbortController();
+    void getWhatsAppLink(settingsLanguage, request.signal).then(
+      () => { if (!request.signal.aborted) setWhatsAppAccount(settingsAccount); },
+      () => { if (!request.signal.aborted) setWhatsAppAccount(null); },
+    );
+    return () => request.abort();
+  }, [settingsAccount, settingsLanguage, receivingAvailable]);
   // What Ajustes lists for this account, in its order.
   const windowSections = SETTINGS_WINDOW_ORDER.filter((panel) => ({
     appearance: true,
@@ -440,6 +452,7 @@ export default function ProfileMenu({
   const openModal = useCallback(
     (modal: ActiveModal) => {
       if (modal === "invite-cuadrao") invitationReturnFocusRef.current = anchorRef.current;
+      if (modal === "settings-window") setWhatsAppAccount(null);
       setActiveModal(modal);
       // Ajustes has its own way back, so on a phone the menu sheet closes under it too.
       if (asSheet && modal !== "settings-window") return;
@@ -528,7 +541,7 @@ export default function ProfileMenu({
     }
     if (profileNameExceeds(preferredNameValue, PREFERRED_NAME_MAX_LENGTH)) {
       setPreferredNameError(
-        t("settings.profile.preferred_name_too_long", {
+        t("settings.profile.display_name_too_long", {
           defaultValue: "Keep this to {{count}} characters or fewer.",
           count: PREFERRED_NAME_MAX_LENGTH,
         }),
@@ -736,7 +749,7 @@ export default function ProfileMenu({
 
   if (!isOpen && !activeModal) return null;
 
-  const locale = localeForLanguage(normalizeEnabledLanguage(i18n.resolvedLanguage));
+  const locale = localeForLanguage(settingsLanguage);
 
   if (activeModal === "settings-window") {
     return (
@@ -770,7 +783,7 @@ export default function ProfileMenu({
         legalLinks={LEGAL_LINK_IDS.map((id) => ({
           id,
           href: legalHref[id],
-          label: id === "terms" ? t("settings.help.terms", "Terms") : t("settings.help.privacy", "Privacy"),
+          label: id === "terms" ? t("landing.terms", "Terms") : t("settings.help.privacy", "Privacy"),
         }))}
         returnFocusRef={anchorRef}
         onClose={closeSettingsWindow}
@@ -917,7 +930,7 @@ export default function ProfileMenu({
             >
               <Keyboard className="h-3.5 w-3.5" />
               <span className="whitespace-nowrap">
-                {t("keyboard_shortcuts.menu_item", "Keyboard shortcuts")}
+                {t("keyboard_shortcuts.title", "Keyboard shortcuts")}
               </span>
               <span className="ml-auto flex shrink-0">{quickJumpBadge("keyboard-shortcuts")}</span>
             </button>
@@ -932,7 +945,7 @@ export default function ProfileMenu({
               >
                 {id === "terms" ? <FileText className="h-3.5 w-3.5" /> : <Shield className="h-3.5 w-3.5" />}
                 <span className="whitespace-nowrap">
-                  {t(id === "terms" ? "settings.help.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
+                  {t(id === "terms" ? "landing.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
                 </span>
                 <span className="ml-auto flex shrink-0">{quickJumpBadge(id)}</span>
               </a>
@@ -980,7 +993,7 @@ export default function ProfileMenu({
               rel="noreferrer"
               className="inline-flex min-h-11 items-center rounded-mark px-1 transition-colors hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:hover:text-white"
             >
-              {t(id === "terms" ? "settings.help.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
+              {t(id === "terms" ? "landing.terms" : "settings.help.privacy", id === "terms" ? "Terms" : "Privacy")}
             </a>
           </span>
         ))}

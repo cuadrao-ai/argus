@@ -277,13 +277,21 @@ def listo_gaps(draft: DraftStanding) -> tuple[BandejaReason, ...]:
     return tuple(dict.fromkeys(gap.reason for gap in RULE if gap.found(draft)))
 
 
+def in_leyendo(
+    *, read_pending: bool, attention: Attention | None, read: ReadState | None = None
+) -> bool:
+    """A row the Bandeja shows as Leyendo."""
+
+    return read_pending or read == "reading" or attention in READ_HELD
+
+
 def _row_reason(
     view: Mapping[str, Any], draft: DraftStanding | None
 ) -> BandejaReason | None:
-    if (
-        view.get("read_pending")
-        or (draft and draft.read == "reading")
-        or view.get("attention") in READ_HELD
+    if in_leyendo(
+        read_pending=bool(view.get("read_pending")),
+        attention=view.get("attention"),
+        read=draft.read if draft else None,
     ):
         return "reading"
     if view.get("attention"):

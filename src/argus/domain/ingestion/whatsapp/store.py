@@ -9,13 +9,26 @@ it. A concurrent redelivery with a live claim can retry after the claim ends.
 from __future__ import annotations
 
 import hashlib
-import threading
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from contextlib import ExitStack
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from time import monotonic
 from typing import TYPE_CHECKING, Literal, Protocol
+from uuid import uuid4
 from zoneinfo import ZoneInfo
+
+from argus.domain.business.access import GrantedSpace, InMemoryAccessStore
+from argus.domain.ingestion.connections import (
+    ConnectionNotFound,
+    ConnectionRepository,
+    SourceConnection,
+)
+from argus.domain.ingestion.whatsapp.ai_consent import (
+    matches_link_disclosure,
+    require_link_disclosure,
+)
+from argus.domain.owner_scope import BusinessSpace, scope_of
 
 if TYPE_CHECKING:
     from psycopg import Connection
@@ -51,7 +64,7 @@ SENDER_LINK_REVOKED = "sender_link_revoked"
 @dataclass(frozen=True)
 class InboundRecord:
     provider_message_key: bytes
-    sender_hash: bytes
+    sender_hash: bytes | None
     status: InboundStatus
     destination_owner_id: str | None
     connection_id: str | None
@@ -59,12 +72,28 @@ class InboundRecord:
     claim_until: datetime | None
     received_at: datetime
     updated_at: datetime
+    sender_link_id: str | None = None
 
 
 @dataclass(frozen=True)
 class Claim:
     record: InboundRecord
     claimed: bool
+
+
+@dataclass(frozen=True)
+class BusinessCopy:
+    connection_id: str
+    custodian: str
+    space_id: str
+
+
+@dataclass(frozen=True)
+class CaptureSource:
+    content: bytes = field(repr=False)
+    filename: str
+    media_type: str
+    caption: str | None
 
 
 @dataclass(frozen=True)
@@ -77,11 +106,29 @@ class Settlement:
     # held these bytes. ``reading``: the receipt was queued for reading.
     # ``reply_language``: the sender link's, if any.
     duplicate: bool = False
+    previous_business_copy: bool = False
     reading: bool = False
+    route_held_id: str | None = None
+    report_arrival: bool = False
     reply_language: str | None = None
+    # The sender link observed before the download, and the staged document location.
+    sender_link_id: str | None = None
+    original: CaptureSource | None = field(default=None, repr=False, compare=False)
+    storage_user_id: str | None = None
+    space_id: str | None = None
 
 
-PrepareCapture = Callable[["Connection | None", Settlement], bool]
+class CapturePublisher(Protocol):
+    def prepare(
+        self,
+        connection: Connection | None,
+        settlement: Settlement,
+        message_key: bytes,
+        *,
+        rollback: ExitStack | None = None,
+    ) -> Settlement: ...
+    def discard(self, db: Connection | None, staged: Settlement) -> None: ...
+    def route_saved(self, db: Connection, staged: Settlement) -> Settlement: ...
 
 
 def settlement_time(now: datetime | Callable[[], datetime]) -> datetime:
@@ -112,6 +159,10 @@ class SenderLink:
     last4: str
     linked_at: datetime
     reply_language: ReplyLanguage
+    id: str
+
+    def authorizes(self, settlement: Settlement) -> bool:
+        return self.id == settlement.sender_link_id and self.destination_owner_id == settlement.destination_owner_id
 
 
 class WhatsAppStore(Protocol):
@@ -148,7 +199,7 @@ class WhatsAppStore(Protocol):
         settlement: Settlement,
         now: datetime | Callable[[], datetime],
         reply_failure: PendingFailure | None = None,
-        prepare: PrepareCapture | None = None,
+        publisher: CapturePublisher | None = None,
         deadline: float | None = None,
     ) -> Settlement | None:
         """Settle only while the caller holds a live claim; None when it does not.
@@ -167,6 +218,7 @@ class WhatsAppStore(Protocol):
         destination_owner_id: str,
         code_digest: bytes,
         reply_language: ReplyLanguage,
+        disclosure: str,
         now: datetime,
         expires_at: datetime,
     ) -> None: ...
@@ -176,6 +228,10 @@ class WhatsAppStore(Protocol):
     ) -> SenderLink | None:
         """Consume the code and make its sender link active, carrying its language."""
         ...
+
+    def previous_business_copy(self, person_id: str, refs: list[str]) -> BusinessCopy | None: ...
+
+    def eligible_businesses(self, person_id: str) -> tuple[GrantedSpace, ...]: ...
 
     def sender_link(self, *, sender_hash: bytes) -> SenderLink | None: ...
 
@@ -199,10 +255,10 @@ class WhatsAppStore(Protocol):
 
 @dataclass
 class _Code:
+    disclosure: str
     owner: str
     reply_language: ReplyLanguage
     expires_at: datetime
-    consumed: bool = False
 
 
 @dataclass
@@ -213,11 +269,17 @@ class _Link:
     linked_at: datetime
     reply_language: ReplyLanguage
     active: bool = True
+    id: str = field(default_factory=lambda: str(uuid4()))
 
 
 class InMemoryWhatsAppStore:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
+    def __init__(
+        self, connections: ConnectionRepository, access: InMemoryAccessStore,
+        eligible_businesses: Callable[[str], tuple[GrantedSpace, ...]],
+    ) -> None:
+        self._connections = connections
+        self.eligible_businesses = eligible_businesses
+        self._lock = access._lock
         self._inbound: dict[bytes, InboundRecord] = {}
         self._codes: dict[bytes, _Code] = {}
         self._links: list[_Link] = []
@@ -259,6 +321,23 @@ class InMemoryWhatsAppStore:
                 return Claim(record, True)
             return Claim(current, False)
 
+    def previous_business_copy(
+        self, person_id: str, refs: list[str]
+    ) -> BusinessCopy | None:
+        with self._lock:
+            accepted = {
+                row.connection_id
+                for row in self._inbound.values()
+                if row.status == "captured" and row.destination_owner_id == person_id
+            }
+            for ref in refs:
+                for row in self._connections.find_live(
+                    source="statement", external_ref=ref
+                ):
+                    if row.id in accepted and isinstance(row.scope, BusinessSpace):
+                        return BusinessCopy(row.id, row.user_id, row.scope.space_id)
+        return None
+
     def settle(
         self,
         *,
@@ -267,7 +346,7 @@ class InMemoryWhatsAppStore:
         settlement: Settlement,
         now: datetime | Callable[[], datetime],
         reply_failure: PendingFailure | None = None,
-        prepare: PrepareCapture | None = None,
+        publisher: CapturePublisher | None = None,
         deadline: float | None = None,
     ) -> Settlement | None:
         with self._lock:
@@ -281,15 +360,31 @@ class InMemoryWhatsAppStore:
                 or current.claim_until != claim_until
             ):
                 return None
-            if settlement.connection_id is not None and not any(
-                link.active
-                and link.owner == settlement.destination_owner_id
-                and link.sender == current.sender_hash
-                for link in self._links
-            ):
-                settlement = revoked(settlement)
-            if prepare is not None and settlement.status == "captured":
-                settlement = replace(settlement, reading=prepare(None, settlement))
+            link_id = None
+            if settlement.connection_id is not None:
+                link = (
+                    self.sender_link(sender_hash=current.sender_hash)
+                    if current.sender_hash
+                    else None
+                )
+                if link is None or not link.authorizes(settlement):
+                    accepted = any(
+                        row.status == "captured"
+                        and row.connection_id == settlement.connection_id
+                        for row in self._inbound.values()
+                    )
+                    if publisher is not None and not settlement.duplicate and not accepted:
+                        publisher.discard(None, settlement)
+                    settlement = revoked(settlement)
+                else:
+                    document = self._connection(
+                        settlement.storage_user_id, settlement.connection_id
+                    )
+                    if document is None or document.scope != scope_of(settlement.space_id):
+                        raise LookupError("whatsapp_staged_source_missing")
+                    link_id = link.id
+            if publisher is not None and settlement.status == "captured":
+                settlement = publisher.prepare(None, settlement, provider_message_key)
             self._inbound[provider_message_key] = replace(
                 current,
                 status=settlement.status,
@@ -298,6 +393,7 @@ class InMemoryWhatsAppStore:
                 error_code=settlement.error_code,
                 claim_until=None,
                 updated_at=settled_at,
+                sender_link_id=link_id,
             )
             if reply_failure is not None:
                 self.reply_failures.append(reply_failure)
@@ -344,6 +440,18 @@ class InMemoryWhatsAppStore:
             )
             return True
 
+    def _connection(
+        self, user_id: str | None, connection_id: str
+    ) -> SourceConnection | None:
+        if user_id is None:
+            return None
+        try:
+            return self._connections.get_any_scope(
+                user_id=user_id, connection_id=connection_id
+            )
+        except ConnectionNotFound:
+            return None
+
     def captured_connections(self, *, destination_owner_id: str) -> frozenset[str]:
         with self._lock:
             return frozenset(
@@ -351,7 +459,8 @@ class InMemoryWhatsAppStore:
                 for record in self._inbound.values()
                 if record.status == "captured"
                 and record.connection_id is not None
-                and record.destination_owner_id == destination_owner_id
+                and (row := self._connection(destination_owner_id, record.connection_id)) is not None
+                and isinstance(row.scope, BusinessSpace)
             )
 
     def issue_code(
@@ -360,28 +469,33 @@ class InMemoryWhatsAppStore:
         destination_owner_id: str,
         code_digest: bytes,
         reply_language: ReplyLanguage,
+        disclosure: str,
         now: datetime,
         expires_at: datetime,
     ) -> None:
+        require_link_disclosure(reply_language, disclosure)
         with self._lock:
             for digest in [
                 d
                 for d, c in self._codes.items()
-                if c.owner == destination_owner_id and not c.consumed
+                if c.owner == destination_owner_id
             ]:
                 del self._codes[digest]
             self._codes[code_digest] = _Code(
-                destination_owner_id, reply_language, expires_at
+                disclosure, destination_owner_id, reply_language, expires_at
             )
 
     def redeem_code(
         self, *, code_digest: bytes, sender_hash: bytes, last4: str, now: datetime
     ) -> SenderLink | None:
         with self._lock:
-            code = self._codes.get(code_digest)
-            if code is None or code.consumed or code.expires_at <= now:
+            code = self._codes.pop(code_digest, None)
+            if code is None or code.expires_at <= now:
                 return None
-            code.consumed = True
+            if not matches_link_disclosure(code.reply_language, code.disclosure):
+                return None
+            if not self.eligible_businesses(code.owner):
+                return None
             for link in self._links:
                 if link.active and (
                     link.sender == sender_hash or link.owner == code.owner
@@ -389,13 +503,13 @@ class InMemoryWhatsAppStore:
                     link.active = False
             link = _Link(code.owner, sender_hash, last4, now, code.reply_language)
             self._links.append(link)
-            return SenderLink(link.owner, link.last4, link.linked_at, link.reply_language)
+            return SenderLink(link.owner, link.last4, link.linked_at, link.reply_language, link.id)
 
     def _active(self, predicate) -> SenderLink | None:  # noqa: ANN001
         for link in self._links:
             if link.active and predicate(link):
                 return SenderLink(
-                    link.owner, link.last4, link.linked_at, link.reply_language
+                    link.owner, link.last4, link.linked_at, link.reply_language, link.id
                 )
         return None
 
@@ -410,7 +524,7 @@ class InMemoryWhatsAppStore:
             for digest in [
                 d
                 for d, c in self._codes.items()
-                if c.owner == destination_owner_id and not c.consumed
+                if c.owner == destination_owner_id
             ]:
                 del self._codes[digest]
             revoked = False

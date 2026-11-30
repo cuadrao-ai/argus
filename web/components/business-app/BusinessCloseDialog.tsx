@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Check, Download, Loader2 } from "lucide-react";
 import spanish from "@/public/locales/es-419/common.json";
 import { FormField } from "@/components/ui/FormField";
@@ -60,18 +60,19 @@ type CloseProps = {
 const mutedTextClass = "text-[#56635e] dark:text-white/70";
 
 // The name is escaped going into the copy and unescaped after its <strong> is parsed, so any name reads exactly as typed.
-function NamedCopy({ i18nKey, businessName }: { i18nKey: string; businessName: string }) {
+export function NamedCopy({ i18nKey, businessName }: { i18nKey: string; businessName: string }) {
   return <Trans i18nKey={i18nKey} values={{ businessName }} components={{ strong: <strong className="font-bold" /> }} tOptions={{ interpolation: { escapeValue: true } }} shouldUnescape />;
 }
 
 /**
- * Closing a Business is one short task: a centered dialog on desktop and the
- * shared bottom sheet below the desktop stop, as Exportar registros.
+ * Closing or transferring a Business is one short task: a centered dialog on
+ * desktop and the shared bottom sheet below the desktop stop. The sheet is as
+ * tall as its content and stops at the full snap, where its body scrolls.
  */
-export function BusinessCloseShell({ title, closeLabel, onClose, locked = false, footer, children }: { title: ReactNode; closeLabel: string; onClose: () => void; locked?: boolean; footer?: ReactNode; children: ReactNode }) {
+export function BusinessCloseShell({ title, closeLabel, onClose, locked = false, initialFocusRef, footer, children }: { title: ReactNode; closeLabel: string; onClose: () => void; locked?: boolean; initialFocusRef?: RefObject<HTMLElement | null>; footer?: ReactNode; children: ReactNode }) {
   const { isBelowDesktop } = useResponsiveLayout();
-  if (isBelowDesktop) return <BottomSheet isOpen onClose={onClose} dismissible={!locked} title={title} closeLabel={closeLabel} snaps={["full"]} initialSnap="full" footer={footer}><div className="pb-5 pt-1">{children}</div></BottomSheet>;
-  return <CenteredDialog title={title} closeLabel={closeLabel} onClose={onClose} dismissible={!locked} footer={footer} testId="business-close-dialog"><div className="px-6 pb-5 pt-1">{children}</div></CenteredDialog>;
+  if (isBelowDesktop) return <BottomSheet isOpen onClose={onClose} dismissible={!locked} initialFocusRef={initialFocusRef} title={title} closeLabel={closeLabel} snaps="fit" fitUpTo="full" footer={footer}><div className="pb-5 pt-1">{children}</div></BottomSheet>;
+  return <CenteredDialog title={title} closeLabel={closeLabel} onClose={onClose} dismissible={!locked} initialFocusRef={initialFocusRef} footer={footer} testId="business-close-dialog"><div className="px-6 pb-5 pt-1">{children}</div></CenteredDialog>;
 }
 
 function PeriodRow({ item, busy, onStart }: { item: CloseDownload; busy: boolean; onStart: () => void }) {
@@ -81,7 +82,7 @@ function PeriodRow({ item, busy, onStart }: { item: CloseDownload; busy: boolean
   const period = span.to === null ? span.from : t("business.period.range", { from: span.from, to: span.to, defaultValue: "{{from}} – {{to}}" });
   // The count is the server's, said in the reader's number format.
   const records = t("business.lifecycle.export.records", { count: item.record_count, n: item.record_count.toLocaleString(locale) });
-  const action = t(item.status === "failed" ? "common.retry" : "business.lifecycle.export.download");
+  const action = t(item.status === "failed" ? "common.retry" : "business.review.download");
   return (
     <li data-testid="business-close-period" data-status={item.status} className="flex min-h-14 items-center gap-3 rounded-item border border-black/15 py-2 pl-3 pr-2 dark:border-white/20">
       <div className="min-w-0 flex-1 text-[14px]">
@@ -90,7 +91,7 @@ function PeriodRow({ item, busy, onStart }: { item: CloseDownload; busy: boolean
           {item.status === "downloaded" ? <span className="inline-flex items-center gap-1 text-[13px] font-normal text-[var(--cuadrao-green)]"><Check className="h-3.5 w-3.5" aria-hidden="true" />{t("business.lifecycle.export.downloaded")}</span> : null}
         </p>
       </div>
-      {item.status === "loading" ? <span role="status" aria-label={t("business.export.preparing")} className="flex h-11 w-11 shrink-0 items-center justify-center"><Loader2 className={`h-5 w-5 animate-spin motion-reduce:animate-none ${mutedTextClass}`} aria-hidden="true" /></span>
+      {item.status === "loading" ? <span role="status" aria-label={t("business.transactions.reporting.export.preparing")} className="flex h-11 w-11 shrink-0 items-center justify-center"><Loader2 className={`h-5 w-5 animate-spin motion-reduce:animate-none ${mutedTextClass}`} aria-hidden="true" /></span>
         : item.status === "downloaded" ? <button type="button" disabled={busy} aria-label={`${t("business.transactions.reporting.export.download_again")}: ${period}`} onClick={onStart} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-black/60 transition-colors hover:bg-black/5 hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cuadrao-green)] disabled:opacity-40 dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"><Download className="h-5 w-5" aria-hidden="true" /></button>
         : <button type="button" disabled={busy} aria-label={`${action}: ${period}`} onClick={onStart} className={`${quietButtonClass} shrink-0 px-2`}>{action}</button>}
     </li>

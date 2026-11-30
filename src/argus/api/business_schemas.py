@@ -33,7 +33,9 @@ from argus.domain.business.contracts.dossier import (
 from argus.domain.business.contracts.listos import ListosApproved
 from argus.domain.business.country import CountryCode
 from argus.domain.business.document_type import DocumentType
+from argus.domain.business.invite_sends import ResendRefusal
 from argus.domain.business.receipt_consent import SCOPE_VERSION
+from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.receipts import Attention
 from argus.domain.business.reporting_query import Purchase606
 from argus.domain.business.roles import BusinessRole, Permission
@@ -98,6 +100,10 @@ class GrantedSpaceInfo(_Wire):
 class BusinessSpaces(_Wire):
     spaces: list[GrantedSpaceInfo]
     invitations_available: bool = False
+    # Whether the caller may start a Business of their own.
+    can_start_business: bool = False
+    # Whether the caller's bell is on: the notices addressed to them by name.
+    notifications_available: bool = False
 
 
 class StartBusinessSpace(_Wire):
@@ -170,7 +176,6 @@ class BusinessWorkspace(_Wire):
     chat_available: bool
     #: The server's one answer on Facturación; the client shows no entry point while false.
     invoicing_available: bool
-    notifications_available: bool
     #: The server's one answer on Por cobrar and Por pagar; the client shows none of it while false.
     settlement_available: bool
     #: The server's one answer on starting a draft from a typed note; the client offers no entry while false.
@@ -206,6 +211,8 @@ class BusinessAccessInvite(_Wire):
     expires_at: datetime
     state: Literal["pending", "expired"]
     requested_role: BusinessRole = BusinessRole.EDITOR
+    resend_refusal: ResendRefusal | None = None
+    resend_wait_seconds: int = 0
 
 
 class BusinessAccess(_Wire):
@@ -215,14 +222,6 @@ class BusinessAccess(_Wire):
         Literal["not_configured", "accepted", "failed", "uncertain"] | None
     ) = None
     invitations_available: bool = False
-
-
-class BusinessRecipientInvitation(_Wire):
-    id: str
-    space_id: str
-    name: GivenName
-    requested_role: BusinessRole
-    expires_at: datetime
 
 
 class BusinessInvitationAcceptance(_Wire):
@@ -368,11 +367,12 @@ class ReceiptReadBody(_Wire):
     completion_cursor: str = Field(min_length=64, max_length=64, pattern="^[a-f0-9]{64}$")
 
 
-class ReceiptSummary(_Wire):
+class ReceiptSummary(ReceiptPreview, _Wire):
     deleted: DeletedDocument | None = None
     delete_available: bool = False
     restore_available: bool = False
     id: str
+    title: str | None
     activity: ReceiptActivity | None = None
     bandeja: BandejaMembership | None = None
     bandeja_group: BandejaGroup | None = None

@@ -30,10 +30,7 @@ type StrategyResultCardProps = {
   onAction?: (action: ChatActionOption) => void;
   appearance?: "light" | "dark";
   canSaveDecision?: boolean;
-  onDecisionUnavailable?: (artifactId: string) => void;
   onDecisionSaved?: (decisionState: DecisionState) => void;
-  resumeDecisionArtifactId?: string | null;
-  onDecisionResumeHandled?: () => void;
   /** Earned memory moment after a saved decision; backend policy still owns
    * cooldowns, consent, and sensitivity. */
   memoryProposalEnabled?: boolean;
@@ -42,10 +39,7 @@ type StrategyResultCardProps = {
 export default function StrategyResultCard({
   appearance,
   canSaveDecision = true,
-  onDecisionUnavailable,
   onDecisionSaved,
-  resumeDecisionArtifactId,
-  onDecisionResumeHandled,
   onAction,
   result,
   memoryProposalEnabled = false,
@@ -111,27 +105,7 @@ export default function StrategyResultCard({
   const visibleDecisionState =
     savedDecisionState ?? result.decisionState ?? null;
   const canAddDecision =
-    Boolean(result.evidenceArtifactId) && !visibleDecisionState;
-  const { setOpen: openDecisionDraft } = draft;
-  useEffect(() => {
-    if (
-      !canSaveDecision ||
-      !canAddDecision ||
-      !result.evidenceArtifactId ||
-      resumeDecisionArtifactId !== result.evidenceArtifactId
-    ) {
-      return;
-    }
-    openDecisionDraft(true);
-    onDecisionResumeHandled?.();
-  }, [
-    canAddDecision,
-    canSaveDecision,
-    openDecisionDraft,
-    onDecisionResumeHandled,
-    result.evidenceArtifactId,
-    resumeDecisionArtifactId,
-  ]);
+    canSaveDecision && Boolean(result.evidenceArtifactId) && !visibleDecisionState;
   const showActionRail =
     renderedActions.length > 0 ||
     canAddDecision ||
@@ -237,13 +211,7 @@ export default function StrategyResultCard({
           {visibleDecisionState && <CurrentDecisionChip state={visibleDecisionState} />}
           {canAddDecision && (
             <AddDecisionButton
-              onClick={() => {
-                if (!canSaveDecision) {
-                  onDecisionUnavailable?.(result.evidenceArtifactId!);
-                  return;
-                }
-                draft.setOpen(!draft.open);
-              }}
+              onClick={() => draft.setOpen(!draft.open)}
             />
           )}
         </div>

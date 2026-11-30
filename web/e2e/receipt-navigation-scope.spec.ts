@@ -13,6 +13,7 @@ for (const width of [1280, 390]) {
         ...template,
         id: `navigation-${index}`,
         merchant: `Recibo de prueba ${index}`,
+        title: `Recibo de prueba ${index}`,
         draft_id: null,
         status: "needs_attention",
         enterable: false,
@@ -27,7 +28,7 @@ for (const width of [1280, 390]) {
         if (parts[0] !== "receipts") return undefined;
         if (parts.length === 1) return Promise.resolve({ items: receipts, activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: receipts.length, ready_to_review_count: receipts.length, bandeja_attention_count: count, bandeja_listo_count: 1 } });
         if (parts.length === 2) return Promise.resolve(receipts.find(receipt => receipt.id === parts[1]));
-        if (parts[2] === "source") return route.fulfill({ status: 404, json: { code: "fixture_only" } }).then(() => null);
+        if (["preview", "source"].includes(parts[2])) return route.fulfill({ status: 404, json: { code: "fixture_only" } }).then(() => null);
         return undefined;
       });
       await page.goto("/biz?view=inbox");

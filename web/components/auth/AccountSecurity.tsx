@@ -240,7 +240,7 @@ export function AccountSecurity({ actions = getAuthSecurityActions, loadSession 
     else void signOut(target);
   };
 
-  const retryLabel = t("account_security.retry", "Retry");
+  const retryLabel = t("common.retry", "Retry");
   const outcomeFor = (section: Section): ReactNode => {
     if (outcome?.section !== section) return null;
     if (outcome.kind === "done") {
@@ -369,7 +369,7 @@ export function AccountSecurity({ actions = getAuthSecurityActions, loadSession 
 
         <section aria-labelledby="password-title" className={`mt-[34px] ${styles.card}`}>
           <h2 id="password-title" className="font-display text-[21px] font-medium">
-            {t("account_security.password.title", "Change password")}
+            {t("account_security.password.submit", "Change password")}
           </h2>
           <p className={`mt-1 ${fieldHintClass}`}>
             {t(

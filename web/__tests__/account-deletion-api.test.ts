@@ -152,7 +152,7 @@ function deletionCopy(locale: "en" | "es-419"): Record<string, string> {
   const json = JSON.parse(
     readFileSync(join(import.meta.dir, `../public/locales/${locale}/common.json`), "utf-8"),
   );
-  return json.settings.profile.request_deletion;
+  return { ...json.settings.profile.request_deletion, confirm: json.settings.profile.delete_account };
 }
 
 describe("the deletion confirmation copy", () => {

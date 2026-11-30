@@ -7,7 +7,6 @@ import {
 } from "../components/sidebar/command-palette/DecisionEditor";
 import { decisionNoteElementOverflows } from "../components/sidebar/command-palette/DecisionNoteDisplay";
 import {
-  matchingDecisionResumeDraft,
   resolveDecisionSaveLifecycle,
   RunDossierView,
 } from "../components/sidebar/command-palette/RunDossierView";
@@ -476,66 +475,6 @@ describe("single-run dossier view", () => {
 
     expect(text.match(/No decision saved/g)).toHaveLength(1);
     expect(text).toContain("Add decision");
-  });
-
-  test("keeps a conversion-gated decision action visibly available", () => {
-    const html = renderToStaticMarkup(
-      <RunDossierView
-        dossier={{
-          ...dossierWithWatchingDecisionAndMultilineNote,
-          decision: null,
-          actions: [
-            {
-              ...decisionAction,
-              availability: "account_conversion_required",
-              decision_state: null,
-              note: null,
-            },
-          ],
-        }}
-        totalRuns={7}
-        decidedRuns={5}
-        onOpenHistory={() => {}}
-        onOpenConversation={() => {}}
-        onRetest={() => {}}
-        onSaveDecision={async () => {
-          throw new Error("guest mutation must stay unreachable");
-        }}
-      />,
-    );
-
-    expect(visibleText(html)).toContain("Add decision");
-  });
-
-  test("resumes only the exact available dossier action with its preserved note", () => {
-    const target = {
-      artifactId: "evidence-7",
-      runId: "run-7",
-      decisionState: "watching" as const,
-      note: "Keep this exact note",
-    };
-
-    expect(
-      matchingDecisionResumeDraft({
-        action: decisionAction,
-        runId: "run-7",
-        target,
-      }),
-    ).toEqual({ state: "watching", note: "Keep this exact note" });
-    expect(
-      matchingDecisionResumeDraft({
-        action: decisionAction,
-        runId: "another-run",
-        target,
-      }),
-    ).toBeNull();
-    expect(
-      matchingDecisionResumeDraft({
-        action: { ...decisionAction, availability: "account_conversion_required" },
-        runId: "run-7",
-        target,
-      }),
-    ).toBeNull();
   });
 
   test("accessibly disables transcript navigation without a result anchor", () => {

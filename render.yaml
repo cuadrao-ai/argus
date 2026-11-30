@@ -50,8 +50,6 @@ services:
         value: "false"
       - key: CUADRAO_OPS_TOKEN
         sync: false
-      - key: CUADRAO_VISITOR_KEY_SECRET
-        sync: false
       - key: POSTHOG_PROJECT_TOKEN
         sync: false
       - key: POSTHOG_REGION
@@ -64,8 +62,6 @@ services:
         sync: false
       - key: CUADRAO_POSTHOG_DELETION_API_KEY
         sync: false
-      - key: CUADRAO_GUEST_SESSION_DAILY_TURN_CEILING
-        value: "100"
       - key: CUADRAO_REGISTERED_DAILY_TURN_CEILING
         value: "200"
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
@@ -106,6 +102,12 @@ services:
         sync: false
       - key: CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED
         value: "false"
+      - key: CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS
+        value: "60"
+      - key: CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE
+        value: "5"
+      - key: CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY
+        value: "20"
       - key: CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED
@@ -138,6 +140,8 @@ services:
         value: "true"
       - key: CUADRAO_INGESTION_ENABLED
         value: "true"
+      - key: CUADRAO_INGESTION_SECRET_KEY
+        sync: false
       - key: CUADRAO_VISION_MODEL
         sync: false
       - key: CUADRAO_WHATSAPP_ACCESS_TOKEN
@@ -146,6 +150,8 @@ services:
         sync: false
       - key: CUADRAO_WHATSAPP_DISPLAY_PHONE_NUMBER
         sync: false
+      - key: CUADRAO_WHATSAPP_HELD_READS_PER_DAY
+        value: "100"
       - key: CUADRAO_WHATSAPP_INTAKE_ENABLED
         value: "false"
       - key: CUADRAO_WHATSAPP_NUMBER_ID
@@ -196,8 +202,6 @@ services:
         sync: false
       - key: CUADRAO_EMAIL_ASSET_ORIGIN
         sync: false
-      - key: NEXT_PUBLIC_BUSINESS_ONLY_WEB
-        value: "true"
       - key: NEXT_PUBLIC_CUADRAO_API_URL
         sync: false
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
@@ -260,6 +264,8 @@ services:
         sync: false
       - key: CUADRAO_WHATSAPP_ACCESS_TOKEN
         sync: false
+      - key: CUADRAO_WHATSAPP_HELD_READS_PER_DAY
+        value: "100"
       - key: CUADRAO_WHATSAPP_INTAKE_ENABLED
         value: "false"
       - key: CUADRAO_WHATSAPP_NUMBER_ID
@@ -312,12 +318,18 @@ services:
         sync: false
       - key: CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED
         value: "false"
+      - key: CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS
+        value: "60"
+      - key: CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE
+        value: "5"
+      - key: CUADRAO_BUSINESS_INVITE_RESENDS_PER_DAY
+        value: "20"
       - key: CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED
-        value: "true"
+        value: "false"
       - key: CUADRAO_BUSINESS_EMAIL_DOMAIN
         sync: false
       - key: CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED
-        value: "true"
+        value: "false"
       - key: CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
         value: "true"
       - key: CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED
@@ -380,6 +392,8 @@ services:
         sync: false
       - key: CUADRAO_WHATSAPP_DISPLAY_PHONE_NUMBER
         sync: false
+      - key: CUADRAO_WHATSAPP_HELD_READS_PER_DAY
+        value: "100"
       - key: CUADRAO_WHATSAPP_INTAKE_ENABLED
         value: "true"
       - key: CUADRAO_WHATSAPP_NUMBER_ID
@@ -418,8 +432,6 @@ services:
       - key: CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED
         value: "true"
       - key: CUADRAO_INVITE_CODE_SECRET
-        sync: false
-      - key: CUADRAO_VISITOR_KEY_SECRET
         sync: false
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
@@ -461,8 +473,6 @@ services:
         sync: false
       - key: NEXT_PUBLIC_MOCK_AUTH
         value: "false"
-      - key: NEXT_PUBLIC_BUSINESS_ONLY_WEB
-        value: "true"
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
         value: "false"
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED
@@ -509,6 +519,8 @@ services:
         sync: false
       - key: CUADRAO_WHATSAPP_ACCESS_TOKEN
         sync: false
+      - key: CUADRAO_WHATSAPP_HELD_READS_PER_DAY
+        value: "100"
       - key: CUADRAO_WHATSAPP_INTAKE_ENABLED
         sync: false
       - key: CUADRAO_WHATSAPP_NUMBER_ID

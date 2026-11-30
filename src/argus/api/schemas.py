@@ -90,23 +90,6 @@ ConversationAttentionStatus = Literal[
     "needs_attention",
 ]
 
-CHAT_STREAM_MAX_BODY_BYTES = 65_536
-CHAT_STREAM_MAX_CONVERSATION_ID_LENGTH = 128
-CHAT_STREAM_MAX_MESSAGE_LENGTH = 16_000
-CHAT_STREAM_MAX_MENTIONS = 10
-CHAT_STREAM_MAX_MENTION_ID_LENGTH = 128
-CHAT_STREAM_MAX_MENTION_LABEL_LENGTH = 120
-CHAT_STREAM_MAX_MENTION_SYMBOL_LENGTH = 32
-CHAT_STREAM_MAX_MENTION_DESCRIPTION_LENGTH = 256
-CHAT_STREAM_MAX_MENTION_INSERT_TEXT_LENGTH = 64
-CHAT_STREAM_MAX_MENTION_PROVIDER_LENGTH = 64
-CHAT_STREAM_MAX_ACTION_LABEL_LENGTH = 120
-CHAT_STREAM_MAX_ACTION_LABEL_KEY_LENGTH = 160
-CHAT_STREAM_MAX_ACTION_PAYLOAD_BYTES = 16_384
-CHAT_STREAM_MAX_ACTION_PAYLOAD_DEPTH = 6
-CHAT_STREAM_MAX_ACTION_PAYLOAD_CONTAINER_ITEMS = 50
-CHAT_STREAM_MAX_ACTION_PAYLOAD_STRING_LENGTH = 4_096
-
 
 class OnboardingState(BaseModel):
     """Legacy compatibility state from the removed onboarding flow.
@@ -186,16 +169,6 @@ class User(BaseModel):
         return resolved_currency(self.country, self.currency_override)
 
 
-class GuestAccountSummary(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    expires_at: datetime
-    conversation_id: str | None
-    conversation_limit: int = Field(ge=1, le=2_147_483_647)
-    simulation_limit: int = Field(ge=1, le=2_147_483_647)
-    feedback_limit: int = Field(ge=1, le=2_147_483_647)
-
-
 class AccountCapabilities(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -209,27 +182,6 @@ class AccountCapabilities(BaseModel):
     can_submit_feedback: bool
 
 
-class GuestUser(BaseModel):
-    """Guest-safe profile projection without registered-only preferences."""
-
-    id: str
-    email: str | None
-    username: str | None = None
-    display_name: str | None = None
-    language: Language = "en"
-    locale: Locale = "en-US"
-    is_admin: bool = False
-    onboarding: OnboardingState = Field(default_factory=OnboardingState)
-    created_at: datetime
-    updated_at: datetime
-
-
-def guest_safe_user(user: User) -> GuestUser:
-    """Project a profile for a guest-facing response."""
-
-    return GuestUser.model_validate(user.model_dump())
-
-
 class AppleIdentity(BaseModel):
     subject: str = Field(min_length=1, max_length=512, repr=False)
 
@@ -240,10 +192,9 @@ GuideCardId = Literal[
 
 
 class UserResponse(BaseModel):
-    user: User | GuestUser
+    user: User
     apple_identity: AppleIdentity | None = None
-    account_kind: Literal["guest", "registered"]
-    guest: GuestAccountSummary | None
+    account_kind: Literal["registered"]
     capabilities: AccountCapabilities
     public_account_access_enabled: bool = Field(
         description="Server-authoritative permission to expose ordinary account creation."
@@ -256,14 +207,6 @@ class UserResponse(BaseModel):
         default=None,
         description="The Business guide cards this person dismissed; null when they could not be read.",
     )
-
-    @model_validator(mode="after")
-    def _hide_registered_preferences_from_guests(self) -> UserResponse:
-        if self.account_kind == "guest":
-            self.apple_identity = None
-            if isinstance(self.user, User):
-                self.user = guest_safe_user(self.user)
-        return self
 
 
 class ProfilePatch(BaseModel):
@@ -778,128 +721,6 @@ class PaginatedSearch(BaseModel):
     ledger_groups: list[SearchLedgerGroup] | None = None
 
 
-ChatActionType = Literal[
-    "run_backtest",
-    "change_dates",
-    "change_asset",
-    "adjust_assumptions",
-    "cancel_confirmation",
-    "show_breakdown",
-    "refine_strategy",
-    "save_strategy",
-    "retry_failed_action",
-    "select_response_option",
-    "select_discovery_candidate",
-    "retest_run",
-    "calculation_offer",
-]
-
-
-class ChatActionPayload(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
-
-    type: ChatActionType
-    label: str | None = Field(
-        default=None, max_length=CHAT_STREAM_MAX_ACTION_LABEL_LENGTH
-    )
-    label_key: str | None = Field(
-        default=None,
-        alias="labelKey",
-        max_length=CHAT_STREAM_MAX_ACTION_LABEL_KEY_LENGTH,
-    )
-    payload: dict[str, Any] = Field(default_factory=dict)
-    presentation: Literal["confirmation", "result"] | None = None
-
-    @field_validator("payload")
-    @classmethod
-    def validate_payload_bounds(cls, payload: dict[str, Any]) -> dict[str, Any]:
-        serialized = json.dumps(
-            payload,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
-        if len(serialized) > CHAT_STREAM_MAX_ACTION_PAYLOAD_BYTES:
-            raise ValueError("action_payload_serialized_size_exceeded")
-        _validate_chat_action_payload_value(payload, depth=1)
-        return payload
-
-
-class ChatMentionTextRange(BaseModel):
-    start: int
-    end: int
-
-
-class ChatMentionPayload(BaseModel):
-    id: str = Field(max_length=CHAT_STREAM_MAX_MENTION_ID_LENGTH)
-    type: Literal["asset", "indicator"]
-    label: str = Field(max_length=CHAT_STREAM_MAX_MENTION_LABEL_LENGTH)
-    symbol: str | None = Field(
-        default=None,
-        max_length=CHAT_STREAM_MAX_MENTION_SYMBOL_LENGTH,
-    )
-    asset_class: AssetClass | None = None
-    description: str | None = Field(
-        default=None,
-        max_length=CHAT_STREAM_MAX_MENTION_DESCRIPTION_LENGTH,
-    )
-    insert_text: str = Field(max_length=CHAT_STREAM_MAX_MENTION_INSERT_TEXT_LENGTH)
-    provider: str | None = Field(
-        default=None,
-        max_length=CHAT_STREAM_MAX_MENTION_PROVIDER_LENGTH,
-    )
-    message_range: ChatMentionTextRange | None = None
-    support_status: Literal["supported", "draft_only", "unavailable"] = "supported"
-
-    @field_validator("message_range", mode="before")
-    @classmethod
-    def discard_malformed_message_range(cls, value: Any) -> Any:
-        if isinstance(value, ChatMentionTextRange):
-            start, end = value.start, value.end
-        elif isinstance(value, dict):
-            start, end = value.get("start"), value.get("end")
-        else:
-            return None
-        if (
-            not isinstance(start, int)
-            or isinstance(start, bool)
-            or not isinstance(end, int)
-            or isinstance(end, bool)
-            or start < 0
-            or end < start
-        ):
-            return None
-        return {"start": start, "end": end}
-
-
-class ChatStreamRequest(BaseModel):
-    conversation_id: str = Field(max_length=CHAT_STREAM_MAX_CONVERSATION_ID_LENGTH)
-    message: str | None = Field(default=None, max_length=CHAT_STREAM_MAX_MESSAGE_LENGTH)
-    action: ChatActionPayload | None = None
-    failed_assistant_id: str | None = Field(
-        default=None, min_length=1, max_length=CHAT_STREAM_MAX_CONVERSATION_ID_LENGTH
-    )
-    mentions: list[ChatMentionPayload] = Field(
-        default_factory=list,
-        max_length=CHAT_STREAM_MAX_MENTIONS,
-    )
-    language: Language | None = None
-    # Temporary chat: the client may opt a conversation out of memory. Opting
-    # out only ever disables recall and proposals; it grants nothing.
-    memory_opt_out: bool = False
-    # Width band the turn was sent from. Narrow shortens generated titles at
-    # the point of generation; the client never clips what it is given.
-    viewport: Literal["narrow", "wide"] | None = None
-
-    @model_validator(mode="after")
-    def require_message_or_action(self) -> "ChatStreamRequest":
-        if self.action is not None:
-            return self
-        if self.message is not None and self.message.strip():
-            return self
-        raise ValueError("message_or_action_required")
-
-
 from argus.api.confirmation_schemas import (  # noqa: E402, F401 — re-exported API surface
     ConfirmationDirectEditRequest,
     ConfirmationDirectEditWindow,
@@ -913,30 +734,6 @@ class ConfirmationPeerAssetsResponse(BaseModel):
 
 class ConfirmationDirectEditResponse(BaseModel):
     message: Message
-
-
-def _validate_chat_action_payload_value(value: Any, *, depth: int) -> None:
-    if isinstance(value, dict):
-        if depth > CHAT_STREAM_MAX_ACTION_PAYLOAD_DEPTH:
-            raise ValueError("action_payload_depth_exceeded")
-        if len(value) > CHAT_STREAM_MAX_ACTION_PAYLOAD_CONTAINER_ITEMS:
-            raise ValueError("action_payload_object_keys_exceeded")
-        for nested in value.values():
-            _validate_chat_action_payload_value(nested, depth=depth + 1)
-        return
-    if isinstance(value, list):
-        if depth > CHAT_STREAM_MAX_ACTION_PAYLOAD_DEPTH:
-            raise ValueError("action_payload_depth_exceeded")
-        if len(value) > CHAT_STREAM_MAX_ACTION_PAYLOAD_CONTAINER_ITEMS:
-            raise ValueError("action_payload_array_items_exceeded")
-        for nested in value:
-            _validate_chat_action_payload_value(nested, depth=depth + 1)
-        return
-    if (
-        isinstance(value, str)
-        and len(value) > CHAT_STREAM_MAX_ACTION_PAYLOAD_STRING_LENGTH
-    ):
-        raise ValueError("action_payload_string_length_exceeded")
 
 
 class DiscoveryItem(BaseModel):
@@ -1102,128 +899,6 @@ class AccessApprovalResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     approved: Literal[True] = True
-
-
-class GuestBootstrapRequest(BaseModel):
-    captcha_token: str = Field(min_length=1, max_length=4096)
-    language: Language = "en"
-
-
-GuestHandoffKind = Literal["existing_account", "new_account_signup"]
-
-
-# message_limit is legacy: no client creates it since conversation became
-# compute, but a handoff persisted by an earlier bundle can still carry it and
-# must claim cleanly until it expires.
-GuestConversionReason = Literal[
-    "second_simulation",
-    "simulation_limit",
-    "message_limit",
-    "save_decision",
-    "new_conversation",
-    "keep_history",
-    "discovery_searches",
-    "share_result",
-]
-
-
-class GuestPendingAction(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    reason: GuestConversionReason
-    conversation_id: str = Field(min_length=1, max_length=128)
-    action_id: str = Field(min_length=1, max_length=128)
-    artifact_id: str | None = Field(default=None, min_length=1, max_length=128)
-
-    message_id: str | None = Field(default=None, min_length=1, max_length=128)
-
-    @model_validator(mode="after")
-    def require_reason_specific_identity(self) -> "GuestPendingAction":
-        from argus.domain.guest_pending_action_contract import (
-            GUEST_PENDING_ACTION_IDENTITIES,
-        )
-
-        for reason, field in GUEST_PENDING_ACTION_IDENTITIES.items():
-            value = getattr(self, field)
-            if self.reason == reason and value is None:
-                raise ValueError(f"{reason}_requires_{field}")
-            if self.reason != reason and value is not None:
-                raise ValueError(f"{field}_is_only_valid_for_{reason}")
-        return self
-
-
-class GuestHandoffCreateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    handoff_kind: GuestHandoffKind = "existing_account"
-    destination_email: str = Field(min_length=3, max_length=320)
-    source_conversation_id: str = Field(min_length=1, max_length=128)
-    pending_action: GuestPendingAction | None = None
-
-    @field_validator("destination_email")
-    @classmethod
-    def normalize_destination_email(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if (
-            "@" not in normalized
-            or normalized.startswith("@")
-            or normalized.endswith("@")
-            or any(character.isspace() for character in normalized)
-        ):
-            raise ValueError("invalid_email")
-        return normalized
-
-    @model_validator(mode="after")
-    def bind_action_to_source_conversation(self) -> "GuestHandoffCreateRequest":
-        if (
-            self.pending_action is not None
-            and self.pending_action.conversation_id != self.source_conversation_id
-        ):
-            raise ValueError("pending_action_conversation_mismatch")
-        return self
-
-
-class GuestHandoffCreateResponse(BaseModel):
-    handoff_id: str
-    expires_at: datetime
-
-
-class GuestHandoffClaimResponse(BaseModel):
-    conversation_id: str
-    pending_action: GuestPendingAction | None = None
-
-
-class GuestAccountSignupRequest(BaseModel):
-    age_confirmed_at: AgeConfirmation = None
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=8, max_length=128)
-    captcha_token: str = Field(min_length=1, max_length=4096, repr=False)
-    language: Language = "en"
-    display_name: str | None = None
-    username: str | None = None
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if (
-            "@" not in normalized
-            or normalized.startswith("@")
-            or normalized.endswith("@")
-            or any(character.isspace() for character in normalized)
-        ):
-            raise ValueError("invalid_email")
-        return normalized
-
-    @field_validator("username")
-    @classmethod
-    def normalize_username(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = value.strip().casefold()
-        return normalized or None
 
 
 class SuccessResponse(BaseModel):

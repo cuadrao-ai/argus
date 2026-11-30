@@ -16,6 +16,7 @@ from argus.domain.business.receipt_consent import (
     SCOPE_VERSION,
     BusinessReceiptConsentStore,
 )
+from argus.domain.business.roles import BusinessRole
 from argus.domain.business.scope import resolve_business_scope
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.business.transfer import PostgresBusinessTransfer
@@ -42,6 +43,7 @@ def _request(world, key="transfer-1", **changes):
         idempotency_key=key,
     )
     args.update(changes)
+    lifecycle.make_admin(member.id)
     return PostgresBusinessTransfer(pool).request(**args)
 
 
@@ -75,7 +77,7 @@ def test_accept_changes_authority_and_preserves_storage_and_other_access(world):
     assert access.spaces_for(people["owner"])[0].role == "accountant"
     assert access.spaces_for(people["owner"])[0].capabilities == ("read", "prepare")
     scope = resolve_business_scope(PostgresSpaceStore(pool), people["other"])
-    assert scope.person_id == people["owner"] and scope.acting_as_owner
+    assert scope.person_id == people["owner"] and "assign_owner" in scope.permissions
     assert PostgresSpaceStore(pool).open_space(people["owner"]) is None
     access.give(space.id, people["other"], "new-member@example.test")
     with pytest.raises(LookupError):
@@ -99,6 +101,113 @@ def test_request_name_and_target_are_checked(world):
         _request(world, target_grant_id=str(UUID(int=1)))
 
 
+@pytest.mark.parametrize("coowner", ["live", "revoked"])
+def test_a_business_another_owner_holds_takes_no_transfer_request(world, coowner):
+    pool, space, people, _, _ = world
+    owner = people["owner"]
+    with psycopg.connect(shared.DSN) as db:
+        person = lifecycle._person(db)
+        grant = lifecycle._member(db, space.id, owner, person, BusinessRole.OWNER)
+        if coowner == "revoked":
+            db.execute(
+                "update public.business_client_grants set revoked_at=now() where id=%s",
+                (grant,),
+            )
+    try:
+        [preview] = PostgresBusinessLifecycle(pool).owned_spaces(owner)
+        assert preview["has_other_owner"] is (coowner == "live")
+        if coowner == "live":
+            with pytest.raises(
+                BusinessLifecycleError, match="business_transfer_other_owner"
+            ):
+                _request(world)
+        else:
+            assert _request(world).status == "pending"
+        with psycopg.connect(shared.DSN) as db:
+            assert db.execute(
+                "select count(*) from public.business_ownership_transfers where space_id=%s",
+                (space.id,),
+            ).fetchone() == (0 if coowner == "live" else 1,)
+    finally:
+        with psycopg.connect(shared.DSN) as db:
+            db.execute(
+                "delete from public.business_client_grants where grantee_id=%s",
+                (person,),
+            )
+            db.execute("delete from auth.users where id=%s", (person,))
+
+
+@pytest.fixture
+def join_as_owner(world):
+    _, space, people, _, _ = world
+    joined = []
+
+    def join() -> None:
+        with psycopg.connect(shared.DSN) as db:
+            joined.append(lifecycle._person(db))
+            lifecycle._member(
+                db, space.id, people["owner"], joined[-1], BusinessRole.OWNER
+            )
+
+    yield join
+    with psycopg.connect(shared.DSN) as db:
+        db.execute(
+            "delete from public.business_client_grants where grantee_id=any(%s::uuid[])",
+            (joined,),
+        )
+        db.execute("delete from auth.users where id=any(%s::uuid[])", (joined,))
+
+
+@pytest.mark.parametrize("clear", ["cancel", "decline"])
+def test_a_waiting_request_cannot_be_accepted_once_another_owner_holds_the_business(
+    world, join_as_owner, clear
+):
+    pool, space, people, access, member = world
+    transfer = _request(world)
+    join_as_owner()
+    service = PostgresBusinessTransfer(pool)
+
+    def stored() -> tuple:
+        with psycopg.connect(shared.DSN) as db:
+            return db.execute(
+                "select t.status,t.resolved_at,t.owner_id::text,t.target_id::text,s.current_owner_id::text"
+                " from public.business_ownership_transfers t join public.spaces s on s.id=t.space_id"
+                " where t.id=%s",
+                (transfer.id,),
+            ).fetchone()
+
+    before = stored()
+    with pytest.raises(BusinessLifecycleError, match="business_transfer_other_owner"):
+        service.accept(actor_id=people["other"], transfer_id=transfer.id)
+    assert stored() == before == (
+        "pending", None, people["owner"], people["other"], people["owner"]
+    )
+    assert access.granted(people["other"], member.id).business_role == BusinessRole.ADMIN
+    if clear == "cancel":
+        cleared = service.cancel(owner_id=people["owner"], transfer_id=transfer.id)
+    else:
+        cleared = service.decline(actor_id=people["other"], transfer_id=transfer.id)
+    assert cleared.status == {"cancel": "cancelled", "decline": "declined"}[clear]
+
+
+def test_admin_can_receive_ownership_but_cannot_transfer_or_close(world):
+    pool, space, people, access, member = world
+    access.change_role(space.id, people["owner"], member.id, BusinessRole.ADMIN)
+    with pytest.raises(BusinessLifecycleError, match="business_record_not_found"):
+        _request(world, owner_id=people["other"])
+    with pytest.raises(BusinessLifecycleError, match="business_record_not_found"):
+        PostgresBusinessLifecycle(pool).close(
+            owner_id=people["other"], space_id=space.id,
+            confirmation=space.name, idempotency_key="admin-close",
+        )
+    transfer = _request(world)
+    accepted = PostgresBusinessTransfer(pool).accept(
+        actor_id=people["other"], transfer_id=transfer.id
+    )
+    assert accepted.status == "accepted"
+    assert access.granted(people["other"], member.id).business_role == BusinessRole.OWNER
+
+
 def test_cancel_and_late_accept_do_not_change_owner(world):
     pool, space, people, _, _ = world
     command = _request(world)
@@ -111,9 +220,7 @@ def test_cancel_and_late_accept_do_not_change_owner(world):
     assert PostgresSpaceStore(pool).open_space(people["owner"]).id == space.id
 
 
-@pytest.mark.parametrize(
-    "bad_target", ["revoked", "expired", "anonymous", "banned", "owns_business"]
-)
+@pytest.mark.parametrize("bad_target", ["revoked", "expired", "anonymous", "banned"])
 def test_target_rechecked_at_acceptance(world, bad_target):
     pool, space, people, _, member = world
     command = _request(world)
@@ -137,13 +244,26 @@ def test_target_rechecked_at_acceptance(world, bad_target):
                 "update auth.users set banned_until=now()+interval '1 day' where id=%s",
                 (people["other"],),
             )
-    if bad_target == "owns_business":
-        PostgresSpaceStore(pool).create(people["other"], "Another business")
     with pytest.raises(BusinessLifecycleError, match="business_transfer_target_invalid"):
         PostgresBusinessTransfer(pool).accept(
             actor_id=people["other"], transfer_id=command.id
         )
     assert PostgresSpaceStore(pool).open_space(people["owner"]).id == space.id
+
+
+def test_a_person_who_owns_an_open_business_can_receive_a_transfer(world):
+    pool, space, people, access, member = world
+    own, _ = PostgresSpaceStore(pool).create(people["other"], "Negocio propio")
+    command = _request(world)
+    accepted = PostgresBusinessTransfer(pool).accept(
+        actor_id=people["other"], transfer_id=command.id
+    )
+    assert accepted.status == "accepted"
+    owned = {
+        s.space_id for s in access.spaces_for(people["other"]) if s.role == "owner"
+    }
+    assert owned == {own.id, space.id}
+    assert PostgresSpaceStore(pool).open_space(people["other"]).id == own.id
 
 
 def test_replay_and_accept_race_converge(world):
@@ -288,7 +408,7 @@ def test_transferred_receipt_reads_reviews_history_and_original_are_scoped(
             (old.actor.space_id,),
         ).fetchall()
     _, listing = PostgresAccessStore(pool).give(
-        str(old.actor.space_id), old.owner_id, email
+        str(old.actor.space_id), old.owner_id, email, BusinessRole.ADMIN
     )
     access = PostgresAccessStore(pool)
     access.accept_invite(users["other"], str(old.actor.space_id), listing.invites[0].id)
@@ -312,7 +432,7 @@ def test_transferred_receipt_reads_reviews_history_and_original_are_scoped(
     )
     assert service.dossier(current, finished.draft_id).version == finished.version
     base = views._web(service, old)
-    assert not base.scope.acting_as_owner
+    assert "assign_owner" not in base.scope.permissions
     app = FastAPI()
     app.state.financial_accounts_pool = pool
     request = Request(
@@ -332,7 +452,7 @@ def test_transferred_receipt_reads_reviews_history_and_original_are_scoped(
     web = scoped_legacy(
         request, base.service.documents, base.service.documents.hub, users["other"], scope
     )
-    assert web.scope.acting_as_owner and web.scope.person_id == old.owner_id
+    assert "assign_owner" in web.scope.permissions and web.scope.person_id == old.owner_id
     detail = receipt_detail(web, web.service.receipt(web.scope, cid))
     assert detail["id"] == cid
     result = service.review(
@@ -716,53 +836,56 @@ def test_ownership_acquired_during_reauthorization_refuses_fresh_deletion(world)
         )
 
 
-def test_transfer_cancels_only_demoted_issuers_pending_invitations(world):
-    from argus.domain.business.memberships import MembershipError
-    from argus.domain.business.roles import BusinessRole
-
-    pool, space, people, access, member = world
+def join_admin(world, email):
+    pool, space, people, access, _ = world
     with pool.connection() as db:
-        email = db.execute(
-            "update auth.users set email='coowner@example.test',is_anonymous=false,email_confirmed_at=now() where id=%s returning email",
-            (people["guest"],),
-        ).fetchone()[0]
-    _, listing = access.give(space.id, people["owner"], email, BusinessRole.OWNER)
-    coowner = access.accept_invite(people["guest"], space.id, listing.invites[0].id)
+        db.execute(
+            "update auth.users set email=%s,is_anonymous=false,email_confirmed_at=now() where id=%s",
+            (email, people["guest"]),
+        )
+    _, listing = access.give(space.id, people["owner"], email, BusinessRole.ADMIN)
+    access.accept_invite(people["guest"], space.id, listing.invites[0].id)
+
+
+def test_transfer_cancels_only_demoted_issuers_pending_invitations(world, faker):
+    from argus.domain.business.memberships import MembershipError
+    pool, space, people, access, _ = world
+    sender, retained_issuer = "owner", "guest"
+    transfer = _request(world)
+    join_admin(world, faker.ascii_safe_email())
+    retained_grant = access.spaces_for(people[retained_issuer])[0].grant_id
     _, listing = access.give(
         space.id,
-        people["owner"],
+        people[sender],
         "original-issuer@example.test",
         BusinessRole.VIEWER,
         "original-key",
     )
     old = next(i for i in listing.invites if i.email == "original-issuer@example.test")
     _, listing = access.give(
-        space.id, people["guest"], "coowner-issuer@example.test", BusinessRole.OWNER
+        space.id, people[retained_issuer], "admin-issuer@example.test", BusinessRole.VIEWER
     )
     retained = next(
-        i for i in listing.invites if i.email == "coowner-issuer@example.test"
+        i for i in listing.invites if i.email == "admin-issuer@example.test"
     )
-    with pytest.raises(BusinessLifecycleError, match="business_record_not_found"):
-        _request(world, owner_id=people["guest"], key="coowner-not-anchor")
-    transfer = _request(world)
     PostgresBusinessTransfer(pool).accept(
         actor_id=people["other"], transfer_id=transfer.id
     )
     assert access.resend(space.id, people["other"], old.id) is None
     assert retained.id in {
-        i.id for i in access.resend(space.id, people["guest"], retained.id).invites
+        i.id for i in access.resend(space.id, people[retained_issuer], retained.id).invites
     }
-    assert access.granted(people["guest"], coowner).business_role == BusinessRole.OWNER
+    assert access.granted(people[retained_issuer], retained_grant).business_role == BusinessRole.ADMIN
     with pytest.raises(MembershipError):
         access.give(
-            space.id, people["owner"], old.email, BusinessRole.VIEWER, "original-key"
+            space.id, people[sender], old.email, BusinessRole.VIEWER, "original-key"
         )
     with pool.connection() as db:
         assert db.execute(
             "select issuer_id::text,revoked_at is null from public.business_access_invites where id=%s",
             (retained.id,),
-        ).fetchone() == (people["guest"], True)
+        ).fetchone() == (people[retained_issuer], True)
         assert db.execute(
             "select issuer_id::text,revoked_at is not null from public.business_access_invites where id=%s",
             (old.id,),
-        ).fetchone() == (people["owner"], True)
+        ).fetchone() == (people[sender], True)

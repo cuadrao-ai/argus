@@ -132,7 +132,7 @@ function ReceptionWorkspace() {
     return () => { current = false; controller.abort(); };
   }, [source, scope, revision, attempt, listChange]);
   const arrivals = loaded?.scope === scope && loaded.source === source ? loaded : null;
-  const arrivalsDown = !!arrivals?.failure && !arrivals.failure.refused;
+  const arrivalsDown = !!arrivals?.failure;
   const sourcesDown = (["notes", "emails"] as const).filter(key => { const failure = key === "notes" ? records.notesFailure : records.emailsFailure; return failure && !failure.refused; });
   const askAgain = useEffectEvent(() => { if (arrivalsDown) setAttempt(value => value + 1); if (sourcesDown.length) retrySources(sourcesDown); });
   const askArrivalsAgain = useEffectEvent(() => { if (arrivalsDown) setAttempt(value => value + 1); });
@@ -147,18 +147,17 @@ function ReceptionWorkspace() {
   // The first page's wait: the screen is its own layout, with placeholder rows shown after the shared delay.
   const waiting = pending && !failed;
   const placeholdersShown = useDelayedPending(waiting);
-  const refused = records.refused || arrivals?.failure?.refused;
   const reference = deletedNotes.failure?.reference ?? arrivals?.failure?.reference ?? records.notesFailure?.reference ?? records.emailsFailure?.reference ?? null;
   const retryableSources = (["notes", "emails"] as const).filter(key => {
     const failure = key === "notes" ? records.notesFailure : records.emailsFailure;
     return failure && !failure.refused && !failure.offline;
   });
-  const retryableArrivals = arrivals?.failure && !arrivals.failure.refused && !arrivals.failure.offline;
-  const canRetry = !refused && (retryableArrivals || records.error || retryableSources.length > 0 || !!deletedNotes.failure);
-  const onlySourcesFailed = !arrivals?.failure && !records.error && !refused && (!!records.notesFailure || !!records.emailsFailure);
+  const retryableArrivals = arrivals?.failure && !arrivals.failure.offline;
+  const canRetry = retryableArrivals || records.error || retryableSources.length > 0 || !!deletedNotes.failure;
+  const onlySourcesFailed = !arrivals?.failure && !records.error && (!!records.notesFailure || !!records.emailsFailure);
   const sourcesLine = records.notesFailure && records.emailsFailure ? "failed_notes_emails" : records.notesFailure ? "failed_notes" : "failed_emails";
-  const refusedForGood = !canRetry && (refused || !!records.notesFailure?.refused || !!records.emailsFailure?.refused);
-  const latestRows = refused ? [] : receptionRows(arrivals?.items ?? [], [...(records.notes ?? []), ...(deletedNotes.items ?? [])], records.emails ?? []);
+  const emailUnavailable = !canRetry && records.emailsFailure?.refused;
+  const latestRows = receptionRows(arrivals?.items ?? [], [...(records.notes ?? []), ...(deletedNotes.items ?? [])], records.emails ?? []);
   const latestIds = latestRows.map(row => `${row.kind}:${row.id}`);
   const admissionKey = latestIds.join("|");
   const { fresh, hold, arrived } = useListArrivals(list);
@@ -205,7 +204,7 @@ function ReceptionWorkspace() {
       : next);
   };
   const rowKey = (row: ReceptionRow) => `${row.kind}:${row.id}`;
-  const titleOf = (row: ReceptionRow) => receptionDocumentTitle(row, { untitled: t("business.receipt.untitled"), pending: word("intake_pending"), exception: word("intake_exception"), text: word("text_intake") });
+  const titleOf = (row: ReceptionRow) => receptionDocumentTitle(row, { untitled: t("business.document_delete.unnamed"), pending: word("intake_pending"), exception: word("intake_exception"), text: word("text_intake") });
   const target = (row: ReceptionRow): ListoTarget[] => { const item = listoItem(row); return item ? [{ ...item, rowId: rowKey(row), title: titleOf(row) }] : []; };
   // A row that stops being Listos leaves the count and comes back if it returns; a poll never touches `selectedIds`.
   const selected = selectable ? rows.filter(row => selectedIds.includes(rowKey(row))).flatMap(target) : [];
@@ -224,7 +223,7 @@ function ReceptionWorkspace() {
   const retry = () => {
     if (deletedNotes.failure) deletedNotes.retry();
     if (retryableArrivals) setAttempt(value => value + 1);
-    if (records.error && !records.refused) reload();
+    if (records.error) reload();
     if (retryableSources.length) retrySources(retryableSources);
   };
   const clear = () => { if (!searchOnly) { applyFilters(emptyReceptionFilters()); setPeriod(periodRange("all")); } searchQuery(""); };
@@ -269,7 +268,7 @@ function ReceptionWorkspace() {
       {searchOnly ? null : <ReceptionFilterChips value={filters} senders={senders} onChange={applyFilters} />}
       <ReceiptReadingControl pending={waiting} />
       {approval.failed.length ? <ReceptionApprovalFailure failed={approval.failed} attempted={approval.attempted} onRetry={approval.retry} onDismiss={approval.dismiss} /> : null}
-      {failed ? <div className={styles.error} role="alert"><p>{refused ? t("auth.business_unavailable.title") : onlySourcesFailed ? t(`business.inbox.${sourcesLine}`) : word("error")}{refusedForGood ? <> {t("auth.business_unavailable.body", { supportEmail })}</> : null}{reference ? <span className="ml-2 inline-flex align-middle"><ReferenceCode reference={reference} /></span> : null}</p>{canRetry ? <button className={quietButtonClass} onClick={retry}>{t("common.retry")}</button> : null}</div> : null}
+      {failed ? <div className={styles.error} role="alert"><p>{onlySourcesFailed ? t(`business.inbox.${sourcesLine}`) : word("error")}{emailUnavailable ? <> {t("auth.business_unavailable.body", { supportEmail })}</> : null}{reference ? <span className="ml-2 inline-flex align-middle"><ReferenceCode reference={reference} /></span> : null}</p>{canRetry ? <button className={quietButtonClass} onClick={retry}>{t("common.retry")}</button> : null}</div> : null}
       <div ref={list} id="reception-list" role="tabpanel" aria-labelledby={`reception-tab-${view}`} tabIndex={0} className={styles.list} data-surface-block="list">
         {view === "eliminados" ? <DeletedColumns /> : <ReceptionColumnsHeading preferences={preferences}>{!selectable ? null : pageListos.length ? <label className={styles.checkbox}><input type="checkbox" checked={allSelected} aria-label={word("select_page")} ref={node => { if (node) node.indeterminate = selected.length > 0 && !allSelected; }} onChange={() => setSelectedIds(allSelected ? [] : pageListos.map(row => row.rowId))} /></label> : <span className={styles.checkbox} />}</ReceptionColumnsHeading>}
         {waiting ? <ul role="status" aria-label={word("loading")} aria-busy="true" data-testid="reception-pending" style={{ visibility: placeholdersShown ? "visible" : "hidden" }}>

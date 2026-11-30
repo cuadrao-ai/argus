@@ -17,7 +17,7 @@
  * and chunks large values with a .0/.1 suffix, so no literal list can be right.
  */
 
-export type CookieConcept = "sign_in" | "guest_handoff" | "security";
+export type CookieConcept = "sign_in" | "security";
 
 type CookieRule = {
   pattern: RegExp;
@@ -44,11 +44,6 @@ export const COOKIE_DISCLOSURE_RULES: readonly CookieRule[] = [
   {
     pattern: /^sb-(auth|refresh)-token$/,
     concept: "sign_in",
-    writer: "argus.api.browser_cookies",
-  },
-  {
-    pattern: /^argus-guest-handoff(-id)?$/,
-    concept: "guest_handoff",
     writer: "argus.api.browser_cookies",
   },
   {

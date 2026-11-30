@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from importlib.resources import files
 from typing import Literal
 
 #: The locale block that holds the words Registros shows and its file writes.
@@ -101,7 +101,9 @@ def registered(codes: Iterable[str]) -> None:
 
 
 _FILE_WORDS = json.loads(
-    Path(__file__).with_name("records_file_words.generated.json").read_text("utf-8")
+    files("cuadrao_shared")
+    .joinpath("records_file_words.generated.json")
+    .read_text("utf-8")
 )
 
 

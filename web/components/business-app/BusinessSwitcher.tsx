@@ -8,8 +8,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { createPortal } from "react-dom";
 import { ArrowLeftRight, BriefcaseBusiness, Check, ChevronRight, History, Plus, Settings2, UserRoundPlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
-import { businessDeadlineParts } from "@/lib/business-lifecycle-api";
-import { resolveLanguage } from "@/lib/language-features";
+import { useClosedDeadline } from "./BusinessClosedView";
 import { useTranslation } from "react-i18next";
 import { useOverlayLayer } from "@/components/layout/overlayStack";
 import type { ClosedGrantedSpace, GrantedSpace } from "@/lib/business-api";
@@ -24,21 +23,23 @@ export function BusinessMark({businessId,name}:{businessId?:string;name?:string}
 
 type MenuMode = "closed" | "menu" | "choose";
 
-export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, collapsed, onChoose, onOpenSettings, onOpenActivity, onInvite, onAddBusiness, memberEmail }: {
+export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, chosenClosed = null, collapsed, onChoose, onOpenSettings, onOpenActivity, onInvite, onAddBusiness, memberEmail }: {
   spaces: GrantedSpace[] | null;
   closedSpaces?: ClosedGrantedSpace[];
   chosen: GrantedSpace | null;
+  /** The closed Business the shell shows, which the switcher then names. */
+  chosenClosed?: ClosedGrantedSpace | null;
   collapsed: boolean;
   onChoose: (grantId: string | null) => void;
-  /** Opens the Negocio page: name and RNC, team and access, receipt email. */
-  onOpenSettings: () => void;
+  /** Opens the Negocio page: name and RNC, team and access, receipt email. Absent while a closed Business shows. */
+  onOpenSettings?: () => void;
   /** Phones only: the rail carries Actividad on wider screens, so the menu is its one door here. */
   onOpenActivity?: () => void;
   onInvite?: () => void;
   onAddBusiness?: () => void;
   memberEmail?: string | null;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const held = closedSpaces.filter(space => space.role === "owner");
   const [mode, setMode] = useState<MenuMode>("closed");
   const [active, setActive] = useState(0);
@@ -52,8 +53,9 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, co
   const menuId = useId();
   const [position, setPosition] = useState({ left: 8, top: 80 });
   const options = useMemo(() => spaces ?? [], [spaces]);
-  const current = chosen ?? options[0] ?? null;
-  const canSwitch = options.length > 1;
+  const live = chosenClosed ? null : chosen ?? options[0] ?? null;
+  const current = chosenClosed ?? live;
+  const canSwitch = options.length > (chosenClosed ? 0 : 1);
 
   useOverlayLayer({
     isOpen: mode !== "closed" && !isBelowDesktop,
@@ -146,21 +148,21 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, co
   const rootRows = (<>
     <div className="mb-2 border-b border-black/10 px-2 pb-3 dark:border-white/10">
       {memberEmail ? <p data-testid="business-member-email" className="break-words text-[16px] leading-6 text-[#172b26] dark:text-white">{memberEmail}</p> : <span aria-hidden="true" className="block h-5 w-40 rounded bg-black/[0.05] dark:bg-white/[0.08]" />}
-      <p data-testid="business-member-access" className="mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.your_access")} · {current.business_role ? t(`workspace_setup_preview.permission_${current.business_role}`) : "-"}</p>
+      {live ? <p data-testid="business-member-access" className="mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.your_access")} · {live.business_role ? t(`workspace_setup_preview.permission_${live.business_role}`) : "-"}</p> : null}
     </div>
-    <div className="mb-2 border-b border-black/10 pb-2 dark:border-white/10">
+    <div className="mb-2 border-b border-black/10 pb-2 empty:hidden dark:border-white/10">
       {onOpenActivity ? <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setMode("closed"); onOpenActivity(); }}>
         <History aria-hidden="true" className="h-5 w-5 shrink-0" />
         {t("business.nav.activity")}
       </button> : null}
-      {current.permissions?.includes("manage") && onInvite ? <button type="button" role="menuitem" className={menuItemClass} onClick={() => { closeToButton(); onInvite(); }}>
+      {live?.permissions?.includes("manage") && onInvite ? <button type="button" role="menuitem" className={menuItemClass} onClick={() => { closeToButton(); onInvite(); }}>
         <UserRoundPlus aria-hidden="true" className="h-5 w-5 shrink-0" />
         {t("workspace_setup_preview.batch_title")}
       </button> : null}
-      <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setMode("closed"); onOpenSettings(); }}>
+      {onOpenSettings ? <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setMode("closed"); onOpenSettings(); }}>
         <Settings2 aria-hidden="true" className="h-5 w-5 shrink-0" />
         {t("business.switcher.configure")}
-      </button>
+      </button> : null}
     </div>
     <button type="button" role="menuitem" disabled={!onAddBusiness} onClick={() => { if (onAddBusiness) { setMode("closed"); onAddBusiness(); } }} className={menuItemClass}>
       <span aria-hidden="true" className="relative h-5 w-5 shrink-0"><BriefcaseBusiness className="h-5 w-5" /><Plus style={{ bottom: -2, right: -4 }} className="absolute h-3 w-3 bg-[#fffefa] dark:bg-[var(--cuadrao-menu-surface)]" strokeWidth={2.5} /></span>
@@ -168,7 +170,7 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, co
     </button>
     {held.length ? <div className="mt-2 border-t border-black/10 pt-2 dark:border-white/10">
       <p className="px-2 py-1 text-[12px]">{t("business.lifecycle.closed_group")}</p>
-      {held.map(space => <a key={space.grant_id} role="menuitem" href={`/biz?lifecycle=manage&business=${encodeURIComponent(space.space_id)}`} className="block min-h-11 rounded-item px-2 py-2 text-[14px] text-[#56635e] dark:text-white/70">{formatBusinessName(space.name, fallback)}<span className="block text-[12px]">{t("business.lifecycle.deadline", businessDeadlineParts(space.reopen_until, i18n.resolvedLanguage ?? resolveLanguage({})))}</span></a>)}
+      {held.map(space => <ClosedRow key={space.grant_id} space={space} name={formatBusinessName(space.name, fallback)} onChoose={() => { setMode("closed"); onChoose(space.grant_id); }} />)}
     </div> : null}
     {canSwitch ? (
       <button
@@ -272,4 +274,8 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, co
       ) : null}
     </div>
   );
+}
+
+function ClosedRow({ space, name, onChoose }: { space: ClosedGrantedSpace; name: string; onChoose: () => void }) {
+  return <button type="button" role="menuitem" onClick={onChoose} className="block min-h-11 w-full rounded-item px-2 py-2 text-left text-[14px] text-[#56635e] hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/5">{name}<span className="block text-[12px]">{useClosedDeadline(space)}</span></button>;
 }

@@ -2,32 +2,33 @@
 
 import logging
 from collections.abc import Iterator
-from dataclasses import replace
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
 import pytest
 from argus.api import state as api_state
-from argus.api.business_spaces import business_spaces
+from argus.api.business_spaces import business_access, business_spaces
 from argus.api.documents import documents_service
 from argus.api.main import app
 from argus.api.whatsapp import (
     WEBHOOK_PATH,
     build_whatsapp,
     configure_whatsapp,
+    eligible_sender_businesses,
     whatsapp_runtime,
 )
 from argus.domain.business.scope import resolve_business_scope
-from argus.domain.ingestion.whatsapp.ai_consent import RECEIPT_SCOPE
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
 from argus.domain.owner_scope import PERSONAL
+from faker import Faker
 from fastapi.testclient import TestClient
 from loguru import logger
 
-from tests.ingestion.conftest import ALICE, BOB, GUEST, bearer
+from tests.business_reading_support import ROUTE, turn_reading
+from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
+from tests.ingestion.whatsapp_link_support import ENGLISH_NOTICE, NOTICE, SYNTHETIC_TAX_ID
 from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
     ENV,
@@ -45,40 +46,43 @@ LINK = "/api/v1/whatsapp/link"
 CODES = "/api/v1/whatsapp/link-codes"
 
 
-@pytest.fixture
-def consent_reads(wa_client):
-    calls = []
-
-    def status(owner, reason, language=None):
-        calls.append((owner, reason))
-        return {
-            "linked": True,
-            "available": reason is None,
-            "reason": reason,
-            "last4": "1234",
-            "scope_version": RECEIPT_SCOPE.version,
-            "purpose": RECEIPT_SCOPE.purpose,
-            "disclosure": "Synthetic disclosure",
-            "route": {"gateway": "synthetic-offline"},
-            "disclosure_token": "a" * 64 if reason is None else None,
-            "enabled": False,
-            "consented_at": None,
-            "revoked_at": None,
-        }
-
-    configure_whatsapp(
-        replace(whatsapp_runtime(), receipts=SimpleNamespace(status=status))
-    )
-    return calls
+# For requests refused before the caller may see or accept the notice.
+UNSHOWN_LINK = {"language": "es-419", "disclosure_token": "0" * 64}
 
 
-def test_registered_consent_read_is_absent_when_receiving_is_off(
-    wa_client, consent_reads, monkeypatch, identities
-):
-    monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    response = wa_client.get("/api/v1/whatsapp/ai-consent", headers=bearer(ALICE))
-    assert response.status_code == 404
-    assert consent_reads == []
+def link_body(client: TestClient, headers: dict[str, str]) -> dict[str, str]:
+    shown = client.get(LINK, headers=headers)
+    assert shown.status_code == 200, shown.text
+    return {"language": "es-419", "disclosure_token": shown.json()["disclosure_token"]}
+
+
+@pytest.mark.parametrize(("language", "expected"), [("es-419", NOTICE), ("en", ENGLISH_NOTICE)], ids=["spanish", "english"])
+def test_link_code_accepts_only_the_token_for_the_shown_notice(wa_client, language, expected):
+    headers = bearer(ALICE)
+    status = wa_client.get(LINK, params={"language": language}, headers=headers)
+    assert status.status_code == 200
+    assert status.json()["disclosure"] == expected
+    body = {"language": language, "disclosure_token": status.json()["disclosure_token"]}
+    assert wa_client.post(CODES, json=body, headers=headers).status_code == 201
+    wrong_language = "en" if language == "es-419" else "es-419"
+    refused = wa_client.post(CODES, json={**body, "language": wrong_language}, headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (409, "whatsapp_consent_disclosure_stale")
+    assert wa_client.post(CODES, json={**body, "disclosure": expected}, headers=headers).status_code == 422
+
+
+def test_changed_server_notice_invalidates_only_the_previous_token(wa_client, monkeypatch):
+    from argus.domain.ingestion.whatsapp.ai_consent import LINK_DISCLOSURES
+
+    headers = bearer(ALICE)
+    old_body = link_body(wa_client, headers)
+    revised = NOTICE + " (v2)"
+    monkeypatch.setitem(LINK_DISCLOSURES, "es-419", revised)
+    refused = wa_client.post(CODES, json=old_body, headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (409, "whatsapp_consent_disclosure_stale")
+    shown = wa_client.get(LINK, headers=headers).json()
+    assert shown["disclosure"] == revised
+    accepted = wa_client.post(CODES, json={"disclosure_token": shown["disclosure_token"]}, headers=headers)
+    assert accepted.status_code == 201, accepted.text
 
 
 def test_workspace_reports_whatsapp_availability_without_a_link(
@@ -95,82 +99,37 @@ def test_workspace_reports_whatsapp_availability_without_a_link(
     ] == {"available": False}
 
 
-def test_receipt_permission_is_available(wa_client, consent_reads):
-    response = wa_client.get("/api/v1/whatsapp/ai-consent", headers=bearer(ALICE))
+def test_person_can_see_their_existing_link_after_losing_prepare(wa_client, monkeypatch):
+    from argus.api import whatsapp
+
+    link_alice(wa_client)
+    from argus.domain.business.access import InMemoryAccessStore
+
+    monkeypatch.setattr(whatsapp, "business_access", InMemoryAccessStore)
+    answer = wa_client.get(LINK, headers=bearer(ALICE))
+    assert answer.status_code == 200
+    assert answer.json()["linked"] is True
+
+
+def test_link_returns_fiscal_ids_only_for_the_senders_eligible_businesses(wa_client, identities):
+    link_alice(wa_client)
+    alice = identities[ALICE]["id"]
+    own = resolve_business_scope(business_spaces(), alice).owner.space_id
+    other = resolve_business_scope(business_spaces(), identities[BOB]["id"]).owner.space_id
+    assert own != other
+    response = wa_client.get(LINK, headers=bearer(ALICE))
     assert response.status_code == 200
-    body = response.json()
-    assert body["available"] and body["reason"] is None
-    assert body["disclosure_token"] is not None
-
-
-def test_guest_and_anonymous_cannot_read_owner_consent(wa_client, consent_reads):
-    assert wa_client.get("/api/v1/whatsapp/ai-consent").status_code == 401
-    assert (
-        wa_client.get("/api/v1/whatsapp/ai-consent", headers=bearer(GUEST)).status_code
-        == 403
-    )
-    assert consent_reads == []
-
-
-def test_status_uses_authenticated_owner_not_foreign_query(
-    wa_client, consent_reads, identities
-):
-    for token in (ALICE, BOB):
-        response = wa_client.get(
-            "/api/v1/whatsapp/ai-consent",
-            headers=bearer(token),
-            params={"owner_id": identities[ALICE]["id"]},
-        )
-        assert response.status_code == 200
-    assert [str(owner) for owner, _ in consent_reads] == [
-        identities[ALICE]["id"],
-        identities[BOB]["id"],
+    assert response.json()["receiving_businesses"] == [
+        {"space_id": own, "name": "Mi negocio", "tax_id": {"type": "rnc", "value": "131456782"}}
     ]
+    turn_reading(documents_service().business_receipt_consent, own, alice, enabled=False)
+    assert wa_client.get(LINK, headers=bearer(ALICE)).json()["receiving_businesses"] == []
 
 
-def test_status_storage_failure_is_not_unlinked(wa_client, consent_reads):
-    from psycopg import OperationalError
-
-    def unavailable(*args, **kwargs):
-        raise OperationalError("synthetic unavailable")
-
-    configure_whatsapp(
-        replace(whatsapp_runtime(), receipts=SimpleNamespace(status=unavailable))
-    )
-    response = wa_client.get("/api/v1/whatsapp/ai-consent", headers=bearer(ALICE))
-    assert response.status_code == 503
-    assert response.json()["code"] == "whatsapp_ai_consent_unavailable"
-
-
-@pytest.mark.parametrize("extra", ["owner_id", "space_id", "sender_link_id", "route"])
-def test_ai_consent_rejects_browser_authority(wa_client, extra):
-    response = wa_client.post(
-        "/api/v1/whatsapp/ai-consent",
-        headers={**bearer(ALICE), "Idempotency-Key": "fixture-consent"},
-        json={"action": "enable", "disclosure_token": "a" * 64, extra: "foreign"},
-    )
-    assert response.status_code == 422
-
-
-def test_ai_consent_missing_persistence_does_not_enable(wa_client):
-    response = wa_client.post(
-        "/api/v1/whatsapp/ai-consent",
-        headers={**bearer(ALICE), "Idempotency-Key": "fixture-consent"},
-        json={"action": "enable", "disclosure_token": "a" * 64},
-    )
-    assert response.status_code == 503
-
-
-def test_ai_consent_revoke_remains_reachable_with_intake_disabled(wa_client, monkeypatch):
-    calls = []
-    monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    monkeypatch.setattr(app.state, "financial_accounts_pool", object(), raising=False)
-    monkeypatch.setattr(
-        "argus.api.routers.whatsapp.AIConsentStore.revoke",
-        lambda self, owner: calls.append(owner),
-    )
-    response = wa_client.delete("/api/v1/whatsapp/ai-consent", headers=bearer(ALICE))
-    assert response.status_code == 204 and len(calls) == 1
+def test_the_link_is_the_only_consent_route(wa_client: TestClient) -> None:
+    for method in ("GET", "POST", "DELETE"):
+        response = wa_client.request(method, "/api/v1/whatsapp/ai-consent", headers=bearer(ALICE))
+        assert response.status_code == 404
 
 
 @pytest.fixture
@@ -182,6 +141,7 @@ def graph() -> FakeGraph:
 def wa_client(
     ingestion_env, gateway, identities, monkeypatch, graph
 ) -> Iterator[TestClient]:  # noqa: ANN001
+    monkeypatch.setattr("argus.api.whatsapp._memory_tax_id", lambda _space: SYNTHETIC_TAX_ID)
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     with (
@@ -196,7 +156,10 @@ def wa_client(
                 runtime.settings,
                 documents=documents_service(),
                 spaces=business_spaces(),
-                store=InMemoryWhatsAppStore(),
+                access=business_access(),
+                store=InMemoryWhatsAppStore(
+                    documents_service().hub.connections, business_access(), eligible_sender_businesses
+                ),
                 client=graph.client(),
                 app_origin="https://app.test",
             )
@@ -207,6 +170,9 @@ def wa_client(
                 "/api/v1/business/space", json={"name": "Mi negocio"}, headers=bearer(token)
             )
             assert response.status_code == 201, response.text
+            reading = documents_service().business_receipt_consent
+            reading.route_resolver = lambda: ROUTE
+            turn_reading(reading, response.json()["id"], identities[token]["id"])
         yield test_client
 
 
@@ -223,7 +189,7 @@ def post(client: TestClient, body: dict, signature: str | None = None) -> httpx.
 
 
 def link_alice(client: TestClient) -> None:
-    issued = client.post(CODES, headers=bearer(ALICE))
+    issued = client.post(CODES, json=link_body(client, bearer(ALICE)), headers=bearer(ALICE))
     assert issued.status_code == 201, issued.text
     text = issued.json()["message_text"]
     assert post(client, fixture("text_link_code.json", text=text)).status_code == 200
@@ -234,16 +200,16 @@ def test_flag_off_answers_404_everywhere(client: TestClient) -> None:
     responses = [
         client.get(WEBHOOK, params={"hub.mode": "subscribe"}),
         client.post(WEBHOOK, content=raw, headers={"X-Hub-Signature-256": sign(raw)}),
-        client.post(CODES, headers=bearer(ALICE)),
-        client.get(LINK, headers=bearer(ALICE)),
-        client.get("/api/v1/whatsapp/ai-consent", headers=bearer(ALICE)),
+        client.post(CODES, json=UNSHOWN_LINK, headers=bearer(ALICE)),
+        client.get("/api/v1/whatsapp/held-files", headers=bearer(ALICE)),
+        client.get("/api/v1/whatsapp/held-files/00000000-0000-0000-0000-000000000001/preview", headers=bearer(ALICE)),
         client.post(
-            "/api/v1/whatsapp/ai-consent",
-            headers={**bearer(ALICE), "Idempotency-Key": "fixture-consent"},
-            json={"action": "enable", "disclosure_token": "a" * 64},
+            "/api/v1/whatsapp/held-files/00000000-0000-0000-0000-000000000001/assign",
+            headers=bearer(ALICE), json={"business_id": "00000000-0000-0000-0000-000000000002"},
         ),
+        client.get(LINK, headers=bearer(ALICE)),
     ]
-    assert [r.status_code for r in responses] == [404] * 6
+    assert all(r.status_code == 404 for r in responses)
     assert {r.json()["code"] for r in responses} == {"whatsapp_unavailable"}
     # Unlinking is never gated; with intake off nothing here holds a link.
     assert client.delete(LINK, headers=bearer(ALICE)).status_code == 204
@@ -256,11 +222,11 @@ def test_unlink_ends_the_link_and_unused_codes_while_off(
     wa_client: TestClient, monkeypatch, flag: str
 ) -> None:
     link_alice(wa_client)
-    unused = wa_client.post(CODES, headers=bearer(ALICE)).json()["message_text"]
+    unused = wa_client.post(CODES, json=link_body(wa_client, bearer(ALICE)), headers=bearer(ALICE)).json()["message_text"]
     monkeypatch.setenv(flag, "false")
     raw = encode(fixture("image_message.json"))
     gated = [
-        wa_client.post(CODES, headers=bearer(ALICE)),
+        wa_client.post(CODES, json=UNSHOWN_LINK, headers=bearer(ALICE)),
         wa_client.get(LINK, headers=bearer(ALICE)),
         wa_client.post(WEBHOOK, content=raw, headers={"X-Hub-Signature-256": sign(raw)}),
     ]
@@ -332,17 +298,45 @@ def test_signed_garbage_is_400(wa_client: TestClient) -> None:
     )
 
 
+def test_signed_account_update_is_acknowledged(
+    wa_client: TestClient, faker: Faker
+) -> None:
+    response = post(
+        wa_client,
+        {
+            "object": "whatsapp_business_account",
+            "entry": [
+                {
+                    "id": faker.uuid4(),
+                    "changes": [
+                        {"field": "account_update", "value": {"event": "ACCOUNT_UPDATE"}}
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert (response.status_code, response.json()) == (200, {"received": True})
+
+
 def test_link_capture_status_and_revoke_over_http(
     wa_client: TestClient,
     graph,
     identities,  # noqa: ANN001
 ) -> None:
-    issued = wa_client.post(CODES, headers=bearer(ALICE)).json()
+    owner = identities[ALICE]["id"]
+    business = resolve_business_scope(business_spaces(), owner).owner
+    body = link_body(wa_client, bearer(ALICE))
+    issued = wa_client.post(CODES, json=body, headers=bearer(ALICE)).json()
     assert issued["message_text"] == f"CUADRAO {issued['code']}"
     assert issued["wa_me_url"] == (
         f"https://wa.me/15550009999?text=CUADRAO%20{issued['code']}"
     )
     assert wa_client.get(LINK, headers=bearer(ALICE)).json() == {
+        "receiving_businesses": [{"space_id": business.space_id, "name": "Mi negocio", "tax_id": SYNTHETIC_TAX_ID.model_dump()}],
+        "held_count": 0,
+        "disclosure": NOTICE,
+        "disclosure_token": body["disclosure_token"],
         "linked": False,
         "last4": None,
         "linked_at": None,
@@ -354,29 +348,26 @@ def test_link_capture_status_and_revoke_over_http(
     status = wa_client.get(LINK, headers=bearer(ALICE)).json()
     assert (status["linked"], status["last4"]) == (True, "1234")
 
+    turn_reading(documents_service().business_receipt_consent, business.space_id, owner, enabled=False)
     graph.media["700000000000001"] = Media(RECEIPT_PNG, "image/png")
     assert post(wa_client, fixture("image_message.json")).status_code == 200
     assert post(wa_client, fixture("image_message.json")).status_code == 200
-    owner = identities[ALICE]["id"]
-    business = resolve_business_scope(business_spaces(), owner).owner
     connections = documents_service().hub.connections
-    assert connections.list(user_id=owner, scope=PERSONAL) == []
-    [connection] = connections.list(user_id=owner, scope=business)
+    assert connections.list(user_id=owner, scope=business) == []
+    [connection] = connections.list(user_id=owner, scope=PERSONAL)
     document = documents_service().get(
-        user_id=owner, connection_id=connection.id, scope=business
+        user_id=owner, connection_id=connection.id, scope=PERSONAL
     )
     assert (document.status, document.consent) == ("saved", False)
-    personal = wa_client.get(
-        f"/api/v1/financial-documents/{connection.id}", headers=bearer(ALICE)
-    )
-    assert personal.status_code == 404
+    status = wa_client.get(LINK, headers=bearer(ALICE)).json()
+    assert status["linked"] and status["held_count"] == 1
 
     assert wa_client.delete(LINK, headers=bearer(ALICE)).status_code == 204
     assert wa_client.get(LINK, headers=bearer(ALICE)).json()["linked"] is False
 
 
-def test_guests_cannot_create_link_codes(wa_client: TestClient) -> None:
-    assert wa_client.post(CODES, headers=bearer(GUEST)).status_code == 403
+def test_anonymous_sessions_cannot_create_link_codes(wa_client: TestClient) -> None:
+    assert wa_client.post(CODES, headers=bearer(ANONYMOUS_TOKEN)).status_code == 401
     assert wa_client.post(CODES).status_code == 401
 
 
@@ -512,17 +503,12 @@ def test_access_log_redacts_only_the_webhook_query() -> None:
 def test_link_code_carries_the_web_language_to_the_link(wa_client: TestClient) -> None:
     refused = wa_client.post(CODES, json={"language": "fr"}, headers=bearer(ALICE))
     assert refused.status_code == 422
-    issued = wa_client.post(CODES, json={"language": "en"}, headers=bearer(ALICE))
+    body = link_body(wa_client, bearer(ALICE))
+    wrong_language = wa_client.post(CODES, json={**body, "language": "en"}, headers=bearer(ALICE))
+    assert wrong_language.status_code == 409
+    issued = wa_client.post(CODES, json=body, headers=bearer(ALICE))
     assert issued.status_code == 201
     post(wa_client, fixture("text_link_code.json", text=issued.json()["message_text"]))
-    assert wa_client.get(LINK, headers=bearer(ALICE)).json()["reply_language"] == "en"
-
-    relink = wa_client.post(CODES, headers=bearer(ALICE)).json()["message_text"]
-    post(wa_client, fixture("text_link_code.json", id="wamid.STILL-LINKED", text=relink))
-    assert wa_client.get(LINK, headers=bearer(ALICE)).json()["reply_language"] == "en"
-    assert wa_client.delete(LINK, headers=bearer(ALICE)).status_code == 204
-    relink = wa_client.post(CODES, headers=bearer(ALICE)).json()["message_text"]
-    post(wa_client, fixture("text_link_code.json", id="wamid.RELINK", text=relink))
     assert wa_client.get(LINK, headers=bearer(ALICE)).json()["reply_language"] == "es-419"
 
 
@@ -542,3 +528,19 @@ def test_unlink_answers_503_when_the_link_store_cannot_be_reached(
         503,
         "whatsapp_link_unavailable",
     )
+
+
+def test_held_list_only_offers_the_signed_in_senders_receiving_businesses(
+    wa_client, identities
+):
+    owner = identities[ALICE]["id"]
+    own = resolve_business_scope(business_spaces(), owner).owner.space_id
+    other = resolve_business_scope(business_spaces(), identities[BOB]["id"]).owner.space_id
+    response = wa_client.get("/api/v1/whatsapp/held-files", headers=bearer(ALICE))
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json() == {
+        "files": [],
+        "receiving_businesses": [{"space_id": own, "name": "Mi negocio"}],
+    }
+    assert other not in response.text

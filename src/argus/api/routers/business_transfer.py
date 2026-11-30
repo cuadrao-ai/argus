@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, StrictStr
 
 from argus.api.business import require_business_surface, unavailable_problem
-from argus.api.dependencies import problem, require_standing_account
+from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.routers.business_lifecycle import (
     CommandKey,
@@ -81,6 +81,7 @@ def _invoke(
             "business_transfer_target_invalid",
             "business_transfer_not_pending",
             "business_transfer_pending",
+            "business_transfer_other_owner",
             "business_transfer_expired",
         ):
             raise problem(
@@ -127,7 +128,10 @@ def request_transfer(
 @router.post(
     "/ownership-transfers/{transfer_id}/accept",
     response_model=TransferResponse,
-    dependencies=[Depends(require_standing_account)],
+    response_description=(
+        "The confirmed, active Administrador accepted the transfer, including when "
+        "admitted only by Business invitation."
+    ),
 )
 def accept_transfer(
     request: Request, transfer_id: UUID, person: Person, service: Transfer

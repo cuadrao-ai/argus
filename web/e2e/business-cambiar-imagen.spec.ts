@@ -17,13 +17,13 @@ async function liveProfile(page: Page, theme: "light" | "dark") {
     const request = route.request();
     const path = new URL(request.url()).pathname.split("/business/")[1];
     if (path === "consent") return fulfillAcceptedBusinessConsent(route);
-    if (path === "spaces") return route.fulfill({ json: { spaces: [{ space_id: SPACE, name: "La Palma", grant_id: "owner-grant", role: "owner", business_role: "owner", permissions: ["read", "manage"], capabilities: ["read", "prepare", "approve"], access_seen: true }] } });
+    if (path === "spaces") return route.fulfill({ json: { spaces: [{ space_id: SPACE, name: "La Palma", grant_id: "owner-grant", role: "owner", business_role: "owner", permissions: ["read", "manage"], capabilities: ["read", "prepare", "approve"], access_seen: true }], can_start_business: true } });
     if (path === "space") return route.fulfill({ json: { id: SPACE, name: "La Palma" } });
     if (path === "workspace") return route.fulfill({ json: await source.workspace() });
     if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
     if (path === "fiscal-profile") return route.fulfill({ json: { name: "La Palma", tax_id: null, can_edit: true } });
     if (path === "receipts" || path === "captures") return route.fulfill({ json: { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none" } } });
-    if (path === "closed-spaces" || path === "owned-spaces") return route.fulfill({ json: { spaces: [] } });
+    if (path === "owned-spaces") return route.fulfill({ json: { spaces: [] } });
     if (path === `spaces/${SPACE}/appearance/assets`) {
       state.uploads++;
       return route.fulfill({ json: { asset_id: "asset-1" } });

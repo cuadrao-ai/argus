@@ -1132,7 +1132,7 @@ async function readTransport(transport: MonthCloseTransport, request: MonthClose
 }
 
 /** Backend client. Not selected until `monthCloseClient` points here. */
-export function createHttpMonthCloseClient(transport: MonthCloseTransport = (path, init) => apiFetch(path, init)): MonthCloseClient {
+export function createHttpMonthCloseClient(transport: MonthCloseTransport = (path, init) => apiFetch(path, { ...init, businessRead: init?.method === "GET" ? "collection" : undefined })): MonthCloseClient {
   return {
     mode: "http",
     async load(month) {

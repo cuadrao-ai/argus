@@ -55,6 +55,8 @@ CANNOT_HOLD_A_BUSINESS_ROW = {
     "financial_plan_selections",
     "guest_workspaces",
     "profiles",
+    "whatsapp_held_files",
+    "whatsapp_held_read_usage",
 }
 LIMITED_BEFORE_THIS_PROOF = {"financial_import_events", "financial_import_observations"}
 THE_READERS_OWN_ACT = {"business_consent_acceptances", "business_guide_dismissals"}
@@ -271,6 +273,7 @@ def _leaked(seen: Mapping[str, set[str]], business: Mapping[str, set[str]]) -> s
 def _transfer_then_revoke(world) -> None:  # noqa: ANN001
     pool, space, people, access, member = world
     transfers = PostgresBusinessTransfer(pool)
+    lifecycle.make_admin(member.id)
     pending = transfers.request(
         owner_id=people["owner"],
         space_id=space.id,

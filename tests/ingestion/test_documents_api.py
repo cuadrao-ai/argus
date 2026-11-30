@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from argus.api.documents import documents_service
 
-from tests.ingestion.conftest import ALICE, BOB, GUEST, bearer
+from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
 
 DOCUMENTS = "/api/v1/financial-documents"
 IMPORTS = "/api/v1/financial-imports"
@@ -135,7 +135,7 @@ def test_uploads_and_resume_are_owner_scoped(client, extraction):
     second = upload(client, BOB)
     assert second.status_code == 200, second.text
     assert second.json()["connection_id"] != first["connection_id"]
-    assert upload(client, GUEST).status_code == 403
+    assert upload(client, ANONYMOUS_TOKEN).status_code == 401
     assert extraction.await_count == 2
 
 

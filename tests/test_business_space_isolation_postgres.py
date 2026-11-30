@@ -60,6 +60,7 @@ from tests.business_cleanup import delete_spaces
 from tests.business_reading_support import reading_setting, turn_reading
 from tests.document_reads_support import TakenAtOnce
 from tests.document_sources_support import LOCAL_STORAGE, source_objects
+from tests.ingestion.whatsapp_link_support import NOTICE, prepare_phone_business
 
 pytestmark = pytest.mark.skipif(
     not (shared.DSN and LOCAL_STORAGE),
@@ -480,12 +481,14 @@ def test_import_matching_never_crosses_spaces(world: World) -> None:
 
 def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> None:
     person, business = world.people["a"], world.biz["a"].owner
+    prepare_phone_business(world.pool, business.space_id, person)
     store = PostgresWhatsAppStore(world.pool)
     sender, code, now = bytes(range(32)), hashlib.sha256(uuid4().bytes).digest(), _now()
     store.issue_code(
         destination_owner_id=person,
         code_digest=code,
         reply_language="es-419",
+        disclosure=NOTICE,
         now=now,
         expires_at=now + timedelta(minutes=10),
     )
@@ -495,14 +498,9 @@ def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> No
         ).destination_owner_id
         == person
     )
-    with world.pool.connection() as connection:
-        [(space,)] = connection.execute(
-            "select destination_space_id::text from public.whatsapp_sender_links"
-            " where destination_owner_id = %s and status = 'active'",
-            (person,),
-        ).fetchall()
-    assert space == business.space_id
-    destination = DocumentsDestination(world.documents, world.spaces)
+    destination = DocumentsDestination(
+        world.documents, store
+    )
     captured = asyncio.run(
         destination.capture(
             owner_id=person,
@@ -525,14 +523,22 @@ def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> No
         now=now,
         claim_until=now + timedelta(seconds=90),
     )
+    capture = Settlement(
+        "captured",
+        person,
+        captured.connection_id,
+        storage_user_id=person,
+        sender_link_id=store.sender_link(sender_hash=sender).id,
+        space_id=business.space_id,
+    )
     settled = store.settle(
         provider_message_key=key,
         claim_until=claim.record.claim_until,
-        settlement=Settlement("captured", person, captured.connection_id),
+        settlement=capture,
         now=now,
     )
-    assert settled == Settlement("captured", person, captured.connection_id)
-    # M7: a Personal connection on a captured row is refused by the database.
+    assert settled == capture
+    # A signed sender and a valid link cannot turn a Personal file into a Business capture.
     forged = hashlib.sha256(uuid4().bytes).digest()
     claim = store.claim(
         provider_message_key=forged,
@@ -540,15 +546,15 @@ def test_whatsapp_links_and_captures_into_the_business_space(world: World) -> No
         now=now,
         claim_until=now + timedelta(seconds=90),
     )
-    with pytest.raises(
-        psycopg.errors.RaiseException, match="whatsapp_capture_space_mismatch"
-    ):
+    with pytest.raises(LookupError, match="whatsapp_staged_source_missing"):
         store.settle(
             provider_message_key=forged,
             claim_until=claim.record.claim_until,
-            settlement=Settlement("captured", person, world.receipt[("a", "personal")]),
+            settlement=replace(capture, connection_id=world.receipt[("a", "personal")]),
             now=now,
         )
+    assert store.inbound(forged).status == "received"
+    assert store.inbound(forged).sender_link_id is None
 
 
 def test_a_job_for_a_business_receipt_keeps_its_space(world: World) -> None:

@@ -1,11 +1,9 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
-import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
 import { ServerErrorScreen } from "@/components/status/ServerErrorScreen";
 import { invoicingShown, useBusiness, type BusinessPanelState, type RecordList } from "./BusinessWorkspace";
 import { useAccessBanner } from "./useAccessBanner";
@@ -20,30 +18,27 @@ import { EmailRecord } from "./BusinessEmailDeliveries";
 import PanelErrorBoundary from "./PanelErrorBoundary";
 import { formatBusinessName } from "./business-format";
 import { RecordTrayContext, isRecordPanel, recordInTray, recordList, shownScreen, type RecordPanel } from "./record-tray";
+import { ReportRecordDrawer } from "./ReceiptUploadIsland";
 import { primaryButtonClass } from "./business-ui";
 
 /**
  * While invitations are on, the first landing in a client's Business carries a
  * one-line welcome the person dismisses once; the server remembers the
- * dismissal per grant. A grant that died mid-session says so, once.
+ * dismissal per grant.
  */
 export function BusinessContextCue() {
   const { t } = useTranslation();
-  const { chosen, lostAccess, clearLostAccess } = useBusiness();
+  const { chosen } = useBusiness();
   const access = useAccessBanner();
   const clientName = formatBusinessName(chosen?.name, t("business.overview.title", "My business"));
+  if (!access.visible) return null;
   return (
-    <>
-      {lostAccess ? <RemovedMemberScreen onReturn={clearLostAccess} /> : null}
-      {access.visible ? (
-        <div role="status" data-testid="business-access-line" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-item border border-[var(--cuadrao-green)]/30 bg-[var(--cuadrao-cream)] px-3.5 py-2.5 text-[13px] text-black/80 dark:bg-white/[0.06] dark:text-white/85">
-          <span>{t("business.switcher.access_line", "You now have access to {{name}} · View and prepare", { name: clientName })}</span>
-          <button type="button" disabled={access.busy} onClick={() => void access.dismiss()} className={primaryButtonClass}>
-            {t("business.switcher.got_it", "Got it")}
-          </button>
-        </div>
-      ) : null}
-    </>
+    <div role="status" data-testid="business-access-line" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-item border border-[var(--cuadrao-green)]/30 bg-[var(--cuadrao-cream)] px-3.5 py-2.5 text-[13px] text-black/80 dark:bg-white/[0.06] dark:text-white/85">
+      <span>{t("business.switcher.access_line", { name: clientName, role: chosen?.business_role ? t(`workspace_setup_preview.permission_${chosen.business_role}`) : "" })}</span>
+      <button type="button" disabled={access.busy} onClick={() => void access.dismiss()} className={primaryButtonClass}>
+        {t("business.switcher.got_it", "Got it")}
+      </button>
+    </div>
   );
 }
 
@@ -84,6 +79,13 @@ function RecordTray({ panel, list, listRef, returnFocusRef }: { panel: RecordPan
   // A dossier opens wide over the Bandeja and narrow beside Registros; its size button switches between the two.
   const [resized, setResized] = useState<boolean | null>(null);
   const narrow = resized ?? list === "transactions";
+  const reportDrawer = useContext(ReportRecordDrawer);
+  useLayoutEffect(() => {
+    const node = footer?.closest<HTMLElement>('[role="region"]');
+    if (!node) return;
+    reportDrawer({ node, narrow: dossier && narrow });
+    return () => reportDrawer(null);
+  }, [footer, dossier, narrow, reportDrawer]);
   const toggleNarrow = useCallback(() => setResized((current) => !(current ?? list === "transactions")), [list]);
   const tray = useMemo(() => ({ footer, summary: dossier ? summary : null, headerActions: dossier ? headerActions : null, setTitle, settleList, ...(dossier ? { narrow, toggleNarrow } : {}) }), [footer, summary, headerActions, dossier, settleList, narrow, toggleNarrow]);
   const close = () => {
@@ -122,26 +124,12 @@ const COLUMN = { canvas: "", reading: "max-w-3xl", form: "max-w-[40rem]" } as co
 const SCREEN_COLUMN: Partial<Record<BusinessPanelState["kind"], keyof typeof COLUMN>> = { overview: "canvas", inbox: "canvas", transactions: "canvas", invoicing: "canvas", activity: "canvas", receipt: "canvas", draft: "canvas", business: "canvas", expense: "canvas" };
 
 export default function BusinessPanel() {
-  const { panel, lostAccess, records, reload, chosen, userId, directoryStatus, directoryReference, inboxReady, invoicing } = useBusiness();
+  const { panel, records, reload, chosen, userId, directoryStatus, directoryReference, inboxReady, invoicing } = useBusiness();
   const { isBelowDesktop } = useResponsiveLayout();
   const listRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  if (records.closed) {
-    return (
-      <div className={`flex w-full justify-center pb-6 ${COLUMN.reading}`}>
-        <BusinessClosedNotice />
-      </div>
-    );
-  }
   if (records.serverReference) return <ServerErrorScreen reference={records.serverReference} onRetry={reload} />;
   if (panel.kind === "inbox" && inboxReady === false && directoryReference) return <ServerErrorScreen reference={directoryReference} onRetry={reload} />;
-  if (lostAccess) {
-    return (
-      <div className={`w-full pb-6 ${COLUMN.reading}`}>
-        <BusinessContextCue />
-      </div>
-    );
-  }
   const record = isRecordPanel(panel) ? panel : null;
   const inTray = recordInTray(panel, isBelowDesktop);
   const tray = inTray ? recordList(panel) : null;

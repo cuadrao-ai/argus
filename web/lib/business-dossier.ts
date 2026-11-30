@@ -1,4 +1,4 @@
-import type { BandejaGroup, BusinessAccount, DocumentDeleteAccess, ReceiptAttention } from "./business-api";
+import type { BandejaGroup, BusinessAccount, DocumentDeleteAccess, ReceiptAttention, ReceiptSummary } from "./business-api";
 import type { DgiiDeclaration, SalePayment, SuggestedField, SuggestionSource } from "./business-dgii";
 import type { PersonName, PersonShown } from "./person-name";
 
@@ -22,7 +22,7 @@ export type BusinessComparedDocument = {
   /** The NCF, else the e-CF number. */
   fiscal_number: string | null;
   /** The first file, with where and when it arrived. */
-  file: { connection_id: string; filename: string | null; media_type: string; channel: "web" | "whatsapp" | "email"; received_at: string } | null;
+  file: { connection_id: string; filename: string | null; media_type: string; preview_media_type?: string | null; channel: "web" | "whatsapp" | "email"; received_at: string } | null;
   received_at: string | null;
   approved_at: string | null;
   /** `accepted` once approved; the reviewed document is always `open`. */
@@ -63,7 +63,7 @@ export type BusinessFacts = {
 export type BusinessSourceEvidence =
   | { id: string; kind: "message" | "agent_proposal"; channel: "web" | "whatsapp"; received_at: string; text: string }
   | { id: string; kind: "web_action"; channel: "web"; received_at: string; text: string }
-  | { id: string; kind: "attachment"; channel: "web" | "whatsapp" | "email"; received_at: string; connection_id: string; filename: string | null; media_type: string; email_delivery_ids?: string[] };
+  | { id: string; kind: "attachment"; channel: "web" | "whatsapp" | "email"; received_at: string; connection_id: string; filename: string | null; media_type: string; preview_media_type?: string | null; email_delivery_ids?: string[] };
 
 export type BusinessFiscalField = keyof NonNullable<BusinessFacts["fiscal"]>;
 export const BUSINESS_FISCAL_FIELDS: BusinessFiscalField[] = ["rnc", "ncf", "ecf", "itbis", "include_606"];
@@ -183,6 +183,7 @@ export type BusinessSupportingFile = {
   receipt_id: string;
   filename: string | null;
   media_type: string | null;
+  preview_media_type?: string | null;
   size_bytes: number | null;
   state: "linked" | "unlinked";
   purge_at: string | null;
@@ -195,6 +196,11 @@ export type AmountsCheck = { state: "adds_up" | "unchecked"; difference?: null }
 export type RecordReadiness = {
   missing?: readonly string[];
   reasons?: Readonly<Record<string, { field: string | null; words: string }>>;
+};
+
+export type RecordOrigin = Required<Pick<ReceiptSummary, "sent_by" | "received_at" | "filename">> & {
+  channel: ReceiptSummary["channel"] | "note";
+  size_bytes: number | null;
 };
 
 export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & RecordReadiness & {
@@ -274,6 +280,10 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   version: number;
   review_state: "open" | "accepting" | "accepted" | "dismissed";
   facts: BusinessFacts;
+  retained_source_ids: string[];
+  original_connection_id: string | null;
+  origin: RecordOrigin | null;
+  title: string | null;
   sources: BusinessSourceEvidence[];
   questions: BusinessReviewQuestion[];
   history: BusinessDraftRevision[];

@@ -1,4 +1,4 @@
-"""Atomic receipt copying through the existing database pool and guest RPCs."""
+"""Atomic receipt copying through the existing database pool."""
 
 from __future__ import annotations
 
@@ -25,8 +25,6 @@ def fork_public_excerpt(
     public_id: str,
     request_id: str,
     language: str,
-    guest: bool,
-    replace_guest_conversation_id: str | None,
 ) -> tuple[Conversation, bool]:
     marker = fork_marker(user_id, request_id)
     with (
@@ -36,7 +34,7 @@ def fork_public_excerpt(
     ):
         # Serialize receiver/request admission; message ownership follows signup.
         # The persisted request UUID survives that transfer, unlike the marker
-        # derived from the guest's old owner ID. Keep the marker collision check
+        # derived from a previous owner ID. Keep the marker collision check
         # for existing rows, but never use it as the sole replay identity.
         cur.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (marker,))
         cur.execute(
@@ -99,57 +97,12 @@ def fork_public_excerpt(
             public_id=public_id,
             request_id=request_id,
         )
-        conversation = None
-        if guest:
-            cur.execute(
-                "select * from public.guest_workspaces where user_id=%s and status='active' and expires_at>now() for update",
-                (user_id,),
-            )
-            workspace = cur.fetchone()
-            if not workspace:
-                raise ForkError("guest_session_expired", 403)
-            existing_id = (
-                str(workspace["conversation_id"])
-                if workspace["conversation_id"]
-                else None
-            )
-            if (
-                replace_guest_conversation_id
-                and replace_guest_conversation_id != existing_id
-            ):
-                raise ForkError("receipt_guest_choice_stale")
-            if existing_id:
-                # The canonical writer locks this row before appending. Lock it
-                # before deciding an empty chat is safe to reuse.
-                cur.execute(
-                    "select * from public.conversations where id=%s and user_id=%s and deleted_at is null for update",
-                    (existing_id, user_id),
-                )
-                existing = cur.fetchone()
-                cur.execute(
-                    "select 1 from public.messages where conversation_id=%s and role='user' limit 1",
-                    (existing_id,),
-                )
-                nonempty = cur.fetchone() is not None
-                if nonempty and not replace_guest_conversation_id:
-                    raise ForkError("receipt_guest_choice_required")
-                if nonempty:
-                    cur.execute(
-                        "select * from public.replace_guest_conversation(%s,%s,%s,%s)",
-                        (user_id, "New idea", "system_default", language),
-                    )
-                    conversation = cur.fetchone()
-                elif existing:
-                    conversation = existing
-                else:
-                    raise ForkError("receipt_guest_choice_stale")
-        if conversation is None:
-            cur.execute(
-                """insert into public.conversations (user_id,title,title_source,language)
-                values (%s,%s,%s,%s) returning *""",
-                (user_id, "New idea", "system_default", language),
-            )
-            conversation = cur.fetchone()
+        cur.execute(
+            """insert into public.conversations (user_id,title,title_source,language)
+            values (%s,%s,%s,%s) returning *""",
+            (user_id, "New idea", "system_default", language),
+        )
+        conversation = cur.fetchone()
         for index, message in enumerate(messages):
             cur.execute(
                 """insert into public.messages (id,user_id,conversation_id,role,content,metadata,created_at)

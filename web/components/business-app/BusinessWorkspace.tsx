@@ -34,8 +34,8 @@ import {
   type ReceiptSummary,
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
-import { enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
-import { classifyFailure, referenceCode, refusedForGood, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
+import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
+import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { responsiveLayoutSnapshot, subscribeResponsiveLayout } from "@/lib/responsive-layout";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
@@ -49,7 +49,9 @@ import { clearTitleFocusUnless } from "./bandeja-order";
 import BusinessSidebarNav, { BusinessSidebarFooter } from "./BusinessSidebarNav";
 import BusinessInvitationForm, { clearInvitationDraft } from "./BusinessInvitationForm";
 import BusinessSwitcher, { BusinessMark } from "./BusinessSwitcher";
-import { BusinessClosedAccess, BusinessClosedOwnerBanner } from "./BusinessLifecycleControls";
+import BusinessClosedView from "./BusinessClosedView";
+import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
+import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
 import type { ClosedGrantedSpace } from "@/lib/business-api";
 import { ToastViewport } from "./foundation/ToastViewport";
 import { clearToasts,showToast } from "./foundation/toasts";
@@ -62,13 +64,15 @@ import BusinessHome from "./BusinessHome";
 import ComposerAttachControl from "./ComposerAttachControl";
 import { ReceiptUploadQueue, composerUploadDisposition, type IntakeTarget } from "./receipt-upload-queue";
 import ReceiptIntakeDialog from "./ReceiptIntakeDialog";
-import ReceiptUploadChip from "./ReceiptUploadChip";
+import { RecordsExportJob, RecordsExportJobContext } from "./transacciones/records-export-job";
+import ReceiptUploadIsland, { morphUploadPanel, ReportRecordDrawer, type RecordDrawer } from "./ReceiptUploadIsland";
 import { intakeWork } from "./intake-work";
 import { openRecordsExport } from "./transacciones/records-export-request";
 import { HandHeart } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { AmountsToggle } from "./foundation/AmountsToggle";
 import BusinessNotifications from "./foundation/BusinessNotifications";
+import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
 import { afterListCheck, useReceiptInboxRefresh } from "./useReceiptInboxRefresh";
 import { useBusinessSearch } from "./useBusinessSearch";
@@ -83,7 +87,7 @@ import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, canManageBusiness } from "./business-ui";
 import { applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
 import { loadFailure, type BandejaSource, type LoadFailure } from "./bandeja-sources";
-import { beginBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
+import { beginBusinessAppearance, clearBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
 
 type ReceiptReviewList = Readonly<{ scope: "batch" | "inbox"; receiptIds: readonly string[] }>;
 
@@ -134,9 +138,6 @@ type Records = {
   emails: BusinessEmailDelivery[] | null;
   emailsFailure?: LoadFailure | null;
   error: boolean;
-  /** With error: the server refused this Business on purpose, so asking again cannot help. */
-  refused?: boolean;
-  closed?: boolean;
   serverReference?: string | null;
   /** With error: the reference to show beside its way out (the server's request id, else a generated one). */
   failureReference?: string | null;
@@ -178,9 +179,6 @@ export type BusinessContextValue = Readonly<{
   invitationsAvailable?: boolean;
   /** The one-time access line for the chosen client Business was dismissed. */
   markAccessSeen: () => Promise<void>;
-  /** The chosen grant stopped being live mid-session; the person is back in their own Business. */
-  lostAccess: boolean;
-  clearLostAccess: () => void;
   revision: number;
   reload: () => void;
   /** Reloads and settles once every list has answered, "failed" when any could not. */
@@ -209,6 +207,8 @@ export type PanelGuard = (next: BusinessPanelState, proceed: () => void) => void
 export { BusinessContext, useBusiness } from "./business-context";
 
 const NO_ACCOUNTS: never[] = [];
+// A closed Business offers no screen or search to reach, and an empty list also keeps the shell's own ⌘K off.
+const NO_SHORTCUTS: never[] = [];
 // The captures endpoint's largest page; it has no cursor, so `has_more` sends the rest to search.
 const NOTES_PAGE = 50;
 const PANEL_KINDS = new Set(["overview", "inbox", "transactions"]);
@@ -259,8 +259,6 @@ const EMPTY_RECORDS: Records = {
   emails: null,
   emailsFailure: null,
   error: false,
-  refused: false,
-  closed: false,
   serverReference: null,
 };
 
@@ -311,12 +309,18 @@ function writePanelToUrl(view: ChatShellView, panel: BusinessPanelState) {
   }
 }
 
+type WorkspaceAccess = "open" | "closed" | "removed" | "account_refused";
+
 function BusinessWorkspaceContent({
   source: apiSource,
+  closedAccess,
+  setAccess,
   children,
   userId,
 }: {
   source: BusinessDataSource;
+  closedAccess: boolean;
+  setAccess: (access: WorkspaceAccess) => void;
   children: ReactNode;
   userId?:string|null;
 }) {
@@ -371,12 +375,11 @@ function BusinessWorkspaceContent({
   const [directoryStatus, setDirectoryStatus] = useState<BusinessDirectoryStatus>("loading");
   const [directorySpaces, setSpaces] = useState<GrantedSpace[] | null>(null);
   const [closedSpaces, setClosedSpaces] = useState<ClosedGrantedSpace[]>([]);
-  const [closedAccess, setClosedAccess] = useState(false);
   const [accessRevision, setAccessRevision] = useState(0);
-  const [lostAccess, setLostAccess] = useState(false);
-  const clearLostAccess = useCallback(() => setLostAccess(false), []);
   const [invitationBusiness, setInvitationBusiness] = useState<string | null>(null);
   const [invitationsAvailable, setInvitationsAvailable] = useState(false);
+  const [canStartBusiness, setCanStartBusiness] = useState(false);
+  const [notificationsAvailable, setNotificationsAvailable] = useState(false);
   const [previewNames, setPreviewNames] = useState<Record<string, string>>({});
   useEffect(() => {
     if (!localPreview) return;
@@ -398,7 +401,7 @@ function BusinessWorkspaceContent({
     const controller=new AbortController();
     beginBusinessAppearance(appearanceBusinessId);
     getBusinessProfile(appearanceBusinessId,controller.signal).then(value=>publishBusinessAppearance(value,controller.signal),()=>{if(!controller.signal.aborted)failBusinessAppearance(appearanceBusinessId);}).catch(()=>{});
-    return()=>controller.abort();
+    return()=>{controller.abort();clearBusinessAppearance(appearanceBusinessId);};
   },[source.mode,appearanceBusinessId,chosenGrant]);
   const renamePreviewBusiness = useCallback((name: string) => {
     if (!localPreview || !chosen || !canManageBusiness(chosen) || !name.trim() || [...name.trim()].length > 80) return;
@@ -408,18 +411,20 @@ function BusinessWorkspaceContent({
       return next;
     });
   }, [chosen, localPreview]);
-  const businessTitle = formatBusinessName(chosen?.name, t("business.overview.title", "My business"));
-  const closedAccessName = closedAccess ? formatBusinessName(closedSpaces.find(space => space.grant_id === chosenGrant)?.name, businessTitle) : null;
-  // The listing is the server's; a remembered choice it no longer holds falls back to the own Business.
+  const closedChosen = closedAccess ? closedSpaces.find(space => space.grant_id === chosenGrant) ?? null : null;
+  const businessTitle = formatBusinessName((closedChosen ?? chosen)?.name, t("business.overview.title", "My business"));
   useEffect(() => {
     let cancelled = false;
     setDirectoryStatus("loading");
     setDirectoryReference(null);
-    const directory = source.spaceDirectory ? source.spaceDirectory() : source.spaces().then(listed => ({ spaces: listed, closed_spaces: [], invitations_available: false }));
+    const requestedSelection = businessSelectionRevision();
+    const directory = source.spaceDirectory ? source.spaceDirectory() : source.spaces().then(listed => ({ spaces: listed, closed_spaces: [], invitations_available: false, can_start_business: false, notifications_available: false }));
     directory.then(
-      ({ spaces: listed, closed_spaces: closed, invitations_available: capability }) => {
-        if (cancelled) return;
+      ({ spaces: listed, closed_spaces: closed, invitations_available: capability, can_start_business: mayStart, notifications_available: bell }) => {
+        if (cancelled || requestedSelection !== businessSelectionRevision()) return;
         setSpaces(listed);
+        setCanStartBusiness(mayStart === true);
+        setNotificationsAvailable(bell === true);
         setDirectoryStatus("ready");
         setClosedSpaces(closed);
         setInvitationsAvailable(capability === true);
@@ -427,21 +432,36 @@ function BusinessWorkspaceContent({
         const selected = listed.find(space => space.grant_id === grant);
         if (grant && !selected) {
           const held = closed.find(space => space.grant_id === grant);
-          if (held) { setClosedAccess(true); return; }
-          setChosenGrant(null);
-          setLostAccess(true);
+          if (held) { setAccess("closed"); return; }
+          setAccess("removed");
         } else if (!grant) {
-          const defaultGrant = source.mode === "live" ? listed.find(space => space.role === "owner")?.grant_id ?? soleClientGrantId(listed) : soleClientGrantId(listed);
+          // Live, a person always works in a Business the server listed: their own, else the first they were given.
+          const defaultGrant = source.mode === "live" ? listed.find(space => space.role === "owner")?.grant_id ?? listed[0]?.grant_id : soleClientGrantId(listed);
           if (defaultGrant) {
             setChosenGrant(defaultGrant);
             setRevision((value) => value + 1);
+          } else {
+            const shown = closedGrantToShow(closed);
+            if (shown) { setChosenGrant(shown); setAccess("closed"); }
           }
         }
       },
-      (error: unknown) => { if (!cancelled) { setSpaces((current) => current ?? []); setDirectoryStatus("failed"); setDirectoryReference(referenceCode(error)); setInvitationsAvailable(false); } },
+      (error: unknown) => {
+        if (cancelled || requestedSelection !== businessSelectionRevision()) return;
+        if (classifyFailure(error) === "closed") {
+          setAccess("account_refused");
+          return;
+        }
+        setSpaces(current => current ?? []);
+        setDirectoryStatus("failed");
+        setDirectoryReference(referenceCode(error));
+        setInvitationsAvailable(false);
+        setCanStartBusiness(false);
+        setNotificationsAvailable(false);
+      },
     );
     return () => { cancelled = true; };
-  }, [source, revision, accessRevision]);
+  }, [source, revision, accessRevision, setAccess]);
   const markAccessSeen = useCallback(async () => {
     if (!chosen || chosen.role === "owner") return;
     await source.markAccessSeen(chosen.grant_id);
@@ -449,7 +469,9 @@ function BusinessWorkspaceContent({
     setSpaces((current) => current?.map((space) => (space.grant_id === chosen.grant_id ? { ...space, access_seen: true } : space)) ?? current);
   }, [chosen, source]);
   const [bridge, setBridge] = useState<ChatShellBridge | null>(null);
-  const [intakeTarget, setIntakeTarget] = useState<IntakeTarget | null>(null);
+  const [recordDrawer, setRecordDrawer] = useState<RecordDrawer | null>(null);
+  const [intake, setIntake] = useState<{ target: IntakeTarget; fromIsland: boolean } | null>(null);
+  const intakeTarget = intake?.target ?? null;
   const [attachedReceipt, setAttachedReceipt] = useState<ReceiptSummary | null>(null);
   // Switching Business closes whatever was open in the old one before the new
   // one loads: the open record and its address, the dialogs and their typed
@@ -479,20 +501,20 @@ function BusinessWorkspaceContent({
     else if (chosen?.space_id) clearInvitationDraft(chosen.space_id);
     setInvitationBusiness(null);
     setCreatingBusiness(false);
-    if (!canEnterBusiness(consent.accepted, grantId)) {
+    // While a closed Business shows, the consent gate stands aside and asks again once an open one is chosen.
+    if (!closedAccess && !canEnterBusiness(consent.accepted, grantId)) {
       consent.reopen();
       return;
     }
     if (grantId === getChosenGrant()) return;
     const choose = () => {
       clearTitleFocusUnless();
-      setLostAccess(false);
-      setClosedAccess(false);
+      setAccess(closedSpaces.some(space => space.grant_id === grantId) ? "closed" : "open");
       setChosenGrant(grantId);
       setPanel({ kind: "overview" });
       writePanelToUrl("workspace", { kind: "overview" });
       setDirectRecord(false);
-      setIntakeTarget(null);
+      setIntake(null);
       clearToasts();
       setAttachedReceipt(null);
       setRecords(EMPTY_RECORDS);
@@ -500,9 +522,15 @@ function BusinessWorkspaceContent({
     };
     if (panelGuard.current) panelGuard.current({ kind: "overview" }, choose);
     else choose();
-  }, [consent, chosen, invitationBusiness]);
+  }, [consent, chosen, invitationBusiness, closedAccess, closedSpaces, setAccess]);
+  const enterBusiness = useRef(chooseBusiness);
+  useEffect(() => { enterBusiness.current = chooseBusiness; }, [chooseBusiness]);
   const drafts = useRef(new Map<string, string>());
   const [draftRevision, setDraftRevision] = useState(0);
+  // A person the server lists no Business for (their access is an invitation not yet accepted) gets no Business
+  // screen: only the bar with their bell. Nothing that needs a Business is asked for, also while the listing loads.
+  const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !closedAccess;
+  const awaitsBusiness = closedAccess || noBusiness || (source.mode === "live" && !chosenGrant && directoryStatus === "loading");
 
   const reload = useCallback(() => {
     setDirectoryStatus("loading");
@@ -522,6 +550,9 @@ function BusinessWorkspaceContent({
     setAttachedReceipt(null);
   }, [conversationId]);
 
+  // One export job outlives its panel: the island and the panel read the same run.
+  const [exportJob] = useState(() => new RecordsExportJob());
+  useLayoutEffect(() => () => exportJob.retire(), [exportJob, chosenGrant]);
   // One queue outlives the dialog: closing it never drops a running upload.
   const [uploadQueue] = useState(() => new ReceiptUploadQueue(
     (file, consent, key, documentType, onProgress, grant) => runQuietRetries(() => source.uploadReceipt(file, consent, key, documentType, onProgress, grant)),
@@ -532,7 +563,7 @@ function BusinessWorkspaceContent({
       reload();
       const disposition = composerUploadDisposition(origin, { conversationId, intakeTarget });
       if (disposition !== "inbox") setAttachedReceipt(receipt);
-      if (disposition === "attach_and_close") setIntakeTarget(null);
+      if (disposition === "attach_and_close") setIntake(null);
     });
   }, [uploadQueue, reload, conversationId, intakeTarget]);
   // A lost connection stops a file where it was; when the browser is back online each one goes again by itself.
@@ -553,12 +584,12 @@ function BusinessWorkspaceContent({
   const openIntake = useCallback((target: IntakeTarget) => {
     // A new composer upload starts clean unless one of this Business's is still in flight.
     if (target === "composer" && !uploadQueue.snapshot().filter(enteredIn(chosenGrant)).some((item) => item.target === target && item.status !== "saved" && item.status !== "rejected")) uploadQueue.clear(target, chosenGrant);
-    setIntakeTarget(target);
+    setIntake({ target, fromIsland: false });
   }, [uploadQueue, chosenGrant]);
 
   useEffect(() => {
     let cancelled = false;
-    if (onRecord) return;
+    if (onRecord || awaitsBusiness) return;
     runQuietRetries(() => Promise.all([
       source.workspace(normalizeEnabledLanguage(i18n.language)),
       source.overview(period.from, period.to),
@@ -566,50 +597,31 @@ function BusinessWorkspaceContent({
     ]))
       .then(([workspace, overview, page]) => {
         if (cancelled) return;
-        setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, inbox: page.items, receiptActivity: page.activity, listVersion: "version" in page ? page.version : null, error: false, refused: false, closed: false, serverReference: null, failureReference: null }));
+        setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, inbox: page.items, receiptActivity: page.activity, listVersion: "version" in page ? page.version : null, error: false, serverReference: null, failureReference: null }));
         reloadWaits.answered("records", revision, true);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
         const kind = classifyFailure(error, { fetch: true });
-        if (kind === "business_closed") {
-          setClosedAccess(true);
-          reloadWaits.answered("records", revision, false);
-          return;
-        }
-        if (kind === "removed" && getChosenGrant()) {
-          setChosenGrant(null);
-          setLostAccess(true);
-          setRevision((value) => value + 1);
-          return;
-        }
         if (kind === "session_ended") {
           window.location.replace(sessionEndedLoginPath(window.location.pathname, window.location.search));
           return;
         }
         reloadWaits.answered("records", revision, false);
-        if (kind === "closed") {
-          setRecords((current) => ({ ...current, error: false, refused: false, closed: true, serverReference: null, failureReference: null }));
-          return;
-        }
-        if (refusedForGood(error)) {
-          setRecords((current) => ({ ...current, error: true, refused: true, closed: false, serverReference: null, failureReference: referenceCode(error) }));
-          return;
-        }
+        if (kind === "closed") setAccessRevision(value => value + 1);
         if (kind === "unavailable" || kind === "server") {
-          setRecords((current) => ({ ...current, error: false, refused: false, closed: false, serverReference: referenceCode(error), failureReference: null }));
+          setRecords((current) => ({ ...current, error: false, serverReference: referenceCode(error), failureReference: null }));
           return;
         }
-        setRecords((current) => ({ ...current, error: true, refused: false, closed: false, serverReference: null, failureReference: referenceCode(error) }));
+        setRecords((current) => ({ ...current, error: true, serverReference: null, failureReference: referenceCode(error) }));
       });
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, period.from, period.to, revision, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, source, reloadWaits]);
 
-  const notificationsAvailable = records.workspaceGrant === chosenGrant && records.workspace?.notifications_available === true;
   const receivingChannels = useMemo(() => businessReceivingChannels(records.workspaceGrant === chosenGrant ? records.workspace : null), [chosenGrant, records.workspace, records.workspaceGrant]);
-  const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
+  const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
   const workspaceRecords = useMemo<Records>(
     () => ({ ...records, emails: emailDeliveries.items, emailsFailure: emailDeliveries.failure }),
     [records, emailDeliveries.items, emailDeliveries.failure],
@@ -621,9 +633,8 @@ function BusinessWorkspaceContent({
 
   useReceiptInboxRefresh({
     source,
-    // Both lists follow one check, also behind a record opened from them.
-    active: !onRecord && (panel.kind === "inbox" || panel.kind === "transactions" || ((panel.kind === "receipt" || panel.kind === "draft") && panel.list !== undefined)) && bridge?.currentView !== "chat",
-    reading: !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
+    active: !awaitsBusiness && !onRecord && bridge?.currentView !== "chat",
+    reading: !awaitsBusiness && !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
     businessKey: chosenGrant,
     known: records.listVersion ?? null,
     epoch: revision,
@@ -637,11 +648,8 @@ function BusinessWorkspaceContent({
 
   useEffect(() => {
     let cancelled = false;
-    if (onRecord) return;
-    source.ensureSpace(normalizeEnabledLanguage(i18n.language)).then(() => {
-      if (cancelled) return { items: [] };
-      return source.captures("", NOTES_PAGE, "inbox");
-    }).then(
+    if (onRecord || awaitsBusiness) return;
+    source.captures("", NOTES_PAGE, "inbox").then(
       (page) => {
         if (cancelled) return;
         setRecords((current) => ({ ...current, notes: page.items, notesFailure: null, notesTruncated: page.has_more === true }));
@@ -656,7 +664,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [onRecord, revision, notesAttempt, source, i18n, reloadWaits]);
+  }, [onRecord, awaitsBusiness, revision, notesAttempt, source, reloadWaits]);
 
   const retryEmails = emailDeliveries.refresh;
   const retrySources = useCallback((sources: readonly BandejaSource[]) => {
@@ -726,8 +734,6 @@ function BusinessWorkspaceContent({
       renamePreviewBusiness: localPreview ? renamePreviewBusiness : undefined,
       invitationsAvailable,
       markAccessSeen,
-      lostAccess,
-      clearLostAccess,
       revision,
       reload,
       refresh,
@@ -744,7 +750,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, clearLostAccess, emailRefresh, followReceiptList, invitationsAvailable, lostAccess, markAccessSeen, openPanel, panel, period, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
@@ -753,7 +759,7 @@ function BusinessWorkspaceContent({
   const inboxReady = directorySpaces !== null && chosen !== null && (records.workspaceGrant === chosenGrant || records.error);
   const directoryValue = useMemo<BusinessContextValue>(() => ({ ...value, directoryStatus, directoryReference, inboxReady }), [value, directoryStatus, directoryReference, inboxReady]);
 
-  const chatAvailable = businessChatAvailable(records.workspace) && consent.accepted && !closedAccessName;
+  const chatAvailable = businessChatAvailable(records.workspace) && consent.accepted && !closedAccess;
   // The list on screen lends its query (wide screens with bar search); the search then starts scoped to it.
   // Actividad has no query to lend, so its scope has nothing to filter the screen by.
   const scopedList = useScopedList(screen);
@@ -776,7 +782,34 @@ function BusinessWorkspaceContent({
   const composerPlaceholder = records.workspace?.assistant_available
     ? t("business.composer.placeholder_ask", "Ask about your saved expenses")
     : t("business.composer.placeholder", "Write a message");
+  // From the email link the person goes straight into that Business, and its access line is the one confirmation.
+  // From the bell they stay where they are, and once the listing names the new grant the toast says that same line
+  // and offers the way in. A person with no Business has nowhere to stay, so they go in too.
+  const acceptedFromBell = useRef<string | null>(null);
+  const acceptedInvitation = useCallback((grantId: string, via: AcceptedVia) => {
+    if (via === "link" || !chosen) {
+      chooseBusiness(grantId);
+      reload();
+      return;
+    }
+    acceptedFromBell.current = grantId;
+    reload();
+  }, [chosen, chooseBusiness, reload]);
+  useEffect(() => {
+    const grantId = acceptedFromBell.current;
+    if (!grantId || directoryStatus !== "ready") return;
+    acceptedFromBell.current = null;
+    const granted = spaces?.find((space) => space.grant_id === grantId);
+    if (!granted) return;
+    const name = formatBusinessName(granted.name, t("business.overview.title", "My business"));
+    const role = granted.business_role ? t(`workspace_setup_preview.permission_${granted.business_role}`) : "";
+    showToast({ kind: "success", text: t("business.switcher.access_line", { name, role }), action: { label: t("business.notifications.go_to_business"), run: () => enterBusiness.current(grantId) } });
+  }, [directoryStatus, spaces, t]);
   const workspace = useMemo<ChatWorkspace>(() => {
+    const island = (phone = false) => closedAccess ? null : <ReceiptUploadIsland key={chosenGrant} phone={phone} drawer={recordDrawer}
+      queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget)} onOpen={target => {
+        morphUploadPanel(true, () => setIntake({ target, fromIsland: true }));
+      }} onOpenExport={() => { exportJob.reopen(); openPanel({ kind: "transactions" }); }} />;
     const draftKeyFor = (shell: ChatShellBridge) => shell.conversationId ?? "new";
     return {
       id: "business",
@@ -785,28 +818,32 @@ function BusinessWorkspaceContent({
       initialView,
       // The person's account sits at the top right on a desktop; the rail keeps the business and its screens.
       profileInHeader: true,
-      keyboardShortcuts,
-      bottomNavigation: (shell) => !closedAccessName && shell.isBelowTablet ? <BusinessBottomTabs shell={shell} /> : null,
-      panelHasComposer: panel.kind === "overview" && !closedAccessName,
-      sidebarNav: (shell) => closedAccessName ? null : <BusinessSidebarNav shell={shell} />,
-      sidebarHeader: (shell) => shell.isBelowTablet ? null : <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} collapsed={shell.sidebarCollapsed} onChoose={chooseBusiness} onOpenSettings={() => openPanel({ kind: "business" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId):Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} />,
-      sidebarMark: () => <BusinessMark businessId={chosen?.space_id} name={businessTitle} />,
+      keyboardShortcuts: closedAccess ? NO_SHORTCUTS : keyboardShortcuts,
+      bottomNavigation: (shell) => !closedAccess && !noBusiness && shell.isBelowTablet ? <BusinessBottomTabs shell={shell} /> : null,
+      panelHasComposer: panel.kind === "overview" && !closedAccess && !noBusiness,
+      sidebarNav: (shell) => closedAccess || noBusiness ? null : <BusinessSidebarNav shell={shell} />,
+      sidebarHeader: (shell) => shell.isBelowTablet || noBusiness ? null : <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed={shell.sidebarCollapsed} onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} />,
+      sidebarMark: () => noBusiness ? null : <BusinessMark businessId={(closedChosen ?? chosen)?.space_id} name={businessTitle} />,
       sidebarFooter: (shell) => shell.isBelowTablet ? null : <BusinessSidebarFooter shell={shell} />,
-      headerLeading: (shell) => shell.isBelowTablet ? <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} collapsed onChoose={chooseBusiness} onOpenSettings={() => openPanel({ kind: "business" })} onOpenActivity={() => openPanel({ kind: "activity" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId):Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} /> : null,
-      headerActions: (shell) => closedAccessName ? null : <>
-        {intakeTarget ? null : <ReceiptUploadChip queue={uploadQueue} grant={chosenGrant} onOpen={setIntakeTarget} />}
-        {shell.isBelowTablet && shell.openSearch ? <PhoneSearchButton label={t("common.search", "Buscar")} onSearch={shell.openSearch} /> : null}
-        {localPreview && !shell.isBelowTablet && shell.openPersonalInvitation ? <Tooltip content={t("cuadrao_invitation.title")} side="bottom">
-          <button type="button" data-testid="personal-invitation-shortcut" aria-label={t("cuadrao_invitation.title")} aria-haspopup="dialog" onClick={(event) => shell.openPersonalInvitation?.(event.currentTarget)} className="flex h-11 w-11 items-center justify-center rounded-full text-[#56635e] transition-colors hover:bg-[#e3ebe1] hover:text-[#172b26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-[#8fcbb0]">
-            <HandHeart className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </Tooltip> : null}
-        <AmountsToggle />
-        {notificationsAvailable ? <BusinessNotifications key={chosen?.space_id} businessId={chosen?.space_id} businessName={chosen ? businessTitle : undefined} emailAvailable={receivingChannels.email.available} preview={localPreview} onInvitationAccepted={grantId=>{chooseBusiness(grantId);reload();showToast({kind:"success",text:t("business_access.invitation_accepted")});}} onAction={(tab) => openPanel({ kind: "business", tab })} /> : null}
+      headerLeading: (shell) => shell.isBelowTablet && !noBusiness ? <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onOpenActivity={closedAccess ? undefined : () => openPanel({ kind: "activity" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} /> : null,
+      headerActions: (shell) => <>
+        {noBusiness ? null : <>
+          {!closedAccess && shell.isBelowTablet && shell.openSearch ? <div className="relative isolate">
+            {island(true)}
+            <PhoneSearchButton label={t("common.search", "Buscar")} onSearch={shell.openSearch} />
+          </div> : null}
+          {localPreview && !shell.isBelowTablet && shell.openPersonalInvitation ? <Tooltip content={t("cuadrao_invitation.title")} side="bottom">
+            <button type="button" data-testid="personal-invitation-shortcut" aria-label={t("cuadrao_invitation.title")} aria-haspopup="dialog" onClick={(event) => shell.openPersonalInvitation?.(event.currentTarget)} className="flex h-11 w-11 items-center justify-center rounded-full text-[#56635e] transition-colors hover:bg-[#e3ebe1] hover:text-[#172b26] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49] dark:text-white/70 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-[#8fcbb0]">
+              <HandHeart className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </Tooltip> : null}
+          <AmountsToggle />
+        </>}
+        {notificationsAvailable && (localPreview || consent.accepted) ? <BusinessNotifications businessId={chosen?.space_id} businessName={chosen ? businessTitle : undefined} emailAvailable={receivingChannels.email.available} preview={localPreview} openWhenWaiting={noBusiness} onInvitationAccepted={acceptedInvitation} onAction={(tab) => openPanel({ kind: "business", tab })} /> : null}
       </>,
-      headerSearch: (shell) => <BusinessHeader home={shell.currentView === "workspace" && panel.kind === "overview" && !closedAccessName} name={shell.greetingName} business={businessTitle} title={shell.currentView === "workspace" && !closedAccessName ? headerScreen === "transactions" ? t("business.transactions.title") : headerScreen === "inbox" ? t("business.inbox.title") : headerScreen === "invoicing" ? t("business.invoicing_preview.title") : undefined : undefined} screen={shell.currentView === "workspace" && !closedAccessName ? headerScreen : undefined} onSearch={shell.openSearch} />,
+      headerSearch: (shell) => noBusiness ? <BusinessHeader home name={shell.greetingName} /> : <BusinessHeader island={shell.isBelowTablet ? null : island()} home={shell.currentView === "workspace" && panel.kind === "overview" && !closedAccess} name={shell.greetingName} business={businessTitle} title={closedAccess ? businessTitle : shell.currentView === "workspace" ? headerScreen === "transactions" ? t("business.nav.transactions") : headerScreen === "inbox" ? t("business.inbox.title") : headerScreen === "invoicing" ? t("business.invoicing_preview.title") : undefined : undefined} screen={shell.currentView === "workspace" && !closedAccess ? headerScreen : undefined} onSearch={closedAccess ? undefined : shell.openSearch} />,
       // The screens read the bridge this render was given: the stored `bridge` arrives one commit later.
-      panel: (shell) => <PanelShellProvider value={shell}>{closedAccessName ? <BusinessClosedAccess returnHome={!spaces?.length} businessName={closedAccessName} onReturn={() => { setClosedAccess(false); if (!spaces?.length) window.location.assign("/"); else chooseBusiness(spaces.find(space => space.role === "owner") ? null : spaces[0].grant_id); }} /> : <><BusinessClosedOwnerBanner businesses={closedSpaces} /><BusinessPanel /></>}</PanelShellProvider>,
+      panel: (shell) => <PanelShellProvider value={shell}>{closedAccess ? <BusinessClosedView key={chosenGrant} space={closedChosen} name={businessTitle} /> : noBusiness ? null : <BusinessPanel />}</PanelShellProvider>,
       starterEntries: () => actions.starterEntries,
       emptyChatLead: () => <BusinessHome variant="new_chat" />,
       search: businessSearch,
@@ -829,24 +866,30 @@ function BusinessWorkspaceContent({
       },
       onShellChange: (shell) => setBridge(shell),
     };
-  }, [notificationsAvailable, receivingChannels.email.available, keyboardShortcuts, actions.starterEntries, chatAvailable, headerScreen, composerPlaceholder, draftRevision, initialView, panel.kind, businessSearch, uploadQueue, chosenGrant, intakeTarget, t, spaces, closedSpaces, closedAccessName, chosen, businessTitle, chooseBusiness, openPanel, localPreview,reload,source.mode,userId,canInvite,openInvitation]);
+  }, [notificationsAvailable, noBusiness, consent.accepted, acceptedInvitation, canStartBusiness, receivingChannels.email.available, keyboardShortcuts, actions.starterEntries, chatAvailable, headerScreen, composerPlaceholder, draftRevision, initialView, panel.kind, businessSearch, uploadQueue, exportJob, chosenGrant, intakeTarget, recordDrawer, t, spaces, closedSpaces, closedAccess, closedChosen, chosen, businessTitle, chooseBusiness, openPanel, localPreview,source.mode,userId,canInvite,openInvitation]);
 
   return (
     <BusinessContext.Provider value={directoryValue}>
+      <RecordsExportJobContext.Provider value={exportJob}>
       <ChatWorkspaceProvider value={workspace}>
-        {children}
+        <ReportRecordDrawer.Provider value={setRecordDrawer}>{children}</ReportRecordDrawer.Provider>
         {creatingBusiness?<CreateBusinessPreview accountKey={source.mode==="live"?userId??"":"preview"} live={source.mode==="live"} onClose={()=>setCreatingBusiness(false)} onCreated={business=>{setCreatingBusiness(false);window.dispatchEvent(new Event(LOCAL_BUSINESS_EVENT));chooseBusiness(business.grant_id??business.id);reload();openPanel({kind:"overview"});showToast({kind:"success",text:t("identity.business_created",{name:formatBusinessName(business.name,t("business.overview.title","My business"))})});}}/>:null}
         {canInvite && invitationBusiness === chosen?.space_id ? <BusinessInvitationForm onClose={() => setInvitationBusiness(null)} /> : null}
         <ReceiptIntakeDialog
           target={intakeTarget}
+          focusAttention={intake?.fromIsland}
           queue={uploadQueue}
           onClose={() => {
-            // The Bandeja batch stays for its chip; a composer upload is one file and is forgotten once it is done.
-            if (intakeTarget === "composer") uploadQueue.clearSettled(intakeTarget, chosenGrant);
-            setIntakeTarget(null);
+            const close = () => {
+              if (intakeTarget) uploadQueue.clearSettled(intakeTarget, chosenGrant, true);
+              setIntake(null);
+            };
+            const hasFiles = uploadQueue.snapshot().filter(enteredIn(chosenGrant)).some(item => item.target === intakeTarget);
+            if (intake?.fromIsland || hasFiles) morphUploadPanel(false, close, intake?.fromIsland);
+            else close();
           }}
           onReview={(saved) => {
-            setIntakeTarget(null);
+            setIntake(null);
             // The dossier opens on the first one and walks only this batch: "1 de N".
             if (saved.length > 0) openPanel({
               kind: "receipt",
@@ -858,11 +901,30 @@ function BusinessWorkspaceContent({
         />
         <ToastViewport />
       </ChatWorkspaceProvider>
+      </RecordsExportJobContext.Provider>
     </BusinessContext.Provider>
   );
 }
 
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
-  return <BusinessReviewShortcutsProvider><BusinessWorkspaceContent {...props} /></BusinessReviewShortcutsProvider>;
+  const [access, setAccess] = useState<WorkspaceAccess>("open");
+  useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
+    // A later answer from the same retired screen cannot replace its first refusal.
+    setAccess(current => current === "open" ? (kind === "business_closed" ? "closed" : "removed") : current);
+  }), []);
+  useLayoutEffect(() => {
+    if (access !== "open") {
+      clearToasts();
+      clearTitleFocusUnless();
+    }
+  }, [access]);
+  if (access === "account_refused") return <main className="flex min-h-dvh items-center justify-center p-6"><BusinessClosedNotice /></main>;
+  if (access === "removed") return <RemovedMemberScreen onReturn={() => {
+    window.history.replaceState(null, "", window.location.pathname);
+    setChosenGrant(null);
+    setAccess("open");
+  }} />;
+  // Changing access retires every list, open drawer and search, including their pending reads.
+  return <BusinessReviewShortcutsProvider><BusinessWorkspaceContent key={access} {...props} closedAccess={access === "closed"} setAccess={setAccess} /></BusinessReviewShortcutsProvider>;
 }
 

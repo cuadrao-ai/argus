@@ -67,7 +67,7 @@ class ServicePaths:
 
 API_PATHS = ServicePaths(
     API_SERVICE,
-    ("src/", "web/argus_display_contract/", "supabase/migrations/"),
+    ("src/", "web/argus_display_contract/", "shared/", "supabase/migrations/"),
     frozenset(
         {
             "pyproject.toml",
@@ -82,7 +82,7 @@ API_PATHS = ServicePaths(
 RULES = (
     API_PATHS,
     ServicePaths(WORKER_SERVICE, (*API_PATHS.prefixes, "workflows/"), API_PATHS.exact),
-    ServicePaths(WEB_SERVICE, ("web/",), frozenset()),
+    ServicePaths(WEB_SERVICE, ("web/", "shared/"), frozenset()),
 )
 
 

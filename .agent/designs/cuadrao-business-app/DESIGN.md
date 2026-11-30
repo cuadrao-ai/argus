@@ -246,6 +246,9 @@ The preview demonstrates them; this section does not certify backend wiring.
 - Synthetic accepted-member fixtures are seeded once only for fixture-space. Other
   businesses receive no invented members. This panel is development-and-mock gated;
   the existing live access component and its API behavior remain unchanged.
+  Historical since November 27, 2026: the last sentence no longer holds. The
+  same panel draws the server's access list for a live Business. See
+  [Business roles in Acceso](#business-roles-in-acceso-built-november-27-2026-2494-2501).
 - Keep membership and access lists under Configurar in Business settings. The
   invitation dialog contains only the people being invited and their send results;
   do not add current-member or pending-invitation history disclosures here.
@@ -269,6 +272,88 @@ The preview demonstrates them; this section does not certify backend wiring.
 - Apply the same hierarchy, labels and validation behavior in EN and ES. Check both
   themes and phone/tablet/desktop widths. Do not reduce type to fit more content.
 
+### Business roles in Acceso, built November 27, 2026 (#2494, #2501)
+
+A Business has four roles. `ROLE_PERMISSIONS` in
+`src/argus/domain/business/roles.py` is the one owner of what each role may do.
+The web keeps no role table. It reads the person's `permissions` for the
+selected Business from the server and draws only what they allow.
+
+| Role (es-419) | Value | `read` | `prepare` | `approve` | `manage` | `download` | `export` | `assign_owner` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Dueño | `owner` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Administrador | `admin` | Yes | Yes | Yes | Yes | Yes | Yes | No |
+| Editor | `editor` | Yes | Yes | No | No | Yes | Yes | No |
+| Lector | `viewer` | Yes | No | No | No | No | No | No |
+
+The role names are the `workspace_setup_preview.permission_owner`,
+`permission_admin`, `permission_editor` and `permission_viewer` keys. Each role
+option shows its name and one line under it:
+
+| Role | Line (es-419) | Key |
+| --- | --- | --- |
+| Dueño | "Acceso completo al negocio. Puede aceptar registros e invitar a otros dueños." | `workspace_setup_preview.permission_owner_detail` |
+| Administrador | "Configura el negocio, gestiona colaboradores y acepta registros." | `workspace_setup_preview.permission_admin_detail` |
+| Editor | "Agrega documentos y prepara registros. No puede aceptarlos ni administrar el negocio." | `workspace_setup_preview.permission_editor_detail` |
+| Lector | "Consulta documentos y registros. No puede editarlos ni descargarlos." | `workspace_setup_preview.permission_viewer_detail` |
+
+What a permission opens:
+
+- `approve`: Aceptar, an edit of an accepted record, the Personal mark on an
+  accepted record, and the switch for automatic reading.
+- `manage`: the Acceso tab, giving, changing and removing the Administrador,
+  Editor and Lector roles, every email the Business received, and the senders
+  list. A person without `manage` reads only the mail sent from their own
+  account address.
+- `assign_owner`: giving the Dueño role, changing or removing a Dueño, and the
+  Business chat.
+- `prepare`: one of the three conditions to send documents by WhatsApp. See
+  [WhatsApp](#whatsapp-built-november-27-2026-2495).
+
+**The Acceso tab.** Negocio shows the tab "Acceso"
+(`business.settings.tab_equipo`) only to a person with `manage`. Owner:
+`web/app/design-workspace/BusinessAccessPreview.tsx`. With a live Business it
+draws the server's access list. With sample data it keeps the local sketch
+described above, which grants nothing.
+
+- The card is headed "Colaboradores"
+  (`workspace_setup_preview.access_members_title`). A row is a 32px avatar, the
+  email, the role and a trash button. The person's own row says "Tú"
+  (`workspace_setup_preview.access_you`).
+- Every row gives the role the same 144px column, so the roles line up.
+- The role picker offers only the roles the person may give. Dueño needs
+  `assign_owner`. Administrador, Editor and Lector need `manage`. Owner:
+  `accessRoleOptions` in `businessAccessPreviewState.ts`.
+- A row whose role the person cannot give shows the role as text, with no
+  picker. An Administrador sees a Dueño this way, and that row's trash is
+  disabled.
+- The person's own row has a disabled picker and a disabled trash. The server
+  also refuses a change of one's own role and the removal of one's own access.
+- The server refuses to remove or demote the last Dueño.
+- A promotion to Administrador or to Dueño needs that person's acceptance, so
+  the server makes it an invitation. The card says "Invitación creada. Todavía
+  no tiene acceso; falta que acepte la invitación."
+  (`workspace_setup_preview.invite_pending_detail`).
+- The trash opens the alert "¿Quitar el acceso a {{email}}?"
+  (`workspace_setup_preview.access_remove_title`), which confirms with "Quitar
+  acceso" (`workspace_setup_preview.access_remove`).
+- After every change the card reads the access list again from the server.
+- A failed read says "No pudimos cargar el acceso. Inténtalo de nuevo."
+  (`business_access.error`) with its reference and Reintentar. When the server
+  answers 403 or 404, the card says "Este negocio no está disponible con tu
+  acceso actual." (`business.lifecycle.errors.business_unavailable`) and has no
+  Reintentar.
+- The invitation form offers the same role options and starts each row on
+  Lector. Invitations get their own section when they ship.
+
+**Words that name a role.**
+
+- The dossier tells a person who can prepare and cannot accept: "Puedes
+  revisar y preparar este recibo. Lo acepta el dueño o un administrador."
+  (`business.dossier.prepare_only`).
+- The access banner reads "Ahora tienes acceso a {{name}} · {{role}}"
+  (`business.switcher.access_line`), with the role name from the keys above.
+
 ### Guide readiness and progress
 
 - Setup lives in a small card at the foot of the sidebar, just above the Cuadrao
@@ -288,7 +373,7 @@ The preview demonstrates them; this section does not certify backend wiring.
 - Finished steps sit last in the dossier as muted cards with a check.
 - Each step is a card: its icon and title on one line, its description below.
 - The dossier is the side panel, a full sheet on a phone, with no header bar: a
-  close X at the top right, a large centered ring with `done/total`, the centered
+  close X at the top right, a large centered ring with the completed and total step counts, the centered
   title "Configurar negocio" and one lead line, then the step cards. On the closed
   rail the sidebar card is the ring alone, named "Configurar negocio, n de n pasos
   listos" for screen readers.
@@ -393,6 +478,9 @@ They extend Forms below, including email aliases, authorized senders and invoici
   setup steps, document method selection, email setup or the invoicing guide.
 - Keep the destination visible when linking a WhatsApp sender or inviting someone.
   A separate Business dossier may identify the Business once in its header.
+  Historical for WhatsApp since November 27, 2026: a number links to the
+  person, not to one Business, and the panel names no destination. See
+  [WhatsApp](#whatsapp-built-november-27-2026-2495).
 
 ### Business profile
 
@@ -623,7 +711,11 @@ Sheet rules:
 1. **Snap points.** Below 1024px a sheet is a bottom sheet that rests at peek
    (a summary), half (a form) or full (long content), never in between. Each
    sheet names the snaps it allows. Let go between two and it springs to the
-   nearest. Menus and pickers are the only sheets that hug their content.
+   nearest. Menus, pickers and dialogs that become sheets hug their content
+   and rest on no snap. A menu or a picker stops at 70% of the screen. A
+   dialog that becomes a sheet is as tall as its content and grows with it up
+   to the full snap, 94% of the screen; past that the title and the actions
+   stay in place and the body scrolls (Lucas, November 27, 2026).
 2. **Speed before distance.** A quick downward flick closes a sheet from any
    height; a quick upward flick lifts it one snap. A slow drag closes it only
    below half of its lowest snap.
@@ -650,7 +742,8 @@ Which container, screen by screen (Lucas, October 20, 2026):
   This reverses settings as sheets for user settings only; Business settings
   stay on Negocio. See [Ajustes](#ajustes-approved-november-2-2026).
 - **Centered dialog, sheet on a phone:** Comentarios, Exportar registros
-  (Lucas, November 8, 2026).
+  (Lucas, November 8, 2026), Cerrar negocio and Transferir negocio. The phone
+  sheet hugs its content, as rule 1 says.
 - **Popovers:** pickers (a date, a month, a menu, the period's Personalizado
   range, which opens under its segment and in a sheet on a phone).
 - **Alerts:** closing a month, deleting, removing someone's access.
@@ -726,6 +819,79 @@ block.
 
 Rows take hover black 4% (white 5% in dark), pressed black 8% (white 10%) and
 an inset focus ring. Secondary and both red buttons darken while pressed.
+
+#### WhatsApp, built November 27, 2026 (#2495)
+
+Owner: `components/settings/WhatsAppLinkModal.tsx`. A person links their own
+phone number here. The link belongs to the person, not to one Business, so the
+panel is the same whichever Business is selected.
+
+- `SETTINGS_WINDOW_ORDER` lists WhatsApp after Barra lateral. Ajustes shows it
+  only to a registered account, and only when `GET /whatsapp/link` answers.
+- The server answers when WhatsApp receiving is on and the person has a linked
+  number, a held file, or `prepare` in at least one Business. Otherwise it
+  answers 404 and Ajustes lists no WhatsApp section. A 404 while the panel is
+  open closes the panel, with no error.
+- The setup step "Conecta WhatsApp" (`business.home_setup.steps.whatsapp.title`)
+  opens the same panel in place of the setup dossier.
+- The panel is titled "WhatsApp" (`settings.whatsapp.title`) and draws through
+  `SettingsSurface`.
+
+The panel shows one state at a time. All keys below are under
+`settings.whatsapp` unless the row names another.
+
+| State | Body | Actions |
+| --- | --- | --- |
+| Loading | "Leyendo tu vínculo…" (`loading`) | None |
+| Ready | The channel icon, "Envía tus documentos por WhatsApp" (`intro_title`), the `intro_body` and `intro_held` lines, and a box with the consent notice | Primary "Vincular mi WhatsApp" (`link_phone`) |
+| Setup needed | The icon, `intro_title` and `intro_body`. An info box with "Completa el RNC y activa la lectura automática en un negocio" (`setup_title`) and `setup_body`. A numbered list of two steps: "Agrega el RNC o la cédula" and "Activar lectura de documentos", the titles of the setup steps `fiscal_identity` and `receipt_reading` | Primary "Configurar negocio" (`business.switcher.settings`), which closes the panel and opens Negocio on Perfil |
+| Waiting | The code, as described below | "Cancelar" (`cancel`) |
+| Expired | A box with "El código venció" (`expired_title`) and `expired_body`. From the tablet stop up, the QR code faded under a clock. "Este mensaje ya no sirve." (`expired_message`) over the message, struck through, with no copy button | Primary "Obtener otro código" (`new_code`) and "Cancelar" |
+| Linked | A box with "Número vinculado" (`number`) and "Número que termina en {{last4}}" (`linked`). A note on document reading (`business.activity.all_channels`) | Secondary "Desvincular número" (`unlink`) |
+
+**Setup needed.** The person has no Business that can receive. A Business can
+receive when the person has `prepare` in it, it has an RNC or a cédula, and
+automatic reading is on. `eligible_businesses` in
+`src/argus/domain/ingestion/whatsapp/senders.py` is the one owner of that rule.
+The web reads the server's `receiving_businesses` list and its
+`whatsapp_setup_required` refusal. It checks no role itself.
+
+**The consent notice.** The server owns the notice and its token
+(`LINK_DISCLOSURES` in `src/argus/domain/ingestion/whatsapp/ai_consent.py`),
+in the app's language. The web holds no copy of it. "Vincular mi WhatsApp" is
+disabled until both arrive, and it sends the token back. When the notice
+changed in between, the panel says "La permisión cambió desde la última vez.
+Lee el texto de nuevo y vuelve a intentarlo." (`problem_stale`) and reads the
+notice again.
+
+**Waiting.** A code lasts 10 minutes (`CODE_TTL` in `whatsapp/intake.py`).
+
+- From the tablet stop up: the heading "Escanea el código con tu teléfono"
+  (`scan_title`), the 148px QR code, and three numbered steps (`scan_camera`,
+  `scan_send`, `scan_return`). The footer asks "¿Tienes WhatsApp en esta
+  computadora?" (`desktop_prompt`) beside a secondary "Abrir WhatsApp" (`open`).
+- On a phone: the heading "Envía el código por WhatsApp" (`mobile_title`), the
+  `mobile_steps` line and a full-width primary "Abrir WhatsApp". There is no QR
+  code.
+- The QR code and "Abrir WhatsApp" show only when the server sends the link.
+- At every width: a spinner with "Esperando tu mensaje…" (`waiting`) and the
+  countdown "Vence en {{time}}" (`expires_in`) in minutes and seconds. Under
+  them, the `send_steps` line and the message in a monospace box with a copy
+  button named "Copiar código" (`copy_code`). Owner of the button:
+  `components/settings/CopyCodeButton.tsx`.
+- The panel reads the link every 3 seconds and changes to Linked by itself.
+  When the countdown ends it reads once more, then shows Expired.
+
+**Unlinking.** "Desvincular número" asks in the pane, not in an alert. The
+line `confirm_unlink` shows in the body, and the footer holds "Confirmar"
+(`confirm`) and "Cancelar", both secondary. After the unlink the panel reads
+the link again.
+
+**Problems.** A problem is one inline alert line above the body, never a
+toast. More than 5 codes in 10 minutes gets "Demasiados códigos. Espera unos
+minutos e inténtalo de nuevo." (`problem_rate_limited`) with "Obtener otro
+código" and "Cancelar". Any other failure gets "No pudimos conectar con
+WhatsApp. Inténtalo de nuevo." (`problem_failed`).
 
 ### Dossier gradient, approved October 24, 2026
 
@@ -806,7 +972,7 @@ briefcase icon. Nested sections, trays and dialogs have no intro sentence.
   bar's controls end on the content's right edge. The bar is opaque for its own
   height, so scrolled content never shows behind the heading. Owner:
   `body[data-workspace-bounded]` in `globals.css`, set by `BusinessHeader.tsx`.
-- **One bar, one order:** heading · Buscar ⌘K · Agregar · invitation, privacy,
+- **One bar, one order:** heading · upload island · Buscar ⌘K · Agregar · invitation, privacy,
   notifications · avatar. The title takes the 44px line of the controls, so all sit on
   one center line. Agregar appears once per screen, in the bar, never on Negocio. A
   screen's toolbar keeps only its own tools (Registros: views, period, currency, filters,
@@ -829,6 +995,77 @@ briefcase icon. Nested sections, trays and dialogs have no intro sentence.
   the list and closes. Removing the chip, or Backspace in an empty field, searches the
   whole Business. Empty, the window lists recent searches, then actions; screens show
   only when typed text matches one. Chat search keeps its own window unchanged.
+
+### Upload island, built November 27, 2026 (#2496)
+
+The island is a 40px pill that says how this browser tab's uploads stand while
+Agregar documentos is closed. Owner:
+`web/components/business-app/ReceiptUploadIsland.tsx`, with its motion in
+`receipt-upload-island.module.css`. It replaces the upload chip of the top
+bar, which is deleted.
+
+**Place.** The island sits 8px left of Buscar, on the bar's center line, and
+grows to the left. It lies over the bar and takes no room in it, so the
+heading, Buscar and Agregar keep their place and their width. On a phone it
+sits left of the search button and shows its icon alone, at 40px.
+
+**States.** `uploadBatchView` in `receipt-upload-view.ts` owns the state and
+every count, for the island and for the panel. Uploading wins over failed, and
+failed wins over saved.
+
+| State | Icon | Words (es-419) | Colours |
+| --- | --- | --- | --- |
+| Uploading | A ring that fills as the files go up, with an up arrow inside | "3 de 7" (`business.intake.island_uploading`) | Neutral: `#172b26` on white with a `#C9CFC9` border. Dark: white on `#1f2225` with a border of white at 18% |
+| Saved | A check that draws itself | "7 subidos" (`business.intake.chip_saved_other`) | Neutral |
+| Failed | An alert circle | "1 sin subir" (`business.intake.summary_failed_one`) | `#9e2f39` on `#f6dfe0`. Dark: `#ec9aa0` on `#4a2a2f` |
+
+- The words are 14px, medium, with tabular digits. The ring and the check are
+  `#2f5a49`, and `#8fcbb0` in dark.
+- The total counts each file once, also after a retry. The saved count is
+  documents, so the same bytes under two file names count once. The failed
+  count is the files that failed plus the files the queue refused.
+- While files upload, the button's accessible name is "Subiendo 3 de 7"
+  (`business.intake.chip_uploading`). In the other states it is the visible
+  words. A status region speaks only when the state changes: uploading, saved
+  or failed. It does not speak for each file.
+
+**When it shows.**
+
+- It shows only the uploads entered in the selected Business.
+- It hides while Agregar documentos is open, and when nothing uploads, failed
+  or was just saved.
+- Saved shows for 2 seconds after the last file saved, then the island closes.
+- Failed stays until each failed file is retried or removed.
+
+**Click.** A click opens Agregar documentos on that batch, and the island
+grows into the panel. Opened this way, the panel puts focus on the first
+failed or refused file's button, when there is one. Closing the panel shrinks it back into the
+island. `clearSettled` in `receipt-upload-queue.ts` then forgets the saved
+files and keeps the files that wait, upload, failed or were refused. The
+island never opens a record. The panel's button "Revisar 7 documentos"
+(`business.intake.review_count_other`) opens the saved batch in the dossier.
+
+**Motion.**
+
+- Out: a 40px dot slides out from under Buscar, then widens to its words. The
+  whole entrance takes 600ms.
+- Between states only the width and the icon change.
+- Close: the words fold back to the dot, then the dot slides back under Buscar.
+- The grow into the panel and the shrink back take 380ms.
+- The entrance and the grow run longer than the 250ms of [Motion](#motion).
+- With reduced motion the island appears and disappears. Nothing slides,
+  grows, bobs or draws.
+
+**With a record open.** `BusinessPanel` reports the record drawer and its
+size to the island.
+
+- Beside the narrow drawer (640px, at most half the screen), the island slides
+  left only as far as it must to stay 12px clear of the drawer's left edge.
+- Behind the wide drawer (1040px, at most 80% of the screen), the island is
+  hidden. It comes back in its current state when the drawer narrows or closes.
+
+**Leaving the tab.** The browser asks first while any file waits, uploads or
+has failed.
 
 ### Sidebar and account
 
@@ -1255,7 +1492,7 @@ table only.
   80ms; every transition stays under 150ms, with no bounce.
 - The header pins on vertical scroll. The first column pins on horizontal
   scroll, and a column that is the point of the screen may pin right.
-- An empty cell is "-" when missing (read as "sin dato", or as what it means,
+- An empty cell is "-" when missing (read as "Sin dato", or as what it means,
   such as "Sin recibo" in Comprobante), a real 0.00 only when zero is known,
   and a skeleton only while loading. A blank cell is a question, so no cell is
   left empty.
@@ -1315,11 +1552,11 @@ Inicio redesign, approved by Lucas on November 9, 2026. The header stays: date, 
 
 The month is a control in the month card's header band, "‹ Mes Año ›" at the card-title size. On desktop the greeting lives only in the top bar; a phone shows it above the cards. The picker shows only the current month and supported past months, bounded by the service-provided current and earliest month. Future months are omitted, not shown disabled. When no earlier supported month is known, show the current month alone. Keep the month control visible even with one option so later bulk-upload history uses the same control.
 
-Order: Necesita atención, then the month card. While settlement is on, Cobros y pagos (Por cobrar and Por pagar) follows below the two cards; those cover every month, so they sit apart from the month card.
+Pendientes comes first, then the month card. While settlement is on, Cobros y pagos (Por cobrar and Por pagar) follows below the two cards; those cover every month, so they sit apart from the month card.
 
-Two columns once the canvas is 56rem or wider: Necesita atención on the left, flexible, and the month card on the right at a fixed 440px, 24px apart. Both cards have a 57px header band in the same tint over one divider, so their tops and dividers line up; their bottoms keep their natural heights. Narrower, one column in the order above.
+Two columns once the canvas is 56rem or wider: Pendientes on the left, flexible, and the month card on the right at a fixed 440px, 24px apart. Both cards have a 57px header band in the same tint over one divider, so their tops and dividers line up; their bottoms keep their natural heights. Narrower, one column in the order above.
 
-Necesita atención shows the server's Bandeja count (the sidebar's), "Ver todo", and up to six rows of about 62px, problems first: the source's icon, the supplier or the source, the Bandeja's reason as a tag with when it arrived, and Resolver or Revisar for someone who may prepare. A row never shows an amount. The month card shows Ingresos and Gastos, then Resultado neto (the largest figure, right-aligned), then ITBIS en ventas and ITBIS en compras, and a footer: "Incluye n de total documentos", "n en la Bandeja · Revisar" and "Faltan datos en n registros · Ver", which names compras or ventas when both tabs hold documents. Each label has a dotted-underline definition on hover and focus. The currency pill shows the ISO code whenever the Business holds documents in more than one currency in some month; its list holds this month's currencies, and the choice holds per Business for the session. There is no month close on Inicio.
+Pendientes shows the server's count of waiting rows and up to six rows from Bandeja. Rows with a failed read or a problem come first. Each row opens its record and shows its channel icon, name, Bandeja label and arrival time. A person who can prepare sees Resolver on a problem or Revisar on a ready row. Ver todo opens Bandeja. The month card shows Ingresos and Gastos, then Resultado neto (the largest figure, right-aligned), then ITBIS en ventas and ITBIS en compras, and a footer: "Documentos incluidos: n de total", "n en la Bandeja · Revisar" and "Faltan datos en n registros · Ver", which names compras or ventas when both tabs hold documents. Each label has a dotted-underline definition on hover and focus. The currency pill shows the ISO code whenever the Business holds documents in more than one currency in some month; its list holds this month's currencies, and the choice holds per Business for the session. There is no month close on Inicio.
 
 - A card is a small muted label, the total at 22px with its currency, and, when anything is overdue, a red line: "2 vencidas · RD$ 12,300.00", summed exactly per currency.
 - A row is a round 44px check, the name, a lateness chip ("30 días tarde" in red, "vence hoy", "vence en 8 días"; owner `formatLateness`), and the amount. A row with no due day shows its issue day instead.
@@ -1374,8 +1611,8 @@ of its own (`receptionMatches` in
 | **Listos** | The `listo` group | One server count |
 | **Eliminados** | The documents the owner deleted | One server count |
 
-- Inicio's Necesita atención and the sidebar both count every waiting row
-  (`pending_review_count`), so that number is larger than Por resolver's. The
+- Pendientes on Inicio and the sidebar both count every waiting row
+  (`pending_review_count`), including rows outside Por resolver. The
   tabs own status. Filtros has only Canal and Enviado por, and picking a tab
   adds no chip.
 - A row in the `reading` group shows only on Todos, as Leyendo…, and no tab
@@ -1423,14 +1660,13 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
 #### Enviado por
 
 - Enviado por names who brought the row in. It is the member who uploaded the
-  file or typed the note, the address an email came from, or the WhatsApp
-  number as "WhatsApp ···" and its last 4 digits. The server sends it as
+  file or typed the note, the address an email came from, or the person linked
+  to the sending phone number. An unnamed number shows its last four digits. The server sends it as
   `sent_by` for every channel. `sentByName` in `web/lib/sent-by.ts` is the one
   place that words it.
 - The Enviado por filter lists those senders, so a Business that only uploads
   can filter by who uploaded.
-- With no sender, the cell shows the word for unknown
-  (`reception_preview.sent_by_unknown`), never a dash or a tooltip. A phone card
+- With no sender, the cell reads "Sin dato" (`business.dossier.row.no_data`). A phone card
   leaves it out.
 - The email allowlist keeps the word "Remitente".
 
@@ -1629,8 +1865,8 @@ this date. The server decides every value, every editable field and every
 link, as
 [the dossier architecture](../../../docs/ARCHITECTURE.md#the-record-dossier) says.
 
-**Frame.** The header shows the name of who issued the document, or the file
-name while nobody is named. Line two shows the Bandeja label that the server
+**Frame.** The header uses the server’s title, including when a receipt has no draft. A nameless document reads
+"Documento" (`business.document_delete.unnamed`). Line two shows the Bandeja label that the server
 gives, and the reasons the record is not in Listos. One reason sits beside the
 pill and jumps to its row. Several reasons open a list. An accepted record has
 no pill. Beside the name sit "N de M" with the jump card, the previous and next
@@ -1748,7 +1984,9 @@ name still shows, under Otros impuestos. The tab has no picker for the form:
 the record's type decides whether it declares on the 606 or the 607.
 
 **Detalles.** Origen holds Canal, Enviado por and Llegada. Then come Nota and
-Archivos de respaldo. Archivo holds Nombre and Tamaño.
+Archivos de respaldo. Archivo holds Nombre and Tamaño. Both cards use the
+origin in the dossier wherever the record was opened. A web upload reads
+"Carga web" (`business.dossier.web`) in the record, document pane, history, Bandeja and its channel filter.
 
 **Historial.** `ReceiptHistory.tsx` draws one card for each day, newest first.
 The cards are titled "Hoy", "Ayer", and then the date. Every event shows a
@@ -1789,7 +2027,8 @@ the actions sit on the right.
 - A document that is being read, is held for tomorrow, or could not be read
   has no Más. It shows a red "Eliminar documento" button with its label on the
   left, and the recovery action on the right. In the narrow size the button
-  shows only its icon.
+  shows only its icon. The delete confirmation shows "Sin dato" for a missing
+  counterparty, date, total or file name.
 
 **Accepting over a problem.** Aceptar on a record with reasons opens one
 confirm that lists every reason. "Corregir" is the primary button and jumps to
@@ -1904,26 +2143,23 @@ approved copy:
 
 In the development mock preview, phone Filters uses the full-height sheet: a group list opens one group editor, Back keeps the draft, Apply commits, and close/Escape discards. Navigation rows are buttons with chevrons; the desktop rail keeps tabs. Date format belongs in the input placeholder, with the message slot reserved for validation.
 
-Desktop preview table preferences are local memory only, including saved views. They do not invoke the production `/me` density persistence described above. Contraparte stays visible and fixed first; Monto and Moneda stay visible but can move independently. Other columns may hide or reorder. Column movement preserves focus; Space grabs/drops, arrows move, and Escape cancels the grabbed order. A picked-up column has a full-row outline and tint plus a filled handle, in both themes. The instruction area keeps its height while showing pickup feedback. A visible drop marker shows the actual insertion edge. Changing columns or row height preserves the current page. Phone list composition does not change with desktop column preferences.
+Desktop preview table preferences are local memory only, including saved views. They do not invoke the production `/me` density persistence described above. The fixed Contraparte, Monto and Moneda columns are historical. The first shown column stays pinned. Columns can hide or move as long as each tab keeps one shown, as the [field dictionary](../../../docs/specs/field-dictionary.md#registros-columns) describes. Column movement preserves focus; Space grabs/drops, arrows move, and Escape cancels the grabbed order. A picked-up column has a full-row outline and tint plus a filled handle, in both themes. The instruction area keeps its height while showing pickup feedback. A visible drop marker shows the actual insertion edge. Changing columns or row height preserves the current page. Phone list composition does not change with desktop column preferences.
 
 ### Registros local preview: record cells and annotations
 
 Activity dates in the Registros preview show the year in the selected language, for example `25 oct 2026` or `Oct 25, 2026`. A calendar day does not shift with the device time zone. Missing or invalid dates show a dash. This rule applies to the table, narrow list and loaded-record glance; other recent-time displays keep their existing wording.
 
-Estado uses a fixed-width, non-clickable chip with exactly one label: Listo or Faltan datos (Ready or Missing data in English), read directly from the server's `ready` field. Registros keeps its exception to the status-dot rule: no inner dot. Listo uses the existing soft-sage and green palette; Faltan datos shares the missing-data overview palette, with corresponding dark colors. The separate Motivo column shows the first item of the server's ordered `missing` list as plain text and a non-truncating +N for the remaining items. The existing tooltip and the open record show the full list. Listo rows have no Motivo. The chip and reason stay on one line at all three row heights (40, 48 and 56 px), owned by `table-density.ts`; column and chip widths belong to `RECORDS_COLUMN_LAYOUT`. Phone cards show only the chip. The overview says Faltan datos, with Complétalos antes de declarar below it; its count reads `not_ready` and its click selects `ready: false`. Workflow does not describe payment state.
+The always-visible Listo or Faltan datos chip and the separate Motivo column are historical. Estado is empty for a ready record. For a record with missing data, it shows the count of reasons with the ordered reasons in a tooltip. A row with unknown readiness shows a dash. The Faltan datos overview card still reads `not_ready` and selects `ready: false`.
 
-The desktop table shows separate Monto and Moneda columns, adjacent by default. Monto shows the exact original-currency number, aligned right with tabular digits and the shared privacy mask. Moneda shows RD$ or US$ through `currencySymbol`; filters retain DOP and USD. Both columns remain visible. Each column moves independently through its own drag handle or keyboard controls. Narrow rows keep the amount and currency together at the upper right.
+Separate Monto and Moneda columns are historical. The desktop table groups amounts under the selected currency. Narrow rows keep the amount with its currency at the upper right.
 
-Notas shows only the current note on one line, with a tooltip for the full text. Empty notes use a quiet dash at rest on desktop. Hovering or focusing any part of the row reveals a pencil in the same slot; touch keeps the pencil visible. Clicking a note opens a compact editor on desktop or the shared sheet on a phone. Notes allow 500 characters with the same quiet, right-aligned current/limit counter as feedback. The counter describes the field without announcing each keystroke. Existing longer local notes stay intact on open and must be shortened before saving. Save applies the local value; Cancel, close and Escape discard the draft. There are no author, history, edited or activity indicators. Adjunto replaces Comprobante in preview table/settings/filter/glance labels. A known missing attachment uses a dash at rest on desktop and reveals a quiet plus when any part of the row is hovered or focused. Touch keeps the plus visible. The action retains a 44px target without shifting content; unknown remains a dash. Existing evidence opens its original record path. A local file can be selected, validated and previewed for that record, without uploading it.
-
-One in-memory annotation map is keyed by Business and stable record kind plus ID. Saved local values survive filtering, paging, viewport changes and the loaded-record glance. They do not persist across refresh or reach the backend. Permissions use the existing prepare capability. Narrow rows offer visible Notes and Attachment icon buttons with 44px targets, stacked in the right-side action slot and separate from the row-open button. Related-record grouping and a new writing flow remain deferred.
-
+The preview's in-memory annotation map, note editor and file picker are historical. Notas shows the current note. When the record allows a note or supporting document action, its cell opens the matching card in Detalles. Narrow rows keep these actions separate from the row-open button. `RecordDetailsLinks.tsx` uses the permissions in the record to offer each action.
 
 ### Registros preview sorting
 
 Fecha, Monto and Contraparte are sortable through full header buttons. Only the active column shows an arrow and aria-sort. Fecha starts newest first, Monto starts largest magnitude first, and Contraparte starts locale-aware A–Z. Clicking the active header reverses it. The phone sort picker offers the same six orders and shares the selected sort. Local named views keep that sort with their column and summary preferences.
 
-Sort the whole filtered loaded set before slicing a page. Changing sort returns to page one, without changing result counts or financial totals. Missing or invalid sort values remain last in both directions. Equal values use stable record kind and ID. Monto compares exact original-currency magnitudes and is available only when the entire filtered set has one known currency. With mixed currencies, its header and phone options explain how to choose a currency in Filtros. If filters make an active amount sort unavailable, show an explicit date-order fallback notice and the date arrow. Retain the intended amount order so it resumes when the results again have one currency. No conversion or mixed-currency numeric comparison is implied.
+Sort the whole filtered loaded set before slicing a page. Changing sort returns to page one, without changing result counts or financial totals. Missing or invalid sort values remain last in both directions. Equal values use stable record kind and ID. Monto compares exact original-currency magnitudes and is available only when the entire filtered set has one known currency. With mixed currencies, the header and phone options explain that sorting by amount needs one currency. If filters make an active amount sort unavailable, show an explicit date-order fallback notice and the date arrow. Retain the intended amount order so it resumes when the results again have one currency. No conversion or mixed-currency numeric comparison is implied.
 
 ### Registros evidence and payment relationships, 26 October 2026
 
@@ -1931,20 +2167,20 @@ Keep three intents separate: add a new document through the existing intake; add
 
 The approved evidence design allows several attachments per activity. Add appends; it never replaces an existing attachment. Preserve the original file and its Business. A document already linked elsewhere needs an explicit conflict explanation; never move it automatically. No unlink action is available until its contract, permissions and any payment effects are defined. Existing evidence stays linked when a download is temporarily unavailable.
 
-Con documento means linked evidence only, not verified, approved, fiscally accepted or paid. Sin documento and Sin movimiento vinculado are separate conditions. The local attachment filter reads only the loaded record's known evidence state: Con documento includes true, Sin documento includes false, and neither includes unknown. A selected local File is a preview that disappears on refresh, not a durable link, and must say so in the editor and its saved local presentation. It never changes that filter state or fiscal completeness.
+Con documento means linked evidence only, not verified, approved, fiscally accepted or paid. Sin documento and Sin movimiento vinculado are separate conditions. The local attachment filter reads only the loaded record's known evidence state: Con documento includes true, Sin documento includes false, and neither includes unknown. The former local file preview was temporary and did not change that filter or fiscal completeness.
 
 Reuse of an already received document is a backend-dependent design path. Keep its selector unavailable until a complete authorized candidate list and link eligibility are supplied; the current inbox omits confirmed and dismissed documents. Device selection does not bypass that missing link contract or start a second ingestion flow. Editing follows the existing prepare capability; read-only access offers only authorized reads. Matching remains behind its existing default-off gate and needs the shared partial-payment contract before release. Future checkpoint notes and acceptance cases live in the Registros report; this rule records design intent, not a backend handoff or activation.
 
 
 ### Registros attachment form and loading alignment, 26 October 2026
 
-The annotation footer follows the collaborator invitation form: one full-width
+Historical local annotation form. Its footer followed the collaborator invitation form: one full-width
 primary action with the item radius (8px), separated by one hairline. The X closes;
 no duplicate Cancel button. This full-width form action is an exception to the pill
 shape used for toolbar and file-picker buttons. On phone the sheet owns the footer
 divider and safe-area padding, without a second inner divider.
 
-Attachment selection uses the receipt intake's dashed inset, file-upload icon,
+The former local file picker used the receipt intake's dashed inset, file-upload icon,
 format/size guidance, pill file-picker action, and desktop drag/paste affordances.
 Phone wording offers file selection. Supporting evidence selection must not start
 new-document intake or claim a durable upload/link while it remains local-only.

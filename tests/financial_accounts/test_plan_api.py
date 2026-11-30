@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from financial_accounts.conftest import ALICE, BOB, GUEST
+from financial_accounts.conftest import ALICE, ANONYMOUS_TOKEN, BOB
 
 
 def test_plan_http_round_trip_selection_cutover_and_access(client):
@@ -66,7 +66,7 @@ def test_plan_http_round_trip_selection_cutover_and_access(client):
     }
     receipt = post(path, wrapper)
     assert receipt["occurrence"]["status"] == "fulfilled"
-    for user, expected in [(BOB, 404), (GUEST, 403)]:
+    for user, expected in [(BOB, 404), (ANONYMOUS_TOKEN, 401)]:
         response = client.get(
             "/api/v1/financial-plan/occurrences/" + occurrence["id"] + "/candidates",
             headers={"Authorization": f"Bearer {user}"},

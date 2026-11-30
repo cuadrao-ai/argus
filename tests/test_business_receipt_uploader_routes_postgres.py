@@ -3,18 +3,17 @@ says who brought it in as one ``sent_by`` with a stable id. A web upload and a
 typed note name the member, read live by the people rule (#2219): by name to
 everyone, else by email only to a viewer who manages the Business and to
 themself. An email arrival names the address of its earliest delivery however
-old that is, and a WhatsApp arrival names its linked number by its last four
-digits."""
+old that is, and a WhatsApp arrival names the person who sent the file."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from argus.api import whatsapp as whatsapp_api
 from argus.api.documents import documents_service
 from argus.api.email_intake import configure_email_intake
 from faker import Faker
@@ -24,7 +23,16 @@ from tests import test_business_scope_switch_routes_postgres as scope
 from tests import test_financial_accounts_postgres as shared
 from tests.business.test_business_api import RECEIPT
 from tests.business.test_business_email_api import WEBHOOK, signed
-from tests.test_business_reading_setting_postgres import _email, _email_runtime
+from tests.business_reading_support import ROUTE
+from tests.ingestion import whatsapp_support as wa
+from tests.ingestion.test_whatsapp_api import UNSHOWN_LINK, link_body
+from tests.ingestion.whatsapp_cases import image
+from tests.test_business_reading_setting_postgres import (
+    _email,
+    _email_runtime,
+    _reading,
+    _workspace_reading,
+)
 from tests.test_business_scope_switch_routes_postgres import API, _as, _note, _upload
 
 fake = Faker()
@@ -101,7 +109,7 @@ def _notes(world, person: scope.Person, grant: str | None, view: str) -> tuple[d
 def _emailed(world, monkeypatch: pytest.MonkeyPatch, content: bytes) -> None:  # noqa: ANN001
     """One email from proveedor@example.test with ``content`` attached, read in."""
 
-    with_documents = SimpleNamespace(**vars(world), documents=documents_service())
+    with_documents = SimpleNamespace(alice=world.alice, documents=documents_service())
     runtime, route = _email_runtime(with_documents, monkeypatch, _email(content))
     body = json.dumps(
         {
@@ -179,108 +187,150 @@ def test_a_typed_note_names_its_author_by_the_people_rule(web, named: bool) -> N
         assert deleted.status_code == 200, deleted.text
 
 
-def test_a_whatsapp_or_email_arrival_names_its_sender(
-    web,  # noqa: ANN001
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    whatsapp = _uploaded(web, web.alice, None)["id"]
-    captured = lambda person_id: frozenset({whatsapp})  # noqa: E731
-    monkeypatch.setattr("argus.api.business._captured", captured)
-    monkeypatch.setattr("argus.api.business_drafts._captured", captured)
-    number = fake.msisdn()
-    sender = sha256(number.encode()).digest()
-    with Connection.connect(shared.DSN) as db:
-        [link] = db.execute(
-            "insert into public.whatsapp_sender_links(destination_owner_id,"
-            "destination_space_id,wa_id_hash,last4,reply_language,status,linked_at)"
-            " values(%s,%s,%s,%s,'es-419','active',clock_timestamp()) returning id::text",
-            (web.alice.id, web.alice.space_id, sender, number[-4:]),
-        ).fetchone()
-        db.execute(
-            "insert into public.whatsapp_inbound_messages(provider_message_key,"
-            "sender_hash,destination_owner_id,status,connection_id,received_at,updated_at)"
-            " values(%s,%s,%s,'captured',%s,clock_timestamp(),clock_timestamp())",
-            (sha256(uuid4().bytes).digest(), sender, web.alice.id, whatsapp),
+def _post_phone_message(web, payload: dict) -> None:  # noqa: ANN001
+    body = wa.encode(payload)
+    answer = web.client.post(
+        whatsapp_api.WEBHOOK_PATH,
+        content=body,
+        headers={"X-Hub-Signature-256": wa.sign(body)},
+    )
+    assert answer.status_code == 200, answer.text
+
+
+@pytest.fixture
+def phone(web, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
+    """Send signed messages through the webhook using local media and test numbers."""
+    for key, value in wa.ENV.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_OUTBOUND_ENABLED", "false")
+    monkeypatch.setenv("CUADRAO_WHATSAPP_SENDER_KEY", str(uuid4()))
+    graph = wa.FakeGraph()
+    client = graph.client()
+    monkeypatch.setattr(
+        whatsapp_api, "httpx", SimpleNamespace(AsyncClient=lambda: client)
+    )
+    monkeypatch.setattr(documents_service().business_receipt_consent, "route_resolver", lambda: ROUTE)
+    monkeypatch.setattr("argus.domain.ingestion.whatsapp.receipt_consent.receipt_provider_route", lambda: ROUTE)
+    previous = whatsapp_api.whatsapp_runtime()
+    whatsapp_api.start_whatsapp(scope.app)
+
+    def send(number: str, content: bytes) -> None:
+        _set_whatsapp_tax_id(web)
+        if not _workspace_reading(web)["enabled"]:
+            assert _reading(web, True).status_code == 200
+        issued = web.client.post(
+            f"{API}/whatsapp/link-codes",
+            json=link_body(web.client, web.alice.headers),
+            headers=web.alice.headers,
         )
+        assert issued.status_code == 201, issued.text
+        _post_phone_message(
+            web, wa.fixture(
+                "text_link_code.json",
+                sender=number,
+                id=str(uuid4()),
+                text=issued.json()["message_text"],
+            )
+        )
+        media_id = str(fake.random_number(digits=14, fix_len=True))
+        graph.media[media_id] = wa.Media(content, "image/png")
+        _post_phone_message(web, image(media_id, str(uuid4()), number))
+
     try:
-        _emailed(web, monkeypatch, RECEIPT + b"\x17")
-        for person, grant in _viewers(web):
-            items, text = _listed(web, person, grant)
-            arrivals = sorted(
-                ((item["channel"], _sent(item)) for item in items.values()),
-                key=lambda arrival: arrival[0],
-            )
-            by_email = {
-                "id": "email:proveedor@example.test",
-                "kind": "email",
-                "address": "proveedor@example.test",
-            }
-            by_whatsapp = {
-                "id": f"whatsapp:{link}",
-                "kind": "whatsapp",
-                "phone_last4": number[-4:],
-            }
-            assert arrivals == [
-                ("email", by_email),
-                ("email", by_email),
-                ("whatsapp", by_whatsapp),
-            ]
-            assert number not in text
+        yield send
     finally:
-        configure_email_intake(None)
+        whatsapp_api.configure_whatsapp(previous)
+        asyncio.run(client.aclose())
 
 
-def test_a_whatsapp_receipt_keeps_the_number_that_sent_it_first(
-    web,  # noqa: ANN001
-    monkeypatch: pytest.MonkeyPatch,
+def _set_whatsapp_tax_id(world) -> None:
+    path = f"{API}/business/fiscal-profile"
+    profile = world.client.get(path, headers=world.alice.headers).json()
+    if profile["tax_id"]:
+        return
+    saved = world.client.patch(
+        path,
+        json={"name": profile["name"] or fake.company(), "previous_name": profile["name"],
+              "tax_id": {"type": "rnc", "value": "131234567"}, "previous_tax_id": None},
+        headers={**world.alice.headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert saved.status_code == 200, saved.text
+
+
+@pytest.mark.parametrize(
+    "role,tax_id,reading,eligible",
+    [("viewer", True, True, False), ("editor", True, True, True),
+     ("editor", False, True, False), ("editor", True, False, False)],
+    ids=["lector", "editor", "missing-rnc", "reading-off"],
+)
+def test_link_code_checks_persisted_membership_and_setup(
+    web, phone, role, tax_id, reading, eligible,
 ) -> None:
-    """Number A links and is revoked, number B links and sends the receipt,
-    then A links again and sends the same bytes: B sent it."""
+    _role(web, web.dave, role)
+    if tax_id:
+        _set_whatsapp_tax_id(web)
+    if reading:
+        assert _reading(web, True).status_code == 200
+    shown = web.client.get(f"{API}/whatsapp/link", headers=web.dave.headers)
+    body = {"disclosure_token": shown.json()["disclosure_token"]} if eligible else UNSHOWN_LINK
+    answer = web.client.post(f"{API}/whatsapp/link-codes", json=body, headers=web.dave.headers)
+    if eligible:
+        assert answer.status_code == 201, answer.text
+        _post_phone_message(web, wa.fixture(
+            "text_link_code.json", sender=wa.BOB_PHONE, id=str(uuid4()),
+            text=answer.json()["message_text"],
+        ))
+        status = web.client.get(f"{API}/whatsapp/link", headers=web.dave.headers)
+        assert status.json()["linked"] is True
+        assert [item["space_id"] for item in status.json()["receiving_businesses"]] == [web.alice.space_id]
+        with Connection.connect(shared.DSN) as db:
+            receipt = db.execute(
+                "select c.disclosure, c.grant_id::text, c.consenting_actor_id::text"
+                " from public.business_whatsapp_ai_consents c"
+                " join public.whatsapp_sender_links l on l.id=c.sender_link_id and l.wa_id_hash=c.sender_hash"
+                " where l.destination_owner_id=%s and l.status='active' and c.revoked_at is null",
+                (web.dave.id,),
+            ).fetchall()
+        assert receipt == [(shown.json()["disclosure"], web.grant_d, web.dave.id)]
+    else:
+        assert (answer.status_code, answer.json().get("code")) == (409, "whatsapp_setup_required")
 
-    whatsapp = _uploaded(web, web.alice, None)["id"]
-    monkeypatch.setattr("argus.api.business._captured", lambda person_id: frozenset({whatsapp}))
-    first, second = fake.unique.msisdn(), fake.unique.msisdn()
-    a, b = (sha256(number.encode()).digest() for number in (first, second))
-    with Connection.connect(shared.DSN) as db:
 
-        def link(sender: bytes, number: str, minutes_ago: int) -> str:
-            [linked] = db.execute(
-                "insert into public.whatsapp_sender_links(destination_owner_id,"
-                "destination_space_id,wa_id_hash,last4,reply_language,status,linked_at)"
-                " values(%s,%s,%s,%s,'es-419','active',now()-%s*interval '1 minute')"
-                " returning id::text",
-                (web.alice.id, web.alice.space_id, sender, number[-4:], minutes_ago),
-            ).fetchone()
-            return linked
+def test_a_whatsapp_capture_names_the_web_uploader_for_every_member(web, phone) -> None:  # noqa: ANN001
+    name = fake.name()
+    _name(web.alice, name)
+    _role(web, web.bob, "editor")
+    _role(web, web.dave, "viewer")
+    uploaded = _uploaded(web, web.alice, None)
+    phone(wa.ALICE_PHONE, wa.RECEIPT_PNG + b"\x17")
+    for person, grant in _viewers(web):
+        items, _ = _listed(web, person, grant)
+        [capture] = [row for row in items.values() if row["channel"] == "whatsapp"]
+        assert wa.ALICE_PHONE not in json.dumps(capture)
+        assert (
+            _sent(capture)
+            == _sent(items[uploaded["id"]])
+            == _member(web.alice, (name, None, "name"))
+        )
+        detail = web.client.get(
+            f"{API}/business/receipts/{capture['id']}", headers=_as(person, grant)
+        )
+        assert detail.status_code == 200, detail.text
+        assert _sent(detail.json()) == _sent(capture)
 
-        def revoke(linked: str) -> None:
-            db.execute(
-                "update public.whatsapp_sender_links set status='revoked',revoked_at=now()"
-                " where id=%s",
-                (linked,),
-            )
 
-        def sent(sender: bytes, minutes_ago: int) -> None:
-            db.execute(
-                "insert into public.whatsapp_inbound_messages(provider_message_key,"
-                "sender_hash,destination_owner_id,status,connection_id,received_at,"
-                "updated_at) values(%s,%s,%s,'captured',%s,now()-%s*interval '1 minute',now())",
-                (sha256(uuid4().bytes).digest(), sender, web.alice.id, whatsapp, minutes_ago),
-            )
-
-        revoke(link(a, first, 50))
-        by_b = link(b, second, 40)
-        sent(b, 30)
-        revoke(by_b)
-        link(a, first, 20)
-        sent(a, 10)
-
-    items, _ = _listed(web, web.alice, None)
-    assert _sent(items[whatsapp]) == {
-        "id": f"whatsapp:{by_b}",
-        "kind": "whatsapp",
-        "phone_last4": second[-4:],
-    }
+def test_an_unnamed_whatsapp_sender_keeps_the_first_capturing_link(web, phone) -> None:  # noqa: ANN001
+    _name(web.alice, None)
+    phone(wa.ALICE_PHONE, wa.RECEIPT_PNG)
+    phone(wa.BOB_PHONE, wa.RECEIPT_PNG)
+    for person, grant in _viewers(web):
+        items, _ = _listed(web, person, grant)
+        [capture] = [row for row in items.values() if row["channel"] == "whatsapp"]
+        assert _sent(capture) == {
+            "id": f"member:{web.alice.id}",
+            "kind": "whatsapp",
+            "phone_last4": wa.ALICE_PHONE[-4:],
+        }
 
 
 def test_an_email_receipt_keeps_its_sender_past_the_latest_fifty_deliveries(

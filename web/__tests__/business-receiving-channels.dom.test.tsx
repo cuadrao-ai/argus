@@ -64,7 +64,7 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
   function Probe() {
     api = useBusiness();
     const address = useForwardAddress();
-    return <><p data-testid="forward-address">{address}</p>{history ? api.panel.kind === "email" ? <EmailRecord emailId={api.panel.emailId} /> : <ReceiptSourcePreview detail={{ id: "historical-receipt", media_type: "application/pdf", filename: "recibo.pdf", received_at: "2026-11-04T00:00:00Z", channel: "email", email_delivery_ids: ["historical-email", "historical-repeat"] }} /> : null}</>;
+    return <><p data-testid="forward-address">{address}</p>{history ? api.panel.kind === "email" ? <EmailRecord emailId={api.panel.emailId} /> : <ReceiptSourcePreview detail={{ id: "historical-receipt", preview_media_type: "application/pdf", filename: "recibo.pdf", received_at: "2026-11-04T00:00:00Z", channel: "email", email_delivery_ids: ["historical-email", "historical-repeat"] }} /> : null}</>;
   }
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -199,6 +199,6 @@ test("email off: Ver correo opens the stored email and body while intake and ret
   assert.equal(intakeRequests, 0);
   assert.equal(retryRequests, 0);
   assert.ok(!page.text().includes("Obtener una dirección"));
-  const retryLabel = (await import("@/public/locales/es-419/common.json")).default.business.email.retry;
+  const retryLabel = (await import("@/public/locales/es-419/common.json")).default.business.activity_feed.retry;
   assert.ok(![...page.host.querySelectorAll("button")].some(button => button.textContent === retryLabel));
 });

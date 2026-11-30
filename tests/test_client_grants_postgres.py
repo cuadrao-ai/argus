@@ -81,6 +81,8 @@ CLIENT_RELATION_PRIVILEGES: dict[str, dict[str, frozenset[str]]] = {
     "public.financial_record_revisions": {"authenticated": frozenset({"SELECT"})},
     "public.financial_records": {"authenticated": frozenset({"SELECT"})},
     "public.guest_workspaces": {"authenticated": frozenset({"SELECT"})},
+    "public.whatsapp_held_files": {"authenticated": frozenset({"SELECT"})},
+    "public.whatsapp_held_read_usage": {"authenticated": frozenset({"SELECT"})},
 }
 
 # Column grants that are not covered by a table-level grant above.
@@ -147,6 +149,7 @@ RELATIONS_WITHOUT_CLIENT_TABLE_GRANTS = frozenset(
         "argus_private.business_custody_reservations",
         "argus_private.business_departure_aliases",
         "argus_private.business_document_purges",
+        "argus_private.business_invite_sends",
         "argus_private.business_invitation_commands",
         "argus_private.business_purge_objects",
         "argus_private.business_purge_runs",

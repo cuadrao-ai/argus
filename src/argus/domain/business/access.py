@@ -17,14 +17,21 @@ from psycopg_pool import ConnectionPool
 from argus.domain.business.contracts.actions import canonical_input_hash
 from argus.domain.business.contracts.authority import ActorProvenance
 from argus.domain.business.contracts.facts import Contract
+from argus.domain.business.invite_sends import (
+    DAILY_WINDOW,
+    InviteSendLimits,
+    ResendRefusal,
+    resend_refusal,
+)
 from argus.domain.business.memberships import (
+    LIVE_INVITE,
     DeliveryState,
     InvitationCommandResult,
+    InviteSendRefused,
     MembershipError,
     PostgresMembershipCommands,
     RecipientInvitation,
 )
-from argus.domain.business.notifications.events import memory_invitation
 from argus.domain.business.notifications.store import InMemoryNotificationStore
 from argus.domain.business.people import profile_name
 from argus.domain.business.roles import (
@@ -32,11 +39,8 @@ from argus.domain.business.roles import (
     BusinessRole,
     legacy_capabilities,
     legacy_role,
-    promotion_requires_acceptance,
 )
 
-OWNER_CAPABILITIES = ("read", "prepare", "approve")
-MEMBER_CAPABILITIES = ("read", "prepare")
 INVITE_LIFETIME = timedelta(days=7)
 MAX_EMAIL_LENGTH = 254
 
@@ -129,12 +133,19 @@ class AccessInvite:
     state: Literal["pending", "expired"] = "pending"
     requested_role: BusinessRole = BusinessRole.EDITOR
     supersedes_id: str | None = None
+    resend_wait_seconds: int = 0
+    has_account: bool = False
+    resend_refusal: ResendRefusal | None = None
 
 
 @dataclass(frozen=True)
 class AccessList:
     grants: tuple[AccessGrant, ...]
     invites: tuple[AccessInvite, ...]
+
+    def has_member(self, email: str) -> bool:
+        address = normalize_email(email)
+        return any(g.email and g.email.lower() == address for g in self.grants)
 
 
 class InvalidEmail(ValueError):
@@ -207,7 +218,8 @@ class AccessStore(Protocol):
         space_id: str,
         actor_id: str,
         invite_id: str,
-        send: Callable[[Connection | None], DeliveryState],
+        send: Callable[[Connection | None, int], DeliveryState],
+        resend: bool = False,
     ) -> DeliveryState: ...
 
     def spaces_for(self, person_id: str) -> tuple[GrantedSpace, ...]:
@@ -319,13 +331,13 @@ def ensure_owner_grant(
 
     _lock(connection, space_id)
     row = connection.execute(
-        "insert into public.business_client_grants (space_id, grantee_id, issuer_id, capabilities)"
-        " select s.id, s.current_owner_id, s.current_owner_id, %s::text[] from public.spaces s"
+        "insert into public.business_client_grants (space_id, grantee_id, issuer_id, business_role, capabilities)"
+        " select s.id, s.current_owner_id, s.current_owner_id, 'owner', %s::text[] from public.spaces s"
         " where s.id=%s and s.current_owner_id=%s and s.kind='business' and s.closed_at is null"
         " and not exists (select 1 from public.business_client_grants g"
         "   where g.space_id=s.id)"
         " returning id::text",
-        (list(OWNER_CAPABILITIES), space_id, owner_id),
+        (list(legacy_capabilities(BusinessRole.OWNER)), space_id, owner_id),
     ).fetchone()
     if row is None:
         return None
@@ -358,6 +370,7 @@ class PostgresAccessStore(PostgresMembershipCommands):
             return False
 
     def _list(self, connection: Connection, space_id: str, owner_id: str) -> AccessList:
+        limits = InviteSendLimits()
         with connection.cursor(row_factory=dict_row) as cursor:
             grants = cursor.execute(
                 "select g.id::text, g.grantee_id::text, u.email, p.display_name,"
@@ -374,12 +387,19 @@ class PostgresAccessStore(PostgresMembershipCommands):
                 (owner_id, space_id, owner_id),
             ).fetchall()
             invites = cursor.execute(
-                "select id::text, email, created_at, expires_at, requested_role, supersedes_id::text,"
-                " case when expires_at > clock_timestamp() then 'pending' else 'expired' end as state"
-                " from public.business_access_invites"
-                " where space_id=%s and revoked_at is null and accepted_at is null"
-                " order by created_at, id",
-                (space_id,),
+                "with snapshot as (select clock_timestamp() as now),"
+                " daily as (select count(*) as total from argus_private.business_invite_sends"
+                " cross join snapshot where space_id=%s and resend and sent_at>snapshot.now-%s)"
+                " select i.id::text, i.email, i.created_at, i.expires_at, i.requested_role, i.supersedes_id::text,"
+                f" case when {LIVE_INVITE} then 'pending' else 'expired' end as state,"
+                " sends.total as sends, sends.last_sent_at, daily.total as resends_today, snapshot.now,"
+                " exists(select 1 from auth.users where lower(email)=i.email) as has_account"
+                " from public.business_access_invites i cross join snapshot cross join daily"
+                " cross join lateral (select count(*) as total, max(sent_at) as last_sent_at"
+                " from argus_private.business_invite_sends where invite_id=i.id) sends"
+                " where i.space_id=%s and i.revoked_at is null and i.accepted_at is null"
+                " order by i.created_at, i.id",
+                (space_id, DAILY_WINDOW, space_id),
             ).fetchall()
         return AccessList(
             tuple(
@@ -405,8 +425,20 @@ class PostgresAccessStore(PostgresMembershipCommands):
                     row["state"],
                     BusinessRole(row["requested_role"]),
                     row["supersedes_id"],
+                    wait,
+                    row["has_account"],
+                    code,
                 )
                 for row in invites
+                for code, wait in (
+                    resend_refusal(
+                        invite_sends=row["sends"],
+                        last_sent_at=row["last_sent_at"],
+                        business_resends_today=row["resends_today"],
+                        now=row["now"],
+                        limits=limits,
+                    ) or (None, 0),
+                )
             ),
         )
 
@@ -558,8 +590,9 @@ class InMemoryAccessStore:
         self._grants: list[dict] = []
         self._invites: list[dict] = []
         self._accounts: dict[str, str] = {}
-        self._closed: set[str] = set()
+        self._closed: dict[str, datetime] = {}
         self.ledger: list[AccessCommand] = []
+        self._sends: list[dict] = []
         self._commands: dict[tuple[str, str, str], tuple[str, BusinessRole]] = {}
         self._command_invites: dict[tuple[str, str, str], str | None] = {}
 
@@ -571,24 +604,32 @@ class InMemoryAccessStore:
                 and g["business_role"] == BusinessRole.OWNER
             )
 
-    def refresh_notifications(self, business_id: str, user_id: str) -> None:
-        with self._lock:
-            subjects = {n.subject_id for n in self.notifications.list(business_id, user_id)
-                        if n.kind == "invitation_received" and n.resolved_at is None}
-            for invite in self._invites:
-                if invite["space_id"] == business_id and invite["id"] in subjects:
-                    memory_invitation(self.notifications, invite, self._now())
-
     def confirm(self, user_id: str, email: str) -> None:
         with self._lock:
             self._accounts[normalize_email(email)] = user_id
 
     def close(self, space_id: str) -> None:
         with self._lock:
-            self._closed.add(space_id)
+            self._closed.setdefault(space_id, self._now())
 
     def _now(self) -> datetime:
         return datetime.now(timezone.utc)
+
+    def _invite_alive(self, invite: dict) -> bool:
+        """The memory twin of ``LIVE_INVITE``; one test table runs every case on both."""
+
+        if (
+            invite["accepted_at"] is not None
+            or invite["revoked_at"] is not None
+            or invite["expires_at"] <= self._now()
+            or invite["space_id"] in self._closed
+        ):
+            return False
+        issuer = self._live(invite["space_id"], invite["issuer_id"])
+        required = (
+            "assign_owner" if invite["requested_role"] == BusinessRole.OWNER else "manage"
+        )
+        return issuer is not None and required in ROLE_PERMISSIONS[issuer["business_role"]]
 
     def _live(self, space_id: str, grantee_id: str) -> dict | None:
         return next(
@@ -654,39 +695,44 @@ class InMemoryAccessStore:
             grant["business_role"],
         )
 
-    def spaces_for(self, person_id: str) -> tuple[GrantedSpace, ...]:
+    def _live_grants(self, person_id: str, *, closed: bool) -> list[dict]:
         with self._lock:
-            rows = [
+            return [
                 g
                 for g in self._grants
                 if g["grantee_id"] == person_id
                 and g["revoked_at"] is None
                 and "read" in ROLE_PERMISSIONS[g["business_role"]]
+                and (g["space_id"] in self._closed) is closed
             ]
+
+    def _closed_space(self, grant: dict) -> ClosedSpace:
+        return ClosedSpace(
+            grant["space_id"],
+            "",
+            grant["id"],
+            legacy_role(grant["business_role"]),
+            self._closed[grant["space_id"]],
+        )
+
+    def spaces_for(self, person_id: str) -> tuple[GrantedSpace, ...]:
+        rows = self._live_grants(person_id, closed=False)
         rows.sort(key=lambda g: (g["issuer_id"] != g["grantee_id"], g["created_at"]))
         return tuple(self._granted(g) for g in rows)
 
     def granted(self, person_id: str, grant_id: str) -> GrantedSpace | None:
-        with self._lock:
-            grant = next(
-                (
-                    g
-                    for g in self._grants
-                    if g["id"] == grant_id
-                    and g["grantee_id"] == person_id
-                    and g["revoked_at"] is None
-                    and "read" in ROLE_PERMISSIONS[g["business_role"]]
-                ),
-                None,
-            )
+        live = self._live_grants(person_id, closed=False)
+        grant = next((g for g in live if g["id"] == grant_id), None)
         return self._granted(grant) if grant else None
 
     def closed_spaces_for(self, person_id: str) -> tuple[ClosedSpace, ...]:
-        # The local store keeps no Business spaces, so none is ever closed.
-        return ()
+        closed = self._live_grants(person_id, closed=True)
+        return tuple(self._closed_space(g) for g in closed)
 
     def closed_grant(self, person_id: str, grant_id: str) -> ClosedSpace | None:
-        return None
+        closed = self._live_grants(person_id, closed=True)
+        grant = next((g for g in closed if g["id"] == grant_id), None)
+        return self._closed_space(grant) if grant else None
 
     def seen_grants(self, person_id: str) -> frozenset[str]:
         with self._lock:
@@ -714,7 +760,8 @@ class InMemoryAccessStore:
             )
 
     def _list(self, space_id: str, owner_id: str) -> AccessList:
-        now = self._now()
+        now, limits = self._now(), InviteSendLimits()
+        resends_today = self._resends_today(space_id, now)
         emails = {user: email for email, user in self._accounts.items()}
         grants = sorted(
             (
@@ -756,11 +803,24 @@ class InMemoryAccessStore:
                     i["email"],
                     i["created_at"],
                     i["expires_at"],
-                    "pending" if i["expires_at"] > now else "expired",
+                    "pending" if self._invite_alive(i) else "expired",
                     i["requested_role"],
                     i.get("supersedes_id"),
+                    wait,
+                    i["email"] in self._accounts,
+                    code,
                 )
                 for i in invites
+                for sent in ([s["sent_at"] for s in self._sends if s["invite_id"] == i["id"]],)
+                for code, wait in (
+                    resend_refusal(
+                        invite_sends=len(sent),
+                        last_sent_at=max(sent, default=None),
+                        business_resends_today=resends_today,
+                        now=now,
+                        limits=limits,
+                    ) or (None, 0),
+                )
             ),
         )
 
@@ -773,9 +833,8 @@ class InMemoryAccessStore:
         self, space_id: str, actor_id: str, role: BusinessRole | None = None
     ) -> dict:
         grant = self._live(space_id, actor_id)
-        if grant is None or "manage" not in ROLE_PERMISSIONS[grant["business_role"]]:
-            raise MembershipError("business_permission_denied")
-        if role == BusinessRole.OWNER and grant["business_role"] != BusinessRole.OWNER:
+        required = "assign_owner" if role == BusinessRole.OWNER else "manage"
+        if grant is None or required not in ROLE_PERMISSIONS[grant["business_role"]]:
             raise MembershipError("business_permission_denied")
         return grant
 
@@ -800,18 +859,11 @@ class InMemoryAccessStore:
                     raise MembershipError("idempotency_conflict")
                 return False, self._list(space_id, owner_id)
             account = self._accounts.get(email)
-            existing = self._live(space_id, account) if account else None
-            if existing:
-                if existing["business_role"] == role:
-                    if command_key:
-                        self._commands[identity] = (email, role)
-                        self._command_invites[identity] = None
-                    return False, self._list(space_id, owner_id)
-                if account == owner_id:
-                    raise MembershipError("business_self_role_change_forbidden")
-                self._manager(space_id, owner_id, existing["business_role"])
-                if not promotion_requires_acceptance(existing["business_role"], role):
-                    raise MembershipError("business_role_change_requires_member_command")
+            if account and self._live(space_id, account):
+                if command_key:
+                    self._commands[identity] = (email, role)
+                    self._command_invites[identity] = None
+                return False, self._list(space_id, owner_id)
             pending = next(
                 (
                     i
@@ -823,7 +875,7 @@ class InMemoryAccessStore:
                 ),
                 None,
             )
-            if pending and pending["expires_at"] > self._now():
+            if pending and self._invite_alive(pending):
                 if pending["requested_role"] != role:
                     raise MembershipError("business_invite_role_conflict")
                 if command_key:
@@ -832,7 +884,6 @@ class InMemoryAccessStore:
                 return False, self._list(space_id, owner_id)
             if pending:
                 pending["revoked_at"] = self._now()
-                memory_invitation(self.notifications, pending, self._now())
             created_at = self._now()
             invite = {
                 "id": str(uuid4()),
@@ -845,12 +896,11 @@ class InMemoryAccessStore:
                 "expires_at": created_at + INVITE_LIFETIME,
                 "accepted_at": None,
                 "accepted_grant_id": None,
-                "target_grant_id": existing["id"] if existing else None,
-                "target_version": existing["membership_version"] if existing else None,
+                "target_grant_id": None,
+                "target_version": None,
                 "revoked_at": None,
             }
             self._invites.append(invite)
-            memory_invitation(self.notifications, invite, self._now())
             if command_key:
                 self._commands[identity] = (email, role)
                 self._command_invites[identity] = invite["id"]
@@ -873,9 +923,7 @@ class InMemoryAccessStore:
                     for i in self._invites
                     if i.get("supersedes_id") == invite_id
                     and i["space_id"] == space_id
-                    and i["accepted_at"] is None
-                    and i["revoked_at"] is None
-                    and i["expires_at"] > self._now()
+                    and self._invite_alive(i)
                 ),
                 None,
             )
@@ -896,20 +944,16 @@ class InMemoryAccessStore:
             if invite is None:
                 return None
             self._manager(space_id, owner_id, invite["requested_role"])
-            if invite["expires_at"] <= self._now():
-                if invite.get("target_grant_id"):
-                    live = self._live(space_id, invite["recipient_id"])
-                    if (
-                        live is None
-                        or live["id"] != invite["target_grant_id"]
-                        or live["membership_version"] != invite["target_version"]
-                    ):
-                        raise MembershipError("business_invite_membership_changed")
+            if not self._invite_alive(invite):
+                account = self._accounts.get(invite["email"])
+                if invite.get("target_grant_id") or (account and self._live(space_id, account)):
+                    raise MembershipError("business_invite_membership_changed")
                 created_at = self._now()
                 invite["revoked_at"] = created_at
                 replacement = dict(
                     invite,
                     id=str(uuid4()),
+                    issuer_id=owner_id,
                     created_at=created_at,
                     expires_at=created_at + INVITE_LIFETIME,
                     revoked_at=None,
@@ -918,8 +962,6 @@ class InMemoryAccessStore:
                 )
                 replacement.pop("command_key", None)
                 self._invites.append(replacement)
-                memory_invitation(self.notifications, invite, self._now())
-                memory_invitation(self.notifications, replacement, self._now())
             return self._list(space_id, owner_id)
 
     def revoke_grant(
@@ -954,7 +996,7 @@ class InMemoryAccessStore:
     ) -> AccessList:
         role = BusinessRole(role)
         with self._lock:
-            self._manager(space_id, actor_id, role)
+            self._manager(space_id, actor_id)
             grant = next(
                 (
                     g
@@ -970,13 +1012,6 @@ class InMemoryAccessStore:
             if grant["grantee_id"] == actor_id:
                 raise MembershipError("business_self_role_change_forbidden")
             self._manager(space_id, actor_id, grant["business_role"])
-            if promotion_requires_acceptance(grant["business_role"], role):
-                email = next(
-                    e
-                    for e, person in self._accounts.items()
-                    if person == grant["grantee_id"]
-                )
-                return self.give(space_id, actor_id, email, role)[1]
             if grant["business_role"] == role:
                 return self._list(space_id, actor_id)
             grant["membership_version"] += 1
@@ -1012,7 +1047,6 @@ class InMemoryAccessStore:
                 return False
             self._manager(space_id, owner_id, invite["requested_role"])
             invite["revoked_at"] = self._now()
-            memory_invitation(self.notifications, invite, self._now())
             self.ledger.append(
                 AccessCommand(
                     action="revoke_invite",
@@ -1046,9 +1080,8 @@ class InMemoryAccessStore:
                 if grant is None or grant["id"] != invite["accepted_grant_id"]:
                     raise MembershipError("business_grant_not_live")
                 return grant["id"]
-            if invite["revoked_at"] is not None or invite["expires_at"] <= self._now():
+            if not self._invite_alive(invite):
                 raise MembershipError("business_invite_not_available")
-            self._manager(space_id, invite["issuer_id"], invite["requested_role"])
             live = self._live(space_id, user_id)
             if invite.get("target_grant_id"):
                 if (
@@ -1068,7 +1101,6 @@ class InMemoryAccessStore:
                     space_id, user_id, invite["issuer_id"], invite["requested_role"]
                 )
             invite["accepted_at"], invite["accepted_grant_id"] = self._now(), grant["id"]
-            memory_invitation(self.notifications, invite, self._now())
             self.ledger.append(
                 AccessCommand(
                     action="accept_invite",
@@ -1085,21 +1117,11 @@ class InMemoryAccessStore:
         except InvalidEmail:
             return False
         with self._lock:
-            now = self._now()
-            if any(
-                i["email"] == email
-                and i["space_id"] not in self._closed
-                and i["revoked_at"] is None
-                and i["accepted_at"] is None
-                and i["expires_at"] > now
-                for i in self._invites
-            ):
+            if any(i["email"] == email and self._invite_alive(i) for i in self._invites):
                 return True
             person = self._accounts.get(email)
             return person is not None and any(
-                g["grantee_id"] == person
-                and g["space_id"] not in self._closed
-                and g["revoked_at"] is None
+                g["grantee_id"] == person and g["revoked_at"] is None
                 for g in self._grants
             )
 
@@ -1117,17 +1139,22 @@ class InMemoryAccessStore:
                 for i in self._invites
                 if i["email"] == email
                 and i.get("recipient_id") in (None, user_id)
-                and i["revoked_at"] is None
-                and i["accepted_at"] is None
-                and i["expires_at"] > self._now()
+                and self._invite_alive(i)
             )
+
+    def _resends_today(self, space_id: str, now: datetime) -> int:
+        return sum(
+            s["space_id"] == space_id and s["resend"] and s["sent_at"] > now - DAILY_WINDOW
+            for s in self._sends
+        )
 
     def deliver_invitation(
         self,
         space_id: str,
         actor_id: str,
         invite_id: str,
-        send: Callable[[Connection | None], DeliveryState],
+        send: Callable[[Connection | None, int], DeliveryState],
+        resend: bool = False,
     ) -> DeliveryState:
         with self._lock:
             self._manager(space_id, actor_id)
@@ -1137,22 +1164,35 @@ class InMemoryAccessStore:
                     for i in self._invites
                     if i["id"] == invite_id
                     and i["space_id"] == space_id
-                    and i["revoked_at"] is None
-                    and i["accepted_at"] is None
-                    and i["expires_at"] > self._now()
+                    and self._invite_alive(i)
                 ),
                 None,
             )
             if invite is None:
                 raise MembershipError("business_invite_not_available")
             self._manager(space_id, actor_id, invite["requested_role"])
-            if invite.get("delivery_state") == "accepted":
+            now = self._now()
+            sent = [s["sent_at"] for s in self._sends if s["invite_id"] == invite_id]
+            if resend:
+                refused = resend_refusal(
+                    invite_sends=len(sent),
+                    last_sent_at=max(sent, default=None),
+                    business_resends_today=self._resends_today(space_id, now),
+                    now=now,
+                    limits=InviteSendLimits(),
+                )
+                if refused:
+                    raise InviteSendRefused(*refused)
+            elif invite.get("delivery_state") == "accepted":
                 return "accepted"
-            if invite.get("delivery_state") in ("sending", "uncertain"):
+            elif invite.get("delivery_state") in ("sending", "uncertain"):
                 return "uncertain"
+            self._sends.append(
+                {"invite_id": invite_id, "space_id": space_id, "resend": resend, "sent_at": now}
+            )
             invite["delivery_state"] = "sending"
             try:
-                invite["delivery_state"] = send(None)
+                invite["delivery_state"] = send(None, len(sent) + 1)
             except Exception:
                 invite["delivery_state"] = "uncertain"
             return invite["delivery_state"]
@@ -1182,7 +1222,7 @@ class InMemoryAccessStore:
                 else "revoked"
                 if invite["revoked_at"]
                 else "pending"
-                if invite["expires_at"] > self._now()
+                if self._invite_alive(invite)
                 else "expired"
             )
             return {

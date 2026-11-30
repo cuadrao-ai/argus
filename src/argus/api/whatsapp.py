@@ -1,18 +1,17 @@
 """WhatsApp intake wiring, exposure gate and the Business destination.
 
 Default-off behind ``CUADRAO_WHATSAPP_INTAKE_ENABLED`` and nested inside the
-document surface and the Business pilot: a WhatsApp receipt is a saved document
-draft in the owner's Business space, so intake cannot be on while either is
-off. Every route but unlinking and consent revocation answers 404 when off.
+document surface and the Business pilot. Receipts go to an eligible Business
+or wait privately for the linked sender. Every route but unlinking answers 404 when off.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import nullcontext
-from copy import copy
-from dataclasses import dataclass
+from contextlib import ExitStack, nullcontext
+from dataclasses import dataclass, replace
+from hashlib import sha256
 
 import httpx
 from fastapi import Depends, HTTPException, Request
@@ -20,28 +19,30 @@ from loguru import logger
 from psycopg import Connection
 
 from argus.api import state as api_state
-from argus.api.business_spaces import business_spaces, space_missing_problem
+from argus.api.business_spaces import (
+    business_access,
+    business_spaces,
+)
 from argus.api.dependencies import problem
 from argus.api.documents import documents_service, record_dispatch_preparation
 from argus.api.ingestion import IngestionContext, ingestion_hub, require_ingestion_context
 from argus.domain.business import analytics as business_analytics
-from argus.domain.business.actions import BusinessActions
+from argus.domain.business.access import AccessStore, GrantedSpace, PostgresAccessStore
 from argus.domain.business.authority import ActionError
-from argus.domain.business.scope import BusinessScope, resolve_business_scope
-from argus.domain.business.spaces import PostgresSpaceStore, SpaceStore
-from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
+from argus.domain.business.contracts.dgii import TaxId
+from argus.domain.business.spaces import SpaceStore
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
 from argus.domain.ingestion.documents.models import DocumentDraft, DocumentExtractionError
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
     DocumentsService,
+    document_ref,
 )
-from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
-from argus.domain.ingestion.whatsapp.ai_consent import AIConsentStore
 from argus.domain.ingestion.whatsapp.config import (
     WhatsAppSettings,
     load_whatsapp_settings,
 )
+from argus.domain.ingestion.whatsapp.held import MARK, PostgresHeldFiles, held_files
 from argus.domain.ingestion.whatsapp.identity import WhatsAppKeys
 from argus.domain.ingestion.whatsapp.intake import (
     Captured,
@@ -50,17 +51,21 @@ from argus.domain.ingestion.whatsapp.intake import (
     WhatsAppIntake,
 )
 from argus.domain.ingestion.whatsapp.media import GraphMedia
-from argus.domain.ingestion.whatsapp.receipt_consent import receipt_consent_store
+from argus.domain.ingestion.whatsapp.reactions import FileState, file_state
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
+from argus.domain.ingestion.whatsapp.senders import (
+    SenderBusinesses,
+    postgres_senders,
+    preparing_businesses,
+)
 from argus.domain.ingestion.whatsapp.store import (
-    SENDER_LINK_REVOKED,
     InMemoryWhatsAppStore,
+    SenderLink,
     Settlement,
     WhatsAppStore,
 )
-from argus.domain.owner_scope import BusinessSpace
-from argus.domain.postgres_connection import BorrowedConnection
+from argus.domain.owner_scope import PERSONAL, BusinessSpace, scope_of, space_id
 
 WEBHOOK_PATH = "/api/v1/webhooks/whatsapp"
 
@@ -91,17 +96,54 @@ _REJECTED_CAPTURE = {
 }
 
 
+@dataclass(frozen=True)
+class _PrivateCopy:
+    held_id: str
+    connection_id: str
+    active: bool
+
+
+def _private_copy(
+    documents: DocumentsService, person: str, digest: str
+) -> _PrivateCopy | None:
+    files = held_files(documents.store)
+    if isinstance(files, PostgresHeldFiles):
+        with files.pool.connection() as db:
+            found = db.execute(
+                "select h.id::text, h.connection_id::text, h.state='held' "
+                "from public.whatsapp_held_files h join public.financial_document_extractions d "
+                "on d.user_id=h.user_id and d.connection_id=h.connection_id "
+                "where h.user_id=%s and d.source_sha256=%s and h.state in ('held','assigned') "
+                "order by (h.state='held') desc, h.held_at desc, h.id desc limit 1",
+                (person, digest),
+            ).fetchone()
+        return _PrivateCopy(*found) if found else None
+    recent = sorted(
+        files.list_for_user(person),
+        key=lambda h: (h.state == "held", h.held_at, h.id),
+        reverse=True,
+    )
+    for row in recent:
+        if row.state != "expired":
+            draft = documents.store.draft(user_id=person, connection_id=row.connection_id)
+            if draft and draft.sha256 == digest:
+                return _PrivateCopy(row.id, row.connection_id, row.state == "held")
+    return None
+
+
+class _BusinessAuthorizationLost(Exception):
+    pass
+
+
 class DocumentsDestination:
-    """Saves the bytes as a document draft in the owner's Business space. It is
-    read by the model only when the owner turned receipt reading on; else it
-    waits saved, unread."""
+    """Stage one eligible Business directly, or keep the sender's original private."""
 
     def __init__(
         self,
         documents: DocumentsService,
-        spaces: SpaceStore,
+        store: WhatsAppStore,
     ) -> None:
-        self.documents, self.spaces = documents, spaces
+        self.documents, self.store = documents, store
 
     async def capture(
         self,
@@ -112,68 +154,261 @@ class DocumentsDestination:
         media_type: str,
         source_text: str | None = None,
     ) -> Captured:
-        # A link needs a space, so an owner without one has no link to send through.
-        scope = resolve_business_scope(self.spaces, owner_id)
-        if scope is None:
-            raise CaptureRejected(SENDER_LINK_REVOKED)
+        grants = await asyncio.to_thread(self.store.eligible_businesses, owner_id)
+        digest = sha256(content).hexdigest()
+        previous = await asyncio.to_thread(
+            _private_copy, self.documents, owner_id, digest
+        )
+        if previous and previous.active:
+            return Captured(previous.connection_id, True, owner_id, None)
+        if grants:
+            refs = [
+                document_ref(g.owner_id, BusinessSpace(g.space_id), digest)
+                for g in grants
+            ]
+            existing = await asyncio.to_thread(
+                self.store.previous_business_copy, owner_id, refs
+            )
+            if existing:
+                return Captured(
+                    existing.connection_id,
+                    True,
+                    existing.custodian,
+                    existing.space_id,
+                    previous_business_copy=True,
+                )
+        if previous:
+            return Captured(previous.connection_id, True, owner_id, None)
+        grant = grants[0] if len(grants) == 1 else None
+        if grant is not None:
+            private_ref = document_ref(owner_id, PERSONAL, digest, MARK)
+            private = await asyncio.to_thread(
+                self.documents.hub.connections.find_live,
+                source=self.documents.source,
+                external_ref=private_ref,
+            )
+            if private:
+                grant = None
+        scope = BusinessSpace(grant.space_id) if grant else PERSONAL
+        custodian = grant.owner_id if grant else owner_id
         try:
             outcome = await self.documents.upload(
-                user_id=owner_id,
+                user_id=custodian,
                 content=content,
                 filename=filename,
                 media_type=media_type,
                 source_text=source_text,
-                scope=scope.owner,
+                scope=scope,
+                namespace=None if grant else MARK,
                 defer_capture=True,
             )
         except DocumentExtractionError as error:
             raise CaptureRejected(
                 _REJECTED_CAPTURE.get(error.code, "whatsapp_media_invalid")
             ) from None
-        except DocumentServiceError:
-            raise CaptureFailed("whatsapp_capture_failed") from None
-        if not outcome.replayed:
-            business_analytics.document_received(
-                channel="whatsapp",
-                business_id=scope.owner.space_id,
-                user_id=owner_id,
-                media_type=media_type,
-                size_bytes=len(content),
-            )
-        return Captured(outcome.connection_id, already_held=outcome.replayed)
-
-    def prepare(self, connection: Connection | None, settlement: Settlement) -> bool:
-        """Publish the source and record its read on the fenced claim's transaction."""
-        owner_id, connection_id = (
-            settlement.destination_owner_id,
-            settlement.connection_id,
+        except DocumentServiceError as error:
+            if grant is None:
+                raise
+            raise CaptureFailed(
+                "whatsapp_capture_failed", retry_delivery=error.retryable
+            ) from None
+        return Captured(
+            outcome.connection_id,
+            already_held=outcome.replayed,
+            storage_user_id=custodian,
+            space_id=space_id(scope),
         )
-        assert owner_id is not None and connection_id is not None
-        documents, spaces = self.documents, self.spaces
-        if connection is not None:
-            documents, spaces = _documents_on_connection(documents, connection)
-        business = resolve_business_scope(spaces, owner_id)
-        if business is None:
-            raise CaptureRejected(SENDER_LINK_REVOKED)
-        scope = business.owner
-        draft = documents.get(user_id=owner_id, connection_id=connection_id, scope=scope)
+
+    def prepare(
+        self,
+        connection: Connection | None,
+        settlement: Settlement,
+        message_key: bytes,
+        *,
+        rollback: ExitStack | None = None,
+    ) -> Settlement:
+        person, custodian = settlement.destination_owner_id, settlement.storage_user_id
+        connection_id = settlement.connection_id
+        assert person and custodian and connection_id and settlement.sender_link_id
+        if connection is None:
+            documents = self.documents
+            grants = self.store.eligible_businesses(person)
+        else:
+            documents = self.documents.on_connection(connection)
+            grants = postgres_senders(connection).eligible_businesses(person)
+        scope = scope_of(settlement.space_id)
+        draft = documents.get(user_id=custodian, connection_id=connection_id, scope=scope)
+        if isinstance(scope, BusinessSpace):
+            reachable = any(
+                g.space_id == scope.space_id and g.owner_id == custodian for g in grants
+            )
+            if reachable and settlement.previous_business_copy:
+                return settlement
+            if reachable and len(grants) == 1:
+                try:
+                    return self._publish_business(
+                        documents, connection, settlement, draft, scope
+                    )
+                except _BusinessAuthorizationLost:
+                    grants = ()
+            # The staged Business is no longer the sole destination. Preserve the
+            # original bytes in the sender's partition under this same claim.
+            original = settlement.original
+            assert original is not None
+            private = documents._upload(
+                user_id=person,
+                content=original.content,
+                filename=original.filename,
+                media_type=original.media_type,
+                source_text=original.caption,
+                scope=PERSONAL,
+                consent=False,
+                proposal=None,
+                on_capture=None,
+                defer_capture=True,
+                namespace=MARK,
+            )
+            if not draft.source_available:
+                documents.hub.connections.disconnect(
+                    user_id=custodian,
+                    connection_id=connection_id,
+                    now=documents.hub.clock(),
+                )
+                documents.store.forget(user_id=custodian, connection_id=connection_id)
+            connection_id = private.connection_id
+            settlement = replace(
+                settlement,
+                storage_user_id=person,
+                space_id=None,
+                connection_id=connection_id,
+            )
+
+        previous = _private_copy(documents, person, draft.sha256)
+        if previous is not None:
+            if previous.active:
+                return replace(
+                    settlement, connection_id=previous.connection_id, duplicate=True
+                )
+            original = settlement.original
+            assert original is not None
+            if rollback is not None:
+                rollback.callback(
+                    self.documents.discard_unpublished_held_copy,
+                    user_id=person,
+                    message_key=message_key,
+                    digest=draft.sha256,
+                )
+            reopened = documents.reopen_held_delivery(
+                user_id=person,
+                previous_id=previous.held_id,
+                message_key=message_key,
+                content=original.content,
+                filename=original.filename,
+                media_type=original.media_type,
+                source_text=original.caption,
+            )
+            connection_id = reopened.connection_id
+            settlement = replace(settlement, connection_id=connection_id)
+        route_saved = (
+            bool(grants)
+            and connection is not None
+            and (
+                len(grants) == 1
+                or documents.store.get(user_id=person, connection_id=connection_id)
+                is not None
+            )
+        )
+        reading = bool(grants) and connection is not None and not route_saved
+        held = held_files(documents.store).hold(
+            user_id=person,
+            sender_link_id=settlement.sender_link_id,
+            provider_message_key=message_key,
+            connection_id=connection_id,
+            reason="no_match" if grants else "no_eligible_business",
+            now=documents.hub.clock(),
+        )
+        published = documents.publish_capture(
+            user_id=person, connection_id=connection_id, scope=PERSONAL
+        )
+        if route_saved:
+            return replace(settlement, duplicate=False, route_held_id=held.id)
+        if reading:
+            documents.queue(
+                user_id=person,
+                connection_id=connection_id,
+                consent=True,
+                expected_version=published.version,
+                scope=PERSONAL,
+            )
+            record_dispatch_preparation(documents, person, connection_id, scope=PERSONAL)
+        return replace(settlement, duplicate=False, reading=reading)
+
+    def _publish_business(
+        self,
+        documents: DocumentsService,
+        connection: Connection | None,
+        settlement: Settlement,
+        draft: DocumentDraft,
+        scope: BusinessSpace,
+    ) -> Settlement:
+        person, custodian = settlement.destination_owner_id, settlement.storage_user_id
+        assert person and custodian
+        connection_id = draft.connection_id
         staged = draft.status == "saved" and not draft.source_available
         queued = (
             draft.status == "queued"
             and draft.consent
-            and documents.store.job(user_id=owner_id, connection_id=connection_id) is None
+            and documents.store.job(user_id=custodian, connection_id=connection_id)
+            is None
         )
+        reading = False
         if draft.business_reading_consent_id is not None and (staged or queued):
-            return self._prepare_read(documents, connection, owner_id, draft, scope)
-        documents.publish_capture(
-            user_id=owner_id, connection_id=connection_id, scope=scope
+            reading = self._prepare_read(
+                documents, connection, person, custodian, draft, scope
+            )
+        else:
+            documents.publish_capture(
+                user_id=custodian, connection_id=connection_id, scope=scope
+            )
+        return replace(settlement, reading=reading, report_arrival=staged)
+
+    def route_saved(self, db: Connection, staged: Settlement) -> Settlement:
+        person, held_id = staged.destination_owner_id, staged.route_held_id
+        assert person and held_id
+        documents = self.documents.on_connection(db)
+        routed = documents.route_saved_hold(user_id=person, held_id=held_id)
+        if routed is None:
+            return staged
+        business, outcome = routed
+        return replace(
+            staged,
+            connection_id=outcome.connection_id,
+            space_id=business,
+            storage_user_id=documents.store.owner(connection_id=outcome.connection_id),
+            report_arrival=not outcome.replayed,
+            reading=outcome.status == "queued",
         )
-        return False
+
+    def file_state(self, connection_id: str) -> FileState:
+        return file_state(self.documents, connection_id)
+
+    @staticmethod
+    def report_arrival(settled: Settlement) -> None:
+        original = settled.original
+        assert original and settled.space_id and settled.destination_owner_id
+        business_analytics.document_received(
+            channel="whatsapp",
+            business_id=settled.space_id,
+            user_id=settled.destination_owner_id,
+            media_type=original.media_type,
+            size_bytes=len(original.content),
+        )
 
     def _prepare_read(
         self,
         documents: DocumentsService,
         connection: Connection | None,
+        person_id: str,
         owner_id: str,
         draft: DocumentDraft,
         scope: BusinessSpace,
@@ -183,7 +418,7 @@ class DocumentsDestination:
         connection_id = draft.connection_id
         try:
             with connection.transaction() if connection is not None else nullcontext():
-                owned = _as_owner(documents, owner_id, scope)
+                owned = documents.for_sender(person_id, scope)
                 consent = owned.business_receipt_consent
                 if (
                     consent is None
@@ -210,6 +445,14 @@ class DocumentsDestination:
                 record_dispatch_preparation(owned, owner_id, connection_id, scope=scope)
         except (ActionError, CaptureFailed, DocumentServiceError) as error:
             code = error.code
+            if code in {
+                "business_permission_denied",
+                "business_record_not_found",
+                "business_closed",
+                "document_reading_not_allowed",
+                "business_receipt_reading_off",
+            }:
+                raise _BusinessAuthorizationLost() from error
             documents.publish_capture(
                 user_id=owner_id,
                 connection_id=connection_id,
@@ -228,70 +471,23 @@ class DocumentsDestination:
             return False
         return True
 
-    async def discard(self, *, owner_id: str, connection_id: str) -> None:
-        scope = resolve_business_scope(self.spaces, owner_id)
-        if scope is None:
-            return
-        await asyncio.to_thread(
-            self.documents.hub.disconnect,
-            user_id=owner_id,
-            connection_id=connection_id,
-            scope=scope.owner,
-        )
-
-
-def _documents_on_connection(
-    documents: DocumentsService, connection: Connection
-) -> tuple[DocumentsService, SpaceStore]:
-    pool = BorrowedConnection(connection)
-    store = documents.store
-    assert isinstance(store, PostgresDocumentStore)
-    scoped = copy(documents)
-    scoped.hub = copy(documents.hub)
-    scoped.hub.connections = PostgresConnectionRepository(pool)
-    scoped.store = PostgresDocumentStore(pool, store.objects)
-    if documents.business_actions is not None:
-        scoped.business_actions = BusinessActions(
-            pool, documents.business_actions.imports
-        )
-    if documents.business_receipt_consent is not None:
-        scoped.business_receipt_consent = copy(documents.business_receipt_consent)
-        scoped.business_receipt_consent.pool = pool
-    return scoped, PostgresSpaceStore(pool)
-
-
-def _as_owner(
-    documents: DocumentsService, owner_id: str, scope: BusinessSpace
-) -> DocumentsService:
-    """The documents service the Business routes build for the signed-in owner:
-    the same hub with a sink bound to the owner's own grant. A read started by a
-    delivery has no request, so it is bound here, and only to the owner who
-    received the receipt."""
-
-    from argus.api.business_drafts import bind_to_grant
-    from argus.domain.business.contracts.authority import TrustedActor
-    from argus.domain.ingestion.reconcile.service import ReconciliationService
-
-    actions, sink = documents.business_actions, documents.hub.sink
-    if actions is None or not isinstance(sink, ReconciliationService):
-        return documents
-    context = actions.resolve_actor(
-        TrustedActor(actor_id=owner_id, actor_kind="member", space_id=scope.space_id)
-    )
-    # Only the owner who received the receipt binds the read: a grant that
-    # resolves for someone else, however capable, is not that owner.
-    if str(context.owner_id) != str(owner_id):
-        raise CaptureFailed("business_permission_denied")
-    if "prepare" not in actions.record_context(context).capabilities:
-        raise CaptureFailed("business_permission_denied")
-    return bind_to_grant(documents, documents.hub, actions, context, "prepare")[0]
+    def discard(self, db: Connection | None, staged: Settlement) -> None:
+        """Remove an unpublished draft while the settlement still holds its owner lock."""
+        user, connection_id = staged.storage_user_id, staged.connection_id
+        assert user and connection_id
+        documents = self.documents.on_connection(db) if db is not None else self.documents
+        draft = documents.store.draft(user_id=user, connection_id=connection_id)
+        if draft is not None and not draft.source_available:
+            documents.hub.connections.disconnect(
+                user_id=user, connection_id=connection_id, now=documents.hub.clock()
+            )
+            documents.store.forget(user_id=user, connection_id=connection_id)
 
 
 @dataclass(frozen=True)
 class WhatsAppRuntime:
     intake: WhatsAppIntake
     settings: WhatsAppSettings
-    receipts: AIConsentStore | None = None
 
 
 _runtime: WhatsAppRuntime | None = None
@@ -311,10 +507,10 @@ def build_whatsapp(
     *,
     documents: DocumentsService,
     spaces: SpaceStore,
+    access: AccessStore,
     store: WhatsAppStore,
     client: httpx.AsyncClient,
     app_origin: str | None = None,
-    pool=None,
 ) -> WhatsAppRuntime:
     access_token = settings.access_token.get_secret_value()
     max_bytes = load_document_extraction_settings().max_bytes
@@ -336,24 +532,23 @@ def build_whatsapp(
             graph_api_version=settings.graph_api_version,
             max_bytes=max_bytes,
         ),
-        destination=DocumentsDestination(documents, spaces),
+        destination=DocumentsDestination(documents, store),
         clock=documents.hub.clock,
         transport=transport,
         app_origin=app_origin,
         max_bytes=max_bytes,
         send_enabled=lambda: load_whatsapp_settings().replies_ready,
         reply_codec=reply_codec,
-        reply_group_wait_seconds=settings.reply_group_wait_seconds,
     )
-    receipts = receipt_consent_store(pool) if pool is not None else None
-    return WhatsAppRuntime(intake, settings, receipts)
+    return WhatsAppRuntime(intake, settings)
 
 
 def start_whatsapp(app: object) -> None:
     settings = load_whatsapp_settings()
     documents = documents_service()
     spaces = business_spaces()
-    if not settings.intake_ready or documents is None or spaces is None:
+    access = business_access()
+    if not settings.webhook_ready or documents is None or spaces is None or access is None:
         configure_whatsapp(None)
         return
     try:
@@ -368,16 +563,16 @@ def start_whatsapp(app: object) -> None:
 
             store = PostgresWhatsAppStore(pool)
         else:
-            store = InMemoryWhatsAppStore()
+            store = InMemoryWhatsAppStore(documents.hub.connections, access, eligible_sender_businesses)
         configure_whatsapp(
             build_whatsapp(
                 settings,
                 documents=documents,
                 spaces=spaces,
+                access=access,
                 store=store,
                 client=httpx.AsyncClient(),
                 app_origin=settings.app_origin,
-                pool=pool if api_state.PERSISTENCE_MODE == "supabase" else None,
             )
         )
     except Exception as exc:
@@ -398,25 +593,22 @@ def unavailable_problem(request: Request) -> HTTPException:
     )
 
 
-def whatsapp_receiving_available(scope: BusinessScope | None = None) -> bool:
-    """Receiving readiness and eligibility for the selected Business."""
+def whatsapp_receiving_available(person_id: str | None = None, space_id: str | None = None) -> bool:
+    """A preparer may open settings even while their Business setup is incomplete."""
     documents = documents_service()
     ready = bool(
         whatsapp_runtime() is not None
-        and load_whatsapp_settings().intake_ready
+        and load_whatsapp_settings().webhook_ready
         and load_document_extraction_settings().enabled
         and documents is not None
         and documents.hub is ingestion_hub()
     )
-    if not ready or scope is None:
+    if not ready or person_id is None:
         return ready
-    spaces = business_spaces()
-    destination = (
-        resolve_business_scope(spaces, scope.acting_person_id) if spaces else None
-    )
-    return bool(
-        scope.acting_as_owner and destination and destination.owner == scope.owner
-    )
+    if space_id is not None:
+        return any(g.space_id == space_id for g in eligible_sender_businesses(person_id))
+    access = business_access()
+    return bool(access and preparing_businesses(access, person_id))
 
 
 def require_whatsapp_surface(request: Request) -> WhatsAppRuntime:
@@ -464,25 +656,45 @@ def link_store() -> WhatsAppStore | None:
 
 
 @dataclass(frozen=True)
-class WhatsAppOwnerContext:
+class WhatsAppSenderContext:
     runtime: WhatsAppRuntime
-    destination_owner_id: str
+    person_id: str
+    link: SenderLink | None
 
 
-def require_whatsapp_owner(
-    request: Request,
+def _memory_tax_id(space_id: str) -> TaxId | None:
+    # Fiscal profiles are stored only in Postgres.
+    return None
+
+
+def eligible_sender_businesses(person_id: str) -> tuple[GrantedSpace, ...]:
+    return tuple(grant for grant, _ in sender_businesses_with_tax_ids(person_id))
+
+
+def sender_businesses_with_tax_ids(person_id: str) -> tuple[tuple[GrantedSpace, TaxId], ...]:
+    access = business_access()
+    documents = documents_service()
+    if access is None or documents is None:
+        return ()
+    if isinstance(access, PostgresAccessStore):
+        with access.pool.connection() as db:
+            return postgres_senders(db).with_tax_ids(person_id)
+    reading = documents.business_receipt_consent
+    if reading is None:
+        return ()
+    eligible = SenderBusinesses(
+        access, _memory_tax_id, lambda g: reading.status(g.space_id, g.owner_id)
+    ).with_tax_ids(person_id)
+    spaces = business_spaces()
+    return tuple(
+        (replace(grant, name=space.name), tax_id)
+        for grant, tax_id in eligible if spaces and (space := spaces.get(grant.space_id))
+    )
+
+
+def require_whatsapp_sender(
     runtime: WhatsAppRuntime = Depends(require_whatsapp_surface),  # noqa: B008
     context: IngestionContext = Depends(require_ingestion_context),  # noqa: B008
-) -> WhatsAppOwnerContext:
-    """Linking needs the person's Business space: captures land there.
-    WhatsApp is the owner's channel: a chosen client grant is refused."""
-
-    from argus.api.business import working_scope
-
-    spaces = business_spaces()
-    scope = working_scope(request, spaces, context.user_id) if spaces else None
-    if scope is None:
-        raise space_missing_problem(request)
-    if not whatsapp_receiving_available(scope):
-        raise unavailable_problem(request)
-    return WhatsAppOwnerContext(runtime, context.user_id)
+) -> WhatsAppSenderContext:
+    link = runtime.intake.store.destination_link(destination_owner_id=context.user_id)
+    return WhatsAppSenderContext(runtime, context.user_id, link)

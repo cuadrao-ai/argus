@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from pathlib import Path
+from importlib.resources import files
 from typing import Any, Literal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -69,7 +69,9 @@ from argus.domain.business.reporting_store import (
 from argus.domain.business.space_name import default_space_name, given_name
 
 _WORDS = json.loads(
-    Path(__file__).with_name("records_file_words.generated.json").read_text("utf-8")
+    files("cuadrao_shared")
+    .joinpath("records_file_words.generated.json")
+    .read_text("utf-8")
 )
 FileLocale = Literal["en", "es-419"]
 _DGII_TEXT = frozenset(
@@ -445,7 +447,7 @@ def _amount(text: str | None) -> Decimal | None:
 
 def _table_cell(row: ReportRecord, key: FileColumn, locale: FileLocale) -> Cell:
     if key == "counterparty":
-        return row.counterparty
+        return row.title
     if key == "counterparty_id":
         return row.counterparty_key
     if key == "fiscal_number":

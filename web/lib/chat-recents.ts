@@ -16,13 +16,8 @@ export type RecentChatGroup = {
   isPinned: boolean;
 };
 
-type ConversationProjectionOptions = Readonly<{
-  guestExpiresAt?: string | null;
-}>;
-
 export function projectConversationToRecentChat(
   conversation: Conversation,
-  options: ConversationProjectionOptions = {},
 ): HistoryItem {
   return {
     type: "chat",
@@ -34,7 +29,7 @@ export function projectConversationToRecentChat(
     pinned: conversation.pinned,
     created_at: conversation.updated_at,
     conversation_id: conversation.id,
-    expires_at: options.guestExpiresAt ?? null,
+    expires_at: null,
     ...(conversation.activity === undefined
       ? {}
       : { activity: conversation.activity }),

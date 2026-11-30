@@ -11,7 +11,7 @@ const fields: Record<string, string> = {
   covered_through: "business.dossier.field.occurred_on",
   occurred_on: "business.dossier.field.occurred_on",
   paid_on: "business.dossier.fiscal.field.paid_on",
-  withheld_on: "business.dgii.field.withheld_on",
+  withheld_on: "business.dossier.fiscal.field.withheld_on",
 };
 const object = (value: unknown): Record<string, unknown> => typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
 

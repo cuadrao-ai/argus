@@ -36,6 +36,7 @@ ALLOWLIST_ONLY = {
     **ENV,
     "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED": "false",
     "CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED": "true",
+    "CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED": "true",
 }
 CAPTCHA = "local-captcha-proof"
 GRANT = "X-Business-Grant"
@@ -112,6 +113,16 @@ def _invite(world, email: str) -> None:  # noqa: ANN001
     )
     assert given.status_code == 201, given.text
     assert [i["email"] for i in given.json()["invites"]][-1] == email
+
+
+def _waiting(world, account: Account) -> dict:  # noqa: ANN001
+    """The one invitation the person's bell lists."""
+
+    listed = world.client.get(f"{API}/business/notifications", headers=account.headers)
+    assert listed.status_code == 200, listed.text
+    [invitation] = listed.json()["items"]
+    assert invitation["business_id"] == world.space_id
+    return invitation
 
 
 def _invite_state(email: str) -> list[bool]:
@@ -289,9 +300,7 @@ def test_an_invited_accountant_is_admitted_by_the_invite_and_works_from_the_firs
     assert first.status_code == 200, first.text
     assert first.json()["spaces"] == []
     assert _grants_and_accepts(world.space_id, accountant.id) == (0, 0)
-    [invitation] = client.get(
-        f"{API}/business/invitations", headers=accountant.headers
-    ).json()
+    invitation = _waiting(world, accountant)
     accepted = client.post(
         f"{API}/business/invitations/{invitation['id']}/accept",
         headers=accountant.headers,
@@ -439,12 +448,9 @@ def test_profile_and_listing_reads_leave_invitation_pending(world) -> None:  # n
     assert _grants_and_accepts(world.space_id, accountant.id) == (0, 0)
 
 
-def test_an_invited_person_cannot_start_a_business_or_admit_anyone(world) -> None:  # noqa: ANN001
-    """Admission does not chain. A person the gate admits only through a
-    Business invitation or grant works in that Business and nowhere else: no
-    Business of their own, no invitation issued, no ownership accepted. The
-    hand-listed owner keeps every one of those powers."""
-
+def test_invite_only_admin_can_receive_ownership_and_cannot_start_a_business(
+    world: SimpleNamespace,
+) -> None:
     client, owner = world.client, world.owner
     refused = (403, "private_alpha_access_required")
     invitee = _credentials(world, "invitada")
@@ -471,9 +477,7 @@ def test_an_invited_person_cannot_start_a_business_or_admit_anyone(world) -> Non
     assert _code(start_additional(invitee)) == refused
 
     # Accepted as an editor, then promoted to admin by the owner: still nothing.
-    [invitation] = client.get(
-        f"{API}/business/invitations", headers=invitee.headers
-    ).json()
+    invitation = _waiting(world, invitee)
     accepted = client.post(
         f"{API}/business/invitations/{invitation['id']}/accept",
         headers=invitee.headers,
@@ -491,23 +495,15 @@ def test_an_invited_person_cannot_start_a_business_or_admit_anyone(world) -> Non
         headers=owner.headers,
     )
     assert promoted.status_code == 200, promoted.text
-    [upgrade] = client.get(f"{API}/business/invitations", headers=invitee.headers).json()
-    assert (
-        client.post(
-            f"{API}/business/invitations/{upgrade['id']}/accept",
-            headers=invitee.headers,
-            json={"space_id": world.space_id},
-        ).status_code
-        == 200
-    )
+    assert promoted.json()["invites"] == []
     acting = {**invitee.headers, GRANT: membership["grant_id"]}
     assert client.get(f"{API}/business/access", headers=acting).status_code == 200
 
-    # An admin admitted only by the Business issues no invitation of any kind.
+    # An Admin admitted only by the Business invites, as the role allows.
     invite_one = client.post(
         f"{API}/business/access", json={"email": outsider.email}, headers=acting
     )
-    assert _code(invite_one) == refused
+    assert invite_one.status_code == 201, invite_one.text
     invite_many = client.post(
         f"{API}/business/access/invitations",
         json={
@@ -517,7 +513,8 @@ def test_an_invited_person_cannot_start_a_business_or_admit_anyone(world) -> Non
         },
         headers=acting,
     )
-    assert _code(invite_many) == refused
+    assert invite_many.status_code == 200, invite_many.text
+    assert invite_many.json()["results"][0]["state"] == "pending"
     pending = _credentials(world, "pendiente")
     _invite(world, pending.email)
     pending_id = next(
@@ -530,16 +527,28 @@ def test_an_invited_person_cannot_start_a_business_or_admit_anyone(world) -> Non
     resent = client.post(
         f"{API}/business/access/invites/{pending_id}/resend", headers=acting
     )
-    assert _code(resent) == refused
-    assert _code(_signup(world, outsider)) == (400, "auth_signup_failed")
+    # The role allows the resend; the cooldown after the first send holds it.
+    assert _code(resent) == (429, "business_invite_resend_cooldown")
+    assert _signup(world, outsider).status_code == 200
     assert [
         i["email"]
         for i in client.get(f"{API}/business/access", headers=owner.headers).json()[
             "invites"
         ]
-    ] == [pending.email]
+    ] == [outsider.email, pending.email]
 
-    # Nor can such a person take a Business over.
+    [preview] = client.get(f"{API}/business/owned-spaces", headers=owner.headers).json()[
+        "spaces"
+    ]
+    [target] = preview["members"]
+    assert (target["grant_id"], target["eligible"], target["reason"]) == (
+        membership["grant_id"],
+        True,
+        None,
+    )
+    assert start(owner).status_code == 200
+    assert start_additional(owner).status_code == 201
+
     transfer = _post(
         world,
         f"/business/spaces/{world.space_id}/ownership-transfers",
@@ -551,18 +560,15 @@ def test_an_invited_person_cannot_start_a_business_or_admit_anyone(world) -> Non
         f"{API}/business/ownership-transfers/{transfer.json()['id']}/accept",
         headers=invitee.headers,
     )
-    assert _code(taken) == refused
-    [still_pending] = client.get(
-        f"{API}/business/ownership-transfers", headers=owner.headers
-    ).json()["transfers"]
-    assert (still_pending["id"], still_pending["status"]) == (
-        transfer.json()["id"],
-        "pending",
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["status"] == "accepted"
+    [grant] = client.get(f"{API}/business/spaces", headers=invitee.headers).json()["spaces"]
+    assert (grant["space_id"], grant["grant_id"], grant["business_role"]) == (
+        world.space_id,
+        membership["grant_id"],
+        "owner",
     )
-
-    # The hand-listed owner keeps every power.
-    assert start(owner).status_code == 200
-    assert start_additional(owner).status_code == 201
+    assert _code(start_additional(invitee)) == refused
 
 
 @pytest.fixture
@@ -615,9 +621,7 @@ def test_with_the_switch_off_only_the_allowlist_admits_the_invited_accountant(
     first = client.get(f"{API}/business/spaces", headers=accountant.headers)
     assert first.status_code == 200, first.text
     assert first.json()["spaces"] == []
-    [invitation] = client.get(
-        f"{API}/business/invitations", headers=accountant.headers
-    ).json()
+    invitation = _waiting(world, accountant)
     accepted = client.post(
         f"{API}/business/invitations/{invitation['id']}/accept",
         headers=accountant.headers,
@@ -664,17 +668,7 @@ def test_with_the_switch_off_only_the_allowlist_admits_the_invited_accountant(
         headers=owner.headers,
     )
     assert promoted.status_code == 200, promoted.text
-    [upgrade] = client.get(
-        f"{API}/business/invitations", headers=accountant.headers
-    ).json()
-    assert (
-        client.post(
-            f"{API}/business/invitations/{upgrade['id']}/accept",
-            headers=accountant.headers,
-            json={"space_id": world.space_id},
-        ).status_code
-        == 200
-    )
+    assert promoted.json()["invites"] == []
     acting = {**accountant.headers, GRANT: membership["grant_id"]}
     invited_by_admin = _credentials(world, "colega")
     invite_one = client.post(

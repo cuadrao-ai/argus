@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { GrantedSpace } from "@/lib/business-api";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
+import spanish from "@/public/locales/es-419/common.json";
 
 // Inicio and Actividad on a live Business: only what the server sends, never the local preview's samples.
 let search = "";
@@ -45,7 +46,6 @@ async function mount(query: string, overrides: Partial<BusinessDataSource> = {},
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
   const { I18nextProvider } = await import("react-i18next");
-  const spanish = (await import("@/public/locales/es-419/common.json")).default;
   const { BusinessWorkspaceProvider } = await import("@/components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
@@ -285,27 +285,32 @@ describe("Actividad failures carry a reference", () => {
 });
 
 describe("Inicio on a live Business", () => {
-  test("a Business that fails to load says so, never an endless skeleton", async () => {
-    const page = await mount("view=overview", { overview: async () => { throw Object.assign(new Error("Not found"), { status: 404, code: "business_unavailable" }); } });
+  for (const status of [403, 404]) test(`a ${status} refusal replaces Inicio with the chosen Business access line`, async () => {
+    const { getBusinessOverview } = await import("@/lib/business-api");
+    const priorFetch = globalThis.fetch;
+    const priorAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
+    process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+    globalThis.fetch = async (url, init) => {
+      if (new URL(String(url)).pathname.endsWith("/business/overview")) return Response.json({ code: "business_unavailable" }, { status });
+      return priorFetch(url, init);
+    };
     try {
-      await page.settle(() => page.host.querySelector('[data-testid="home-attention"] [role="status"]') === null && page.host.textContent?.includes("No pudimos cargar lo pendiente.") === true);
-      const card = page.host.querySelector('[data-testid="home-attention"]');
-      assert.equal(card?.querySelector('[aria-busy="true"]'), null);
-      assert.ok(card?.textContent?.includes("No pudimos cargar lo pendiente."));
-      assert.equal(card?.textContent?.includes("Reintentar"), false, "a refused Business offers no retry that cannot help");
-    } finally { await page.close(); }
+      const page = await mount("view=overview", { overview: getBusinessOverview });
+      try {
+        const line = spanish.business.lifecycle.errors.business_unavailable;
+        await page.settle(() => page.host.textContent?.includes(line) === true);
+        assert.equal(page.host.querySelector('[role="alert"]')?.textContent, line);
+        assert.equal(page.host.querySelector('[data-testid="home-overview"]'), null);
+        assert.doesNotMatch(page.host.textContent ?? "", /Reintentar/);
+      } finally { await page.close(); }
+    } finally {
+      globalThis.fetch = priorFetch;
+      if (priorAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = priorAuth;
+    }
   });
 
   const failedCard = (page: { host: HTMLElement }) => page.host.querySelector('[data-testid="home-attention"] [role="status"]') === null && page.host.textContent?.includes("No pudimos cargar lo pendiente.") === true;
   const cardReference = (page: { host: HTMLElement }) => page.host.querySelector('[data-testid="home-attention"] [data-testid="error-reference"]')?.getAttribute("title") ?? "";
-
-  test("a refused Business's failed card shows the server's request id", async () => {
-    const page = await mount("view=overview", { overview: async () => { throw Object.assign(new Error("Not found"), { status: 404, code: "business_unavailable", requestId: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" }); } });
-    try {
-      await page.settle(() => failedCard(page));
-      assert.equal(cardReference(page), "4ea79978-ce17-4853-b232-b2a72f4c9ce7");
-    } finally { await page.close(); }
-  });
 
   test("a failed card with no request id shows a generated Ref. beside Reintentar", async () => {
     const page = await mount("view=overview", { overview: async () => { throw Object.assign(new Error("Conflict"), { status: 409, code: "conflict" }); } });

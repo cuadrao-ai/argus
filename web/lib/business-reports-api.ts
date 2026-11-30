@@ -1,3 +1,5 @@
+import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
+import type { ReceiptFilePurpose } from "./business-api";
 import { z } from "zod";
 import i18n from "i18next";
 import { CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
@@ -80,15 +82,15 @@ export const purchase606Schema = z.object({ expense_type: dgiiChoiceSchema.nulla
 export const reportRecordSchema = z.object({
   row_id: z.string().min(1), draft_id: z.string().nullable(), linked_activity_ids: z.array(z.string()), revision: count,
   report_date: day.nullable(), date_basis: z.enum(["document_issue", "activity_effective"]), family: family.nullable(), stage: stage.nullable(), fiscal_data: z.enum(["complete", "missing"]).nullable().optional(), export_missing: z.string().nullable().optional(), export_missing_several: z.boolean().optional(), export_line: z.boolean().optional(),
-  ready: z.boolean(), missing: z.array(z.string()),
+  ready: z.boolean(), missing: z.array(z.string()), reasons: z.record(z.string(), z.object({ field: z.string().nullable(), words: z.string() })),
   technical_state: z.string().nullable(), workflow_blockers: z.array(z.string()), currency: z.string().nullable(), gross_amount: decimal.nullable(),
   net_amount: decimal.nullable().optional(), net_amount_source: z.enum(["read", "calculated", "edited"]).nullable().optional(), amounts_difference: decimal.nullable().optional(),
   inheritance: z.record(z.string(), z.object({ field: z.enum(["net_amount", "itbis", "legal_tip", "occurred_on", "rnc", "original_ncf"]), value: z.string().nullable(), inherited: z.boolean() })).optional(),
   itbis_amount: decimal.nullable().optional(), goods_amount: decimal.nullable().optional(), services_amount: decimal.nullable().optional(),
   recorded_amount: decimal.nullable(), recorded_currency: z.string().nullable(), proposed_amount: decimal.nullable(), money_kind: z.string(),
-  money_effect: effect, adjustment_effect: effect.nullable(), counterparty: z.string().nullable(), counterparty_key: z.string().nullable(),
+  money_effect: effect, adjustment_effect: effect.nullable(), title: z.string().nullable(), counterparty: z.string().nullable(), counterparty_key: z.string().nullable(),
   category_key: z.string(), funding_key: z.string().nullable(), funding_label: z.string().nullable(), funding_kind: z.string().nullable(),
-  has_document: z.boolean(), personal: z.boolean().optional(), dgii_606: purchase606Schema.nullable().optional(), document_kind: documentKind, fiscal_classification: z.string(), fiscal_number: z.string().nullable(),
+  attachment_count: z.number().int().nonnegative(), has_document: z.boolean(), personal: z.boolean().optional(), dgii_606: purchase606Schema.nullable().optional(), document_kind: documentKind, fiscal_classification: z.string(), fiscal_number: z.string().nullable(),
   note: z.string().nullable(), settlement_status: z.string().nullable(), dependency_fingerprint: z.string(),
   can_edit_note: z.boolean().optional(), can_append_supporting: z.boolean().optional(), annotation_unavailable_reason: z.string().nullable().optional(), attachment_sources: z.array(reportAttachmentSourceSchema).optional(),
 });
@@ -140,7 +142,8 @@ export class ReportScopeChanged extends Error {
   constructor() { super("Business report scope changed"); }
 }
 
-async function request<T>(scope: ReportScope, path: string, options: RequestInit, consume: (response: Response) => Promise<T>): Promise<T> {
+async function request<T>(scope: ReportScope, path: string, options: RequestInit, consume: (response: Response) => Promise<T>, businessRead?: BusinessReadScope): Promise<T> {
+  const report = businessRead && onBusinessReadFailure(businessRead, scope.grantId);
   const generation = browserAuthGeneration();
   let selectionChanged = false;
   const unsubscribe = subscribeChosenGrant(() => { if (getChosenGrant() !== scope.grantId) selectionChanged = true; });
@@ -166,6 +169,7 @@ async function request<T>(scope: ReportScope, path: string, options: RequestInit
       error.status = response.status;
       error.code = String(detail.code ?? body.code ?? "unknown");
       error.requestId = serverRequestId(response, body);
+      report?.(error);
       throw error;
     }
     const value = await consume(response);
@@ -174,12 +178,12 @@ async function request<T>(scope: ReportScope, path: string, options: RequestInit
   } finally { unsubscribe(); }
 }
 
-async function json<T>(scope: ReportScope, path: string, schema: z.ZodType<T>, options: RequestInit = {}): Promise<T> {
-  return request(scope, path, options, async (response) => schema.parse(await response.json()));
+async function json<T>(scope: ReportScope, path: string, schema: z.ZodType<T>, options: RequestInit = {}, businessRead?: BusinessReadScope): Promise<T> {
+  return request(scope, path, options, async (response) => schema.parse(await response.json()), businessRead);
 }
 
 export async function queryBusinessReport(scope: ReportScope, report: ReportRequest, signal?: AbortSignal): Promise<ReportAnswer> {
-  return json(scope, "/business/reports/query", reportAnswerSchema, { method: "POST", body: JSON.stringify(reportRequestSchema.parse(report)), signal });
+  return json(scope, "/business/reports/query", reportAnswerSchema, { method: "POST", body: JSON.stringify(reportRequestSchema.parse(report)), signal }, "collection");
 }
 /** One file column: `required` ones are always in the file. */
 const exportColumnSchema = z.object({ key: z.string(), label_key: z.string(), required: z.boolean(), shown: z.boolean() });
@@ -207,7 +211,7 @@ const FILE_TYPES = new Set(["application/vnd.openxmlformats-officedocument.sprea
 const fileLanguage = () => ({ "Accept-Language": (i18n.resolvedLanguage || i18n.language)?.startsWith("en") ? "en" : "es-419" });
 
 export function previewRecordsExport(scope: ReportScope, report: ReportRequest, signal?: AbortSignal): Promise<ExportPreview> {
-  return json(scope, "/business/reports/export/preview", exportPreviewSchema, { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report) }), signal });
+  return json(scope, "/business/reports/export/preview", exportPreviewSchema, { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report) }), signal }, "resource");
 }
 export async function downloadRecordsExport(scope: ReportScope, report: ReportRequest, choice: RecordsExportChoice, signal?: AbortSignal): Promise<RecordsExportFile> {
   return request(scope, "/business/reports/export", { method: "POST", headers: fileLanguage(), body: JSON.stringify({ report: reportRequestSchema.parse(report), ...choice }), signal }, async (response) => {
@@ -218,10 +222,10 @@ export async function downloadRecordsExport(scope: ReportScope, report: ReportRe
     const filename = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(disposition)?.[1];
     if (!FILE_TYPES.has(type) || !filename) throw new Error("Invalid Registros export file");
     return { blob: await response.blob(), filename };
-  });
+  }, "resource");
 }
 export function listBusinessReportViews(scope: ReportScope, signal?: AbortSignal): Promise<SavedReportView[]> {
-  return json(scope, "/business/report-views", z.array(savedReportViewSchema), { signal });
+  return json(scope, "/business/report-views", z.array(savedReportViewSchema), { signal }, "resource");
 }
 const viewWriteSchema = z.strictObject({ name: viewName, recipe: reportRecipeSchema });
 export type ReportViewWrite = z.infer<typeof viewWriteSchema>;
@@ -262,8 +266,8 @@ export type CurrentNoteCommand = { draftId: string; expectedVersion: number; not
 export type SupportingFileCommand = { draftId: string; expectedVersion: number; file: File; key: string };
 export type SupportingFileLinkCommand = Omit<SupportingFileCommand, "file"> & { sourceId: string };
 const annotationKey = z.string().min(1).max(80);
-export function downloadBusinessReportAttachment(scope: ReportScope, receiptId: string, signal?: AbortSignal): Promise<Blob> {
-  return request(scope, `/business/receipts/${encodeURIComponent(z.string().uuid().parse(receiptId))}/source`, { signal }, (response) => response.blob());
+export function fetchBusinessReportAttachment(scope: ReportScope, receiptId: string, purpose: ReceiptFilePurpose, signal?: AbortSignal): Promise<Blob> {
+  return request(scope, `/business/receipts/${encodeURIComponent(z.string().uuid().parse(receiptId))}/${purpose}`, { signal }, (response) => response.blob(), "resource");
 }
 export async function setBusinessReportCurrentNote(scope: ReportScope, command: CurrentNoteCommand, signal?: AbortSignal): Promise<NoteMutationAnswer> {
   const id = z.string().uuid().parse(command.draftId);

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import { loginWithEmail, signupWithEmail } from "../lib/argus-api";
-import { registerGuestAccount } from "../lib/guest-api";
 import { requestPasswordRecovery } from "../lib/auth-security";
 
 const root = join(import.meta.dir, "..");
@@ -128,63 +127,6 @@ describe("password auth CAPTCHA and confirmation contract", () => {
     expect(result.needsEmailConfirmation).toBe(false);
   });
 
-  test("guest signup prepares the durable handoff before calling provider signup", async () => {
-    const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const path = new URL(String(input)).pathname;
-      requests.push({
-        path,
-        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
-      });
-      if (path.endsWith("/auth/guest/handoffs")) {
-        return new Response(
-          JSON.stringify({
-            handoff_id: "handoff-1",
-            expires_at: "2026-08-19T12:00:00Z",
-          }),
-          { status: 201, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return successfulJson({ user: { id: "user-1" }, session: null });
-    }) as typeof globalThis.fetch;
-
-    const result = await registerGuestAccount({
-      email: "alpha@example.com",
-      password: "password123",
-      language: "es-419",
-      display_name: "Alex",
-      source_conversation_id: "conversation-1",
-      pending_action: {
-        reason: "keep_history",
-        conversation_id: "conversation-1",
-        action_id: "keep-1",
-      },
-    });
-
-    expect(requests.map((request) => request.path)).toEqual([
-      "/api/v1/auth/guest/handoffs",
-      "/api/v1/auth/guest/signup",
-    ]);
-    expect(requests[0]?.body).toEqual({
-      handoff_kind: "new_account_signup",
-      destination_email: "alpha@example.com",
-      source_conversation_id: "conversation-1",
-      pending_action: {
-        reason: "keep_history",
-        conversation_id: "conversation-1",
-        action_id: "keep-1",
-      },
-    });
-    expect(requests[1]?.body).toMatchObject({
-      email: "alpha@example.com",
-      password: "password123",
-      language: "es-419",
-      display_name: "Alex",
-      captcha_token: "argus-local-browser-qa",
-    });
-    expect(result.needsEmailConfirmation).toBe(true);
-  });
-
   test("password login acquires a CAPTCHA token at the shared API boundary", async () => {
     let body: Record<string, unknown> | null = null;
     globalThis.fetch = (async (_input, init) => {
@@ -210,8 +152,8 @@ describe("password auth CAPTCHA and confirmation contract", () => {
 
   async function assertProductionAuthModuleProvenance() {
     const libDir = join(import.meta.dir, "..", "lib");
-    const guestCaptchaPath = fileURLToPath(
-      new URL(await import.meta.resolve("../lib/guest-captcha.ts"), import.meta.url),
+    const captchaPath = fileURLToPath(
+      new URL(await import.meta.resolve("../lib/auth-captcha.ts"), import.meta.url),
     );
     const argusApiPath = fileURLToPath(
       new URL(await import.meta.resolve("../lib/argus-api.ts"), import.meta.url),
@@ -222,7 +164,7 @@ describe("password auth CAPTCHA and confirmation contract", () => {
         import.meta.url,
       ),
     );
-    expect(guestCaptchaPath).toBe(join(libDir, "guest-captcha.ts"));
+    expect(captchaPath).toBe(join(libDir, "auth-captcha.ts"));
     expect(argusApiPath).toBe(join(libDir, "argus-api.ts"));
     expect(passwordAuthPath).toBe(join(libDir, "password-auth-request.ts"));
   }
@@ -428,7 +370,6 @@ describe("password auth CAPTCHA and confirmation contract", () => {
       "captcha_unavailable",
     );
     expect((error as Error).message).not.toContain("Turnstile");
-    expect((error as Error).message).not.toContain("Guest");
   });
 
   test("recovery CAPTCHA failure stops before the request is sent", async () => {
@@ -493,14 +434,6 @@ describe("password auth CAPTCHA and confirmation contract", () => {
     expect(form).toContain('data-testid="auth-check-email"');
     expect(form).toContain("captcha_unavailable");
     expect(en.auth.signup.confirmation_title).toBe("Check your email");
-    expect(en.auth.errors.captcha_unavailable).toBe(
-      "This browser didn’t pass the security check. Open Cuadrao in a regular browser, or reload the page.",
-    );
     expect(es.auth.signup.confirmation_title).toBe("Revisa tu correo");
-    expect(es.auth.errors.captcha_unavailable).toBe(
-      "Este navegador no pasó la verificación de seguridad. Abre Cuadrao en un navegador normal, o actualiza la página.",
-    );
-    expect(en.auth.errors.captcha_unavailable).not.toMatch(/try again/i);
-    expect(es.auth.errors.captcha_unavailable).not.toMatch(/int[eé]ntalo de nuevo/i);
   });
 });

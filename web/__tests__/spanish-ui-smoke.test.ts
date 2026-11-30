@@ -39,7 +39,6 @@ describe("Spanish UI Smoke Harness", () => {
     "chat.confirmation.contribution_periods.biweekly",
     "chat.confirmation.contribution_periods.monthly",
     "chat.confirmation.contribution_periods.quarterly",
-    "settings.title",
     "settings.profile.title",
     "settings.profile.delete_account",
     "settings.app.language",
@@ -52,23 +51,16 @@ describe("Spanish UI Smoke Harness", () => {
     "settings.logout",
     "settings.search_language",
     "settings.no_languages",
-    "settings.languages.en",
-    "settings.languages.es-419",
     "command_palette.ledger.decision_filters",
     "command_palette.ledger.no_saved_ideas",
     "chat.result_followup.headings.general",
     "chat.result_followup.headings.next_experiment",
     "chat.history.pinned",
-    "guest.shell.sign_in",
-    "guest.shell.settings",
-    "guest.shell.language",
-    "guest.shell.feedback",
   ];
 
   const requiredSpanishStaticValues = {
-    "auth.login.email_placeholder": "Correo electrónico",
+    "auth.access_request.email_label": "Correo electrónico",
     "auth.login.password_placeholder": "Contraseña",
-    "auth.login.subtitle": "Inicia sesión para continuar",
     "auth.login.loading": "Iniciando sesión...",
     "auth.password.show": "Mostrar contraseña",
     "auth.password.hide": "Ocultar contraseña",
@@ -80,7 +72,6 @@ describe("Spanish UI Smoke Harness", () => {
     "settings.sidebar.collapsed": "Solo iconos",
     "settings.sidebar.hover": "Al pasar el cursor",
     "settings.sidebar.close": "Cerrar modal de preferencias de la barra lateral",
-    "guest.shell.language": "Idioma",
   };
 
   function readLocale(localePath: string) {

@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 from argus.api.whatsapp import DocumentsDestination
+from argus.domain.business.access import AccessStore, PostgresAccessStore
 from argus.domain.business.scope import resolve_business_scope
 from argus.domain.business.spaces import SpaceStore
 from argus.domain.ingestion.documents.service import DocumentsService
@@ -29,10 +30,17 @@ from argus.domain.ingestion.whatsapp.intake import (
 )
 from argus.domain.ingestion.whatsapp.media import GraphMedia
 from argus.domain.ingestion.whatsapp.payload import parse_delivery
+from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
 from argus.domain.ingestion.whatsapp.store import Settlement
+from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.domain.owner_scope import PERSONAL, BusinessSpace
 
+from tests.ingestion.whatsapp_link_support import (
+    ENGLISH_NOTICE,
+    NOTICE,
+    prepare_phone_business,
+)
 from tests.ingestion.whatsapp_support import (
     ALICE_PHONE,
     BOB_PHONE,
@@ -42,6 +50,7 @@ from tests.ingestion.whatsapp_support import (
     RECEIPT_PNG,
     SENDER_KEY,
     STRANGER_PHONE,
+    ExpiringBudget,
     FakeGraph,
     Media,
     RecordingTransport,
@@ -89,7 +98,10 @@ class World:
         await self.intake.handle(parse_delivery(raw, phone_number_id=PHONE_NUMBER_ID))
 
     def issue(self, owner: str, language: str = "es-419"):  # noqa: ANN201
-        return self.intake.issue_code(destination_owner_id=owner, reply_language=language)
+        return self.intake.issue_code(
+            destination_owner_id=owner, reply_language=language,
+            disclosure=NOTICE if language == "es-419" else ENGLISH_NOTICE,
+        )
 
     async def link(self, owner: str, phone: str, language: str = "es-419") -> None:
         issued = self.issue(owner, language)
@@ -127,9 +139,13 @@ def build_world(
     alice: str,
     bob: str,
     spaces: SpaceStore,
+    access: AccessStore,
 ) -> World:
     for owner in (alice, bob):
-        spaces.create(owner, "Mi negocio")
+        space, _ = spaces.create(owner, "Mi negocio")
+        access.ensure_owner_grant(space.id, owner)
+        if isinstance(access, PostgresAccessStore):
+            prepare_phone_business(access.pool, space.id, owner)
     graph, transport = FakeGraph(), RecordingTransport()
     # A key per world keeps message digests unique across runs on a shared database.
     keys = WhatsAppKeys(f"{SENDER_KEY}-{uuid4()}")
@@ -142,7 +158,7 @@ def build_world(
             graph_api_version="v23.0",
             max_bytes=MAX_BYTES,
         ),
-        destination=DocumentsDestination(documents, spaces),
+        destination=DocumentsDestination(documents, store),
         clock=clock,
         transport=transport,
         app_origin=ORIGIN,
@@ -189,10 +205,8 @@ async def linked_image_is_saved_unqueued_and_replay_converges(world: World) -> N
     }
     assert world.store.captured_connections(destination_owner_id=world.bob) == set()
     assert RefusingExtractor.calls == 0
-    assert world.transport.bodies()[-1] == (
-        f"Recibido. Revísalo aquí: {ORIGIN}/biz?receipt={connection_id}"
-    )
-    assert len(world.transport.sent) == 2
+    assert world.transport.read_ids() == ["wamid.CASE-IMAGE"]
+    assert len(world.transport.bodies()) == 1
     assert world.graph.hosts() == {"graph.facebook.com", "lookaside.fbsbx.com"}
 
 
@@ -383,6 +397,23 @@ async def a_sender_only_reaches_its_own_destination(world: World) -> None:
     )
 
 
+async def a_capture_keeps_its_link_after_the_number_changes_hands(world: World) -> None:
+    await world.link(world.alice, ALICE_PHONE)
+    world.graph.media["700000000000180"] = Media(RECEIPT_PNG, "image/png")
+    await world.deliver(image("700000000000180", "wamid.ORIGINAL"))
+    original = world.record("wamid.ORIGINAL").sender_link_id
+    assert original is not None
+
+    world.store.revoke(destination_owner_id=world.alice, now=world.clock())
+    await world.link(world.bob, ALICE_PHONE)
+    await world.deliver(image("700000000000180", "wamid.NEW-PERSON"))
+
+    assert world.record("wamid.ORIGINAL").sender_link_id == original
+    later = world.record("wamid.NEW-PERSON")
+    assert later.destination_owner_id == world.bob
+    assert later.sender_link_id is not None and later.sender_link_id != original
+
+
 async def revoke_and_relink(world: World) -> None:
     await world.link(world.alice, ALICE_PHONE)
     assert world.store.revoke(destination_owner_id=world.alice, now=world.clock())
@@ -405,16 +436,14 @@ async def english_owner_gets_english_only(world: World) -> None:
     world.graph.media["700000000000115"] = Media(RECEIPT_PNG, "image/png")
     await world.deliver(image("700000000000115", "wamid.CASE-ENGLISH"))
     await world.deliver(image("700000000000115", "wamid.CASE-ENGLISH-AGAIN"))
-    [connection_id] = world.captures(world.alice)
-    link = f"{ORIGIN}/biz?receipt={connection_id}"
+    assert len(world.captures(world.alice)) == 1
+    assert world.transport.read_ids() == ["wamid.CASE-ENGLISH"]
     assert world.transport.bodies() == [
-        "Done, this WhatsApp is connected. Send a photo or PDF of your receipts here.",
-        f"Received. Review it here: {link}",
-        f"We already had this one. Review it here: {link}",
+        "Done, this WhatsApp is connected. Send a photo or PDF of your invoices here."
     ]
 
 
-async def same_bytes_in_a_new_message_get_the_duplicate_reply(world: World) -> None:
+async def same_bytes_in_a_new_message_keep_one_file_and_read_status(world: World) -> None:
     await world.link(world.alice, ALICE_PHONE)
     world.graph.media["700000000000116"] = Media(RECEIPT_PNG, "image/png")
     await world.deliver(image("700000000000116", "wamid.CASE-FIRST-COPY"))
@@ -422,14 +451,11 @@ async def same_bytes_in_a_new_message_get_the_duplicate_reply(world: World) -> N
     await world.deliver(image("700000000000116", "wamid.CASE-SECOND-COPY"))
 
     [connection_id] = world.captures(world.alice)
-    link = f"{ORIGIN}/biz?receipt={connection_id}"
     for message_id in ("wamid.CASE-FIRST-COPY", "wamid.CASE-SECOND-COPY"):
         record = world.record(message_id)
         assert (record.status, record.connection_id) == ("captured", connection_id)
-    assert world.transport.bodies()[1:] == [
-        f"Recibido. Revísalo aquí: {link}",
-        f"Ya lo teníamos. Revísalo aquí: {link}",
-    ]
+    assert world.transport.bodies()[1:] == []
+    assert world.transport.read_ids() == ["wamid.CASE-FIRST-COPY"]
 
 
 async def a_live_claim_blocks_a_concurrent_redelivery(world: World) -> None:
@@ -526,7 +552,6 @@ async def slow_processing_times_out_as_failed_and_recovers(world: World) -> None
     await world.link(world.alice, ALICE_PHONE)
     world.graph.media["700000000000113"] = Media(RECEIPT_PNG, "image/png")
     started, cancelled = asyncio.Event(), asyncio.Event()
-    bounded = intake_module._bounded
 
     class Stalled:
         async def fetch(self, media_id: str):  # noqa: ANN202
@@ -536,21 +561,9 @@ async def slow_processing_times_out_as_failed_and_recovers(world: World) -> None
             finally:
                 cancelled.set()
 
-    async def expire_after_fetch_starts(task: asyncio.Task, timeout: float) -> Settlement:
-        assert timeout == world.intake.processing_seconds
-        entered = asyncio.create_task(started.wait())
-        try:
-            await asyncio.wait({task, entered}, return_when=asyncio.FIRST_COMPLETED)
-            if task.done():
-                return task.result()
-            return await bounded(task, timeout=0)
-        finally:
-            entered.cancel()
-            await asyncio.gather(entered, return_exceptions=True)
-
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(world.intake, "media", Stalled())
-        patch.setattr(intake_module, "_bounded", expire_after_fetch_starts)
+        patch.setattr(intake_module, "_bounded", ExpiringBudget(started))
         with pytest.raises(asyncio.TimeoutError):
             await world.deliver(image("700000000000113", "wamid.CASE-SLOW"))
     assert cancelled.is_set()
@@ -592,11 +605,18 @@ async def no_reply_outside_the_service_window(world: World) -> None:
     )
     assert world.record("wamid.CASE-OLD-MESSAGE").status == "captured"
     assert len(world.transport.sent) == replies
+    world.graph.media["700000000000114"] = Media(RECEIPT_PNG + b"recent", "image/png")
     await world.deliver(
         image("700000000000114", "wamid.CASE-RECENT"),
         sent_at=world.clock.now - SERVICE_WINDOW + timedelta(minutes=1),
     )
-    assert len(world.transport.sent) == replies + 1
+    # Reactions are kept on Postgres only; this world's Business does not read.
+    reacted = isinstance(world.store, PostgresWhatsAppStore)
+    assert world.transport.sent[replies:] == [
+        {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.CASE-RECENT"},
+        *[reaction_payload(to=ALICE_PHONE, message_id="wamid.CASE-RECENT", emoji="✅")]
+        * reacted,
+    ]
 
 
 FORWARDED = (
@@ -771,6 +791,12 @@ async def a_number_linked_after_the_revoke_keeps_no_capture(world: World) -> Non
     )
 
 
+async def the_same_number_relinked_mid_capture_cannot_settle_the_old_delivery(world: World) -> None:
+    await _revoke_while_capturing(
+        world, "es-419", "700000000000143", "wamid.SAME-NUMBER-NEW-LINK", ALICE_PHONE
+    )
+
+
 async def a_linked_sender_text_is_never_a_link_attempt(world: World) -> None:
     await world.link(world.alice, ALICE_PHONE, "en")
     other = world.issue(world.bob)
@@ -789,9 +815,7 @@ async def a_linked_sender_text_is_never_a_link_attempt(world: World) -> None:
     link = world.store.destination_link(destination_owner_id=world.alice)
     assert link.last4 == "1234"
     assert world.store.destination_link(destination_owner_id=world.bob) is None
-    assert set(world.transport.bodies()[-3:]) == {
-        f"We only take receipts here. For everything else use Cuadrao: {ORIGIN}/biz"
-    }
+    assert world.transport.bodies()[1:] == []
 
 
 async def an_unlinked_sender_links_with_a_code_anywhere_in_the_text(
@@ -893,7 +917,7 @@ async def media_urls_off_the_meta_allowlist_are_never_fetched(world: World) -> N
     assert world.captures(world.alice) == []
 
 
-async def voice_audio_and_stickers_get_one_unsupported_reply(world: World) -> None:
+async def unsupported_messages_record_their_type_and_wait_for_the_worker(world: World) -> None:
     await world.link(world.alice, ALICE_PHONE, "en")
     for number, kind in enumerate(("audio", "sticker", "video")):
         body = fixture("audio_message.json", id=f"wamid.CASE-KIND-{number}", type=kind)
@@ -907,9 +931,8 @@ async def voice_audio_and_stickers_get_one_unsupported_reply(world: World) -> No
     await world.deliver(
         fixture("audio_message.json", id="wamid.CASE-KIND-0", type="audio")
     )
-    unsupported = "We can't take voice notes, audio, stickers or videos yet."
-    sent = [body for body in world.transport.bodies() if unsupported in body]
-    assert len(sent) == 3
+    assert world.transport.bodies()[1:] == []
+    assert world.transport.read_ids() == []
     assert world.captures(world.alice) == []
 
     before = len(world.transport.sent)
@@ -936,6 +959,7 @@ CASES = (
     oversize_and_unsupported_media_are_rejected,
     expired_media_fails_then_recovers_on_redelivery,
     a_sender_only_reaches_its_own_destination,
+    a_capture_keeps_its_link_after_the_number_changes_hands,
     revoke_and_relink,
     a_live_claim_blocks_a_concurrent_redelivery,
     redelivery_during_a_live_claim_asks_for_retry,
@@ -943,11 +967,12 @@ CASES = (
     slow_processing_times_out_as_failed_and_recovers,
     revoking_also_ends_unused_codes,
     no_reply_outside_the_service_window,
-    same_bytes_in_a_new_message_get_the_duplicate_reply,
+    same_bytes_in_a_new_message_keep_one_file_and_read_status,
     forwarded_and_captioned_messages_capture_like_a_direct_send,
-    voice_audio_and_stickers_get_one_unsupported_reply,
+    unsupported_messages_record_their_type_and_wait_for_the_worker,
     a_caption_is_kept_verbatim_as_source_text,
     a_link_revoked_before_settling_keeps_no_capture,
+    the_same_number_relinked_mid_capture_cannot_settle_the_old_delivery,
     a_link_revoked_before_settling_stays_silent_in_english,
     a_number_linked_after_the_revoke_keeps_no_capture,
     a_linked_sender_text_is_never_a_link_attempt,

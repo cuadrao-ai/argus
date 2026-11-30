@@ -33,7 +33,7 @@ beforeAll(() => {
     if (path.endsWith("/account/delete")) return deletionReply();
     if (path.endsWith("/feedback")) return feedbackReply();
     if (path.endsWith("/business/owned-spaces")) {
-      return Response.json({ spaces: owned(3).map((business, index) => ({ space_id: business.business_id, name: business.business_name, grant_id: `10000000-0000-4000-8000-00000000000${index}`, member_count: 0, reopen_until: "2026-12-20T17:45:00Z", export_windows: [], members: [] })) });
+      return Response.json({ spaces: owned(3).map((business, index) => ({ space_id: business.business_id, name: business.business_name, grant_id: `10000000-0000-4000-8000-00000000000${index}`, has_other_owner: false, member_count: 0, reopen_until: "2026-12-20T17:45:00Z", export_windows: [], members: [] })) });
     }
     return Response.json({ user: { id: "cuenta-owner", display_name: "Ana Morel", email: "ana@example.test", language: "es-419" }, account_kind: "registered", available: false });
   }) as typeof fetch;
@@ -107,7 +107,7 @@ test("clear: the server's yes shows the one-line note beside an enabled Eliminar
   await openCuenta();
   assert.equal(calls.filter((call) => call.path.endsWith("/account/deletion")).length, 1, "Cuenta asks the server as it opens");
   assert.ok(text().includes(spanish.settings.profile.delete_account_note));
-  const remove = button(copy.confirm);
+  const remove = button(spanish.settings.profile.delete_account);
   assert.ok(remove && !remove.disabled);
   assert.equal(document.querySelector('[data-testid="account-deletion-pending"]'), null);
   assert.equal(text().includes("Zona de peligro"), false);
@@ -122,7 +122,7 @@ for (const count of [1, 3, 8]) {
     const pending = document.querySelector('[data-testid="account-deletion-pending"]')?.textContent ?? "";
     assert.ok(pending.includes(count === 1 ? "1 negocio por resolver" : `${count} negocios por resolver`), pending);
     assert.ok(text().includes(copy.business_owner));
-    assert.equal(buttons(copy.confirm).length, 0, "never a disabled delete button while blocked");
+    assert.equal(buttons(spanish.settings.profile.delete_account).length, 0, "never a disabled delete button while blocked");
     assert.equal(text().includes(spanish.settings.profile.delete_account_note), false);
     assert.equal(ownedRows().length, Math.min(count, 3));
     assert.equal(Boolean(button(`Ver los ${count} negocios`)), count > 3);
@@ -162,7 +162,7 @@ test("an owned row selects that Business, then leaves for its Negocio settings",
 test("lifecycle off: Solicitar eliminación files the support request and says so in its place", async () => {
   answer = { allowed: false, blockers: owned(3), notices: [] };
   const act = await openCuenta({ lifecycleControls: false });
-  assert.equal(buttons(copy.confirm).length, 0);
+  assert.equal(buttons(spanish.settings.profile.delete_account).length, 0);
   await act(async () => button(copy.request_support)!.click());
   await settle(act);
   assert.deepEqual(calls.filter((call) => call.path.endsWith("/account/deletion/request")).map((call) => call.method), ["POST"]);
@@ -173,7 +173,7 @@ test("lifecycle off: Solicitar eliminación files the support request and says s
 
 test("confirmation: in the pane, Cancelar has focus, and both buttons share one size", async () => {
   const act = await openCuenta();
-  await act(async () => button(copy.confirm)!.click());
+  await act(async () => button(spanish.settings.profile.delete_account)!.click());
   assert.equal(document.querySelector('[role="dialog"][aria-modal="true"] [role="dialog"]'), null, "no alert over the window");
   assert.ok(text().includes(copy.body));
   assert.ok(text().includes(copy.signs_out_now));
@@ -188,14 +188,14 @@ test("confirmation: in the pane, Cancelar has focus, and both buttons share one 
   assert.ok(document.querySelector('[data-testid="settings-window-back"]'), "the header has the arrow back");
   await act(async () => cancel.click());
   assert.ok(text().includes(spanish.settings.profile.delete_account_note), "Cancelar returns to Cuenta");
-  assert.equal(document.activeElement, button(copy.confirm));
+  assert.equal(document.activeElement, button(spanish.settings.profile.delete_account));
 });
 
 test("confirming runs the existing deletion and keeps its in-progress answer", async () => {
   let deleted = 0;
   const act = await openCuenta({ onAccountDeleted: () => { deleted += 1; } });
-  await act(async () => button(copy.confirm)!.click());
-  await act(async () => buttons(copy.confirm).at(-1)!.click());
+  await act(async () => button(spanish.settings.profile.delete_account)!.click());
+  await act(async () => buttons(spanish.settings.profile.delete_account).at(-1)!.click());
   await settle(act);
   assert.deepEqual(calls.filter((call) => call.path.endsWith("/account/delete")).map((call) => call.method), ["POST"]);
   assert.equal(deleted, 1, "the session ends on the result");
@@ -219,8 +219,8 @@ test("Ajustes lists one Cuenta section; Cerrar sesión signs out and closing aft
   await settle(act);
   assert.equal(calls.filter((call) => call.path.endsWith("/account/deletion")).length, 1);
 
-  await act(async () => button(copy.confirm)!.click());
-  await act(async () => buttons(copy.confirm).at(-1)!.click());
+  await act(async () => button(spanish.settings.profile.delete_account)!.click());
+  await act(async () => buttons(spanish.settings.profile.delete_account).at(-1)!.click());
   await settle(act);
   assert.deepEqual(logouts, [{ afterAccountDeletion: true }]);
   await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="settings-window-close"]')!.click());
@@ -257,7 +257,7 @@ test("a check that could not run shows its reference and Reintentar, never Elimi
   const act = await mount(<AccountSettings profile={null} avatar={{ className: "", style: undefined }} profileLanguage="es-419" lifecycleControls onLogout={() => undefined} onLeave={() => undefined} onAccountDeleted={() => undefined} onClose={() => undefined} />);
   assert.ok(text().includes(spanish.business.lifecycle.deletion.failed));
   assert.ok(text().includes("ref-503-cuenta"));
-  assert.equal(buttons(copy.confirm).length, 0);
+  assert.equal(buttons(spanish.settings.profile.delete_account).length, 0);
   await act(async () => button(spanish.common.retry)!.click());
   await settle(act);
   assert.ok(text().includes("1 negocio por resolver"));
@@ -266,10 +266,10 @@ test("a check that could not run shows its reference and Reintentar, never Elimi
 test("a closed Business inside its reopen window is a warning in the confirmation, never a block", async () => {
   answer = { allowed: true, blockers: [], notices: [{ kind: "closed_business", business_id: "00000000-0000-4000-8000-0000000000aa", business_name: "Colmado Rosa", purge_at: "2026-11-20T17:45:00Z" }] };
   const act = await openCuenta();
-  await act(async () => button(copy.confirm)!.click());
+  await act(async () => button(spanish.settings.profile.delete_account)!.click());
   assert.ok(text().includes("Colmado Rosa está cerrado. Si borras tu cuenta, nadie podrá reabrirlo"));
   assert.ok(text().includes("hora de RD"));
-  assert.equal(buttons(copy.confirm).at(-1)!.disabled, false);
+  assert.equal(buttons(spanish.settings.profile.delete_account).at(-1)!.disabled, false);
 });
 
 const REPLIES = {
@@ -292,8 +292,8 @@ for (const width of [390, 800, 1280]) {
         await act(async () => button("Ajustes")!.click());
         await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="settings-nav-account"]')!.click());
         await settle(act);
-        await act(async () => button(copy.confirm)!.click());
-        await act(async () => buttons(copy.confirm).at(-1)!.click());
+        await act(async () => button(spanish.settings.profile.delete_account)!.click());
+        await act(async () => buttons(spanish.settings.profile.delete_account).at(-1)!.click());
         await settle(act);
         assert.ok(text().includes(expected.copy));
         assert.deepEqual(logouts, expected.logouts);
@@ -333,8 +333,8 @@ test("unavailable: off here and the ticket failed, so the confirmation offers Es
   deletionReply = OFF_HERE;
   feedbackReply = () => Response.json({ detail: "down" }, { status: 500 });
   const act = await openCuenta();
-  await act(async () => button(copy.confirm)!.click());
-  await act(async () => buttons(copy.confirm).at(-1)!.click());
+  await act(async () => button(spanish.settings.profile.delete_account)!.click());
+  await act(async () => buttons(spanish.settings.profile.delete_account).at(-1)!.click());
   await settle(act);
   const line = [...document.querySelectorAll('[role="alert"]')].find((node) => node.textContent === copy.unavailable);
   assert.ok(line, "the unavailable line stays");
@@ -366,9 +366,9 @@ for (const [name, path] of Object.entries(NO_LINK)) {
     if (path.reply) deletionReply = path.reply;
     const act = await openCuenta({ lifecycleControls: path.lifecycleControls ?? false });
     if (path.confirm) {
-      await act(async () => button(copy.confirm)!.click());
+      await act(async () => button(spanish.settings.profile.delete_account)!.click());
       assert.equal(supportLinks().length, 0, "not in the confirmation before it runs");
-      await act(async () => buttons(copy.confirm).at(-1)!.click());
+      await act(async () => buttons(spanish.settings.profile.delete_account).at(-1)!.click());
       await settle(act);
     }
     assert.equal(supportLinks().length, 0);

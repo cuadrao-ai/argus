@@ -100,8 +100,8 @@ for (const outcome of Object.keys(replies) as (keyof typeof replies)[]) {
       let closed = 0;
       const act = await mountWindow(() => { ended += 1; }, () => { closed += 1; });
       await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="settings-nav-account"]')!.click());
-      await act(async () => button(copy.confirm).click());
-      await act(async () => button(copy.confirm).click());
+      await act(async () => button(spanish.settings.profile.delete_account).click());
+      await act(async () => button(spanish.settings.profile.delete_account).click());
       const completedCalls = [...calls];
 
       for (const width of [1280, 800, 1280]) {

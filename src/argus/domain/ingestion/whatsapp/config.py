@@ -17,6 +17,7 @@ from pydantic import AliasChoices, BeforeValidator, Field, SecretStr, Validation
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from argus.api.financial_accounts import TRUE_VALUES
+from argus.domain.ingestion.secrets import KEY_ENV, SecretBox, SecretBoxUnavailable
 
 
 def _flag(value: object) -> bool:
@@ -43,6 +44,9 @@ def _names(name: str) -> str:
 class WhatsAppSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
 
+    held_reads_per_day: int = Field(
+        default=100, ge=1, validation_alias="CUADRAO_WHATSAPP_HELD_READS_PER_DAY"
+    )
     intake_enabled: Flag = Field(default=False, validation_alias=_names("INTAKE_ENABLED"))
     outbound_enabled: Flag = Field(
         default=False, validation_alias=_names("OUTBOUND_ENABLED")
@@ -65,31 +69,36 @@ class WhatsAppSettings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("CUADRAO_APP_ORIGIN", "ARGUS_APP_ORIGIN"),
     )
-    reply_group_wait_seconds: int = Field(
-        default=120, ge=1, le=3600, validation_alias=_names("REPLY_GROUP_WAIT_SECONDS")
-    )
     reply_daily_limit: int = Field(
         default=10, ge=1, le=100, validation_alias=_names("REPLY_DAILY_LIMIT")
     )
 
     @property
-    def intake_ready(self) -> bool:
-        return self.intake_enabled and None not in (
-            self.verify_token,
-            self.app_secret,
-            self.access_token,
-            self.sender_key,
-            self.phone_number_id,
+    def _has_transport_credentials(self) -> bool:
+        return None not in (self.access_token, self.sender_key, self.phone_number_id)
+
+    @property
+    def webhook_ready(self) -> bool:
+        return (
+            self.intake_enabled
+            and self.verify_token is not None
+            and self.app_secret is not None
+            and self._has_transport_credentials
         )
 
     @property
     def replies_ready(self) -> bool:
-        has_credentials = None not in (
-            self.access_token,
-            self.sender_key,
-            self.phone_number_id,
-        )
-        return self.intake_enabled and self.outbound_enabled and has_credentials
+        return self.intake_enabled and self.outbound_enabled and self._has_transport_credentials
+
+    @property
+    def outbound_key_ready(self) -> bool:
+        if not (self.intake_enabled and self.outbound_enabled):
+            return True
+        try:
+            SecretBox.from_env()
+        except SecretBoxUnavailable:
+            return False
+        return True
 
     @property
     def wa_me_number(self) -> str | None:
@@ -122,6 +131,18 @@ def load_whatsapp_settings() -> WhatsAppSettings:
     if not _version_ok(settings.graph_api_version):
         _warn_once("WhatsApp Graph API version is malformed; intake stays off")
         return WhatsAppSettings.model_construct(intake_enabled=False)
-    if settings.intake_enabled and not settings.intake_ready:
-        _warn_once("WhatsApp intake is enabled without its credentials; it stays off")
     return settings
+
+
+def validate_whatsapp_startup(*, webhook: bool) -> None:
+    settings = load_whatsapp_settings()
+    if not settings.intake_enabled:
+        return
+    if webhook and not settings.webhook_ready:
+        _warn_once("WhatsApp webhook is missing credentials; intake stays off")
+    if settings.outbound_enabled and not settings.replies_ready:
+        _warn_once("WhatsApp outbound is missing transport credentials; replies stay off")
+    if not settings.outbound_key_ready:
+        message = f"WhatsApp outbound requires a valid {KEY_ENV} (32 bytes, URL-safe base64)"
+        logger.error(message)
+        raise SecretBoxUnavailable(message)

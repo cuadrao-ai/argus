@@ -29,7 +29,7 @@ export function BrandedStatusScreen({
   headingRef,
   busyLabel,
 }: {
-  title: string;
+  title: ReactNode;
   detail?: string;
   actionLabel: string;
   actionHref?: string;

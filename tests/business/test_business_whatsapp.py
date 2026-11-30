@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
 from argus.api import state as api_state
-from argus.api.business_spaces import business_spaces
+from argus.api.business_spaces import business_access, business_spaces
 from argus.api.documents import documents_service
 from argus.api.main import app
 from argus.api.whatsapp import (
     build_whatsapp,
     configure_whatsapp,
+    eligible_sender_businesses,
     whatsapp_runtime,
 )
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
@@ -25,8 +27,10 @@ from fastapi.testclient import TestClient
 from tests.business.conftest import ALICE, BOB
 from tests.business.receipt_stub import ReceiptStub, receipt_date
 from tests.business.test_business_api import Owner, started
-from tests.ingestion.test_whatsapp_api import link_alice, post
+from tests.document_reads_support import read_receipt
+from tests.ingestion.test_whatsapp_api import UNSHOWN_LINK, link_alice, post
 from tests.ingestion.whatsapp_cases import FORWARDED
+from tests.ingestion.whatsapp_link_support import SYNTHETIC_TAX_ID
 from tests.ingestion.whatsapp_support import (
     DOCUMENT_FIXTURES,
     ENV,
@@ -48,6 +52,7 @@ def wa_biz(
         monkeypatch.setenv(name, value)
         if name.startswith("ARGUS_"):
             monkeypatch.delenv(name.replace("ARGUS_", "CUADRAO_", 1), raising=False)
+    monkeypatch.setattr("argus.api.whatsapp._memory_tax_id", lambda _space: SYNTHETIC_TAX_ID)
     graph = FakeGraph({"700000000000001": Media(RECEIPT_PNG, "image/png")})
     with (
         patch.object(api_state, "supabase_gateway", gateway),
@@ -61,7 +66,10 @@ def wa_biz(
                 runtime.settings,
                 documents=documents_service(),
                 spaces=business_spaces(),
-                store=InMemoryWhatsAppStore(),
+                access=business_access(),
+                store=InMemoryWhatsAppStore(
+                    documents_service().hub.connections, business_access(), eligible_sender_businesses
+                ),
                 client=graph.client(),
                 app_origin="https://app.test",
             )
@@ -91,12 +99,12 @@ def test_linking_waits_for_the_space(wa_biz) -> None:  # noqa: ANN001
     client, _ = wa_biz
     alice = Owner(client, ALICE)
     calls = [
-        client.post("/api/v1/whatsapp/link-codes", headers=alice.auth),
+        client.post("/api/v1/whatsapp/link-codes", json=UNSHOWN_LINK, headers=alice.auth),
         client.get("/api/v1/whatsapp/link", headers=alice.auth),
     ]
     assert [(r.status_code, r.json()["code"]) for r in calls] == [
-        (404, "business_space_missing")
-    ] * 2
+        (409, "whatsapp_setup_required"), (404, "whatsapp_unavailable")
+    ]
     assert client.delete("/api/v1/whatsapp/link", headers=alice.auth).status_code == 204
 
 
@@ -106,12 +114,13 @@ def test_whatsapp_receipt_is_reviewed_and_confirmed_like_an_upload(
     client, stub = wa_biz
     alice = started(Owner(client, ALICE, identities[ALICE]["id"]))
     bob = started(Owner(client, BOB))
+    assert alice.reading(True).status_code == 200
     link_alice(client)
     assert post(client, fixture("image_message.json")).status_code == 200
     [captured] = alice.get("/receipts", view="inbox").json()["items"]
     assert (captured["channel"], captured["status"], captured["size_bytes"]) == (
         "whatsapp",
-        "saved",
+        "queued",
         len(RECEIPT_PNG),
     )
     assert stub.calls == []
@@ -120,11 +129,7 @@ def test_whatsapp_receipt_is_reviewed_and_confirmed_like_an_upload(
     assert [r["id"] for r in alice.get("/receipts", view="all").json()["items"]] == [
         receipt_id
     ]
-    assert alice.reading(True).status_code == 200
-    prepared = alice.post(
-        f"/receipts/{receipt_id}/prepare", **{"X-Extraction-Consent": "true"}
-    )
-    assert prepared.status_code == 200, prepared.text
+    assert asyncio.run(read_receipt(documents_service(), identities[ALICE]["id"], receipt_id)) == "prepared"
     detail = alice.detail(receipt_id)
     assert (detail["channel"], detail["status"]) == ("whatsapp", "review_ready")
     account = alice.account()
@@ -148,6 +153,7 @@ def test_whatsapp_receipt_is_reviewed_and_confirmed_like_an_upload(
 def test_forwards_and_captions_reach_the_inbox_like_a_direct_send(wa_biz) -> None:  # noqa: ANN001
     client, stub = wa_biz
     alice = started(Owner(client, ALICE))
+    assert alice.reading(True).status_code == 200
     link_alice(client)
     for name, source, media_type, _filename in FORWARDED:
         body = fixture(name)
@@ -158,15 +164,15 @@ def test_forwards_and_captions_reach_the_inbox_like_a_direct_send(wa_biz) -> Non
         assert post(client, body).status_code == 200
     inbox = alice.get("/receipts", view="inbox").json()["items"]
     assert sorted((r["channel"], r["status"], r["media_type"]) for r in inbox) == [
-        ("whatsapp", "saved", "application/pdf"),
-        ("whatsapp", "saved", "image/jpeg"),
-        ("whatsapp", "saved", "image/jpeg"),
-        ("whatsapp", "saved", "image/png"),
+        ("whatsapp", "queued", "application/pdf"),
+        ("whatsapp", "queued", "image/jpeg"),
+        ("whatsapp", "queued", "image/jpeg"),
+        ("whatsapp", "queued", "image/png"),
     ]
     assert stub.calls == []
 
 
-def test_dossier_attachment_sources_that_arrived_by_whatsapp_say_so(monkeypatch) -> None:  # noqa: ANN001
+def test_dossier_attachment_sources_that_arrived_by_whatsapp_say_so() -> None:
     """The dossier reads the same captured set /business/receipts reads: a
     WhatsApp arrival says whatsapp, a web upload keeps web, and an email arrival
     of the same file still wins, as it does on the receipt list."""
@@ -174,12 +180,12 @@ def test_dossier_attachment_sources_that_arrived_by_whatsapp_say_so(monkeypatch)
     from datetime import datetime, timedelta, timezone
     from uuid import uuid4
 
-    from argus.api import business_drafts as api
     from argus.domain.business.contracts.dossier import (
         AttachmentSource,
         BusinessDossier,
         MessageSource,
     )
+    from argus.domain.business.record_origin import UploadIntake, with_source_channels
 
     now = datetime(2026, 10, 26, 15, 0, tzinfo=timezone.utc)
 
@@ -207,35 +213,9 @@ def test_dossier_attachment_sources_that_arrived_by_whatsapp_say_so(monkeypatch)
     captured = frozenset(
         {str(by_whatsapp.connection_id), str(whatsapp_then_email.connection_id)}
     )
-    seen = api.with_whatsapp_sources(dossier, captured)
-    assert [s.channel for s in seen.sources] == ["whatsapp", "web", "whatsapp", "web"]
-    assert api.with_whatsapp_sources(dossier, frozenset()) is dossier
-    monkeypatch.setattr(
-        "argus.api.email_intake.email_receipt_flags",
-        lambda space_id: {
-            str(whatsapp_then_email.connection_id): (
-                ("d1",),
-                False,
-                now - timedelta(minutes=1),
-            )
-        },
-    )
-    assert [s.channel for s in api.with_email_sources(seen, "space").sources] == [
-        "whatsapp",
-        "web",
-        "email",
-        "web",
-    ]
-    asked = []
-
-    def captured_for(owner_id: str) -> frozenset[str]:
-        asked.append(owner_id)
-        return captured
-
-    monkeypatch.setattr(api, "_captured", captured_for)
-    composed = api.with_source_channels(dossier, space_id="space", owner_id="owner")
-    assert [s.channel for s in composed.sources] == ["whatsapp", "web", "email", "web"]
-    assert asked == ["owner"]
+    emails = {str(whatsapp_then_email.connection_id): (("d1",), False, now - timedelta(minutes=1))}
+    seen = with_source_channels(dossier, UploadIntake(captured, emails))
+    assert [s.channel for s in seen.sources] == ["whatsapp", "web", "email", "web"]
 
 
 @pytest.mark.parametrize("runtime_present", [True, False])
@@ -251,6 +231,7 @@ def test_saved_whatsapp_provenance_survives_receiving_off(
     client, _ = wa_biz
     alice = started(Owner(client, ALICE, identities[ALICE]["id"]))
     bob = started(Owner(client, BOB))
+    assert alice.reading(True).status_code == 200
     link_alice(client)
     assert post(client, fixture("image_message.json")).status_code == 200
     [saved] = alice.get("/receipts", view="all").json()["items"]

@@ -10,12 +10,11 @@ from argus.observability.product_events import (
 
 
 def test_retired_product_events_keep_only_the_kinds_awaiting_rename() -> None:
-    """SPEC 0 0C-1: every other product event is gone. These three stay only at
+    """SPEC 0 0C-1: every other product event is gone. The remaining kinds stay at
     the call sites 0C-4 and 0C-8 replace with analytics events."""
     cases = {
         "decision_capture": ("decision_saved", "completed", "decision_capture"),
         "receipt_created": ("storage", "completed", "evidence_capture"),
-        "account_registration_completed": ("storage", "completed", "guest_acquisition"),
     }
     assert set(_PRODUCT_EVENT_MAP) == set(cases)
 

@@ -1,4 +1,4 @@
-"""Linked text gets the ordinary webhook reply."""
+"""The webhook queues linked text for the sender’s daily guidance."""
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -8,17 +8,19 @@ from uuid import uuid4
 import httpx
 import pytest
 from argus.api.whatsapp import build_whatsapp
+from argus.domain.business.access import InMemoryAccessStore
 from argus.domain.ingestion.secrets import SecretBox
 from argus.domain.ingestion.whatsapp.config import load_whatsapp_settings
 from argus.domain.ingestion.whatsapp.payload import Delivery, TextMessage
-from argus.domain.ingestion.whatsapp.replies import compose_reply
+from argus.domain.ingestion.whatsapp.senders import SenderBusinesses
 from argus.domain.ingestion.whatsapp.store import InMemoryWhatsAppStore
 
+from tests.ingestion.whatsapp_link_support import ENGLISH_NOTICE, SYNTHETIC_TAX_ID
 from tests.ingestion.whatsapp_support import ALICE_PHONE, ENV
 
 
 @pytest.mark.asyncio
-async def test_linked_text_uses_the_ordinary_webhook_reply(
+async def test_linked_text_queues_guidance_without_an_instant_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from json import loads
@@ -36,23 +38,24 @@ async def test_linked_text_uses_the_ordinary_webhook_reply(
         replies.append(loads(request.content)["text"]["body"])
         return httpx.Response(200, json={"messages": [{"id": "wamid.sent"}]})
 
-    store = InMemoryWhatsAppStore()
-    pool = Mock()
-    pool.connection.side_effect = AssertionError(
-        "Linked text must only use the intake store"
-    )
+    access, person = InMemoryAccessStore(), str(uuid4())
+    access.ensure_owner_grant(str(uuid4()), person)
+    store = InMemoryWhatsAppStore(
+            Mock(), access,
+            SenderBusinesses(access, lambda _: SYNTHETIC_TAX_ID, lambda _: {"enabled": True}).eligible_businesses,
+        )
     async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as client:
         runtime = build_whatsapp(
             load_whatsapp_settings(),
             documents=documents,
             spaces=Mock(),
+            access=access,
             store=store,
             client=client,
             app_origin="https://app.test",
-            pool=pool,
         )
         issued = runtime.intake.issue_code(
-            destination_owner_id=str(uuid4()), reply_language="en"
+            destination_owner_id=person, reply_language="en", disclosure=ENGLISH_NOTICE
         )
         keys = runtime.intake.keys
         store.redeem_code(
@@ -67,9 +70,7 @@ async def test_linked_text_uses_the_ordinary_webhook_reply(
             store.inbound(keys.message(message.id)).error_code
             == "whatsapp_receipt_missing"
         )
-    assert replies == [
-        compose_reply(
-            "whatsapp_receipt_missing", language="en", link="https://app.test/biz"
-        )
-    ]
-    pool.connection.assert_not_called()
+    assert replies == []
+    [pending] = store.reply_failures
+    assert pending.sample["key"] == keys.message(message.id).hex()
+    assert pending.sample["kind"] == "guidance"

@@ -70,7 +70,7 @@ export function RecordsTable({ records, density, rowRef, order: controlledOrder,
 
   return (
     <div data-testid="transacciones-scroll" className={RECORDS_FRAME}>
-      <table role="grid" aria-label={t("business.transactions.title")} aria-rowcount={rows.length} data-testid="transacciones-records" data-density={density} onKeyDown={onKeyDown} style={{ minWidth: recordsMinimumWidth(columns, amountSize) }} className={`w-full ${preferences ? "" : "min-w-[1100px]"} table-fixed border-separate border-spacing-0 text-[14px] text-[#172b26] dark:text-white`}>
+      <table role="grid" aria-label={t("business.nav.transactions")} aria-rowcount={rows.length} data-testid="transacciones-records" data-density={density} onKeyDown={onKeyDown} style={{ minWidth: recordsMinimumWidth(columns, amountSize) }} className={`w-full ${preferences ? "" : "min-w-[1100px]"} table-fixed border-separate border-spacing-0 text-[14px] text-[#172b26] dark:text-white`}>
         <colgroup>{columns.map((column) => <col key={column.key} style={column.key === "gross_amount" ? { width: amountSize.width } : column.width ? { width: column.width } : undefined} />)}</colgroup>
         <thead>
           <tr>
@@ -103,7 +103,7 @@ export function RecordsTable({ records, density, rowRef, order: controlledOrder,
             const open = opens ? isOpenRecord(panel, opens) : false;
             const taxpayer = row.report?.counterparty_key ?? null;
             const cells = {
-              counterparty_id: (<td {...at("counterparty_id", "whitespace-nowrap text-left font-mono text-[13px] tabular-nums")}>{taxpayer ? row.counterparty ? <Tooltip content={row.counterparty} side="top"><span data-taxpayer-id>{taxpayerIdText(taxpayer)}<span className="sr-only">, {row.counterparty}</span></span></Tooltip> : <span data-taxpayer-id>{taxpayerIdText(taxpayer)}</span> : <Unknown />}</td>),
+              counterparty_id: (<td {...at("counterparty_id", "whitespace-nowrap text-left font-mono text-[13px] tabular-nums")}>{taxpayer ? row.report?.counterparty ? <Tooltip content={row.report.counterparty} side="top"><span data-taxpayer-id>{taxpayerIdText(taxpayer)}<span className="sr-only">, {row.report.counterparty}</span></span></Tooltip> : <span data-taxpayer-id>{taxpayerIdText(taxpayer)}</span> : <Unknown />}</td>),
               counterparty: (<td {...at("counterparty", "text-left")}><Truncated text={nameOf(row)} className="font-medium" /></td>),
               date: (<td {...at("date", "whitespace-nowrap text-left text-[#56635e] dark:text-white/65")}>{preferences ? formatRecordActivityDate(row.occurredOn, locale) : formatRelativeDay(row.occurredOn, today, locale)}</td>),
               gross_amount: (<td {...at("gross_amount", "text-right font-medium tabular-nums")}>{row.report && (row.report.gross_amount === null || row.report.currency === null) ? <Unknown /> : preferences ? <span className="cuadrao-amount whitespace-nowrap">{formatAmount(row.report ? row.money.amount : magnitude(row.money).amount, row.money.currency, locale)}</span> : <SignedAmount money={row.money} header={header} />}</td>),
@@ -112,7 +112,7 @@ export function RecordsTable({ records, density, rowRef, order: controlledOrder,
               itbis_amount: (<td {...at("itbis_amount", "text-right font-normal tabular-nums")}>{row.report?.itbis_amount == null || row.report.currency === null ? <Unknown /> : <span className="cuadrao-amount whitespace-nowrap">{formatAmount(row.report.itbis_amount, row.report.currency, locale)}</span>}</td>),
               note: (<td {...at("note", "text-left")}><RecordNoteLink row={row} /></td>),
               detail: (<td {...at("detail", "text-left text-[#56635e] dark:text-white/65")}>
-                  {row.report?.family === null ? <Unknown /> : preferences ? t(`business.transactions.records.detail.${row.kind}`) : <Tooltip side="top" content={[t(`business.transactions.records.detail.${row.kind}`), row.marks.personal ? t("business.marks.personal_chip") : null, row.marks.fiscal ? t("business.marks.sin_comprobante_chip") : null, row.marks.personal && owner && row.marks.markedBy ? t("business.marks.marked_by", { name: personName(t, row.marks.markedBy) }) : null].filter(Boolean).join(" · ")}>
+                  {row.report?.family === null ? <Unknown /> : preferences ? t(`business.transactions.records.detail.${row.kind}`) : <Tooltip side="top" content={[t(`business.transactions.records.detail.${row.kind}`), row.marks.personal ? t("business.marks.mark_personal") : null, row.marks.fiscal ? t("business.marks.sin_comprobante_chip") : null, row.marks.personal && owner && row.marks.markedBy ? t("business.marks.marked_by", { name: personName(t, row.marks.markedBy) }) : null].filter(Boolean).join(" · ")}>
                     <span className={cellStyles.detail} tabIndex={recordRowKey(row) === tabStop ? 0 : -1}>{t(`business.transactions.records.detail.${row.kind}`)}</span>
                   </Tooltip>}
                 </td>),

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -17,9 +16,13 @@ from argus.domain.business.lifecycle import PostgresBusinessLifecycle
 from argus.domain.business.transfer import PostgresBusinessTransfer
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
 
+from tests import test_account_deletion_postgres as deletion
 from tests import test_business_custody_graph_postgres as graph
+from tests.business_accept_support import legacy_promotion_invite
 from tests.business_cleanup import delete_spaces
+from tests.household.financial_fixtures import database_now
 
+lane = deletion.lane
 users = graph.users
 actions = graph.actions
 prepared = graph.prepared
@@ -42,7 +45,7 @@ def command(w, *, auth=None, images=None, apple=None):
         allow_fake_analytics=True,
         source_objects=w["objects"],
         profile_images=images,
-        clock=lambda: datetime.now(timezone.utc),
+        clock=database_now,
     )
 
 
@@ -121,7 +124,7 @@ def transfer(w, *, accept=True):
             (w["users"]["other"],),
         )
         target = db.execute(
-            "insert into public.business_client_grants(space_id,grantee_id,issuer_id,capabilities) values(%s,%s,%s,array['read','prepare']) returning id::text",
+            "insert into public.business_client_grants(space_id,grantee_id,issuer_id,capabilities,business_role) values(%s,%s,%s,array['read','prepare','approve'],'admin') returning id::text",
             (w["space"], w["users"]["other"], w["old"]),
         ).fetchone()[0]
     service = PostgresBusinessTransfer(w["pool"])
@@ -134,6 +137,22 @@ def transfer(w, *, accept=True):
     )
     if accept:
         service.accept(actor_id=w["users"]["other"], transfer_id=pending.id)
+
+
+def test_closed_business_deletion_after_sixteen_minutes_since_collection(
+    custody, lane, monkeypatch
+):
+    close(custody)
+    with custody["pool"].connection() as db:
+        collected_at = db.execute(
+            "select clock_timestamp() - interval '16 minutes'"
+        ).fetchone()[0]
+    monkeypatch.setattr(deletion, "NOW", collected_at)
+    auth = Auth()
+    service = deletion._service(lane, auth, source_objects=custody["objects"])
+
+    assert service.delete_account(user_id=custody["old"]).status == "done"
+    assert not auth.user_exists(custody["old"])
 
 
 @pytest.mark.parametrize("transferred", [False, True])
@@ -278,7 +297,7 @@ def test_departing_pending_target_removes_personal_mail_without_moving_custody(c
     with w["pool"].connection() as db:
         db.execute("update auth.users set email_confirmed_at=now() where id=%s", (other,))
         grant = db.execute(
-            "insert into public.business_client_grants(space_id,grantee_id,issuer_id,capabilities) values(%s,%s,%s,array['read','prepare']) returning id::text",
+            "insert into public.business_client_grants(space_id,grantee_id,issuer_id,capabilities,business_role) values(%s,%s,%s,array['read','prepare','approve'],'admin') returning id::text",
             (w["space"], other, w["old"]),
         ).fetchone()[0]
     pending = PostgresBusinessTransfer(w["pool"]).request(
@@ -342,11 +361,9 @@ def test_departing_member_history_stays_anonymous_and_current_owner_can_read(cus
     _, listing = access.give(w["space"], w["old"], email, BusinessRole.EDITOR)
     original = listing.invites[0]
     grant = access.accept_invite(other, w["space"], original.id)
-    upgrade = access.change_role(w["space"], w["old"], grant, BusinessRole.ADMIN).invites[
-        0
-    ]
-    access.accept_invite(other, w["space"], upgrade.id)
-    pending = access.change_role(w["space"], w["old"], grant, BusinessRole.OWNER).invites[0]
+    upgrade = legacy_promotion_invite(w["pool"], grant, w["old"], BusinessRole.ADMIN)
+    access.accept_invite(other, w["space"], upgrade)
+    pending = legacy_promotion_invite(w["pool"], grant, w["old"], BusinessRole.OWNER)
     actor = TrustedActor(
         actor_id=UUID(other), actor_kind="member", space_id=UUID(w["space"])
     )
@@ -362,12 +379,12 @@ def test_departing_member_history_stays_anonymous_and_current_owner_can_read(cus
     with w["pool"].connection() as db:
         invitations = db.execute(
             "select id::text,recipient_id::text,accepted_at is not null,revoked_at is not null,target_grant_id::text from public.business_access_invites where id=any(%s::uuid[]) order by accepted_at nulls last",
-            ([original.id, upgrade.id, pending.id],),
+            ([original.id, upgrade, pending],),
         ).fetchall()
         assert len(invitations) == 3
         assert invitations[0][0] == original.id and invitations[0][2] is True
-        assert invitations[1][0] == upgrade.id and invitations[1][2] is True
-        assert invitations[2][0] == pending.id and invitations[2][3] is True
+        assert invitations[1][0] == upgrade and invitations[1][2] is True
+        assert invitations[2][0] == pending and invitations[2][3] is True
         assert invitations[1][4] == grant
         assert invitations[0][1] == invitations[1][1] and invitations[0][1] != other
         db.execute(
@@ -375,9 +392,9 @@ def test_departing_member_history_stays_anonymous_and_current_owner_can_read(cus
             (email, w["users"]["guest"]),
         )
     assert access.invitations_for(w["users"]["guest"]) == ()
-    for invitation in (original, upgrade, pending):
+    for invite_id in (original.id, upgrade, pending):
         with pytest.raises(MembershipError):
-            access.accept_invite(w["users"]["guest"], w["space"], invitation.id)
+            access.accept_invite(w["users"]["guest"], w["space"], invite_id)
     with w["pool"].connection() as db:
         assert retained_dependencies(db, other) == ()
         alias = db.execute(

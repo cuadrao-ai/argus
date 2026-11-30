@@ -24,6 +24,8 @@ from tests.business.test_business_api import (  # noqa: F401
 )
 from tests.business.test_business_email_api import runtime  # noqa: F401
 from tests.business.test_business_whatsapp import wa_biz  # noqa: F401
+from tests.ingestion.test_whatsapp_api import UNSHOWN_LINK, link_body
+from tests.ingestion.whatsapp_link_support import SYNTHETIC_TAX_ID
 from tests.test_conversation_surfaces import client as chat_client  # noqa: F401
 
 GRANT = "X-Business-Grant"
@@ -274,8 +276,8 @@ def test_the_own_business_routes_and_the_owner_channels_refuse_a_chosen_grant(
     runtime,  # noqa: ANN001, F811
 ) -> None:
     """The own space's name and the receiving address are the owner's: under a
-    client grant the space routes and the address writes refuse; the address
-    itself is view-only."""
+    client grant the space routes, the address writes and the senders list
+    refuse; the address itself is view-only."""
 
     grant = _grant(alice, bob)
     headers = {GRANT: grant}
@@ -303,7 +305,11 @@ def test_the_own_business_routes_and_the_owner_channels_refuse_a_chosen_grant(
         403,
         "business_permission_denied",
     )
-    assert get_as(bob, "/email/senders", grant).status_code == 200
+    listed = get_as(bob, "/email/senders", grant)
+    assert (listed.status_code, listed.json()["code"]) == (
+        403,
+        "business_permission_denied",
+    )
     posted = bob.post(
         "/email/senders",
         {"kind": "address", "value": "caja@tienda.test", "status": "authorized"},
@@ -334,47 +340,97 @@ def test_the_own_business_routes_and_the_owner_channels_refuse_a_chosen_grant(
         ), path
 
 
-def test_whatsapp_stays_the_owners_channel_under_a_chosen_grant(
-    wa_biz,  # noqa: ANN001, F811
-    identities,  # noqa: ANN001, F811
+@pytest.mark.parametrize(
+    ("role", "rnc", "reading", "expected"),
+    [
+        pytest.param("viewer", True, True, False, id="lector-only"),
+        pytest.param("editor", True, True, True, id="eligible-editor"),
+        pytest.param("editor", False, True, False, id="missing-rnc"),
+        pytest.param("editor", True, False, False, id="reading-off"),
+    ],
+)
+def test_whatsapp_linking_uses_all_current_businesses(
+    wa_biz, identities, monkeypatch, role, rnc, reading, expected  # noqa: F811
+) -> None:
+    from argus.api import whatsapp
+
+    client, _ = wa_biz
+    owner = Owner(client, ALICE, identities[ALICE]["id"])
+    editor = Owner(client, BOB, identities[BOB]["id"])
+    assert owner.start().status_code == 201
+    grant = _grant(owner, editor)
+    business_access().change_role(owner.scope().owner.space_id, owner.person, grant, role)
+    monkeypatch.setattr(whatsapp, "_memory_tax_id", lambda _space: SYNTHETIC_TAX_ID if rnc else None)
+    if reading:
+        assert owner.reading(True).status_code == 200
+    answer = client.post(
+        "/api/v1/whatsapp/link-codes",
+        headers=editor.auth,
+        json=link_body(client, editor.auth) if expected else UNSHOWN_LINK,
+    )
+    status = client.get("/api/v1/whatsapp/link", headers=editor.auth)
+    if expected:
+        assert answer.status_code == 201, answer.text
+        assert answer.json()["qr_data_url"].startswith("data:image/png;base64,")
+        assert status.json()["receiving_businesses"] == [
+            {"space_id": owner.scope().owner.space_id, "name": "Ferretería Prueba", "tax_id": SYNTHETIC_TAX_ID.model_dump()}
+        ]
+        assert status.json()["held_count"] == 0
+    else:
+        assert (answer.status_code, answer.json().get("code")) == (409, "whatsapp_setup_required")
+        if role == "viewer":
+            assert status.status_code == 404
+        else:
+            assert status.json()["receiving_businesses"] == []
+
+
+def test_account_link_and_receiving_in_the_selected_business_are_independent(
+    wa_biz, identities,  # noqa: ANN001, F811
 ) -> None:
     client, _ = wa_biz
     owner = Owner(client, ALICE, identities[ALICE]["id"])
-    accountant = Owner(client, BOB, identities[BOB]["id"])
-    assert owner.start().status_code == 201 and accountant.start().status_code == 201
-    grant = _grant(owner, accountant)
-    headers = {GRANT: grant}
-    assert get_as(accountant, "/workspace", grant).json()["receiving_channels"][
-        "whatsapp"
-    ] == {"available": False}
-    assert accountant.get("/workspace").json()["receiving_channels"]["whatsapp"] == {
-        "available": True
-    }
-    # WhatsApp is the owner's channel: every link route refuses a grantee.
-    for response in (
-        client.post(
-            "/api/v1/whatsapp/link-codes", headers={**accountant.auth, **headers}
-        ),
-        client.get("/api/v1/whatsapp/link", headers={**accountant.auth, **headers}),
-        client.get("/api/v1/whatsapp/ai-consent", headers={**accountant.auth, **headers}),
-        client.post(
-            "/api/v1/whatsapp/ai-consent",
-            headers={**accountant.auth, **headers},
-            json={"action": "enable", "disclosure_token": "a" * 64},
-        ),
-    ):
-        assert (response.status_code, response.json()["code"]) == (
-            404,
-            "whatsapp_unavailable",
-        )
-    assert client.get("/api/v1/whatsapp/link", headers=accountant.auth).status_code == 200
-    # Ending one's own sender link is never gated: it is the person's, not the Business's.
-    assert (
-        client.delete(
-            "/api/v1/whatsapp/link", headers={**accountant.auth, **headers}
-        ).status_code
-        == 204
+    editor = Owner(client, BOB, identities[BOB]["id"])
+    assert owner.start().status_code == 201
+    assert editor.start().status_code == 201
+    grant = _grant(owner, editor)
+    assert owner.reading(True).status_code == 200
+    assert get_as(editor, "/workspace", grant).json()["receiving_channels"]["whatsapp"]["available"]
+    assert not get_as(editor, "/workspace", None).json()["receiving_channels"]["whatsapp"]["available"]
+    issued = client.post(
+        "/api/v1/whatsapp/link-codes", json=link_body(client, editor.auth), headers=editor.auth
     )
+    assert issued.status_code == 201
+
+
+@pytest.mark.parametrize("another_business", [False, True])
+def test_whatsapp_code_rechecks_the_persons_live_prepare_at_redemption(
+    wa_biz, identities, another_business  # noqa: ANN001, F811
+) -> None:
+    from argus.api.whatsapp import whatsapp_runtime
+
+    from tests.ingestion.test_whatsapp_api import post
+    from tests.ingestion.whatsapp_support import fixture
+
+    client, _ = wa_biz
+    owner = Owner(client, ALICE, identities[ALICE]["id"])
+    editor = Owner(client, BOB, identities[BOB]["id"])
+    assert owner.start().status_code == 201
+    if another_business:
+        assert editor.start().status_code == 201
+    grant = _grant(owner, editor)
+    assert owner.reading(True).status_code == 200
+    if another_business:
+        assert editor.reading(True).status_code == 200
+    headers = {**editor.auth, GRANT: grant}
+    issued = client.post(
+        "/api/v1/whatsapp/link-codes", json=link_body(client, headers), headers=headers
+    )
+    assert issued.status_code == 201
+    business_access().change_role(owner.scope().owner.space_id, owner.person, grant, "viewer")
+    reply = post(client, fixture("text_link_code.json", text=issued.json()["message_text"]))
+    assert reply.status_code == 200
+    linked = whatsapp_runtime().intake.store.destination_link(destination_owner_id=editor.person)
+    assert (linked is not None) is another_business
 
 
 def test_business_chat_stays_the_owners_under_a_chosen_grant(
@@ -450,10 +506,7 @@ def test_accepted_membership_survives_issuer_loss_and_cannot_heal_issuer(
     grant = _grant(alice, bob)
     store = business_access()
     space = alice.scope().owner.space_id
-    upgrade = store.give(space, alice.person, "bob@example.test", BusinessRole.OWNER)[
-        1
-    ].invites[0]
-    store.accept_invite(bob.person, space, upgrade.id)
+    store.change_role(space, alice.person, grant, BusinessRole.OWNER)
     original = next(g for g in store._grants if g["grantee_id"] == alice.person)
     assert store.revoke_grant(space, bob.person, original["id"]) == "revoked"
     assert get_as(bob, "/receipts", grant).status_code == 200

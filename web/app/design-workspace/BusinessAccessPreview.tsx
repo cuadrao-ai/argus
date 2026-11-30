@@ -13,8 +13,10 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import AccessRolePicker from "./AccessRolePicker";
 import { accessActionGuard, accessRoleOptions, businessAccessChangedEvent, changeAccessPreview, invitationStorageKeys, readAccessPreview, seedAccessPreview, type AccessAction, type AccessRole, type PreviewActor, type PreviewPerson } from "./businessAccessPreviewState";
 import { changeBusinessRole, getBusinessAccess, resendBusinessAccessInvite, revokeBusinessAccessGrant, revokeBusinessAccessInvite, type BusinessAccess } from "@/lib/business-api";
+import { readResendRefusal, resendCapMessage, resendCooldownCode, type ResendRefusal } from "@/lib/business-invite-resend";
 import { referenceCode } from "@/lib/failure-screen";
 import { supportEmail } from "@/lib/support-email";
+import { useRetryAfterCountdown } from "@/lib/use-retry-after-countdown";
 import BusinessInvitationForm, { clearInvitationDraft } from "@/components/business-app/BusinessInvitationForm";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 
@@ -24,6 +26,14 @@ const storage = () => typeof window === "undefined" ? emptyStorage : window.loca
 const announceChange = () => window.dispatchEvent(new Event(businessAccessChangedEvent));
 /** Roles line up across rows because every row gives the picker the same width. */
 const roleColumn = "w-36 shrink-0";
+/** When each invitation may be sent again, from the seconds the server listed with it. */
+const resendTimes = (access: BusinessAccess, now = Date.now()): Record<string, number> => Object.fromEntries(access.invites.flatMap(invite => invite.resend_wait_seconds ? [[invite.id, now + invite.resend_wait_seconds * 1000]] : []));
+/** Reenviar, counting down the server's wait in the words of the sign-up resend. */
+function ResendAction({availableAtMs,disabled,describedBy,onResend}:{availableAtMs?:number;disabled:boolean;describedBy?:string;onResend:()=>void}){
+  const {t}=useTranslation();
+  const seconds=useRetryAfterCountdown(availableAtMs);
+  return <RowAction className="mr-2" aria-describedby={describedBy} disabled={disabled||seconds>0} onClick={onResend}>{seconds>0?t("auth.signup.confirmation_resend_wait",{seconds}):t("workspace_setup_preview.access_resend")}</RowAction>;
+}
 
 export default function BusinessAccessPreview() {
   const {source}=useBusiness();
@@ -34,14 +44,15 @@ function BusinessAccessLive(){
   const {t}=useTranslation();
   const {chosen,reload}=useBusiness();
   const [access,setAccess]=useState<BusinessAccess|null>(null);
+  const [resendAt,setResendAt]=useState<Record<string,number>>({});
   const [failed,setFailed]=useState(false);
   const [reference,setReference]=useState<string|null>(null);
-  const [actionFailed,setActionFailed]=useState(false);
+  const [actionError,setActionError]=useState<string|null>(null);
   const [refused,setRefused]=useState(false);
   const [busy,setBusy]=useState(false);
   const [inviting,setInviting]=useState(false);
   const [confirmation,setConfirmation]=useState<{id:string;email:string;pending:boolean}|null>(null);
-  const [notice,setNotice]=useState<string|null>(null);
+  const refusalId=useId();
   const [attempt,setAttempt]=useState(0);
   const [invitationsReady,setInvitationsReady]=useState(false);
   const mounted=useRef(true);
@@ -49,13 +60,14 @@ function BusinessAccessLive(){
   const failure=useCallback((error:unknown)=>{
     setFailed(true);setReference(referenceCode(error));
     const status=error&&typeof error==="object"&&"status" in error?error.status:null;
-    if(status===403||status===404){setRefused(true);setAccess(null);setInvitationsReady(false);setInviting(false);setConfirmation(null);setNotice(null);}
+    if(status===403||status===404){setRefused(true);setAccess(null);setInvitationsReady(false);setInviting(false);setConfirmation(null);}
     else{
       setInvitationsReady(false);
       setInviting(false);
       if(chosen?.space_id)clearInvitationDraft(chosen.space_id);
     }
   },[chosen]);
+  const receive=useCallback((value:BusinessAccess)=>{setAccess(value);setResendAt(resendTimes(value));setInvitationsReady(value.invitations_available===true);},[]);
   const canInvite=invitationsReady&&chosen?.permissions?.includes("manage")===true;
   useEffect(()=>{
     mounted.current=true;
@@ -64,12 +76,11 @@ function BusinessAccessLive(){
     setInviting(false);
     getBusinessAccess().then(value=>{
       if(!mounted.current||generation!==loadGeneration.current)return;
-      setAccess(value);
+      receive(value);
       setFailed(false);
-      setInvitationsReady(value.invitations_available===true);
-    },error=>{if(mounted.current&&generation===loadGeneration.current){setActionFailed(false);failure(error);}});
+    },error=>{if(mounted.current&&generation===loadGeneration.current){setActionError(null);failure(error);}});
     return()=>{};
-  },[attempt,failure]);
+  },[attempt,failure,receive]);
   useEffect(()=>()=>{mounted.current=false;},[]);
   useEffect(()=>{
     if(!canInvite){
@@ -82,42 +93,67 @@ function BusinessAccessLive(){
     window.addEventListener(businessAccessChangedEvent,reread);
     return()=>window.removeEventListener(businessAccessChangedEvent,reread);
   },[]);
-  const act=async(work:()=>Promise<unknown>)=>{
+  const act=async(work:()=>Promise<unknown>,errorKey:string)=>{
     if(busy||refused)return;
-    setBusy(true);setFailed(false);setNotice(null);
+    setBusy(true);setFailed(false);
     try{
       await work();
-    }catch(error){if(mounted.current){setActionFailed(true);failure(error);setBusy(false);}return;}
+    }catch(error){if(mounted.current){setActionError(errorKey);failure(error);setBusy(false);}return;}
     if(!mounted.current)return;
-    setAccess(null);setInvitationsReady(false);setActionFailed(false);
+    setAccess(null);setInvitationsReady(false);setActionError(null);
     try{
       const saved=await getBusinessAccess();
       if(mounted.current){
-        setAccess(saved);
-        setInvitationsReady(saved.invitations_available===true);
+        receive(saved);
         reload();
       }
     }
     catch(error){if(mounted.current)failure(error);}
     finally{if(mounted.current)setBusy(false);}
   };
+  const resend=async(id:string)=>{
+    if(busy||refused)return;
+    setBusy(true);setFailed(false);
+    try{
+      const sent=await resendBusinessAccessInvite(id);
+      if(mounted.current)receive(sent);
+    }catch(error){
+      if(!mounted.current)return;
+      const refusal=readResendRefusal(error);
+      if(!refusal){setActionError("business_access.delivery_uncertain");failure(error);}
+      else if(refusal.code===resendCooldownCode){
+        setResendAt(times=>({...times,[id]:Date.now()+refusal.seconds*1000}));
+      }else{
+        const {code}=refusal;
+        setResendAt(times=>({...times,[id]:0}));
+        setAccess(current=>current&&({...current,invites:current.invites.map(invite=>invite.id===id?{...invite,resend_refusal:code}:invite)}));
+        // A race can exhaust the shared cap for other invitations too. Ask the server for the new list.
+        try{
+          const value=await getBusinessAccess();
+          if(mounted.current)receive(value);
+        }catch(error){if(mounted.current)failure(error);}
+      }
+    }finally{if(mounted.current)setBusy(false);}
+  };
   if(refused||!access)return <section className={SURFACE_CARD}>{failed?<div role="alert" className="space-y-2"><p>{t(refused?"business.lifecycle.errors.business_unavailable":"business_access.error")}</p>{refused?<p className="text-[14px] text-[#56635e] dark:text-white/70">{t("auth.business_unavailable.body", { supportEmail })}</p>:null}{reference?<p><ReferenceCode reference={reference}/></p>:null}{!refused?<button className={primaryButtonClass} onClick={()=>setAttempt(value=>value+1)}>{t("common.retry")}</button>:null}</div>:<div className="h-40 animate-pulse rounded-item bg-black/5 dark:bg-white/10" aria-busy="true"/>}</section>;
-  const personRow=(person:{id:string;email:string|null;role:AccessRole|undefined;pending:boolean;expired?:boolean})=>{
+  const personRow=(person:{id:string;email:string|null;role:AccessRole|undefined;pending:boolean;expired?:boolean;resend_refusal?:ResendRefusal|null})=>{
     const self=!person.pending&&person.id===chosen?.grant_id;
     const restricted=self||refused||!chosen?.permissions?.includes("manage")||(person.role==="owner"&&!chosen.permissions.includes("assign_owner"));
+    const roleOptions=accessRoleOptions(t,chosen?.permissions,!person.pending&&!restricted);
     const email=person.email??"-";
+    const cap = !person.expired && resendCapMessage(person.resend_refusal);
+    const capId = cap ? `${refusalId}-${person.id}` : undefined;
     return <li key={person.id} className="flex min-h-16 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-black/[0.025] focus-within:bg-black/[0.025] sm:flex-row sm:items-center sm:gap-4 dark:hover:bg-white/[0.035] dark:focus-within:bg-white/[0.035]">
-      <div className="flex min-w-0 flex-1 items-center gap-3"><Avatar size={32} status={person.pending?"pending":null}/><div className="min-w-0 flex-1"><p className="break-all text-[16px]">{email}{self?<span className="ml-2 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.access_you")}</span>:null}</p>{person.pending?<div className="flex flex-wrap items-center gap-x-3 text-[14px] text-[#56635e] dark:text-white/70"><span>{t(person.expired?"business_access.invitation_expired":"workspace_setup_preview.invite_pending")}</span></div>:null}</div></div>
-      <div className="flex shrink-0 items-center gap-1 self-end sm:self-auto">{person.pending&&!person.expired&&canInvite?<RowAction className="mr-2" disabled={busy||restricted} onClick={()=>void act(()=>resendBusinessAccessInvite(person.id))}>{t("workspace_setup_preview.access_resend")}</RowAction>:null}<div className={roleColumn}><AccessRolePicker variant="quiet" compact value={person.role??""} disabled={busy||restricted||person.pending||!person.role} label={t("workspace_setup_preview.access_role_for",{email})} options={accessRoleOptions(t,Boolean(chosen?.permissions?.includes("assign_owner")))} onChange={role=>void act(async()=>{const result=await changeBusinessRole(person.id,role as AccessRole);if(mounted.current&&result.invites.some(invite=>invite.email===person.email&&invite.requested_role===role))setNotice("workspace_setup_preview.invite_pending_detail");})}/></div><button type="button" className={trashButtonClass} disabled={busy||restricted} aria-label={t(person.pending?"workspace_setup_preview.access_cancel_for":"workspace_setup_preview.access_remove_for",{email})} onClick={()=>setConfirmation({id:person.id,email,pending:person.pending})}><Trash2 className="h-4 w-4"/></button></div>
+      <div className="flex min-w-0 flex-1 items-center gap-3"><Avatar size={32} status={person.pending?"pending":null}/><div className="min-w-0 flex-1"><p className="flex min-w-0 items-baseline text-[16px]"><span className="truncate" title={email??undefined}>{email}</span>{self?<span className="ml-2 shrink-0 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.access_you")}</span>:null}</p>{person.pending?<div className="flex flex-wrap items-center gap-x-3 text-[14px] text-[#56635e] dark:text-white/70"><span>{t(person.expired?"business_access.invitation_expired":"workspace_setup_preview.invite_pending")}</span></div>:null}{cap?<p id={capId} role="status" className="text-[14px] text-[#56635e] dark:text-white/70">{t(cap)}</p>:null}</div></div>
+      <div className="flex shrink-0 items-center gap-1 self-end sm:self-auto">{person.pending&&!person.expired&&canInvite?<ResendAction availableAtMs={cap?undefined:resendAt[person.id]} disabled={busy||restricted||Boolean(cap)} describedBy={capId} onResend={()=>void resend(person.id)}/>:null}<div className={roleColumn}>{!roleOptions.some(option=>option.value===person.role)?<p className="flex min-h-11 items-center text-[16px] text-[#56635e] dark:text-white/70">{person.role?t(`workspace_setup_preview.permission_${person.role}`):null}</p>:<AccessRolePicker variant="quiet" compact value={person.role??""} disabled={busy||restricted||person.pending||!person.role} label={t("workspace_setup_preview.access_role_for",{email})} options={roleOptions} onChange={role=>void act(()=>changeBusinessRole(person.id,role as AccessRole),"business_access.give_error")}/>}</div><button type="button" className={trashButtonClass} disabled={busy||restricted} aria-label={t(person.pending?"workspace_setup_preview.access_cancel_for":"workspace_setup_preview.access_remove_for",{email})} onClick={()=>setConfirmation({id:person.id,email,pending:person.pending})}><Trash2 className="h-4 w-4"/></button></div>
     </li>;
   };
   return <section data-testid="business-access-preview" className={`${SURFACE_CARD} space-y-4`}>
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-display text-[21px] font-medium">{t("workspace_setup_preview.access_members_title")}</h2>{canInvite?<button type="button" className={primaryButtonClass} disabled={busy||refused} onClick={()=>setInviting(true)}><UserPlus className="h-4 w-4"/>{t("workspace_setup_preview.batch_title")}</button>:null}</div>
     <ul>{access.grants.map(person=>personRow({...person,role:person.business_role,pending:false}))}</ul>
     {access.invites.length?<details className="border-t border-black/10 pt-1 dark:border-white/10"><summary className="min-h-11 cursor-pointer content-center rounded-md px-2 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.access_pending_title")} · {access.invites.length}</summary><ul>{access.invites.map(person=>personRow({...person,role:person.requested_role,pending:true,expired:person.state==="expired"}))}</ul></details>:null}
-    {failed?<div role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t(actionFailed?"business_access.remove_error":"business_access.error")}</p>{reference?<ReferenceCode reference={reference}/>:null}</div>:null}
-    {notice?<p role="status" className="text-[14px] text-[#56635e] dark:text-white/70">{t(notice)}</p>:null}
-    <ConfirmDialog isOpen={confirmation!==null} title={t(confirmation?.pending?"workspace_setup_preview.access_cancel_title":"workspace_setup_preview.access_remove_title",{email:confirmation?.email})} description={t(confirmation?.pending?"workspace_setup_preview.access_cancel_detail":"workspace_setup_preview.access_remove_detail")} confirmLabel={t(confirmation?.pending?"workspace_setup_preview.access_cancel":"workspace_setup_preview.access_remove")} cancelLabel={t("common.cancel")} onCancel={()=>setConfirmation(null)} onConfirm={()=>{if(confirmation){const target=confirmation;setConfirmation(null);void act(()=>target.pending?revokeBusinessAccessInvite(target.id):revokeBusinessAccessGrant(target.id));}}}/>
+    {failed?<div role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t(actionError??"business_access.error")}</p>{reference?<ReferenceCode reference={reference}/>:null}</div>:null}
+    <ConfirmDialog isOpen={confirmation!==null} title={t(confirmation?.pending?"workspace_setup_preview.access_cancel_title":"workspace_setup_preview.access_remove_title",{email:confirmation?.email})} description={t(confirmation?.pending?"workspace_setup_preview.access_cancel_detail":"workspace_setup_preview.access_remove_detail")} confirmLabel={t(confirmation?.pending?"workspace_setup_preview.access_cancel":"workspace_setup_preview.access_remove")} cancelLabel={t("common.cancel")} onCancel={()=>setConfirmation(null)} onConfirm={()=>{if(confirmation){const target=confirmation;setConfirmation(null);void act(()=>target.pending?revokeBusinessAccessInvite(target.id):revokeBusinessAccessGrant(target.id),"business_access.remove_error");}}}/>
     {inviting&&canInvite?<BusinessInvitationForm onRefused={failure} onClose={()=>setInviting(false)}/>:null}
   </section>;
 }
@@ -153,7 +189,7 @@ function BusinessAccessSketch() {
     const protectedReason = accessActionGuard(snapshot, actor, {kind:pending ? "cancel" : "remove",email:person.email});
     const controls = <div className="flex shrink-0 items-center gap-1" aria-describedby={protectedReason ? `${id}-guard-${person.email}` : undefined}>
       {pending ? <RowAction className="mr-2" onClick={() => act({kind:"resend",email:person.email})}>{t("workspace_setup_preview.access_resend")}</RowAction> : null}
-      <div className={roleColumn}><AccessRolePicker variant="quiet" compact value={person.permission} disabled={Boolean(protectedReason)} label={t("workspace_setup_preview.access_role_for",{email:person.email})} options={accessRoleOptions(t,actor?.permission === "owner")} onChange={value => act({kind:"role",email:person.email,permission:value as AccessRole})} /></div>
+      <div className={roleColumn}><AccessRolePicker variant="quiet" compact value={person.permission} disabled={Boolean(protectedReason)} label={t("workspace_setup_preview.access_role_for",{email:person.email})} options={accessRoleOptions(t,chosen?.permissions,!pending&&!protectedReason)} onChange={value => act({kind:"role",email:person.email,permission:value as AccessRole})} /></div>
       <span id={`${id}-role-${person.email}`} className="sr-only">{t(`workspace_setup_preview.permission_${person.permission}_detail`)}</span>
       <button type="button" className={trashButtonClass} disabled={Boolean(protectedReason)} aria-label={t(pending ? "workspace_setup_preview.access_cancel_for" : "workspace_setup_preview.access_remove_for",{email:person.email})} onClick={() => setConfirmation({kind:pending ? "cancel" : "remove",email:person.email})}><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
     </div>;
@@ -161,7 +197,7 @@ function BusinessAccessSketch() {
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <Avatar size={32} status={pending ? "pending" : null} />
         <div className="min-w-0 flex-1">
-          <p className="break-all text-[16px] text-[#172b26] dark:text-white">{person.email}{person.current ? <span className="ml-2 text-[14px] text-black/55 dark:text-white/65">{t("workspace_setup_preview.access_you")}</span> : null}</p>
+          <p className="flex min-w-0 items-baseline text-[16px] text-[#172b26] dark:text-white"><span className="truncate" title={person.email}>{person.email}</span>{person.current ? <span className="ml-2 shrink-0 text-[14px] text-black/55 dark:text-white/65">{t("workspace_setup_preview.access_you")}</span> : null}</p>
           {pending ? <p className="text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.invite_pending")}</p> : null}
           {protectedReason ? <span id={`${id}-guard-${person.email}`} className="sr-only">{t(`workspace_setup_preview.access_guard_${protectedReason}`)}</span> : null}
         </div>

@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { expect, test, type Locator } from "@playwright/test";
 import { createFixtureBusinessDataSource } from "../components/business-app/fixture-data";
 import type { ReceiptDetail } from "../lib/business-api";
@@ -21,7 +22,7 @@ for (const state of ["reading", "held", "failed"] as const) {
       const reading = state === "reading";
       const failed = state === "failed";
       const receipt: ReceiptDetail = {
-        ...base, draft_id: null, merchant: null, filename: file, media_type: "image/svg+xml",
+        ...base, draft_id: null, merchant: null, title: file, filename: file, media_type: "image/png", preview_media_type: "image/jpeg",
         status: reading ? "queued" : "needs_attention", attention: reading ? null : failed ? "not_a_receipt" : "read_budget_day",
         error_code: reading ? null : failed ? "not_a_receipt" : "business_read_budget_day",
         enterable: false, preparable: state === "held", read_pending: reading, delete_available: true, activity: null,
@@ -31,7 +32,7 @@ for (const state of ["reading", "held", "failed"] as const) {
       await installReceiptBusiness(page, (parts, route) => {
         if (parts[0] !== "receipts" || parts[1] !== receipt.id) return undefined;
         if (parts.length === 2) return Promise.resolve(receipt);
-        if (parts[2] === "source") return route.fulfill({ contentType: "image/svg+xml", body: svg }).then(() => null);
+        if (parts[2] === "preview") return sharp(Buffer.from(svg)).png().toBuffer().then(body => route.fulfill({ contentType: "image/png", body })).then(() => null);
         return undefined;
       }, state === "held" ? "dark" : "light");
       await page.goto(`/biz?receipt=${receipt.id}`);
@@ -106,8 +107,8 @@ test("Detalles edits a record note and opens its supporting file in the document
   const receipt = await source.receipt("rcpt-ferreteria");
   const base = await source.dossier(receipt.draft_id!);
   const id = "00000000-0000-4000-8000-000000000197";
-  const support = { source_id: "00000000-0000-4000-8000-000000000198", receipt_id: "00000000-0000-4000-8000-000000000199", filename: "orden-de-compra.svg", media_type: "image/svg+xml", size_bytes: 8251, state: "linked" as const, unlink_available: true, restore_available: false, purge_at: null };
-  let dossier = { ...base, draft_id: id, space_id: "fixture-space", current_note: "Revisar la orden.", note_edit_available: true, supporting_append_available: true, supporting_files: [support], annotation_unavailable_reason: null };
+  const support = { source_id: "00000000-0000-4000-8000-000000000198", receipt_id: "00000000-0000-4000-8000-000000000199", filename: "orden-de-compra.png", media_type: "image/png", preview_media_type: "image/jpeg", size_bytes: 8251, state: "linked" as const, unlink_available: true, restore_available: false, purge_at: null };
+  let dossier = { ...base, draft_id: id, space_id: "fixture-space", current_note: "Revisar la orden.", note_edit_available: true, supporting_append_available: true, supporting_files: [support], retained_source_ids: [...base.retained_source_ids, support.source_id], annotation_unavailable_reason: null };
   await installReceiptBusiness(page, ([resource, target, action], route) => {
     if (resource === "drafts" && target === id) {
       if (action === "dossier") return Promise.resolve(dossier);
@@ -119,8 +120,8 @@ test("Detalles edits a record note and opens its supporting file in the document
         return Promise.resolve({ result: { draft_id: id, version, note }, dossier });
       }
     }
-    if (resource === "receipts" && target === support.receipt_id && action === "source") {
-      return route.fulfill({ contentType: "image/svg+xml", body: svg }).then(() => null);
+    if (resource === "receipts" && target === support.receipt_id && action === "preview") {
+      return sharp(Buffer.from(svg)).png().toBuffer().then(body => route.fulfill({ contentType: "image/png", body })).then(() => null);
     }
   });
   await page.goto(`/biz?draft=${id}`);
@@ -133,7 +134,7 @@ test("Detalles edits a record note and opens its supporting file in the document
   await expect(details.getByText("Orden verificada.", { exact: true })).toBeVisible();
   await details.getByRole("button", { name: /^Ver\b/ }).click();
   const foot = page.getByTestId("dossier-document-foot");
-  await expect(foot.getByRole("link")).toHaveAttribute("download", support.filename);
+  await expect(foot.locator("[data-receipt-download]")).toHaveAttribute("data-receipt-download", support.filename);
   await page.screenshot({ path: testInfo.outputPath("dossier-note-and-backing-file.png"), animations: "disabled" });
 });
 
@@ -144,11 +145,11 @@ test("Detalles keeps a removed file until the server withdraws its link-back off
   const sourceId = "00000000-0000-4000-8000-000000000198";
   const linked: BusinessSupportingFile = {
     source_id: sourceId, receipt_id: "00000000-0000-4000-8000-000000000199", filename: "respaldo.pdf",
-    media_type: "application/pdf", size_bytes: 512, state: "linked", purge_at: null,
+    media_type: "application/pdf", preview_media_type: "application/pdf", size_bytes: 512, state: "linked", purge_at: null,
     unlink_available: true, restore_available: false,
   };
   let dossier: BusinessDossier = { ...base, space_id: "fixture-space", current_note: null, note_edit_available: true,
-    supporting_append_available: true, annotation_unavailable_reason: null, supporting_files: [linked] };
+    supporting_append_available: true, annotation_unavailable_reason: null, supporting_files: [linked], retained_source_ids: [...base.retained_source_ids, sourceId] };
   let now = "2026-11-15T16:00:00Z";
   let purgeAt = "2026-11-22T16:00:00Z";
   await page.clock.setFixedTime(new Date(now));
@@ -164,7 +165,8 @@ test("Detalles keeps a removed file until the server withdraws its link-back off
     const file: BusinessSupportingFile = restoring ? linked : {
       ...linked, state: "unlinked", purge_at: purgeAt, restore_available: true, unlink_available: false,
     };
-    dossier = { ...dossier, version, supporting_files: [file], history: [...dossier.history, {
+    dossier = { ...dossier, version, supporting_files: [file],
+      retained_source_ids: restoring ? [...base.retained_source_ids, sourceId] : base.retained_source_ids, history: [...dossier.history, {
       // A person's save over the record's facts, as the server writes a supporting file change.
       ...base.history.at(-1)!, before: base.facts, after: base.facts, version, created_at: now, supporting_change: outcome,
       source_ids: [sourceId], supporting_filename: linked.filename,
@@ -174,8 +176,10 @@ test("Detalles keeps a removed file until the server withdraws its link-back off
   const details = page.getByRole("tab", { name: "Detalles", exact: true });
   const row = page.getByTestId("dossier-supporting").getByRole("listitem").filter({ hasText: "respaldo.pdf" });
   const unlink = row.getByRole("button", { name: /^Quitar/ });
+  const view = row.getByRole("button", { name: /^Ver\b/ });
   await page.goto(`/biz?draft=${dossier.draft_id}`);
   await details.click();
+  await expect(view).toBeVisible();
   await unlink.click();
   await expect(row).toContainText("Se borra en 7 días");
   now = "2026-11-21T16:00:00Z";
@@ -188,6 +192,7 @@ test("Detalles keeps a removed file until the server withdraws its link-back off
 
   await row.getByRole("button", { name: "Restaurar respaldo.pdf", exact: true }).click();
   await expect(unlink).toBeVisible();
+  await expect(view).toBeVisible();
   await expect(row).not.toContainText("Se borra");
   purgeAt = "2026-11-28T16:00:00Z";
   await unlink.click();

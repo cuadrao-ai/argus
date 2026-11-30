@@ -115,10 +115,10 @@ jobs:
         with:
           python-version: "3.10"
 
-      - name: Publish message and stream shapes
+      - name: Publish saved message shapes
         run: |
-          python scripts/publish_message_stream_shapes.py
-          git diff --exit-code -- docs/message-and-stream-shapes.md
+          python scripts/publish_message_shapes.py
+          git diff --exit-code -- docs/message-shapes.md
 
       - name: Install Poetry
         run: python -m pip install poetry==2.1.3
@@ -201,11 +201,11 @@ jobs:
         if: matrix.shard == 0
         run: poetry run ruff check src tests workflows scripts
 
-      - name: Publish message and stream shapes
+      - name: Publish saved message shapes
         if: matrix.shard == 0
         run: |
-          python scripts/publish_message_stream_shapes.py
-          git diff --exit-code -- docs/message-and-stream-shapes.md
+          python scripts/publish_message_shapes.py
+          git diff --exit-code -- docs/message-shapes.md
 
       - name: Check modularity budget
         if: matrix.shard == 0
@@ -214,6 +214,24 @@ jobs:
       - name: Check cross-folder links
         if: matrix.shard == 0
         run: python scripts/check_cross_folder_links.py
+
+      - name: Fetch the pull request base
+        if: matrix.shard == 0 && github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git cat-file -e "${PR_BASE_SHA}^{commit}"; then
+            exit 0
+          fi
+          git fetch --no-tags origin "$BASE_REF"
+          git cat-file -e "${PR_BASE_SHA}^{commit}"
+
+      - name: Check the settings list
+        if: matrix.shard == 0
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python scripts/ci/check_settings_list.py
 
       # Directory-level so new test files are gated without editing this workflow.
       - name: Run backend regression suite
@@ -325,6 +343,7 @@ jobs:
             e2e/reception-phone-width.spec.ts \
             e2e/reception-tab-url.spec.ts \
             e2e/record-tray-one-screen.spec.ts \
+            e2e/records-export-island.spec.ts \
             e2e/records-export-notices.spec.ts \
             e2e/records-table-hugs-rows.spec.ts
           PLAYWRIGHT_PORT=3102 bunx playwright test --config e2e/business-consent.playwright.config.ts
@@ -488,11 +507,10 @@ jobs:
             marketing/test-results
           retention-days: 14
 
-  # Runs the guest gates and every tests/test_*_postgres.py proof against a
+  # Runs registered Auth and every tests/test_*_postgres.py proof against a
   # local Supabase whose start applies every migration and the seed once.
   # Every event selects the full glob, so new proofs are gated before merge.
-  # The start skips containers no test here reads. Formerly named
-  # guest-release-gates; no branch setting requires either name.
+  # The start skips containers no test here reads.
   database-shards:
     runs-on: ubuntu-latest
     needs: docs-change-gate
@@ -604,26 +622,26 @@ jobs:
           echo "Running ${#files[@]} real-PostgreSQL test files for $GITHUB_EVENT_NAME"
           poetry run pytest \
             "${files[@]}" \
-            --junitxml=temp/guest-postgres-junit.xml \
+            --junitxml=temp/postgres-junit.xml \
             -p scripts.ci.pytest_inventory \
             --ci-inventory=temp/ci-inventory/postgres-${CI_SHARD_INDEX}.json \
             --ci-shard-index "${CI_SHARD_INDEX}" --ci-shard-count "${CI_SHARD_COUNT}" \
             --ci-timings=scripts/ci/timings/postgres.generated.json \
             -q --no-cov
           poetry run python scripts/qa/assert_pytest_gate.py \
-            temp/guest-postgres-junit.xml
+            temp/postgres-junit.xml
 
-      - name: Run required local anonymous Auth matrix
+      - name: Run required local registered Auth matrix
         if: matrix.supabase-cli == 'pinned' && matrix.shard == 0
         run: |
           poetry run pytest \
-            tests/test_guest_auth_local_supabase.py \
-            --junitxml=temp/guest-auth-junit.xml \
+            tests/test_registered_auth_local_supabase.py \
+            --junitxml=temp/registered-auth-junit.xml \
             -p scripts.ci.pytest_inventory \
             --ci-inventory=temp/ci-inventory/auth.json \
             -q --no-cov
           poetry run python scripts/qa/assert_pytest_gate.py \
-            temp/guest-auth-junit.xml
+            temp/registered-auth-junit.xml
 
       - name: Retain database test inventory and timings
         if: always()
@@ -669,7 +687,7 @@ jobs:
           python scripts/ci/test_shards.py temp/ci-inventory/postgres-*.json
           --require-passed --output temp/ci-proof/postgres.json
 
-      - name: Prove anonymous Auth test union
+      - name: Prove registered Auth test union
         if: matrix.supabase-cli == 'pinned'
         run: >-
           python scripts/ci/test_shards.py temp/ci-inventory/auth.json

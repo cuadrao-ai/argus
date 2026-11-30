@@ -17,7 +17,7 @@ on:
       - web/app/layout.tsx
       - web/app/page.tsx
       - web/argus_display_contract/result_display_policy.json
-      - web/argus_display_contract/support_contact.json
+      - shared/cuadrao_shared/support_contact.json
       - web/bun.lock
       - web/components/CuadraoLockup.tsx
       - web/components/CuadraoMark.tsx
@@ -42,6 +42,11 @@ on:
       - web/components/keyboard/KeyboardShortcutKeycap.tsx
       - web/components/layout/*
       - web/components/money/MoneyInput.tsx
+      - web/components/settings/CopyCodeButton.tsx
+      - web/components/settings/SettingsSurface.tsx
+      - web/components/settings/WhatsAppHeldFilePreview.tsx
+      - web/components/settings/WhatsAppHeldFiles.tsx
+      - web/components/settings/WhatsAppLinkModal.tsx
       - web/components/sidebar/SidebarNavButton.tsx
       - web/components/sidebar/pointerAffordances.module.css
       - web/components/sidebar/profileMenuPlacement.ts

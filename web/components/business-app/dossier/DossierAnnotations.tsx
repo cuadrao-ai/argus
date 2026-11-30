@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEven
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { ReceiptLimits } from "@/lib/business-api";
-import type { BusinessDossier } from "@/lib/business-dossier";
+import type { BusinessDossier, BusinessSupportingFile } from "@/lib/business-dossier";
 import { dueDistance } from "@/lib/business-month-close";
 import { reportFailure } from "@/lib/business-reporting-wire";
 import { personName } from "@/lib/person-name";
@@ -30,6 +30,7 @@ export type DossierAnnotationsProps = {
   onSaveNote?: (note: string) => Promise<void>;
   onNoteDirty?: (dirty: boolean) => void;
   onAppend?: (file: File) => Promise<void>;
+  viewableFiles?: readonly BusinessSupportingFile[];
   onViewFile?: (sourceId: string) => void;
   onUnlink?: (sourceId: string) => Promise<void>;
   onRestore?: (sourceId: string) => Promise<void>;
@@ -151,7 +152,7 @@ export function DossierNoteCard({ busy, dossier, detailsCard, entryVisit = 0, on
 
 type SupportFailure = { kind: "append_error"; retry?: File } | { kind: "unlink_error" | "restore_error" };
 
-export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit = 0, receiptLimits, selectedSupportingSourceId, onAppend, onViewFile, onUnlink, onRestore }: Omit<DossierAnnotationsProps, "onSaveNote" | "onNoteDirty">) {
+export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit = 0, receiptLimits, selectedSupportingSourceId, onAppend, viewableFiles, onViewFile, onUnlink, onRestore }: Omit<DossierAnnotationsProps, "onSaveNote" | "onNoteDirty">) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const add = useRef<HTMLButtonElement>(null);
@@ -219,7 +220,7 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
       <div ref={landing} className={`rounded-item ${annotation.supportBody}`} data-landing={added ? (added % 2 ? "a" : "b") : undefined}>
         {canAdd ? <input ref={picker} type="file" hidden accept={receiptLimits ? receiptFileAccept(receiptLimits) : undefined} disabled={pending || busy} onChange={pickFile} /> : null}
         {files.length ? <ul className={styles.rows}>{files.map(({ file, purge }) => {
-          const name = file.filename ?? t("business.dossier.row.no_data");
+          const name = file.filename ?? t("business.document_delete.unnamed");
           const selected = !purge && selectedSupportingSourceId === file.source_id;
           const action = purge ? "restore" : "unlink";
           const linkChange = purge ? onRestore : file.unlink_available ? onUnlink : undefined;
@@ -233,7 +234,7 @@ export function DossierSupportingCard({ busy, dossier, detailsCard, entryVisit =
               <span className={annotation.filename} title={name}>{name}</span>
               {file.size_bytes != null ? <span className={annotation.status}>{dossierFileSize(file.size_bytes, locale)}</span> : null}
               <span className={purge ? annotation.fileActions : `${annotation.fileActions} ${pointer.rowActions}`}>
-                {!purge && onViewFile ? <button type="button" className={styles.pen} title={t("business.dossier.supporting.view")} aria-label={t("business.dossier.supporting.view_named", { name })} aria-pressed={selected} onClick={() => onViewFile(file.source_id)}><Eye size={16} aria-hidden="true" /></button> : null}
+                {viewableFiles?.some(item => item.source_id === file.source_id) && onViewFile ? <button type="button" className={styles.pen} title={t("business.dossier.supporting.view")} aria-label={t("business.dossier.supporting.view_named", { name })} aria-pressed={selected} onClick={() => onViewFile(file.source_id)}><Eye size={16} aria-hidden="true" /></button> : null}
                 {linkChange ? <Tooltip content={t(`business.dossier.supporting.${action}`)} side="top">
                   <button type="button" className={styles.pen} aria-label={t(`business.dossier.supporting.${action}_named`, { name })} aria-disabled={pending || busy} onClick={() => {
                     if (purge && purge.getTime() <= Date.now()) {

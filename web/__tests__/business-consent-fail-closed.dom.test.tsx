@@ -34,7 +34,6 @@ function context(source: BusinessDataSource, inbox: ReceiptSummary[] = []): Busi
     chosen: { space_id: "own", grant_id: "own", name: "Colmado", role: "owner", capabilities: ["prepare", "approve"], access_seen: true },
     chooseBusiness: () => {},
     markAccessSeen: async () => {},
-    lostAccess: false,
     revision: 0,
     reload: () => {},
     period: periodRange("this_month"),

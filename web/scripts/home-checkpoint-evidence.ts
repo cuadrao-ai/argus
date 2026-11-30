@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import spanish from "../public/locales/es-419/common.json";
 import { chromium, expect, type BrowserContext, type Page } from "@playwright/test";
 
 const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -175,7 +176,7 @@ try {
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(`${state}: ${error.message}`));
     await page.goto(`${baseURL}/biz`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("#business-overview-title")).toBeVisible({ timeout: 30000 });
+    if (state !== "count-refused") await expect(page.locator("#business-overview-title")).toBeVisible({ timeout: 30000 });
     if (state === "zero") {
       await expect(page.getByTestId("month-close-checklist-ready")).toBeVisible({ timeout: 30000 });
       await expect(page.getByTestId("month-close-close")).toBeVisible();
@@ -186,13 +187,19 @@ try {
       await expect(page.getByTestId("month-close-close")).toHaveCount(0);
       await page.evaluate(() => document.querySelector('[data-testid="month-close-error"]')?.scrollIntoView({ block: "center" }));
       checks.push("month read error blocks close");
+    } else if (state === "count-refused") {
+      await expect(page.getByTestId("removed-member-screen").getByRole("alert")).toHaveText(spanish.business.lifecycle.errors.business_unavailable);
+      await expect(page.getByTestId("home-overview")).toHaveCount(0);
+      await expect(page.getByTestId("month-close-close")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: spanish.common.retry, exact: true })).toHaveCount(0);
+      checks.push("losing Business access removes Home and its close action");
     } else {
       await expect(page.getByTestId("inicio-error")).toBeVisible({ timeout: 30000 });
       await expect(page.getByTestId("month-close-close")).toHaveCount(0);
       await page.evaluate(() => document.querySelector('[data-testid="inicio-error"]')?.scrollIntoView({ block: "center" }));
       checks.push(`${state} blocks close`);
     }
-    await capture(page, `es-419-light-390x844-${state}`, "es-419", "light");
+    if (state !== "count-refused") await capture(page, `es-419-light-390x844-${state}`, "es-419", "light");
     await context.close();
   }
   await fixture({ language: "en" });

@@ -11,10 +11,10 @@ import { createDossierFixtures, dossierFixtureIds } from "@/components/business-
 const accounts: BusinessAccount[] = [{ id: "acct-ops", nickname: "Caja", currency: "DOP", type: "cash" }];
 
 type Sent = { acceptGaps: readonly ListoGap[] | undefined };
-type Mount = { fetchFile?: typeof fetch; detailsCard?: "support" | "note"; dossier: BusinessDossier; receipt?: ReceiptDetail; readReceipt?: () => ReceiptDetail; size?: "regular" | "narrow" | "page"; panel?: BusinessPanelState; list?: readonly ReceiptDetail[]; refuse?: Partial<Record<"approveDraft", unknown>> };
+type Mount = { permissions?: string[]; fetchFile?: typeof fetch; detailsCard?: "support" | "note"; dossier: BusinessDossier; receipt?: ReceiptDetail; readReceipt?: () => ReceiptDetail; size?: "regular" | "narrow" | "page"; panel?: BusinessPanelState; list?: readonly ReceiptDetail[]; refuse?: Partial<Record<"approveDraft", unknown>> };
 
 /** The dossier as a person opens it: from a draft alone, or from a receipt row, on a full page or in the tray at one of its two sizes. */
-async function mount({ fetchFile, detailsCard, dossier, receipt, readReceipt, size = "page", panel, list = [], refuse = {} }: Mount) {
+async function mount({ permissions = ["read", "download"], fetchFile, detailsCard, dossier, receipt, readReceipt, size = "page", panel, list = [], refuse = {} }: Mount) {
   GlobalRegistrator.register({ url: "http://localhost" });
   if (fetchFile) globalThis.fetch = fetchFile;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,7 +46,7 @@ async function mount({ fetchFile, detailsCard, dossier, receipt, readReceipt, si
     guardPanel: () => () => undefined,
     panel: panel ?? (receipt ? { kind: "receipt", receiptId: receipt.id, list: "inbox" } : { kind: "draft", draftId: dossier.draft_id, list: "transactions" }),
     userId: "synthetic-member",
-    chosen: { space_id: dossier.space_id, role: "owner", permissions: ["read", "download"], capabilities: ["read", "prepare", "approve"] },
+    chosen: { space_id: dossier.space_id, role: "owner", permissions, capabilities: ["read", "prepare", "approve"] },
     actions: { create: [] },
     revision: 0,
   } as unknown as BusinessContextValue;
@@ -75,6 +75,17 @@ async function mount({ fetchFile, detailsCard, dossier, receipt, readReceipt, si
   return { act, all, tabs, tab, panelOf, button, click, sent, opened, resizes, close, text: () => document.body.textContent ?? "" };
 }
 
+const photoOrigin = {
+  channel: "whatsapp",
+  sent_by: { id: "s1", kind: "whatsapp", phone_last4: "0142" },
+  received_at: "2026-11-19T13:41:00Z",
+  filename: "foto-0412.jpg",
+  size_bytes: 1_258_291,
+} as const;
+
+const photoSource = { id: "original", kind: "attachment", connection_id: "receipt-original", media_type: "image/jpeg", preview_media_type: "image/jpeg",
+  channel: photoOrigin.channel, received_at: photoOrigin.received_at, filename: photoOrigin.filename } as const;
+
 async function fiscalDossier(over: Partial<BusinessDossier> = {}): Promise<BusinessDossier> {
   const dossier = await createDossierFixtures(accounts).dossier(dossierFixtureIds.fiscal);
   return { ...dossier, review_flags: [], duplicate_candidates: [], blockers: [], approval_available: true, approval_action: "record_expense", bandeja_group: { group: "listo", reason: null, label: "ready" }, listo_gaps: [], confirmable: [], ...over };
@@ -93,7 +104,7 @@ const attention = (gaps: readonly ListoGap[], confirmable: readonly ListoGap[] =
 };
 
 function receiptOf(dossier: BusinessDossier, over: Partial<ReceiptDetail> = {}): ReceiptDetail {
-  return { id: `receipt-${dossier.draft_id}`, draft_id: dossier.draft_id, version: dossier.version, merchant: dossier.facts.counterparty.value, filename: "foto-0412.jpg", media_type: "image/jpeg", channel: "whatsapp", received_at: "2026-11-19T13:41:00Z", size_bytes: 1_258_291, status: "review_ready", enterable: true, preparable: false, attention: null, activity: { state: "ready", unread: false }, bandeja: { por_revisar: true, con_problema: false, leyendo: false }, bandeja_group: { ...dossier.bandeja_group, draft_id: dossier.draft_id, version: dossier.version }, sent_by: { id: "s1", kind: "whatsapp", phone_last4: "0142" }, amount: "4720.00", currency: "DOP", occurred_on: "2026-11-18", ...over } as unknown as ReceiptDetail;
+  return { id: `receipt-${dossier.draft_id}`, draft_id: dossier.draft_id, version: dossier.version, merchant: dossier.facts.counterparty.value, ...photoOrigin, media_type: photoSource.media_type, preview_media_type: photoSource.preview_media_type, status: "review_ready", enterable: true, preparable: false, attention: null, activity: { state: "ready", unread: false }, bandeja: { por_revisar: true, con_problema: false, leyendo: false }, bandeja_group: { ...dossier.bandeja_group, draft_id: dossier.draft_id, version: dossier.version }, amount: "4720.00", currency: "DOP", occurred_on: "2026-11-18", ...over } as unknown as ReceiptDetail;
 }
 
 /** Words another lane owns: read from the locale, so this suite follows them. */
@@ -103,15 +114,16 @@ const acceptedWord = (spanish as unknown as { business: { history: { approved: s
 describe("the v2 dossier frame", () => {
   const support = {
     source_id: "00000000-0000-4000-8000-000000000021", receipt_id: "00000000-0000-4000-8000-000000000022",
-    filename: "respaldo.png", size_bytes: 1400, media_type: "image/png", state: "linked" as const,
+    filename: "respaldo.png", size_bytes: 1400, media_type: "image/png", preview_media_type: "image/jpeg", state: "linked" as const,
     unlink_available: true, restore_available: false, purge_at: null,
   };
 
   for (const size of ["regular", "narrow"] as const) test(`Ver opens the backing file, then the strip returns to the receipt in ${size}`, async () => {
-    const dossier = await fiscalDossier({ supporting_files: [support], sources: [{
-      kind: "attachment", id: "original", channel: "web", connection_id: "receipt-original", filename: "comprobante.jpg",
-      media_type: "image/jpeg", received_at: "2026-10-10T10:00:00Z",
-    }] });
+    const original = { ...photoSource, channel: "web" as const, filename: "comprobante.jpg" };
+    const dossier = await fiscalDossier({
+      supporting_files: [support], retained_source_ids: [support.source_id, original.id], original_connection_id: original.connection_id, sources: [original],
+      origin: { ...photoOrigin, channel: original.channel, filename: original.filename, sent_by: null },
+    });
     const previousFetch = globalThis.fetch;
     const previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
     process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
@@ -128,18 +140,51 @@ describe("the v2 dossier frame", () => {
       await page.click(view);
       if (size === "narrow") assert.equal(page.tab("Documento")?.getAttribute("aria-selected"), "true");
       else assert.equal(page.tab("Detalles")?.getAttribute("aria-selected"), "true");
-      const download = () => page.all<HTMLAnchorElement>('[data-testid="dossier-document-foot"] a[download]')[0];
+      const download = () => page.all<HTMLButtonElement>('[data-testid="dossier-document-foot"] [data-receipt-download]')[0];
       const waitForDownload = async (name: string) => {
         const deadline = Date.now() + 1000;
-        while (download()?.download !== name && Date.now() < deadline) {
+        while (download()?.dataset.receiptDownload !== name && Date.now() < deadline) {
           await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
         }
-        assert.equal(download()?.download, name);
+        assert.equal(download()?.dataset.receiptDownload, name);
       };
       await waitForDownload(support.filename);
+      assert.ok(requested.some(url => url.endsWith(`/receipts/${support.receipt_id}/preview`)));
+      assert.ok(!requested.some(url => url.endsWith("/source")));
+      await page.click(download());
       assert.ok(requested.some(url => url.endsWith(`/receipts/${support.receipt_id}/source`)));
       await page.click(page.button("Comprobante"));
       await waitForDownload("comprobante.jpg");
+    } finally {
+      await page.close();
+      globalThis.fetch = previousFetch;
+      if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
+      else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock;
+    }
+  });
+
+  test("Lector opens a retained image in the dossier through preview and sees no file-copy action", async () => {
+    const email = { ...support, source_id: "email-source", receipt_id: "email-receipt", filename: "email.eml", media_type: "message/rfc822", preview_media_type: null };
+    const dossier = await fiscalDossier({ supporting_files: [email, support], retained_source_ids: [email.source_id, support.source_id] });
+    const previousFetch = globalThis.fetch;
+    const previousMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
+    process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+    const requested: string[] = [];
+    const fetchFile = (async url => {
+      requested.push(String(url));
+      return new Response("backing file", { headers: { "Content-Type": support.media_type } });
+    }) as typeof fetch;
+    const page = await mount({ dossier, size: "regular", detailsCard: "support", fetchFile, permissions: ["read"] });
+    try {
+      const deadline = Date.now() + 1000;
+      while (!page.all('[data-testid="receipt-viewer-toolbar"]').length && Date.now() < deadline) {
+        await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      }
+      assert.ok(page.all('[data-testid="receipt-viewer-toolbar"]').length);
+      assert.ok(requested.some(url => url.endsWith(`/receipts/${support.receipt_id}/preview`)));
+      assert.equal(requested.some(url => url.endsWith("/source") || url.includes(email.receipt_id)), false);
+      assert.equal(page.all('a[download], [data-receipt-download], button[aria-label="Abrir original"]').length, 0);
+      assert.equal(page.all('button[aria-label="Ver email.eml"]').length, 0);
     } finally {
       await page.close();
       globalThis.fetch = previousFetch;
@@ -273,8 +318,31 @@ describe("the v2 dossier frame", () => {
     } finally { await page.close(); }
   });
 
+  test("Detalles distinguishes a typed web note from a file upload", async () => {
+    const dossier = await fiscalDossier({ original_connection_id: null, origin: { ...photoOrigin, channel: "note", filename: null, size_bytes: null } });
+    const page = await mount({ dossier, size: "regular" });
+    try {
+      await page.click(page.tab("Detalles"));
+      assert.equal(page.panelOf("detalles")?.querySelector('[data-fact="channel"] > span:nth-child(3)')?.textContent, "Escrito aquí");
+    } finally { await page.close(); }
+  });
+
+  for (const [sentBy, shown] of [
+    [{ id: "member:someone", kind: "member", person: { display_name: "Marisol Peña", shown_as: "name" } }, "Marisol Peña"],
+    [{ id: "whatsapp:link", kind: "whatsapp", phone_last4: "1234" }, "···1234"],
+  ] as const) test(`Detalles shows WhatsApp under Canal and ${shown} under Enviado por`, async () => {
+    const dossier = await fiscalDossier({ origin: { ...photoOrigin, sent_by: sentBy } });
+    const page = await mount({ dossier, receipt: receiptOf(dossier), size: "regular" });
+    try {
+      await page.click(page.tab("Detalles"));
+      const details = page.panelOf("detalles");
+      assert.equal(details?.querySelector('[data-fact="channel"] > span:nth-child(3)')?.textContent, "WhatsApp");
+      assert.equal(details?.querySelector('[data-fact="sent_by"] > span:nth-child(3)')?.textContent, shown);
+    } finally { await page.close(); }
+  });
+
   test("Datos fiscales, Detalles and Historial each hold their own content", async () => {
-    const dossier = await fiscalDossier();
+    const dossier = await fiscalDossier({ origin: photoOrigin });
     const page = await mount({ dossier, receipt: receiptOf(dossier), size: "regular" });
     try {
       await page.click(page.tab("Datos fiscales"));
@@ -379,7 +447,7 @@ describe("the dossier's status is the server's", () => {
 
 describe("accepting a record that is not Listos", () => {
   test("a source receipt is displayed even when there are no separate supporting files", async () => {
-    const dossier = await fiscalDossier({ supporting_files: [] });
+    const dossier = await fiscalDossier({ supporting_files: [], retained_source_ids: [photoSource.id], original_connection_id: photoSource.connection_id, origin: photoOrigin, sources: [photoSource] });
     const page = await mount({ dossier, receipt: receiptOf(dossier) });
     try {
       await page.click(page.tab("Documento"));
@@ -588,7 +656,7 @@ describe("the jump card under N de M", () => {
   test("it lists the run in the list's order with each row's label, and opens the one picked", async () => {
     const dossier = await fiscalDossier();
     const first = receiptOf(dossier);
-    const second = receiptOf(dossier, { id: "receipt-2", merchant: "Refrigeración Juan Martínez", activity: { state: "ready", unread: true } as ReceiptDetail["activity"], bandeja_group: { group: "attention", reason: "missing_rnc", label: "needs_attention", draft_id: "d2", version: 1 } });
+    const second = receiptOf(dossier, { id: "receipt-2", title: "Refrigeración Juan Martínez", merchant: "Sin revisar", activity: { state: "ready", unread: true } as ReceiptDetail["activity"], bandeja_group: { group: "attention", reason: "missing_rnc", label: "needs_attention", draft_id: "d2", version: 1 } });
     const reviewList = { scope: "batch" as const, receiptIds: [first.id, second.id] };
     const page = await mount({ dossier, receipt: first, size: "regular", list: [second, first], panel: { kind: "receipt", receiptId: first.id, list: "inbox", reviewList } });
     try {
@@ -596,6 +664,7 @@ describe("the jump card under N de M", () => {
       assert.equal(jump.getAttribute("aria-label"), "Ver la lista, 1 de 2");
       await page.click(jump);
       const rows = page.all<HTMLButtonElement>('[data-testid="dossier-jump-card"] [role="option"]');
+      assert.match(rows[1].textContent ?? "", /Refrigeración Juan Martínez/);
       assert.deepEqual(rows.map((row) => row.getAttribute("data-receipt")), [first.id, second.id]);
       assert.deepEqual(rows.map((row) => row.getAttribute("aria-selected")), ["true", "false"]);
       assert.deepEqual(rows.map((row) => row.querySelector('[data-testid="jump-pill"]')?.textContent), ["Listo para aceptar", "Necesita atención"]);

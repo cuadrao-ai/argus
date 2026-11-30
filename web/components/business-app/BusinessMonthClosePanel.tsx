@@ -39,8 +39,7 @@ import { businessSettlementAvailable, businessWorkspaceCurrency } from "@/lib/bu
 import { recordsCurrencySchema } from "@/lib/business-reports-api";
 import { EmptyState } from "./foundation/EmptyState";
 import { resolveLanguage } from "@/lib/language-features";
-import { referenceCode, refusedForGood } from "@/lib/failure-screen";
-import { supportEmail } from "@/lib/support-email";
+import { referenceCode } from "@/lib/failure-screen";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { setCurrencyView, useCurrencyView } from "@/lib/business-currency-view";
 import { currencySymbol } from "@/lib/money-entry";
@@ -165,7 +164,7 @@ export function MonthSwitcher({
         type="button"
         data-testid="month-close-month-prev"
         className={monthArrowClass}
-        aria-label={t("business.month_close.previous_month", "Mes anterior")}
+        aria-label={t("business.date_picker.previous_month", "Mes anterior")}
         disabled={!canStepMonth(month, -1, current, earliest)}
         onClick={() => onMonth(shiftMonthKey(month, -1))}
       >
@@ -194,7 +193,7 @@ export function MonthSwitcher({
         type="button"
         data-testid="month-close-month-next"
         className={monthArrowClass}
-        aria-label={t("business.month_close.next_month", "Mes siguiente")}
+        aria-label={t("business.date_picker.next_month", "Mes siguiente")}
         disabled={!canStepMonth(month, 1, current, earliest)}
         onClick={() => onMonth(shiftMonthKey(month, 1))}
       >
@@ -243,14 +242,13 @@ type Text = (key: string, fallback: string, options?: Record<string, unknown>) =
 
 /** The counterparty, or the document's kind from the catalog when the record names none. */
 function nameOf(document: MonthCloseDocument, text: Text): string {
-  return document.counterparty ?? (document.kind === "invoice" ? text("business.month_close.kind_invoice", "Invoice") : text("business.month_close.kind_receipt", "Expense"));
+  return document.counterparty ?? (document.kind === "invoice" ? text("business.month_close.kind_invoice", "Invoice") : text("business.expenses.no_merchant", "Expense"));
 }
 
 export type MonthCloseReview =
   // The Bandeja's counts are known; `reading` is how many receipts are still being read.
   | { count: number; reading?: number }
   | { state: "loading" | "unknown" }
-  | { state: "refused"; reference?: string | null }
   | { state: "failed"; retry: () => void; reference?: string | null };
 
 /** Inicio's parts. `firstDay` is the server's "no approved document ever" (no earliest month), null while unknown. */
@@ -320,14 +318,11 @@ function BusinessMonthCloseContent({
   const [currentMonth, setCurrentMonth] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<MonthCloseSnapshot | null>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
-  // With an error: the server refused on purpose, so the error offers no Reintentar.
-  const [refused, setRefused] = useState(false);
   const [reference, setReference] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [openItems, setOpenItems] = useState<OpenItems | null>(null);
   const [openPhase, setOpenPhase] = useState<"loading" | "ready" | "error">("loading");
-  const [openRefused, setOpenRefused] = useState(false);
   const [openReference, setOpenReference] = useState<string | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
   const generation = useRef(0);
@@ -343,7 +338,6 @@ function BusinessMonthCloseContent({
       setOpenPhase("ready");
     } catch (error) {
       if (openGeneration.current !== request) return;
-      setOpenRefused(refusedForGood(error));
       setOpenReference(readReference(error));
       setOpenPhase("error");
     }
@@ -381,7 +375,6 @@ function BusinessMonthCloseContent({
       },
       (error: unknown) => {
         if (generation.current !== request) return;
-        setRefused(refusedForGood(error));
         setReference(readReference(error));
         setPhase("error");
       },
@@ -408,10 +401,9 @@ function BusinessMonthCloseContent({
   const reviewProblem = review && "state" in review ? review : { state: "unknown" as const };
   const receiptStatus = knownReview ? null : (
     <div data-testid="month-close-receipts-status">
-      <div role={reviewProblem.state === "failed" || reviewProblem.state === "refused" ? "alert" : undefined} data-testid={reviewProblem.state === "failed" || reviewProblem.state === "refused" ? "inicio-error" : undefined} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-[#56635e] dark:text-white/70">
+      <div role={reviewProblem.state === "failed" ? "alert" : undefined} data-testid={reviewProblem.state === "failed" ? "inicio-error" : undefined} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-[#56635e] dark:text-white/70">
         <div className="min-w-0 flex-1 basis-full tablet:basis-auto">
-          <p>{reviewProblem.state === "refused" ? t("auth.business_unavailable.title") : t(`business.month_close.receipts_${reviewProblem.state}`)}</p>
-          {reviewProblem.state === "refused" ? <p>{t("auth.business_unavailable.body", { supportEmail })}{reviewProblem.reference ? <span className="ml-2 inline-flex align-middle"><ReferenceCode reference={reviewProblem.reference} /></span> : null}</p> : null}
+          <p>{t(`business.month_close.receipts_${reviewProblem.state}`)}</p>
         </div>
         {reviewProblem.state === "failed" ? <button type="button" className={`${quietButtonClass} shrink-0 px-3`} onClick={reviewProblem.retry}>{t("common.retry")}</button> : null}
         {reviewProblem.state === "failed" && reviewProblem.reference ? <ReferenceCode reference={reviewProblem.reference} /> : null}
@@ -597,11 +589,10 @@ function BusinessMonthCloseContent({
     );
   }
 
-  /** A read that failed: what failed, the reference to quote, and the way out (Reintentar, or the contact line for a refusal for good). */
-  function loadFailure(title: string, failedRefused: boolean, failedReference: string | null, retry: () => void) {
+  function loadFailure(title: string, failedReference: string | null, retry: () => void) {
     return (
       <>
-        <EmptyState kind="error" compact title={title} body={failedRefused ? t("auth.business_unavailable.body", { supportEmail }) : t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={failedRefused ? undefined : { label: t("business.month_close.retry", "Try again"), run: retry }} />
+        <EmptyState kind="error" compact title={title} body={t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={{ label: t("business.activity_feed.retry", "Try again"), run: retry }} />
         {failedReference ? <div className="flex justify-center pb-2"><ReferenceCode reference={failedReference} /></div> : null}
       </>
     );
@@ -610,7 +601,7 @@ function BusinessMonthCloseContent({
   function moneyError() {
     return (
       <div data-testid="month-close-money-error" className={`${cardClass} flex-1`}>
-        {loadFailure(t("business.month_close.open_items_error", "We couldn't load what is left to collect and pay"), openRefused, openReference, () => setOpenAttempt((value) => value + 1))}
+        {loadFailure(t("business.month_close.open_items_error", "We couldn't load what is left to collect and pay"), openReference, () => setOpenAttempt((value) => value + 1))}
       </div>
     );
   }
@@ -645,7 +636,7 @@ function BusinessMonthCloseContent({
       switcher={switcher}
       currencyMenu={currencyMenu}
       state={phase === "error" ? "error" : loadingMonth ? "loading" : "ready"}
-      error={loadFailure(t("business.month_close.error_title", "We couldn't load the month"), refused, reference, () => setAttempt((value) => value + 1))}
+      error={loadFailure(t("business.month_close.error_title", "We couldn't load the month"), reference, () => setAttempt((value) => value + 1))}
       block={shown}
       currency={cardCurrency}
       net={net}

@@ -1,3 +1,4 @@
+import { assertDialogSheetFit } from "./helpers/assert-dialog-sheet-fit";
 import {afterAll,afterEach,beforeAll,expect,mock,test} from "bun:test";
 import {GlobalRegistrator} from "@happy-dom/global-registrator";
 import {act,useEffect,type ReactNode} from "react";
@@ -67,12 +68,12 @@ async function render(tree:(close:()=>void)=>ReactNode,language:Language="en"){
  return {host,settle,emails,typeEmail,submit,button,click,addRow,trash,sendButton,closed:()=>closed,unmount:()=>act(async()=>root.unmount())};
 }
 
-async function mountForm({permissions=OWNER,live=true,language="en"}:{permissions?:string[];live?:boolean;language?:Language}={}){
+async function mountForm({permissions=OWNER,live=true,language="en",name="La Palma"}:{permissions?:string[];live?:boolean;language?:Language;name?:string|null}={}){
  const {BusinessContext}=await import("@/components/business-app/BusinessWorkspace");
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
  const {default:Form}=await import("@/components/business-app/BusinessInvitationForm");
  const fixture=createFixtureBusinessDataSource({chatAvailable:false});
- const context={source:live?{...fixture,mode:"live"}:fixture,chosen:space(permissions),reload:()=>{}} as unknown as BusinessContextValue;
+ const context={source:live?{...fixture,mode:"live"}:fixture,chosen:{...space(permissions),name},reload:()=>{}} as unknown as BusinessContextValue;
  const form=(close:()=>void,onRefused?:(error:unknown)=>void)=><BusinessContext.Provider value={context}><Form onClose={close} onRefused={onRefused}/></BusinessContext.Provider>;
  const refusals:unknown[]=[];
  const page=await render(close=>form(close,error=>refusals.push(error)),language);
@@ -115,35 +116,63 @@ test("sample mode fakes the success and never reaches the API",async()=>{
  }finally{await page.unmount();}
 });
 
-test("Lector is the default, and an owner can pick only Dueño and Lector while every role stays visible",async()=>{
- serve();
+const offered=()=>[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].map(option=>[option.querySelector("span span")?.textContent,option.getAttribute("aria-disabled")==="true"]);
+
+test("Lector is the default, and an owner can invite as any of the four roles",async()=>{
+ const sent=serve();
  const page=await mountForm();
  try{
   const picker=document.querySelector<HTMLButtonElement>('[role="combobox"]')!;
   expect(picker.textContent).toContain(copy.permission_viewer);
   await page.click(picker);
-  const options=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-  expect(options.map(option=>[option.querySelector("span span")?.textContent,option.getAttribute("aria-disabled")==="true"])).toEqual([[copy.permission_owner,false],[copy.permission_admin,true],[copy.permission_editor,true],[copy.permission_viewer,false]]);
-  await page.click(options[1]);
-  expect(document.querySelector('[role="listbox"]')).not.toBeNull();
-  expect(picker.textContent).toContain(copy.permission_viewer);
+  expect(offered()).toEqual([[copy.permission_owner,false],[copy.permission_admin,false],[copy.permission_editor,false],[copy.permission_viewer,false]]);
+  await page.click(document.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]);
+  expect(picker.textContent).toContain(copy.permission_admin);
+  await page.typeEmail(0,"admin@example.test");await page.submit();
+  await page.settle(()=>sent.length===1);
+  expect(sent[0]![0]!.role).toBe("admin");
  }finally{await page.unmount();}
 });
 
-test("a manager who is not an owner cannot reach an enabled Dueño choice",async()=>{
+test("a manager who is not an owner is offered Administrador, Editor and Lector, never Dueño",async()=>{
  const sent=serve();
  const page=await mountForm({permissions:MANAGER});
  try{
   const picker=document.querySelector<HTMLButtonElement>('[role="combobox"]')!;
   await page.click(picker);
-  const owner=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')][0]!;
-  expect(owner.textContent).toContain(copy.permission_owner);expect(owner.getAttribute("aria-disabled")).toBe("true");
-  await page.click(owner);
-  expect(picker.textContent).toContain(copy.permission_viewer);
+  expect(offered()).toEqual([[copy.permission_admin,false],[copy.permission_editor,false],[copy.permission_viewer,false]]);
   await page.click(picker);
   await page.typeEmail(0,"lector@example.test");await page.submit();
   await page.settle(()=>sent.length===1);
   expect(sent[0]![0]!.role).toBe("viewer");
+ }finally{await page.unmount();}
+});
+
+test.each([null,"","  "])("a Business with no name cannot send invites and says to name it: %p",async name=>{
+ const sent=serve();
+ const page=await mountForm({name,language:"es-419"});
+ try{
+  await page.typeEmail(0,"persona@example.test");
+  expect(page.sendButton().disabled).toBe(true);
+  expect(document.querySelector('form [role="alert"]')?.textContent).toBe(spanish.workspace_setup_preview.name_required);
+  await page.submit();
+  await act(async()=>new Promise(resolve=>setTimeout(resolve,30)));
+  expect(sent).toHaveLength(0);
+ }finally{await page.unmount();}
+});
+
+test("when the server says the Business needs a name, the form shows the same line and stops sending",async()=>{
+ const sent=serve({send:()=>Response.json({code:"business_name_required"},{status:409})});
+ const page=await mountForm();
+ try{
+  expect(document.querySelector('form [role="alert"]')).toBeNull();
+  await page.typeEmail(0,"persona@example.test");await page.submit();
+  await page.settle(()=>document.querySelector('form [role="alert"]')!==null);
+  expect([...document.querySelectorAll('form [role="alert"]')].map(item=>item.textContent)).toEqual([copy.name_required]);
+  expect(page.sendButton().disabled).toBe(true);
+  expect(page.emails()[0]!.value).toBe("persona@example.test");
+  await page.submit();
+  expect(sent).toHaveLength(1);
  }finally{await page.unmount();}
 });
 
@@ -385,6 +414,25 @@ test("the desktop dialog is centered and a long list scrolls inside it",async()=
   expect(dialog.parentElement?.className).not.toContain("pt-[12dvh]");
   expect(document.querySelector('form ul')?.className).toContain("overflow-y-auto");
  }finally{await page.unmount();}
+});
+
+test.each(["Business invitation", "design-workspace invitation"])("%s fits its content at 390 px", async surface => {
+  const viewport = (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM;
+  viewport.setViewport({ width: 390, height: 844 });
+  serve();
+  try {
+    const { default: Preview } = await import("@/app/design-workspace/InvitationPreviewModal");
+    const page = surface === "Business invitation"
+      ? await mountForm()
+      : await render(close => <Preview frame={{ current: null }} onClose={close}><input type="email" /></Preview>);
+    try {
+      assertDialogSheetFit();
+      if (surface === "Business invitation") {
+        const submit = document.querySelector<HTMLButtonElement>('.argus-sheet-footer button[type="submit"]');
+        expect(submit?.form).toBe(document.querySelector("form"));
+      }
+    } finally { await page.unmount(); }
+  } finally { viewport.setViewport({ width: 1280, height: 900 }); }
 });
 
 test.each([1440,390])("the add action stays left-aligned directly below the last invite row at %s px",async width=>{
