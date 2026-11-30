@@ -20,6 +20,7 @@ beforeAll(()=>{GlobalRegistrator.register({url:"http://localhost/biz",width:1280
 afterEach(()=>{globalThis.fetch=originalFetch;if(originalAuth===undefined)delete process.env.NEXT_PUBLIC_MOCK_AUTH;else process.env.NEXT_PUBLIC_MOCK_AUTH=originalAuth;viewport(1280);document.body.innerHTML="";window.localStorage.clear();});
 afterAll(()=>GlobalRegistrator.unregister());
 
+// Assertions compare booleans, never two elements: the runner prints a failed element in full, and its memory grows without end.
 async function render(tree:ReactNode){
  const i18n=i18next.createInstance();await i18n.init({lng:"en",resources:{en:{translation:english}},interpolation:{escapeValue:false}});
  const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
@@ -126,9 +127,9 @@ test("on a phone the checklist fold is open again when a section opened from it 
   expect(document.querySelector('[name="business-name"]')).not.toBeNull();
   await page.click(page.button(english.common.close));
   await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));
-  expect(document.querySelector('[name="business-name"]')).toBeNull();
+  expect(document.querySelector('[name="business-name"]')===null).toBe(true);
   expect(fold().getAttribute("aria-expanded")).toBe("true");
-  expect(row().closest("[hidden]")).toBeNull();
-  expect(document.activeElement).toBe(row());
+  expect(row().closest("[hidden]")===null).toBe(true);
+  expect(document.activeElement===row()).toBe(true);
  }finally{await page.unmount();}
 });
