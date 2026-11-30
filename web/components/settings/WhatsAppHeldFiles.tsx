@@ -181,7 +181,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   }, []);
   const updateCount = useEffectEvent(onCountChange);
   const count = data?.files.length;
-  useEffect(() => { if (count !== undefined) updateCount(count); }, [count]);
+  useLayoutEffect(() => { if (count !== undefined) updateCount(count); }, [count]);
   useEffect(() => {
     void refresh();
     return () => {
