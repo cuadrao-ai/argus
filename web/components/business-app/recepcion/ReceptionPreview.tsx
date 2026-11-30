@@ -125,11 +125,10 @@ function ReceptionWorkspace() {
   useEffect(() => {
     let current = true;
     const controller = new AbortController();
-    const landed = begin();
+    const asked = begin();
     const request = source.receiptPage ? source.receiptPage("all", controller.signal) : source.receipts("all").then(items => ({ items, version: null }));
     void request.then(page => {
-      if (!current) return;
-      landed(page.version ?? null);
+      if (!current || !asked.lands(page.version ?? null)) return;
       setLoaded({ scope, source, items: page.items, failure: null });
     }, error => {
       if (current) setLoaded(previous => ({ scope, source, items: previous?.scope === scope && previous.source === source ? previous.items : [], failure: loadFailure(error) }));

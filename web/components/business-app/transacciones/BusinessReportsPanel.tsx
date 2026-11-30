@@ -207,7 +207,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     const shown = begin();
     void controller.refreshQuietly().then((landed) => {
       if (!landed) return;
-      shown();
+      shown.lands();
       arrived(landed);
     }).finally(() => { if (asked.current === listChanges) asked.current = null; });
   }, [listChanges, records.listVersion, records.listChecks, controller, arrived, begin, owed]);

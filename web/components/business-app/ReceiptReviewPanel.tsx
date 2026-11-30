@@ -117,17 +117,16 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    const landed = begin();
+    const read = begin();
     source
       .receipt(receiptId, controller.signal)
       .then((next) => {
-        if (cancelled) return;
-        landed();
+        if (cancelled || !read.lands()) return;
         setDetail(next);
         setFailure(null);
       })
       .catch((error: unknown) => {
-        if (!cancelled) onLoadFailed(error);
+        if (!cancelled && !read.stale()) onLoadFailed(error);
       });
     return () => {
       cancelled = true;
@@ -219,7 +218,9 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     setProblem(null);
     try {
       await source.prepareReceipt(detail.id);
-      setDetail(await source.receipt(detail.id));
+      const read = begin();
+      const next = await source.receipt(detail.id);
+      if (read.lands()) setDetail(next);
       setUnprepared(false);
       reload();
     } catch (error) {
@@ -240,8 +241,10 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     }
     setBusy("rebind");
     setProblem(null);
+    // The bind's answers count as one read that began here: a read sent before the bind never lands over them.
+    const read = begin();
     try {
-      await rebindAndPrepare(source, detail.id, setDetail);
+      await rebindAndPrepare(source, detail.id, (next) => { if (read.lands()) setDetail(next); });
       setUnprepared(false);
       reload();
     } catch {
@@ -254,15 +257,14 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const refresh = async () => {
     const asked = receiptId;
     setBusy("refresh");
+    const read = begin();
     try {
-      const landed = begin();
       const next = await source.receipt(detail.id);
-      if (!shown(asked)) return;
-      landed();
+      if (!shown(asked) || !read.lands()) return;
       setDetail(next);
       setUnprepared(false);
     } catch (error) {
-      if (shown(asked)) loadFailed(error);
+      if (shown(asked) && !read.stale()) loadFailed(error);
     } finally {
       setBusy(null);
     }
