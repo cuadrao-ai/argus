@@ -8,6 +8,7 @@ import { createDossierFixtures, dossierFixtureIds } from "@/components/business-
 
 // A record's open tab has one owner for as long as the record is open. A tab the person taps while the record
 // loads, or while its document is being read, is still the open tab when the loaded record replaces that view.
+// The jump card keeps the row the person moved to while the workspace checks its lists behind it.
 beforeAll(() => {
   // Below the desktop stop the record is the whole page, so the panel under test is the only screen.
   GlobalRegistrator.register({ url: "http://localhost/biz", width: 800, height: 900 });
@@ -46,7 +47,7 @@ function receiptOf(dossier: BusinessDossier, over: Partial<ReceiptDetail> = {}):
 
 const reading = (dossier: BusinessDossier) => receiptOf(dossier, { draft_id: null, status: "queued", read_pending: true, bandeja: { por_revisar: false, con_problema: false, leyendo: true } } as Partial<ReceiptDetail>);
 
-type Reads = { receipt?: () => Promise<ReceiptDetail>; dossier?: () => Promise<BusinessDossier>; expense?: () => Promise<BusinessExpenseDetail> };
+type Reads = { receipt?: () => Promise<ReceiptDetail>; dossier?: () => Promise<BusinessDossier>; expense?: () => Promise<BusinessExpenseDetail>; list?: readonly ReceiptDetail[] };
 let unmount: () => Promise<void> = async () => undefined;
 afterEach(async () => {
   await unmount();
@@ -67,23 +68,26 @@ async function open(panel: BusinessPanelState, reads: Reads) {
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } }, interpolation: { escapeValue: false } });
   const never = () => new Promise<never>(() => undefined);
   let reload: () => void = () => undefined;
+  let checkLists: () => void = () => undefined;
   function Workspace() {
     const [shown, setShown] = useState(panel);
     const [revision, setRevision] = useState(0);
+    const [listChecks, setListChecks] = useState(0);
     reload = () => setRevision((value) => value + 1);
+    checkLists = () => setListChecks((value) => value + 1);
     const source = useRef({
       mode: "live",
       receipt: () => (reads.receipt ?? never)(),
       dossier: () => (reads.dossier ?? never)(),
       expense: () => (reads.expense ?? never)(),
-      receipts: async () => [],
+      receipts: async () => reads.list ?? [],
       receiptSource: never,
       dgiiFields: async () => ({ "606": [], "607": [] }),
     }).current;
     const value = {
       source, revision, panel: shown, openPanel: setShown,
       reload: () => undefined, guardPanel: () => () => undefined, markAccessSeen: async () => undefined,
-      records: { inbox: [], workspace: null }, userId: "synthetic-member", directoryStatus: "ready", inboxReady: true, invoicing: null,
+      records: { inbox: [], workspace: null, listChecks }, userId: "synthetic-member", directoryStatus: "ready", inboxReady: true, invoicing: null,
       chosen: { space_id: "space-open", role: "owner", permissions: ["read", "download"], capabilities: ["read", "prepare", "approve"] },
       actions: { create: [] },
     } as unknown as BusinessContextValue;
@@ -101,6 +105,9 @@ async function open(panel: BusinessPanelState, reads: Reads) {
     /** Hands the read its answer and lets the page draw it. */
     answer: async (give: () => void) => { await act(async () => give()); await wait(20); },
     reload: () => act(async () => reload()),
+    /** What every list check does: the workspace hands its screens a new answer, changed or not. */
+    checkLists: () => act(async () => checkLists()),
+    press: (target: Element, key: string) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }),
     tap: async (key: string) => { const button = tab(key); assert.ok(button, `the ${key} tab is on screen`); await act(async () => button.click()); },
     openTab: () => document.body.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("data-tab") ?? null,
     loading: () => document.body.querySelector('[data-testid="dossier-title-bar"]') !== null,
@@ -195,5 +202,27 @@ describe("a record nobody tapped a tab on", () => {
     await page.wait(20);
     assert.ok(page.loaded(), "the record arrived");
     assert.equal(page.openTab(), "general");
+  }, TEST_LIMIT_MS);
+});
+
+describe("the jump card under N de M", () => {
+  test("keeps the row the person moved to while the workspace checks its lists", async () => {
+    const dossier = await readyDossier();
+    const first = receiptOf(dossier);
+    const second = receiptOf(dossier, { id: "receipt-second", title: "Ferretería Segunda" });
+    const reviewList = { scope: "batch" as const, receiptIds: [first.id, second.id] };
+    const page = await open({ kind: "receipt", receiptId: first.id, list: "inbox", reviewList }, { receipt: async () => first, dossier: async () => dossier, list: [first, second] });
+    await page.wait(20);
+    const jump = document.body.querySelector<HTMLButtonElement>('[data-testid="dossier-jump"]');
+    assert.ok(jump, "the place opens the jump card");
+    await page.answer(() => jump.click());
+    const card = document.body.querySelector('[data-testid="dossier-jump-card"]');
+    assert.ok(card, "the card is open");
+    const highlighted = () => card.querySelector("[data-active]")?.getAttribute("data-receipt") ?? null;
+    assert.equal(highlighted(), first.id, "the card opens on the record in view");
+    await page.press(card, "ArrowDown");
+    assert.equal(highlighted(), second.id);
+    await page.checkLists();
+    assert.equal(highlighted(), second.id);
   }, TEST_LIMIT_MS);
 });
