@@ -5,10 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 from argus.api import email_intake as runtime_module
+from argus.api.routers import email_intake as email_routes
 from faker import Faker
 
 from tests.business.test_business_api import BASE, Owner, alice  # noqa: F401
 from tests.business.test_business_email_api import runtime  # noqa: F401
+
+API = BASE.removesuffix("/business")
 
 
 @pytest.mark.parametrize("missing", ["receiving", "domain", "provider", "runtime"])
@@ -33,20 +36,19 @@ def test_workspace_and_email_intake_routes_share_availability(
         "available": False
     }
     routes = [
-        ("GET", "", None), ("POST", "", {"alias": fake.user_name()}),
-        ("DELETE", "", None), ("GET", "/availability?alias=fixture", None),
-        ("GET", "/suggestion?name=Fixture", None),
-        ("POST", "/address", {"alias": fake.user_name()}),
-        ("GET", "/senders", None), ("POST", "/senders", {"email": fake.email()}),
-        ("DELETE", f"/senders/{item_id}", None),
-        ("POST", f"/deliveries/{item_id}/retry", None),
+        (method, route.path.format(delivery_id=item_id, sender_id=item_id))
+        for route in (*email_routes.router.routes, *email_routes.webhook_router.routes)
+        for method in route.methods
     ]
-    for method, path, body in routes:
+    assert ("GET", "/business/email/deliveries") in routes
+    for method, path in routes:
         response = alice.client.request(
-            method, BASE + "/email" + path, json=body,
+            method, API + path, params={"alias": "fixture", "name": "Fixture"},
+            json={"alias": fake.user_name(), "email": fake.email()},
             headers={**alice.auth, "Idempotency-Key": fake.uuid4()},
         )
         assert response.status_code == 404, (method, path, response.text)
+        assert response.json()["code"] == "email_intake_unavailable", (method, path)
         assert response.headers["cache-control"] == "no-store"
 
 

@@ -1,4 +1,4 @@
-"""Receiving availability cannot erase past deliveries or receipt provenance."""
+"""Turning email receiving off hides every email route; receipt provenance stays."""
 
 from dataclasses import replace
 from types import SimpleNamespace
@@ -15,7 +15,7 @@ from tests.business.test_business_review_counts import _email
 
 
 @pytest.mark.parametrize("runtime_present", [True, False])
-def test_history_counts_and_provenance_survive_receiving_off(
+def test_receiving_off_refuses_email_and_keeps_receipt_provenance(
     alice: Owner, bob: Owner, runtime, monkeypatch, runtime_present  # noqa: F811
 ):
     fake = Faker()
@@ -35,11 +35,10 @@ def test_history_counts_and_provenance_survive_receiving_off(
     runtime.store._deliveries[waiting.id] = replace(
         runtime.store.get(waiting.id, space), inbox_group="bandeja"
     )
-    before = {
-        path: alice.get(path, **params).json()
-        for path, params in (("/email/deliveries", {}), ("/email/inbox", {}),
-                             ("/receipt-activity", {}), ("/overview", {"from": receipt_date(), "to": receipt_date()}))
-    }
+    kept = (("/receipt-activity", {}), ("/overview", {"from": receipt_date(), "to": receipt_date()}))
+    before = {path: alice.get(path, **params).json() for path, params in kept}
+    before["/email/deliveries"] = alice.get("/email/deliveries").json()
+    assert len(alice.get("/search", q="Factura 0113").json()["email_deliveries"]) == 1
     assert any(row["id"] == waiting.id for row in before["/email/deliveries"]["items"])
     [waiting_row] = [
         row for row in before["/email/deliveries"]["items"] if row["id"] == waiting.id
@@ -56,23 +55,20 @@ def test_history_counts_and_provenance_survive_receiving_off(
         monkeypatch.setattr(intake, "PostgresEmailStore", lambda selected: runtime.store if selected is pool else None)
         intake.configure_email_intake(None)
     assert alice.get("/workspace").json()["receiving_channels"]["email"] == {"available": False}
-    for path, params in (("/email/deliveries", {}), ("/email/inbox", {}),
-                         ("/receipt-activity", {}), ("/overview", {"from": receipt_date(), "to": receipt_date()})):
+    for path, params in kept:
         response = alice.get(path, **params)
         assert response.status_code == 200, response.text
         assert response.json() == before[path]
-    detail = alice.get(f"/email/deliveries/{waiting.id}")
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["standing"] == "no_receipt"
-    assert len(detail.json()["parts"]) == 1
-    assert detail.json()["retryable"] is False
+    for path in ("/email/deliveries", "/email/inbox", f"/email/deliveries/{waiting.id}"):
+        for person in (alice, bob):
+            response = person.get(path)
+            assert response.status_code == 404, response.text
+            assert response.json()["code"] == "email_intake_unavailable"
     assert alice.post(f"/email/deliveries/{waiting.id}/retry").status_code == 404
     receipts = {row["id"]: row for row in alice.get("/receipts", view="all").json()["items"]}
     assert receipts[attachment]["channel"] == receipts[original]["channel"] == "email"
     assert receipts[original]["email_original"] is True
     assert receipts[attachment]["email_delivery_ids"] == receipts[original]["email_delivery_ids"]
     assert alice.get(f"/receipts/{original}/source").status_code == 200
-    assert len(alice.get("/search", q="Factura 0113").json()["email_deliveries"]) == 1
-    assert bob.get("/email/deliveries").json() == {"items": []}
-    assert bob.get(f"/email/deliveries/{waiting.id}").status_code == 404
-    assert alice.client.get(BASE + "/email/deliveries").status_code == 401
+    assert alice.get("/search", q="Factura 0113").json()["email_deliveries"] == []
+    assert alice.client.get(BASE + "/email/deliveries").status_code == 404
