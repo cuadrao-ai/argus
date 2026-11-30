@@ -81,6 +81,7 @@ import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
 import type { RefreshOutcome } from "@/components/ui/pull-to-refresh";
 import type { RecordsFocus } from "./transacciones/records-focus";
+import type { DossierTab } from "./dossier-attention";
 import { useEmailDeliveries } from "./useEmailDeliveries";
 import { emailDeliveriesNeedRefresh, type BusinessEmailDelivery } from "@/lib/business-email";
 import { canEnterBusiness } from "@/lib/business-privacy-notice";
@@ -106,9 +107,9 @@ export type BusinessPanelState =
   | { kind: "expense"; expenseId: string; detailsCard?: DossierDetailsCard }
   // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Equipo y accesos.
   | { kind: "business"; tab?: BusinessTab }
-  // `list` is the screen behind the dossier and the screen it closes to.
-  | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard }
-  | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard }
+  // `list` is the screen behind the dossier and the screen it closes to. `dossierTab` is the tab the person tapped while the record resolved from its own id.
+  | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
+  | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
   // An email that brought no receipt, or the one a receipt arrived in; it opens beside the Bandeja.
   | { kind: "email"; emailId: string };
 

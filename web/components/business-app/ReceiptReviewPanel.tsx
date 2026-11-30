@@ -8,7 +8,7 @@ import { recordGone, referenceCode } from "@/lib/failure-screen";
 import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
 import ReceiptReadingControl from "./ReceiptReadingControl";
-import ReceiptDossierReview from "./ReceiptDossierReview";
+import ReceiptDossierReview, { DossierReview } from "./ReceiptDossierReview";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptReadNotice from "./ReceiptReadNotice";
 import DossierReadFields from "./dossier/DossierReadFields";
@@ -21,7 +21,7 @@ import DossierDocument from "./dossier/DossierDocument";
 import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare } from "./dossier/DossierParts";
 import { useJumpRows } from "./dossier/jump-rows";
-import ReceiptReviewFrame, { DossierLoading } from "./ReceiptReviewFrame";
+import ReceiptReviewFrame, { DossierLoading, useDossierTab } from "./ReceiptReviewFrame";
 import { RestoreDocumentButton, receiptDeleteTarget, useDocumentDelete } from "./DocumentDeleteControls";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { showToast } from "./foundation/toasts";
@@ -84,12 +84,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const [busy, setBusy] = useState<"prepare" | "rebind" | "refresh" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [unprepared, setUnprepared] = useState(false);
-  const [tab, setTab] = useState<DossierTab>(detailsCard ? "detalles" : "general");
-  const [entry, setEntry] = useState(panel);
-  if (entry !== panel) {
-    setEntry(panel);
-    if (detailsCard) setTab("detalles");
-  }
+  const tabs = useDossierTab(detailsCard);
   const jumpList = useJumpRows(receiptIds);
   const canDelete = detail?.delete_available === true && chosen?.capabilities.includes("approve") === true && !!source.deleteDocument;
   const deletion = useDocumentDelete(canDelete && detail ? receiptDeleteTarget(detail, detail.bandeja_group?.label ? t(`business.bandeja.label.${detail.bandeja_group.label}`) : null, t("business.document_delete.unnamed")) : null, { initialPreview: origin?.confirmDelete === true });
@@ -144,7 +139,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   if (failure !== null && !openDraft) {
     return <LoadFailure reference={failure} onRetry={retry} />;
   }
-  if (!detail) return <DossierLoading recordId={receiptId} back={origin?.list ?? "inbox"} />;
+  if (!detail) return <DossierLoading recordId={receiptId} back={origin?.list ?? "inbox"} picked={tabs.picked} onTab={tabs.setTab} />;
   const uploadAnother = canAddRecords(chosen) ? actions.create.find((action) => action.id === "upload_receipt") : null;
   if (openDraft) {
     const notice = failure === null ? null : (
@@ -156,7 +151,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
         </div>
       </div>
     );
-    return <ReceiptDossierReview detailsCard={detailsCard} readLanded={readLanded} draftId={openDraft} onUnprepared={retainReceipt} receipt={{ id: detail.id, activity: detail.activity, draftVersion: detail.version }} notice={notice} />;
+    return <DossierReview tabs={tabs} detailsCard={detailsCard} readLanded={readLanded} draftId={openDraft} onUnprepared={retainReceipt} receipt={{ id: detail.id, activity: detail.activity, draftVersion: detail.version }} notice={notice} />;
   }
   const openReceipt = (id: string) => {
     handTitleFocus(id);
@@ -196,8 +191,8 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       status={<DossierStatus label={detail.bandeja_group?.label} deleted={Boolean(detail.deleted)} />}
       place={place}
       jump={place ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: busy ? () => {} : openReceipt } : null}
-      tab={tab}
-      onTab={setTab}
+      tab={tabs.tab}
+      onTab={tabs.setTab}
       tabs={[
         { key: "general", content: children },
         { key: "detalles", content: <DossierDetails detailsCard={detailsCard} receipt={detail} /> },
@@ -375,6 +370,8 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
   const { source, openPanel } = useBusiness();
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // The tab the person tapped while this id resolved; the record it opens takes it.
+  const [picked, setPicked] = useState<DossierTab | null>(null);
   const gone = () => {
     openPanel({ kind: "transactions" });
     showToast({ kind: "info", text: t("business.expenses.gone") });
@@ -382,7 +379,7 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
   const onLoaded = useEffectEvent((expense: BusinessExpenseDetail) => {
     const target = expensePanel(expense);
     if (target.kind === "expense") gone();
-    else openPanel(detailsCard ? { ...target, detailsCard } : target);
+    else openPanel({ ...target, ...(detailsCard ? { detailsCard } : {}), ...(picked ? { dossierTab: picked } : {}) });
   });
   // A record that is gone closes onto Registros, so a dead link never leaves a panel whose Reintentar cannot work.
   const onLoadFailed = useEffectEvent((error: unknown) => {
@@ -401,7 +398,7 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
     };
   }, [expenseId, source, attempt]);
   if (failure !== null) return <LoadFailure reference={failure} onRetry={() => { setFailure(null); setAttempt((value) => value + 1); }} />;
-  return <DossierLoading recordId={expenseId} back="transactions" />;
+  return <DossierLoading recordId={expenseId} back="transactions" picked={picked} onTab={setPicked} />;
 }
 
 /** The one dossier, whatever a record was opened by: its receipt, its draft, or its own id. */

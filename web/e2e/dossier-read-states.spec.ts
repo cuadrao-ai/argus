@@ -138,6 +138,28 @@ test("Detalles edits a record note and opens its supporting file in the document
   await page.screenshot({ path: testInfo.outputPath("dossier-note-and-backing-file.png"), animations: "disabled" });
 });
 
+test("a tab picked while the record loads is the open tab when it arrives", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const source = createFixtureBusinessDataSource();
+  const receipt = await source.receipt("rcpt-ferreteria");
+  const id = "00000000-0000-4000-8000-000000000297";
+  const dossier = { ...await source.dossier(receipt.draft_id!), draft_id: id, space_id: "fixture-space" };
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => { arrive = resolve; });
+  await installReceiptBusiness(page, ([resource, target, action]) => {
+    if (resource === "drafts" && target === id && action === "dossier") return held.then(() => dossier);
+  });
+  await page.goto(`/biz?draft=${id}`);
+  const loading = page.getByTestId("dossier-title-bar");
+  await expect(loading).toBeVisible();
+  const details = page.getByRole("tab", { name: "Detalles", exact: true });
+  await details.click();
+  arrive();
+  await expect(loading).toHaveCount(0);
+  await expect(details).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", { name: "Detalles" })).toBeVisible();
+});
+
 test("Detalles keeps a removed file until the server withdraws its link-back offer", async ({ page }, testInfo) => {
   const source = createFixtureBusinessDataSource();
   const receipt = await source.receipt("rcpt-ferreteria");
