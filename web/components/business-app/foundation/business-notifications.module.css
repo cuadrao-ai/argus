@@ -40,7 +40,7 @@
 .rowAction { font-size: 14px; min-width: 44px; }
 .dismiss { display: flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 50%; color: var(--notification-muted); }
 .dismiss:focus-visible, .filterTrigger:focus-visible, .filterOption:focus-visible { outline: 2px solid var(--cuadrao-green); outline-offset: 2px; }
-.invitation { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; max-height: 260px; padding: 14px 16px 8px; overflow: hidden; border-top: 1px solid var(--notification-border); transition: max-height 220ms cubic-bezier(0.3, 0.7, 0.4, 1), opacity 160ms ease-out, transform 220ms cubic-bezier(0.3, 0.7, 0.4, 1), padding 220ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+.invitation { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; max-height: 260px; padding: 14px 16px; overflow: hidden; border-top: 1px solid var(--notification-border); transition: max-height 220ms cubic-bezier(0.3, 0.7, 0.4, 1), opacity 160ms ease-out, transform 220ms cubic-bezier(0.3, 0.7, 0.4, 1), padding 220ms cubic-bezier(0.3, 0.7, 0.4, 1); }
 .invitation[data-linked] { background: rgb(227 235 225 / 55%); box-shadow: inset 3px 0 0 var(--cuadrao-green); }
 :global(.dark) .invitation[data-linked] { background: rgb(143 203 176 / 10%); }
 .invitation[data-leaving] { max-height: 0; padding-top: 0; padding-bottom: 0; border-top-color: transparent; opacity: 0; transform: translateX(12px); }
@@ -51,7 +51,7 @@
 .invitationMeta { margin: 3px 0 0; font-size: 14px; line-height: 1.5; color: var(--notification-muted); }
 .acceptFailed { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: #9e2f39; }
 :global(.dark) .acceptFailed { color: #ec9aa0; }
-.accept { margin: 10px 0 6px; }
+.accept { margin: 13px 0 0; }
 .goneSlot { padding: 4px 16px 12px; }
 .gone { padding: 12px 14px; background: #f0eee7; }
 :global(.dark) .gone { background: rgb(255 255 255 / 6%); }
