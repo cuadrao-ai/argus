@@ -15,9 +15,9 @@ async function i18n(lng: "es-419" | "en") {
   return instance;
 }
 
-async function render(detail: Parameters<typeof ReceiptSourcePreview>[0]["detail"], lng: "es-419" | "en" = "es-419") {
+async function render(detail: Parameters<typeof ReceiptSourcePreview>[0]["detail"], lng: "es-419" | "en" = "es-419", email = true) {
   const instance = await i18n(lng);
-  const value = { receivingChannels: { email: { available: false }, whatsapp: { available: false } }, source: { receiptSource: () => new Promise<Blob>(() => undefined), mode: "live" }, openPanel: () => undefined } as unknown as BusinessContextValue;
+  const value = { receivingChannels: { email: { available: email }, whatsapp: { available: false } }, source: { receiptSource: () => new Promise<Blob>(() => undefined), mode: "live" }, openPanel: () => undefined } as unknown as BusinessContextValue;
   return renderToStaticMarkup(
     createElement(I18nextProvider, { i18n: instance }, createElement(BusinessContext.Provider, { value }, createElement(ReceiptSourcePreview, { detail }))),
   );
@@ -43,6 +43,14 @@ describe("where a receipt arrived from, on its own page", () => {
     assert.ok(webFirst.includes("Carga web") && !webFirst.includes("Llegó por correo"));
     const webThenTwice = await render({ ...base, channel: "web", email_delivery_ids: ["d1", "d2"] });
     assert.ok(webThenTwice.includes("Carga web") && webThenTwice.includes("Este archivo llegó 2 veces por correo.") && webThenTwice.includes("Ver el primer correo"));
+  });
+
+  test("with email receiving off, the receipt keeps where it came from and links to no email", async () => {
+    const html = await render({ ...base, channel: "email", email_delivery_ids: ["d1", "d2"] }, "es-419", false);
+    assert.ok(html.includes("Llegó por correo") && html.includes("Este archivo llegó 2 veces por correo."));
+    assert.ok(!html.includes('data-testid="receipt-see-email"') && !html.includes("Ver correo"));
+    const webThenTwice = await render({ ...base, channel: "web", email_delivery_ids: ["d1", "d2"] }, "es-419", false);
+    assert.ok(webThenTwice.includes("Carga web") && !webThenTwice.includes("Ver el primer correo"));
   });
 
   test("WhatsApp and web keep their words; English follows", async () => {

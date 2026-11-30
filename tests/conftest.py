@@ -109,3 +109,11 @@ def settlement_on(monkeypatch):
 def typed_notes_on(monkeypatch):
     """Nota escrita on, for a flow that creates a draft by typing it."""
     monkeypatch.setenv("CUADRAO_BUSINESS_TYPED_NOTES_ENABLED", "true")
+
+
+@pytest.fixture
+def invitations_on(monkeypatch):
+    """Business invitations on, for a flow that lists or accepts an invitation."""
+    monkeypatch.setenv("CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED", "true")
+    monkeypatch.setenv("CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED", "true")
+    monkeypatch.setenv("CUADRAO_APP_ORIGIN", "https://app.example.test")

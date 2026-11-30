@@ -352,10 +352,10 @@ def part_repeat(
 
 def email_standings(scope: BusinessScope) -> list[EmailStanding]:
     """The standing of every email this person may read that is a Bandeja row of
-    its own, independent of receiving availability."""
+    its own; none while receiving is off, as the Bandeja then lists none."""
 
     runtime = email_history()
-    if runtime is None:
+    if runtime is None or not email_receiving_available():
         return []
     space_id = scope.owner.space_id
     relations = runtime.store.membership(space_id)

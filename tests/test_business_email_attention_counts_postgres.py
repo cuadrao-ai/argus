@@ -93,7 +93,11 @@ def file_and_refused(png: bytes) -> bytes:
 
 
 @pytest.fixture
-def bandeja(rig, actions):
+def bandeja(rig, actions, monkeypatch):
+    """Email receiving on: every test here counts emails that arrive."""
+
+    monkeypatch.setattr("argus.api.email_intake.webhook_enabled", lambda: True)
+    monkeypatch.setenv("CUADRAO_BUSINESS_EMAIL_DOMAIN", "recibos.example.test")
     web = views._web(actions[0], actions[1])
     app = FastAPI()
 

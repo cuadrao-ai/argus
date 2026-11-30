@@ -103,7 +103,7 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
 }
 
 
-test("off and unanswered channels expose no email offer or address request but retain history reads", async () => {
+test("off and unanswered channels send no email request and expose no email offer", async () => {
   for (const answer of [{ available: false }, "hold"] as const) {
     let addressRequests = 0;
     let deliveryRequests = 0;
@@ -112,7 +112,7 @@ test("off and unanswered channels expose no email offer or address request but r
       emailDeliveries: async () => { deliveryRequests += 1; return []; },
     });
     assert.equal(addressRequests, 0);
-    assert.ok(deliveryRequests > 0, "stored email history still loads");
+    assert.equal(deliveryRequests, 0, "no email is asked for while email is off or not yet answered");
     assert.equal(page.host.querySelector('[data-testid="email-address"]'), null);
     assert.ok(!page.text().includes("Remitentes"));
     assert.equal(page.host.querySelector('[data-testid="forward-address"]')?.textContent, "");
@@ -144,7 +144,9 @@ test("a Business switch drops channel capabilities and the old forwarding addres
   assert.equal(page.host.querySelector('[data-testid="forward-address"]')?.textContent, "");
   assert.equal(page.host.querySelector('[data-testid="email-address"]'), null);
   assert.equal(addressRequests, before.addressRequests);
-  assert.ok(deliveryRequests > before.deliveryRequests, "the new Business loads its own stored history");
+  assert.equal(deliveryRequests, before.deliveryRequests, "the new Business asks for no email before its own answer");
+  await page.release({ receiving_channels: { email: { available: true }, whatsapp: { available: true } } });
+  await page.settle(() => deliveryRequests > before.deliveryRequests);
 });
 
 
@@ -171,34 +173,22 @@ test("automatic grant fallback waits for the new Business workspace before intak
 });
 
 
-test("email off: Ver correo opens the stored email and body while intake and retry stay unavailable", async () => {
-  let listReads = 0;
-  let bodyReads = 0;
-  let intakeRequests = 0;
-  let retryRequests = 0;
-  const delivery = { id: "historical-email", state: "captured" as const, received_at: "2026-11-04T00:00:00Z", updated_at: "2026-11-04T00:00:00Z", sender: "sender@cuadrao.example", subject: "Recibo guardado", sent_at: null, error_code: null, retryable: true, original_document_id: null, parts: [{ id: "part", filename: "recibo.pdf", media_type: "application/pdf", state: "captured" as const, document_id: "historical-receipt", error_code: null }] };
+test("email off: a receipt keeps where it came from, links to no email, and no email route is asked for", async () => {
+  let emailRequests = 0;
+  const asked = async () => { emailRequests += 1; throw new Error("email is off"); };
   const page = await mount({ available: false }, "/biz", {
-    emailDeliveries: async () => { listReads += 1; return [delivery]; },
-    emailDelivery: async () => { bodyReads += 1; return { ...delivery, text_body: "Mensaje histórico conservado" }; },
-    emailIntake: async () => { intakeRequests += 1; return { enabled: false, receiving_address: null }; },
-    retryEmailDelivery: async () => { retryRequests += 1; return { id: delivery.id }; },
+    emailDeliveries: asked,
+    emailDelivery: asked,
+    emailIntake: asked,
+    retryEmailDelivery: asked,
     receiptSource: () => new Promise<Blob>(() => undefined),
   }, true);
-  assert.ok(listReads > 0);
-  assert.equal(page.api().records.emails?.length, 1);
+  assert.deepEqual(page.api().records.emails, []);
   assert.ok(page.text().includes("Llegó por correo"));
   assert.ok(page.text().includes("Este archivo llegó 2 veces por correo."));
-  const seeEmail = page.host.querySelector<HTMLButtonElement>('[data-testid="receipt-see-email"]');
-  assert.ok(seeEmail);
-  await page.act(async () => seeEmail!.click());
-  await page.settle(() => page.text().includes("Mensaje histórico conservado"));
-  assert.ok(page.host.querySelector('[data-testid="email-record"]'));
-  assert.ok(page.text().includes("Recibo guardado"));
-  assert.ok(page.text().includes("recibo.pdf"));
-  assert.equal(bodyReads, 1);
-  assert.equal(intakeRequests, 0);
-  assert.equal(retryRequests, 0);
-  assert.ok(!page.text().includes("Obtener una dirección"));
-  const retryLabel = (await import("@/public/locales/es-419/common.json")).default.business.activity_feed.retry;
-  assert.ok(![...page.host.querySelectorAll("button")].some(button => button.textContent === retryLabel));
+  assert.equal(page.host.querySelector('[data-testid="receipt-see-email"]'), null);
+  await page.act(async () => page.api().openPanel({ kind: "email", emailId: "historical-email" }));
+  await page.settle(() => page.api().panel.kind === "inbox");
+  assert.equal(page.host.querySelector('[data-testid="email-record"]'), null);
+  assert.equal(emailRequests, 0);
 });
