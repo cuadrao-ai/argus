@@ -10726,8 +10726,9 @@ accept path recorded.
   records' own change marks (count, newest change time and version sum per
   table), so no writer keeps a counter. `LIST_VERSION_TABLES` in that module
   names every table it reads, all for the one Business, and the caller's own
-  `business_receipt_read_states`. The mark also names the leases live now, so
-  a read whose lease ends moves it. The version also names the person and
+  `business_receipt_read_states`. Each grant is hashed with its person's
+  profile name and account email, since rows name people live from both. The
+  mark also names the leases live now, so a read whose lease ends moves it. The version also names the person and
   their capabilities, and `due_at`: the next moment the lists change with the
   clock alone. That is the earliest of a grant that expires (names and reading
   consent follow live grants), the end of a deleted document's restore window
@@ -10740,8 +10741,11 @@ accept path recorded.
   that lands in between shows as a change on the next check. The web checks
   every 15 s (5 s while a receipt is being read), and at `due_at` when that
   comes first, never from a hidden tab, and backs off after failures. Bandeja,
-  Registros and an open record that is still reading follow that one check:
-  each reads again only when it brings a new version. A record opened from
+  Registros and an open record that is still reading follow that one check.
+  The web counts a change whenever it takes a version other than the one it
+  held, also from its own list read. A screen's rows stand for the count when
+  their read began, or for the version their answer names, and the screen
+  reads again while they may miss a counted change. A record opened from
   its link runs the check too, without loading the lists. `ETag` is in the
   CORS exposed headers.
 - GET `/api/v1/business/receipts/{id}` returns a `ReceiptDetail`. The summary, detail and
