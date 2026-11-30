@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReceiptDetail } from "@/lib/business-api";
 import type { BusinessDataSource } from "./business-data";
 import { useListFollow } from "./list-follow";
@@ -10,8 +10,9 @@ export const READ_NOTICE_MS = 2 * 60 * 1000;
 
 /**
  * The open record follows the workspace's lists while the server says its read is pending: each change the record
- * may not show reads it once, until the notice shows. `begin` is for every other read of the record, so a change
- * counted while one was out is still read. Nothing here asks the server on a timer.
+ * may not show reads it once, until the notice shows. After the notice only window focus or a shown tab reads it, as
+ * the notice's button does. `begin` is for every other read of the record, so a change counted while one was out is
+ * still read. Nothing here asks the server on a timer.
  */
 export function useReceiptReadFollow({ source, receiptId, pending, records, onRead }: {
   source: Pick<BusinessDataSource, "receipt">;
@@ -46,8 +47,8 @@ export function useReceiptReadFollow({ source, receiptId, pending, records, onRe
   }, [pending, receiptId]);
   const asking = useRef<AbortController | null>(null);
   useEffect(() => () => { asking.current?.abort(); asking.current = null; }, [source, receiptId]);
-  useEffect(() => {
-    if (!pending || stalled || asking.current || !owed()) return;
+  const read = useCallback(() => {
+    if (asking.current) return;
     const controller = new AbortController();
     asking.current = controller;
     const shown = begin();
@@ -56,6 +57,16 @@ export function useReceiptReadFollow({ source, receiptId, pending, records, onRe
       shown();
       latest.current(next);
     }, () => {}).finally(() => { if (asking.current === controller) asking.current = null; });
-  }, [source, receiptId, pending, stalled, records.listChanges, records.listVersion, records.listChecks, begin, owed]);
+  }, [source, receiptId, begin]);
+  useEffect(() => {
+    if (pending && !stalled && owed()) read();
+  }, [pending, stalled, records.listChanges, records.listVersion, records.listChecks, owed, read]);
+  useEffect(() => {
+    if (!pending || !stalled) return;
+    const wake = () => { if (document.visibilityState !== "hidden") read(); };
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => { window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); };
+  }, [pending, stalled, read]);
   return { begin, stalled: pending && stalled };
 }
