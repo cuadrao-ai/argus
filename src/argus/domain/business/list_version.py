@@ -36,10 +36,17 @@ LIST_VERSION_TABLES = (
     "public.business_dgii_export_lines",
     "argus_private.business_document_purges",
     "public.business_client_grants",
+    "public.profiles",
+    "auth.users",
+    "public.financial_accounts",
 )
 
 # Counts and version sums ride with each newest change time: a purge deletes
 # rows, and a few writers change a row without touching its time.
+#
+# Rows name people live from their profile and account, and whether they are
+# still members, so the grants are hashed with those values themselves: a
+# profile or account write records no change time this statement could read.
 #
 # A read's lease also ends with the clock, but it stays in the mark, not in
 # due_at: each read renews its lease, and as a due moment every renewal would
@@ -92,7 +99,17 @@ select md5(concat_ws('|',
     where x.space_id = %(space)s),
   (select row(count(*), max(p.purged_at))::text
      from argus_private.business_document_purges p
-    where p.space_id = %(space)s)
+    where p.space_id = %(space)s),
+  (select coalesce(md5(string_agg(row(g.id, g.business_role, g.capabilities, g.expires_at,
+                                      g.revoked_at, p.id, p.display_name, u.email)::text,
+                                  ',' order by g.id)), '')
+     from public.business_client_grants g
+     left join public.profiles p on p.id = g.grantee_id
+     left join auth.users u on u.id = g.grantee_id
+    where g.space_id = %(space)s),
+  (select row(count(*), max(a.updated_at), sum(a.version))::text
+     from public.financial_accounts a
+    where a.owner_space_id = %(space)s)
 )) as mark,
 least(
   (select min(g.expires_at)
