@@ -275,6 +275,10 @@ export function useEmailWords() {
  * lists only the newest emails, so one it does not list is asked for by id.
  */
 export function EmailRecord({ emailId }: { emailId: string }) {
+  return useReceivingChannels().email.available ? <AvailableEmailRecord emailId={emailId} /> : null;
+}
+
+function AvailableEmailRecord({ emailId }: { emailId: string }) {
   const { t, i18n } = useTranslation();
   const { records, source, openPanel, emailRefresh } = useBusiness();
   const words = useEmailWords();

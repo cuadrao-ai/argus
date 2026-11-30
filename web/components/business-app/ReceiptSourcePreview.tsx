@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import type { ReceiptSummary } from "@/lib/business-api";
 import { useReceiptSource } from "./useReceiptSource";
 import { useBusiness } from "./BusinessWorkspace";
+import { useReceivingChannels } from "./business-context";
 import { formatTimestamp } from "./business-format";
 import { quietButtonClass, secondaryButtonClass, useChannelLabel } from "./business-ui";
 import { DelayedSourceWell } from "./business-skeletons";
@@ -19,11 +20,12 @@ const ReceiptImageZoom = lazy(() => import("./ReceiptImageZoom"));
 export default function ReceiptSourcePreview({ detail, initialExpanded = false, showArrivalContext = true }: { initialExpanded?: boolean; showArrivalContext?: boolean; detail: Pick<ReceiptSummary, "id" | "preview_media_type" | "filename" | "email_delivery_ids"> & Partial<Pick<ReceiptSummary, "received_at" | "channel">> }) {
   const { t, i18n } = useTranslation();
   const { openPanel } = useBusiness();
+  const receivingChannels = useReceivingChannels();
   const channelLabel = useChannelLabel();
   const deliveries = detail.email_delivery_ids?.length ?? 0;
   // The API lists deliveries earliest first; the first one is where the file first arrived by email.
   const name = detail.filename ?? t("business.document_delete.unnamed");
-  const firstEmail = detail.email_delivery_ids?.[0];
+  const firstEmail = receivingChannels.email.available ? detail.email_delivery_ids?.[0] : undefined;
   const arrival = showArrivalContext && detail.channel && detail.received_at ? { channel: detail.channel, receivedAt: detail.received_at } : null;
   const [expanded, setExpanded] = useState(initialExpanded);
   const { current, reload, takeCopy } = useReceiptSource(detail);

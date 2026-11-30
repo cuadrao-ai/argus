@@ -87,7 +87,9 @@ def test_clients_cannot_read_or_update_any_notification(pool, identities, role):
                     db.execute(statement)
 
 
-def test_the_bell_lists_live_invitations_and_keeps_read_state(pool, identities, monkeypatch):
+def test_the_bell_lists_live_invitations_and_keeps_read_state(
+    pool, identities, monkeypatch, invitations_on
+):
     """On Postgres the list is the access store's live invitations, each naming
     its Business, and a reading survives a new store."""
 

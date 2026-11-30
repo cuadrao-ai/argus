@@ -14,7 +14,6 @@ from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
-from argus.api import state as api_state
 from argus.api.business import (
     BusinessContext,
     manager_only,
@@ -26,7 +25,6 @@ from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.email_intake import (
     EmailHistory,
-    email_history,
     email_intake,
     email_receiving_available,
     part_repeat,
@@ -173,15 +171,6 @@ def _runtime(request: Request, context: BusinessContext) -> EmailCapture:
             request, 503, "email_capture_unavailable", "Email receiving is unavailable."
         )
     return runtime
-
-
-def _stored_history(request: Request) -> EmailHistory | None:
-    history = email_history()
-    if history is None and api_state.PERSISTENCE_MODE == "supabase":
-        raise _problem(
-            request, 503, "email_capture_unavailable", "Email receiving is unavailable."
-        )
-    return history
 
 
 def _readiness(runtime: EmailCapture, space_id: str) -> dict[str, Any]:
@@ -599,18 +588,18 @@ def remove_sender(
     return Response(status_code=204, headers=NO_STORE)
 
 
-@router.get("/inbox")
+@router.get("/inbox", responses=_UNAVAILABLE)
 def inbox(
-    request: Request,
     response: Response,
+    capture: Annotated[EmailCapture, Depends(require_email_receiving)],
     context: Annotated[BusinessContext, Depends(require_business)],
 ) -> dict[str, Any]:
     response.headers.update(NO_STORE)
-    runtime = _stored_history(request)
+    runtime = EmailHistory(capture.store, capture.documents)
     space_id = context.scope.owner.space_id
-    relations = runtime.store.membership(space_id) if runtime else {}
+    relations = runtime.store.membership(space_id)
     grouped = {"remitentes_nuevos": [], "bandeja": []}
-    for item in readable_deliveries(runtime, context.scope, limit=200) if runtime else []:
+    for item in readable_deliveries(runtime, context.scope, limit=200):
         if item.inbox_group not in grouped:
             continue
         view = _group(runtime, item, relations=relations)
@@ -703,16 +692,14 @@ def _group(
     return result
 
 
-@router.get("/deliveries")
+@router.get("/deliveries", responses=_UNAVAILABLE)
 def deliveries(
-    request: Request,
     response: Response,
+    capture: Annotated[EmailCapture, Depends(require_email_receiving)],
     context: Annotated[BusinessContext, Depends(require_business)],
 ) -> dict[str, Any]:
     response.headers.update(NO_STORE)
-    runtime = _stored_history(request)
-    if runtime is None:
-        return {"items": []}
+    runtime = EmailHistory(capture.store, capture.documents)
     space_id = context.scope.owner.space_id
     relations = runtime.store.membership(space_id)
     return {
@@ -723,16 +710,17 @@ def deliveries(
     }
 
 
-@router.get("/deliveries/{delivery_id}")
+@router.get("/deliveries/{delivery_id}", responses=_UNAVAILABLE)
 def delivery(
     delivery_id: UUID,
     request: Request,
     response: Response,
+    capture: Annotated[EmailCapture, Depends(require_email_receiving)],
     context: Annotated[BusinessContext, Depends(require_business)],
 ) -> dict[str, Any]:
     response.headers.update(NO_STORE)
-    runtime = _stored_history(request)
-    item = readable_delivery(runtime, context.scope, str(delivery_id)) if runtime else None
+    runtime = EmailHistory(capture.store, capture.documents)
+    item = readable_delivery(runtime, context.scope, str(delivery_id))
     if item is None:
         raise _problem(
             request, 404, "email_delivery_not_found", "This email is not available."

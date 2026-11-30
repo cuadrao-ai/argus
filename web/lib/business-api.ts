@@ -354,11 +354,12 @@ export type ReceivingChannels = Readonly<{
   whatsapp: Readonly<{ available: boolean }>;
 }>;
 
-const NO_RECEIVING_CHANNELS: ReceivingChannels = { email: { available: false }, whatsapp: { available: false } };
+export const NO_RECEIVING_CHANNELS: ReceivingChannels = { email: { available: false }, whatsapp: { available: false } };
 
-/** Only an explicit workspace answer enables a receiving channel. */
-export function businessReceivingChannels(workspace: Pick<BusinessWorkspaceInfo, "receiving_channels"> | null | undefined): ReceivingChannels {
-  if (!workspace?.receiving_channels) return NO_RECEIVING_CHANNELS;
+/** Only an explicit workspace answer enables a receiving channel. With no answer yet the channels are unknown (null), never off. */
+export function businessReceivingChannels(workspace: Pick<BusinessWorkspaceInfo, "receiving_channels"> | null | undefined): ReceivingChannels | null {
+  if (!workspace) return null;
+  if (!workspace.receiving_channels) return NO_RECEIVING_CHANNELS;
   return { email: { available: workspace.receiving_channels.email?.available === true }, whatsapp: { available: workspace.receiving_channels.whatsapp?.available === true } };
 }
 

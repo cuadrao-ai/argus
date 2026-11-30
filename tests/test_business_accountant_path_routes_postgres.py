@@ -590,11 +590,13 @@ def switch_off(
 def test_with_the_switch_off_only_the_allowlist_admits_the_invited_accountant(
     world: SimpleNamespace,
     switch_off: Account,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The walk before this switch, which is the default: the invite admits
     nobody to sign-up, login or requests; a hand-listed accountant signs in,
-    sees and accepts the invitation; and every route the standing check guards
-    answers as it did for a hand-listed person before the check existed."""
+    sees and accepts the invitation while invitations are on; and with the
+    switch off again every route the standing check guards answers as it did
+    for a hand-listed person before the check existed."""
 
     client, owner = world.client, world.owner
     accountant = switch_off
@@ -621,6 +623,8 @@ def test_with_the_switch_off_only_the_allowlist_admits_the_invited_accountant(
     first = client.get(f"{API}/business/spaces", headers=accountant.headers)
     assert first.status_code == 200, first.text
     assert first.json()["spaces"] == []
+    # This switch is also one of the invitation switches, and accepting needs invitations on.
+    monkeypatch.setenv("CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED", "true")
     invitation = _waiting(world, accountant)
     accepted = client.post(
         f"{API}/business/invitations/{invitation['id']}/accept",
@@ -629,6 +633,7 @@ def test_with_the_switch_off_only_the_allowlist_admits_the_invited_accountant(
     )
     assert accepted.status_code == 200, accepted.text
     assert _invite_state(accountant.email) == [True]
+    monkeypatch.delenv("CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED")
     [membership] = client.get(
         f"{API}/business/spaces", headers=accountant.headers
     ).json()["spaces"]

@@ -10,7 +10,7 @@ import ReceiptSourcePreview from "@/components/business-app/ReceiptSourcePreview
 test("original preview preserves collapsed dossier default and supports immediate file viewing", async () => {
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  const value = { source: { mode: "live" }, openPanel: () => {} } as unknown as BusinessContextValue;
+  const value = { source: { mode: "live" }, openPanel: () => {}, receivingChannels: { email: { available: true }, whatsapp: { available: false } } } as unknown as BusinessContextValue;
   const detail = { id: "original", media_type: "application/pdf", filename: "original.pdf", received_at: "2026-10-26T12:00:00Z", channel: "email" as const, email_delivery_ids: ["delivery", "repeat"] };
   const render = (initialExpanded?: boolean, showArrivalContext?: boolean) => renderToStaticMarkup(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={value}><ReceiptSourcePreview detail={detail} initialExpanded={initialExpanded} showArrivalContext={showArrivalContext} /></BusinessContext.Provider></I18nextProvider>);
   assert.match(render(), /aria-expanded="false"/);
