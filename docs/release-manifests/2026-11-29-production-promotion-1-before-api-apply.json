@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-11-29-promotion-1",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "5aad995c046c8d42ef9cf137bcafd87f3be9cce4",
+  "versions_sha256": "9d9c15798b0bd97e90873efd5a5180853f9f0a450b3dd5d5589a5fb0ceb1c9dc",
+  "issued_at": "2026-11-29T23:00:00Z",
+  "expires_at": "2026-12-02T23:00:00Z",
+  "approved_by": "founder",
+  "approval_reference": "Lucas approved on 2026-11-29 (\"Yes, apply them\") applying the 11 migrations production is missing before the production promotion of integration 5aad995c046c8d42ef9cf137bcafd87f3be9cce4 (PR 2575), with WhatsApp off in production. Staging has all 11. Read-only ledger check on 2026-11-29 found none of them on production. Dry run first. Batch 1 of 2, applied before the production API deploy: 20261125001000 (held files), 20261125204143 (admin approve), 20261125205442 (WhatsApp person links), 20261126224931 (link code disclosure), 20261127074336 (invite sends), 20261127155619 (adopt capture). Same as staging batch 1."
+}
