@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { BusinessSupportingFile, RecordOrigin } from "@/lib/business-dossier";
 import type { ReceiptSummary } from "@/lib/business-api";
 import { useBusiness } from "../BusinessWorkspace";
+import { useReceivingChannels } from "../business-context";
 import { DelayedSourceWell } from "../business-skeletons";
 import { quietButtonClass, secondaryButtonClass, useChannelLabel } from "../business-ui";
 import { CHANNEL_ICON } from "../foundation/channel-icons";
@@ -146,12 +147,13 @@ export function DossierCompareDocument({ files, side, noFile }: {
 function DocumentFoot({ file, download }: { file: DossierFile; download?: (name: string) => void }) {
   const { t } = useTranslation();
   const { openPanel } = useBusiness();
+  const receivingChannels = useReceivingChannels();
   const channelLabel = useChannelLabel();
   const Icon = file.channel ? CHANNEL_ICON[file.channel] : null;
   const name = file.filename ?? t("business.document_delete.unnamed");
   const deliveries = file.email_delivery_ids?.length ?? 0;
   // The API lists deliveries earliest first; the first one is where the file first arrived by email.
-  const firstEmail = file.email_delivery_ids?.[0];
+  const firstEmail = receivingChannels.email.available ? file.email_delivery_ids?.[0] : undefined;
   const seeEmail = (label: string, testId?: string) => firstEmail ? <button type="button" data-testid={testId} className={quietButtonClass} onClick={() => openPanel({ kind: "email", emailId: firstEmail })}>{label}</button> : null;
   return <>
     {deliveries > 1 ? <p className={`${styles.note} px-3.5 pb-2`} data-testid="receipt-email-times">{t("business.dossier.email_times", { count: deliveries, defaultValue: "This file arrived {{count}} times by email." })}{file.channel !== "email" ? <>{" "}{seeEmail(t("business.dossier.see_first_email", "See the first email"))}</> : null}</p> : null}

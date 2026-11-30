@@ -172,7 +172,7 @@ def test_export_requires_name_only_for_owner(monkeypatch, role, name, expected):
     assert bool(called) == (expected == 200)
 
 
-def test_invite_rechecks_name_after_client_read(biz, identities):
+def test_invite_rechecks_name_after_client_read(biz, identities, invitations_configured):
     from tests.business.conftest import ALICE
 
     headers = {"Authorization": f"Bearer {ALICE}"}

@@ -5,12 +5,14 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from argus.api.business import BusinessPerson, require_business_person
+from argus.api.business_invite_delivery import invitations_available
 from argus.api.business_notifications import (
     held_run,
     notification_access,
     read_marks,
     require_notifications,
 )
+from argus.domain.business.access import AccessStore
 from argus.domain.business.memberships import RecipientInvitation
 from argus.domain.business.notifications.inbox import (
     HeldFilesNotice,
@@ -43,6 +45,12 @@ router = APIRouter(
 Person = Annotated[BusinessPerson, Depends(require_business_person)]
 
 
+def _invitations(
+    access: AccessStore, person: BusinessPerson
+) -> tuple[RecipientInvitation, ...]:
+    return access.invitations_for(person.person_id) if invitations_available() else ()
+
+
 def _name(person: BusinessPerson, invitation: RecipientInvitation) -> str | None:
     return invitation["name"] or getattr(
         person.spaces.get(invitation["space_id"]), "name", None
@@ -54,7 +62,7 @@ def list_notifications(person: Person) -> dict:
     access = notification_access()
     invitations: list[RecipientInvitation] = [
         {**invitation, "name": _name(person, invitation)}
-        for invitation in access.invitations_for(person.person_id)
+        for invitation in _invitations(access, person)
     ]
     items = notices(
         read_marks(access), person.person_id, invitations, held_run(person.person_id)
@@ -69,7 +77,7 @@ def read_notifications(body: ReadNotifications, person: Person) -> dict[str, int
         "updated": mark_read(
             read_marks(access),
             person.person_id,
-            access.invitations_for(person.person_id),
+            _invitations(access, person),
             {str(found) for found in body.ids},
             held_run(person.person_id),
         )

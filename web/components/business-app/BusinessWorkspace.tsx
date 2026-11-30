@@ -620,8 +620,9 @@ function BusinessWorkspaceContent({
     };
   }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, source, reloadWaits]);
 
-  const receivingChannels = useMemo(() => businessReceivingChannels(records.workspaceGrant === chosenGrant ? records.workspace : null), [chosenGrant, records.workspace, records.workspaceGrant]);
-  const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
+  const workspaceAnswer = records.workspaceGrant === chosenGrant ? records.workspace : null;
+  const receivingChannels = useMemo(() => businessReceivingChannels(workspaceAnswer), [workspaceAnswer]);
+  const emailDeliveries = useEmailDeliveries({ source, enabled: !onRecord && !awaitsBusiness, receiving: workspaceAnswer ? receivingChannels.email.available : null, revision, businessKey: chosenGrant, onAnswered: emailsAnswered });
   const workspaceRecords = useMemo<Records>(
     () => ({ ...records, emails: emailDeliveries.items, emailsFailure: emailDeliveries.failure }),
     [records, emailDeliveries.items, emailDeliveries.failure],
@@ -709,6 +710,13 @@ function BusinessWorkspaceContent({
     setPanel({ kind: "overview" });
     writePanelToUrl("workspace", { kind: "overview" });
   }, [invoicing, panel.kind]);
+  // A link to an email while email receiving is off lands on the Bandeja.
+  const emailOff = workspaceAnswer !== null && !receivingChannels.email.available;
+  useEffect(() => {
+    if (panel.kind !== "email" || !emailOff) return;
+    setPanel({ kind: "inbox" });
+    writePanelToUrl("workspace", { kind: "inbox" });
+  }, [emailOff, panel.kind]);
 
   const actions = useBusinessActions({
     records,

@@ -82,6 +82,7 @@ describe("an email opened as a record from a receipt's first email", () => {
     const value = {
       records: { inbox: null, notes: null, notesError: false, notesTruncated: false, emails: [delivery("d1", null, true)], emailsError: false, workspace: null, overview: null, error: false },
       emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false },
+      receivingChannels: { email: { available: true }, whatsapp: { available: false } },
       source: { emailDelivery: async (id: string) => ({ ...delivery(id, null, true), text_body: "Adjunto" }) },
       openPanel: () => undefined,
       revision: 0,

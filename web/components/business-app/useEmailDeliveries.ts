@@ -19,20 +19,28 @@ export type EmailDeliveries = Readonly<{
   refresh: () => void;
 }>;
 
+const NO_EMAILS: BusinessEmailDelivery[] = [];
+
 type Loaded = { key: string | null; items: BusinessEmailDelivery[] | null; failure: LoadFailure | null };
 
 /**
  * The received emails, loaded with the workspace's records so the Bandeja
  * rows, every count and the Negocio history read one list. While an email is
- * still moving it polls a few times, then waits for a refresh.
+ * still moving it polls a few times, then waits for a refresh. `receiving` is
+ * the workspace's answer for this Business, null until it arrives: nothing is
+ * asked before it, and off is an empty list that is never asked for.
  */
-export function useEmailDeliveries({ source, enabled, revision, businessKey, onAnswered }: { source: BusinessDataSource; enabled: boolean; revision: number; businessKey: string | null; onAnswered?: (revision: number, ok: boolean) => void }): EmailDeliveries {
+export function useEmailDeliveries({ source, enabled, receiving, revision, businessKey, onAnswered }: { source: BusinessDataSource; enabled: boolean; receiving: boolean | null; revision: number; businessKey: string | null; onAnswered?: (revision: number, ok: boolean) => void }): EmailDeliveries {
   const [loaded, setLoaded] = useState<Loaded>({ key: businessKey, items: null, failure: null });
   const [attempt, setAttempt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [stalled, setStalled] = useState(false);
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled || receiving === null) return undefined;
+    if (!receiving) {
+      onAnswered?.(revision, true);
+      return undefined;
+    }
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
@@ -57,8 +65,9 @@ export function useEmailDeliveries({ source, enabled, revision, businessKey, onA
     };
     void load();
     return () => { current = false; clearTimeout(timer); };
-  }, [source, enabled, revision, businessKey, attempt, onAnswered]);
+  }, [source, enabled, receiving, revision, businessKey, attempt, onAnswered]);
   const refresh = useCallback(() => setAttempt((value) => value + 1), []);
+  if (receiving === false) return { items: NO_EMAILS, failure: null, refreshing: false, stalled: false, refresh };
   const mine = loaded.key === businessKey;
   return { items: mine ? loaded.items : null, failure: mine ? loaded.failure : null, refreshing, stalled, refresh };
 }

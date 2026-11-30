@@ -1,4 +1,5 @@
-"""Turning email receiving off hides every email route; receipt provenance stays."""
+"""Turning email receiving off hides every email route and email row; receipt
+provenance stays."""
 
 from dataclasses import replace
 from types import SimpleNamespace
@@ -55,10 +56,14 @@ def test_receiving_off_refuses_email_and_keeps_receipt_provenance(
         monkeypatch.setattr(intake, "PostgresEmailStore", lambda selected: runtime.store if selected is pool else None)
         intake.configure_email_intake(None)
     assert alice.get("/workspace").json()["receiving_channels"]["email"] == {"available": False}
+    email_row = {"bandeja_attention_count": 1, "pending_review_count": 1}
     for path, params in kept:
         response = alice.get(path, **params)
         assert response.status_code == 200, response.text
-        assert response.json() == before[path]
+        assert response.json() == {
+            key: value - email_row[key] if key in email_row else value
+            for key, value in before[path].items()
+        }, f"{path} drops the email row the Bandeja no longer lists"
     for path in ("/email/deliveries", "/email/inbox", f"/email/deliveries/{waiting.id}"):
         for person in (alice, bob):
             response = person.get(path)
