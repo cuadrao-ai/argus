@@ -14,18 +14,29 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const SLOW_TIMER_MS = 1000;
 
-function holdSlowTimers() {
-  const real = globalThis.setTimeout;
-  const later: (() => void)[] = [];
+/** Timers of a second or more wait for the test to move the clock; shorter ones run as usual. */
+function heldClock() {
+  const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+  const later = new Map<number, { at: number; fn: () => void }>();
+  let now = 0;
+  let id = 1_000_000;
   globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
-    if ((ms ?? 0) >= SLOW_TIMER_MS) { later.push(fn); return 0; }
-    return real(fn, ms, ...rest);
+    if ((ms ?? 0) < SLOW_TIMER_MS) return real.set(fn, ms, ...rest);
+    later.set(++id, { at: now + (ms ?? 0), fn });
+    return id;
   }) as typeof setTimeout;
-  return { pass: () => { for (const fn of later.splice(0)) fn(); }, restore: () => { globalThis.setTimeout = real; } };
+  globalThis.clearTimeout = ((held?: number) => { if (!later.delete(held as number)) real.clear(held); }) as typeof clearTimeout;
+  return {
+    advance: (ms: number) => {
+      now += ms;
+      for (const [key, timer] of [...later].sort(([, a], [, b]) => a.at - b.at)) if (timer.at <= now && later.delete(key)) timer.fn();
+    },
+    restore: () => { globalThis.setTimeout = real.set; globalThis.clearTimeout = real.clear; },
+  };
 }
 
 async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
-  const time = holdSlowTimers();
+  const time = heldClock();
   cleanup = async () => time.restore();
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -68,7 +79,8 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
   return {
     asked: () => asked,
     reading: () => host.querySelector(`[role="status"][aria-label="${es.business.reading.document}"]`) !== null,
-    timePasses: async () => { await act(async () => time.pass()); await settle(); },
+    stillReadingNotice: () => host.querySelector('[data-testid="receipt-read-stalled"]')?.textContent ?? null,
+    timePasses: async (ms = 5000) => { await act(async () => time.advance(ms)); await settle(); },
     listChanged: () => checked(true),
     nothingNew: () => checked(false),
   };
@@ -117,4 +129,27 @@ test("a record still reading after a change keeps following the next one", async
   await page.listChanged();
   assert.equal(page.asked(), 3);
   assert.equal(page.reading(), false);
+});
+
+test("a change reported while the record's first read is in flight is read once that read shows it reading", async () => {
+  let first: (answer: ReceiptDetail) => void = () => {};
+  const page = await mount([() => new Promise<ReceiptDetail>((resolve) => { first = resolve; }), () => Promise.resolve(unreadable)]);
+  await page.listChanged();
+  assert.equal(page.asked(), 1, "nothing is asked while the first read is out");
+  first(reading);
+  await page.nothingNew();
+  assert.equal(page.asked(), 2, "the first read began before the change, so it cannot stand for it");
+  assert.equal(page.reading(), false);
+});
+
+test("after two minutes of reading the record says the read is still going, asking nothing of its own", async () => {
+  const page = await mount([() => Promise.resolve(reading)]);
+  await page.timePasses(119_000);
+  assert.equal(page.stillReadingNotice(), null);
+  await page.timePasses(1_000);
+  const notice = page.stillReadingNotice();
+  const es = (await import("@/public/locales/es-419/common.json")).default;
+  assert.ok(notice, "the notice shows at two minutes");
+  assert.ok(notice.includes(es.business.review.poll_stopped) && notice.includes(es.business.dossier.refresh), notice);
+  assert.equal(page.asked(), 1, "the notice comes from the clock, not from a request");
 });

@@ -25,9 +25,10 @@ async function mount(paged: boolean, listVersion: string | null = "version-1") {
   const inbox: ReceiptSummary[] = [{ ...seed, id: "inbox-receipt", title: "Recibo pendiente", merchant: "Recibo pendiente" }];
   let all: ReceiptSummary[] = [...inbox, { ...seed, id: "accepted-receipt", title: "Recibo aceptado", merchant: "Recibo aceptado", bandeja_group: { group: null, reason: null, label: "accepted", draft_id: null, version: null } }];
   let reads = 0;
+  let answered = listVersion;
   const readAll = async (view: string) => { assert.equal(view, "all"); reads++; return all; };
   let context: BusinessContextValue = {
-    source: { ...fixture, receipts: readAll, receiptPage: paged ? async view => ({ items: await readAll(view), activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 1, ready_to_review_count: 1 } }) : undefined },
+    source: { ...fixture, receipts: readAll, receiptPage: paged ? async view => ({ items: await readAll(view), activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 1, ready_to_review_count: 1 }, version: answered }) : undefined },
     records: { workspace: await fixture.workspace(), overview: null, inbox, listVersion, notes: [], notesTruncated: false, emails: [], error: false },
     spaces: [], chosen: null, chooseBusiness: () => {}, markAccessSeen: async () => {},
     revision: 0, reload: () => {}, refresh: async () => "updated", retrySources: () => {},
@@ -45,7 +46,7 @@ async function mount(paged: boolean, listVersion: string | null = "version-1") {
     reads: () => reads,
     inbox: () => context.records.inbox,
     titles: () => [...host.querySelectorAll('[data-testid="reception-row"]')].map(row => row.textContent ?? "").join("|"),
-    editAccepted: () => { all = all.map(row => row.id === "accepted-receipt" ? { ...row, title: "Recibo corregido", merchant: "Recibo corregido" } : row); },
+    editAccepted: (version: string | null = answered) => { answered = version; all = all.map(row => row.id === "accepted-receipt" ? { ...row, title: "Recibo corregido", merchant: "Recibo corregido" } : row); },
     tick: async (next: Partial<BusinessContextValue["records"]> = {}) => {
       context = { ...context, records: { ...context.records, listChecks: (context.records.listChecks ?? 0) + 1, ...next } };
       await render();
@@ -85,12 +86,12 @@ for (const paged of [true, false]) {
     assert.doesNotMatch(page.titles(), /Cambio en inbox|Recibo corregido/);
   });
 
-  test(`${method}: a reload reads Todos once, though its answer names a new version`, async () => {
+  test(`${method}: a change counted while Todos was reading reads it again${paged ? ", unless its answer named the version the workspace took" : ""}`, async () => {
     const page = await mount(paged);
-    page.editAccepted();
+    page.editAccepted("version-2");
     await page.reloaded();
-    await page.tick({ listVersion: "version-2" });
-    assert.equal(page.reads(), 2);
+    await page.tick({ listVersion: "version-2", listChanges: 1 });
+    assert.equal(page.reads(), paged ? 2 : 3, paged ? "the reload's answer already stood for version-2" : "an answer that names no version stands only for the count when it began");
     assert.match(page.titles(), /Recibo corregido/);
   });
 }

@@ -340,6 +340,93 @@ def test_a_grant_that_expires_is_due_and_moves_the_version_when_it_does(actions,
     assert _version_at(service, context, ends) != held
 
 
+def _member(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "insert into public.business_client_grants(space_id,grantee_id,issuer_id,capabilities)"
+        " values (%s,%s,%s,%s)",
+        (space, users["other"], users["owner"], ["read"]),
+    )
+
+
+def _revoked(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "update public.business_client_grants set revoked_at = clock_timestamp()"
+        " where space_id = %s and grantee_id = %s",
+        (space, users["other"]),
+    )
+
+
+def _removed(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "delete from public.business_client_grants where space_id = %s and grantee_id = %s",
+        (space, users["other"]),
+    )
+
+
+def _renamed(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "update public.profiles set display_name = %s where id = %s",
+        (faker.name(), users["other"]),
+    )
+
+
+def _email_changed(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "update auth.users set email = %s where id = %s",
+        (f"{uuid4().hex[:12]}@example.test", users["other"]),
+    )
+
+
+def _account(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "insert into public.financial_accounts(user_id,type,currency,owner_space_id)"
+        " values (%s,'checking','DOP',%s)",
+        (users["owner"], space),
+    )
+
+
+def _account_archived(db: Connection, space: str, users, faker) -> None:
+    db.execute(
+        "update public.financial_accounts set archived = true where owner_space_id = %s",
+        (space,),
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "write"),
+    [
+        (None, _member),
+        (_member, _revoked),
+        (_member, _removed),
+        (_member, _renamed),
+        (_member, _email_changed),
+        (None, _account),
+        (_account, _account_archived),
+    ],
+    ids=[
+        "a member added",
+        "a member revoked",
+        "a member removed",
+        "a member renamed",
+        "a member's email changed",
+        "a Business account added",
+        "a Business account archived",
+    ],
+)
+def test_who_and_what_the_rows_name_moves_the_version_at_one_instant(
+    actions, users, faker, before, write
+):
+    service, context, _ = actions
+    space, at = str(context.actor.space_id), _tomorrow_morning()
+    if before:
+        with Connection.connect(DSN) as db:
+            before(db, space, users, faker)
+    held = _version_at(service, context, at)
+    with Connection.connect(DSN) as db:
+        write(db, space, users, faker)
+    assert _version_at(service, context, at) != held, "the list version stood still"
+
+
 def test_a_deleted_documents_restore_window_end_is_due(actions):
     service, context, _ = actions
     draft_id = deleting._captured_purchase(service, context)
