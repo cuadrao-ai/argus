@@ -284,3 +284,37 @@ for (const action of ["retry", "rebind"] as const) {
     assert.equal(page.reading(), true, "the focus read was sent before the action, so its answer is older than the screen");
   });
 }
+
+type ReviewLabels = { retry: string; rebind: string };
+
+// Each is a read of the open record that brings a record after a reload read failed and the load error showed.
+// `sent` says whether it went out before the reload read failed or after.
+const readsAfterLoadError: { name: string; opens: ReceiptDetail; brings: ReceiptDetail; notice?: true; sent: "before" | "after"; send: (page: Page, labels: ReviewLabels) => Promise<void> }[] = [
+  { name: "a reload read", opens: reading, brings: unreadable, sent: "after", send: (page) => page.reloaded() },
+  { name: "a followed change's read", opens: reading, brings: unreadable, sent: "after", send: (page) => page.listChanged() },
+  { name: "the focus read", opens: reading, brings: unreadable, notice: true, sent: "after", send: (page) => page.focus() },
+  { name: "the button's read", opens: reading, brings: unreadable, notice: true, sent: "before", send: (page) => page.checkCurrentRecord() },
+  { name: "the read after retry", opens: bindable, brings: reading, sent: "before", send: (page, labels) => page.press(labels.retry) },
+  { name: "the read after rebind", opens: bindable, brings: reading, sent: "before", send: (page, labels) => page.press(labels.rebind) },
+];
+
+for (const path of readsAfterLoadError) {
+  test(`${path.name} that lands after a reload read failed takes the load error away`, async () => {
+    const labels = (await import("@/public/locales/es-419/common.json")).default.business.review;
+    const opens = () => Promise.resolve(path.opens);
+    const failedReload = () => Promise.reject(new Error("offline"));
+    const read = heldRead();
+    const page = await mount(path.sent === "before" ? [opens, read.read, failedReload] : [opens, failedReload, read.read]);
+    if (path.notice) await page.timePasses(120_000);
+    if (path.sent === "before") await path.send(page, labels);
+    await page.reloaded();
+    assert.equal(page.loadFailed(), true, "the reload read failed, so the load error shows");
+    if (path.sent === "after") await path.send(page, labels);
+    assert.equal(page.asked(), 3, "the read was sent");
+    read.answer(path.brings);
+    await page.nothingNew();
+    assert.equal(page.loadFailed(), false, "the record the read brought is newer than the load error");
+    assert.equal(page.reading(), path.brings === reading, "and it shows");
+    assert.equal(page.asked(), 3, "a check with nothing new asks nothing more");
+  });
+}
