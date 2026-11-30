@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-11-30-bell-held-reads",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "3293c3ad88cfb12f0a17758148629d2885b7d609",
+  "versions_sha256": "1975e4ea0abb9b4b71dc48dcbb611aee35d00c937b513e14ca662c221ad2d4db",
+  "issued_at": "2026-11-30T19:42:25Z",
+  "expires_at": "2026-12-02T19:42:25Z",
+  "approved_by": "founder",
+  "approval_reference": "Lucas approved on 2026-11-30 (\"yes\") applying the one migration production is missing before the production API deploy of this promotion: 20261130071407 (whatsapp_held_notice_reads: one new table with row-level security, own rows only; additive). Production ledger checked read-only on 2026-11-30: this is the only missing version. Same version and order as staging (record PR 2596)."
+}
