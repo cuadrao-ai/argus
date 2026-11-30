@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-11-30-bell-held-reads",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "92b6b66a306497d4b418f6a659a28d04893fdac1",
+  "versions_sha256": "1975e4ea0abb9b4b71dc48dcbb611aee35d00c937b513e14ca662c221ad2d4db",
+  "issued_at": "2026-11-30T18:26:30Z",
+  "expires_at": "2026-12-01T18:26:30Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-11-30 merging the bell PR for WhatsApp files waiting (#2565, \"Yes, merge both\"), merged as PR 2583. Applies 20261130071407 (whatsapp_held_notice_reads: one new table with row-level security, own rows only; additive) to staging skedzwocnmrhfigiwyzi ahead of the next staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
