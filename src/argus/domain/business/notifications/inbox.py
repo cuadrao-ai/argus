@@ -32,9 +32,9 @@ class ReadMarks(Protocol):
         self, recipient_user_id: str, kind: Kind, subjects: Iterable[tuple[str, str]]
     ) -> None: ...
 
-    def held_run_read(self, recipient_user_id: str) -> str | None: ...
+    def held_file_read(self, recipient_user_id: str) -> str | None: ...
 
-    def read_held_run(self, recipient_user_id: str, run_id: str) -> None: ...
+    def read_held_file(self, recipient_user_id: str, file_id: str) -> None: ...
 
 
 class InvitationNotice(BaseModel):
@@ -49,7 +49,7 @@ class InvitationNotice(BaseModel):
 
 
 class HeldFilesNotice(BaseModel):
-    """``id`` names the waiting run: its first held file."""
+    """``id`` names the newest waiting file."""
 
     id: str
     kind: Literal["whatsapp_files_waiting"] = "whatsapp_files_waiting"
@@ -81,9 +81,9 @@ def notices(
         for i in invitations
     ]
     if run is not None:
-        unread = marks.held_run_read(person_id) != run.id
-        notice = HeldFilesNotice(id=run.id, count=run.count, unread=unread)
-        dated.append(((run.started_at, run.id), notice))
+        unread = marks.held_file_read(person_id) not in run.caught_up
+        notice = HeldFilesNotice(id=run.newest, count=run.count, unread=unread)
+        dated.append(((run.started_at, run.newest), notice))
     return [notice for _, notice in sorted(dated, key=lambda d: d[0], reverse=True)]
 
 
@@ -106,5 +106,5 @@ def mark_read(
     )
     for notice in named:
         if isinstance(notice, HeldFilesNotice):
-            marks.read_held_run(person_id, notice.id)
+            marks.read_held_file(person_id, notice.id)
     return len(named)

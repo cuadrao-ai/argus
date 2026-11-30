@@ -105,9 +105,9 @@ def expire(pool, held_id: str, minutes: int) -> None:
         )
 
 
-def held_notice(run_id: str, count: int, unread: bool) -> dict:
+def held_notice(newest_id: str, count: int, unread: bool) -> dict:
     return {
-        "id": run_id,
+        "id": newest_id,
         "kind": "whatsapp_files_waiting",
         "count": count,
         "unread": unread,
@@ -119,7 +119,7 @@ def test_the_sender_alone_sees_the_held_count_until_nothing_waits(pool, people, 
     files = [hold(pool, sender, minutes) for minutes in (0, 2, 4)]
     mine = bell.as_person(sender)
     assert mine.get("/notifications").json() == {
-        "items": [held_notice(files[0], 3, True)],
+        "items": [held_notice(files[2], 3, True)],
         "unread_count": 1,
     }
     assert bell.as_person(other).get("/notifications").json() == {
@@ -129,19 +129,16 @@ def test_the_sender_alone_sees_the_held_count_until_nothing_waits(pool, people, 
 
     mine = bell.as_person(sender)
     for updated in (1, 0):
-        assert mine.post("/notifications/read", json={"ids": [files[0]]}).json() == {
+        assert mine.post("/notifications/read", json={"ids": [files[2]]}).json() == {
             "updated": updated
         }
-    files.append(hold(pool, sender, 6))
+    assign(pool, files[2], 7)
+    expire(pool, files[0], 8)
     assert mine.get("/notifications").json() == {
-        "items": [held_notice(files[0], 4, False)],
+        "items": [held_notice(files[1], 1, False)],
         "unread_count": 0,
     }
-    assign(pool, files[0], 7)
-    expire(pool, files[1], 8)
-    assert mine.get("/notifications").json()["items"] == [held_notice(files[0], 2, False)]
-    assign(pool, files[2], 9)
-    assign(pool, files[3], 10)
+    assign(pool, files[1], 9)
     assert mine.get("/notifications").json() == {"items": [], "unread_count": 0}
 
     again = hold(pool, sender, 30)
@@ -175,7 +172,10 @@ def test_only_a_file_that_arrives_after_the_reading_makes_the_notice_unread_agai
     assert (read(), read()) == (1, 0)
     assert shown() == (4, False)
 
+    seen = files[-1]
     files.append(hold(pool, sender, 8))
+    assert shown() == (5, True)
+    assert mine.post("/notifications/read", json={"ids": [seen]}).json() == {"updated": 0}
     assert shown() == (5, True)
     assert read() == 1
     assert shown() == (5, False)
@@ -297,7 +297,7 @@ def test_clients_cannot_read_or_write_held_notice_reads(pool, people, role):
 
     sender, _ = people
     run = hold(pool, sender, 0)
-    PostgresNotificationStore(pool).read_held_run(sender, run)
+    PostgresNotificationStore(pool).read_held_file(sender, run)
     with pool.connection() as db:
         assert db.execute(
             "select relrowsecurity from pg_class"
@@ -321,11 +321,11 @@ def test_a_reading_belongs_to_its_person_and_goes_with_their_account(pool, peopl
     sender, other = people
     first, later = hold(pool, sender, 0), hold(pool, sender, 5)
     store = PostgresNotificationStore(pool)
-    assert store.held_run_read(sender) is None
-    store.read_held_run(sender, first)
-    store.read_held_run(sender, later)
-    assert store.held_run_read(sender) == later
-    assert store.held_run_read(other) is None
+    assert store.held_file_read(sender) is None
+    store.read_held_file(sender, first)
+    store.read_held_file(sender, later)
+    assert store.held_file_read(sender) == later
+    assert store.held_file_read(other) is None
     with pool.connection() as db, db.transaction(force_rollback=True):
         db.execute("delete from auth.users where id=%s", (sender,))
         assert db.execute(

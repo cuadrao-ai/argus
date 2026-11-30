@@ -26,7 +26,7 @@ const notices = z.object({ items: z.array(z.discriminatedUnion("kind", [invitati
 
 /** An invitation addressed to the person; `id` is the invitation's id. */
 export type InvitationNotice = z.infer<typeof invitation>;
-/** The person's WhatsApp files waiting in Archivos sin negocio; `id` names the waiting run. */
+/** The person's WhatsApp files waiting in Archivos sin negocio; `id` names the newest waiting file. */
 export type HeldFilesNotice = z.infer<typeof heldFiles>;
 export type BusinessNotice = InvitationNotice | HeldFilesNotice;
 

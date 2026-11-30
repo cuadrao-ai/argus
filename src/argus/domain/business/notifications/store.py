@@ -28,7 +28,7 @@ class InMemoryNotificationStore:
     def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._rows: dict[str, Notification] = {}
-        self._held_runs: dict[str, str] = {}
+        self._held_read: dict[str, str] = {}
         self._lock = RLock()
 
     def put(
@@ -95,13 +95,13 @@ class InMemoryNotificationStore:
                     ):
                         row.read_at = self.clock()
 
-    def held_run_read(self, recipient_user_id: str) -> str | None:
+    def held_file_read(self, recipient_user_id: str) -> str | None:
         with self._lock:
-            return self._held_runs.get(recipient_user_id)
+            return self._held_read.get(recipient_user_id)
 
-    def read_held_run(self, recipient_user_id: str, run_id: str) -> None:
+    def read_held_file(self, recipient_user_id: str, file_id: str) -> None:
         with self._lock:
-            self._held_runs[recipient_user_id] = run_id
+            self._held_read[recipient_user_id] = file_id
 
 
 def put(
@@ -178,7 +178,10 @@ class PostgresNotificationStore:
                     (business_id, recipient_user_id, kind, subject_id),
                 )
 
-    def held_run_read(self, recipient_user_id: str) -> str | None:
+    def held_file_read(self, recipient_user_id: str) -> str | None:
+        """The held file this person's reading names. The column kept the name
+        ``run_id`` from when a reading named the run's first file."""
+
         with self.pool.connection() as db:
             row = db.execute(
                 "select run_id::text from public.whatsapp_held_notice_reads"
@@ -187,10 +190,10 @@ class PostgresNotificationStore:
             ).fetchone()
         return row[0] if row else None
 
-    def read_held_run(self, recipient_user_id: str, run_id: str) -> None:
+    def read_held_file(self, recipient_user_id: str, file_id: str) -> None:
         with self.pool.connection() as db:
             db.execute(
                 "insert into public.whatsapp_held_notice_reads(user_id,run_id)"
                 " values(%s,%s) on conflict(user_id) do update set run_id=excluded.run_id",
-                (recipient_user_id, run_id),
+                (recipient_user_id, file_id),
             )

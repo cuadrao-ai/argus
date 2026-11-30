@@ -3,8 +3,9 @@
 ``waiting_count`` is the one count of a person's waiting files: the bell's
 notice and the Ajustes WhatsApp section both show it. The bell's notice lasts
 one waiting run, from a file held while nothing waited until nothing waits.
-The run is named by its first file, so a reading holds while the run only
-grows or shrinks, and a run that starts later is unread again.
+The notice is named by its newest waiting file, and a reading keeps that
+name. So the notice is unread again when a file arrives after the reading, and
+it stays read while files only leave.
 """
 
 from __future__ import annotations
@@ -18,9 +19,12 @@ from argus.domain.ingestion.whatsapp.held import HeldFile
 
 @dataclass(frozen=True)
 class HeldRun:
-    id: str
+    newest: str
     started_at: datetime
     count: int
+    # The newest waiting file and each file that arrived after it and left.
+    # A reading that names one of them has seen every waiting file.
+    caught_up: frozenset[str]
 
 
 def waiting_count(files: Iterable[HeldFile]) -> int:
@@ -41,4 +45,10 @@ def waiting_run(files: Iterable[HeldFile]) -> HeldRun | None:
             until = None if row.settled_at is None else max(until, row.settled_at)
     if first is None or until is not None:
         return None
-    return HeldRun(first.id, first.held_at, waiting_count(rows))
+    newest = max(at for at, row in enumerate(rows) if row.settled_at is None)
+    return HeldRun(
+        rows[newest].id,
+        first.held_at,
+        waiting_count(rows),
+        frozenset(row.id for row in rows[newest:]),
+    )
