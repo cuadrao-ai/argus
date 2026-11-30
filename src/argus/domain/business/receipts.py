@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from argus.domain.business.bandeja_group import Attention
+from argus.domain.business.bandeja_group import Attention, bandeja_label
 from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.contracts.dossier import RecordOrigin
 from argus.domain.business.contracts.facts import BusinessResolution, Known
@@ -114,6 +114,15 @@ def failure_attention(code: str) -> Attention | None:
     reason names it."""
 
     return READ_REFUSAL_ATTENTION.get(code) or _UNREAD_ATTENTION.get(code)
+
+
+def cant_read(code: str | None) -> bool:
+    """The Bandeja labels a read that ended on ``code`` as one it could not read."""
+
+    return (
+        code is not None
+        and bandeja_label("attention", failure_attention(code)) == "cant_read"
+    )
 
 
 # Another read of the same bytes fails the same way, or cannot be made.
