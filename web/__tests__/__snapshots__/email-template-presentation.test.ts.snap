@@ -13,15 +13,12 @@ exports[`disabled slot phone_changed_notification HTML/plain snapshot and light/
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -41,15 +38,12 @@ exports[`disabled slot identity_linked_notification HTML/plain snapshot and ligh
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -69,15 +63,12 @@ exports[`disabled slot identity_unlinked_notification HTML/plain snapshot and li
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -97,15 +88,12 @@ exports[`disabled slot mfa_factor_enrolled_notification HTML/plain snapshot and 
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -125,15 +113,12 @@ exports[`disabled slot mfa_factor_unenrolled_notification HTML/plain snapshot an
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -153,15 +138,12 @@ exports[`disabled slot business_transfer_request_recipient HTML/plain snapshot a
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -181,15 +163,12 @@ exports[`disabled slot business_transfer_declined_owner HTML/plain snapshot and 
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -209,15 +188,12 @@ exports[`disabled slot business_transfer_accepted_both HTML/plain snapshot and l
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -237,15 +213,12 @@ exports[`disabled slot business_transfer_withdrawn_recipient HTML/plain snapshot
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700"></h1></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "sendable": false,
   "subject": "",
   "text": 
-"Saludos,
-Cuadrao
-
-¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
+"¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 
 Cuadrao LLC"
 ,
@@ -265,16 +238,13 @@ exports[`Business close HTML/plain snapshot and light/dark AA 1`] = `
   </style></head>
 <body class="page" style="margin:0;padding:32px 12px;background:#f7f5ee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table class="card" role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden"><tr><td style="padding:6px 14px;background:#172b26;border-radius:12px 12px 0 0">
 <img src="https://cuadrao.ai/email/lockup-dark.png" alt="Cuadrao" width="209" height="72" style="display:block;border:0;color:#fafbf8;font-size:24px;line-height:72px;font-weight:bold;text-indent:18px">
-</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700">Tienda se cerró en Cuadrao</h1><p class="copy" style="margin:0 0 20px;color:#172b26;font-size:16px;line-height:24px">Hola, Ana cerró Tienda en Cuadrao el 17/10/2026, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a Ana. Si el negocio no se reabre antes del 16/11/2026, sus datos se borrarán. Saludos, Cuadrao</p></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="copy" style="margin:0 0 12px;color:#172b26;font-size:16px;line-height:24px">Saludos,<br>Cuadrao</p><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
+</td></tr><tr><td style="padding:28px 32px 8px"><h1 class="title" style="margin:0 0 24px;color:#172b26;font-size:24px;line-height:32px;font-weight:700">Tienda se cerró en Cuadrao</h1><p class="copy" style="margin:0 0 20px;color:#172b26;font-size:16px;line-height:24px">Hola, Ana cerró Tienda en Cuadrao el 17/10/2026, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a Ana. Si el negocio no se reabre antes del 16/11/2026, sus datos se borrarán.</p></td></tr><tr><td class="footer" style="padding:20px 32px 28px;background:#ffffff"><p class="muted" style="margin:0;color:#56635e;font-size:14px;line-height:21px">¿Necesitas ayuda? Escríbenos a <a href="mailto:hola@cuadrao.ai" style="color:inherit;text-decoration:underline">hola@cuadrao.ai</a></p><p class="muted" style="margin:16px 0;color:#56635e;font-size:14px;line-height:21px">Cuadrao LLC</p></td></tr></table></td></tr></table></body></html>"
 ,
   "subject": "Tienda se cerró en Cuadrao",
   "text": 
 "Tienda se cerró en Cuadrao
 
-Hola, Ana cerró Tienda en Cuadrao el 17/10/2026, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a Ana. Si el negocio no se reabre antes del 16/11/2026, sus datos se borrarán. Saludos, Cuadrao
-
-Saludos,
-Cuadrao
+Hola, Ana cerró Tienda en Cuadrao el 17/10/2026, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a Ana. Si el negocio no se reabre antes del 16/11/2026, sus datos se borrarán.
 
 ¿Necesitas ayuda? Escríbenos a hola@cuadrao.ai
 

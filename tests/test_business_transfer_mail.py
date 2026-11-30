@@ -35,7 +35,6 @@ def test_request_deadline_uses_dominican_calendar_date_and_has_no_accept_token()
     assert "La solicitud vence el 25 de octubre de 2026." in content["text"]
     assert "?transfer=" in content["text"]
     assert "/accept" not in content["text"] and "token=" not in content["text"]
-    assert "Saludos,\nCuadrao" in content["text"]
     accepted = render_transfer_mail("acceptedOwner", CONTEXT)
     assert "18 de octubre de 2026 a las 9:05 p.\u202fm. (hora de RD)" in accepted["text"]
 

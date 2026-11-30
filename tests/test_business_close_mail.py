@@ -29,15 +29,11 @@ def test_new_templates_use_queued_facts_and_one_canonical_footer(
     assert "__CUADRAO_OWNER_NAME__" in rendered["text"]
     assert "<Río>" not in rendered["html"]
     assert rendered["text"].endswith("\n\nCuadrao LLC")
-    assert rendered["text"].count("\nCuadrao\n") == 1
     assert "unsubscribe" not in rendered["html"]
     if locale == "en":
         assert 'lang="en"' in rendered["html"]
-        assert "Regards,\nCuadrao" in rendered["text"]
         assert "Need help? Email hola@cuadrao.ai" in rendered["text"]
         assert "Saludos" not in rendered["text"]
-    else:
-        assert "Saludos,\nCuadrao" in rendered["text"]
     if kind == "member_reopened":
         assert "https://app.example.test/biz\n" in rendered["text"]
         assert "Ana &lt;Rosa&gt;" in rendered["html"]

@@ -1547,8 +1547,7 @@
     },
     "footer": {
       "help": "Need help? Email {{supportEmail}}",
-      "legal": "Cuadrao LLC",
-      "sign_off": "Regards,\nCuadrao"
+      "legal": "Cuadrao LLC"
     }
   },
   "account_security": {
