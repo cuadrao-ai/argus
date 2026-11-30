@@ -113,6 +113,7 @@ class ReplyGroup:
 class BatchOutcomes:
     businesses: tuple[tuple[str, int], ...] = ()
     held: int = 0
+    cant_read: int = 0
     duplicates: int = 0
     not_received: int = 0
     reading: int = 0
@@ -213,8 +214,9 @@ def _summary(attempt: ReplyAttempt, language: str, labels: list[str]) -> str:
         return line("duplicate")
 
     lines = []
-    if counts.not_received < total:
-        lines.append(line("batch_received", total, singular=total == 1))
+    received = total - counts.cant_read
+    if counts.not_received < received:
+        lines.append(line("batch_received", received, singular=received == 1))
     if counts.businesses:
         inbox_total = sum(n for _, n in counts.businesses)
         lines.append(line("batch_in_inbox", singular=inbox_total == 1))
@@ -239,6 +241,10 @@ def _summary(attempt: ReplyAttempt, language: str, labels: list[str]) -> str:
             )
     if counts.held:
         lines.append(line("batch_held", counts.held, singular=counts.held == 1))
+    if counts.cant_read:
+        lines.append(
+            line("batch_cant_read", counts.cant_read, singular=counts.cant_read == 1)
+        )
     if counts.duplicates:
         lines.append(
             line("batch_duplicates", counts.duplicates, singular=counts.duplicates == 1)
