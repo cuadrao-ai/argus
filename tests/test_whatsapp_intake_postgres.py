@@ -19,6 +19,7 @@ from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStor
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.whatsapp import intake as intake_module
 from argus.domain.ingestion.whatsapp import store as store_module
+from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.ingestion.whatsapp.reply_worker import FailureReplyWorker
 from argus.domain.ingestion.whatsapp.store import SenderLink
 from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
@@ -456,15 +457,19 @@ async def test_two_workers_send_one_mixed_group_after_the_immediate_read_receipt
     await _failed(world, 0)
     world.graph.media["700000000000991"] = Media(RECEIPT_PNG, "image/png")
     await world.deliver(cases.image("700000000000991", "wamid.VALID"))
-    assert world.transport.sent == [
-        {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.VALID"}
+    acknowledged = [
+        {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.VALID"},
+        reaction_payload(to=cases.ALICE_PHONE, message_id="wamid.VALID", emoji="✅"),
     ]
+    assert world.transport.sent == acknowledged
     assert world.record("wamid.VALID").status == "captured"
     assert _counts(pool, world) == []
     world.clock.now += timedelta(seconds=120)
     results = await asyncio.gather(_worker(world).run_once(), _worker(world).run_once())
     assert sum(results) == 1
-    assert len(world.transport.sent) == 2
+    assert world.transport.sent[:2] == acknowledged
+    assert len(world.transport.sent) == 3
+    assert len(world.transport.bodies()) == 1
     assert _counts(pool, world) == [(1, 0)]
 
 
@@ -665,7 +670,10 @@ async def test_capture_retry_counts_only_a_second_failure_on_postgres(
     world.intake.destination.capture = flaky
     await world.deliver(cases.image("700000000000991", "wamid.CAPTURE-RETRY"))
     assert attempts == 2
-    assert len(world.transport.sent) == int(not fails_twice)
+    assert world.transport.read_ids() == ([] if fails_twice else ["wamid.CAPTURE-RETRY"])
+    assert world.transport.reactions() == (
+        [] if fails_twice else [("wamid.CAPTURE-RETRY", "✅")]
+    )
     world.clock.now += timedelta(seconds=120)
     assert await _worker(world).run_once()
     assert len(world.transport.bodies()) == 1

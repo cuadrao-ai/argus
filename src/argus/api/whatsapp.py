@@ -51,6 +51,7 @@ from argus.domain.ingestion.whatsapp.intake import (
     WhatsAppIntake,
 )
 from argus.domain.ingestion.whatsapp.media import GraphMedia
+from argus.domain.ingestion.whatsapp.reactions import FileState, file_state
 from argus.domain.ingestion.whatsapp.replies import CloudApiTransport
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
 from argus.domain.ingestion.whatsapp.senders import (
@@ -387,6 +388,9 @@ class DocumentsDestination:
             report_arrival=not outcome.replayed,
             reading=outcome.status == "queued",
         )
+
+    def file_state(self, connection_id: str) -> FileState:
+        return file_state(self.documents, connection_id)
 
     @staticmethod
     def report_arrival(settled: Settlement) -> None:

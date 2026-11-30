@@ -30,8 +30,10 @@ from argus.domain.ingestion.whatsapp.intake import (
 )
 from argus.domain.ingestion.whatsapp.media import GraphMedia
 from argus.domain.ingestion.whatsapp.payload import parse_delivery
+from argus.domain.ingestion.whatsapp.replies import reaction_payload
 from argus.domain.ingestion.whatsapp.reply_groups import ReplyGroupCodec
 from argus.domain.ingestion.whatsapp.store import Settlement
+from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
 from argus.domain.owner_scope import PERSONAL, BusinessSpace
 
 from tests.ingestion.whatsapp_link_support import (
@@ -608,7 +610,13 @@ async def no_reply_outside_the_service_window(world: World) -> None:
         image("700000000000114", "wamid.CASE-RECENT"),
         sent_at=world.clock.now - SERVICE_WINDOW + timedelta(minutes=1),
     )
-    assert len(world.transport.sent) == replies + 1
+    # Reactions are kept on Postgres only; this world's Business does not read.
+    reacted = isinstance(world.store, PostgresWhatsAppStore)
+    assert world.transport.sent[replies:] == [
+        {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.CASE-RECENT"},
+        *[reaction_payload(to=ALICE_PHONE, message_id="wamid.CASE-RECENT", emoji="✅")]
+        * reacted,
+    ]
 
 
 FORWARDED = (
