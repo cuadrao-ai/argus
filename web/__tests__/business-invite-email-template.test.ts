@@ -15,7 +15,6 @@ test("invite HTML and plain text match the canonical Python artifact snapshots",
   assert.equal(result.text, readFileSync(new URL("invite.txt", folder), "utf8"));
   assert.equal(result.subject, "Lucía te invitó a Colmado en Cuadrao");
   assert.ok(result.html.includes("Entra con este correo para aceptar. Vence el 24 de octubre de 2026."));
-  assert.ok(result.html.includes("Saludos,<br>Cuadrao"));
 });
 
 test("the button cannot contain an accept token and template values cannot inject HTML", () => {

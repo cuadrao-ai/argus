@@ -18683,7 +18683,14 @@ components:
       properties:
         items:
           items:
-            $ref: '#/components/schemas/InvitationNotice'
+            oneOf:
+            - $ref: '#/components/schemas/InvitationNotice'
+            - $ref: '#/components/schemas/HeldFilesNotice'
+            discriminator:
+              propertyName: kind
+              mapping:
+                invitation_received: '#/components/schemas/InvitationNotice'
+                whatsapp_files_waiting: '#/components/schemas/HeldFilesNotice'
           type: array
         unread_count:
           type: integer
@@ -24277,6 +24284,24 @@ components:
       - expires_at
       - media_type
       - preview_url
+    HeldFilesNotice:
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          const: whatsapp_files_waiting
+          default: whatsapp_files_waiting
+        count:
+          type: integer
+        unread:
+          type: boolean
+      type: object
+      required:
+      - id
+      - count
+      - unread
+      description: '``id`` names the waiting run: its first held file.'
     HeldFilesResponse:
       properties:
         files:

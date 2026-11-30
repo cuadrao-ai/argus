@@ -122,6 +122,8 @@ export type ChatSidebarProps = {
   onOpenKeyboardShortcuts?: () => void;
   settingsOpenRequest?: number;
   invitationOpenRequest?: InvitationOpenRequest | null;
+  /** Each change opens Ajustes on WhatsApp's Archivos sin negocio. */
+  heldFilesRequest?: number;
   showSearch?: boolean;
   /** Keep background shortcut hints visually quiet while a foreground surface owns focus. */
   shortcutHintsSuppressed?: boolean;
@@ -184,6 +186,7 @@ export default function ChatSidebar({
   onOpenKeyboardShortcuts,
   settingsOpenRequest = 0,
   invitationOpenRequest,
+  heldFilesRequest = 0,
   showSearch = false,
   shortcutHintsSuppressed = false,
   canManageConversation = true,
@@ -865,6 +868,7 @@ export default function ChatSidebar({
                 anchorRef={profileButtonRef}
                 sidebarCollapsed={!isOpen}
                 invitationOpenRequest={invitationOpenRequest}
+                heldFilesRequest={heldFilesRequest}
                 placement="header"
               />
               <button
@@ -900,6 +904,7 @@ export default function ChatSidebar({
             onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
             anchorRef={profileButtonRef}
             sidebarCollapsed={!isOpen}
+            heldFilesRequest={heldFilesRequest}
             placement={variant}
           />
           <div ref={profileButtonRef as React.RefObject<HTMLDivElement>}>

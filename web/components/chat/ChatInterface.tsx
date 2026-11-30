@@ -604,7 +604,9 @@ function ChatInterfaceContent() {
   const openPersonalInvitation = useCallback((trigger: HTMLElement) => {
     setInvitationOpenRequest((previous) => ({ id: (previous?.id ?? 0) + 1, trigger }));
   }, []);
-  const { bridge: shellBridge, profileSlot, setProfileSlot } = useChatShellBridge({ workspace, currentView, conversationId, isBelowTablet: mobileShell.isBelowTablet, sidebarCollapsed: layout.sidebarCollapsed, greetingName, memberEmail: account?.user.email, memberId: account?.user.id, dismissedGuideCards: account?.dismissed_guide_cards, dismissGuideCard, openSearch, openPersonalInvitation, resetToEmptyChatSurface, closeTransientSidebar });
+  const [heldFilesRequest, setHeldFilesRequest] = useState(0);
+  const openHeldFiles = useCallback(() => setHeldFilesRequest((previous) => previous + 1), []);
+  const { bridge: shellBridge, profileSlot, setProfileSlot } = useChatShellBridge({ workspace, currentView, conversationId, isBelowTablet: mobileShell.isBelowTablet, sidebarCollapsed: layout.sidebarCollapsed, greetingName, memberEmail: account?.user.email, memberId: account?.user.id, dismissedGuideCards: account?.dismissed_guide_cards, dismissGuideCard, openSearch, openPersonalInvitation, openHeldFiles, resetToEmptyChatSurface, closeTransientSidebar });
 
   function rememberCurrentConversationScroll(): void {
     const currentConversationId = readyTranscriptConversationIdRef.current;
@@ -2112,6 +2114,7 @@ function ChatInterfaceContent() {
         }
         settingsOpenRequest={keyboardShortcuts.settingsOpenRequest}
         invitationOpenRequest={invitationOpenRequest}
+        heldFilesRequest={heldFilesRequest}
         mode={sidebarMode}
         showSearch={!(workspace?.headerSearch && !mobileShell.isBelowTablet)}
         shortcutHintsSuppressed={searchOverlayOpen}
@@ -2228,7 +2231,7 @@ function ChatInterfaceContent() {
                   memoryChrome={memoryChrome}
                 />
               ) : null}
-              {layout.businessPhone ? <BusinessPhoneAccount avatar={<SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} size={32} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={32}/>}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} /> : null}
+              {layout.businessPhone ? <BusinessPhoneAccount avatar={<SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} size={32} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={32}/>}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} heldFilesRequest={heldFilesRequest} /> : null}
               {workspace?.profileInHeader && !mobileShell.isBelowTablet ? <div ref={setProfileSlot} className="relative" /> : null}
             </div>
           </header>

@@ -2,8 +2,7 @@
   "es-419": {
     "footer": {
       "help": "¿Necesitas ayuda? Escríbenos a {{supportEmail}}",
-      "legal": "Cuadrao LLC",
-      "sign_off": "Saludos,\nCuadrao"
+      "legal": "Cuadrao LLC"
     },
     "business_lifecycle": {
       "member_reopened": {
@@ -58,8 +57,7 @@
   "en": {
     "footer": {
       "help": "Need help? Email {{supportEmail}}",
-      "legal": "Cuadrao LLC",
-      "sign_off": "Regards,\nCuadrao"
+      "legal": "Cuadrao LLC"
     },
     "business_lifecycle": {
       "member_reopened": {

@@ -15,6 +15,7 @@ export default function BusinessPhoneAccount({
   onProfileUpdated,
   onOpenKeyboardShortcuts,
   settingsOpenRequest = 0,
+  heldFilesRequest = 0,
 }: {
   avatar?: ReactNode;
   onLogout: (options?: LogoutOptions) => void;
@@ -23,6 +24,7 @@ export default function BusinessPhoneAccount({
   onProfileUpdated?: (user: ApiUser) => void;
   onOpenKeyboardShortcuts?: () => void;
   settingsOpenRequest?: number;
+  heldFilesRequest?: number;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -45,6 +47,7 @@ export default function BusinessPhoneAccount({
         onHistoryMutated={onHistoryMutated}
         onProfileUpdated={onProfileUpdated}
         onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
+        heldFilesRequest={heldFilesRequest}
         anchorRef={buttonRef}
         placement="header"
       />

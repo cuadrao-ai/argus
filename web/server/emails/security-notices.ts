@@ -16,7 +16,6 @@ export function renderSecurityMail(mail: SecurityMail, _sentAt: Date, options: E
   const shared = copy.safety_warning;
   if (mail.action === "password_changed_notification") {
     return { subject: "Tu contraseña de Cuadrao cambió", ...renderAccountEmail({
-      signOff: false,
       title: "Tu contraseña cambió", preheader: "Si hiciste este cambio, no tienes que hacer nada.",
       intro: [], paragraphs: [
         copy.password_changed_description,
@@ -27,7 +26,6 @@ export function renderSecurityMail(mail: SecurityMail, _sentAt: Date, options: E
   }
   const addresses = { oldEmail: mail.recipient, newEmail: mail.newEmail };
   return { subject: "El correo de tu cuenta de Cuadrao cambió", ...renderAccountEmail({
-    signOff: false,
     title: "Tu correo cambió", preheader: "Te avisamos aquí porque era el correo de tu cuenta.",
     intro: [], paragraphs: [
       copy.email_changed_description.replace(/\{\{(oldEmail|newEmail)\}\}/g, (_match, key: keyof typeof addresses) => addresses[key]),

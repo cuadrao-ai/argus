@@ -13,7 +13,7 @@ export function renderBusinessClosedEmail(data: BusinessClosedEmailData, options
     throw new Error("Business close email fields must be nonempty single-line values");
   }
   const subject = `${data.businessName} se cerró en Cuadrao`;
-  const body = `Hola, ${data.ownerName} cerró ${data.businessName} en Cuadrao el ${data.closedDate}, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a ${data.ownerName}. Si el negocio no se reabre antes del ${data.purgeDate}, sus datos se borrarán. Saludos, Cuadrao`;
+  const body = `Hola, ${data.ownerName} cerró ${data.businessName} en Cuadrao el ${data.closedDate}, y ya no tienes acceso. Si necesitas copias de los comprobantes, pídeselas a ${data.ownerName}. Si el negocio no se reabre antes del ${data.purgeDate}, sus datos se borrarán.`;
   return { subject, ...renderAccountEmail({ title: subject, paragraphs: [body] }, options) };
 }
 

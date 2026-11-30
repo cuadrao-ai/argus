@@ -79,10 +79,6 @@ export function whatsAppLinkProblem(error: unknown): WhatsAppLinkProblem {
   return "failed";
 }
 
-export function revokeWhatsAppAI(): Promise<void> {
-  return request("/whatsapp/ai-consent", { method: "DELETE" });
-}
-
 export type WhatsAppHeldFile = {
   id: string;
   reason: "no_buyer_rnc" | "no_match" | "two_matches" | "held_read_cap" | "read_failed" | "no_eligible_business";

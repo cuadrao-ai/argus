@@ -6,10 +6,11 @@ import { Building2, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { acceptBusinessInvitation } from "@/lib/business-api";
-import type { BusinessNotice } from "@/lib/business-notifications";
+import type { InvitationNotice } from "@/lib/business-notifications";
 import { forgetPendingInvite, pendingInviteId } from "@/lib/business-pending-invite";
 import { formatBusinessName } from "../business-format";
 import { compactPrimaryButtonClass, compactSecondaryButtonClass, quietButtonClass } from "../business-ui";
+import BusinessHeldFilesNotice from "./BusinessHeldFilesNotice";
 import styles from "./business-notifications.module.css";
 import type { BusinessNotices } from "./useBusinessNotices";
 
@@ -29,9 +30,10 @@ type Props = {
   gone: boolean;
   listRef: RefObject<HTMLDivElement | null>;
   onAccepted: (grantId: string, via: AcceptedVia) => void;
+  onOpenHeldFiles?: () => void;
 };
 
-export default function BusinessInvitationNotices({ notices, fresh, linked, gone, listRef, onAccepted }: Props) {
+export default function BusinessInvitationNotices({ notices, fresh, linked, gone, listRef, onAccepted, onOpenHeldFiles }: Props) {
   const { t } = useTranslation();
   const [accepting, setAccepting] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export default function BusinessInvitationNotices({ notices, fresh, linked, gone
     (listRef.current?.querySelector<HTMLButtonElement>("li button:not(:disabled)") ?? emptyHeading.current)?.focus();
   }, [notices.items, listRef]);
 
-  const accept = async (notice: BusinessNotice) => {
+  const accept = async (notice: InvitationNotice) => {
     if (accepting || leaving || refused.has(notice.id)) return;
     setAccepting(notice.id);
     setFailed((current) => new Set([...current].filter((id) => id !== notice.id)));
@@ -88,8 +90,9 @@ export default function BusinessInvitationNotices({ notices, fresh, linked, gone
   const invitations = notices.items.filter((item) => item.kind === "invitation_received").length;
   return <>
     {goneNotice}
-    {notices.items.length ? <ul aria-label={t("business_access.invitations_title")}>
+    {notices.items.length ? <ul aria-label={t("business.notifications.title")}>
       {notices.items.map((notice) => {
+        if (notice.kind === "whatsapp_files_waiting") return <BusinessHeldFilesNotice key={notice.id} notice={notice} fresh={fresh.includes(notice.id)} onOpen={onOpenHeldFiles} />;
         const named = Boolean(notice.business_name?.trim());
         const name = formatBusinessName(notice.business_name, t("business.overview.title", "My business"));
         const busy = accepting === notice.id;

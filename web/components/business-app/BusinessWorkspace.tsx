@@ -839,7 +839,7 @@ function BusinessWorkspaceContent({
           </Tooltip> : null}
           <AmountsToggle />
         </>}
-        {notificationsAvailable && (localPreview || consent.accepted) ? <BusinessNotifications businessId={chosen?.space_id} businessName={chosen ? businessTitle : undefined} emailAvailable={receivingChannels.email.available} preview={localPreview} openWhenWaiting={noBusiness} onInvitationAccepted={acceptedInvitation} onAction={(tab) => openPanel({ kind: "business", tab })} /> : null}
+        {notificationsAvailable && (localPreview || consent.accepted) ? <BusinessNotifications businessId={chosen?.space_id} businessName={chosen ? businessTitle : undefined} emailAvailable={receivingChannels.email.available} preview={localPreview} openWhenWaiting={noBusiness} onInvitationAccepted={acceptedInvitation} onAction={(tab) => openPanel({ kind: "business", tab })} onOpenHeldFiles={shell.openHeldFiles} /> : null}
       </>,
       headerSearch: (shell) => noBusiness ? <BusinessHeader home name={shell.greetingName} /> : <BusinessHeader island={shell.isBelowTablet ? null : island()} home={shell.currentView === "workspace" && panel.kind === "overview" && !closedAccess} name={shell.greetingName} business={businessTitle} title={closedAccess ? businessTitle : shell.currentView === "workspace" ? headerScreen === "transactions" ? t("business.nav.transactions") : headerScreen === "inbox" ? t("business.inbox.title") : headerScreen === "invoicing" ? t("business.invoicing_preview.title") : undefined : undefined} screen={shell.currentView === "workspace" && !closedAccess ? headerScreen : undefined} onSearch={closedAccess ? undefined : shell.openSearch} />,
       // The screens read the bridge this render was given: the stored `bridge` arrives one commit later.

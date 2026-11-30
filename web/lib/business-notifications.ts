@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { apiFetch } from "./argus-api-transport";
 
-const notice = z.object({
+const invitation = z.object({
   id: z.string(),
   kind: z.literal("invitation_received"),
   business_id: z.string(),
@@ -16,10 +16,19 @@ const notice = z.object({
   requested_role: z.enum(["owner", "admin", "editor", "viewer"]),
   unread: z.boolean(),
 });
-const notices = z.object({ items: z.array(notice) });
+const heldFiles = z.object({
+  id: z.string(),
+  kind: z.literal("whatsapp_files_waiting"),
+  count: z.number().int().positive(),
+  unread: z.boolean(),
+});
+const notices = z.object({ items: z.array(z.discriminatedUnion("kind", [invitation, heldFiles])) });
 
 /** An invitation addressed to the person; `id` is the invitation's id. */
-export type BusinessNotice = z.infer<typeof notice>;
+export type InvitationNotice = z.infer<typeof invitation>;
+/** The person's WhatsApp files waiting in Archivos sin negocio; `id` names the waiting run. */
+export type HeldFilesNotice = z.infer<typeof heldFiles>;
+export type BusinessNotice = InvitationNotice | HeldFilesNotice;
 
 export async function getBusinessNotices(signal?: AbortSignal): Promise<BusinessNotice[]> {
   return notices.parse(await apiFetch<unknown>("/business/notifications", { signal })).items;

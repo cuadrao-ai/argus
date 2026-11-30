@@ -3458,6 +3458,15 @@ auth deletion; the new rows then cascade. No new deletion step is introduced.
 
 The partial `(held_at, id)` index selects live rows for hourly expiry inside
 the existing worker upkeep. `PURGE_AFTER` remains the only retention age.
+
+The bell's notice for these files keeps one read mark per person (migration
+`20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`
+has `user_id` as primary key, cascading from `auth.users`, and `run_id`, the
+first held file of the waiting run the person has read. `run_id` is not a
+foreign key. The bell derives the run and its count from `whatsapp_held_files`
+and stores only this mark. Server-only: RLS enabled with an own-rows SELECT
+policy, and every client grant revoked. Proven by
+`tests/test_business_notifications_held_files_postgres.py`.
 Expiry and assignment share owner, source and held-row locks. Expiry rejects
 moved or assigned files, active readers, newer messages sharing the draft,
 shared original/rebuilt paths, Business source and custody references, and
