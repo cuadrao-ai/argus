@@ -159,3 +159,60 @@ test("on a phone the bell's held files open over the Ajustes list, and back retu
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   assert.equal(document.querySelector('[data-testid="settings-pane-whatsapp"] header h2')?.textContent, "WhatsApp");
 });
+
+test("opened from the bell, Ajustes stops listing WhatsApp once its link check fails", async () => {
+  const { useState } = await import("react");
+  const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
+  const answerProfile = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path.endsWith("/whatsapp/held-files")) return new Promise<Response>(() => {});
+    if (path.endsWith("/whatsapp/link")) return Response.json({ code: "internal_error" }, { status: 500 });
+    return answerProfile(input, init);
+  }) as typeof fetch;
+  cleanups.push(async () => { globalThis.fetch = answerProfile; });
+  let ask = () => {};
+  function FromTheBell({ opener }: { opener: HTMLButtonElement }) {
+    const [request, setRequest] = useState(0);
+    ask = () => setRequest((value) => value + 1);
+    return <ProfileMenu isOpen={false} heldFilesRequest={request} onClose={() => {}} onLogout={() => {}} anchorRef={{ current: opener }} />;
+  }
+  const { act } = await mount((opener) => <FromTheBell opener={opener} />);
+  await act(async () => ask());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.equal(dialogs().length, 1);
+  assert.equal(button("WhatsApp"), undefined, "the link check answered, and it lists no WhatsApp");
+  assert.equal(button("Apariencia")!.getAttribute("aria-current"), "page");
+});
+
+test("opened from the bell, back before the list loads keeps the server's held count", async () => {
+  const { useState } = await import("react");
+  const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
+  const { whatsappDisclosure } = await import("./fixtures/whatsapp-disclosure");
+  let linkAnswers = true;
+  const answerProfile = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path.endsWith("/whatsapp/held-files")) return new Promise<Response>(() => {});
+    if (path.endsWith("/whatsapp/link")) return linkAnswers ? Response.json({ ...whatsappDisclosure["es-419"], linked: true, last4: "4821", linked_at: null, reply_language: null, receiving_businesses: [], held_count: 2 }) : new Promise<Response>(() => {});
+    return answerProfile(input, init);
+  }) as typeof fetch;
+  cleanups.push(async () => { globalThis.fetch = answerProfile; });
+  let ask = () => {};
+  function FromTheBell({ opener }: { opener: HTMLButtonElement }) {
+    const [request, setRequest] = useState(0);
+    ask = () => setRequest((value) => value + 1);
+    return <ProfileMenu isOpen={false} heldFilesRequest={request} onClose={() => {}} onLogout={() => {}} anchorRef={{ current: opener }} />;
+  }
+  const { act } = await mount((opener) => <FromTheBell opener={opener} />);
+  await act(async () => ask());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.equal(document.body.querySelector("section h3")?.textContent, "Archivos sin negocio", "no count before the list or the server gives one");
+
+  linkAnswers = false;
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="settings-window-back"]')!.click());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  const row = document.querySelector('button[aria-label="Archivos sin negocio"]');
+  assert.ok(row, "back shows the held row while the status reloads");
+  assert.match(row.textContent ?? "", /2/, "with the server's count");
+});
