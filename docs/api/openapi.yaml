@@ -5024,6 +5024,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/location-directory/do:
+    get:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for the own Business.
+            A missing, foreign, revoked or expired grant answers 403 business_grant_not_live; a live
+            grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the own Business.
+          A missing, foreign, revoked or expired grant answers 403 business_grant_not_live; a live grant
+          on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationDirectory'
+        '403':
+          description: '`business_grant_not_live`: the chosen grant (`X-Business-Grant`) is missing,
+            someone else''s, revoked or expired; `business_permission_denied`: the live grant does not
+            allow this.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Read the versioned Dominican province and municipality directory. An unloaded directory
+        has a null version and an empty list.
   /api/v1/business/logo:
     put:
       tags:
@@ -7806,7 +7852,7 @@ paths:
         '422':
           description: '`invalid_business_details` when only detail fields failed: `context.field_errors`
             maps each refused field to `invalid_business_email`, `invalid_business_website`,
-            `string_too_long`, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
+            `string_too_long`, `invalid_business_location` for location, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
             `invalid_business_phone_format` or `invalid_business_phone_region`. `validation_error`
             for any other body failure.'
         '503':
@@ -26388,6 +26434,21 @@ components:
       - inviter_name
       - role
       - expires_at
+    LocationDirectory:
+      properties:
+        version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Version
+        provinces:
+          items:
+            $ref: '#/components/schemas/Province'
+          type: array
+          title: Provinces
+          default: []
+      type: object
+      title: LocationDirectory
     LoginRequest:
       properties:
         email:
@@ -27979,6 +28040,19 @@ components:
       - counts
       - items
       - next_cursor
+    Municipality:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+      type: object
+      required:
+      - code
+      - name
+      title: Municipality
     NetAmount:
       properties:
         amount:
@@ -29213,6 +29287,25 @@ components:
       - synchronized
       - not_applicable
       - reconciliation_required
+    Province:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+        municipalities:
+          items:
+            $ref: '#/components/schemas/Municipality'
+          type: array
+          title: Municipalities
+      type: object
+      required:
+      - code
+      - name
+      - municipalities
+      title: Province
     Purchase606:
       properties:
         expense_type:

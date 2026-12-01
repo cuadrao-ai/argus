@@ -3825,6 +3825,22 @@ through the service. The revision trigger covers changes to canonical display na
 provided details and appearance, including writes by legacy naming/fiscal routes.
 No change to these values means no revision increment. Country stays immutable.
 
+Dominican profile location writes use `public.dominican_locations`, added by
+`20261201051200_dominican_locations.sql`. First-level rows have ISO 3166-2:DO
+codes and no parent; municipality rows use the four-digit ONE province and
+municipality code and point to their province. The directory has a source
+version. Authenticated readers have SELECT through RLS; clients cannot write.
+Existing profile strings are not migrated. A changed pair is checked against
+the directory; an unrelated update leaves legacy strings as saved.
+
+After applying the migration, load the pinned version with
+`poetry run python -m scripts.ops.dominican_locations_import` using the target
+database owner's `DATABASE_URL` through the approved operator process.
+The import replaces the snapshot in one transaction; run it before enabling
+the new editor. The initial ONE code appendix (July 2019, printed in the 2021
+edition) provides 31 provinces, Distrito Nacional and 158 municipalities.
+Municipal districts are not part of the snapshot.
+
 `argus_private.business_workspace_commands` stores `(actor_id, operation,
 command_key)` as its primary key, normalized JSON payload, target `space_id` and
 creation time. Operations are create/save/upload. Current permission is required

@@ -23,6 +23,7 @@ from argus.api.profile_images import profile_images, storage_problem
 from argus.domain.business.authority import ActionError
 from argus.domain.business.country import CountryCode
 from argus.domain.business.lifecycle import BusinessLifecycleError
+from argus.domain.business.locations import LocationDirectory
 from argus.domain.business.memberships import MembershipError
 from argus.domain.business.workspace import (
     PHONE_REFUSAL_CODES,
@@ -57,6 +58,18 @@ def _detail_errors(errors: Any) -> dict[str, str]:
     return fields
 
 
+def _details_refusal(request: Request, fields: dict[str, str]) -> HTTPException:
+    return problem(
+        request,
+        status_code=422,
+        code="invalid_business_details",
+        title="Business details refused",
+        detail="One or more Business details are not valid.",
+        headers=NO_STORE,
+        context={"field_errors": fields},
+    )
+
+
 class DetailsRoute(APIRoute):
     """Answers refused details with one code per field, the shape the forms show."""
 
@@ -70,15 +83,7 @@ class DetailsRoute(APIRoute):
                 fields = _detail_errors(error.errors())
                 if not fields:
                     raise
-                raise problem(
-                    request,
-                    status_code=422,
-                    code="invalid_business_details",
-                    title="Business details refused",
-                    detail="One or more Business details are not valid.",
-                    headers=NO_STORE,
-                    context={"field_errors": fields},
-                ) from None
+                raise _details_refusal(request, fields) from None
 
         return handler
 
@@ -89,7 +94,7 @@ DETAILS_REFUSED = {
     422: {
         "description": "`invalid_business_details` when only detail fields failed: "
         "`context.field_errors` maps each refused field to `invalid_business_email`, "
-        "`invalid_business_website`, `string_too_long`, or for a phone "
+        "`invalid_business_website`, `string_too_long`, or `invalid_business_location` for a location (profile save only), or for a phone "
         "`invalid_business_phone_empty`, `invalid_business_phone_length`, "
         "`invalid_business_phone_format` or `invalid_business_phone_region`. "
         "`validation_error` for any other body failure."
@@ -109,6 +114,8 @@ def _failure(
     error: WorkspaceError | MembershipError | BusinessLifecycleError | ActionError,
 ) -> HTTPException:
     code = error.code
+    if isinstance(error, WorkspaceError) and error.fields:
+        return _details_refusal(request, error.fields)
     status = 409
     if code in {
         "business_record_not_found",
@@ -166,6 +173,15 @@ def create_additional_business(
         raise _failure(request, error) from None
     response.status_code = 201 if created else 200
     return space_payload(space)
+
+
+@router.get("/location-directory/do", response_model=LocationDirectory)
+def read_dominican_locations(
+    response: Response,
+    person: Annotated[BusinessPerson, Depends(require_business_person)],
+) -> LocationDirectory:
+    response.headers.update(NO_STORE)
+    return person.spaces.dominican_locations()
 
 
 @router.post(

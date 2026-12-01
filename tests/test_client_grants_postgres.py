@@ -61,6 +61,7 @@ CLIENT_RELATION_PRIVILEGES: dict[str, dict[str, frozenset[str]]] = {
     "public.business_guide_dismissals": {"authenticated": frozenset({"SELECT"})},
     "public.chat_turn_lifecycles": {"authenticated": frozenset({"SELECT"})},
     "public.conversation_read_states": {"authenticated": frozenset({"SELECT"})},
+    "public.dominican_locations": {"authenticated": frozenset({"SELECT"})},
     "public.financial_accounts": {"authenticated": frozenset({"SELECT"})},
     "public.financial_activity_groups": {"authenticated": frozenset({"SELECT"})},
     "public.financial_activity_memberships": {"authenticated": frozenset({"SELECT"})},

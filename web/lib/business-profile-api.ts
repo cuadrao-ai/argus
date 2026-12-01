@@ -46,6 +46,17 @@ export async function businessSettingsRequest<T>(path: string, options: RequestI
   }
   return body;
 }
+const locality = z.object({ code: z.string(), name: z.string() });
+const locationDirectory = z.object({
+  version: z.string().nullable(),
+  provinces: z.array(locality.extend({ municipalities: z.array(locality) })),
+});
+export type LocationDirectory = z.infer<typeof locationDirectory>;
+
+export async function getDominicanLocationDirectory(signal: AbortSignal): Promise<LocationDirectory> {
+  return locationDirectory.parse(await businessSettingsRequest("/business/location-directory/do", { signal, businessRead: "resource" }));
+}
+
 const textByField = z.record(z.string(), z.string()).catch({});
 /** The server's code for each field it refused, or nothing when the failure was about something else. */
 export const refusedFields = (error: unknown): Record<string, string> => textByField.parse(error && typeof error === "object" && "fieldErrors" in error ? error.fieldErrors : undefined);

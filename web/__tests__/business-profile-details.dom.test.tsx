@@ -21,7 +21,7 @@ const serverRefusing=(refusals:Record<string,string>,forms:Record<string,string>
  return {asked,refusedOf,answer:()=>act(async()=>{for(const release of waiting.splice(0))release();}),check:async(typed:Partial<BusinessProvidedDetails>)=>{asked.push(typed);if(held)await new Promise<void>(resolve=>{waiting.push(resolve);});const refused=refusedOf(typed);return {refused,savedForm:Object.keys(refused).length?{}:Object.fromEntries(Object.entries(typed).map(([field,value])=>[field,forms[value]??value]))};}};
 };
 const settle=(ms=5)=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,ms));});
-async function mount({locale="es-419",refusals,forms={},saved={},fails=false,closes=false,held=false}:{locale?:string;refusals?:Record<string,string>;forms?:Record<string,string>;saved?:Partial<BusinessProvidedDetails>;fails?:boolean;closes?:boolean;held?:boolean}={}){
+async function mount({locale="es-419",refusals,forms={},saved={},fails=false,closes=false,held=false,location,country}:{locale?:string;refusals?:Record<string,string>;forms?:Record<string,string>;saved?:Partial<BusinessProvidedDetails>;fails?:boolean;closes?:boolean;held?:boolean;country?:string;location?:{version:string;provinces:{code:string;name:string;municipalities:{code:string;name:string}[]}[]}}={}){
  const {default:BusinessProfileDetails}=await import("../app/design-workspace/BusinessProfileDetails");
  const messages=locale==="en" ? (await import("../public/locales/en/common.json")).default : (await import("../public/locales/es-419/common.json")).default;
  const i18n=i18next.createInstance();await i18n.init({lng:locale,resources:{[locale]:{translation:messages}}});
@@ -33,7 +33,7 @@ async function mount({locale="es-419",refusals,forms={},saved={},fails=false,clo
   if(Object.keys(refused).length)throw Object.assign(new Error("refused"),{status:422,code:"invalid_business_details",fieldErrors:refused});
   const next=normalizeBusinessProvidedDetails(details);writes.push(next);return next;
  };
- const render=(saved=normalizeBusinessProvidedDetails({}))=>act(async()=>root.render(<I18nextProvider i18n={i18n}><BusinessProfileDetails saved={saved} canEdit onCheck={server?.check} onSaved={closes?()=>{closed+=1;}:undefined} onSave={onSave}/></I18nextProvider>));
+ const render=(saved=normalizeBusinessProvidedDetails({}))=>act(async()=>root.render(<I18nextProvider i18n={i18n}><BusinessProfileDetails saved={saved} country={country} location={location} canEdit onCheck={server?.check} onSaved={closes?()=>{closed+=1;}:undefined} onSave={onSave}/></I18nextProvider>));
  await render(normalizeBusinessProvidedDetails(saved));
  const field=(name:string)=>host.querySelector<HTMLInputElement>(`[name="profile-${name}"]`)!;
  const note=(name:string)=>document.getElementById(`${field(name).id}-note`)?.textContent;
@@ -184,5 +184,70 @@ test.each([
   await form.type("phone","809 555 0142");await form.blur("phone");expect(form.note("phone")).toBe(i18nText(locale,"profile_format_phone_placeholder"));
   await form.type("website","");expect(form.note("website")).toBe("");expect(form.field("website").getAttribute("aria-invalid")).toBeNull();
   await form.type("address","Calle Sol 10");await form.blur("address");expect(document.getElementById(`${form.field("address").id}-note`)).toBeNull();
+ }finally{await form.close();}
+});
+
+test("the Dominican lists keep legacy text until edited and only offer the chosen province's municipalities",async()=>{
+ const form=await mount({saved:{province:"Provincia anterior",municipality:"Municipio anterior"},location:{
+  version:"2020-01-01",
+  provinces:[
+   {code:"DO-01",name:"Provincia A",municipalities:[{code:"0101",name:"Municipio A"}]},
+   {code:"DO-02",name:"Provincia B",municipalities:[{code:"0201",name:"Municipio B"}]},
+  ],
+ }});
+ try{
+  expect(form.field("province").tagName).toBe("SELECT");
+  expect(form.field("province").value).toBe("Provincia anterior");
+  expect(form.field("municipality").value).toBe("Municipio anterior");
+  expect(form.note("province")).toBe("Revisa la provincia");
+  expect(form.note("municipality")).toBe("");
+  expect((form.field("municipality") as unknown as HTMLSelectElement).options[0]?.text).toBe("Elige primero la provincia");
+  const choose=(name:string,value:string)=>act(async()=>{
+   const field=form.field(name);
+   field.value=value;
+   field.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await choose("province","DO-01");
+  expect(form.field("municipality").value).toBe("");
+  expect(Array.from((form.field("municipality") as unknown as HTMLSelectElement).options,x=>x.value)).toEqual(["","0101"]);
+  await choose("municipality","0101");
+  await choose("province","DO-02");
+  expect(form.field("municipality").value).toBe("");
+  expect((form.field("municipality") as unknown as HTMLSelectElement).options[0]?.text).toBe("Elige un municipio");
+  await choose("municipality","0201");
+  await form.save();
+  expect(form.writes.map(({province,municipality})=>[province,municipality])).toEqual([["DO-02","0201"]]);
+ }finally{await form.close();}
+});
+
+test.each([
+ ["es-419","Provincia o estado","Municipio o ciudad"],
+ ["en","Province or state","Municipality or city"],
+])("other countries keep free-text location labels in %s",async(locale,province,municipality)=>{
+ const form=await mount({locale,country:"US"});
+ try{
+  expect(form.field("province").tagName).toBe("INPUT");
+  expect(form.field("municipality").tagName).toBe("INPUT");
+  expect(form.field("province").labels?.[0]?.textContent).toBe(province);
+  expect(form.field("municipality").labels?.[0]?.textContent).toBe(municipality);
+  await form.type("province","Text province");
+  await form.type("municipality","Text city");
+  await form.save();
+  expect(form.writes.map(({province,municipality})=>[province,municipality])).toEqual([["Text province","Text city"]]);
+ }finally{await form.close();}
+});
+
+test("a typed municipality can stay as typed without a municipality hint",async()=>{
+ const form=await mount({saved:{province:"DO-01",municipality:"Municipio anterior"},location:{
+  version:"2020-01",
+  provinces:[{code:"DO-01",name:"Provincia A",municipalities:[{code:"0101",name:"Municipio A"}]}],
+ }});
+ try{
+  expect(form.field("municipality").value).toBe("Municipio anterior");
+  expect(form.note("province")).toBe("");
+  expect(form.note("municipality")).toBe("");
+  await form.type("address","Calle de prueba");
+  await form.save();
+  expect(form.writes.map(({province,municipality})=>[province,municipality])).toEqual([["DO-01","Municipio anterior"]]);
  }finally{await form.close();}
 });

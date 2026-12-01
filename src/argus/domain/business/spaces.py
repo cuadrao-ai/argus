@@ -21,6 +21,11 @@ from argus.domain.business.lifecycle import (
     BusinessLifecycleError,
     require_ownership_admission,
 )
+from argus.domain.business.locations import (
+    LocationDirectory,
+    bundled_locations,
+    merge_workspace_details,
+)
 from argus.domain.business.space_name import given_name
 from argus.domain.business.workspace import (
     BusinessDetails,
@@ -78,6 +83,8 @@ class SpaceStore(Protocol):
     def create_additional(
         self, person_id: str, name: str, country: str, key: str
     ) -> tuple[Space, bool]: ...
+
+    def dominican_locations(self) -> LocationDirectory: ...
 
     def read_workspace(self, person_id: str, space_id: str) -> WorkspaceSnapshot: ...
 
@@ -192,6 +199,12 @@ class PostgresSpaceStore:
         if space is None:
             raise WorkspaceError("business_record_not_found")
         return space, created
+
+    def dominican_locations(self) -> LocationDirectory:
+        from argus.domain.business.workspace_postgres import read_locations
+
+        with self._pool.connection() as db:
+            return read_locations(db)
 
     def read_workspace(self, person_id: str, space_id: str) -> WorkspaceSnapshot:
         from argus.domain.business.workspace_postgres import read_workspace
@@ -355,6 +368,9 @@ class InMemorySpaceStore:
             self._commands[(person_id, "create", key)] = (payload, space.id)
             return space, True
 
+    def dominican_locations(self) -> LocationDirectory:
+        return bundled_locations()
+
     def read_workspace(self, person_id: str, space_id: str) -> WorkspaceSnapshot:
         with self._lock:
             space = self.get(space_id)
@@ -398,18 +414,11 @@ class InMemorySpaceStore:
                 return current
             if current.revision != command.expected_revision:
                 raise WorkspaceError("business_workspace_stale")
-            details = current.details
-            if "details" in command.model_fields_set:
-                details = (
-                    BusinessDetails.model_validate(
-                        {
-                            **current.details.model_dump(),
-                            **command.details.model_dump(exclude_unset=True),
-                        }
-                    )
-                    if command.details is not None
-                    else BusinessDetails()
-                )
+            details = merge_workspace_details(
+                current.details,
+                command,
+                self.dominican_locations() if current.country == "DO" else None,
+            )
             name = command.name or current.name
             appearance = current.appearance
             if "appearance" in command.model_fields_set:
