@@ -23,7 +23,6 @@ from argus.api.profile_images import profile_images, storage_problem
 from argus.domain.business.authority import ActionError
 from argus.domain.business.country import CountryCode
 from argus.domain.business.lifecycle import BusinessLifecycleError
-from argus.domain.business.locations import LocationDirectory
 from argus.domain.business.memberships import MembershipError
 from argus.domain.business.workspace import (
     PHONE_REFUSAL_CODES,
@@ -175,15 +174,6 @@ def create_additional_business(
     return space_payload(space)
 
 
-@router.get("/location-directory/do", response_model=LocationDirectory)
-def read_dominican_locations(
-    response: Response,
-    person: Annotated[BusinessPerson, Depends(require_business_person)],
-) -> LocationDirectory:
-    response.headers.update(NO_STORE)
-    return person.spaces.dominican_locations()
-
-
 @router.post(
     "/profile-details/check",
     response_model=BusinessDetailsInput,
@@ -205,10 +195,12 @@ def check_business_details(
 @router.get("/spaces/{space_id}/profile", response_model=BusinessProfile)
 def read_business_profile(
     request: Request,
+    response: Response,
     space_id: UUID,
     person: Annotated[BusinessPerson, Depends(require_business_person)],
 ) -> BusinessProfile:
     _selected(request, person, space_id)
+    response.headers.update(NO_STORE)
     try:
         return profile_response(
             request, person, person.spaces.read_workspace(person.person_id, str(space_id))
@@ -231,12 +223,14 @@ def read_business_profile(
 )
 def save_business_profile(
     request: Request,
+    response: Response,
     space_id: UUID,
     body: SaveWorkspace,
     person: Annotated[BusinessPerson, Depends(require_business_person)],
     key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> BusinessProfile:
     _selected(request, person, space_id)
+    response.headers.update(NO_STORE)
     try:
         images = profile_images()
         snapshot = person.spaces.save_workspace(

@@ -703,15 +703,19 @@ def test_location_directory_is_server_only(pool, location_rows):
 )
 def test_location_get_and_patch_use_the_same_directory(web, location_rows):
     headers = web.alice.headers
-    res = web.client.get("/api/v1/business/location-directory/do", headers=headers)
+    profile = f"/api/v1/business/spaces/{web.alice.space_id}/profile"
+    res = web.client.get(profile, headers=headers)
     assert res.status_code == 200, res.text
+    directory = res.json()["location_directory"]
+    assert directory["version"] is not None
     assert "no-store" in res.headers["Cache-Control"]
-    province = next(item for item in res.json()["provinces"] if item["code"] == "DO-01")
+    assert web.client.get("/api/v1/business/location-directory/do", headers=headers).status_code == 404
+    province = next(item for item in directory["provinces"] if item["code"] == "DO-01")
     assert "0101" in [item["code"] for item in province["municipalities"]]
 
     def save(municipality):
         return web.client.patch(
-            f"/api/v1/business/spaces/{web.alice.space_id}/profile",
+            profile,
             headers={**headers, "Idempotency-Key": str(uuid4())},
             json={
                 "expected_revision": 0,
@@ -727,3 +731,4 @@ def test_location_get_and_patch_use_the_same_directory(web, location_rows):
     saved = save("0101")
     assert saved.status_code == 200, saved.text
     assert saved.json()["details"]["municipality"] == "0101"
+    assert saved.json()["location_directory"] == directory

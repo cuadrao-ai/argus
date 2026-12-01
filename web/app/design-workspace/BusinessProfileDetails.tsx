@@ -3,9 +3,11 @@
 import {useCallback,useEffect,useId,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useTranslation} from "react-i18next";
-import {ErrorSummary,FormField,SelectField} from "@/components/ui/FormField";
-import {primaryButtonClass,quietButtonClass,secondaryButtonClass} from "@/components/business-app/business-ui";
-import {getDominicanLocationDirectory,refusedFields,type DetailsCheck,type LocationDirectory} from "@/lib/business-profile-api";
+import {ErrorSummary,FormField} from "@/components/ui/FormField";
+import {primaryButtonClass,secondaryButtonClass} from "@/components/business-app/business-ui";
+import {refusedFields,type DetailsCheck,type LocationDirectory} from "@/lib/business-profile-api";
+import {fieldNoteClass,fieldNoteTone} from "@/components/ui/form-field";
+import AccessRolePicker from "./AccessRolePicker";
 import {normalizeBusinessProvidedDetails,providedDetailFields,providedDetailLimits,type BusinessProvidedDetails,type ProvidedDetailField} from "./businessProfilePreviewState";
 
 /** What the server said about one typed value, and the form it saves an accepted one in. The form holds no format rule of its own. */
@@ -42,24 +44,11 @@ function useServerAnswers(onCheck:Check|undefined,onAnswer:(field:ProvidedDetail
   return {answers,setAnswers,ask,drop,forget,stop};
 }
 
-export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onSaved,group="all",onDirtyChange,initialDraft,onDraftChange,footerTarget,country,location}:{saved:BusinessProvidedDetails;canEdit:boolean;onSave:(details:BusinessProvidedDetails)=>BusinessProvidedDetails|Promise<BusinessProvidedDetails>;onCheck?:Check;onSaved?:()=>void;group?:"all"|"contact"|"presence";onDirtyChange?:(dirty:boolean)=>void;initialDraft?:BusinessProvidedDetails|null;onDraftChange?:(draft:BusinessProvidedDetails)=>void;footerTarget?:HTMLElement|null;country?:string;location?:LocationDirectory}) {
+export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onSaved,group="all",onDirtyChange,initialDraft,onDraftChange,footerTarget,country,location}:{saved:BusinessProvidedDetails;canEdit:boolean;onSave:(details:BusinessProvidedDetails)=>BusinessProvidedDetails|Promise<BusinessProvidedDetails>;onCheck?:Check;onSaved?:()=>void;group?:"all"|"contact"|"presence";onDirtyChange?:(dirty:boolean)=>void;initialDraft?:BusinessProvidedDetails|null;onDraftChange?:(draft:BusinessProvidedDetails)=>void;footerTarget?:HTMLElement|null;country?:string;location?:LocationDirectory|null}) {
   const {t} = useTranslation();
   const [draft,setDraft] = useState(initialDraft ?? saved);
-  const useDirectory = country === "DO" || location !== undefined;
-  const [fetched,setFetched] = useState<LocationDirectory | null>(null);
-  const [directoryAttempt,setDirectoryAttempt] = useState(0);
-  const [failedDirectoryAttempt,setFailedDirectoryAttempt] = useState<number | null>(null);
-  useEffect(()=>{
-    if (!useDirectory || location || group === "presence") return;
-    const controller = new AbortController();
-    void getDominicanLocationDirectory(controller.signal).then(
-      result=>{if(!controller.signal.aborted){setFetched(result);setFailedDirectoryAttempt(null);}},
-      ()=>{if(!controller.signal.aborted)setFailedDirectoryAttempt(directoryAttempt);},
-    );
-    return ()=>controller.abort();
-  },[useDirectory,location,group,directoryAttempt]);
-  const directory = location ?? fetched;
-  const directoryFailed = !location && failedDirectoryAttempt === directoryAttempt;
+  const useDirectory = country === "DO" || location != null;
+  const directory = location;
   const provinces = directory?.provinces ?? [];
   const province = provinces.find(item=>item.code===draft.province);
   const municipalities = province?.municipalities ?? [];
@@ -96,31 +85,32 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
     const options = field === "province" ? provinces : municipalities;
     const value = draft[field];
     const legacy = value && !options.some(option=>option.code===value);
-    return <SelectField key={field} id={`${id}-${field}`} name={`profile-${field}`}
-      label={t(`business.settings.profile_${field}`)} value={value}
-      disabled={!canEdit || saving || !directory?.version || (field === "municipality" && !province)}
-      hint={field === "province" && reviewProvince ? t("business.settings.profile_review_province") : undefined}
-      error={errorOf(field)}
-      onChange={event=>{
-        const next = event.target.value;
-        setDraft(current=>{
-          if(field === "municipality")return {...current,municipality:next};
-          const fits = provinces.find(item=>item.code===next)?.municipalities.some(item=>item.code===current.municipality);
-          return {...current,province:next,municipality:fits ? current.municipality : ""};
-        });
-        setFeedback(null);
-        forget("province");
-        forget("municipality");
-      }}>
-      <option value="">{t(field === "province" ? "business.settings.profile_province_pick" : province ? "business.settings.profile_municipality_pick" : "business.settings.profile_municipality_pick_province_first")}</option>
-      {legacy ? <option value={value} disabled>{value}</option> : null}
-      {options.map(option=><option key={option.code} value={option.code}>{option.name}</option>)}
-    </SelectField>;
+    const placeholder = t(field === "province" ? "business.settings.profile_province_pick" : province ? "business.settings.profile_municipality_pick" : "business.settings.profile_municipality_pick_province_first");
+    const error = errorOf(field);
+    const note = error || (field === "province" && reviewProvince ? t("business.settings.profile_review_province") : null);
+    const controlId = `${id}-${field}`;
+    return <div key={field}>
+      <AccessRolePicker id={controlId} label={t(`business.settings.profile_${field}`)} value={value}
+        showDetail={false} disabled={!canEdit || saving || !directory?.version || (field === "municipality" && !province)}
+        invalid={Boolean(error)} describedBy={note ? `${controlId}-note` : undefined}
+        options={[
+          {value:"",label:placeholder,description:""},
+          ...(legacy ? [{value,label:value,description:"",disabled:true}] : []),
+          ...options.map(option=>({value:option.code,label:option.name,description:""})),
+        ]}
+        onChange={next=>{
+          setDraft(current=>{
+            if(field === "municipality")return {...current,municipality:next};
+            const fits = provinces.find(item=>item.code===next)?.municipalities.some(item=>item.code===current.municipality);
+            return {...current,province:next,municipality:fits ? current.municipality : ""};
+          });
+          setFeedback(null);
+          forget("province");
+          forget("municipality");
+        }}/>
+      {note ? <p id={`${controlId}-note`} aria-live="polite" className={`${fieldNoteClass} ${error ? fieldNoteTone.error : fieldNoteTone.hint}`}>{note}</p> : null}
+    </div>;
   });
-  const locationRetry = directoryFailed ? <div className="flex flex-wrap items-center gap-x-3">
-    <p role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{t("common.error_occurred")}</p>
-    <button type="button" className={quietButtonClass} onClick={()=>setDirectoryAttempt(value=>value+1)}>{t("common.retry")}</button>
-  </div> : null;
   const fields = (names:ProvidedDetailField[]) => names.map(field=>{
     const format = formatCopy[field];
     const answer = answers[field];
@@ -164,7 +154,7 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
       finally {if(mounted.current)setSaving(false);}
     }}>
       <ErrorSummary key={attempt} title={t("common.form_summary")} items={refusedNow.map(field=>({id:`${id}-${field}`,label:t(`business.settings.profile_${field}`)}))} />
-      {group !== "presence" ? <>{fields(["address"])}<div className="grid gap-4">{useDirectory ? <>{locationFields}{locationRetry}</> : fields(["province","municipality"])}</div><div className="grid gap-4">{fields(["email","phone"])}</div></> : null}
+      {group !== "presence" ? <>{fields(["address"])}<div className="grid gap-4">{useDirectory ? locationFields : fields(["province","municipality"])}</div><div className="grid gap-4">{fields(["email","phone"])}</div></> : null}
       {group !== "contact" ? fields(["website","description"]) : null}
       {canEdit ? footerTarget === undefined ? actions : footerTarget ? createPortal(actions,footerTarget) : null : null}
     </form>

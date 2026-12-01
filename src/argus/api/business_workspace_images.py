@@ -16,6 +16,7 @@ from argus.api.profile_images import (
 )
 from argus.domain.business.authority import ActionError
 from argus.domain.business.lifecycle import BusinessLifecycleError
+from argus.domain.business.locations import LocationDirectory
 from argus.domain.business.memberships import MembershipError
 from argus.domain.business.space_name import GivenName
 from argus.domain.business.workspace import WorkspaceError, WorkspaceSnapshot
@@ -53,6 +54,7 @@ class WorkspaceImageLinks(BaseModel):
 class BusinessProfile(WorkspaceSnapshot):
     name: GivenName
     image: WorkspaceImageLinks | None = None
+    location_directory: LocationDirectory | None = None
 
 
 def _links(
@@ -110,7 +112,10 @@ def profile_response(
         image = _links(
             request, asset, snapshot.appearance, include_source="download" in permissions
         )
-    return BusinessProfile(**snapshot.model_dump(), image=image)
+    directory = person.spaces.dominican_locations() if snapshot.country == "DO" else None
+    return BusinessProfile(
+        **snapshot.model_dump(), image=image, location_directory=directory
+    )
 
 
 @router.post(

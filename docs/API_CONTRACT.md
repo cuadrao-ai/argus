@@ -9770,8 +9770,8 @@ person starts their space, every route below except POST `/space` answers 404
   returned in that form, and a valid number saved in another form (such as
   `809-555-0142`) is returned in it too. There is no rule for other countries.
   Saving does not verify these facts or activate invoicing.
-- GET `/api/v1/business/location-directory/do` requires a signed-in Business
-  person and returns the no-store reference directory: `{version, provinces}`.
+- The no-store profile GET and PATCH response carries `location_directory`:
+  `{version, provinces}` for a Dominican Business, or `null` for other countries.
   Each province has `{code, name, municipalities}`; each municipality has
   `{code, name}`. An unloaded directory returns `version: null, provinces: []`.
   For a Dominican Business, profile PATCH stores the ISO 3166-2:DO province

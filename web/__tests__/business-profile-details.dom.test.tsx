@@ -196,25 +196,26 @@ test("the Dominican lists keep legacy text until edited and only offer the chose
   ],
  }});
  try{
-  expect(form.field("province").tagName).toBe("SELECT");
-  expect(form.field("province").value).toBe("Provincia anterior");
-  expect(form.field("municipality").value).toBe("Municipio anterior");
-  expect(form.note("province")).toBe("Revisa la provincia");
-  expect(form.note("municipality")).toBe("");
-  expect((form.field("municipality") as unknown as HTMLSelectElement).options[0]?.text).toBe("Elige primero la provincia");
-  const choose=(name:string,value:string)=>act(async()=>{
-   const field=form.field(name);
-   field.value=value;
-   field.dispatchEvent(new Event("change",{bubbles:true}));
-  });
-  await choose("province","DO-01");
-  expect(form.field("municipality").value).toBe("");
-  expect(Array.from((form.field("municipality") as unknown as HTMLSelectElement).options,x=>x.value)).toEqual(["","0101"]);
-  await choose("municipality","0101");
-  await choose("province","DO-02");
-  expect(form.field("municipality").value).toBe("");
-  expect((form.field("municipality") as unknown as HTMLSelectElement).options[0]?.text).toBe("Elige un municipio");
-  await choose("municipality","0201");
+  const picker=(field:string)=>form.host.querySelector<HTMLButtonElement>(`[role="combobox"][id$="-${field}"]`)!;
+  const options=()=>[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  const open=(field:string)=>act(async()=>picker(field).click());
+  const choose=(label:string)=>act(async()=>options().find(option=>option.textContent===label)?.click());
+  expect(picker("province")?.textContent).toBe("Provincia anterior");
+  expect(picker("municipality").textContent).toBe("Municipio anterior");
+  expect(document.getElementById(`${picker("province").id}-note`)?.textContent).toBe("Revisa la provincia");
+  expect(document.getElementById(`${picker("municipality").id}-note`)?.textContent).toBeUndefined();
+  expect(picker("municipality").disabled).toBe(true);
+  await open("province");
+  await choose("Provincia A");
+  expect(picker("municipality").textContent).toBe("Elige un municipio");
+  await open("municipality");
+  expect(options().map(option=>option.textContent)).toEqual(["Elige un municipio","Municipio A"]);
+  await choose("Municipio A");
+  await open("province");
+  await choose("Provincia B");
+  expect(picker("municipality").textContent).toBe("Elige un municipio");
+  await open("municipality");
+  await choose("Municipio B");
   await form.save();
   expect(form.writes.map(({province,municipality})=>[province,municipality])).toEqual([["DO-02","0201"]]);
  }finally{await form.close();}
@@ -243,50 +244,11 @@ test("a typed municipality can stay as typed without a municipality hint",async(
   provinces:[{code:"DO-01",name:"Provincia A",municipalities:[{code:"0101",name:"Municipio A"}]}],
  }});
  try{
-  expect(form.field("municipality").value).toBe("Municipio anterior");
-  expect(form.note("province")).toBe("");
-  expect(form.note("municipality")).toBe("");
+  const pickers=[...form.host.querySelectorAll('[role="combobox"]')];
+  expect(pickers.map(picker=>picker.textContent)).toEqual(["Provincia A","Municipio anterior"]);
+  expect(pickers.map(picker=>document.getElementById(`${picker.id}-note`)?.textContent)).toEqual([undefined,undefined]);
   await form.type("address","Calle de prueba");
   await form.save();
   expect(form.writes.map(({province,municipality})=>[province,municipality])).toEqual([["DO-01","Municipio anterior"]]);
  }finally{await form.close();}
-});
-
-test.each([
- ["es-419",spanish.common],
- ["en",english.common],
-])("the Dominican lists report a failed load and retry without losing edits in %s",async(locale,copy)=>{
- const previousFetch=globalThis.fetch;
- const previousAuth=process.env.NEXT_PUBLIC_MOCK_AUTH;
- process.env.NEXT_PUBLIC_MOCK_AUTH="true";
- let requests=0;
- globalThis.fetch=async url=>{
-  if(!String(url).endsWith("/business/location-directory/do"))throw new Error(`Unexpected request: ${url}`);
-  if(++requests===1)return Response.json({code:"unavailable"},{status:503});
-  return Response.json({version:"2020-01",provinces:[{code:"DO-01",name:"Provincia A",municipalities:[{code:"0101",name:"Municipio A"}]}]});
- };
- let form:Awaited<ReturnType<typeof mount>>|undefined;
- try{
-  form=await mount({locale,country:"DO",saved:{province:"DO-01",municipality:"0101"}});
-  expect(requests).toBe(1);
-  expect(form.host.querySelector('[role="alert"]')?.textContent).toBe(copy.error_occurred);
-  expect(form.field("province").disabled).toBe(true);
-  expect(form.field("municipality").disabled).toBe(true);
-  await form.type("address","Calle de prueba");
-  const retry=[...form.host.querySelectorAll("button")].find(button=>button.textContent===copy.retry);
-  expect(retry?.type).toBe("button");
-  await act(async()=>retry?.click());
-  expect(requests).toBe(2);
-  expect(form.host.querySelector('[role="alert"]')?.textContent).toBeUndefined();
-  expect(form.field("province").disabled).toBe(false);
-  expect(form.field("municipality").disabled).toBe(false);
-  expect(form.field("province").value).toBe("DO-01");
-  expect(form.field("municipality").value).toBe("0101");
-  expect(form.field("address").value).toBe("Calle de prueba");
-  expect(form.writes).toHaveLength(0);
- }finally{
-  await form?.close();
-  globalThis.fetch=previousFetch;
-  if(previousAuth===undefined)delete process.env.NEXT_PUBLIC_MOCK_AUTH;else process.env.NEXT_PUBLIC_MOCK_AUTH=previousAuth;
- }
 });
