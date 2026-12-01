@@ -141,43 +141,6 @@ def _requires(*needles: str, absent: tuple[str, ...] = ()):
 # lifecycle transitions, result links.
 EXPECTED_WRITE_SITES = {
     (
-        "src/argus/domain/supabase_gateway.py",
-        "SupabaseGateway.create_backtest_job",
-        "postgrest-insert",
-    ): _requires(absent=("result_run_id",)),
-    (
-        "src/argus/domain/supabase_gateway.py",
-        "SupabaseGateway.merge_backtest_job_execution_metadata",
-        "postgrest-update",
-    ): _requires('{"execution_metadata": metadata, "updated_at": _now_iso()}'),
-    (
-        "src/argus/domain/supabase_gateway.py",
-        "SupabaseGateway.link_backtest_job_result",
-        "postgrest-update",
-    ): _requires(
-        "job_result_attach_postgrest_filter",
-        "job_success_write_postgrest_filter",
-    ),
-    (
-        "src/argus/domain/supabase_gateway.py",
-        "SupabaseGateway.mark_backtest_job_running",
-        "postgrest-update",
-    ): _requires('"result_run_id": None', '.eq("status", existing_status)'),
-    (
-        "src/argus/domain/supabase_gateway.py",
-        "SupabaseGateway.mark_backtest_job_failed",
-        "postgrest-update",
-    ): _requires('"result_run_id": None'),
-    (
-        "src/argus/domain/supabase_gateway.py",
-        "SupabaseGateway.complete_research_job",
-        "postgrest-update",
-    ): _requires(
-        '.eq("operation_scope", RESEARCH_OPERATION_SCOPE)',
-        '.in_("status", ["queued", "running"])',
-        absent=('"result_run_id":',),
-    ),
-    (
         "workflows/proof.py",
         "PostgresProofJobGateway.update_job_status",
         "sql-update",
