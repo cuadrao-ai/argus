@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 from argus.api import business_database
 from argus.api.app_setup import add_core_middleware_and_handlers
-from argus.api.server_timing import TimedConnectionPool
 from argus.domain import postgres_history_reader
+from argus.domain.db_timing import TimedConnectionPool
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from loguru import logger

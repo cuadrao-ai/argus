@@ -10,7 +10,8 @@ import yaml
 from argus.api import openapi_compat
 from argus.api.main import app
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
-from argus.api.server_timing import APP, AUTH, AUTH_STEPS, DB_STEPS
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS
+from argus.domain.db_timing import DB_STEPS
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT = ROOT / "docs" / "api" / "openapi.yaml"

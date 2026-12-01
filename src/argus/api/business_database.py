@@ -6,8 +6,8 @@ import atexit
 from threading import Lock
 from typing import TYPE_CHECKING
 
-from argus.api.server_timing import TimedConnectionPool
 from argus.domain.connection_budget import BUSINESS_POOL_MAX
+from argus.domain.db_timing import TimedConnectionPool
 
 if TYPE_CHECKING:
     from psycopg_pool import ConnectionPool

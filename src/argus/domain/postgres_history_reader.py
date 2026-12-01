@@ -9,8 +9,8 @@ from uuid import UUID
 
 from psycopg.rows import dict_row
 
-from argus.api.server_timing import TimedConnectionPool
 from argus.domain.connection_budget import SESSION_POOL_MAX
+from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.owner_scope import (
     PERSONAL,
     SCOPE_PARAMETER,

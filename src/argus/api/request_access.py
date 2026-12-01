@@ -9,12 +9,11 @@ from loguru import logger
 from starlette.datastructures import MutableHeaders
 
 from argus.api.server_timing import (
-    DB_STEPS,
-    RequestTimings,
     request_timings,
     server_timing_header,
     spent_in_auth,
 )
+from argus.domain.db_timing import DB_STEPS, RequestTimings
 
 UNMATCHED_ROUTE = "unmatched"
 # The host asks every few seconds. Those lines bury every other request.

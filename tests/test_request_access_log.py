@@ -19,13 +19,8 @@ from argus.api.app_setup import add_core_middleware_and_handlers, cors_allow_ori
 from argus.api.dependencies import current_user
 from argus.api.request_identity import AccountFacts
 from argus.api.schemas import OnboardingState, User
-from argus.api.server_timing import (
-    APP,
-    AUTH,
-    AUTH_STEPS,
-    DB_STEPS,
-    server_timing_header,
-)
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS, server_timing_header
+from argus.domain.db_timing import DB_STEPS
 from argus.domain.store import utcnow
 from faker import Faker
 from fastapi import Depends, FastAPI

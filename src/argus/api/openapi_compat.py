@@ -26,15 +26,9 @@ import json
 from typing import Any
 
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
-from argus.api.server_timing import (
-    APP,
-    AUTH,
-    AUTH_STEPS,
-    DB_CONNECT,
-    DB_QUERY,
-    DB_WAIT,
-)
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS
 from argus.domain.brand import BRAND_NAME
+from argus.domain.db_timing import DB_CONNECT, DB_QUERY, DB_WAIT
 
 API_PREFIX = "/api/v1"
 
