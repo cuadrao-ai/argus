@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from argus.api.account_access import AllowlistEntry
 from argus.api.main import app
 from argus.api.routers import auth as auth_router
 from argus.domain.login_browser_check import CaptchaVerificationError
@@ -61,8 +62,9 @@ def _configure_login_route(
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     monkeypatch.delenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", raising=False)
     gateway = MagicMock()
-    gateway.private_alpha_email_allowed.return_value = allowed
-    gateway.private_alpha_email_disabled.return_value = disabled
+    gateway.private_alpha_entry.return_value = (
+        AllowlistEntry("user", disabled=True) if disabled else AllowlistEntry("user", disabled=False) if allowed else None
+    )
     if login_side_effect is not None:
         gateway.login.side_effect = login_side_effect
     monkeypatch.setattr("argus.api.state.supabase_gateway", gateway)
@@ -361,7 +363,7 @@ def test_login_route_maps_real_gateway_browser_failures_to_admission_denial(
                 finished.set()
 
     gateway = _gateway(Auth())
-    monkeypatch.setattr(gateway, "private_alpha_email_allowed", lambda _email: True)
+    monkeypatch.setattr(gateway, "private_alpha_entry", lambda _email: AllowlistEntry("user", disabled=False))
     monkeypatch.setattr("argus.api.state.supabase_gateway", gateway)
     monkeypatch.setattr(
         "argus.domain.supabase_gateway.LOGIN_PROVIDER_TIMEOUT_SECONDS", 0.05

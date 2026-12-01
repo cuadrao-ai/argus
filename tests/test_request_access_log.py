@@ -14,6 +14,7 @@ import pytest
 from argus.api import main
 from argus.api import state as api_state
 from argus.api.access_tokens import SessionId, TokenRefused, UserId, VerifiedToken
+from argus.api.account_access import AllowlistEntry
 from argus.api.app_setup import add_core_middleware_and_handlers, cors_allow_origins
 from argus.api.dependencies import current_user
 from argus.api.request_identity import AccountFacts
@@ -31,8 +32,6 @@ SIGN_IN_STEPS = {
     "auth-renew": 0.0,
     "auth-verify": 0.5,
     "auth-db": 0.25,
-    "auth-allowlist": 0.125,
-    "auth-profile": 0.375,
 }
 WORK_SECONDS = 0.75
 
@@ -89,7 +88,7 @@ class _SignInService:
             return TokenRefused("expired")
         return VerifiedToken(UserId(UUID(self.user.id)), SessionId(uuid4()))
 
-    def account_facts(self, pool: Any, token: VerifiedToken) -> AccountFacts:
+    def account_facts(self, pool: Any, token: VerifiedToken, **_: Any) -> AccountFacts:
         self.clock.spend(SIGN_IN_STEPS["auth-db"])
         return AccountFacts(
             user_id=token.user_id,
@@ -100,15 +99,9 @@ class _SignInService:
             session_live=True,
             placeholder=False,
             deletion_in_flight=False,
+            allowlist=AllowlistEntry("user", disabled=False),
+            profile=self.user.model_dump(mode="json"),
         )
-
-    def private_alpha_email_allowed(self, email: str) -> bool:
-        self.clock.spend(SIGN_IN_STEPS["auth-allowlist"])
-        return True
-
-    def get_or_create_profile_for_auth_user(self, auth_user: dict[str, Any]) -> User:
-        self.clock.spend(SIGN_IN_STEPS["auth-profile"])
-        return self.user
 
 
 def _signed_in_client(
@@ -386,7 +379,7 @@ def test_a_signed_in_request_splits_sign_in_from_work(
         "app": WORK_SECONDS * 1000,
     }
     assert _lines(messages) == [
-        "request method=GET route=/cuenta status=200 duration_ms=2000 auth_ms=1250"
+        "request method=GET route=/cuenta status=200 duration_ms=1500 auth_ms=750"
     ]
     _assert_absent(messages, secrets)
 

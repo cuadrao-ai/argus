@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from argus.api.account_access import AllowlistEntry
 from argus.api.main import app
 from argus.api.routers import auth as auth_router
 from argus.api.schemas import OnboardingState, User
@@ -28,7 +29,7 @@ def test_signup_does_not_emit_a_retired_product_event(
     auth_router.reset_auth_attempt_limiter_for_tests()
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
-    mock_gateway.private_alpha_email_allowed.return_value = True
+    mock_gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     now = utcnow()
     mock_gateway.signup.return_value = {
         "session": {

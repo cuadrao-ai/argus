@@ -18,7 +18,9 @@ from fastapi import Request
 from loguru import logger
 
 from argus.api.access_tokens import TokenRefused, UserId, VerifiedToken
+from argus.api.account_access import AdmissionPolicy, AllowlistEntry, admits, standing
 from argus.api.server_timing import AUTH_DB, AUTH_VERIFY, timed
+from argus.domain.business.memberships import admits_email_sql
 
 if TYPE_CHECKING:
     from argus.domain.supabase_gateway import SupabaseGateway
@@ -46,10 +48,24 @@ select
     ),
     exists (
         select 1 from argus_private.account_deletion_runs as r where r.user_id = u.id
-    )
+    ),
+    a.role,
+    a.disabled_at is not null,
+    {business_admits},
+    case when profile.id is null then null else to_jsonb(profile) end
 from auth.users as u
+left join public.private_alpha_allowlist as a on a.email = {email}
+left join public.profiles as profile on profile.id = u.id
 where u.id = %s
 """
+
+_EMAIL = "lower(btrim(u.email))"
+_FACTS_SQL = {
+    can_admit: _ACCOUNT_FACTS_SQL.format(
+        email=_EMAIL, business_admits=admits_email_sql(_EMAIL) if can_admit else "false"
+    )
+    for can_admit in (False, True)
+}
 
 
 class Door(Enum):
@@ -70,6 +86,9 @@ class AccountFacts:
     placeholder: bool
     deletion_in_flight: bool
     user_metadata: Mapping[str, Any] = field(default_factory=dict)
+    allowlist: AllowlistEntry | None = None
+    business_admits: bool = False
+    profile: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +96,9 @@ class Admitted:
     user_id: UserId
     email: str
     user_metadata: Mapping[str, Any]
+    standing: bool
+    admin: bool
+    profile: Mapping[str, Any] | None
 
     def as_auth_user(self) -> dict[str, Any]:
         """The sign-in service's user shape, which profile creation reads."""
@@ -103,6 +125,7 @@ RefusalReason = Literal[
     "banned",
     "anonymous",
     "no_email",
+    "not_admitted",
 ]
 
 
@@ -122,7 +145,7 @@ class AccountFactsUnavailable(RuntimeError):
     """The account facts could not be read, so the request cannot be judged."""
 
 
-def judge(facts: AccountFacts | None, door: Door) -> Identity:
+def judge(facts: AccountFacts | None, door: Door, policy: AdmissionPolicy) -> Identity:
     if facts is None:
         return Refused("no_account")
     if not facts.session_live:
@@ -141,11 +164,24 @@ def judge(facts: AccountFacts | None, door: Door) -> Identity:
         return Refused("anonymous")
     if not facts.email:
         return Refused("no_email")
-    return Admitted(facts.user_id, facts.email, facts.user_metadata)
+    if not admits(facts.allowlist, policy, facts.business_admits):
+        return Refused("not_admitted")
+    return Admitted(
+        facts.user_id,
+        facts.email,
+        facts.user_metadata,
+        standing=standing(facts.allowlist, policy),
+        admin=facts.allowlist is not None and facts.allowlist.admin,
+        profile=facts.profile,
+    )
 
 
 def resolve_identity(
-    request: Request, gateway: SupabaseGateway, token: str, door: Door
+    request: Request,
+    gateway: SupabaseGateway,
+    token: str,
+    door: Door,
+    policy: AdmissionPolicy,
 ) -> Identity:
     with timed(request, AUTH_VERIFY):
         verified = gateway.token_verifier.verify(token)
@@ -157,18 +193,39 @@ def resolve_identity(
         return Refused("token")
     with timed(request, AUTH_DB):
         try:
-            facts = read_account_facts(gateway.history_reader.pool, verified)
+            facts = read_account_facts(
+                gateway.history_reader.pool,
+                verified,
+                business_can_admit=policy.business_can_admit,
+            )
         except Exception as exc:
             logger.warning("Account facts read failed: {}", type(exc).__name__)
             raise AccountFactsUnavailable from exc
-    return judge(facts, door)
+    return judge(facts, door, policy)
 
 
-def read_account_facts(pool: Any, token: VerifiedToken) -> AccountFacts | None:
-    row = read_one_row(pool, _ACCOUNT_FACTS_SQL, (token.session_id, token.user_id))
+def read_account_facts(
+    pool: Any, token: VerifiedToken, *, business_can_admit: bool
+) -> AccountFacts | None:
+    row = read_one_row(
+        pool, _FACTS_SQL[business_can_admit], (token.session_id, token.user_id)
+    )
     if row is None:
         return None
-    email, metadata, anonymous, soft_deleted, banned, live, placeholder, deleting = row
+    (
+        email,
+        metadata,
+        anonymous,
+        soft_deleted,
+        banned,
+        live,
+        placeholder,
+        deleting,
+        role,
+        disabled,
+        business_admits,
+        profile,
+    ) = row
     return AccountFacts(
         user_id=token.user_id,
         email=email,
@@ -179,6 +236,9 @@ def read_account_facts(pool: Any, token: VerifiedToken) -> AccountFacts | None:
         placeholder=placeholder,
         deletion_in_flight=deleting,
         user_metadata=metadata if isinstance(metadata, dict) else {},
+        allowlist=None if role is None else AllowlistEntry(role, disabled),
+        business_admits=business_admits,
+        profile=profile,
     )
 
 

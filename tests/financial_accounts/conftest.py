@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.main import app
 from argus.api.schemas import OnboardingState, User
 from argus.domain.store import utcnow
@@ -74,8 +75,7 @@ def gateway(identities: dict[str, dict[str, Any]], signed_in: SignedInAccounts) 
 
     mock = MagicMock(spec=SupabaseGateway)
     mock.get_or_create_profile_for_auth_user.side_effect = profile
-    mock.private_alpha_email_disabled.return_value = False
-    mock.private_alpha_email_allowed.return_value = True
+    mock.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     return mock
 
 

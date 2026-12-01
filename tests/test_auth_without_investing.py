@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.main import app
 from argus.api.routers import auth as auth_router
 from argus.api.schemas import OnboardingState, User
@@ -62,7 +63,7 @@ def test_signup_duplicate_obfuscated_user_does_not_create_profile(
     auth_router.reset_auth_attempt_limiter_for_tests()
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
-    mock_gateway.private_alpha_email_allowed.return_value = True
+    mock_gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     mock_gateway.signup.return_value = {
         "session": None,
         "user": {
@@ -95,7 +96,7 @@ def test_signup_keeps_obfuscated_duplicate_indistinguishable_without_profile(
     auth_router.reset_auth_attempt_limiter_for_tests()
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
-    mock_gateway.private_alpha_email_allowed.return_value = True
+    mock_gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     fresh_provider_response = {
         "session": None,
         "user": {
@@ -163,7 +164,7 @@ def test_login_normalizes_private_alpha_access_failures(
 ):
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
-    mock_gateway.private_alpha_email_allowed.return_value = False
+    mock_gateway.private_alpha_entry.return_value = None
 
     response = client.post(
         "/api/v1/auth/login",
@@ -183,7 +184,7 @@ def test_login_normalizes_private_alpha_access_failures(
         password="password123",
         captcha_token="captcha-proof",
     )
-    mock_gateway.private_alpha_email_allowed.assert_called_once_with(
+    mock_gateway.private_alpha_entry.assert_called_once_with(
         "disabled@example.com"
     )
     assert "mark_private_alpha_login" not in [
@@ -209,7 +210,7 @@ def test_public_account_mode_allows_unlisted_signup_without_role_elevation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
-    mock_gateway.private_alpha_email_disabled.return_value = False
+    mock_gateway.private_alpha_entry.return_value = None
     mock_gateway.signup.return_value = {"user": {"id": "ordinary-user"}, "session": None}
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
@@ -227,7 +228,7 @@ def test_public_account_mode_allows_unlisted_signup_without_role_elevation(
 
     assert response.status_code == 200
     mock_gateway.signup.assert_called_once()
-    mock_gateway.private_alpha_email_allowed.assert_not_called()
+    mock_gateway.private_alpha_entry.assert_called_once_with("ordinary@example.com")
 
 
 def test_public_account_mode_still_blocks_explicitly_disabled_identity(
@@ -235,7 +236,7 @@ def test_public_account_mode_still_blocks_explicitly_disabled_identity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
-    mock_gateway.private_alpha_email_disabled.return_value = True
+    mock_gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=True)
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     with TestClient(app) as client:
@@ -261,7 +262,7 @@ def test_password_login_establishes_session_with_stale_handoff_cookies(
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     profile = _mock_profile()
-    mock_gateway.private_alpha_email_allowed.return_value = True
+    mock_gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     identity = {"id": profile.id, "email": profile.email, "is_anonymous": False}
     mock_gateway.login.return_value["user"] = identity
     signed_in.add("access-token-123", user_id=profile.id, email=profile.email)

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from argus.api import feedback_notification
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.feedback_notification import (
     FEEDBACK_NOTIFICATION_RECIPIENT,
     build_feedback_notification,
@@ -128,7 +129,7 @@ def _feedback_route(
     headers: dict[str, str] = {}
     profile = _profile("person@example.com")
     gateway.get_or_create_mock_user.return_value = profile
-    gateway.private_alpha_email_allowed.return_value = True
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     gateway.get_user.return_value = profile
     with (
         patch.object(api_state, "supabase_gateway", gateway),

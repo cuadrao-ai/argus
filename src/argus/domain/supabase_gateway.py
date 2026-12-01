@@ -15,6 +15,7 @@ from loguru import logger
 from supabase_auth import SyncGoTrueClient
 
 from argus.api.access_tokens import AccessTokenVerifier
+from argus.api.account_access import AllowlistEntry
 from argus.api.age_confirmation import parse_age_confirmation
 from argus.api.schemas import (
     BacktestRun,
@@ -109,6 +110,21 @@ def _row_one(result: Any) -> dict[str, Any] | None:
 
 def _normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+def profile_repair(profile: User, email: str, is_admin: bool) -> dict[str, Any] | None:
+    if profile.email is None:
+        return {"email": email, "is_admin": is_admin}
+    if is_admin and not profile.is_admin:
+        return {"is_admin": True}
+    return None
+
+
+def apply_profile_repair(
+    gateway: SupabaseGateway, profile: User, email: str, is_admin: bool
+) -> User:
+    updates = profile_repair(profile, email, is_admin)
+    return profile if updates is None else gateway.update_user(profile.id, updates)
 
 
 def _normalize_username(username: object) -> str | None:
@@ -346,33 +362,24 @@ class SupabaseGateway(
             raise RuntimeError("Auth user was not found.")
         return response.user.model_dump(mode="json")
 
-    def private_alpha_email_disabled(self, email: str) -> bool:
+    def private_alpha_entry(self, email: str) -> AllowlistEntry | None:
         rows = (
             self.client.table("private_alpha_allowlist")
-            .select("disabled_at")
-            .eq("email", email.strip().lower())
-            .limit(1)
-            .execute()
-        )
-        row = _row_one(rows)
-        return bool(row and row.get("disabled_at") is not None)
-
-    def private_alpha_role_for_email(self, email: str) -> str | None:
-        rows = (
-            self.client.table("private_alpha_allowlist")
-            .select("email,role,disabled_at")
+            .select("role,disabled_at")
             .eq("email", _normalize_email(email))
             .limit(1)
             .execute()
         )
         row = _row_one(rows)
-        if not row or row.get("disabled_at") is not None:
+        if not row:
             return None
-        role = str(row.get("role") or "").strip().lower()
-        return role if role in {"admin", "developer", "user"} else None
+        return AllowlistEntry(
+            role=str(row.get("role") or ""), disabled=row.get("disabled_at") is not None
+        )
 
-    def private_alpha_email_allowed(self, email: str) -> bool:
-        return self.private_alpha_role_for_email(email) is not None
+    def private_alpha_role_for_email(self, email: str) -> str | None:
+        entry = self.private_alpha_entry(email)
+        return entry.role if entry is not None and entry.active else None
 
     def request_private_alpha_access(
         self,
@@ -937,18 +944,11 @@ class SupabaseGateway(
         email = str(auth_user.get("email") or "").strip()
         if auth_user.get("is_anonymous") is True or not email:
             raise RuntimeError("Permanent Auth user is missing a verified email.")
-        allowlist_role = self.private_alpha_role_for_email(email)
-        is_admin = allowlist_role in {"admin", "developer"}
+        entry = self.private_alpha_entry(email)
+        is_admin = entry is not None and entry.admin
         existing = self.get_user(user_id=user_id)
         if existing is not None:
-            if existing.email is None:
-                return self.update_user(
-                    user_id=user_id,
-                    updates={"id": user_id, "email": email, "is_admin": is_admin},
-                )
-            if is_admin and not existing.is_admin:
-                return self.update_user(user_id, {"id": user_id, "is_admin": True})
-            return existing
+            return apply_profile_repair(self, existing, email, is_admin)
 
         now = _now_iso()
         raw_user_metadata = auth_user.get("user_metadata")
@@ -988,9 +988,7 @@ class SupabaseGateway(
         existing = self.get_user(user_id=user_id)
         if existing is None:
             raise RuntimeError("Failed to create user profile.")
-        if is_admin and not existing.is_admin:
-            return self.update_user(user_id, {"id": user_id, "is_admin": True})
-        return existing
+        return apply_profile_repair(self, existing, email, is_admin)
 
     @staticmethod
     def parse_iso(value: str) -> datetime:

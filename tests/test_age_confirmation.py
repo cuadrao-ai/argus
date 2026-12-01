@@ -78,7 +78,7 @@ def test_signup_routes_never_return_age_confirmation_required(
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     gateway = MagicMock()
-    gateway.private_alpha_email_disabled.return_value = False
+    gateway.private_alpha_entry.return_value = None
     gateway.signup.return_value = {
         "user": {"id": "user-1", "email": "adult@example.com", "identities": [{"id": "1"}]},
         "session": None,
@@ -182,7 +182,7 @@ def test_provider_metadata_recovers_sessionless_profile_without_reconfirming():
         created_at=instant,
         updated_at=instant,
     )
-    gateway.private_alpha_role_for_email = MagicMock(return_value=None)
+    gateway.private_alpha_entry = MagicMock(return_value=None)
     gateway.get_user = MagicMock(return_value=None)
     gateway.client.table.return_value.upsert.return_value.execute.return_value.data = [
         profile.model_dump(mode="json")
@@ -212,7 +212,7 @@ def test_direct_signup_initializes_a_legacy_null_attestation_from_the_validated_
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     gateway = MagicMock()
-    gateway.private_alpha_email_disabled.return_value = False
+    gateway.private_alpha_entry.return_value = None
     gateway.signup.return_value = {
         "user": {"id": "user-1", "email": "adult@example.com"},
         "session": None,

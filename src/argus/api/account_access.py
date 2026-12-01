@@ -18,10 +18,64 @@ def public_account_access_enabled() -> bool:
     )
 
 
-class PermanentAccessGateway(Protocol):
-    def private_alpha_email_disabled(self, email: str) -> bool: ...
+ADMITTED_ROLES = frozenset({"admin", "developer", "user"})
+_ADMIN_ROLES = frozenset({"admin", "developer"})
 
-    def private_alpha_email_allowed(self, email: str) -> bool: ...
+
+@dataclass(frozen=True)
+class AllowlistEntry:
+    role: str
+    disabled: bool
+
+    @property
+    def active(self) -> bool:
+        return not self.disabled and self.role in ADMITTED_ROLES
+
+    @property
+    def admin(self) -> bool:
+        return self.active and self.role in _ADMIN_ROLES
+
+
+@dataclass(frozen=True)
+class AdmissionPolicy:
+    public_signup: bool
+    business_invites: bool
+
+    @classmethod
+    def from_settings(cls) -> AdmissionPolicy:
+        # business.config reaches api.dependencies, which imports this module.
+        from argus.domain.business.config import business_invite_admission_enabled
+
+        return cls(
+            public_signup=public_account_access_enabled(),
+            business_invites=business_invite_admission_enabled(),
+        )
+
+    @property
+    def business_can_admit(self) -> bool:
+        return self.business_invites and not self.public_signup
+
+
+def admits(
+    entry: AllowlistEntry | None, policy: AdmissionPolicy, business_admits: bool
+) -> bool:
+    """Whether this email may sign up, sign in and keep a session."""
+    if policy.public_signup:
+        return entry is None or not entry.disabled
+    if entry is not None and entry.active:
+        return True
+    if entry is not None and entry.disabled:
+        return False
+    return policy.business_can_admit and business_admits
+
+
+def standing(entry: AllowlistEntry | None, policy: AdmissionPolicy) -> bool:
+    """Whether the person may start a Business: admitted without a Business's help."""
+    return not policy.business_invites or admits(entry, policy, business_admits=False)
+
+
+class AllowlistReader(Protocol):
+    def private_alpha_entry(self, email: str) -> AllowlistEntry | None: ...
 
 
 class BusinessAdmission(Protocol):
@@ -29,36 +83,22 @@ class BusinessAdmission(Protocol):
 
 
 def permanent_account_access_allowed(
-    gateway: PermanentAccessGateway,
+    gateway: AllowlistReader,
     email: str,
     business: BusinessAdmission | None,
 ) -> bool:
-    """Whether this email may sign up, sign in and keep a session.
-
-    Open public access refuses only a disabled allowlist row. Closed, the
-    allowlist admits its active rows, then, while
-    ``CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`` is true, a Business admits an
-    email it holds a live invitation or grant for, unless a disabled row
-    refuses it. With that switch off, the Business is never asked.
-    """
-    # business.config reaches api.dependencies, which imports this module.
-    from argus.domain.business.config import business_invite_admission_enabled
-
-    if public_account_access_enabled():
-        return not gateway.private_alpha_email_disabled(email)
-    if gateway.private_alpha_email_allowed(email):
-        return True
-    if business is None or not business_invite_admission_enabled():
-        return False
-    if gateway.private_alpha_email_disabled(email):
-        return False
-    return business.admits_email(email)
+    policy = AdmissionPolicy.from_settings()
+    business_admits = (
+        policy.business_can_admit and business is not None and business.admits_email(email)
+    )
+    return admits(gateway.private_alpha_entry(email), policy, business_admits)
 
 
 @dataclass(frozen=True)
 class AccountContext:
     user_id: str
     capabilities: AccountCapabilities
+    standing: bool = True
     kind: Literal["registered"] = "registered"
 
 
@@ -75,8 +115,10 @@ def registered_capabilities() -> AccountCapabilities:
     )
 
 
-def registered_account_context(user_id: str) -> AccountContext:
-    return AccountContext(user_id=user_id, capabilities=registered_capabilities())
+def registered_account_context(user_id: str, *, standing: bool = True) -> AccountContext:
+    return AccountContext(
+        user_id=user_id, capabilities=registered_capabilities(), standing=standing
+    )
 
 
 def store_account_context(request: Request, context: AccountContext) -> None:

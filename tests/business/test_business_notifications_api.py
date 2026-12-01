@@ -6,6 +6,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from argus.api.account_access import AllowlistEntry
 from argus.api.business_spaces import business_access
 
 from tests.business.conftest import BOB
@@ -135,7 +136,7 @@ def test_a_withdrawn_invitation_leaves_the_list(
     """Bob keeps his account's standing, so the door still lets him in."""
 
     alice, bob = people
-    gateway.private_alpha_email_allowed.side_effect = lambda email: True
+    gateway.private_alpha_entry.side_effect = lambda email: AllowlistEntry("user", disabled=False)
     invite = _invite(alice, identities[BOB]["email"], "viewer")
     assert _bell(bob)["unread_count"] == 1
     assert business_access().revoke_invite(
