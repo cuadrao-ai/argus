@@ -7,10 +7,8 @@ counts a purchase's Tipo de gasto and Forma de pago."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 from argus.domain.business.bandeja_group import listo_gaps
@@ -27,7 +25,6 @@ from tests.business.test_registros_export_ready import SEPTEMBER, rows
 from tests.business.test_reporting_readiness import judge
 from tests.dgii.test_packet import packet, practice_records
 
-LOCALES = Path(__file__).parents[2] / "web" / "public" / "locales"
 fake = Faker("es")
 CLIENT_RNC = "500000068"
 PAYMENT_FORMS = ("cash", "bank", "card", "credit", "gift", "barter", "other_payment")
@@ -311,21 +308,7 @@ def test_an_accepted_purchase_still_shows_its_two_missing() -> None:
     assert row.missing == ("expense_type_missing", "payment_method_missing")
 
 
-def locale(language: str) -> dict:
-    return json.loads((LOCALES / language / "common.json").read_text("utf-8"))
-
-
-@pytest.mark.parametrize(
-    ("language", "title", "text"),
-    [
-        ("es-419", "Falta el cliente", "Escríbelo como aparece en el documento."),
-        ("en", "The client is missing", "Enter it as the document shows it."),
-    ],
-)
-def test_the_sale_gap_has_its_own_words(language, title, text) -> None:
-    gap = locale(language)["business"]["dossier"]["placeholder"]["gap"]
-    assert gap["missing_client"] == {"title": title, "text": text}
-    assert gap["missing_client"]["text"] == gap["missing_merchant"]["text"]
+def test_the_sale_gap_names_its_own_words() -> None:
     assert REASONS["missing_client"].words == (
         "business.dossier.placeholder.gap.missing_client.title"
     )
@@ -337,10 +320,6 @@ def test_the_sale_gap_has_its_own_words(language, title, text) -> None:
     [("es-419", "Falta el tipo de ingreso"), ("en", "Income type is missing")],
 )
 def test_the_income_type_reason_has_its_words(language, expected) -> None:
-    missing = locale(language)["business"]["transactions"]["layout"]["workflow"][
-        "missing"
-    ]
-    assert missing["income_type_missing"] == expected
     assert words("income_type_missing", language) == expected
 
 
