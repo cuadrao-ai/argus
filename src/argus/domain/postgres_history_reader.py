@@ -8,8 +8,8 @@ from typing import Any
 from uuid import UUID
 
 from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
 
+from argus.api.server_timing import TimedConnectionPool
 from argus.domain.connection_budget import SESSION_POOL_MAX
 from argus.domain.owner_scope import (
     PERSONAL,
@@ -562,7 +562,7 @@ class PostgresHistoryReader:
 def history_reader_for_database_url(database_url: str) -> PostgresHistoryReader:
     if not database_url:
         raise RuntimeError("Persistent History requires DATABASE_URL.")
-    pool = ConnectionPool(
+    pool = TimedConnectionPool(
         conninfo=database_url,
         kwargs={
             "autocommit": True,

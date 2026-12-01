@@ -10,7 +10,7 @@ import yaml
 from argus.api import openapi_compat
 from argus.api.main import app
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
-from argus.api.server_timing import APP, AUTH, AUTH_STEPS
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS, DB_STEPS
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT = ROOT / "docs" / "api" / "openapi.yaml"
@@ -359,7 +359,7 @@ def test_server_timing_header_is_checked_in_as_the_app_declares_it(
     declared = generated["components"]["headers"]["Server-Timing"]
 
     assert checked["components"]["headers"]["Server-Timing"] == declared
-    for name in (AUTH, *AUTH_STEPS, APP):
+    for name in (AUTH, *AUTH_STEPS, *DB_STEPS, APP):
         assert f"`{name}`" in declared["description"]
 
 

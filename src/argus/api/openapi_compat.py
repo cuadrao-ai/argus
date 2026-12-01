@@ -26,7 +26,14 @@ import json
 from typing import Any
 
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
-from argus.api.server_timing import APP, AUTH, AUTH_STEPS
+from argus.api.server_timing import (
+    APP,
+    AUTH,
+    AUTH_STEPS,
+    DB_CONNECT,
+    DB_QUERY,
+    DB_WAIT,
+)
 from argus.domain.brand import BRAND_NAME
 
 API_PREFIX = "/api/v1"
@@ -76,7 +83,11 @@ _SERVER_TIMING_HEADER = {
         f"nothing else: `{AUTH}` is the sign-in check, with "
         + ", ".join(f"`{step}`" for step in AUTH_STEPS)
         + f" for the steps that ran; `{APP}` is the time to the response "
-        f"headers minus `{AUTH}`."
+        f"headers minus `{AUTH}`. `{DB_CONNECT}` is the time the request waited "
+        f"while the connection it received was opening; `{DB_WAIT}` is the rest "
+        "of its wait for a database connection; "
+        f"`{DB_QUERY}` is the time in database round trips. The three cover the "
+        "whole request and show only when they ran."
     ),
     "schema": {"type": "string"},
     "example": f"{AUTH};dur=83.2, {AUTH_STEPS[1]};dur=50.1, {APP};dur=41.9",

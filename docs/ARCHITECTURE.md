@@ -445,7 +445,9 @@ other call. This design replaced the `/user` call, the separate
 profile reads through PostgREST, the deletion door's own HS256 and key-set
 branches, and the API's `SUPABASE_JWT_SECRET`. The local stack signs with an
 ES256 key that `scripts/qa/local_signing_key.py` writes once. `Server-Timing`
-names the steps `auth-renew`, `auth-verify` and `auth-db`.
+names the steps `auth-renew`, `auth-verify` and `auth-db`. It also names
+`db-wait`, `db-connect` and `db-query` for the database pools, set by
+`src/argus/api/server_timing.py`.
 
 ## Cuadrao Business and intake surfaces
 
