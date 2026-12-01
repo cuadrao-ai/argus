@@ -124,7 +124,7 @@ def test_notification_carries_the_submission_with_header_safe_escaped_text() -> 
         language="es-419",
     )
 
-    excerpt = notification.subject.removeprefix("Argus feedback (general): ")
+    excerpt = notification.subject.removeprefix("Cuadrao feedback (general): ")
     assert excerpt == " ".join(message.split())[:80]
     assert "\r" not in notification.subject and "\n" not in notification.subject
     for line in (
@@ -183,7 +183,7 @@ def test_notification_goes_to_support_through_the_shared_resend_transport(
     sent = message_from_string(smtp.message or "")
     assert sent["From"] == "Cuadrao <no-responder@mail.cuadrao.ai>"
     assert sent["To"] == FEEDBACK_NOTIFICATION_RECIPIENT
-    assert str(sent["Subject"]) == "Argus feedback (bug): Search is slow"
+    assert str(sent["Subject"]) == "Cuadrao feedback (bug): Search is slow"
     assert sent["Resend-Idempotency-Key"] is None
 
 

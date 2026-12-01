@@ -31,6 +31,7 @@ from argus.api.auth_sessions import (
 )
 from argus.api.dependencies import current_user, problem, request_access_token
 from argus.api.schemas import User
+from argus.domain.brand import BRAND_NAME
 
 _AUDIENCE = "authenticated"
 # A token without an expiry would never lapse; one without a subject or a
@@ -134,7 +135,7 @@ def deletion_requester(request: Request) -> User:
             status_code=503,
             code="auth_session_verification_unavailable",
             title="Session Verification Unavailable",
-            detail="Argus could not verify this session. Please try again.",
+            detail=f"{BRAND_NAME} could not verify this session. Please try again.",
         ) from None
     if not locked:
         return current_user(request)
