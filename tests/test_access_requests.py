@@ -331,6 +331,9 @@ def test_public_access_request_missing_gateway_is_problem_details_503(
 
     assert response.status_code == 503
     assert response.json()["code"] == "access_request_unavailable"
+    assert response.json()["detail"] == (
+        "Cuadrao could not record this access request. Please try again."
+    )
 
 
 def test_public_access_request_persistence_failure_is_problem_details_503(
@@ -347,6 +350,9 @@ def test_public_access_request_persistence_failure_is_problem_details_503(
 
     assert response.status_code == 503
     assert response.json()["code"] == "access_request_unavailable"
+    assert response.json()["detail"] == (
+        "Cuadrao could not record this access request. Please try again."
+    )
 
 
 def test_public_access_request_rejects_invalid_language_before_persistence(
