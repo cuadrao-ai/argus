@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings
 from argus.api import app_setup, openapi_compat, pagination, search_utils
 from argus.api import state as api_state
 from argus.api.business_invite_landing import router as business_invite_landing_router
+from argus.api.request_access import HEALTH_ROUTE
 from argus.api.routers import (
     account,
     auth,
@@ -42,7 +43,7 @@ class DeploymentMetadata(BaseSettings):
     git_sha: str | None = Field(default=None, validation_alias="RENDER_GIT_COMMIT")
 
 
-@app.get("/health")
+@app.get(HEALTH_ROUTE)
 def health() -> dict[str, str | None]:
     commit = DeploymentMetadata().git_sha
     return {

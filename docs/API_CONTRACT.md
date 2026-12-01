@@ -141,6 +141,10 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
+- `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
+  `auth` is the sign-in check, with `auth-renew`, `auth-user`, `auth-session`, `auth-allowlist` and
+  `auth-profile` for the steps that ran; `app` is the time to the response headers minus `auth`.
+  CORS exposes it to the web.
 - `Idempotency-Key`: Optional for `POST` write operations. Required for expensive/critical writes in Alpha.
 ```
 
