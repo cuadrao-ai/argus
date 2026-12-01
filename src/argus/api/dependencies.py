@@ -30,6 +30,7 @@ from argus.api.server_timing import (
     AUTH_USER,
     timed,
 )
+from argus.domain.brand import BRAND_NAME
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -175,8 +176,8 @@ def private_alpha_access_problem(request: Request) -> HTTPException:
         code="private_alpha_access_required",
         title="Private Alpha Access",
         detail=(
-            "Argus is in private alpha right now. Use the email that was "
-            "invited, or ask the Argus team for access."
+            f"{BRAND_NAME} is in private alpha right now. Use the email that was "
+            f"invited, or ask the {BRAND_NAME} team for access."
         ),
     )
 
@@ -388,7 +389,7 @@ def _signed_in_user(request: Request) -> User:
             status_code=503,
             code="auth_session_verification_unavailable",
             title="Session Verification Unavailable",
-            detail="Argus could not verify this session. Please try again.",
+            detail=f"{BRAND_NAME} could not verify this session. Please try again.",
         ) from None
     if not session_is_active:
         raise problem(
