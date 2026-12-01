@@ -488,7 +488,7 @@ def test_history_pool_bounds_connections_and_statement_timeout(
             return None
 
     postgres_history_reader.history_reader_for_database_url.cache_clear()
-    monkeypatch.setattr(postgres_history_reader, "ConnectionPool", _Pool)
+    monkeypatch.setattr(postgres_history_reader, "TimedConnectionPool", _Pool)
 
     postgres_history_reader.history_reader_for_database_url(
         "postgresql://history-pool/argus"

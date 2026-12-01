@@ -7,6 +7,7 @@ from threading import Lock
 from typing import TYPE_CHECKING
 
 from argus.domain.connection_budget import BUSINESS_POOL_MAX
+from argus.domain.db_timing import TimedConnectionPool
 
 if TYPE_CHECKING:
     from psycopg_pool import ConnectionPool
@@ -23,9 +24,7 @@ def business_pool(database_url: str) -> ConnectionPool:
             if database_url != _database_url:
                 raise ValueError("The business pool already uses a different database")
             return _pool
-        from psycopg_pool import ConnectionPool
-
-        _pool = ConnectionPool(
+        _pool = TimedConnectionPool(
             database_url, min_size=0, max_size=BUSINESS_POOL_MAX, open=True
         )
         _database_url = database_url

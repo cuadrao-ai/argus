@@ -144,6 +144,10 @@ Timezone: UTC server-side
 - `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
   ran; `app` is the time to the response headers minus `auth`.
+  `db-connect` is the time the request waited while the connection it received was opening.
+  `db-wait` is the rest of its wait for a database connection.
+  `db-query` is the time in database round trips: statements, and the start and end of transactions.
+  Those three cover the whole request, the sign-in check included, and show only when they ran.
   CORS exposes it to the web.
 - `Idempotency-Key`: Optional for `POST` write operations. Required for expensive/critical writes in Alpha.
 ```

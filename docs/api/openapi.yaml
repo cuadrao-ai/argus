@@ -35061,8 +35061,11 @@ components:
   headers:
     Server-Timing:
       description: 'On every response except `GET /health`. Durations in milliseconds, nothing
-        else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for the
-        steps that ran; `app` is the time to the response headers minus `auth`.'
+        else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for
+        the steps that ran; `app` is the time to the response headers minus `auth`. `db-connect`
+        is the time the request waited while the connection it received was opening; `db-wait`
+        is the rest of its wait for a database connection; `db-query` is the time in database
+        round trips. The three cover the whole request and show only when they ran.'
       schema:
         type: string
       example: auth;dur=83.2, auth-verify;dur=50.1, app;dur=41.9

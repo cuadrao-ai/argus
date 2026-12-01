@@ -7,6 +7,8 @@ from typing import Any
 
 from fastapi import Request
 
+from argus.domain.db_timing import DB_STEPS, RequestTimings, Timings, recording
+
 AUTH = "auth"
 AUTH_RENEW = "auth-renew"
 AUTH_VERIFY = "auth-verify"
@@ -15,14 +17,12 @@ AUTH_STEPS = (AUTH_RENEW, AUTH_VERIFY, AUTH_DB)
 APP = "app"
 _STATE_KEY = "server_timings"
 
-# Milliseconds one request spent in each named step.
-Timings = dict[str, float]
 
-
-def start_timings(scope: dict[str, Any]) -> Timings:
-    timings: Timings = {}
-    scope.setdefault("state", {})[_STATE_KEY] = timings
-    return timings
+@contextmanager
+def request_timings(scope: dict[str, Any]) -> Iterator[RequestTimings]:
+    with recording() as timings:
+        scope.setdefault("state", {})[_STATE_KEY] = timings.steps
+        yield timings
 
 
 @contextmanager
@@ -44,5 +44,6 @@ def spent_in_auth(timings: Timings) -> float:
 def server_timing_header(timings: Timings, until_headers_ms: float, *, steps: bool = True) -> str:
     """``steps=False`` keeps only the totals, so a refused sign-in does not show how far its check got."""
     auth = spent_in_auth(timings)
-    entries = {AUTH: auth, **(timings if steps else {}), APP: max(0.0, until_headers_ms - auth)}
+    ran = {name: timings[name] for name in (*AUTH_STEPS, *DB_STEPS) if steps and name in timings}
+    entries = {AUTH: auth, **ran, APP: max(0.0, until_headers_ms - auth)}
     return ", ".join(f"{name};dur={spent:.1f}" for name, spent in entries.items())
