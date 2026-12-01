@@ -152,3 +152,42 @@ def test_auth_session_timeout_maps_to_verification_unavailable(
             token=_token(session_id=uuid4(), user_id=user_id),
             user_id=str(user_id),
         )
+
+
+def test_auth_session_closed_connection_twice_maps_to_verification_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import psycopg
+    from argus.api import auth_sessions
+
+    class _ClosedCursor(_FakeCursor):
+        def execute(self, query: str, params: tuple[UUID, ...]) -> None:
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+    class _ClosedConnection(_FakeConnection):
+        broken = True
+
+    class _ClosedPool:
+        checkouts = 0
+
+        @contextmanager
+        def connection(self, *, timeout: float):
+            self.checkouts += 1
+            yield _ClosedConnection(_ClosedCursor(active=True))
+
+    pool = _ClosedPool()
+    monkeypatch.setattr(
+        auth_sessions,
+        "_auth_session_verifier",
+        lambda _database_url: auth_sessions.AuthSessionVerifier(pool),
+    )
+    user_id = uuid4()
+
+    with pytest.raises(auth_sessions.AuthSessionVerificationUnavailable):
+        auth_sessions.auth_session_is_active(
+            database_url="postgresql://auth-pool/argus",
+            token=_token(session_id=uuid4(), user_id=user_id),
+            user_id=str(user_id),
+        )
+
+    assert pool.checkouts == 2
