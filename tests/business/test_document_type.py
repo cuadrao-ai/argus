@@ -42,7 +42,7 @@ OTHER = "101000007"
     ],
 )
 def test_only_the_business_own_identity_reads_as_a_venta(issuer, own, expected):
-    assert resolved_document_type(None, issuer, own)[0] == expected
+    assert resolved_document_type(None, issuer, own, buyer_tax_id=None)[0] == expected
 
 
 def _batch(rnc: str | None, qr: bool = False) -> ExtractionBatch:

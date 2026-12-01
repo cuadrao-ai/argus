@@ -13,7 +13,11 @@ from argus.domain.business.actions import mutations
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.actions import ExistingDraft
 from argus.domain.business.contracts.facts import BusinessResolution, Known
-from argus.domain.business.document_type import issuer_tax_id, resolved_document_type
+from argus.domain.business.document_type import (
+    buyer_tax_id,
+    issuer_tax_id,
+    resolved_document_type,
+)
 from argus.domain.business.transactions import ActionTransaction
 
 
@@ -41,7 +45,10 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
             else None
         )
         document_type, detected = resolved_document_type(
-            None, issuer_tax_id(resolution.dgii_qr, read_rnc), own
+            None,
+            issuer_tax_id(resolution.dgii_qr, read_rnc),
+            own,
+            buyer_tax_id=buyer_tax_id(resolution.dgii_qr, None),
         )
         if document_type != "venta":
             continue

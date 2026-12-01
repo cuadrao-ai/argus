@@ -65,6 +65,9 @@ from argus.domain.business.contracts.facts import (
 from argus.domain.business.document_type import (
     TYPE_OF_KIND,
     DocumentType,
+    Party,
+    buyer_tax_id,
+    counterparty,
     direction,
     issuer_tax_id,
     kind_disagrees,
@@ -718,6 +721,19 @@ def prepare_attachment(
     _fill_unknown_purchase(values, uncertain, batch)
     if "merchant" in uncertain:
         uncertain.add("counterparty")
+    document_type, detected = _read_document_type(tx, event, draft, batch)
+    receipt = batch.receipt
+    issuer_name = None if "counterparty" in uncertain else values["counterparty"]
+    other = counterparty(
+        document_type,
+        issuer=Party(issuer_name, _issuer_tax_id(batch)),
+        buyer=Party(
+            _printed(receipt.buyer_name) if receipt else None, _buyer_tax_id(batch)
+        ),
+        business_tax_id=business_tax_id(tx),
+    )
+    values["counterparty"] = other.name
+    uncertain.discard("counterparty")
     if "direction" in uncertain:
         uncertain.add("kind")
     facts = BusinessFacts().model_dump(mode="json")
@@ -736,12 +752,15 @@ def prepare_attachment(
         for name, fact in read_amount_facts(batch.receipt, source_id).items():
             facts[name] = fact.model_dump(mode="json")
             values[name] = fact.value
+    # The record's RNC is the one printed for the side it names.
+    if receipt is not None and other.side == "buyer":
+        receipt = receipt.model_copy(update={"rnc": receipt.buyer_rnc})
     facts["fiscal"] = fiscal_facts_from_receipt(
-        batch.receipt, source_id=source_id
+        receipt, source_id=source_id
     ).model_dump(mode="json")
-    document_type, detected = _read_document_type(tx, event, draft, batch)
     # The typed merge after decode and read: what the QR carries replaces what
-    # the reader found. A Venta's RNC is the client's, never the QR's issuer.
+    # the reader found, with the QR's RNC for the same side. A Venta never
+    # keeps the Business's own number: ``typed_facts`` clears it below.
     # With several purchases no one amount is the document's total.
     amount_is_total = len(purchases) <= 1
     facts = fill_from_qr(
@@ -749,7 +768,7 @@ def prepare_attachment(
         batch.dgii_qr,
         source_id,
         fill_amount=amount_is_total,
-        fill_rnc=document_type != "venta",
+        rnc_side=other.side,
     )
     read_facts = BusinessFacts.model_validate(facts)
     facts = read_facts.model_dump(mode="json")
@@ -805,6 +824,7 @@ def prepare_attachment(
             after,
             read_total,
             amount_is_total=amount_is_total,
+            rnc_side=other.side,
         ),
         batch.dgii_qr,
         _due_notice_mark(batch, bill=bill, booked_from_bill=booked_from_bill),
@@ -820,19 +840,22 @@ def _read_document_type(
     batch: ExtractionBatch,
 ) -> tuple[DocumentType, bool]:
     """The type the upload named wins. A later document on a draft keeps the
-    draft's type. Otherwise the issuer decides, the QR's issuer when there is
-    one, else the RNC the read found, by the one rule typed entry follows."""
+    draft's type. Otherwise the side the Business is on decides, each side the
+    QR's when there is one, else the RNC the read found, by the one rule typed
+    entry follows."""
 
     previous = event.resolution.get("business")
     if draft.document_type is None and previous is not None:
         return previous.get("document_type", "recibo"), previous.get(
             "document_type_detected", False
         )
-    issuer = issuer_tax_id(
-        batch.dgii_qr, batch.receipt.rnc if batch.receipt is not None else None
-    )
     own = business_tax_id(tx)
-    document_type, detected = resolved_document_type(draft.document_type, issuer, own)
+    document_type, detected = resolved_document_type(
+        draft.document_type,
+        _issuer_tax_id(batch),
+        own,
+        buyer_tax_id=_buyer_tax_id(batch),
+    )
     if detected:
         logger.info(
             "business_document_type_detected type={} issuer_from_qr={}"
@@ -842,6 +865,22 @@ def _read_document_type(
             own is None,
         )
     return document_type, detected
+
+
+def _printed(value: str | None) -> str | None:
+    return (value or "").strip() or None
+
+
+def _issuer_tax_id(batch: ExtractionBatch) -> str | None:
+    receipt = batch.receipt
+    return issuer_tax_id(batch.dgii_qr, receipt.rnc if receipt else None)
+
+
+def _buyer_tax_id(batch: ExtractionBatch) -> str | None:
+    receipt = batch.receipt
+    return buyer_tax_id(
+        batch.dgii_qr, _printed(receipt.buyer_rnc) if receipt else None
+    )
 
 
 def business_tax_id(tx: ActionTransaction) -> str | None:

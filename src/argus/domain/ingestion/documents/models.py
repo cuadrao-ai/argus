@@ -140,6 +140,14 @@ class ReceiptDetails(_Frozen):
         'names the client or buyer ("RNC Cliente", "RNC Comprador" or similar). Null '
         "if absent or unreadable.",
     )
+    buyer_name: str | None = Field(
+        default=None,
+        max_length=300,
+        description="Name printed for the client or buyer, exactly as printed, when "
+        'its label names the client ("Cliente", "Razón social cliente", "Nombre '
+        'cliente" or similar) or it sits in the client block. Never the name of the '
+        "supplier. Null if absent or unreadable.",
+    )
     ncf: str | None = Field(
         default=None,
         max_length=80,
