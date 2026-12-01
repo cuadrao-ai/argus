@@ -7,7 +7,7 @@ import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
 import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
 import { ServerErrorScreen } from "@/components/status/ServerErrorScreen";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import { referenceCode, sessionEndedLoginPath, type FailureClass } from "@/lib/failure-screen";
+import { referenceCode, type FailureClass } from "@/lib/failure-screen";
 import { randomId } from "@/lib/random-id";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import type { ReceiptLimits, ReceiptSummary } from "@/lib/business-api";
@@ -179,11 +179,6 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   useEffect(() => {
     if (failure !== "server" && failure !== "unavailable") return;
     setServerReference((current) => current || referenceCode(null));
-  }, [failure]);
-
-  useEffect(() => {
-    if (failure !== "session_ended") return;
-    window.location.replace(sessionEndedLoginPath(window.location.pathname, window.location.search));
   }, [failure]);
 
   const reading = readingState.reading;
