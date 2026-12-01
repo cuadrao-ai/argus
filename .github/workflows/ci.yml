@@ -563,6 +563,8 @@ jobs:
           set -euo pipefail
           start_log=$(mktemp)
           trap 'rm -f "$start_log"' EXIT
+          # The API refuses HS256, so the stack signs with a fresh ES256 key.
+          poetry run python scripts/qa/local_signing_key.py
 
           stop_project() {
             local output status=0

@@ -19,6 +19,17 @@ def _live_evals_requested() -> bool:
     return os.getenv("ARGUS_RUN_LIVE_EVALS") == "1"
 
 
+@pytest.fixture
+def signed_in(monkeypatch):
+    """The sign-in check for API tests: ``signed_in.add(token, ...)`` signs a
+    token in as that account."""
+    from tests.signed_in_support import SignedInAccounts
+
+    accounts = SignedInAccounts()
+    monkeypatch.setattr("argus.api.dependencies.resolve_identity", accounts.resolve)
+    return accounts
+
+
 @pytest.fixture(autouse=True)
 def mock_auth_env(monkeypatch):
     monkeypatch.setenv("APP_ENV", os.getenv("APP_ENV", "test"))

@@ -6,13 +6,17 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from argus.api import main
 from argus.api import state as api_state
+from argus.api.access_tokens import SessionId, TokenRefused, UserId, VerifiedToken
 from argus.api.app_setup import add_core_middleware_and_handlers, cors_allow_origins
 from argus.api.dependencies import current_user
+from argus.api.request_identity import AccountFacts
 from argus.api.schemas import OnboardingState, User
 from argus.api.server_timing import APP, AUTH, AUTH_STEPS
 from argus.domain.store import utcnow
@@ -25,8 +29,8 @@ from pydantic import BaseModel
 API_CONTRACT = Path(__file__).resolve().parents[1] / "docs" / "API_CONTRACT.md"
 SIGN_IN_STEPS = {
     "auth-renew": 0.0,
-    "auth-user": 0.5,
-    "auth-session": 0.25,
+    "auth-verify": 0.5,
+    "auth-db": 0.25,
     "auth-allowlist": 0.125,
     "auth-profile": 0.375,
 }
@@ -76,16 +80,27 @@ class _SignInService:
         self.clock = clock
         self.user = user
         self.refuses_token = refuses_token
+        self.token_verifier = self
+        self.history_reader = SimpleNamespace(pool=None)
 
-    def get_auth_user_from_token(self, token: str) -> dict[str, Any]:
-        self.clock.spend(SIGN_IN_STEPS["auth-user"])
+    def verify(self, token: str) -> VerifiedToken | TokenRefused:
+        self.clock.spend(SIGN_IN_STEPS["auth-verify"])
         if self.refuses_token:
-            raise ValueError(token)
-        return {"id": self.user.id, "email": self.user.email, "is_anonymous": False}
+            return TokenRefused("expired")
+        return VerifiedToken(UserId(UUID(self.user.id)), SessionId(uuid4()))
 
-    def session_is_active(self, **_: Any) -> bool:
-        self.clock.spend(SIGN_IN_STEPS["auth-session"])
-        return True
+    def account_facts(self, pool: Any, token: VerifiedToken) -> AccountFacts:
+        self.clock.spend(SIGN_IN_STEPS["auth-db"])
+        return AccountFacts(
+            user_id=token.user_id,
+            email=self.user.email,
+            anonymous=False,
+            soft_deleted=False,
+            banned=False,
+            session_live=True,
+            placeholder=False,
+            deletion_in_flight=False,
+        )
 
     def private_alpha_email_allowed(self, email: str) -> bool:
         self.clock.spend(SIGN_IN_STEPS["auth-allowlist"])
@@ -123,7 +138,7 @@ def _signed_in_client(
         monkeypatch.setattr(f"argus.api.{module}.perf_counter", clock)
     monkeypatch.setattr(api_state, "supabase_gateway", service)
     monkeypatch.setattr(
-        "argus.api.dependencies.auth_session_is_active", service.session_is_active
+        "argus.api.request_identity.read_account_facts", service.account_facts
     )
 
     app = FastAPI()
@@ -381,7 +396,7 @@ def test_a_refused_sign_in_reports_its_time_but_not_which_check_refused(
 ) -> None:
     secrets = _secrets()
     client = _signed_in_client(monkeypatch, secrets, refuses_token=True)
-    spent = SIGN_IN_STEPS["auth-user"] * 1000
+    spent = SIGN_IN_STEPS["auth-verify"] * 1000
 
     with _messages() as messages:
         response = client.get(

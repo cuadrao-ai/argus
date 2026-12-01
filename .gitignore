@@ -55,6 +55,7 @@ temp/*
 
 # Supabase temp (contains live project ref, org ID, pooler URL — never commit)
 supabase/.temp/
+supabase/signing_keys.json
 
 # OS files
 .DS_Store

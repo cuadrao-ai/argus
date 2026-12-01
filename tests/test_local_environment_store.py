@@ -14,7 +14,7 @@ import scripts.ops.staging_env as se
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = """SUPABASE_PROJECT_URL SUPABASE_ANON_PUBLIC_KEY SUPABASE_SERVICE_ROLE_KEY
-SUPABASE_JWT_SECRET SUPABASE_POSTGRES_SESSION_POOLER_URL
+SUPABASE_POSTGRES_SESSION_POOLER_URL
 CUADRAO_OPENROUTER_API_KEY_DEV CUADRAO_UTILITY_MODEL CUADRAO_UTILITY_FALLBACK_MODEL CUADRAO_CHAT_MODEL
 CUADRAO_CHAT_FALLBACK_MODEL CUADRAO_STRUCTURED_MODEL CUADRAO_STRUCTURED_FALLBACK_MODEL
 CUADRAO_CONTEXT_MODEL CUADRAO_CONTEXT_FALLBACK_MODEL CUADRAO_READOUT_MODEL
@@ -750,7 +750,6 @@ def matching_stack_store(discovered_stack, store):
             "SUPABASE_POSTGRES_SESSION_POOLER_URL": "postgresql://test:test@localhost:54332/test",
             "SUPABASE_ANON_PUBLIC_KEY": "stack-anon",
             "SUPABASE_SERVICE_ROLE_KEY": "stack-service",
-            "SUPABASE_JWT_SECRET": "stack-jwt",
         }
     )
     store.write_text("".join(f"{name}={value}\n" for name, value in current.items()))
@@ -767,7 +766,6 @@ def matching_stack_store(discovered_stack, store):
         ),
         ("SUPABASE_ANON_PUBLIC_KEY", "other-stack-credential"),
         ("SUPABASE_SERVICE_ROLE_KEY", "other-stack-credential"),
-        ("SUPABASE_JWT_SECRET", "other-stack-credential"),
     ],
 )
 def test_regeneration_refuses_any_other_stack_field(
@@ -843,7 +841,7 @@ def test_explicit_rediscovery_replaces_whole_stack_group(discovered_stack):
     )
     assert "SUPABASE_ANON_PUBLIC_KEY=new-stack-anon" in backend
     assert "SUPABASE_SERVICE_ROLE_KEY=new-stack-service" in backend
-    assert "SUPABASE_JWT_SECRET=new-stack-jwt" in backend
+    assert "SUPABASE_JWT_SECRET" not in backend
     assert "NEXT_PUBLIC_SUPABASE_URL=http://localhost:54341" in browser
     assert "NEXT_PUBLIC_SUPABASE_ANON_KEY=new-stack-anon" in browser
 

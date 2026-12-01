@@ -21,6 +21,8 @@ from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
 
+from tests.signed_in_support import SignedInAccounts
+
 ALICE = "registered-alice"
 BOB = "registered-bob"
 ANONYMOUS_TOKEN = "anonymous-session"
@@ -58,18 +60,19 @@ def identities() -> dict[str, dict[str, Any]]:
 
 
 @pytest.fixture
-def gateway(identities: dict[str, dict[str, Any]]) -> MagicMock:
-
-    def auth_user(token: str) -> dict[str, Any]:
-        if token not in identities:
-            raise RuntimeError("Invalid or missing user in token response.")
-        return dict(identities[token])
+def gateway(identities: dict[str, dict[str, Any]], signed_in: SignedInAccounts) -> MagicMock:
+    for token, identity in identities.items():
+        signed_in.add(
+            token,
+            user_id=identity["id"],
+            email=identity["email"],
+            anonymous=identity["is_anonymous"],
+        )
 
     def profile(auth_user: dict[str, Any]) -> User:
         return _profile(auth_user["id"], auth_user.get("email"))
 
     mock = MagicMock(spec=SupabaseGateway)
-    mock.get_auth_user_from_token.side_effect = auth_user
     mock.get_or_create_profile_for_auth_user.side_effect = profile
     mock.private_alpha_email_disabled.return_value = False
     mock.private_alpha_email_allowed.return_value = True
@@ -89,7 +92,6 @@ def client(surface_env: None, gateway: MagicMock) -> Iterator[TestClient]:
     assert api_state.PERSISTENCE_MODE == "memory"
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as test_client,
     ):
         yield test_client

@@ -14,6 +14,8 @@ from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
 
+from tests.signed_in_support import SignedInAccounts
+
 client = TestClient(app)
 USER_ID = "00000000-0000-0000-0000-000000000031"
 
@@ -48,22 +50,23 @@ def test_public_access_defaults_off() -> None:
     assert public_account_access_enabled() is False
 
 
-def test_registered_auth_truth_ignores_editable_anonymous_metadata() -> None:
+def test_registered_auth_truth_ignores_editable_anonymous_metadata(
+    signed_in: SignedInAccounts,
+) -> None:
     gateway = MagicMock(spec=SupabaseGateway)
     profile = _profile(email="member@example.com")
-    gateway.get_auth_user_from_token.return_value = {
-        "id": USER_ID,
-        "email": "member@example.com",
-        "is_anonymous": False,
-        "user_metadata": {"is_anonymous": True},
-    }
+    signed_in.add(
+        "verified-member-token",
+        user_id=USER_ID,
+        email="member@example.com",
+        user_metadata={"is_anonymous": True},
+    )
     gateway.private_alpha_email_allowed.return_value = True
     gateway.get_or_create_profile_for_auth_user.return_value = profile
     gateway.get_user.return_value = profile
 
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         patch("argus.api.routers.profile._apple_identity", return_value=None) as identity,
     ):
         response = client.get(
