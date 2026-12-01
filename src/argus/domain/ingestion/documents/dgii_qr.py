@@ -36,6 +36,7 @@ from argus.domain.business.contracts.facts import (
     Known,
     fiscal_value,
 )
+from argus.domain.business.document_type import Side, qr_counterparty_tax_id
 
 __all__ = ["DGII_HOSTS", "parse_dgii_url", "read_dgii_qr"]
 MAX_URL_CHARS = 2048
@@ -183,11 +184,12 @@ def tipo_ecf_of(encf: str | None) -> str | None:
     return match.group(1) if match else None
 
 
-def _stated(qr: DgiiQr) -> dict[str, str | None]:
-    """What the QR states, under the name the match row gives each field."""
+def _stated(qr: DgiiQr, rnc_side: Side) -> dict[str, str | None]:
+    """What the QR states, under the name the match row gives each field. The
+    RNC is the one of the side the record names as its counterparty."""
 
     return {
-        "rnc": qr.rnc_emisor,
+        "rnc": qr_counterparty_tax_id(qr, rnc_side),
         "ecf": qr.encf,
         "total": qr.monto_total,
         "occurred_on": qr.fecha_emision.isoformat() if qr.fecha_emision else None,
@@ -206,11 +208,13 @@ def _same(name: str, held: object, stated: str) -> bool:
         return False
 
 
-def _match_row(qr: DgiiQr, held: dict[str, object]) -> EcfCheck:
+def _match_row(
+    qr: DgiiQr, held: dict[str, object], rnc_side: Side = "issuer"
+) -> EcfCheck:
     """Whether what the QR names equals the values held, field by field and
     only where both exist; ``read_vs_qr`` carries both values of each."""
 
-    stated = _stated(qr)
+    stated = _stated(qr, rnc_side)
     compared: dict[str, ReadVsQr] = {}
     differing: list[str] = []
     for name, value in held.items():
@@ -256,6 +260,7 @@ def record_qr_checks(
     read_total: str | None,
     *,
     amount_is_total: bool,
+    rnc_side: Side = "issuer",
 ) -> EcfVerification | None:
     """The verification as the record saves it: the match row made over
     what the record holds after the merge, so it never asks for review of a
@@ -282,6 +287,7 @@ def record_qr_checks(
             "total": held(facts.amount) if amount_is_total else read_total,
             "occurred_on": held(facts.occurred_on),
         },
+        rnc_side,
     )
     checks = tuple(row if c.name == row.name else c for c in verification.checks)
     return verification.model_copy(update={"checks": checks})
@@ -348,11 +354,11 @@ def fill_from_qr(
     source_id: object,
     *,
     fill_amount: bool,
-    fill_rnc: bool,
+    rnc_side: Side,
 ) -> dict:
     """The typed merge step after decode and read. The QR is the document's
-    own printed statement, so what it carries (e-NCF, issue date, the issuer
-    RNC of a purchase, and the total of a read with at most one purchase)
+    own printed statement, so what it carries (e-NCF, issue date, the RNC of
+    the side the record names, and the total of a read with at most one purchase)
     replaces what the reader found or left unknown, with the origin
     ``qr_decoded`` and the attachment as its source. A reader's value that
     agrees stands as read. A value anyone but the reader gave is never
@@ -362,15 +368,14 @@ def fill_from_qr(
 
     if qr is None:
         return facts
-    stated = _stated(qr)
+    stated = _stated(qr, rnc_side)
     targets = [(BusinessFacts, facts, "occurred_on", "occurred_on")]
     if fill_amount:
         targets.append((BusinessFacts, facts, "amount", "total"))
     fiscal = facts.get("fiscal")
     if isinstance(fiscal, dict):
         targets.append((FiscalFacts, fiscal, "ecf", "ecf"))
-        if fill_rnc:
-            targets.append((FiscalFacts, fiscal, "rnc", "rnc"))
+        targets.append((FiscalFacts, fiscal, "rnc", "rnc"))
     replaced: list[str] = []
     kept: list[str] = []
     for model, holder, name, field in targets:

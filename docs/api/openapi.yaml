@@ -10372,11 +10372,11 @@ paths:
       - financial-documents
       description: Returns the saved draft and its optional `preparation`. In `preparation.receipt`,
         `issue_date_printed` (string or null) is the issue date exactly as the receipt prints
-        it, copied before it is interpreted, and `buyer_rnc` (string or null) is the RNC of
-        the buyer as printed. No server code reads these two values. `payment_form` (`01`
-        to `07` or null) and `expense_type` (`01` to `11` or null) are the DGII Forma de pago
-        and Tipo de gasto codes the reader read; null means it read none. A held WhatsApp
-        draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
+        it, copied before it is interpreted, `buyer_rnc` (string or null) is the RNC of the
+        buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
+        `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
+        the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
+        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
         the existing resume pass can queue it on the next Santo Domingo day while intake is
         ready.
       parameters:
@@ -10453,11 +10453,11 @@ paths:
       - financial-documents
       description: Returns the saved draft and its optional `preparation`. In `preparation.receipt`,
         `issue_date_printed` (string or null) is the issue date exactly as the receipt prints
-        it, copied before it is interpreted, and `buyer_rnc` (string or null) is the RNC of
-        the buyer as printed. No server code reads these two values. `payment_form` (`01`
-        to `07` or null) and `expense_type` (`01` to `11` or null) are the DGII Forma de pago
-        and Tipo de gasto codes the reader read; null means it read none. A held WhatsApp
-        draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
+        it, copied before it is interpreted, `buyer_rnc` (string or null) is the RNC of the
+        buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
+        `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
+        the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
+        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
         the existing resume pass can queue it on the next Santo Domingo day while intake is
         ready.
       parameters:

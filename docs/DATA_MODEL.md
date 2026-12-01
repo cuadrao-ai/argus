@@ -4031,12 +4031,17 @@ migration; unstamped records emit an explicit `null` in approval analytics.
 
 The resolution's `document_type` (`recibo` or `venta`) is the draft's current
 document type, and `document_type_detected` is true while the read's choice
-stands: the read compared the issuer RNC with the Business's own, or found no
-Business RNC to compare with and read a `recibo` the person may switch. A
+stands: the read compared the issuer RNC or the buyer RNC with the Business's
+own, or found no Business RNC to compare with and read a `recibo` the person
+may switch. The facts' `counterparty` and `fiscal.rnc` are the side that is
+not the Business: the issuer on a `recibo`, the buyer on a `venta`. A
 `recibo` the server fell back to with no issuer is a default and is not
 detected. The Business RNC is read when the draft is typed. The first RNC a
 Business saves types its open drafts once more: a `recibo` the read chose whose
-issuer is that RNC becomes a detected `venta` in one revision by the read. A
+issuer is that RNC becomes a detected `venta` in one revision by the read.
+Any type change takes `counterparty` and `fiscal.rnc` from the draft's newest
+stored read (`financial_document_extractions.batch`) by the same rule; a value
+a person gave stays. A
 named type, an approved record and a later change of RNC type nothing again.
 Migration `20261114103519_business_revision_reason.sql` adds the nullable
 `business_draft_revisions.reason` text column, checked against the reasons the
@@ -4435,8 +4440,10 @@ is the source of durability.
 Preparation status is `saved|queued|preparing|review_ready|needs_attention`.
 Approval state remains in reconciliation events. The immutable batch retains receipt
 `payment_status` and separate final `tax` and `estimated_tax` values. A new
-read can also retain `buyer_rnc` and `issue_date_printed` on the receipt; no
-code reads these two values. A new read can also retain `payment_form` and
+read can also retain `buyer_rnc`, `buyer_name` and `issue_date_printed` on the
+receipt. A Business read types the draft from the issuer and buyer RNCs and
+saves a sale's client from `buyer_name` and `buyer_rnc`; no code reads the
+printed issue date. A new read can also retain `payment_form` and
 `expense_type` on the receipt: the DGII Forma de pago (`01` to `07`) and Tipo
 de gasto (`01` to `11`) codes, each null when the reader read none. The
 Business dossier reads them from the batch to suggest a blank 606 answer;
