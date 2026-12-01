@@ -34,7 +34,7 @@ LocationRow = tuple[str, str | None, str, str]
 
 @lru_cache(maxsize=1)
 def bundled_locations() -> LocationDirectory:
-    """The same versioned import file powers the local memory store."""
+    """Read the versioned snapshot used to generate the migration rows."""
     return LocationDirectory.model_validate_json(
         Path(__file__).with_name("dominican_locations.json").read_bytes()
     )

@@ -3834,13 +3834,11 @@ the server; browser roles have no direct table access.
 Existing profile strings are not migrated. A changed pair is checked against
 the directory; an unrelated update leaves legacy strings as saved.
 
-After applying the migration, load the pinned version with
-`poetry run python -m scripts.ops.dominican_locations_import` using the target
-database owner's `DATABASE_URL` through the approved operator process.
-The import replaces the snapshot in one transaction; run it before enabling
-the new editor. The initial ONE code appendix (July 2019, printed in the 2021
-edition) provides 31 provinces, Distrito Nacional and 158 municipalities.
-Municipal districts are not part of the snapshot.
+The approved migration creates and populates the table in the same transaction.
+Its rows are generated from `src/argus/domain/business/dominican_locations.json`,
+which the memory store reads directly. The initial ONE code appendix (July
+2019, printed in the 2021 edition) provides 31 provinces, Distrito Nacional and
+158 municipalities. Municipal districts are not part of the snapshot.
 
 `argus_private.business_workspace_commands` stores `(actor_id, operation,
 command_key)` as its primary key, normalized JSON payload, target `space_id` and

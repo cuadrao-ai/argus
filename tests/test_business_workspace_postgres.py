@@ -5,6 +5,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from argus.domain.business.access import PostgresAccessStore
+from argus.domain.business.locations import bundled_locations
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.business.workspace import SaveWorkspace, WorkspaceError
 from psycopg_pool import ConnectionPool
@@ -612,30 +613,26 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         objects.remove_identity(owner.space_id)
 
 
-@pytest.fixture
-def location_rows(pool, faker):
-    rows = (("DO-01", None), ("DO-02", None), ("0101", "DO-01"), ("0201", "DO-02"))
-    inserted = []
+def test_migrated_location_rows_match_the_bundled_directory(pool):
+    directory = bundled_locations()
+    assert len(directory.provinces) == 32
+    assert sum(len(province.municipalities) for province in directory.provinces) == 158
+    expected = {(p.code, None, p.name, directory.version) for p in directory.provinces}
+    expected.update(
+        (m.code, p.code, m.name, directory.version)
+        for p in directory.provinces
+        for m in p.municipalities
+    )
     with pool.connection() as db:
-        for code, parent in rows:
-            row = db.execute(
-                "insert into public.dominican_locations (code,parent_code,name,source_version)"
-                " values (%s,%s,%s,'2020-01') on conflict do nothing returning code",
-                (code, parent, faker.city()),
-            ).fetchone()
-            if row:
-                inserted.append(row[0])
-    try:
-        yield
-    finally:
-        with pool.connection() as db:
-            db.execute(
-                "delete from public.dominican_locations where code=any(%s)", (inserted,)
-            )
+        db.execute("set local role service_role")
+        actual = db.execute(
+            "select code, parent_code, name, source_version from public.dominican_locations"
+        ).fetchall()
+    assert set(actual) == expected
 
 
 def test_dominican_location_rejects_cross_province_and_preserves_legacy(
-    pool, users, faker, location_rows
+    pool, users, faker
 ):
     store = PostgresSpaceStore(pool)
     actor = users["owner"]
@@ -681,14 +678,14 @@ def test_dominican_location_rejects_cross_province_and_preserves_legacy(
     assert (text.details.province, text.details.municipality) == ("Kansas", "Example")
 
 
-def test_location_directory_is_server_only(pool, location_rows):
+def test_location_directory_is_server_only(pool):
     with pool.connection() as db:
         db.execute("set local role service_role")
         rows = db.execute("select code from public.dominican_locations").fetchall()
         assert {"DO-01", "0101"} <= {code for (code,) in rows}
     for statement in (
         "select code from public.dominican_locations",
-        "insert into public.dominican_locations values ('DO-03', null, 'Synthetic', '2020-01')",
+        "insert into public.dominican_locations values ('0199', 'DO-01', 'Synthetic', '2020-01')",
         "update public.dominican_locations set name='Synthetic'",
         "delete from public.dominican_locations",
     ):
@@ -701,7 +698,7 @@ def test_location_directory_is_server_only(pool, location_rows):
 @pytest.mark.skipif(
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="Local Auth required"
 )
-def test_location_get_and_patch_use_the_same_directory(web, location_rows):
+def test_location_get_and_patch_use_the_same_directory(web):
     headers = web.alice.headers
     profile = f"/api/v1/business/spaces/{web.alice.space_id}/profile"
     res = web.client.get(profile, headers=headers)
