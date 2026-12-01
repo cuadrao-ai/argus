@@ -182,7 +182,7 @@ test("live Datos shows the server's confirmed legal name and its checklist item,
  }finally{await confirmed.close();globalThis.fetch=previousFetch;if(previousAuth===undefined)delete process.env.NEXT_PUBLIC_MOCK_AUTH;else process.env.NEXT_PUBLIC_MOCK_AUTH=previousAuth;}
 });
 
-async function savedProfilePage({address = "", optional = false, registry, locale = "es-419", refuse = {}, holdFiscalSave = false}: {address?: string; optional?: boolean; registry?: "missing" | "listed" | "failed" | "recover"; locale?: string; refuse?: Record<string,string>; holdFiscalSave?: boolean} = {}) {
+async function savedProfilePage({address = "", optional = false, registry, locale = "es-419", refuse = {}, holdFiscalSave = false, directory = null}: {address?: string; optional?: boolean; registry?: "missing" | "listed" | "failed" | "recover"; locale?: string; refuse?: Record<string,string>; holdFiscalSave?: boolean; directory?: import("@/lib/business-profile-api").LocationDirectory | null} = {}) {
   const previousFetch = globalThis.fetch;
   const previousAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
@@ -192,13 +192,15 @@ async function savedProfilePage({address = "", optional = false, registry, local
   const patches: Record<string,string>[] = [];
   let finishLookup: (() => void) | undefined;
   const registryRequests: unknown[] = [];
-  const profile = () => ({space_id:"55555555-5555-4555-8555-555555555555",name:"La Palma",country:"DO",currency:"DOP",revision:1,details,appearance:{kind:"default"},image:null});
+  const requests: string[] = [];
+  const profile = () => ({space_id:"55555555-5555-4555-8555-555555555555",name:"La Palma",country:"DO",currency:"DOP",revision:1,details,appearance:{kind:"default"},image:null,location_directory:directory});
   // The server's answer for typed details: the code for each value the test says it refuses.
   const refused = (typed: Record<string,string>) => {
     const fields = Object.fromEntries(Object.entries(typed).filter(([,value]) => refuse[value]).map(([field,value]) => [field,refuse[value]]));
     return Object.keys(fields).length ? Response.json({code:"invalid_business_details",context:{field_errors:fields}},{status:422}) : null;
   };
   globalThis.fetch = async (url, init) => {
+    requests.push(new URL(String(url)).pathname);
     if(String(url).endsWith("/business/profile-details/check")) return refused(JSON.parse(String(init?.body))) ?? Response.json({});
     if(String(url).endsWith("/profile")) {
       if(init?.method === "PATCH") {
@@ -228,12 +230,30 @@ async function savedProfilePage({address = "", optional = false, registry, local
   };
   const {lookupRegistry,setLegalName} = await import("../lib/business-dgii");
   const page = await mount(locale, true, registry ? {lookupRegistry,saveLegalName:setLegalName} : {});
-  return {...page, registryRequests, patches, registrySettled: () => act(async () => finishLookup?.()), saved: () => act(async () => finishSave?.()), fiscalSaved: () => act(async () => finishFiscalSave?.()), close: async () => {
+  return {...page, registryRequests, requests, patches, registrySettled: () => act(async () => finishLookup?.()), saved: () => act(async () => finishSave?.()), fiscalSaved: () => act(async () => finishFiscalSave?.()), close: async () => {
     await page.close();
     globalThis.fetch = previousFetch;
     if(previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth;
   }};
 }
+
+test("opening contact uses the directory from the already-loaded profile", async () => {
+  const page = await savedProfilePage({directory:{version:"2020-01",provinces:[
+    {code:"DO-01",name:"Provincia sintética",municipalities:[{code:"0101",name:"Municipio sintético"}]},
+  ]}});
+  try {
+    const before = page.requests.slice();
+    await page.click(page.button("Ubicación y contacto"));
+    expect(page.requests).toEqual(before);
+    expect(before.filter(path => path.endsWith("/profile")).length).toBe(1);
+    const province = document.querySelector<HTMLButtonElement>('[role="combobox"][id$="-province"]')!;
+    expect(province.disabled).toBe(false);
+    await page.click(province);
+    expect([...document.querySelectorAll('[role="option"]')].map(option => option.textContent))
+      .toEqual(["Elige una provincia", "Provincia sintética"]);
+    expect(page.requests).toEqual(before);
+  } finally { await page.close(); }
+});
 
 test.each([
   ["Ubicación y contacto","profile-address","Calle Sol 10",{address:"Calle Sol 10"}],

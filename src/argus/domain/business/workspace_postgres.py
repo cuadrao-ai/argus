@@ -14,6 +14,11 @@ from argus.domain.business.authority import authorize
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.country import business_country
 from argus.domain.business.lifecycle import require_ownership_admission
+from argus.domain.business.locations import (
+    LocationDirectory,
+    directory_from_rows,
+    merge_workspace_details,
+)
 from argus.domain.business.memberships import require_manager
 from argus.domain.business.workspace import (
     BusinessDetails,
@@ -75,6 +80,15 @@ def read_workspace(
 ) -> WorkspaceSnapshot:
     with pool.connection() as db, db.transaction():
         return _read(db, actor_id, space_id)
+
+
+def read_locations(db: Connection) -> LocationDirectory:
+    return directory_from_rows(
+        db.execute(
+            "select code,parent_code,name,source_version from public.dominican_locations"
+            " order by code"
+        ).fetchall()
+    )
 
 
 def _previous(
@@ -148,18 +162,14 @@ def save_workspace(
             return current
         if current.revision != command.expected_revision:
             raise WorkspaceError("business_workspace_stale")
-        details = current.details
-        if "details" in command.model_fields_set:
-            details = (
-                BusinessDetails.model_validate(
-                    {
-                        **current.details.model_dump(),
-                        **command.details.model_dump(exclude_unset=True),
-                    }
-                )
-                if command.details is not None
-                else BusinessDetails()
-            )
+        location_fields = (
+            command.details
+            and {"province", "municipality"} & command.details.model_fields_set
+        )
+        directory = (
+            read_locations(db) if current.country == "DO" and location_fields else None
+        )
+        details = merge_workspace_details(current.details, command, directory)
         name = command.name or current.name
         appearance = current.appearance
         if "appearance" in command.model_fields_set:

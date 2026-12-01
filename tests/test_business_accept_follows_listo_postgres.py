@@ -144,6 +144,14 @@ def _reads(read: dict) -> Callable:
     return lambda rig, monkeypatch: _named(rig, _read(rig, read))
 
 
+def _sale_with_no_client(rig, monkeypatch) -> dict:  # noqa: ANN001
+    """A read with no issuer name the person then types as a Venta."""
+
+    item = _named(rig, _read(rig, {"merchant": None}))
+    retyped = _review(rig, item, {"document_type": "venta"})
+    return {"draft_id": item["draft_id"], "version": retyped["version"]}
+
+
 #: One open draft per reason of the rule, built the way a person meets it.
 BUILD: dict[str, Callable] = {
     "not_read": _typed,
@@ -153,6 +161,7 @@ BUILD: dict[str, Callable] = {
     "duplicate": _same_comprobante,
     "credit_note": _reads({"ncf": "B0400000002"}),
     "missing_merchant": _reads({"merchant": None}),
+    "missing_client": _sale_with_no_client,
     "missing_date": _reads({"occurred_on": None}),
     "missing_amount": _no_amount(None),
     "missing_currency": _reads({"currency": None, "ncf": None}),

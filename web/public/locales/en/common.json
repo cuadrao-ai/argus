@@ -2358,6 +2358,7 @@
             "date_too_old": "The date is not valid for this NCF",
             "duplicate_document": "This NCF is already recorded this month",
             "duplicate": "Looks repeated",
+            "income_type_missing": "Income type is missing",
             "itbis_cost_over_itbis": "ITBIS carried to cost is more than the ITBIS",
             "itbis_over_limit": "The ITBIS is too high for this amount",
             "itbis_proportionality_over_itbis": "Proportionality is more than the ITBIS",
@@ -2864,6 +2865,10 @@
           "ecf_check_failed": {
             "title": "The e-CF did not pass the check",
             "text": "Compare the values with the document."
+          },
+          "missing_client": {
+            "title": "The client is missing",
+            "text": "Enter it as the document shows it."
           },
           "missing_currency": {
             "title": "The currency is missing",
@@ -4365,6 +4370,9 @@
       "profile_invoice_configure": "Set up invoicing",
       "profile_keep_editing": "Keep editing",
       "profile_municipality": "Municipality",
+      "profile_municipality_other": "Municipality or city",
+      "profile_municipality_pick": "Choose a municipality",
+      "profile_municipality_pick_province_first": "Choose the province first",
       "profile_name_needed_placeholder": "The business needs a name",
       "profile_overview": "Business profile",
       "profile_pending": "Not added",
@@ -4380,6 +4388,9 @@
       "profile_presence_title": "Business presence",
       "profile_progress": "{{done}} of {{total}} done",
       "profile_province": "Province",
+      "profile_province_other": "Province or state",
+      "profile_province_pick": "Choose a province",
+      "profile_review_province": "Check the province",
       "profile_save_changes": "Save changes",
       "profile_saved": "Saved",
       "profile_unverified": "Not verified",
