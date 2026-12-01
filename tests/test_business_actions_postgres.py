@@ -935,7 +935,9 @@ def test_owner_workspace_uses_existing_live_membership(actions, monkeypatch):
     hub = SimpleNamespace(
         sink=service.imports, connections=SimpleNamespace(list=lambda **kwargs: [])
     )
-    documents = SimpleNamespace(hub=hub, business_receipt_consent=None)
+    documents = SimpleNamespace(
+        hub=hub, business_receipt_consent=None, receipt_reads=lambda **kwargs: {}
+    )
     app = FastAPI()
     app.state.financial_accounts_pool = service.authority.pool
     app.include_router(router)

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiFetch } from "./argus-api-transport";
+import { BUSINESS_TIME_ZONE } from "./business-day";
 import { personShown } from "./person-name";
 
 const lifecycleResult = z.object({
@@ -52,7 +53,7 @@ export function businessLifecycleHref(spaceId: string, action: "close" | "transf
 
 export function businessDeadlineParts(value: string, locale: string) {
   const date = new Date(value);
-  const options = { timeZone: "America/Santo_Domingo" };
+  const options = { timeZone: BUSINESS_TIME_ZONE };
   return {
     purgeDate: date.toLocaleDateString(locale, { ...options, day: "numeric", month: "long", year: "numeric" }),
     purgeTime: date.toLocaleTimeString(locale, { ...options, hour: "numeric", minute: "2-digit" }),

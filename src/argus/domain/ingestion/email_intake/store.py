@@ -10,8 +10,8 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from threading import RLock
-from typing import Any, Callable, Iterator, Protocol, TypedDict, TypeVar
-from uuid import uuid4
+from typing import Any, Callable, Iterator, Protocol, Sequence, TypedDict, TypeVar
+from uuid import UUID, uuid4
 
 from loguru import logger
 from psycopg import Connection, Cursor
@@ -732,73 +732,139 @@ def _relations(rows: list[dict]) -> dict[str, EmailRelation]:
 def email_connection_standing(
     connection: Connection, space_id: str, connection_id: str
 ) -> str | None:
+    return email_connection_standings(connection, space_id, [connection_id])[connection_id]
+
+
+def email_connection_standings(
+    connection: Connection, space_id: str, connection_ids: Sequence[str]
+) -> dict[str, str | None]:
+    """The sender standing of each document: None for a web upload or a
+    document no email brought, "new" for an email nobody may read yet, else
+    the first sender refusal, else "authorized"."""
+
+    canonical = {connection_id: str(UUID(connection_id)) for connection_id in connection_ids}
+    asked = list(dict.fromkeys(canonical.values()))
+    if not asked:
+        return {}
     with connection.cursor(row_factory=dict_row) as cursor:
-        direct = cursor.execute(
-            "select 1 from public.business_action_receipts where space_id=%s"
-            " and command->>'action'='receipt_upload' and command->'subjects' ? %s"
-            " and outcome->>'outcome'='applied' limit 1",
-            (space_id, connection_id),
-        ).fetchone()
-        if direct:
-            return None
-        source = cursor.execute(
-            "select id::text,origin from public.business_sources where space_id=%s"
-            " and (connection_id=%s or id=%s)",
-            (space_id, connection_id, connection_id),
-        ).fetchone()
-        deliveries = cursor.execute(
-            "select distinct d.sender,d.auth_result,d.inbox_group,d.review_note"
-            " from public.business_email_deliveries d"
-            " left join public.business_email_parts p on p.delivery_id=d.id"
-            " where d.space_id=%s and (p.document_id in (%s,%s)"
-            " or d.original_document_id in (%s,%s))",
-            (
-                space_id,
-                connection_id,
-                source["id"] if source else connection_id,
-                connection_id,
-                source["id"] if source else connection_id,
-            ),
-        ).fetchall()
-        if not deliveries:
-            return "new" if source is not None and source["origin"] == "email" else None
-        for delivery in deliveries:
-            if not verdict_readable(
-                delivery["auth_result"], delivery["inbox_group"], delivery["review_note"]
-            ):
-                return "new"
-            sender = cursor.execute(
-                "select status from public.business_email_senders where space_id=%s"
-                " and kind='address' and value=%s for share",
-                (space_id, bare_address(delivery["sender"])),
-            ).fetchone()
-            standing = sender["status"] if sender else "new"
-            if sender_policy.sender_refusal(standing):
-                return standing
+        direct = {
+            row["id"]
+            for row in cursor.execute(
+                "select distinct s.subject as id from public.business_action_receipts r,"
+                " jsonb_array_elements_text(r.command->'subjects') s(subject)"
+                " where r.space_id=%s and r.command->>'action'='receipt_upload'"
+                " and r.outcome->>'outcome'='applied' and s.subject=any(%s::text[])",
+                (space_id, asked),
+            ).fetchall()
+        }
+        rest = [connection_id for connection_id in asked if connection_id not in direct]
+        sources: dict[str, dict] = {}
+        deliveries: dict[str, list[dict]] = {}
+        senders: dict[str, str] = {}
+        if rest:
+            for row in cursor.execute(
+                "select c.id::text as asked,s.id::text as id,s.origin from unnest(%s::uuid[]) c(id)"
+                " join lateral (select id,origin from public.business_sources"
+                " where space_id=%s and (connection_id=c.id or id=c.id) limit 1) s on true",
+                (rest, space_id),
+            ).fetchall():
+                sources[row["asked"]] = row
+            for row in cursor.execute(
+                "select c.id::text as asked,d.sender,d.auth_result,d.inbox_group,d.review_note"
+                " from unnest(%s::uuid[],%s::uuid[]) c(id,source_id) join lateral ("
+                " select distinct d.sender,d.auth_result,d.inbox_group,d.review_note"
+                " from public.business_email_deliveries d"
+                " left join public.business_email_parts p on p.delivery_id=d.id"
+                " where d.space_id=%s and (p.document_id in (c.id,c.source_id)"
+                " or d.original_document_id in (c.id,c.source_id))) d on true",
+                (
+                    rest,
+                    [sources[item]["id"] if item in sources else item for item in rest],
+                    space_id,
+                ),
+            ).fetchall():
+                deliveries.setdefault(row["asked"], []).append(row)
+        addresses = sorted(
+            {
+                address
+                for rows in deliveries.values()
+                for row in rows
+                if (address := bare_address(row["sender"]))
+            }
+        )
+        if addresses:
+            for row in cursor.execute(
+                "select value,status from public.business_email_senders where space_id=%s"
+                " and kind='address' and value=any(%s) for share",
+                (space_id, addresses),
+            ).fetchall():
+                senders[row["value"]] = row["status"]
+    found: dict[str, str | None] = dict.fromkeys(direct)
+    for connection_id in rest:
+        source = sources.get(connection_id)
+        found[connection_id] = _sender_standing(
+            deliveries.get(connection_id, []),
+            senders,
+            emailed=source is not None and source["origin"] == "email",
+        )
+    return {connection_id: found[known] for connection_id, known in canonical.items()}
+
+
+def _sender_standing(
+    deliveries: list[dict], senders: dict[str, str], *, emailed: bool
+) -> str | None:
+    if not deliveries:
+        return "new" if emailed else None
+    for delivery in deliveries:
+        if not verdict_readable(
+            delivery["auth_result"], delivery["inbox_group"], delivery["review_note"]
+        ):
+            return "new"
+        standing = senders.get(bare_address(delivery["sender"]), "new")
+        if sender_policy.sender_refusal(standing):
+            return standing
     return "authorized"
 
 
 def email_draft_standing(
     connection: Connection, space_id: str, draft_id: str
 ) -> str | None:
-    """The sender standing of everything a draft was built from: the first
+    return email_draft_standings(connection, space_id, [draft_id])[draft_id]
+
+
+def email_draft_standings(
+    connection: Connection, space_id: str, draft_ids: Sequence[str]
+) -> dict[str, str | None]:
+    """The sender standing of everything each draft was built from: the first
     that is not authorized, else authorized, else None when no email brought it."""
 
+    if not draft_ids:
+        return {}
     with connection.cursor(row_factory=dict_row) as cursor:
-        sources = cursor.execute(
-            "select distinct coalesce(s.connection_id,s.id)::text as connection_id from public.business_draft_sources l"
+        rows = cursor.execute(
+            "select distinct l.draft_id::text as draft_id,"
+            " coalesce(s.connection_id,s.id)::text as connection_id"
+            " from public.business_draft_sources l"
             " join public.business_sources s on s.id=l.source_id and s.space_id=l.space_id"
-            " where l.draft_id=%s and l.space_id=%s",
-            (draft_id, space_id),
+            " where l.draft_id=any(%s::uuid[]) and l.space_id=%s",
+            (list(draft_ids), space_id),
         ).fetchall()
-    standings = [
-        email_connection_standing(connection, space_id, source["connection_id"])
-        for source in sources
-    ]
-    for standing in standings:
-        if sender_policy.sender_refusal(standing):
-            return standing
-    return "authorized" if "authorized" in standings else None
+    standings = email_connection_standings(
+        connection, space_id, [row["connection_id"] for row in rows]
+    )
+    sources: dict[str, list[str | None]] = {}
+    for row in rows:
+        sources.setdefault(row["draft_id"], []).append(standings[row["connection_id"]])
+    found: dict[str, str | None] = {}
+    for draft_id in draft_ids:
+        drafted = sources.get(str(UUID(draft_id)), [])
+        refused = [
+            standing for standing in drafted if sender_policy.sender_refusal(standing)
+        ]
+        found[draft_id] = (
+            refused[0] if refused else "authorized" if "authorized" in drafted else None
+        )
+    return found
 
 
 def _remember_email_origin(connection, space_id, document_id) -> None:

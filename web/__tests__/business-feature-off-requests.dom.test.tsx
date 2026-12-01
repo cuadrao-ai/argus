@@ -53,9 +53,11 @@ type Mount = {
   phoneLink?: string;
   /** The emails the record's original file arrived in, as the API sends them; the sample dossier leaves them out. */
   deliveries?: string[];
+  /** The Business the browser kept from the person's last visit. */
+  keptGrant?: string;
 };
 
-async function mountWorkspace(switches: Switches, { workspace, phoneLink, deliveries }: Mount = {}) {
+async function mountWorkspace(switches: Switches, { workspace, phoneLink, deliveries, keptGrant }: Mount = {}) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
@@ -69,7 +71,7 @@ async function mountWorkspace(switches: Switches, { workspace, phoneLink, delive
   const BusinessSidebarNav = (await import("@/components/business-app/BusinessSidebarNav")).default;
   const BusinessBottomTabs = (await import("@/components/business-app/BusinessBottomTabs")).default;
   const { setChosenGrant } = await import("@/lib/business-grant");
-  setChosenGrant(null);
+  setChosenGrant(keptGrant ?? null);
   const happyDOM = (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM;
   if (phoneLink) {
     happyDOM.setViewport({ width: 390, height: 844 });
@@ -136,6 +138,7 @@ async function mountWorkspace(switches: Switches, { workspace, phoneLink, delive
     unmount: async () => {
       await act(async () => root.unmount());
       host.remove();
+      setChosenGrant(null);
       search = "";
       window.history.replaceState(null, "", "/biz");
       happyDOM.setViewport({ width: 1280, height: 900 });
@@ -257,6 +260,55 @@ test("a phone that opens a receipt link directly with email off shows no See ema
     assert.ok(page.host.textContent?.includes("Llegó por correo"), "the receipt keeps its email channel");
     assert.equal(page.host.querySelector('[data-testid="receipt-see-email"]'), null);
     assert.deepEqual(emailRequests(page.called), []);
+  } finally {
+    await page.unmount();
+  }
+});
+
+/** The server's answer with every fact a record reads from it turned on, so an unknown answer cannot pass for it. */
+async function answerWithRecordFeatures(): Promise<BusinessWorkspaceInfo> {
+  const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+  const answer = await createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: true } }).workspace();
+  return { ...answer, ...EMAIL_ON, typed_notes_available: true, receipt_limits: { max_bytes: 4_000_000, media_types: ["application/pdf"] } };
+}
+
+test("a phone that opens a receipt link directly gives every reader the one workspace answer", async () => {
+  const { workspaceReading } = await import("@/components/business-app/ReceiptReadingControl");
+  const page = await mountWorkspace(ALL_OFF, { phoneLink: "/biz?receipt=rcpt-listo-imprenta", deliveries: ["email-imprenta"], workspace: answerWithRecordFeatures });
+  try {
+    await page.settle(() => page.host.querySelector('[data-testid="receipt-see-email"]') !== null);
+    const { records, receivingChannels } = page.api();
+    assert.equal(receivingChannels.email.available, true, "the email link");
+    assert.equal(records.workspace?.typed_notes_available, true, "the typed-note items");
+    assert.deepEqual(records.workspace?.receipt_limits, { max_bytes: 4_000_000, media_types: ["application/pdf"] }, "the receipt limits");
+    assert.equal(workspaceReading(records)?.enabled, true, "the reading control");
+    const more = [...page.host.querySelectorAll('[data-testid="receipt-more"] [role="menuitem"]')].map((item) => item.textContent);
+    assert.ok(more.includes("Agregar nota"), `the record offers the note the server turned on; it offers ${JSON.stringify(more)}`);
+    assert.equal(page.called.filter((method) => method === "workspace").length, 1, "one request answers them all");
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("leaving a record opened from its link waits for the lists before the Bandeja opens", async () => {
+  let asked = 0;
+  let answerLists: () => void = () => undefined;
+  const workspace = async () => {
+    asked += 1;
+    if (asked > 1) await new Promise<void>((resolve) => { answerLists = resolve; });
+    return answerWithRecordFeatures();
+  };
+  const page = await mountWorkspace(ALL_OFF, { phoneLink: "/biz?receipt=rcpt-listo-imprenta", keptGrant: "g-own", workspace });
+  try {
+    await page.settle(() => page.api().records.workspace !== null);
+    await page.act(async () => page.api().openPanel({ kind: "inbox" }));
+    await page.settle(() => asked > 1 && page.api().chosen !== null);
+    assert.equal(page.api().chosen?.grant_id, "g-own", "the Business is known");
+    assert.equal(page.api().records.workspace?.typed_notes_available, true, "the record's workspace answer is still held");
+    assert.equal(page.api().inboxReady, false, "the workspace answer alone does not open the Bandeja");
+    await page.act(async () => answerLists());
+    await page.settle(() => page.api().inboxReady === true);
+    assert.equal(page.api().inboxReady, true, "the lists' answer opens it");
   } finally {
     await page.unmount();
   }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol
@@ -39,6 +39,9 @@ CaptureHook = Callable[[Any, str], None]
 class DocumentStore(Protocol):
     def get(self, *, user_id: str, connection_id: str) -> ExtractionBatch | None: ...
     def draft(self, *, user_id: str, connection_id: str) -> DocumentDraft | None: ...
+    def drafts_and_batches(
+        self, *, user_id: str, connection_ids: Sequence[str]
+    ) -> dict[str, tuple[DocumentDraft | None, ExtractionBatch | None]]: ...
     def earliest_saved(self, *, space_id: str, sha256: str) -> datetime | None: ...
     def source(self, *, user_id: str, connection_id: str) -> bytes | None: ...
     def download_source(
@@ -211,6 +214,17 @@ class InMemoryDocumentStore:
                 else None
             )
             return DocumentDraft.model_validate_json(raw) if raw is not None else None
+
+    def drafts_and_batches(
+        self, *, user_id: str, connection_ids: Sequence[str]
+    ) -> dict[str, tuple[DocumentDraft | None, ExtractionBatch | None]]:
+        found = {}
+        for connection_id in connection_ids:
+            draft = self.draft(user_id=user_id, connection_id=connection_id)
+            batch = self.get(user_id=user_id, connection_id=connection_id)
+            if draft is not None or batch is not None:
+                found[connection_id] = (draft, batch)
+        return found
 
     def earliest_saved(self, *, space_id: str, sha256: str) -> datetime | None:
         """When these bytes were first saved in this Business, by anyone, or

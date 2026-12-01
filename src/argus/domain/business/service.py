@@ -185,13 +185,19 @@ class BusinessService:
             user_id=person, states=RECEIPT_EVENT_STATES, scope=scope.owner
         )
         whatsapp = self.captured(person)
-        found = []
-        for connection in self.uploads(scope):
-            try:
-                found.append(self._compose(scope, connection.id, events, whatsapp))
-            except DocumentServiceError as error:
-                if error.code != "document_source_unavailable":
-                    raise
+        reads = self.documents.receipt_reads(
+            user_id=person, connections=self.uploads(scope), scope=scope.owner
+        )
+        found = [
+            compose(
+                read.draft,
+                read.batch,
+                events,
+                captured=receipt_id in whatsapp,
+                read_pending=read.read_pending,
+            )
+            for receipt_id, read in reads.items()
+        ]
         return sorted(found, key=lambda item: item.draft.created_at, reverse=True)
 
     def receipt(self, scope: BusinessScope, receipt_id: str) -> Receipt:
@@ -443,13 +449,6 @@ class BusinessService:
         end = end if end is not None else ledger.today()
         return self._expenses(scope, self._activities(scope), start, end, kind=kind)
 
-    def expense_rows(
-        self, scope: BusinessScope, start: date, end: date
-    ) -> list[dict[str, Any]]:
-        """The period's saved expenses with their minor-unit amounts, for totals."""
-
-        return ledger.expenses(self._activities(scope), {}, start, end)
-
     def expense(self, scope: BusinessScope, expense_id: str) -> dict[str, Any]:
         """One saved expense of this Business, with when it was recorded and its
         revision; any other id, including another Business's, is not found."""
@@ -621,7 +620,8 @@ class BusinessService:
             "from": start,
             "to": end,
             "today": today,
-            "totals": ledger.totals(ledger.expenses(activities, {}, start, end)),
+            # Not on the wire: the caller totals them after the Personal and fiscal marks.
+            "expenses": ledger.expenses(activities, {}, start, end),
             "outside_period_count": len(outside),
             "outside_period_latest_on": max(
                 (item["occurred_on"] for item in outside), default=None
