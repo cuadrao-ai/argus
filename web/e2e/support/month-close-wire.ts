@@ -1,3 +1,5 @@
+import { businessDay } from "../../lib/business-day";
+
 /** One pending invoice: a month with no documents shows its empty state instead of the figure cards. */
 const PENDING_INVOICE = {
   activity_id: "wire-invoice-1",
@@ -11,10 +13,9 @@ const PENDING_INVOICE = {
   due_on: null,
 };
 
-/** The server's day for these wires: the machine's own, so the month the browser asks for first is the server's month. */
+/** The server's day for these wires: the Business's day now, so the month the browser asks for first is the server's month. */
 function serverToday(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return businessDay();
 }
 
 const BY_STATUS = {
