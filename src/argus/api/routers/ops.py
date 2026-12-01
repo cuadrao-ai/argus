@@ -8,28 +8,15 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from loguru import logger
 from pydantic import ValidationError
 
 from argus.api import state as api_state
 from argus.api.account_access import permanent_account_access_allowed
 from argus.api.business_spaces import business_access
-from argus.api.ops_contract import (
-    ACCESS_REQUEST_APPROVE_PATH,
-    REQUESTED_SIGNUP_DENIAL_PATH,
-)
-from argus.api.schemas import AccessApprovalRequest, AccessApprovalResponse, Language
-from argus.domain.access_approval_email import (
-    ACCESS_WELCOME_CONTENT_VERSION,
-    build_access_welcome_email,
-    send_access_welcome_email,
-)
-from argus.settings_names import setting_value
+from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
+from argus.api.schemas import RequestedSignupDenialRequest
 
 router = APIRouter(tags=["ops"])
-
-_APPROVAL_UNAVAILABLE_DETAIL = "Approval is unavailable."
-_INELIGIBLE_DETAIL = "Access request is not eligible for approval."
 
 
 def _ops_token() -> str:
@@ -132,7 +119,7 @@ async def readiness(
 )
 async def requested_signup_denial(request: Request) -> dict[str, bool]:
     try:
-        body = AccessApprovalRequest.model_validate(await request.json())
+        body = RequestedSignupDenialRequest.model_validate(await request.json())
     except (json.JSONDecodeError, UnicodeDecodeError, ValidationError):
         raise HTTPException(status_code=422, detail="Invalid request body.") from None
     if api_state.supabase_gateway is None:
@@ -142,121 +129,3 @@ async def requested_signup_denial(request: Request) -> dict[str, bool]:
             api_state.supabase_gateway, body.email, business_access()
         )
     }
-
-
-def _approval_signup_url() -> str:
-    origin = (setting_value("APP_ORIGIN") or "").strip().rstrip("/")
-    if not origin:
-        raise RuntimeError("Approval signup origin is unavailable.")
-    return f"{origin}/?auth=signup"
-
-
-def _approval_unavailable(stage: str) -> HTTPException:
-    # Spec item 14 forbids logging the body, address, receipt, or token; the
-    # stage alone still separates a provider outage from an RPC rejection.
-    logger.exception("access approval failed", stage=stage)
-    return HTTPException(status_code=503, detail=_APPROVAL_UNAVAILABLE_DETAIL)
-
-
-async def _completed_access_welcome_replay(email: str) -> bool:
-    gateway = api_state.supabase_gateway
-    if gateway is None:
-        return False
-    try:
-        existing = await asyncio.to_thread(
-            gateway.get_private_alpha_access_welcome_delivery, email
-        )
-        if existing is None:
-            return False
-        return bool(
-            await asyncio.to_thread(
-                gateway.complete_private_alpha_access_welcome,
-                email=email,
-                language=existing["language"],
-                content_version=existing["content_version"],
-                subject=existing["subject"],
-                provider_receipt=existing["provider_receipt"],
-                claim_token=None,
-            )
-        )
-    except Exception as exc:
-        raise _approval_unavailable("delivery_replay") from exc
-
-
-@router.post(
-    ACCESS_REQUEST_APPROVE_PATH,
-    response_model=AccessApprovalResponse,
-    dependencies=[Depends(_require_ops_authorization)],
-)
-async def approve_access_request(request: Request) -> AccessApprovalResponse:
-    try:
-        body = AccessApprovalRequest.model_validate(await request.json())
-    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError):
-        raise HTTPException(status_code=422, detail="Invalid request body.") from None
-    gateway = api_state.supabase_gateway
-    if gateway is None:
-        raise HTTPException(status_code=503, detail=_APPROVAL_UNAVAILABLE_DETAIL)
-    if await _completed_access_welcome_replay(body.email):
-        return AccessApprovalResponse()
-
-    try:
-        requested = await asyncio.to_thread(
-            gateway.get_requested_private_alpha_access, body.email
-        )
-    except Exception as exc:
-        raise _approval_unavailable("eligibility") from exc
-    if requested is None:
-        if await _completed_access_welcome_replay(body.email):
-            return AccessApprovalResponse()
-        raise HTTPException(status_code=409, detail=_INELIGIBLE_DETAIL)
-
-    language: Language = "es-419" if requested.get("language") == "es-419" else "en"
-    try:
-        signup_url = _approval_signup_url()
-        content = build_access_welcome_email(
-            language=language,
-            signup_url=signup_url,
-        )
-        claim = await asyncio.to_thread(
-            gateway.claim_private_alpha_access_welcome,
-            email=body.email,
-            language=language,
-            content_version=ACCESS_WELCOME_CONTENT_VERSION,
-            subject=content.subject,
-        )
-    except Exception as exc:
-        raise _approval_unavailable("claim") from exc
-    if claim is None:
-        if await _completed_access_welcome_replay(body.email):
-            return AccessApprovalResponse()
-        raise HTTPException(status_code=409, detail=_INELIGIBLE_DETAIL)
-    claim_token = claim.get("claim_token")
-    if claim.get("send_allowed") is not True or not isinstance(claim_token, str):
-        raise HTTPException(status_code=409, detail=_INELIGIBLE_DETAIL)
-
-    try:
-        result = await asyncio.to_thread(
-            send_access_welcome_email,
-            recipient=body.email,
-            language=language,
-            signup_url=signup_url,
-            claim_token=claim_token,
-        )
-    except Exception as exc:
-        raise _approval_unavailable("smtp") from exc
-
-    try:
-        completed = await asyncio.to_thread(
-            gateway.complete_private_alpha_access_welcome,
-            email=body.email,
-            language=language,
-            content_version=result.content_version,
-            subject=result.subject,
-            provider_receipt=result.provider_receipt,
-            claim_token=claim_token,
-        )
-    except Exception as exc:
-        raise _approval_unavailable("completion") from exc
-    if not completed:
-        raise HTTPException(status_code=409, detail=_INELIGIBLE_DETAIL)
-    return AccessApprovalResponse()

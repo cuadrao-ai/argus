@@ -33,7 +33,7 @@
           "kind": "secret",
           "keep_current": true,
           "production": {
-            "enter": "the email provider SMTP key that sends approval, transfer and close emails"
+            "enter": "the application SMTP key for feedback and transactional email"
           }
         },
         {

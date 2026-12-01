@@ -818,10 +818,8 @@ Every failure names the check, release guard, or harness step that failed, as
 `ERROR: canary failed at <name>: <reason>` in the log and as `failed` in the
 evidence JSON. The evidence also records each check's status.
 
-- **Release coherence** proves `services_same_commit` and keeps three release
-  guards: `release_config` (the release-config audit, warmup, and live-provider
-  workflow proof), `disabled_signup_denial` (the direct API signup-denial
-  probe), and `welcome_email` (the access-approval welcome-email proof).
+- **Release coherence** proves `services_same_commit` and keeps the
+  `release_config` and `disabled_signup_denial` guards.
 - **Authenticated browser journey** starts from a private Playwright storage
   state and runs the other three checks against the deployed app. It never
   visits the signup or login page. It rechecks `services_same_commit`
@@ -841,24 +839,9 @@ creates a `user` allowlist row with `disabled_at` set, then
 ops-authenticated route owned by `REQUESTED_SIGNUP_DENIAL_PATH` in
 `src/argus/api/ops_contract.py` and requires `200 {"denied": true}`. This proves
 the disabled row is blocked with public access on and with the allowlist-only
-emergency rollback. The probe never calls the signup provider or CAPTCHA, so it
-cannot create an auth identity. `verify_no_signup_auth_identity` asserts that
-none exists before the canary stages the same row as an active `requested` row
-and calls the protected access-approval operation. That operation sends the real
-localized welcome, records the provider-accepted delivery, and promotes the row
-to `user` atomically; the canary then reads the delivery row back and requires
-a provider receipt stamped inside this run, so a stopped-sending regression
-cannot score green. A unique generated address scoped to the run identity
-forces every canary attempt through the first-send path instead of delivery
-replay. The exit trap deletes any resulting auth identity and allowlist row,
-removes the run's claim and delivery rows through the service-reachable
-`delete_private_alpha_access_welcome_artifacts` cleanup, then reads back that
-no matching auth identity remains. If an approval fails after its claim is
-written, the claim blocks that address's SMTP for 24 hours and the daily
-maintenance pass releases it after 48; an operator can release immediately with
-`release_expired_private_alpha_access_welcome_claims()`. Do not move this probe
-into Playwright, enable its temporary identity for browser use, or weaken
-Turnstile anywhere deployed.
+emergency rollback. The probe never calls the signup provider or CAPTCHA, so it cannot create
+an auth identity. Do not enable its temporary identity for browser use or
+weaken Turnstile anywhere deployed.
 
 For a local release-coherence run, generate a fresh non-secret nonce for every
 attempt. Local mode is available only when both GitHub run identity variables
@@ -968,7 +951,7 @@ logs instead of forcing a replay or spending a second journey.
 
 Read the job name, the failed check, and its reason before treating a canary red
 as a product regression. `Release coherence` owns `services_same_commit` and the
-`release_config`, `disabled_signup_denial`, and `welcome_email` guards.
+`release_config` and `disabled_signup_denial` guards.
 `Authenticated browser journey` owns session creation and the
 `signed_in_chat_answer`, `backtest_completes`, and
 `research_answer_with_sources` checks. `canary_harness` means the canary itself
@@ -1133,7 +1116,7 @@ write. Every hosted change still needs its own approval.
 
 Both `cuadrao-app` and `cuadrao-api` must set the server-only `ARGUS_APP_ORIGIN` to
 the exact HTTPS app origin. The web service uses it for password-recovery
-redirects; the API uses it for approval signup links. It must never use a
+redirects; the API uses it for Business invitations. It must never use a
 `NEXT_PUBLIC_` name. Local development may use the documented localhost
 origins; production must not use HTTP.
 
@@ -1155,83 +1138,13 @@ Supabase Authentication URL Configuration must set Site URL to
 during the transition, because an unlisted redirect silently falls back to Site
 URL instead of returning an error.
 
-### Requested Access Promotion
+### Direct allowlist admission
 
-Promote an active `requested` row only through the ops route owned by
-`ACCESS_REQUEST_APPROVE_PATH` in `src/argus/api/ops_contract.py`,
-`POST /internal/access-requests/approve`. Never PATCH
-`private_alpha_allowlist.role` to `user` directly. The protected operation sends
-the localized access welcome, records the provider-accepted delivery, and then
-activates access through the database completion boundary. This is the only
-human promotion command:
-
-```bash
-(
-set -euo pipefail
-source .github/argus-env.sh
-argus_load_root_env >/dev/null || true
-REQUESTED_EMAIL="<requested email>"
-OPS_CURL_CONFIG="$(mktemp)"
-APPROVAL_REQUEST="$(mktemp)"
-APPROVAL_RESPONSE="$(mktemp)"
-trap 'rm -f "$OPS_CURL_CONFIG" "$APPROVAL_REQUEST" "$APPROVAL_RESPONSE"' EXIT
-chmod 600 "$OPS_CURL_CONFIG" "$APPROVAL_REQUEST" "$APPROVAL_RESPONSE"
-printf 'header = "Authorization: Bearer %s"\n' "$CUADRAO_OPS_TOKEN" > "$OPS_CURL_CONFIG"
-REQUESTED_EMAIL="$REQUESTED_EMAIL" python3 - "$APPROVAL_REQUEST" <<'PY'
-import json
-import os
-import pathlib
-import sys
-
-email = os.environ["REQUESTED_EMAIL"].strip().casefold()
-pathlib.Path(sys.argv[1]).write_text(
-    json.dumps({"email": email}, separators=(",", ":")),
-    encoding="utf-8",
-)
-PY
-APPROVE_PATH="$(python3 -c 'import sys; sys.path.insert(0, "src"); from argus.api.ops_contract import ACCESS_REQUEST_APPROVE_PATH; print(ACCESS_REQUEST_APPROVE_PATH)')"
-curl -q --fail --silent --show-error \
-  --config "$OPS_CURL_CONFIG" \
-  -X POST \
-  -H "Content-Type: application/json" \
-  --data-binary "@$APPROVAL_REQUEST" \
-  "${ARGUS_PRIVATE_LAUNCH_API_URL}${APPROVE_PATH}" \
-  > "$APPROVAL_RESPONSE"
-python3 - "$APPROVAL_RESPONSE" <<'PY'
-import json
-import pathlib
-import sys
-
-try:
-    payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-except (OSError, json.JSONDecodeError) as exc:
-    raise SystemExit("access request promotion returned an invalid response") from exc
-if (
-    not isinstance(payload, dict)
-    or set(payload) != {"approved"}
-    or payload["approved"] is not True
-):
-    raise SystemExit("access request promotion was not approved")
-PY
-)
-```
-
-Success is exactly `{"approved":true}`. Missing or invalid ops authorization
-remains route-indistinguishable `404`. Missing configuration, ineligible state,
-email-provider failure, delivery persistence failure, and completion failure
-remain generic errors. Do not expose provider detail or infer approval from an
-error response.
-
-Support may read only the private
-`private_alpha_access_welcome_deliveries` record through existing privileged
-operational access. Its support-readable fields are `recipient_email`,
-`language`, `content_version`, `subject`, `provider_receipt`, `sent_at`, and
-`created_at`. Browser roles have no access to this table. The record is delivery
-evidence; the guarded completion operation remains access truth.
-
-**Consent scope: transactional only.** The requested access grant does not
-authorize product updates, tips, re-engagement, follow-up mail, broadcasts,
-campaigns, onboarding sequences, or any other marketing email.
+Grant private-alpha access directly in `private_alpha_allowlist`. A new active
+`user` row admits its normalized email; the public access-request endpoint
+still records a missing email as `requested` and does not grant access. The
+database guard against changing an existing active `requested` row to
+`user` without a delivery record is unchanged. No access-approval email is sent.
 
 Keep true secrets manual in Render:
 
@@ -1266,9 +1179,8 @@ explicit target:
 poetry run python scripts/ops/scheduled_maintenance.py
 ```
 
-That pass runs guest workspace retention first, then stale and stranded
-backtest job reconciliation, expired access-welcome claims, and the account
-deletion sweep (`scripts/ops/resume_account_deletions.py`). Every job runs even
+That pass runs guest workspace retention first, then the account deletion
+sweep (`scripts/ops/resume_account_deletions.py`). Every job runs even
 when an earlier one fails, so one failure never hides another. The retention
 windows in `DATA_MODEL.md` hold only as often as an operator runs this command.
 
