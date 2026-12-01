@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 _SETTING = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -18,12 +19,15 @@ _SERVER_ENV = re.compile(
 _SERVER_ROOTS = frozenset({"app", "server", "lib"})
 _WEB_SKIP = {"node_modules", ".next", "coverage", "__tests__", "e2e", "dist"}
 
-def read_settings(root: Path) -> frozenset[str]:
-    """Return the setting names ``root`` reads."""
+@dataclass(frozen=True)
+class SettingsReads:
+    application: frozenset[str]
+    scripts: frozenset[str]
 
-    reader = _Reader(root)
-    reader.load()
-    return frozenset(reader.names)
+
+def read_settings(root: Path) -> SettingsReads:
+    """Separate application reads from operator reads in the script tree."""
+    return _Reader(root).load()
 
 
 def _keep(name: str) -> bool:
@@ -39,25 +43,39 @@ class _Reader:
         self.imports: dict[str, dict[str, tuple[str, str | None]]] = {}
         self.wrapper_cache: dict[str, dict[str, tuple[int, ...]]] = {}
 
-    def load(self) -> None:
-        src = self.root / "src"
-        if src.is_dir():
-            for path in sorted(src.rglob("*.py")):
-                if "__pycache__" in path.parts:
+    def load(self) -> SettingsReads:
+        script_modules: set[str] = set()
+        for folder, namespace in (("src", ""), ("scripts", "scripts.")):
+            base = self.root / folder
+            for path in sorted(base.rglob("*.py")):
+                relative = path.relative_to(base)
+                if {"__pycache__", "tests", "fixtures"} & set(relative.parts):
                     continue
-                qual = ".".join(path.relative_to(src).with_suffix("").parts).removesuffix(".__init__")
+                if path.name.startswith("test_") or path.name == "conftest.py":
+                    continue
+                qual = namespace + ".".join(relative.with_suffix("").parts)
+                qual = qual.removesuffix(".__init__")
+                if folder == "scripts":
+                    script_modules.add(qual)
                 tree = ast.parse(path.read_text(encoding="utf-8"))
                 self.mods[qual] = tree
                 self.imports[qual] = {}
                 self.binds[qual] = {}
                 self._imports(qual, tree)
-            for _ in range(6):
-                for qual, tree in self.mods.items():
-                    self._pull(qual)
-                    self._module_binds(qual, tree)
+        for _ in range(6):
             for qual, tree in self.mods.items():
+                self._pull(qual)
+                self._module_binds(qual, tree)
+        for qual, tree in self.mods.items():
+            if qual not in script_modules:
                 self._walk(tree.body, dict(self.binds[qual]), qual)
         self._web()
+        application = frozenset(self.names)
+        self.names.clear()
+        for qual, tree in self.mods.items():
+            if qual in script_modules:
+                self._walk(tree.body, dict(self.binds[qual]), qual)
+        return SettingsReads(application=application, scripts=frozenset(self.names))
 
     def _imports(self, qual: str, tree: ast.Module) -> None:
         for node in tree.body:
