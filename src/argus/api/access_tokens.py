@@ -85,7 +85,7 @@ class AccessTokenVerifier:
         except jwt.PyJWTError:
             return TokenRefused("malformed")
         algorithm = header.get("alg")
-        if algorithm not in _ASYMMETRIC_ALGORITHMS:
+        if not isinstance(algorithm, str) or algorithm not in _ASYMMETRIC_ALGORITHMS:
             return TokenRefused("algorithm")
         published = self._published_key(str(header.get("kid") or ""))
         if isinstance(published, TokenRefused):
@@ -121,19 +121,22 @@ class AccessTokenVerifier:
 
     def _published_key(self, kid: str) -> _PublishedKey | TokenRefused:
         seen = self._attempts
-        key = self._keys.get(kid)
-        if key is not None and not self._stale():
-            return key
-        with self._lock:
-            # Another request fetched while this one waited: use its answer.
+        cached = self._keys.get(kid)
+        if cached is not None and not self._stale():
+            return cached
+        # A stale key still verifies while another request refreshes the set.
+        if not self._lock.acquire(blocking=cached is None):
+            return cached
+        try:
+            # A fetch that ended while this request waited answers for it too.
             if self._attempts == seen and self._may_fetch():
-                self._fetch(unknown_kid=key is None and self._fetched_at is not None)
+                self._fetch(unknown_kid=cached is None and self._fetched_at is not None)
             key = self._keys.get(kid)
-            if key is not None:
-                return key
-            return TokenRefused(
-                "keys_unavailable" if self._fetched_at is None else "unknown_key"
-            )
+        finally:
+            self._lock.release()
+        if key is not None:
+            return key
+        return TokenRefused("keys_unavailable" if self._fetched_at is None else "unknown_key")
 
     def _stale(self) -> bool:
         return (
@@ -152,24 +155,26 @@ class AccessTokenVerifier:
         )
 
     def _fetch(self, *, unknown_kid: bool) -> None:
-        self._attempts += 1
         started = self._monotonic()
         try:
             response = self._http.get(self.jwks_url)
             response.raise_for_status()
             published = response.json().get("keys")
-        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+            self._keys = {
+                str(jwk["kid"]): key
+                for jwk in published or []
+                if isinstance(jwk, dict) and (key := _usable_key(jwk)) is not None
+            }
+            self._fetched_at = started
+            self._quiet_until = started + REFETCH_COOLDOWN_SECONDS if unknown_kid else None
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError) as exc:
             # A cached key set stays in use until a fetch succeeds.
             logger.warning("Sign-in key set fetch failed: {}", type(exc).__name__)
             self._quiet_until = started + REFETCH_COOLDOWN_SECONDS
-            return
-        self._keys = {
-            str(jwk["kid"]): key
-            for jwk in published or []
-            if isinstance(jwk, dict) and (key := _usable_key(jwk)) is not None
-        }
-        self._fetched_at = started
-        self._quiet_until = started + REFETCH_COOLDOWN_SECONDS if unknown_kid else None
+        finally:
+            # Counted only once the keys are in place, so a waiting request
+            # never fetches again for a fetch that already ended.
+            self._attempts += 1
 
 
 def _usable_key(jwk: dict[str, Any]) -> _PublishedKey | None:
@@ -184,5 +189,5 @@ def _usable_key(jwk: dict[str, Any]) -> _PublishedKey | None:
         return None
     try:
         return _PublishedKey(algorithm, jwt.PyJWK(jwk, algorithm).key)
-    except jwt.PyJWTError:
+    except (jwt.PyJWTError, ValueError):
         return None

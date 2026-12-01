@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
+import time
 from uuid import UUID
 
 import jwt
@@ -213,3 +215,54 @@ def test_with_nothing_cached_the_next_request_tries_the_key_set_again(
 
     assert isinstance(verifier.verify(key.sign(**ids)), VerifiedToken)
     assert server.fetches == 2
+
+
+def _with_header(token: str, header: object) -> str:
+    _, payload, signature = token.split(".")
+    forged = base64.urlsafe_b64encode(json.dumps(header).encode()).decode().rstrip("=")
+    return ".".join((forged, payload, signature))
+
+
+@pytest.mark.parametrize("alg", [["ES256"], {"ES256": True}, 256, None])
+def test_a_header_algorithm_that_is_not_text_is_refused(ids: dict[str, str], alg: object) -> None:
+    key = SigningKey.es256()
+    server = KeySetServer([key.public_jwk()])
+    token = _with_header(key.sign(**ids), {"alg": alg, "kid": key.kid, "typ": "JWT"})
+
+    assert verifier_for(server).verify(token) == TokenRefused("algorithm")
+    assert server.fetches == 0
+
+
+class _SlowKeySet(KeySetServer):
+    def __call__(self, request):  # noqa: ANN001, ANN204
+        time.sleep(0.2)
+        return super().__call__(request)
+
+
+@pytest.mark.parametrize("cached", [False, True], ids=["cold_start", "ten_minute_refresh"])
+def test_requests_that_arrive_together_share_one_key_set_fetch(
+    ids: dict[str, str], cached: bool
+) -> None:
+    key = SigningKey.es256()
+    server = _SlowKeySet([key.public_jwk()])
+    clock = Clock()
+    verifier = verifier_for(server, monotonic=clock)
+    if cached:
+        assert isinstance(verifier.verify(key.sign(**ids)), VerifiedToken)
+        clock.advance(601)
+    tokens = [key.sign(**ids) for _ in range(8)]
+    start = threading.Barrier(len(tokens))
+    answers: list[object] = []
+
+    def verify(token: str) -> None:
+        start.wait()
+        answers.append(verifier.verify(token))
+
+    threads = [threading.Thread(target=verify, args=(token,)) for token in tokens]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert all(isinstance(answer, VerifiedToken) for answer in answers)
+    assert server.fetches == (2 if cached else 1)
