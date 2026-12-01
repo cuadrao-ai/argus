@@ -43,6 +43,7 @@ REASONS: dict[str, MissingReason] = {
     reason.code: reason
     for reason in (
         _registros("expense_type_missing", "category"),
+        _registros("income_type_missing", "income_type"),
         _registros("missing_rnc", "rnc"),
         _registros("invalid_rnc", "rnc"),
         _registros("invalid_ncf", "ncf"),
@@ -80,6 +81,7 @@ REASONS: dict[str, MissingReason] = {
         _bandeja("several_purchases", None, _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("credit_note", None, _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("missing_merchant", "counterparty", _DOSSIER_PLACEHOLDER_WORDS),
+        _bandeja("missing_client", "counterparty", _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("missing_amount", "amount", _DOSSIER_WORDS),
         _bandeja("missing_currency", "currency", _DOSSIER_PLACEHOLDER_WORDS),
         _bandeja("sin_comprobante", "ncf", _DOSSIER_PLACEHOLDER_WORDS),

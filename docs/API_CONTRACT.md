@@ -8196,10 +8196,10 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 | One purchase | `several_purchases`, `no_purchase_found` |
 | No duplicate | `duplicate`, for a possible repeat no person settled, or another open, accepting or accepted purchase with the same supplier RNC and comprobante |
 | Not a credit note | `credit_note` for a refund or a B04 or E34 number |
-| Supplier, date, total and currency | `missing_merchant`, `missing_date`, `missing_amount`, `missing_currency` |
+| The other party, date, total and currency | `missing_merchant` for a purchase with no supplier, `missing_client` for a sale with no client, `missing_date`, `missing_amount`, `missing_currency`. A sale on a consumer-final comprobante (B02 or E32, `fiscal_identity.consumer_final`) under the DGII limit names no client and is not held for one; from the limit up it is held like any other sale, by the rule the 607 export applies (`fiscal_identity.client_required`) |
 | An issue date whose year is likely | `check_details`, for a year to check: the reader wrote the date (origin `extracted`) and its year is not the upload year |
 | A comprobante, unless a person said there is none | `sin_comprobante`, for a record a person stated has no comprobante fiscal (`sin_comprobante` true), in place of the `missing_rnc` and `missing_ncf` a read gap gives. Such a record stays in `attention` and is accepted alone, over that gap |
-| An RNC or cédula with a valid check digit | `missing_rnc`; `invalid_rnc` when it is not 9 or 11 digits, or its check digit fails and the DGII register does not list it, the rule the 606 export applies |
+| An RNC or cédula with a valid check digit | `missing_rnc`, except on a consumer-final sale under the DGII limit; `invalid_rnc` when it is not 9 or 11 digits, or its check digit fails and the DGII register does not list it, the rule the 606 export applies |
 | A valid NCF or e-CF | `missing_ncf`; `invalid_ncf`; `ecf_check_failed` for a failed check on the e-CF or its QR, or a file that names an e-CF the record does not hold |
 | ITBIS | `missing_itbis` |
 | No other review flag | `review_flag`, for a warning such as `itbis_high`. A flag an earlier row names (`rnc_check_digit`, `ncf_malformed`) is that row's gap alone |
@@ -8230,7 +8230,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 | `credit_note` | yes | A credit note is never Listos by its kind, and a person records it alone |
 | `missing_date`, `missing_amount`, `missing_currency` | no | The money record cannot be written without them |
 | `sin_comprobante` | yes | A person stated there is no comprobante, and the DGII packet leaves the record out |
-| `missing_merchant`, `missing_rnc`, `missing_ncf`, `missing_itbis` | yes | Data the document may not carry; the record is written without it |
+| `missing_merchant`, `missing_client`, `missing_rnc`, `missing_ncf`, `missing_itbis` | yes | Data the document may not carry; the record is written without it |
 | `invalid_rnc`, `invalid_ncf` | yes | A number to look at again, stored exactly as read; the 606 export still refuses it |
 | `ecf_check_failed` | yes | A failed check on the e-CF that no edit of the record clears |
 | `review_flag` | yes | A warning, such as `itbis_high` or `amounts_mismatch` |
@@ -8810,8 +8810,8 @@ each with `payment_form` null; it adds no `reasons` code and does not read into
 `closed`) and `missing_fiscal_data` (every document the 606 or 607 holds this
 month, as a document line plus `missing`, the export's own words for what it
 still needs, first fix first, a missing value before a wrong one:
-`expense_type_missing`, `missing_rnc`, `invalid_rnc`, `invalid_ncf`,
-`missing_date`, `missing_ncf`, `payment_method_missing`,
+`expense_type_missing`, `income_type_missing`, `missing_rnc`, `invalid_rnc`,
+`invalid_ncf`, `missing_date`, `missing_ncf`, `payment_method_missing`,
 `payment_date_missing`, `duplicate_document`, `own_rnc_required`,
 `billed_amount_zero`, `itbis_cost_over_itbis`, `payment_after_month`,
 `credit_note_reference`, `credit_note_too_late`, `credit_note_payment_form`,
@@ -11023,11 +11023,17 @@ accept path recorded.
   `missing_fiscal_data` words, and `export_missing_several` is true when there
   is more than one.
   Independently of these legacy fields, every row carries `ready` and `missing`,
-  the full ordered list of reason keys. `readiness` is their one owner. Sales
-  require only Fecha and NCF, plus Cliente RNC for B01 or E31, in registry order.
-  Approval and accepted edits already require Total. Sales ignore 607 assessment
-  issues, workflow blockers and technical state for this verdict. Purchases
-  retain the fiscal and blocker rules below. Every
+  the full ordered list of reason keys. `readiness` is their one owner. Every
+  row also needs the answers its form asks of a person, by one rule,
+  `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`)
+  and Forma de pago (`payment_method_missing`), a sale its Tipo de ingreso
+  (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
+  payment bucket; a credit note needs none). Sales otherwise require only Fecha
+  and NCF, plus Cliente RNC for B01 or E31, and for B02 or E32 from the DGII
+  limit (`fiscal_identity.client_required`), in registry order.
+  Approval and accepted edits already require Total. Sales ignore other 607
+  assessment issues, workflow blockers and technical state for this verdict.
+  Purchases retain the fiscal and blocker rules below. Every
   key is a code of the one registry, `missing_reasons.py`, which holds each
   reason's code, the field a person fixes and the locale path of its words. A
   reason the Bandeja's Listo rule also names has the same code there

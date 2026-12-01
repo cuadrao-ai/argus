@@ -85,12 +85,15 @@ def _read(  # noqa: ANN202
     money: tuple[str, str] = ("outflow", "expense"),
     merchant_printed: bool = True,
     receipt_read: bool = True,
+    ncf: str = "B0100000002",
+    total: str = TOTAL,
 ):
     """One read of a document that prints ``issuer`` and ``buyer`` as
     (name, RNC), saved as the worker saves it, and handed to the Business.
     With ``merchant_printed`` false the issuer's name is only on the
     purchase row, not in the receipt details. With ``receipt_read`` false the
-    read kept the purchase row and the QR but no receipt details."""
+    read kept the purchase row and the QR but no receipt details. ``ncf`` is
+    the printed comprobante and ``total`` its total."""
 
     service, context, _ = business
     content = uuid4().bytes
@@ -103,7 +106,7 @@ def _read(  # noqa: ANN202
             update={
                 "rnc_emisor": issuer[1],
                 "rnc_comprador": qr_buyer,
-                "monto_total": TOTAL,
+                "monto_total": total,
             }
         )
     with service.authority.pool.connection() as db:
@@ -130,7 +133,7 @@ def _read(  # noqa: ANN202
                         row=1,
                         evidence="transaction",
                         status="posted",
-                        amount=TOTAL,
+                        amount=total,
                         currency="DOP",
                         occurred_on=receipt_date(now),
                         direction=money[0],
@@ -143,12 +146,12 @@ def _read(  # noqa: ANN202
                 else dict(
                     payment_status="paid",
                     currency="DOP",
-                    total=TOTAL,
+                    total=total,
                     merchant=issuer[0] if merchant_printed else None,
                     rnc=issuer[1],
                     buyer_name=buyer[0],
                     buyer_rnc=buyer[1],
-                    ncf="B0100000002",
+                    ncf=ncf,
                     itbis="360.00",
                 ),
             )

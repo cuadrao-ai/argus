@@ -16246,6 +16246,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16300,6 +16301,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16363,6 +16365,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16816,6 +16819,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16904,6 +16908,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -18305,6 +18310,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -18342,6 +18348,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -21645,6 +21652,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -21682,6 +21690,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency

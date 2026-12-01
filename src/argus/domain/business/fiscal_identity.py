@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from decimal import Decimal
 from typing import Literal
 
 FILER_TAX_ID_LENGTH = {"rnc": 9, "cedula": 11}
@@ -168,6 +169,31 @@ def document_identity(direction: str, taxpayer_id: str | None, ncf: str | None):
 def ncf_type(value: str) -> str | None:
     normalized = normalized_ncf(value)
     return normalized[1:3] if normalized else None
+
+
+#: The comprobantes issued to a final consumer: B02 and its e-CF, E32.
+CONSUMER_FINAL = frozenset({"B02", "E32"})
+
+
+def consumer_final(value: str | None) -> bool:
+    """A comprobante issued to a final consumer."""
+
+    number = normalized_ncf(value)
+    return number is not None and number[:3] in CONSUMER_FINAL
+
+
+#: The total from which the DGII wants the client of a consumer-final sale.
+CONSUMER_FINAL_LIMIT = Decimal(250000)
+
+
+def client_required(number: str | None, total: str | Decimal | None) -> bool:
+    """Whether a sale on comprobante ``number`` for ``total`` must name its
+    client: every sale but a consumer-final one under the DGII limit. A
+    consumer-final sale with no total yet asks for none."""
+
+    if not consumer_final(number):
+        return True
+    return total is not None and Decimal(total) >= CONSUMER_FINAL_LIMIT
 
 
 NoteKind = Literal["credit", "debit"]

@@ -2361,6 +2361,7 @@
             "date_too_old": "The date is not valid for this NCF",
             "duplicate_document": "This NCF is already recorded this month",
             "duplicate": "Looks repeated",
+            "income_type_missing": "Income type is missing",
             "itbis_cost_over_itbis": "ITBIS carried to cost is more than the ITBIS",
             "itbis_over_limit": "The ITBIS is too high for this amount",
             "itbis_proportionality_over_itbis": "Proportionality is more than the ITBIS",
@@ -2867,6 +2868,10 @@
           "ecf_check_failed": {
             "title": "The e-CF did not pass the check",
             "text": "Compare the values with the document."
+          },
+          "missing_client": {
+            "title": "The client is missing",
+            "text": "Enter it as the document shows it."
           },
           "missing_currency": {
             "title": "The currency is missing",

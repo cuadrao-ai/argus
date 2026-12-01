@@ -23,7 +23,11 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.dgii_codes import EXPENSE_TYPES, PAYMENT_FORMS
 from argus.domain.business.dgii_export import LineAssessment
-from argus.domain.business.dgii_line import confirmed_declaration, missing_items
+from argus.domain.business.dgii_line import (
+    confirmed_declaration,
+    missing_items,
+    unanswered,
+)
 from argus.domain.business.dgii_validation import (
     FiscalRecord,
     fact_value,
@@ -32,7 +36,8 @@ from argus.domain.business.dgii_validation import (
 )
 from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
-    ncf_type,
+    CONSUMER_FINAL,
+    client_required,
     normalized_ncf,
     normalized_taxpayer_id,
 )
@@ -336,18 +341,21 @@ registered(BLOCKER_REASON.values())
 def readiness(
     row: ReportRecord, assessment: LineAssessment | None
 ) -> tuple[bool, tuple[str, ...]]:
-    """Current data completeness, independent of export history and rate holds."""
+    """Current data completeness, independent of export history and rate holds.
+    Each family counts the answers its form needs and lacks (``unanswered``)."""
 
+    answers = frozenset(unanswered(assessment.record) if assessment else ())
     if row.family == "sale":
         number = normalized_ncf(row.fiscal_number)
         gaps = {
             "missing_date": row.report_date is None,
             "missing_ncf": number is None,
             "missing_rnc": number is not None
-            and (number[0], ncf_type(number)) in {("B", "01"), ("E", "31")}
+            and number[:3] in {"B01", "E31", *CONSUMER_FINAL}
+            and client_required(number, row.gross_amount)
             and row.counterparty_key is None,
         }
-        missing = tuple(code for code in REASONS if gaps.get(code, False))
+        missing = tuple(code for code in REASONS if gaps.get(code) or code in answers)
         return not missing, missing
 
     missing: tuple[str, ...] = ()
@@ -362,6 +370,7 @@ def readiness(
         ]
         if issues or not complete:
             missing = missing_items(assessment.record, issues)
+    missing = tuple(code for code in REASONS if code in {*missing, *answers})
     missing += tuple(
         reason
         for blocker, reason in BLOCKER_REASON.items()
