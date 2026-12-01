@@ -36,7 +36,8 @@ from argus.domain.business.dgii_validation import (
 )
 from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
-    ncf_type,
+    CONSUMER_FINAL,
+    client_required,
     normalized_ncf,
     normalized_taxpayer_id,
 )
@@ -350,7 +351,8 @@ def readiness(
             "missing_date": row.report_date is None,
             "missing_ncf": number is None,
             "missing_rnc": number is not None
-            and (number[0], ncf_type(number)) in {("B", "01"), ("E", "31")}
+            and number[:3] in {"B01", "E31", *CONSUMER_FINAL}
+            and client_required(number, row.gross_amount)
             and row.counterparty_key is None,
         }
         missing = tuple(code for code in REASONS if gaps.get(code) or code in answers)

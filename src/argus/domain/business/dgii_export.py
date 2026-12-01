@@ -40,6 +40,7 @@ from argus.domain.business.dgii_validation import (
 )
 from argus.domain.business.document_type import direction
 from argus.domain.business.fiscal_identity import (
+    client_required,
     consumer_final,
     document_identity,
     normalized_ncf,
@@ -326,7 +327,7 @@ def fiscal_manifest(
                 totals["consumption_base"] += base
                 totals["consumption_itbis"] += tax
                 totals["consumption_gross"] += gross
-                if gross < 250000:
+                if not client_required(ncf, gross):
                     item.update(
                         disposition="consumption_summary", reason="b02_below_250000"
                     )

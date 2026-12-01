@@ -8196,10 +8196,10 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 | One purchase | `several_purchases`, `no_purchase_found` |
 | No duplicate | `duplicate`, for a possible repeat no person settled, or another open, accepting or accepted purchase with the same supplier RNC and comprobante |
 | Not a credit note | `credit_note` for a refund or a B04 or E34 number |
-| The other party, date, total and currency | `missing_merchant` for a purchase with no supplier, `missing_client` for a sale with no client, `missing_date`, `missing_amount`, `missing_currency`. A sale on a consumer-final comprobante (B02 or E32, `fiscal_identity.consumer_final`) names no client and is never held for one |
+| The other party, date, total and currency | `missing_merchant` for a purchase with no supplier, `missing_client` for a sale with no client, `missing_date`, `missing_amount`, `missing_currency`. A sale on a consumer-final comprobante (B02 or E32, `fiscal_identity.consumer_final`) under the DGII limit names no client and is not held for one; from the limit up it is held like any other sale, by the rule the 607 export applies (`fiscal_identity.client_required`) |
 | An issue date whose year is likely | `check_details`, for a year to check: the reader wrote the date (origin `extracted`) and its year is not the upload year |
 | A comprobante, unless a person said there is none | `sin_comprobante`, for a record a person stated has no comprobante fiscal (`sin_comprobante` true), in place of the `missing_rnc` and `missing_ncf` a read gap gives. Such a record stays in `attention` and is accepted alone, over that gap |
-| An RNC or cédula with a valid check digit | `missing_rnc`, except on a consumer-final sale; `invalid_rnc` when it is not 9 or 11 digits, or its check digit fails and the DGII register does not list it, the rule the 606 export applies |
+| An RNC or cédula with a valid check digit | `missing_rnc`, except on a consumer-final sale under the DGII limit; `invalid_rnc` when it is not 9 or 11 digits, or its check digit fails and the DGII register does not list it, the rule the 606 export applies |
 | A valid NCF or e-CF | `missing_ncf`; `invalid_ncf`; `ecf_check_failed` for a failed check on the e-CF or its QR, or a file that names an e-CF the record does not hold |
 | ITBIS | `missing_itbis` |
 | No other review flag | `review_flag`, for a warning such as `itbis_high`. A flag an earlier row names (`rnc_check_digit`, `ncf_malformed`) is that row's gap alone |
@@ -11018,7 +11018,8 @@ accept path recorded.
   and Forma de pago (`payment_method_missing`), a sale its Tipo de ingreso
   (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
   payment bucket; a credit note needs none). Sales otherwise require only Fecha
-  and NCF, plus Cliente RNC for B01 or E31, in registry order.
+  and NCF, plus Cliente RNC for B01 or E31, and for B02 or E32 from the DGII
+  limit (`fiscal_identity.client_required`), in registry order.
   Approval and accepted edits already require Total. Sales ignore other 607
   assessment issues, workflow blockers and technical state for this verdict.
   Purchases retain the fiscal and blocker rules below. Every

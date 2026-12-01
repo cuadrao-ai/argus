@@ -8,11 +8,13 @@ only when a person may accept over each gap and the accept names every one.
 Listos is a record the server has confirmed in full, a sale, a receipt marked
 Personal and one in a foreign currency included. A credit note and a record
 with no comprobante stay out. A record names its other party by its side: a
-purchase its issuer, a sale its client. A sale to a final consumer names no
-client, so it is never held for one or for its RNC. ``RULE`` runs in order, so
-a receipt with several gaps names the first. A receipt still being read is in
-neither tab until its read ends: a failed read needs attention, a read still
-running does not yet, and neither does a read the Business's read limit holds.
+purchase its issuer, a sale its client. A sale to a final consumer under the
+DGII limit names no client, so it is not held for one or for its RNC; from the
+limit up it is, by the rule the 607 export applies (``client_required``).
+``RULE`` runs in order, so a receipt with several gaps names the first. A
+receipt still being read is in neither tab until its read ends: a failed read
+needs attention, a read still running does not yet, and neither does a read
+the Business's read limit holds.
 
 The year check lives here too. The reader often writes the wrong year, so an
 issue date it read whose year is not the upload year waits for a person. The
@@ -27,7 +29,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from argus.domain.business.document_type import SALE, DocumentType, direction
-from argus.domain.business.fiscal_identity import consumer_final, identity_digits
+from argus.domain.business.fiscal_identity import client_required, identity_digits
 from argus.domain.business.ledger import business_day
 
 # The deletion contract imports this type while receipt contracts initialize.
@@ -145,14 +147,17 @@ def _sale(draft: DraftStanding) -> bool:
 
 
 def _names_a_party(draft: DraftStanding) -> bool:
-    """Every record names its other party but a sale to a final consumer."""
+    """Every record names its other party but a sale the DGII lets go unnamed."""
 
+    if not _sale(draft):
+        return True
     fiscal = _fiscal(draft)
     number = next(
         (fact.value for fact in (fiscal.ecf, fiscal.ncf) if isinstance(fact, Known)),
         None,
     )
-    return not (_sale(draft) and consumer_final(number))
+    total = draft.facts.amount
+    return client_required(number, total.value if isinstance(total, Known) else None)
 
 
 def _lacks_party(draft: DraftStanding) -> bool:
