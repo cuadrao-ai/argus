@@ -79,7 +79,6 @@
     "tests/memory/test_postgres_store_provider_reconciliation.py": 1093,
     "tests/memory/test_telemetry_privacy.py": 1291,
     "tests/section3/test_engine_simulation.py": 1386,
-    "tests/test_access_approval_email.py": 1011,
     "tests/test_access_request_postgres.py": 1166,
     "tests/test_allowance_accounting.py": 1321,
     "tests/test_allowance_accounting_postgres.py": 1135,

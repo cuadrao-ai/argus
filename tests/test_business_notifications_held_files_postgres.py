@@ -105,9 +105,9 @@ def expire(pool, held_id: str, minutes: int) -> None:
         )
 
 
-def held_notice(run_id: str, count: int, unread: bool) -> dict:
+def held_notice(newest_id: str, count: int, unread: bool) -> dict:
     return {
-        "id": run_id,
+        "id": newest_id,
         "kind": "whatsapp_files_waiting",
         "count": count,
         "unread": unread,
@@ -119,7 +119,7 @@ def test_the_sender_alone_sees_the_held_count_until_nothing_waits(pool, people, 
     files = [hold(pool, sender, minutes) for minutes in (0, 2, 4)]
     mine = bell.as_person(sender)
     assert mine.get("/notifications").json() == {
-        "items": [held_notice(files[0], 3, True)],
+        "items": [held_notice(files[2], 3, True)],
         "unread_count": 1,
     }
     assert bell.as_person(other).get("/notifications").json() == {
@@ -129,19 +129,16 @@ def test_the_sender_alone_sees_the_held_count_until_nothing_waits(pool, people, 
 
     mine = bell.as_person(sender)
     for updated in (1, 0):
-        assert mine.post("/notifications/read", json={"ids": [files[0]]}).json() == {
+        assert mine.post("/notifications/read", json={"ids": [files[2]]}).json() == {
             "updated": updated
         }
-    files.append(hold(pool, sender, 6))
+    assign(pool, files[2], 7)
+    expire(pool, files[0], 8)
     assert mine.get("/notifications").json() == {
-        "items": [held_notice(files[0], 4, False)],
+        "items": [held_notice(files[1], 1, False)],
         "unread_count": 0,
     }
-    assign(pool, files[0], 7)
-    expire(pool, files[1], 8)
-    assert mine.get("/notifications").json()["items"] == [held_notice(files[0], 2, False)]
-    assign(pool, files[2], 9)
-    assign(pool, files[3], 10)
+    assign(pool, files[1], 9)
     assert mine.get("/notifications").json() == {"items": [], "unread_count": 0}
 
     again = hold(pool, sender, 30)
@@ -153,6 +150,84 @@ def test_the_sender_alone_sees_the_held_count_until_nothing_waits(pool, people, 
         "/notifications/read", json={"ids": [again]}
     ).json() == {"updated": 0}
     assert bell.as_person(sender).get("/notifications").json()["unread_count"] == 1
+
+
+def test_only_a_file_that_arrives_after_the_reading_makes_the_notice_unread_again(
+    pool, people, bell
+):
+    sender, other = people
+    files = [hold(pool, sender, minutes) for minutes in (0, 2, 4, 6)]
+    mine = bell.as_person(sender)
+
+    def shown() -> tuple[int, bool] | None:
+        body = mine.get("/notifications").json()
+        assert body["unread_count"] == sum(item["unread"] for item in body["items"])
+        return next(((item["count"], item["unread"]) for item in body["items"]), None)
+
+    def read() -> int:
+        ids = [item["id"] for item in mine.get("/notifications").json()["items"]]
+        return mine.post("/notifications/read", json={"ids": ids}).json()["updated"]
+
+    assert shown() == (4, True)
+    assert (read(), read()) == (1, 0)
+    assert shown() == (4, False)
+
+    seen = files[-1]
+    files.append(hold(pool, sender, 8))
+    assert shown() == (5, True)
+    assert mine.post("/notifications/read", json={"ids": [seen]}).json() == {"updated": 0}
+    assert shown() == (5, True)
+    assert read() == 1
+    assert shown() == (5, False)
+
+    assign(pool, files[1], 9)
+    assert shown() == (4, False)
+    expire(pool, files[0], 10)
+    assert shown() == (3, False)
+    assign(pool, files[4], 11)
+    assert shown() == (2, False)
+
+    hold(pool, other, 12)
+    assert shown() == (2, False)
+    assign(pool, files[2], 13)
+    expire(pool, files[3], 14)
+    assert shown() is None
+
+    hold(pool, sender, 30)
+    assert shown() == (1, True)
+
+
+@pytest.mark.parametrize("apart", [5, 0], ids=["a_later_minute", "the_same_instant"])
+def test_a_late_reading_of_an_older_file_does_not_move_the_mark_back(
+    pool, people, bell, apart
+):
+    from argus.domain.business.notifications.held import waiting_run
+    from argus.domain.business.notifications.inbox import mark_read
+    from argus.domain.business.notifications.store import PostgresNotificationStore
+    from argus.domain.ingestion.whatsapp.held import PostgresHeldFiles
+
+    sender, _ = people
+    files_of = PostgresHeldFiles(PostgresDocumentStore(pool, InMemorySourceObjects()))
+    store = PostgresNotificationStore(pool)
+    mine = bell.as_person(sender)
+    (_, older), (_, newer) = sorted(
+        (minutes, hold(pool, sender, minutes)) for minutes in (0, apart)
+    )
+    # What a request that started before the newer file arrived still holds.
+    before = waiting_run(
+        [file for file in files_of.list_for_user(sender) if file.id == older]
+    )
+    assert before is not None and before.newest == older
+
+    assert mine.post("/notifications/read", json={"ids": [newer]}).json() == {
+        "updated": 1
+    }
+    mark_read(store, sender, [], {older}, before)
+    assert store.held_file_read(sender) == newer
+    assert mine.get("/notifications").json() == {
+        "items": [held_notice(newer, 2, False)],
+        "unread_count": 0,
+    }
 
 
 def test_no_notice_while_whatsapp_receiving_is_off(pool, people, bell):
@@ -255,7 +330,7 @@ def test_clients_cannot_read_or_write_held_notice_reads(pool, people, role):
 
     sender, _ = people
     run = hold(pool, sender, 0)
-    PostgresNotificationStore(pool).read_held_run(sender, run)
+    PostgresNotificationStore(pool).read_held_file(sender, run, START)
     with pool.connection() as db:
         assert db.execute(
             "select relrowsecurity from pg_class"
@@ -279,14 +354,25 @@ def test_a_reading_belongs_to_its_person_and_goes_with_their_account(pool, peopl
     sender, other = people
     first, later = hold(pool, sender, 0), hold(pool, sender, 5)
     store = PostgresNotificationStore(pool)
-    assert store.held_run_read(sender) is None
-    store.read_held_run(sender, first)
-    store.read_held_run(sender, later)
-    assert store.held_run_read(sender) == later
-    assert store.held_run_read(other) is None
+    assert store.held_file_read(sender) is None
+    store.read_held_file(sender, first, START)
+    store.read_held_file(sender, later, START + timedelta(minutes=5))
+    assert store.held_file_read(sender) == later
+    assert store.held_file_read(other) is None
     with pool.connection() as db, db.transaction(force_rollback=True):
         db.execute("delete from auth.users where id=%s", (sender,))
         assert db.execute(
             "select count(*) from public.whatsapp_held_notice_reads where user_id=%s",
             (sender,),
         ).fetchone() == (0,)
+
+
+def test_a_reading_that_names_no_held_file_gives_way(pool, people):
+    from argus.domain.business.notifications.store import PostgresNotificationStore
+
+    sender, _ = people
+    store = PostgresNotificationStore(pool)
+    store.read_held_file(sender, fake.uuid4(), START)
+    waiting = hold(pool, sender, -5)
+    store.read_held_file(sender, waiting, START - timedelta(minutes=5))
+    assert store.held_file_read(sender) == waiting

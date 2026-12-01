@@ -146,7 +146,6 @@ def wa_client(
         monkeypatch.setenv(name, value)
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as test_client,
     ):
         runtime = whatsapp_runtime()

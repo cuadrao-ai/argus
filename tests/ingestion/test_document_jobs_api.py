@@ -435,7 +435,6 @@ def test_attempts_dying_before_the_marker_stop_at_the_bound(
 def running_app(gateway) -> Iterator[TestClient]:
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as test_client,
     ):
         yield test_client

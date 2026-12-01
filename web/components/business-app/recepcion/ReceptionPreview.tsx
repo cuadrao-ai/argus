@@ -25,6 +25,8 @@ import { useListosApproval } from "./useListosApproval";
 import type { ListoTarget } from "./reception-approval";
 import ReceptionAddMenu from "./ReceptionAddMenu";
 import { useListArrivals } from "../foundation/list-arrivals";
+import { useListFollow } from "../list-follow";
+import { useBusinessCache } from "../read-cache-context";
 import { barSearchAvailable, useLendListSearch } from "../foundation/list-search";
 import ReceptionFilters, { ReceptionFilterChips } from "./ReceptionFilters";
 import { emptyReceptionFilters, receptionFilterMatches, receptionArrivedInPeriod, type SenderOption, type ReceptionFiltersValue } from "./reception-filters";
@@ -71,6 +73,12 @@ function writeView(view: ReceptionView) {
 /** Each tab's word, under `business.reception_preview`. */
 const VIEW_WORD: Record<ReceptionView, string> = { all: "all", attention: "attention", listos: "placeholder.listos", eliminados: "eliminados" };
 type ArrivalLoad = { scope: string; source: ReturnType<typeof useBusiness>["source"]; items: ReceiptSummary[]; failure: LoadFailure | null };
+type KeptArrivals = { items: ReceiptSummary[]; version: string | null; checks: number };
+const ARRIVALS = ["receipts", "all"];
+/** Kept rows stand without a read once a change check answered after they were read and the version it holds is still theirs. */
+export function keptRowsStand(kept: KeptArrivals, lists: { listChecks?: number; listVersion?: string | null }): boolean {
+  return (lists.listChecks ?? 0) > kept.checks && kept.version !== null && kept.version === (lists.listVersion ?? null);
+}
 
 
 type ReturnPosition = { scope: string; filters: ReceptionFiltersValue; query: string; page: number; pageSize: PaginationState["pageSize"]; period: Period; admittedIds: string[] | null; selectedIds: string[] };
@@ -93,8 +101,14 @@ function ReceptionWorkspace() {
   const scope = `${chosen?.space_id ?? "own"}:${chosen?.grant_id ?? chosen?.role ?? "unknown"}`;
   const [returnPosition] = useState(() => { const saved = dossierReturns.get(source); return saved?.scope === scope ? saved : undefined; });
   useEffect(() => { if (panel.kind === "inbox") dossierReturns.delete(source); }, [source, panel.kind]);
-  const [loaded, setLoaded] = useState<ArrivalLoad | null>(null);
+  const cache = useBusinessCache(source);
+  const [mount] = useState(() => {
+    const kept = cache.kept<KeptArrivals>(ARRIVALS);
+    return { kept, source, revision, holds: kept !== undefined && keptRowsStand(kept, records) };
+  });
+  const [loaded, setLoaded] = useState<ArrivalLoad | null>(() => mount.kept ? { scope, source, items: mount.kept.items, failure: null } : null);
   const [attempt, setAttempt] = useState(0);
+  const checksAnswered = useEffectEvent(() => records.listChecks ?? 0);
   const view = useSyncExternalStore<ReceptionView>(subscribeView, readView, () => "all");
   useEffect(() => { if (panel.kind === "inbox" && panel.view === "eliminados") writeView("eliminados"); }, [panel]);
   const [deleting, setDeleting] = useState<ReceptionRow | null>(null);
@@ -120,18 +134,27 @@ function ReceptionWorkspace() {
   const applyFilters = (next: ReceptionFiltersValue) => { setFilters(next); setSelectedIds([]); setPage(1); };
   const [query, setQuery] = useState(returnPosition?.query ?? "");
   const [preferences, setPreferences] = useReceptionPreferences();
-  // Unversioned fixtures and mocks keep their inbox-content trigger; the server's version owns live changes.
-  const listChange = records.listVersion ?? JSON.stringify(records.inbox);
+  const { begin, owed } = useListFollow(records);
   useEffect(() => {
+    if (mount.holds && source === mount.source && revision === mount.revision && attempt === 0) return;
     let current = true;
     const controller = new AbortController();
-    const request = source.receiptPage ? source.receiptPage("all", controller.signal).then(page => page.items) : source.receipts("all");
-    void request.then(items => { if (current) setLoaded({ scope, source, items, failure: null }); }, error => {
+    const asked = begin();
+    const keep = cache.begin<KeptArrivals>(ARRIVALS);
+    const checks = checksAnswered();
+    const request = source.receiptPage ? source.receiptPage("all", controller.signal) : source.receipts("all").then(items => ({ items, version: null }));
+    void request.then(page => {
+      if (!current || !asked.lands(page.version ?? null)) return;
+      keep({ items: page.items, version: page.version ?? null, checks });
+      setLoaded({ scope, source, items: page.items, failure: null });
+    }, error => {
       if (current) setLoaded(previous => ({ scope, source, items: previous?.scope === scope && previous.source === source ? previous.items : [], failure: loadFailure(error) }));
     });
     return () => { current = false; controller.abort(); };
-  }, [source, scope, revision, attempt, listChange]);
+  }, [source, scope, revision, attempt, begin, cache, mount]);
   const arrivals = loaded?.scope === scope && loaded.source === source ? loaded : null;
+  const followLists = useEffectEvent(() => { if (arrivals && !arrivals.failure && owed()) setAttempt(value => value + 1); });
+  useEffect(() => { followLists(); }, [records.listChanges, records.listVersion, arrivals]);
   const arrivalsDown = !!arrivals?.failure;
   const sourcesDown = (["notes", "emails"] as const).filter(key => { const failure = key === "notes" ? records.notesFailure : records.emailsFailure; return failure && !failure.refused; });
   const askAgain = useEffectEvent(() => { if (arrivalsDown) setAttempt(value => value + 1); if (sourcesDown.length) retrySources(sourcesDown); });

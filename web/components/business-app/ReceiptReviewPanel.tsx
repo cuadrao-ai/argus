@@ -8,20 +8,20 @@ import { recordGone, referenceCode } from "@/lib/failure-screen";
 import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } from "./BusinessReviewShortcuts";
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
 import ReceiptReadingControl from "./ReceiptReadingControl";
-import ReceiptDossierReview from "./ReceiptDossierReview";
+import ReceiptDossierReview, { DossierReview } from "./ReceiptDossierReview";
 import ReceiptHistory from "./ReceiptHistory";
 import ReceiptReadNotice from "./ReceiptReadNotice";
 import DossierReadFields from "./dossier/DossierReadFields";
 import DossierReadFailure, { ReadStateDelete } from "./dossier/DossierReadFailure";
 import { rebindAndPrepare } from "./receipt-rebind";
-import { useReceiptReadPoll } from "./receipt-read-poll";
+import { useReceiptReadFollow } from "./receipt-read-follow";
 import type { DossierTab } from "./dossier-attention";
 import DossierDetails from "./dossier/DossierDetails";
 import DossierDocument from "./dossier/DossierDocument";
 import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare } from "./dossier/DossierParts";
 import { useJumpRows } from "./dossier/jump-rows";
-import ReceiptReviewFrame, { DossierLoading } from "./ReceiptReviewFrame";
+import ReceiptReviewFrame, { DossierLoading, useDossierTab } from "./ReceiptReviewFrame";
 import { RestoreDocumentButton, receiptDeleteTarget, useDocumentDelete } from "./DocumentDeleteControls";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { showToast } from "./foundation/toasts";
@@ -30,6 +30,7 @@ import { receiptReviewAccess } from "./receipt-review-access";
 import { useShownRecord } from "./useShownRecord";
 import type { BusinessExpenseDetail, ReceiptDetail } from "@/lib/business-api";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
+import { useBusinessCache } from "./read-cache-context";
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { expensePanel } from "./business-expense-target";
@@ -39,15 +40,20 @@ function readingNow(receipt: ReceiptDetail | null): boolean {
   return receipt?.bandeja?.leyendo === true && receipt.attention !== "read_budget_day" && receipt.attention !== "read_budget_month";
 }
 
-type ReadView = { detail: ReceiptDetail | null; readLanded: boolean };
+/** What the open record shows: the last read that landed, and the reference of a load that failed after it. */
+type ReadView = { detail: ReceiptDetail | null; readLanded: boolean; failure: string | null };
+type ReadEvent = { landed: ReceiptDetail } | { failure: string | null };
 type RecoveryAction = { key: string; label: string; run: () => void | Promise<void>; testId?: string; icon?: typeof RotateCcw };
 
-function showReceipt(previous: ReadView, detail: ReceiptDetail): ReadView {
+function readView(previous: ReadView, event: ReadEvent): ReadView {
+  if ("failure" in event) return { ...previous, failure: event.failure };
+  const detail = event.landed;
   const sameReceipt = previous.detail?.id === detail.id;
   const readLanded = Boolean(sameReceipt && detail.draft_id && (
     readingNow(previous.detail) || (previous.readLanded && previous.detail?.draft_id === detail.draft_id)
   ));
-  return { detail, readLanded };
+  // The record a read brought is newer than any load error, so every read that lands takes the error away here.
+  return { detail, readLanded, failure: null };
 }
 
 /** A record that did not load: the shared retry line and its reference. */
@@ -69,24 +75,19 @@ function LoadFailure({ reference, onRetry }: { reference: string; onRetry: () =>
 
 function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCard?: DossierDetailsCard }) {
   const { t } = useTranslation();
-  const { source, reload, openPanel, revision, panel, actions, chosen } = useBusiness();
+  const { source, reload, openPanel, revision, panel, actions, chosen, records } = useBusiness();
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
   const consent = useBusinessConsent();
-  const [{ detail, readLanded }, setDetail] = useReducer(showReceipt, { detail: null, readLanded: false });
-  // The reference of the last load that failed.
-  const [failure, setFailure] = useState<string | null>(null);
+  const cache = useBusinessCache(source);
+  const [{ detail, readLanded, failure }, setView] = useReducer(readView, null, () => ({ detail: cache.kept<ReceiptDetail>(["receipt", receiptId]) ?? null, readLanded: false, failure: null }));
+  useEffect(() => { if (detail) cache.put(["receipt", detail.id], detail); }, [cache, detail]);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<"prepare" | "rebind" | "refresh" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [unprepared, setUnprepared] = useState(false);
-  const [tab, setTab] = useState<DossierTab>(detailsCard ? "detalles" : "general");
-  const [entry, setEntry] = useState(panel);
-  if (entry !== panel) {
-    setEntry(panel);
-    if (detailsCard) setTab("detalles");
-  }
+  const tabs = useDossierTab(detailsCard);
   const jumpList = useJumpRows(receiptIds);
   const canDelete = detail?.delete_available === true && chosen?.capabilities.includes("approve") === true && !!source.deleteDocument;
   const deletion = useDocumentDelete(canDelete && detail ? receiptDeleteTarget(detail, detail.bandeja_group?.label ? t(`business.bandeja.label.${detail.bandeja_group.label}`) : null, t("business.document_delete.unnamed")) : null, { initialPreview: origin?.confirmDelete === true });
@@ -94,58 +95,55 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const shown = useShownRecord(receiptId);
   // A receipt that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   const loadFailed = (error: unknown) => {
+    cache.forget(["receipt", receiptId]);
     if (!recordGone(error)) {
-      setFailure(referenceCode(error));
+      setView({ failure: referenceCode(error) });
       return;
     }
     openPanel({ kind: origin?.list ?? "inbox" });
     showToast({ kind: "info", text: t("business.review.gone") });
   };
   const onLoadFailed = useEffectEvent(loadFailed);
+  // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
+  const waitingForAi = readingNow(detail);
+  const { begin, stalled: readStalled } = useReceiptReadFollow({
+    source,
+    receiptId,
+    pending: waitingForAi,
+    records,
+    onRead: (next) => {
+      setView({ landed: next });
+      if (!readingNow(next)) setUnprepared(false);
+    },
+  });
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    const read = begin();
     source
       .receipt(receiptId, controller.signal)
       .then((next) => {
-        if (cancelled) return;
-        setDetail(next);
-        setFailure(null);
+        if (cancelled || !read.lands()) return;
+        setView({ landed: next });
       })
       .catch((error: unknown) => {
-        if (!cancelled) onLoadFailed(error);
+        if (!cancelled && !read.stale()) onLoadFailed(error);
       });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [receiptId, source, revision, attempt]);
+  }, [receiptId, source, revision, attempt, begin]);
 
   const { canPrepare, canApprove } = detail ? receiptReviewAccess(detail) : { canPrepare: false, canApprove: false };
-  // Backend state only: the receipt is being read when the server's Bandeja flag says so, never from the status.
-  const waitingForAi = readingNow(detail);
-  const [readStalled, setReadStalled] = useState(false);
-  // The read settles on the server; this page asks again until it has, so the same page moves on.
-  useReceiptReadPoll({
-    source,
-    receiptId,
-    pending: waitingForAi,
-    onSettled: (next) => {
-      setDetail(next);
-      setUnprepared(false);
-      setReadStalled(false);
-      reload();
-    },
-    onStalled: () => setReadStalled(true),
-  });
 
-  const retry = () => { setFailure(null); setAttempt((value) => value + 1); };
+  const retry = () => { setView({ failure: null }); setAttempt((value) => value + 1); };
   const openDraft = unprepared ? null : detail?.draft_id ?? null;
   // An open dossier stays mounted through a failed refetch: its rows hold what the person typed.
   if (failure !== null && !openDraft) {
     return <LoadFailure reference={failure} onRetry={retry} />;
   }
-  if (!detail) return <DossierLoading recordId={receiptId} back={origin?.list ?? "inbox"} />;
+  if (!detail) return <DossierLoading recordId={receiptId} back={origin?.list ?? "inbox"} picked={tabs.picked} onTab={tabs.setTab} />;
   const uploadAnother = canAddRecords(chosen) ? actions.create.find((action) => action.id === "upload_receipt") : null;
   if (openDraft) {
     const notice = failure === null ? null : (
@@ -157,7 +155,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
         </div>
       </div>
     );
-    return <ReceiptDossierReview detailsCard={detailsCard} readLanded={readLanded} draftId={openDraft} onUnprepared={retainReceipt} receipt={{ id: detail.id, activity: detail.activity, draftVersion: detail.version }} notice={notice} />;
+    return <DossierReview tabs={tabs} detailsCard={detailsCard} readLanded={readLanded} draftId={openDraft} onUnprepared={retainReceipt} receipt={{ id: detail.id, activity: detail.activity, draftVersion: detail.version }} notice={notice} />;
   }
   const openReceipt = (id: string) => {
     handTitleFocus(id);
@@ -197,8 +195,8 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       status={<DossierStatus label={detail.bandeja_group?.label} deleted={Boolean(detail.deleted)} />}
       place={place}
       jump={place ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: busy ? () => {} : openReceipt } : null}
-      tab={tab}
-      onTab={setTab}
+      tab={tabs.tab}
+      onTab={tabs.setTab}
       tabs={[
         { key: "general", content: children },
         { key: "detalles", content: <DossierDetails detailsCard={detailsCard} receipt={detail} /> },
@@ -221,7 +219,9 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     setProblem(null);
     try {
       await source.prepareReceipt(detail.id);
-      setDetail(await source.receipt(detail.id));
+      const read = begin();
+      const next = await source.receipt(detail.id);
+      if (read.lands()) setView({ landed: next });
       setUnprepared(false);
       reload();
     } catch (error) {
@@ -242,8 +242,10 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     }
     setBusy("rebind");
     setProblem(null);
+    // The bind's answers count as one read that began here: a read sent before the bind never lands over them.
+    const read = begin();
     try {
-      await rebindAndPrepare(source, detail.id, setDetail);
+      await rebindAndPrepare(source, detail.id, (next) => { if (read.lands()) setView({ landed: next }); });
       setUnprepared(false);
       reload();
     } catch {
@@ -256,13 +258,14 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const refresh = async () => {
     const asked = receiptId;
     setBusy("refresh");
+    const read = begin();
     try {
       const next = await source.receipt(detail.id);
-      if (!shown(asked)) return;
-      setDetail(next);
+      if (!shown(asked) || !read.lands()) return;
+      setView({ landed: next });
       setUnprepared(false);
     } catch (error) {
-      if (shown(asked)) loadFailed(error);
+      if (shown(asked) && !read.stale()) loadFailed(error);
     } finally {
       setBusy(null);
     }
@@ -371,6 +374,8 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
   const { source, openPanel } = useBusiness();
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // The tab the person tapped while this id resolved; the record it opens takes it.
+  const [picked, setPicked] = useState<DossierTab | null>(null);
   const gone = () => {
     openPanel({ kind: "transactions" });
     showToast({ kind: "info", text: t("business.expenses.gone") });
@@ -378,7 +383,7 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
   const onLoaded = useEffectEvent((expense: BusinessExpenseDetail) => {
     const target = expensePanel(expense);
     if (target.kind === "expense") gone();
-    else openPanel(detailsCard ? { ...target, detailsCard } : target);
+    else openPanel({ ...target, ...(detailsCard ? { detailsCard } : {}), ...(picked ? { dossierTab: picked } : {}) });
   });
   // A record that is gone closes onto Registros, so a dead link never leaves a panel whose Reintentar cannot work.
   const onLoadFailed = useEffectEvent((error: unknown) => {
@@ -397,7 +402,7 @@ function ExpenseEntry({ expenseId, detailsCard }: { expenseId: string; detailsCa
     };
   }, [expenseId, source, attempt]);
   if (failure !== null) return <LoadFailure reference={failure} onRetry={() => { setFailure(null); setAttempt((value) => value + 1); }} />;
-  return <DossierLoading recordId={expenseId} back="transactions" />;
+  return <DossierLoading recordId={expenseId} back="transactions" picked={picked} onTab={setPicked} />;
 }
 
 /** The one dossier, whatever a record was opened by: its receipt, its draft, or its own id. */

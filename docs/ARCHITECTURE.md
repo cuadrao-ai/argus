@@ -328,6 +328,33 @@ Sources checked September 28, 2026: [xAI voice APIs](https://docs.x.ai/developer
 - Settings/preferences
 - Local UI state
 
+## Web data cache
+
+The Business web app keeps one read cache per signed-in person and browser
+session. `web/lib/read-cache.ts` owns it. The workspace provider in
+`web/components/business-app/BusinessWorkspace.tsx` makes it and hands it to
+the screens. No screen keeps its own copy of server data between visits.
+
+- **Key.** Each key starts with its scope: the chosen Business's grant, or the
+  person for what follows no Business (the WhatsApp link and its held files).
+  The data source the screen reads through comes next, so sample data never
+  answers for live data. The rest is the request's own parts: period, filters,
+  page, and the language where the answer depends on it.
+- **Clearing.** The cache keeps nothing once the browser session changes (sign
+  out, another account). It empties when the workspace loses access to a
+  Business or shows a closed one. Every write ends in the workspace's `reload`,
+  which drops what every Business kept before the write, since a write can
+  finish after a switch. A write keeps its own answer after that drop.
+- **Freshness.** A screen shown again draws what it kept at once and asks the
+  server again quietly; the answer replaces what it drew. The Bandeja follows
+  the receipts change check instead: once a check has answered since its rows
+  were read, and the list version it holds is still theirs, it is not read
+  again. A write made on kept data wins over a read that was already out.
+  Kept money and statuses are never final: the backend's answer replaces them,
+  and a failed answer shows the screen's usual failure.
+- **Off features.** A switched-off feature reads nothing and draws nothing it
+  kept.
+
 # 6. Backend API Architecture
 
 ## Primary Role
@@ -359,6 +386,66 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Storing long-term state in memory
 - Becoming deeply stateful
 - Importing or executing the heavy backtest stack in the API startup path
+
+## How a request is identified
+
+Every signed-in route depends on `current_user` in
+`src/argus/api/dependencies.py`. `POST /api/v1/account/delete` depends on
+`deletion_requester` in `src/argus/api/account_deletion_auth.py`. Both run the
+same steps and differ only in the door they pass.
+
+1. **Token.** `AccessTokenVerifier` in `src/argus/api/access_tokens.py` checks
+   the token locally against the project's published key set, the JWKS
+   document under the issuer. It keeps the key set for 10 minutes. The published key decides the algorithm, and only ES256 and RS256
+   keys are used, so an HS256 or unsigned token is refused before any key
+   lookup. The token must carry `exp` (30 seconds of leeway), `sub` and
+   `session_id`, the issuer (`SUPABASE_URL` followed by `/auth/v1`) and the
+   audience `authenticated`. An unknown key ID fetches the key set once more, then
+   waits 30 seconds before the next fetch. When the key set cannot be fetched
+   and none is cached, the token is refused with `401`. `SupabaseGateway.from_env`
+   builds the verifier from `SUPABASE_URL` and logs the expected issuer at startup.
+2. **Account facts.** `read_account_facts` in `src/argus/api/request_identity.py`
+   reads every account fact in one statement on the warm history pool: the
+   `auth.users` row (email, metadata, anonymous, `deleted_at`, `banned_until`),
+   a live `auth.sessions` row for the token's session and user (`not_after` not
+   passed), an account placeholder, a deletion run in flight, the
+   `private_alpha_allowlist` row for the account's email (role and
+   `disabled_at`), the `profiles` row, and, only while a Business invitation can
+   admit someone, whether a Business admits the email. That Business rule is
+   `admits_email_sql` in `src/argus/domain/business/memberships.py`, which the
+   sign-in route reads too. When that read fails, the request answers
+   `503 auth_session_verification_unavailable`.
+3. **Admission.** `judge` decides from the facts alone. A missing user, an ended
+   session, a placeholder, or a soft-deleted or banned account is `401` with
+   "Invalid or expired access token.". An anonymous account or one with no
+   email is `401` with "A registered account is required.". A deletion run in
+   flight is refused at every door except the deletion door, which admits the
+   person so a retry resumes their own run. Then `admits` in
+   `src/argus/api/account_access.py` applies the gate: open sign-up
+   (`CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED`) refuses only a disabled row; closed,
+   an active `admin`, `developer` or `user` row admits, and with
+   `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` on a Business invitation or grant
+   admits an email no disabled row refuses. Anyone else is `403
+   private_alpha_access_required`. `standing`, from the same row, says whether
+   the person may start a Business; `standing_account` reads it from the
+   request's account context. Sign-up, sign-in and the ops probe have no
+   account row yet, so `permanent_account_access_allowed` reads the allowlist
+   and the Business itself and applies the same `admits`.
+4. **Profile.** The profile comes from the same row. Only a first sign-in, with
+   no row yet, runs the create path in `get_or_create_profile_for_auth_user`,
+   whose insert ignores a duplicate so two first requests create one row.
+   `profile_repair` writes only when the saved profile has no email, or when an
+   admin or developer row finds a profile without `is_admin`.
+
+A steady signed-in request is one database round trip. It never calls the
+sign-in service's `/user` endpoint or PostgREST, and
+`tests/test_request_identity_postgres.py` counts the statement and fails on any
+other call. This design replaced the `/user` call, the separate
+`auth.sessions` check (the old `auth_sessions` module), the allowlist and
+profile reads through PostgREST, the deletion door's own HS256 and key-set
+branches, and the API's `SUPABASE_JWT_SECRET`. The local stack signs with an
+ES256 key that `scripts/qa/local_signing_key.py` writes once. `Server-Timing`
+names the steps `auth-renew`, `auth-verify` and `auth-db`.
 
 ## Cuadrao Business and intake surfaces
 
@@ -1113,7 +1200,7 @@ calculations. Do not restate that inventory here: names, count, and modules
 belong to that owner. Each registered calculation is local, never confirmed,
 and recomputes in process through its own compute function. CI derives the
 live set from the same owner (for example
-`tests/test_calculation_kernels.py` parametrizes over
+`tests/domain/calculations/test_web_fixture.py` reads
 `get_calculation_declarations()`), so a new registration cannot leave a
 hand-maintained doc table behind.
 

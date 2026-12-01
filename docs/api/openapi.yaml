@@ -221,7 +221,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Argus could not record this access request. Please try again.
+          description: Cuadrao could not record this access request. Please try again.
           content:
             application/json:
               schema:
@@ -15362,14 +15362,6 @@ components:
       additionalProperties: false
       type: object
       description: The token from the link or QR, or the typed code. Exactly one.
-    AccessApprovalResponse:
-      properties:
-        approved:
-          type: boolean
-          const: true
-          default: true
-      additionalProperties: false
-      type: object
     AccessRequestAccepted:
       properties:
         accepted:
@@ -24307,7 +24299,7 @@ components:
       - id
       - count
       - unread
-      description: '``id`` names the waiting run: its first held file.'
+      description: '``id`` names the newest waiting file.'
     HeldFilesResponse:
       properties:
         files:
@@ -30406,6 +30398,11 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ReceiptActivityCounts'
           - type: 'null'
+        due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -35061,6 +35058,14 @@ components:
       - planned_minor
       - projected_minor
       - projection_end_date
+  headers:
+    Server-Timing:
+      description: 'On every response except `GET /health`. Durations in milliseconds, nothing
+        else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for the
+        steps that ran; `app` is the time to the response headers minus `auth`.'
+      schema:
+        type: string
+      example: auth;dur=83.2, auth-verify;dur=50.1, app;dur=41.9
   responses:
     AuthSessionVerificationUnavailable:
       description: Bounded Supabase session verification is temporarily unavailable; retry
@@ -35072,7 +35077,7 @@ components:
           example:
             type: https://api.argus.app/problems/auth-session-verification-unavailable
             status: 503
-            detail: Argus could not verify this session. Please try again.
+            detail: Cuadrao could not verify this session. Please try again.
             code: auth_session_verification_unavailable
             request_id: req_123
 tags:

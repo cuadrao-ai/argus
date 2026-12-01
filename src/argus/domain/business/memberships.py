@@ -82,6 +82,21 @@ LIVE_INVITE = (
 )
 
 
+def admits_email_sql(email_sql: str) -> str:
+    """A closed Business keeps admitting its grantees until the purge deletes
+    it, so its owner can reopen it and its members see it closed."""
+
+    return (
+        "(exists(select 1 from public.business_access_invites i"
+        f" where i.email={email_sql} and {LIVE_INVITE})"
+        " or exists(select 1 from public.business_client_grants g"
+        " join public.spaces s on s.id=g.space_id"
+        f" join auth.users grantee on grantee.id=g.grantee_id where lower(grantee.email)={email_sql}"
+        " and g.revoked_at is null and (g.expires_at is null or g.expires_at>clock_timestamp())"
+        " and s.kind='business'))"
+    )
+
+
 def require_manager(
     connection: Connection, space_id: str, actor_id: str, role: BusinessRole | None = None
 ) -> str:
@@ -480,10 +495,6 @@ class PostgresMembershipCommands:
             return grant
 
     def admits_email(self, email: str) -> bool:
-        """A live invitation, or a live grant on any Business that still exists.
-        A closed Business keeps admitting its grantees until the purge deletes
-        it, so its owner can reopen it and its members see it closed."""
-
         from argus.domain.business.access import InvalidEmail, normalize_email
 
         try:
@@ -492,14 +503,7 @@ class PostgresMembershipCommands:
             return False
         with self.pool.connection() as db:
             return db.execute(
-                "select exists(select 1 from public.business_access_invites i"
-                f" where i.email=%s and {LIVE_INVITE})"
-                " or exists(select 1 from public.business_client_grants g"
-                " join public.spaces s on s.id=g.space_id"
-                " join auth.users u on u.id=g.grantee_id where lower(u.email)=%s"
-                " and g.revoked_at is null and (g.expires_at is null or g.expires_at>clock_timestamp())"
-                " and s.kind='business')",
-                (email, email),
+                f"select {admits_email_sql('%(email)s')}", {"email": email}
             ).fetchone()[0]
 
     def invitation_landing(self, invite_id: str, code: str) -> InvitationLanding | None:

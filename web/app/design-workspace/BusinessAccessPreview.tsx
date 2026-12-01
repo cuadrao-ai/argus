@@ -19,11 +19,13 @@ import { supportEmail } from "@/lib/support-email";
 import { useRetryAfterCountdown } from "@/lib/use-retry-after-countdown";
 import BusinessInvitationForm, { clearInvitationDraft } from "@/components/business-app/BusinessInvitationForm";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
+import { useBusinessCache } from "@/components/business-app/read-cache-context";
 
 const emptyStorage = { getItem: () => null, setItem: () => {} };
 // eslint-disable-next-line no-restricted-syntax -- Development-only bridge to the existing invitation sketch keys; production uses the live access component.
 const storage = () => typeof window === "undefined" ? emptyStorage : window.localStorage;
 const announceChange = () => window.dispatchEvent(new Event(businessAccessChangedEvent));
+const ACCESS = ["access"];
 /** Roles line up across rows because every row gives the picker the same width. */
 const roleColumn = "w-36 shrink-0";
 /** When each invitation may be sent again, from the seconds the server listed with it. */
@@ -43,8 +45,10 @@ export default function BusinessAccessPreview() {
 function BusinessAccessLive(){
   const {t}=useTranslation();
   const {chosen,reload}=useBusiness();
-  const [access,setAccess]=useState<BusinessAccess|null>(null);
-  const [resendAt,setResendAt]=useState<Record<string,number>>({});
+  const cache=useBusinessCache(getBusinessAccess);
+  const [kept]=useState(()=>cache.kept<BusinessAccess>(ACCESS));
+  const [access,setAccess]=useState<BusinessAccess|null>(kept??null);
+  const [resendAt,setResendAt]=useState<Record<string,number>>(()=>kept?resendTimes(kept):{});
   const [failed,setFailed]=useState(false);
   const [reference,setReference]=useState<string|null>(null);
   const [actionError,setActionError]=useState<string|null>(null);
@@ -55,39 +59,46 @@ function BusinessAccessLive(){
   const refusalId=useId();
   const [attempt,setAttempt]=useState(0);
   const [invitationsReady,setInvitationsReady]=useState(false);
+  // The list gives way to a skeleton while it is read again, so the fold's open state lives above it.
+  const [pendingOpen,setPendingOpen]=useState(false);
+  // A reread of the directory hands over a new object for the same Business, so the load follows the id.
+  const businessId=chosen?.space_id;
   const mounted=useRef(true);
   const loadGeneration=useRef(0);
   const failure=useCallback((error:unknown)=>{
     setFailed(true);setReference(referenceCode(error));
     const status=error&&typeof error==="object"&&"status" in error?error.status:null;
-    if(status===403||status===404){setRefused(true);setAccess(null);setInvitationsReady(false);setInviting(false);setConfirmation(null);}
+    if(status===403||status===404){cache.forget(ACCESS);setRefused(true);setAccess(null);setInvitationsReady(false);setInviting(false);setConfirmation(null);}
     else{
       setInvitationsReady(false);
       setInviting(false);
-      if(chosen?.space_id)clearInvitationDraft(chosen.space_id);
+      if(businessId)clearInvitationDraft(businessId);
     }
-  },[chosen]);
-  const receive=useCallback((value:BusinessAccess)=>{setAccess(value);setResendAt(resendTimes(value));setInvitationsReady(value.invitations_available===true);},[]);
+  },[businessId,cache]);
+  const show=useCallback((value:BusinessAccess)=>{setAccess(value);setResendAt(resendTimes(value));setInvitationsReady(value.invitations_available===true);},[]);
+  const receive=useCallback((value:BusinessAccess)=>{cache.put(ACCESS,value);show(value);},[cache,show]);
   const canInvite=invitationsReady&&chosen?.permissions?.includes("manage")===true;
   useEffect(()=>{
     mounted.current=true;
     const generation=++loadGeneration.current;
     setInvitationsReady(false);
     setInviting(false);
+    const keep=cache.begin<BusinessAccess>(ACCESS);
     getBusinessAccess().then(value=>{
       if(!mounted.current||generation!==loadGeneration.current)return;
-      receive(value);
+      keep(value);
+      show(value);
       setFailed(false);
     },error=>{if(mounted.current&&generation===loadGeneration.current){setActionError(null);failure(error);}});
     return()=>{};
-  },[attempt,failure,receive]);
+  },[attempt,failure,cache,show]);
   useEffect(()=>()=>{mounted.current=false;},[]);
   useEffect(()=>{
     if(!canInvite){
       setInviting(false);
-      if(chosen?.space_id)clearInvitationDraft(chosen.space_id);
+      if(businessId)clearInvitationDraft(businessId);
     }
-  },[canInvite,chosen?.space_id]);
+  },[canInvite,businessId]);
   useEffect(()=>{
     const reread=()=>setAttempt(value=>value+1);
     window.addEventListener(businessAccessChangedEvent,reread);
@@ -95,24 +106,27 @@ function BusinessAccessLive(){
   },[]);
   const act=async(work:()=>Promise<unknown>,errorKey:string)=>{
     if(busy||refused)return;
+    loadGeneration.current+=1;
     setBusy(true);setFailed(false);
     try{
       await work();
     }catch(error){if(mounted.current){setActionError(errorKey);failure(error);setBusy(false);}return;}
     if(!mounted.current)return;
     setAccess(null);setInvitationsReady(false);setActionError(null);
+    // The write empties what the Business kept, so the read that follows begins after it and is kept.
+    reload();
+    const keep=cache.begin<BusinessAccess>(ACCESS);
     try{
       const saved=await getBusinessAccess();
-      if(mounted.current){
-        receive(saved);
-        reload();
-      }
+      keep(saved);
+      if(mounted.current)show(saved);
     }
     catch(error){if(mounted.current)failure(error);}
     finally{if(mounted.current)setBusy(false);}
   };
   const resend=async(id:string)=>{
     if(busy||refused)return;
+    loadGeneration.current+=1;
     setBusy(true);setFailed(false);
     try{
       const sent=await resendBusinessAccessInvite(id);
@@ -128,9 +142,11 @@ function BusinessAccessLive(){
         setResendAt(times=>({...times,[id]:0}));
         setAccess(current=>current&&({...current,invites:current.invites.map(invite=>invite.id===id?{...invite,resend_refusal:code}:invite)}));
         // A race can exhaust the shared cap for other invitations too. Ask the server for the new list.
+        const keep=cache.begin<BusinessAccess>(ACCESS);
         try{
           const value=await getBusinessAccess();
-          if(mounted.current)receive(value);
+          keep(value);
+          if(mounted.current)show(value);
         }catch(error){if(mounted.current)failure(error);}
       }
     }finally{if(mounted.current)setBusy(false);}
@@ -151,7 +167,7 @@ function BusinessAccessLive(){
   return <section data-testid="business-access-preview" className={`${SURFACE_CARD} space-y-4`}>
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-display text-[21px] font-medium">{t("workspace_setup_preview.access_members_title")}</h2>{canInvite?<button type="button" className={primaryButtonClass} disabled={busy||refused} onClick={()=>setInviting(true)}><UserPlus className="h-4 w-4"/>{t("workspace_setup_preview.batch_title")}</button>:null}</div>
     <ul>{access.grants.map(person=>personRow({...person,role:person.business_role,pending:false}))}</ul>
-    {access.invites.length?<details className="border-t border-black/10 pt-1 dark:border-white/10"><summary className="min-h-11 cursor-pointer content-center rounded-md px-2 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.access_pending_title")} · {access.invites.length}</summary><ul>{access.invites.map(person=>personRow({...person,role:person.requested_role,pending:true,expired:person.state==="expired"}))}</ul></details>:null}
+    {access.invites.length?<details open={pendingOpen} onToggle={event=>setPendingOpen(event.currentTarget.open)} className="border-t border-black/10 pt-1 dark:border-white/10"><summary className="min-h-11 cursor-pointer content-center rounded-md px-2 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.access_pending_title")} · {access.invites.length}</summary><ul>{access.invites.map(person=>personRow({...person,role:person.requested_role,pending:true,expired:person.state==="expired"}))}</ul></details>:null}
     {failed?<div role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t(actionError??"business_access.error")}</p>{reference?<ReferenceCode reference={reference}/>:null}</div>:null}
     <ConfirmDialog isOpen={confirmation!==null} title={t(confirmation?.pending?"workspace_setup_preview.access_cancel_title":"workspace_setup_preview.access_remove_title",{email:confirmation?.email})} description={t(confirmation?.pending?"workspace_setup_preview.access_cancel_detail":"workspace_setup_preview.access_remove_detail")} confirmLabel={t(confirmation?.pending?"workspace_setup_preview.access_cancel":"workspace_setup_preview.access_remove")} cancelLabel={t("common.cancel")} onCancel={()=>setConfirmation(null)} onConfirm={()=>{if(confirmation){const target=confirmation;setConfirmation(null);void act(()=>target.pending?revokeBusinessAccessInvite(target.id):revokeBusinessAccessGrant(target.id),"business_access.remove_error");}}}/>
     {inviting&&canInvite?<BusinessInvitationForm onRefused={failure} onClose={()=>setInviting(false)}/>:null}

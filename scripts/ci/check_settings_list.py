@@ -10,7 +10,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts.ci.settings_reads import read_settings  # noqa: E402
+from scripts.ci.settings_reads import SettingsReads, read_settings  # noqa: E402
 
 LIST_PATH = "scripts/ops/settings_list.json"
 KINDS = frozenset({"switch", "secret", "URL", "limit"})
@@ -70,12 +70,13 @@ def load_text(text: str) -> list[Setting]:
     return settings
 
 
-def compare(read: set[str], settings: list[Setting]) -> list[str]:
+def compare(read: SettingsReads, settings: list[Setting]) -> list[str]:
     listed = {setting.name for setting in settings}
     failures: list[str] = []
-    for name in sorted(read - listed):
+    # Operator reads keep listed settings live, but CI metadata is not app config.
+    for name in sorted(read.application - listed):
         failures.append(f"{name} is read and is not in the settings list.")
-    for name in sorted(listed - read):
+    for name in sorted(listed - (read.application | read.scripts)):
         failures.append(f"{name} is in the settings list and nothing reads it.")
     return failures
 
@@ -87,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root if args.root is not None else Path(__file__).resolve().parents[2]
     try:
         settings = load_list(root / LIST_PATH)
-        failures = compare(set(read_settings(root)), settings)
+        failures = compare(read_settings(root), settings)
     except ListError as exc:
         print(exc, file=sys.stderr)
         return 1

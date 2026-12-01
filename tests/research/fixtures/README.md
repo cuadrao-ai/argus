@@ -23,14 +23,14 @@ and $0.40 cache read on every sol response (the fast quote: 81 uncached tokens
 for $0.00032, where the page's rate expects $0.00041). `anthropic/claude-opus-4-7`
 bills its published $5, $25, $6.25 and $0.50.
 
-The rate table in `argus.domain.research.pricing` therefore follows the bill,
+The retired pricing table followed the bill,
 not the page: a table that reads the page rejects every real invoice as
 `rate_mismatch`, and rejected spend reaches no ledger. The long-context tier
 has never been observed and keeps the published values. Tool rates remain
 $0.005 finance search, $0.0025 web search, $0.0005 fetch URL, confirmed by the
 same recordings.
 
-## How the tests use the recordings
+## How the retired tests used the recordings
 
 The shared test factory reads its complete invoice from
 `perplexity_fast_quote_2026-09-09.json`, a frozen copy of the 2026-09-09 fast

@@ -141,6 +141,10 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
+- `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
+  `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
+  ran; `app` is the time to the response headers minus `auth`.
+  CORS exposes it to the web.
 - `Idempotency-Key`: Optional for `POST` write operations. Required for expensive/critical writes in Alpha.
 ```
 
@@ -503,7 +507,6 @@ non-product operations:
 
 - `GET /health`
 - `GET /internal/readiness`
-- `POST /internal/access-requests/approve`
 - `POST /internal/canary/requested-signup-denial`
 - `POST /api/v1/dev/reset`
 
@@ -2436,42 +2439,6 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
   roles grant no role elevation. While public registration is open they also
   withhold nothing, because admission needs only the absence of a disabled row;
   when the public gate is closed instead, neither role admits the email.
-- `POST /internal/access-requests/approve` is an ops-token-protected,
-  non-product operation excluded from the public OpenAPI artifact by exact
-  method and path. For a new approval, it loads the requested language only to
-  prepare the candidate content, then calls the service-only claim RPC. The
-  claim RPC row-locks and revalidates the normalized active `requested` row and
-  durably stores the recipient, language, fixed content version, subject,
-  opaque claim token, and claim time before SMTP. Only an eligible claim inside
-  the provider's 24-hour idempotency window may send the localized welcome to
-  `${ARGUS_APP_ORIGIN}/?auth=signup`.
-- Compatible retries inside that window reuse the same durable claim token and
-  therefore the same SMTP idempotency key. An open claim at or beyond 24 hours
-  fails closed without SMTP; the operation does not create a fresh claim
-  automatically. The `release_expired_private_alpha_access_welcome_claims()`
-  RPC is the executable reconciliation path: `service_role` may call it, the
-  scheduled maintenance pass runs it daily, and it deletes claims older than
-  48 hours so the next approval mints a fresh claim. Editing an allowlist row
-  while a claim is open does not fail; the edited state simply makes that
-  claim fail closed at completion.
-- The completion RPC validates the claim, records the provider-accepted
-  delivery, deletes the claim, and promotes
-  `role=requested AND disabled_at IS NULL` to `role=user` in one transaction.
-  The protected operation plus its claim and completion RPCs are the sole
-  `requested`-to-`user` promotion boundary; operational callers must not patch
-  that role directly. The route path is owned by
-  `ACCESS_REQUEST_APPROVE_PATH` in `src/argus/api/ops_contract.py`.
-- The normalized recipient has at most one access-welcome delivery record,
-  describing the latest grant. A repeated approval of an already-active
-  `user` replays the recorded completion without calling SMTP and returns the
-  unchanged `{"approved":true}` response. A fresh `requested` row for an email
-  with an older delivery record is a new grant: the approval sends a new
-  localized welcome and the completion replaces the stored delivery. Delivery
-  existence alone
-  never grants access: the RPC still rejects missing, disabled, privileged, or
-  otherwise ineligible allowlist rows. Missing configuration, missing or
-  disabled state, SMTP failure, database failure, and a completion miss do not
-  return success. Missing or invalid ops authorization returns `404`.
 - `POST /internal/canary/requested-signup-denial` is an ops-token-protected,
   non-product operation excluded from the public OpenAPI artifact by exact
   method and path. It reports whether a supplied email would be denied by the
@@ -2499,11 +2466,16 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
 - Supabase's browser client owns password recovery, password changes, and
   scoped session revocation. Argus must not add a parallel recovery-session
   API or store session history in product tables.
-- Every non-mock Argus API request validates the signed access token and then
-  verifies that its `session_id` still exists for that user in Supabase Auth.
-  A missing or revoked session is unauthorized, including when an otherwise
-  unexpired token remains in an Argus `HttpOnly` cookie.
-- If Argus cannot complete the bounded `auth.sessions` verification because its
+- Every non-mock API request checks the access token's signature against the
+  project's published ES256 or RS256 key, its expiry (30 seconds of leeway),
+  issuer and audience, then reads the account in one database statement: the
+  user exists, is not deleted, banned or anonymous, has an email, and the
+  token's `session_id` is a live session of that user. A missing, revoked or
+  ended session is unauthorized, including when an otherwise unexpired token
+  remains in an `HttpOnly` cookie. An HS256 or unsigned token is unauthorized.
+  When the published key set cannot be fetched and none is cached, the token
+  is unauthorized.
+- If the API cannot complete that bounded account read because its
   database connection, pool acquisition, or statement times out, every
   authenticated endpoint fails closed with `503
   auth_session_verification_unavailable`. Clients must keep the user on the
@@ -3136,13 +3108,12 @@ revokes provider tokens, and deletes the auth user. A retry resumes the same run
 
 **Who may call it.** Every other route refuses a person whose run is in flight
 (the account is locked). This route alone accepts them, so a retry resumes
-their own run: GoTrue refuses a banned account's token, so the API verifies it
-itself (signature against the project's JWKS, or `SUPABASE_JWT_SECRET` for
-HS256; expiry; audience; `exp`, `sub` and `session_id` must all be present),
-then requires a live `auth.sessions` row for its session that belongs to its
-subject (live: not past its `not_after`, GoTrue's session time-box, when one is
-set), a run in flight for that subject, and a subject that is not a
-placeholder. Anything else is `401`. Anyone not locked goes through the usual session check. The route
+their own run. The token and the account are checked as on every route
+(signature against the project's published key; expiry; audience; `exp`,
+`sub` and `session_id` must all be present; a live `auth.sessions` row for its
+session that belongs to its subject, not past its `not_after`). The run bans
+the account, and the ban does not close this route. A placeholder is always
+`401`. Anyone not locked signs in as on every route. The route
 is rate limited per account per API worker (6 a minute, `429 too_many_requests`
 with `Retry-After`; N workers permit up to 6N).
 
@@ -5188,8 +5159,8 @@ runs, so only backtest decisions appear there.
 A free calculation is a declared tool that is local, never confirmed, makes no
 external call and has editable fields (`argus.domain.calculations`). Each is
 exactly four artifacts: its `ToolDeclaration`, its compute function, its tests
-and its presenter, and each registers a decision kernel of the same name in
-`argus.domain.computations` that calls the declaration's one compute function.
+and its presenter. The retired rerun route used a decision kernel that called
+the declaration's one compute function.
 Its computed answer declares `{"kind": <tool name>, "inputs": <the card's
 arguments>}` in `metadata.computation` for each of its cards, derived from the
 cards by the marker owner.
@@ -10179,19 +10150,23 @@ accept path recorded.
   (`waiting_count`) gives both this `count` and `held_count` in GET
   `/api/v1/whatsapp/link`. The item
   lasts one waiting run, from a file held while none waited until none waits,
-  and `id` is that run's first held file. It is unread when the run starts; a
-  run that only grows or shrinks keeps its reading. A run sorts by its first
-  file's `held_at`, an invitation by the time it was sent.
+  and `id` is the newest waiting file, so it changes when a file arrives. A
+  reading names the newest waiting file it read. The item is unread while its
+  newest waiting file arrived after that file: a file that arrives makes it
+  unread again, and a file that is assigned or expires does not. A run sorts
+  by its first file's `held_at`, an invitation by the time it was sent.
 - POST `/api/v1/business/notifications/read` takes `{ids: [<notice id>]}`
   and marks those of the caller's live notices read. It returns
   `{updated: <count newly read>}`. A replay keeps the first reading time. An id
-  that is not one of the caller's live notices changes nothing.
+  that is not one of the caller's live notices changes nothing. A reading of
+  the WhatsApp item only moves forward: a late request that names an older
+  file never replaces a reading of a newer one.
 - `CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED` defaults false. One availability function
   owns `notifications_available` in `GET /api/v1/business/spaces`, the route
   guards and the event writers. Disabled routes answer 404 before authentication
   and writers perform no writes. Responses use `Cache-Control: no-store`. The
   read state is a `business_notifications` row per person and invitation, and
-  a `whatsapp_held_notice_reads` row per person naming the run they read.
+  a `whatsapp_held_notice_reads` row per person naming the held file they read.
   Enabled writers mirror pending senders for every active owner into that
   table. Invitation rows are read marks only. No route lists sender rows.
   A writer failure logs a safe classification and never fails the source action.
@@ -10710,7 +10685,7 @@ accept path recorded.
   Upload domain failures log only HTTP status, domain code and exception type;
   source bytes, filenames, identifiers and exception messages are excluded.
 - GET `/api/v1/business/receipts?view=inbox|all` returns `{items:
-  ReceiptSummary[]}`, newest first. `inbox` leaves out `confirmed` and
+  ReceiptSummary[], activity, due_at}`, newest first. `inbox` leaves out `confirmed` and
   `dismissed`. Neither view lists a `dismissed` receipt with no deleted mark.
   `channel` is `whatsapp` for a document that WhatsApp intake
   captured for the scope's destination, `email` for a document whose earliest
@@ -10726,21 +10701,30 @@ accept path recorded.
   with a new `ETag` once something did. The version is opaque. One owner
   derives it (`argus.domain.business.list_version`) in one statement over the
   records' own change marks (count, newest change time and version sum per
-  table), so no writer keeps a counter. It reads
-  `financial_source_connections`, `financial_document_extractions`,
-  `financial_import_events`, `business_action_receipts`,
-  `business_email_deliveries`, `business_email_address_events`, the caller's
-  `business_receipt_read_states`, `business_receipt_reading_consents`,
-  `business_document_settlements`, `business_dgii_export_lines` and
-  `business_document_purges`, all for the one Business. It also names the
-  person and their capabilities, and a five-minute window, so a state that
-  moves with the clock is never held longer than that. The version is read
-  before the page is built: a write that lands in between shows as a change on
-  the next check. The web checks every 15 s (5 s while a receipt is being
-  read), never from a hidden tab, and backs off after failures; Bandeja and
-  Registros both follow that one check. The in-memory app keeps no change
-  marks and derives the version from the answer itself. `ETag` is in the CORS
-  exposed headers.
+  table), so no writer keeps a counter. `LIST_VERSION_TABLES` in that module
+  names every table it reads, all for the one Business, and the caller's own
+  `business_receipt_read_states`. Each grant is hashed with its person's
+  profile name and account email, since rows name people live from both. The
+  mark also names the leases live now, so a read whose lease ends moves it. The version also names the person and
+  their capabilities, and `due_at`: the next moment the lists change with the
+  clock alone. That is the earliest of a grant that expires (names and reading
+  consent follow live grants), the end of a deleted document's restore window
+  (7 days), and the start of the next Business day (America/Santo_Domingo).
+  The version changes only by a write, a lease that ends or once `due_at`
+  passes. A lease end is no `due_at`: every renewal would be a new version, and
+  the web checks every 5 s while a read runs. The in-memory
+  app keeps no change marks, derives the version from the answer itself and
+  sends `due_at: null`. The version is read before the page is built: a write
+  that lands in between shows as a change on the next check. The web checks
+  every 15 s (5 s while a receipt is being read), and at `due_at` when that
+  comes first, never from a hidden tab, and backs off after failures. Bandeja,
+  Registros and an open record that is still reading follow that one check.
+  The web counts a change whenever it takes a version other than the one it
+  held, also from its own list read. A screen's rows stand for the count when
+  their read began, or for the version their answer names, and the screen
+  reads again while they may miss a counted change. A record opened from
+  its link runs the check too, without loading the lists. `ETag` is in the
+  CORS exposed headers.
 - GET `/api/v1/business/receipts/{id}` returns a `ReceiptDetail`. The summary, detail and
   search hit include the same nullable `title`, including before a draft exists. `version` is
   the import event's version, and `0` while there is no purchase to review.

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useBusiness } from "./BusinessWorkspace";
+import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
 import { takeTitleFocus } from "./bandeja-order";
 import { useDelayedPending } from "./business-skeletons";
 import type { DossierTab } from "./dossier-attention";
@@ -154,20 +154,39 @@ export default function ReceiptReviewFrame({ recordId, back, title, status, plac
   );
 }
 
+/** A record's open tab: `picked` is the person's choice, and null until they make one. */
+export type DossierTabs = { tab: DossierTab; picked: DossierTab | null; setTab: (tab: DossierTab) => void };
+
+/**
+ * The one owner of a record's open tab. The loading frame, the read view and the prepared record replace each
+ * other under it, so a tab the person tapped on one is the open tab of the next. Until they tap, a record opened
+ * from a note or a supporting file opens on Detalles and any other on General; opening it that way again drops the choice.
+ */
+export function useDossierTab(detailsCard?: DossierDetailsCard): DossierTabs {
+  const { panel } = useBusiness();
+  const [picked, setTab] = useState<DossierTab | null>((panel?.kind === "receipt" || panel?.kind === "draft") && panel.dossierTab || null);
+  const [entry, setEntry] = useState(panel);
+  if (entry !== panel) {
+    setEntry(panel);
+    if (detailsCard) setTab(null);
+  }
+  return { tab: picked ?? (detailsCard ? "detalles" : "general"), picked, setTab };
+}
+
 /**
  * The dossier while its record loads: the Leyendo frame with nothing known yet. A title bar, the tabs, the
  * cards of label and value bars, and the document pane; no status, no footer. A fast load shows nothing.
+ * It shows General until the person picks a tab, and its caller keeps that pick for the record that arrives.
  */
-export function DossierLoading({ recordId, back, children }: { recordId: string; back: "inbox" | "transactions"; children?: ReactNode }) {
+export function DossierLoading({ recordId, back, picked, onTab, children }: { recordId: string; back: "inbox" | "transactions"; picked: DossierTab | null; onTab: (tab: DossierTab) => void; children?: ReactNode }) {
   const shown = useDelayedPending(true);
-  const [tab, setTab] = useState<DossierTab>("general");
   if (!shown) return null;
   return <ReceiptReviewFrame
     recordId={recordId}
     back={back}
     title={null}
-    tab={tab}
-    onTab={setTab}
+    tab={picked ?? "general"}
+    onTab={onTab}
     tabs={[
       { key: "general", content: <>{children}<DossierReadFields wait="loading" /></> },
       { key: "detalles", content: null },

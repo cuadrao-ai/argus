@@ -50,6 +50,7 @@ from argus.api.personalization_memory_schemas import (
     RetrievedMemoryOut,
 )
 from argus.api.schemas import User
+from argus.domain.brand import BRAND_NAME
 from argus.memory.contracts import (
     MemoryCandidateDraft,
     MemoryEdit,
@@ -75,7 +76,7 @@ def _assessed_or_problem(request: Request, content: str) -> SensitivityAssessmen
             status_code=503,
             code="memory_assessment_unavailable",
             title="Memory Assessment Unavailable",
-            detail="Argus could not review that content right now. Try again.",
+            detail=f"{BRAND_NAME} could not review that content right now. Try again.",
         )
     return assessment
 
@@ -86,7 +87,7 @@ def _restricted_content_problem(request: Request):
         status_code=400,
         code="memory_sensitivity_restricted",
         title="Content Not Storable",
-        detail="Argus keeps sensitive details out of memory.",
+        detail=f"{BRAND_NAME} keeps sensitive details out of memory.",
     )
 
 

@@ -38,6 +38,8 @@ import {
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
 import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
+import { BUSINESSES, createReadCache } from "@/lib/read-cache";
+import { ReadCacheContext, useReadCache } from "./read-cache-context";
 import { responsiveLayoutSnapshot, subscribeResponsiveLayout } from "@/lib/responsive-layout";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { recordList, shownScreen } from "./record-tray";
@@ -75,12 +77,13 @@ import { AmountsToggle } from "./foundation/AmountsToggle";
 import BusinessNotifications from "./foundation/BusinessNotifications";
 import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
-import { afterListCheck, useReceiptInboxRefresh } from "./useReceiptInboxRefresh";
+import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } from "./useReceiptInboxRefresh";
 import { useBusinessSearch } from "./useBusinessSearch";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
 import type { RefreshOutcome } from "@/components/ui/pull-to-refresh";
 import type { RecordsFocus } from "./transacciones/records-focus";
+import type { DossierTab } from "./dossier-attention";
 import { useEmailDeliveries } from "./useEmailDeliveries";
 import { emailDeliveriesNeedRefresh, type BusinessEmailDelivery } from "@/lib/business-email";
 import { canEnterBusiness } from "@/lib/business-privacy-notice";
@@ -106,9 +109,9 @@ export type BusinessPanelState =
   | { kind: "expense"; expenseId: string; detailsCard?: DossierDetailsCard }
   // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Equipo y accesos.
   | { kind: "business"; tab?: BusinessTab }
-  // `list` is the screen behind the dossier and the screen it closes to.
-  | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard }
-  | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard }
+  // `list` is the screen behind the dossier and the screen it closes to. `dossierTab` is the tab the person tapped while the record resolved from its own id.
+  | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
+  | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
   // An email that brought no receipt, or the one a receipt arrived in; it opens beside the Bandeja.
   | { kind: "email"; emailId: string };
 
@@ -126,6 +129,8 @@ type Records = {
   receiptActivity?: ReceiptActivityCounts | null;
   /** The version of the Business's lists that `inbox` and `receiptActivity` came with; the change check sends it back. Null until the server names one. */
   listVersion?: string | null;
+  /** The `due_at` that came with `listVersion`. */
+  listDueAt?: string | null;
   /** Counts the times the change check brought something new; a list that follows it reads itself again. */
   listChanges?: number;
   /** Counts every answered change check, also the ones that brought nothing; a list whose own read failed asks again on it. */
@@ -533,10 +538,13 @@ function BusinessWorkspaceContent({
   const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !closedAccess;
   const awaitsBusiness = closedAccess || noBusiness || (source.mode === "live" && !chosenGrant && directoryStatus === "loading");
 
+  // A write that ends here keeps its own answer after this call: the call empties what was kept before it.
+  const readCache = useReadCache();
   const reload = useCallback(() => {
+    readCache.invalidate(BUSINESSES);
     setDirectoryStatus("loading");
     setRevision((value) => value + 1);
-  }, []);
+  }, [readCache]);
   const [reloadWaits] = useState(createReloadWaits);
   useEffect(() => reloadWaits.committed(revision), [reloadWaits, revision]);
   const refresh = useCallback(() => {
@@ -598,7 +606,7 @@ function BusinessWorkspaceContent({
     ]))
       .then(([workspace, overview, page]) => {
         if (cancelled) return;
-        setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, inbox: page.items, receiptActivity: page.activity, listVersion: "version" in page ? page.version : null, error: false, serverReference: null, failureReference: null }));
+        setRecords((current) => ({ ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, error: false, serverReference: null, failureReference: null }));
         reloadWaits.answered("records", revision, true);
       })
       .catch((error: unknown) => {
@@ -655,14 +663,15 @@ function BusinessWorkspaceContent({
 
   useReceiptInboxRefresh({
     source,
-    active: !awaitsBusiness && !onRecord && bridge?.currentView !== "chat",
+    active: !awaitsBusiness && bridge?.currentView !== "chat",
     reading: !awaitsBusiness && !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
     businessKey: chosenGrant,
     known: records.listVersion ?? null,
+    due: records.listDueAt ?? null,
     epoch: revision,
     onRefresh: (page) => {
+      setRecords((value) => (onRecord ? afterVersionCheck : afterListCheck)(value, page));
       if (onRecord) return;
-      setRecords((value) => afterListCheck(value, page));
       // A long read outlasts the email poll; each receipt refresh asks again while an email is still moving.
       if (emailDeliveries.items && !emailDeliveries.refreshing && emailDeliveriesNeedRefresh(emailDeliveries.items)) emailDeliveries.refresh();
     },
@@ -936,6 +945,7 @@ function BusinessWorkspaceContent({
 
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
   const [access, setAccess] = useState<WorkspaceAccess>("open");
+  const [readCache] = useState(createReadCache);
   useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
     // A later answer from the same retired screen cannot replace its first refusal.
     setAccess(current => current === "open" ? (kind === "business_closed" ? "closed" : "removed") : current);
@@ -944,8 +954,9 @@ export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; c
     if (access !== "open") {
       clearToasts();
       clearTitleFocusUnless();
+      readCache.clear();
     }
-  }, [access]);
+  }, [access, readCache]);
   if (access === "account_refused") return <main className="flex min-h-dvh items-center justify-center p-6"><BusinessClosedNotice /></main>;
   if (access === "removed") return <RemovedMemberScreen onReturn={() => {
     window.history.replaceState(null, "", window.location.pathname);
@@ -953,6 +964,6 @@ export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; c
     setAccess("open");
   }} />;
   // Changing access retires every list, open drawer and search, including their pending reads.
-  return <BusinessReviewShortcutsProvider><BusinessWorkspaceContent key={access} {...props} closedAccess={access === "closed"} setAccess={setAccess} /></BusinessReviewShortcutsProvider>;
+  return <ReadCacheContext.Provider value={readCache}><BusinessReviewShortcutsProvider><BusinessWorkspaceContent key={access} {...props} closedAccess={access === "closed"} setAccess={setAccess} /></BusinessReviewShortcutsProvider></ReadCacheContext.Provider>;
 }
 

@@ -35,4 +35,4 @@ def test_legacy_rows_keep_read_compatibility_without_write_routes() -> None:
     assert "strategy_id: str | None = None" in schemas
     assert "from public.strategies as strategy" in history_reader
     assert "from public.collections as collection" in history_reader
-    assert "def get_strategy(" in gateway
+    assert "def get_strategy(" not in gateway

@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.main import app
 from argus.api.schemas import ProfilePatch, User
 from argus.domain.supabase_gateway import SupabaseGateway
@@ -84,7 +85,7 @@ def test_a_new_profile_is_created_without_a_theme() -> None:
         data=[_row("user-9")]
     )
     gateway = SupabaseGateway(client=client)
-    gateway.private_alpha_role_for_email = MagicMock(return_value="user")
+    gateway.private_alpha_entry = MagicMock(return_value=AllowlistEntry("user", disabled=False))
     gateway.get_user = MagicMock(return_value=None)
 
     gateway.get_or_create_profile_for_auth_user({"id": "user-9", "email": "a@b.c"})

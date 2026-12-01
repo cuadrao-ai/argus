@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
@@ -10,17 +11,25 @@ from loguru import logger
 
 from argus.api import state as api_state
 from argus.api.account_access import (
-    permanent_account_access_allowed,
+    AdmissionPolicy,
+    account_context,
     registered_account_context,
     store_account_context,
 )
-from argus.api.auth_sessions import (
-    AuthSessionVerificationUnavailable,
-    auth_session_is_active,
-)
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
+from argus.api.request_identity import (
+    AccountFactsUnavailable,
+    Admitted,
+    DeletionRequester,
+    Door,
+    Refused,
+    resolve_identity,
+)
 from argus.api.schemas import User
+from argus.api.server_timing import AUTH, AUTH_RENEW, timed
+from argus.domain.brand import BRAND_NAME
+from argus.domain.supabase_gateway import apply_profile_repair
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -166,8 +175,8 @@ def private_alpha_access_problem(request: Request) -> HTTPException:
         code="private_alpha_access_required",
         title="Private Alpha Access",
         detail=(
-            "Argus is in private alpha right now. Use the email that was "
-            "invited, or ask the Argus team for access."
+            f"{BRAND_NAME} is in private alpha right now. Use the email that was "
+            f"invited, or ask the {BRAND_NAME} team for access."
         ),
     )
 
@@ -290,6 +299,11 @@ def mock_auth_enabled() -> bool:
 
 
 def current_user(request: Request) -> User:
+    with timed(request, AUTH):
+        return signed_in_user(request, Door.APP)
+
+
+def signed_in_user(request: Request, door: Door) -> User:
     if mock_auth_enabled():
         if api_state.supabase_gateway is not None:
             try:
@@ -303,7 +317,8 @@ def current_user(request: Request) -> User:
         store_account_context(request, registered_account_context(user.id))
         return user
 
-    if api_state.supabase_gateway is None:
+    gateway = api_state.supabase_gateway
+    if gateway is None:
         raise problem(
             request,
             status_code=500,
@@ -314,7 +329,8 @@ def current_user(request: Request) -> User:
 
     token = request_access_token(request)
     try:
-        token = renew_browser_token(request, api_state.supabase_gateway, token)
+        with timed(request, AUTH_RENEW):
+            token = renew_browser_token(request, gateway, token)
     except Exception:
         raise problem(
             request,
@@ -333,90 +349,67 @@ def current_user(request: Request) -> User:
             detail="Missing or invalid Authorization header or session cookie.",
         )
 
-    try:
-        auth_user = api_state.supabase_gateway.get_auth_user_from_token(token)
-    except Exception:
-        raise problem(
-            request,
-            status_code=401,
-            code="unauthorized",
-            title="Unauthorized",
-            detail="Invalid or expired access token.",
-        ) from None
+    identity = _identity(request, gateway, token, door)
+    if isinstance(identity, DeletionRequester):
+        request.state.account_deletion_started = True
+        # Only the id is used: the run already holds everything else it needs.
+        now = datetime.now(timezone.utc)
+        return User(id=str(identity.user_id), email=None, created_at=now, updated_at=now)
 
-    if auth_user.get("is_anonymous") is True:
-        raise problem(
-            request,
-            status_code=401,
-            code="unauthorized",
-            title="Unauthorized",
-            detail="A registered account is required.",
-        )
+    user = _profile(gateway, identity)
+    store_account_context(
+        request, registered_account_context(user.id, standing=identity.standing)
+    )
+    return user
 
-    auth_user_id = str(auth_user.get("id") or "")
+
+def _profile(gateway: Any, identity: Admitted) -> User:
+    if identity.profile is None:
+        return gateway.get_or_create_profile_for_auth_user(identity.as_auth_user())
+    return apply_profile_repair(
+        gateway, User.model_validate(identity.profile), identity.email, identity.admin
+    )
+
+
+def _identity(
+    request: Request, gateway: Any, token: str, door: Door
+) -> Admitted | DeletionRequester:
     try:
-        # Also false for an account-deletion placeholder (banned with no
-        # sessions, so defense in depth) and for a person whose deletion run
-        # is in flight: that account is locked until the run finishes. Only
-        # POST /account/delete accepts the latter, to resume its own run
-        # (argus.api.account_deletion_auth).
-        session_is_active = auth_session_is_active(
-            database_url=api_state.DATABASE_URL,
-            token=token,
-            user_id=auth_user_id,
+        identity = resolve_identity(
+            request, gateway, token, door, AdmissionPolicy.from_settings()
         )
-    except AuthSessionVerificationUnavailable:
+    except AccountFactsUnavailable:
         raise problem(
             request,
             status_code=503,
             code="auth_session_verification_unavailable",
             title="Session Verification Unavailable",
-            detail="Argus could not verify this session. Please try again.",
+            detail=f"{BRAND_NAME} could not verify this session. Please try again.",
         ) from None
-    if not session_is_active:
+    if isinstance(identity, Refused) and identity.reason == "not_admitted":
+        raise private_alpha_access_problem(request)
+    if isinstance(identity, Refused):
         raise problem(
             request,
             status_code=401,
             code="unauthorized",
             title="Unauthorized",
-            detail="Invalid or expired access token.",
+            detail=(
+                "A registered account is required."
+                if identity.registered_account_required
+                else "Invalid or expired access token."
+            ),
         )
-
-    from argus.api.business_spaces import business_access
-
-    auth_email = str(auth_user.get("email") or "")
-    if not permanent_account_access_allowed(
-        api_state.supabase_gateway, auth_email, business_access()
-    ):
-        raise private_alpha_access_problem(request)
-
-    user = api_state.supabase_gateway.get_or_create_profile_for_auth_user(auth_user)
-    store_account_context(request, registered_account_context(user.id))
-    return user
+    return identity
 
 
-def standing_account(user: User) -> bool:
-    """The caller is admitted by the allowlist or by open sign-up, not only by a
-    Business invitation or grant. Only starting a new Business requires standing. True
-    while ``CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`` is off, when a Business
-    admits no one and the gate alone decides."""
-
-    from argus.domain.business.config import business_invite_admission_enabled
-
-    if (
-        not business_invite_admission_enabled()
-        or mock_auth_enabled()
-        or api_state.supabase_gateway is None
-    ):
-        return True
-    return permanent_account_access_allowed(
-        api_state.supabase_gateway, user.email or "", None
-    )
+def standing_account(request: Request) -> bool:
+    return account_context(request).standing
 
 
 def require_standing_account(
     request: Request,
     user: User = Depends(current_user),  # noqa: B008
 ) -> None:
-    if not standing_account(user):
+    if not standing_account(request):
         raise private_alpha_access_problem(request)

@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import type { BusinessSetupStep } from "@/lib/business-setup-api";
 import { useBusiness } from "../BusinessWorkspace";
 import { canManageBusiness } from "../business-ui";
+import { useBusinessCache } from "../read-cache-context";
+
+const SETUP = ["setup"];
 
 type Loaded = { business: string; steps: readonly BusinessSetupStep[] | null };
 
@@ -17,16 +20,19 @@ export function useBusinessSetup(): readonly BusinessSetupStep[] | null {
   const allowed = canManageBusiness(chosen);
   const business = `${chosen?.space_id ?? "none"}:${chosen?.grant_id ?? "own"}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const cache = useBusinessCache(source);
   useEffect(() => {
     if (!allowed || !source.setup) return;
     const controller = new AbortController();
+    const keep = cache.begin<readonly BusinessSetupStep[]>(SETUP);
     source.setup(controller.signal).then(
-      (setup) => { if (!controller.signal.aborted) setLoaded({ business, steps: setup.steps }); },
+      (setup) => { if (!controller.signal.aborted) { keep(setup.steps); setLoaded({ business, steps: setup.steps }); } },
       () => { if (!controller.signal.aborted) setLoaded({ business, steps: null }); },
     );
     return () => controller.abort();
-  }, [allowed, source, business, revision]);
-  return allowed && loaded?.business === business ? loaded.steps : null;
+  }, [allowed, source, business, revision, cache]);
+  if (!allowed || !source.setup) return null;
+  return loaded?.business === business ? loaded.steps : cache.kept<readonly BusinessSetupStep[]>(SETUP) ?? null;
 }
 
 /** Setup is open while a required step is not done. */

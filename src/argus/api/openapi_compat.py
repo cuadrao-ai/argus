@@ -25,10 +25,9 @@ import copy
 import json
 from typing import Any
 
-from argus.api.ops_contract import (
-    ACCESS_REQUEST_APPROVE_PATH,
-    REQUESTED_SIGNUP_DENIAL_PATH,
-)
+from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS
+from argus.domain.brand import BRAND_NAME
 
 API_PREFIX = "/api/v1"
 
@@ -38,7 +37,6 @@ EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("get", "/health"),
         ("get", "/internal/readiness"),
-        ("post", ACCESS_REQUEST_APPROVE_PATH),
         ("post", REQUESTED_SIGNUP_DENIAL_PATH),
         ("post", "/api/v1/dev/reset"),
     }
@@ -64,12 +62,24 @@ _AUTH_SESSION_UNAVAILABLE_COMPONENT = {
                 ),
                 "title": "Session Verification Unavailable",
                 "status": 503,
-                "detail": "Argus could not verify this session. Please try again.",
+                "detail": f"{BRAND_NAME} could not verify this session. Please try again.",
                 "code": "auth_session_verification_unavailable",
                 "request_id": "req_123",
             },
         }
     },
+}
+
+_SERVER_TIMING_HEADER = {
+    "description": (
+        "On every response except `GET /health`. Durations in milliseconds, "
+        f"nothing else: `{AUTH}` is the sign-in check, with "
+        + ", ".join(f"`{step}`" for step in AUTH_STEPS)
+        + f" for the steps that ran; `{APP}` is the time to the response "
+        f"headers minus `{AUTH}`."
+    ),
+    "schema": {"type": "string"},
+    "example": f"{AUTH};dur=83.2, {AUTH_STEPS[1]};dur=50.1, {APP};dur=41.9",
 }
 
 HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
@@ -138,6 +148,9 @@ def customize_openapi_document(document: dict[str, Any]) -> dict[str, Any]:
     if amount is not None:
         amount["description"] = _CREATE_ACCOUNT_AMOUNT
     schemas["Error"] = copy.deepcopy(ERROR_COMPONENT)
+    spec["components"].setdefault("headers", {})["Server-Timing"] = copy.deepcopy(
+        _SERVER_TIMING_HEADER
+    )
     responses_components = spec["components"].setdefault("responses", {})
     responses_components["AuthSessionVerificationUnavailable"] = copy.deepcopy(
         _AUTH_SESSION_UNAVAILABLE_COMPONENT
@@ -161,7 +174,7 @@ def customize_openapi_document(document: dict[str, Any]) -> dict[str, Any]:
             "Too many access request attempts. Please wait before trying again."
         )
         responses["503"] = _error_response(
-            "Argus could not record this access request. Please try again."
+            f"{BRAND_NAME} could not record this access request. Please try again."
         )
 
     for path, path_item in spec.get("paths", {}).items():

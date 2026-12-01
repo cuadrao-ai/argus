@@ -92,7 +92,6 @@ def _client(mock_gateway) -> Iterator[TestClient]:  # noqa: ANN001
     reset_apple_capture_limiter_for_tests()
     with (
         patch.object(api_state, "supabase_gateway", mock_gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as test_client,
     ):
         yield test_client
@@ -119,14 +118,16 @@ def apple(client, key) -> FakeApple:  # noqa: ANN001
     return fake
 
 
-def test_flag_off_is_404_before_authentication(surface_env, gateway, monkeypatch) -> None:  # noqa: ANN001, F811
+def test_flag_off_is_404_before_authentication(
+    surface_env, gateway, signed_in, monkeypatch  # noqa: ANN001, F811
+) -> None:
     monkeypatch.delenv(FLAG, raising=False)
     for test_client in _client(gateway):
         response = test_client.post(URL, json={"authorization_code": "c"})
         assert response.status_code == 404
         assert response.json() == {"detail": "Not Found"}
         assert apple_credentials_service() is None
-    gateway.get_auth_user_from_token.assert_not_called()
+    assert signed_in.calls == 0
 
 
 @pytest.mark.parametrize(
@@ -142,6 +143,7 @@ def test_flag_off_is_404_before_authentication(surface_env, gateway, monkeypatch
 def test_flag_off_gates_before_the_body_is_read(
     surface_env,  # noqa: F811
     gateway,  # noqa: F811
+    signed_in,
     monkeypatch,
     path,
     content,
@@ -155,7 +157,7 @@ def test_flag_off_gates_before_the_body_is_read(
         assert response.status_code == 404
         assert response.json() == {"detail": "Not Found"}
         assert response.headers.get("x-request-id")
-    gateway.get_auth_user_from_token.assert_not_called()
+    assert signed_in.calls == 0
 
 
 def test_flag_on_still_validates_the_body(client, apple) -> None:  # noqa: ANN001

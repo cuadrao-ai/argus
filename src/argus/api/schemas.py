@@ -876,7 +876,7 @@ class AccessRequestAccepted(BaseModel):
     accepted: Literal[True]
 
 
-class AccessApprovalRequest(BaseModel):
+class RequestedSignupDenialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     email: str = Field(min_length=3, max_length=320)
@@ -893,12 +893,6 @@ class AccessApprovalRequest(BaseModel):
         ):
             raise ValueError("invalid_email")
         return normalized
-
-
-class AccessApprovalResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    approved: Literal[True] = True
 
 
 class SuccessResponse(BaseModel):

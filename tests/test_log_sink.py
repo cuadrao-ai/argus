@@ -25,7 +25,6 @@ fake = Faker()
 _SENTINEL_SECRET = "SENTINEL_LOCAL_SECRET_VALUE_682"
 _OPS_SCRIPT_MODULES = (
     "scripts.ops.cleanup_expired_guest_workspaces",
-    "scripts.ops.release_expired_access_welcome_claims",
 )
 
 
@@ -162,18 +161,6 @@ def test_argus_package_import_installs_safe_handler() -> None:
     import argus
 
     importlib.reload(argus)
-    _assert_handlers_are_safe()
-
-
-def test_perplexity_client_import_uses_package_logging_owner() -> None:
-    logger.remove()
-    logger.add(sys.stderr)
-    import argus
-
-    importlib.reload(argus)
-    from argus.domain.research.perplexity_agent import PerplexityAgentClient
-
-    assert PerplexityAgentClient is not None
     _assert_handlers_are_safe()
 
 

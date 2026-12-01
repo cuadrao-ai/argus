@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.main import app
 from argus.domain.supabase_gateway import SupabaseGateway
 from faker import Faker
@@ -27,8 +28,7 @@ def _signup_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def gateway(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     gateway = MagicMock(spec=SupabaseGateway)
-    gateway.private_alpha_email_allowed.return_value = True
-    gateway.private_alpha_email_disabled.return_value = False
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
     return gateway
 
@@ -123,10 +123,10 @@ def test_denied_and_failed_signups_send_no_notice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
-    gateway.private_alpha_email_disabled.return_value = True
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=True)
     denied = _signup(fake.unique.email())
 
-    gateway.private_alpha_email_disabled.return_value = False
+    gateway.private_alpha_entry.return_value = None
     gateway.signup.side_effect = RuntimeError("provider down")
     failed = _signup(fake.unique.email())
 

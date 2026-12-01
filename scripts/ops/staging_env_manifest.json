@@ -33,7 +33,7 @@
           "kind": "secret",
           "keep_current": true,
           "production": {
-            "enter": "the email provider SMTP key that sends approval, transfer and close emails"
+            "enter": "the application SMTP key for feedback and transactional email"
           }
         },
         {
@@ -887,22 +887,14 @@
           "production": {
             "value": "us"
           }
-        },
-        {
-          "name": "SUPABASE_JWT_SECRET",
-          "kind": "secret",
-          "production_only": true,
-          "production": {
-            "not_set": true
-          },
-          "local": {
-            "enter": "the selected local store"
-          }
         }
       ],
       "remove": [
         {
           "name": "CUADRAO_BUSINESS_PILOT_ENABLED"
+        },
+        {
+          "name": "SUPABASE_JWT_SECRET"
         }
       ],
       "hold": [

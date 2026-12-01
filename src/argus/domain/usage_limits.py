@@ -9,6 +9,8 @@ from typing import Any, Protocol
 
 from loguru import logger
 
+from argus.domain.brand import BRAND_NAME
+
 
 class QuotaExceededError(Exception):
     pass
@@ -25,7 +27,7 @@ REGISTERED_DAILY_TURN_CEILING_ENV = "CUADRAO_REGISTERED_DAILY_TURN_CEILING"
 REGISTERED_DAILY_RESEARCH_CEILING_ENV = "ARGUS_REGISTERED_DAILY_RESEARCH_CEILING"
 COMPUTE_TURN_CEILING_DETAIL = "Too many conversation turns today."
 COMPUTE_CLAIM_UNAVAILABLE_DETAIL = (
-    "Argus could not start this turn. Please try again."
+    f"{BRAND_NAME} could not start this turn. Please try again."
 )
 COMPUTE_CLAIM_UNAVAILABLE_RETRY_AFTER_SECONDS = 15
 

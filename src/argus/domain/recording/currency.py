@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from babel.numbers import get_currency_precision
 
+from argus.domain.brand import BRAND_NAME
 from argus.domain.home_country import currency_codes
 from argus.domain.recording.errors import RecordingInputError
 
@@ -67,7 +68,8 @@ def parse_minor_units(text: str, currency: str) -> int:
     minor = int(whole) * 10**digits + int(fraction.ljust(digits, "0") or "0")
     if minor > MAX_MINOR_UNITS:
         raise RecordingInputError(
-            "amount_out_of_range", f"{text!r} exceeds the largest amount Argus can record"
+            "amount_out_of_range",
+            f"{text!r} exceeds the largest amount {BRAND_NAME} can record",
         )
     return -minor if negative else minor
 

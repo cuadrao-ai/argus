@@ -39,7 +39,7 @@ class MemoryApiHarness:
 
 
 @pytest.fixture
-def memory_api(monkeypatch: pytest.MonkeyPatch):
+def memory_api(monkeypatch: pytest.MonkeyPatch, signed_in):  # noqa: ANN001
     from unittest.mock import MagicMock
 
     from argus.api import state as api_state
@@ -72,34 +72,22 @@ def memory_api(monkeypatch: pytest.MonkeyPatch):
             updated_at=now,
         )
 
-    def _auth_user(token: str) -> dict[str, Any]:
-        if token == ANONYMOUS_TOKEN:
-            return {"id": ANONYMOUS_USER_ID, "email": None, "is_anonymous": True}
-        if token == REGISTERED_TOKEN:
-            return {
-                "id": REGISTERED_USER_ID,
-                "email": REGISTERED_EMAIL,
-                "is_anonymous": False,
-            }
-        raise ValueError("unknown test token")
+    signed_in.add(ANONYMOUS_TOKEN, user_id=ANONYMOUS_USER_ID, email=None, anonymous=True)
+    signed_in.add(REGISTERED_TOKEN, user_id=REGISTERED_USER_ID, email=REGISTERED_EMAIL)
 
     gateway = MagicMock(spec=SupabaseGateway)
-    gateway.get_auth_user_from_token.side_effect = _auth_user
     gateway.get_or_create_profile_for_auth_user.side_effect = lambda auth_user: _profile(
         str(auth_user["id"]),
         auth_user.get("email"),
     )
-    gateway.private_alpha_email_allowed.return_value = True
-    gateway.private_alpha_email_disabled.return_value = False
+    from argus.api.account_access import AllowlistEntry
+
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     # Exposure default for the harness: a developer-role allowlist row. Role
     # gate tests override this per case.
     gateway.private_alpha_role_for_email.return_value = "developer"
 
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
-    monkeypatch.setattr(
-        "argus.api.dependencies.auth_session_is_active",
-        lambda **kwargs: True,
-    )
 
     configure_memory_service(None)
     configure_sensitivity_classifier(None)

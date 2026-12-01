@@ -30,6 +30,7 @@ import type { FiscalProfile, FiscalProfileSaved } from "@/lib/business-dgii";
 import {referenceCode} from "@/lib/failure-screen";
 import {ReferenceCode} from "@/components/status/ReferenceCode";
 import { SettingsColumns } from "@/components/business-app/foundation/SettingsLayout";
+import { useBusinessCache } from "@/components/business-app/read-cache-context";
 
 const changedEvent = "workspace-preview-profile-changed";
 const emptyStorage = {getItem:()=>null,setItem:()=>{}};
@@ -37,6 +38,7 @@ const emptyStorage = {getItem:()=>null,setItem:()=>{}};
 const storage = () => typeof window === "undefined" ? emptyStorage : window.localStorage;
 type ProfileSection = "appearance" | "identity" | "contact" | "presence" | "invoicing";
 type Selection = {section:ProfileSection|null;trigger?:HTMLElement};
+const FISCAL = ["fiscal-profile"];
 const checklistSection: Record<ProfileChecklistKey,ProfileSection> = {name:"identity",taxId:"identity",legalName:"identity",country:"identity",address:"contact",email:"contact",phone:"contact",website:"presence",description:"presence"};
 
 export default function BusinessProfilePreview() {
@@ -56,7 +58,8 @@ function BusinessProfileContent() {
   const server = useBusinessProfile(businessId,live&&Boolean(businessId),reloadWorkspace);
   const retryProfile=server.retry;
   const refuseProfile=server.refuse;
-  const [fiscal,setFiscal] = useState<FiscalProfile|null>(null);
+  const cache = useBusinessCache(businessSettingsRequest);
+  const [fiscal,setFiscal] = useState<FiscalProfile|null>(() => live && businessId ? cache.kept<FiscalProfile>(FISCAL) ?? null : null);
   const [fiscalFailed,setFiscalFailed] = useState(false);
   const [fiscalReference,setFiscalReference]=useState<string|null>(null);
   const fiscalRequest=useRef<AbortController|null>(null);
@@ -64,18 +67,19 @@ function BusinessProfileContent() {
   const fetchFiscal=useCallback(async<T extends FiscalProfile=FiscalProfile>(options:RequestInit={})=>{
     fiscalRequest.current?.abort();
     const controller=new AbortController();fiscalRequest.current=controller;
+    const keep=options.method?()=>undefined:cache.begin<T>(FISCAL);
     try{
       const value=await businessSettingsRequest<T>("/business/fiscal-profile",{...options,signal:controller.signal});
-      if(!fiscalRefused.current){setFiscal(value);setFiscalFailed(false);}
+      if(!fiscalRefused.current){keep(value);setFiscal(value);setFiscalFailed(false);}
       return value;
     }catch(error){
       if(!controller.signal.aborted){
         setFiscalFailed(true);setFiscalReference(referenceCode(error));
-        if(refuseProfile(error)){fiscalRefused.current=true;setFiscal(null);}
+        if(refuseProfile(error)){fiscalRefused.current=true;cache.forget(FISCAL);setFiscal(null);}
       }
       throw error;
     }
-  },[refuseProfile]);
+  },[refuseProfile,cache]);
   useEffect(()=>{
     if(!live||!businessId||server.refused)return;
     void fetchFiscal().catch(()=>{});
@@ -120,7 +124,7 @@ function BusinessProfileContent() {
     fiscalProfile:async()=>live ? fetchFiscal() : ({name:profile.name,tax_id:taxType && taxValue ? {type:taxType,value:taxValue} : null,legal_name:null,can_edit:canEdit}),
     saveFiscalProfile:async(input:Parameters<typeof saveBusinessProfilePreview>[2],key:string)=>{
       if(!canEdit) throw new Error("permission_denied");
-      if(live){const next=await fetchFiscal<FiscalProfileSaved>({method:"PATCH",headers:{"Idempotency-Key":key},body:JSON.stringify(input)});reloadWorkspace();retryProfile();return next;}
+      if(live){const next=await fetchFiscal<FiscalProfileSaved>({method:"PATCH",headers:{"Idempotency-Key":key},body:JSON.stringify(input)});reloadWorkspace();cache.put(FISCAL,next);retryProfile();return next;}
       saveBusinessProfilePreview(storage(),businessId,input);
       renamePreviewBusiness?.(input.name);
       refresh();
@@ -128,8 +132,8 @@ function BusinessProfileContent() {
     },
     // The registry check and the confirmed legal name are the server's; the local preview has neither.
     lookupRegistry:live ? lookupRegistry : undefined,
-    saveLegalName:live && saveLegalName ? async(input:Parameters<typeof saveLegalName>[0],key:string)=>{const next=await saveLegalName(input,key);setFiscal(next);return next;} : undefined,
-  }),[workspace.source,lookupRegistry,saveLegalName,reloadWorkspace,retryProfile,profile.name,taxType,taxValue,canEdit,businessId,renamePreviewBusiness,refresh,live,fetchFiscal]);
+    saveLegalName:live && saveLegalName ? async(input:Parameters<typeof saveLegalName>[0],key:string)=>{const next=await saveLegalName(input,key);cache.put(FISCAL,next);setFiscal(next);return next;} : undefined,
+  }),[workspace.source,lookupRegistry,saveLegalName,reloadWorkspace,retryProfile,profile.name,taxType,taxValue,canEdit,businessId,renamePreviewBusiness,refresh,live,fetchFiscal,cache]);
   const formContext = useMemo(()=>({...workspace,source:localSource,reload:()=>{}}),[workspace,localSource]);
   const countryLabel = profile.country ? t(`workspace_setup_preview.country_${profile.country.toLowerCase()}`,{defaultValue:profile.country}) : null;
   const labels: Record<ProfileChecklistKey,string> = {
@@ -170,6 +174,7 @@ function BusinessProfileContent() {
   if(factsReady && basicsComplete && checklistVisit === "incomplete")setChecklistVisit("done");
   const done = basicsComplete && checklistVisit === "done";
   const showChecklist = (factsReady || checklistVisit !== "unseen") && !selected && (!basicsComplete || done);
+  const [checklistOpen,setChecklistOpen] = useState(false);
   const checklistHeading = t(done ? "business.settings.profile_checklist_done_placeholder" : "business.settings.profile_finish");
   const checklistHelp: Partial<Record<ProfileChecklistKey,string>> = {
     taxId:t("business.settings.profile_checklist_tax_help_placeholder"),
@@ -213,7 +218,7 @@ function BusinessProfileContent() {
         <div className="rounded-item bg-black/5 p-4 dark:bg-white/5"><div key={done ? "done" : "incomplete"} className={`flex items-center gap-2.5 ${done ? "profile-done" : ""}`}>{done ? <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2f5a49] text-white dark:bg-[#8fcbb0] dark:text-[#13211c]"><Check className="h-3.5 w-3.5"/></span> : null}<h2 id="profile-next-title" className="font-display text-[21px] font-medium">{checklistHeading}</h2></div>{checklistDetails}{checklistRows("basic")}</div>
         <div className="px-4 pb-3 pt-5"><h3 className="text-[16px] font-medium">{optionalHeading}</h3>{checklistRows("additional")}</div>
       </aside> : undefined}
-        compact={showChecklist && !done ? { label: checklistHeading, detail: t("business.settings.profile_progress", { done: basics.filter(item => item.complete).length, total: basics.length }), content: <>{checklistDetails}{checklistRows("basic")}<h3 className="mt-4 text-[16px] font-medium">{optionalHeading}</h3>{checklistRows("additional")}</> } : undefined}
+        compact={showChecklist && !done ? { label: checklistHeading, detail: t("business.settings.profile_progress", { done: basics.filter(item => item.complete).length, total: basics.length }), content: <>{checklistDetails}{checklistRows("basic")}<h3 className="mt-4 text-[16px] font-medium">{optionalHeading}</h3>{checklistRows("additional")}</>, open: checklistOpen, onOpenChange: setChecklistOpen } : undefined}
       />
     </div>
     {selected ? <AdaptivePanel title={selectedTitle} summary={businessContext} headerSize="large" modal={false} width="lg" onClose={close} onBack={isBelowDesktop && selected !== "appearance" ? close : undefined} backLabel={t("business.settings.profile_overview")} closeLabel={t("common.close")} snaps={["full"]} initialSnap="full" returnFocusRef={opener}><div id="profile-section-dossier" style={{padding:isBelowDesktop ? undefined : 20}}>{dossier}{hasEditableForm ? <div ref={setFooterTarget} data-footer-slot="" className="mt-6 border-t border-[#DCE0DA] pt-4 empty:hidden dark:border-white/10" /> : null}</div></AdaptivePanel> : null}

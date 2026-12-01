@@ -7,25 +7,25 @@ subject or no expiry (Marcus #801 re-check S1 and N1)."""
 from __future__ import annotations
 
 import hashlib
-import time
 import uuid
 from contextlib import contextmanager
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import jwt
 import psycopg
 import pytest
-from argus.api import dependencies
 from argus.api import state as api_state
-from argus.api.auth_sessions import auth_session_is_active
+from argus.api.account_access import AdmissionPolicy
 from argus.api.main import app
+from argus.api.request_identity import DeletionRequester, Door, Refused, resolve_identity
 from argus.api.routers import account as account_route
 from argus.api.schemas import User
 from argus.domain.profile_images import business, person
 from argus.observability.posthog_deletion import EventDeletionResult
 from fastapi.testclient import TestClient
 
+from tests.access_token_support import KeySetServer, SigningKey, verifier_for
 from tests.business_cleanup import delete_spaces
 from tests.document_sources_support import LOCAL_STORAGE, source_objects, stored_paths
 from tests.household.financial_fixtures import DSN, NOW
@@ -36,7 +36,6 @@ from tests.test_account_deletion_fk_census_postgres import (
     _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
 )
 from tests.test_account_deletion_postgres import (  # noqa: F401 - fixtures
-    BANNED,
     SqlAuthAdmin,
     _age,
     _locked,
@@ -51,19 +50,34 @@ from tests.test_business_account_deletion_postgres import (
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
 
-SECRET = "test-only-jwt-secret-0123456789abcdef"
+KEY = SigningKey.es256()
 URL = "/api/v1/account/delete"
+SESSION_URL = "/api/v1/auth/session"
 
 
 def _token(sub: str | None, session: str | None, *, exp: bool = True) -> str:
-    claims: dict = {"aud": "authenticated", "role": "authenticated"}
-    if sub is not None:
-        claims["sub"] = sub
-    if session is not None:
-        claims["session_id"] = session
-    if exp:
-        claims["exp"] = int(time.time()) + 600
-    return jwt.encode(claims, SECRET, algorithm="HS256")
+    missing = {"sub": sub is None, "session_id": session is None, "exp": not exp}
+    return KEY.sign(
+        sub=sub or "",
+        session_id=session or "",
+        drop=[claim for claim, gone in missing.items() if gone],
+    )
+
+
+def sign_in_locally(gateway: MagicMock) -> MagicMock:
+    """Point the gateway's token check at KEY and its account read at DSN."""
+    from argus.domain.postgres_history_reader import history_reader_for_database_url
+
+    gateway.token_verifier = verifier_for(KeySetServer([KEY.public_jwk()]))
+    gateway.history_reader = history_reader_for_database_url(DSN)
+    return gateway
+
+
+def _at_the_deletion_door(gateway: MagicMock, token: str) -> object:
+    request = SimpleNamespace(state=SimpleNamespace())
+    return resolve_identity(
+        request, gateway, token, Door.ACCOUNT_DELETION, AdmissionPolicy.from_settings()
+    )
 
 
 def _session(user_id: str) -> str:
@@ -77,38 +91,22 @@ def _session(user_id: str) -> str:
 
 @pytest.fixture
 def route(world, monkeypatch):  # noqa: F811
-    """The API wired to the disposable database, with GoTrue's /user stood in
-    by a mock that refuses what GoTrue refuses: a banned account (the run and
-    every placeholder are banned) or a token with no subject."""
-    placeholders: set[str] = set()
-
-    def gotrue_user(raw):
-        sub = jwt.decode(raw, options={"verify_signature": False}).get("sub")
-        if not sub or sub in BANNED or sub in placeholders:
-            raise RuntimeError("User is banned or token invalid")
-        return {"id": sub, "email": f"{sub}@example.test"}
-
-    gateway = MagicMock()
-    gateway.get_auth_user_from_token.side_effect = gotrue_user
+    """The API wired to the disposable database: tokens signed by KEY, the
+    account facts read from the database."""
+    gateway = sign_in_locally(MagicMock())
     gateway.get_or_create_profile_for_auth_user.side_effect = lambda user, **_: User(
         id=user["id"], email=user["email"], created_at=NOW, updated_at=NOW
     )
     monkeypatch.setenv(account_route.FLAG, "true")
-    monkeypatch.setenv("SUPABASE_JWT_SECRET", SECRET)
     monkeypatch.delenv("CUADRAO_MOCK_AUTH", raising=False)
     monkeypatch.delenv("NEXT_PUBLIC_MOCK_AUTH", raising=False)
     monkeypatch.setattr(api_state, "DATABASE_URL", DSN)
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
-    monkeypatch.setattr(dependencies, "permanent_account_access_allowed", lambda *_: True)
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     account_route._per_account.reset()
     sessions: list[str] = []
     try:
-        yield {
-            "client": TestClient(app),
-            "gateway": gateway,
-            "placeholders": placeholders,
-            "sessions": sessions,
-        }
+        yield {"client": TestClient(app), "gateway": gateway, "sessions": sessions}
     finally:
         account_route._per_account.reset()
         with psycopg.connect(DSN, autocommit=True) as c:
@@ -145,7 +143,7 @@ def test_a_locked_person_retries_and_the_run_finishes(lane, world, route):  # no
     session = _lock(lane, world, route)
     token = _token(a, session)
     # Locked: every other route refuses this session now.
-    assert not auth_session_is_active(database_url=DSN, token=token, user_id=a)
+    assert route["client"].get(SESSION_URL, headers=_bearer(token)).status_code == 401
     admin = SqlAuthAdmin()
     try:
         with patch.object(
@@ -159,7 +157,7 @@ def test_a_locked_person_retries_and_the_run_finishes(lane, world, route):  # no
     assert second.status_code == 200, second.text
     assert second.json() == {"status": "done", "pending": []}
     # The retry was verified locally, never through GoTrue's /user.
-    assert route["gateway"].get_auth_user_from_token.call_count == 1
+    route["gateway"].client.auth.get_user.assert_not_called()
     with psycopg.connect(DSN) as c:
         assert not c.execute("select 1 from auth.users where id=%s", (a,)).fetchone()
         assert not c.execute(
@@ -213,7 +211,6 @@ def test_a_placeholder_never_gets_in(lane, world, route):  # noqa: F811
             " values (%s, %s, %s, 'started')",
             (hashlib.sha256(placeholder.encode()).hexdigest(), placeholder, "test"),
         )
-    route["placeholders"].add(placeholder)
     session = _session(placeholder)
     route["sessions"].append(session)
     try:
@@ -258,23 +255,22 @@ def test_a_token_missing_its_subject_or_expiry_is_refused(lane, world, route, sh
 def test_a_session_past_its_not_after_never_unlocks(lane, world, route):  # noqa: F811
     """Note 6: GoTrue's time-boxed session ends at not_after. The lock door
     is verified locally, so it must refuse an ended session itself."""
-    from argus.api.auth_sessions import deletion_in_flight
-
     session = _lock(lane, world, route)
     token = _token(world["a"], session)
-    assert deletion_in_flight(database_url=DSN, token=token, user_id=world["a"])
+    door = route["gateway"]
+    assert isinstance(_at_the_deletion_door(door, token), DeletionRequester)
     with psycopg.connect(DSN, autocommit=True) as c:
         c.execute(
             "update auth.sessions set not_after = now() + interval '1 hour' where id=%s",
             (session,),
         )
-    assert deletion_in_flight(database_url=DSN, token=token, user_id=world["a"])
+    assert isinstance(_at_the_deletion_door(door, token), DeletionRequester)
     with psycopg.connect(DSN, autocommit=True) as c:
         c.execute(
             "update auth.sessions set not_after = now() - interval '1 second' where id=%s",
             (session,),
         )
-    assert not deletion_in_flight(database_url=DSN, token=token, user_id=world["a"])
+    assert _at_the_deletion_door(door, token) == Refused("session_ended")
     _refused(route, token)
     _still_locked_then_finish(lane, world)
 
@@ -328,7 +324,7 @@ def test_storage_failure_answers_202_until_a_retry_erases_the_sources(
         assert first.status_code == 202, first.text
         assert first.json() == {"status": "in_progress", "pending": ["storage"]}
         assert _locked(a) == (True, True)
-        assert not auth_session_is_active(database_url=DSN, token=token, user_id=a)
+        assert route["client"].get(SESSION_URL, headers=_bearer(token)).status_code == 401
 
         admin = SqlAuthAdmin()
         try:

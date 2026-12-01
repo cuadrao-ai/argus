@@ -1,6 +1,6 @@
 import { withReceiptReading } from "./support/receipt-reading";
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, test } from "bun:test";
+import { afterAll, beforeAll, setSystemTime, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -574,7 +574,7 @@ test("a workspace answered for another Business claims nothing about its reading
   await act(async () => page.root.unmount());
 });
 
-type Check = { known: string | null; answer: (page: { items: []; activity: ReceiptActivityCounts; version: string } | null) => void; fail: () => void; signal?: AbortSignal };
+type Check = { known: string | null; answer: (page: { items: []; activity: ReceiptActivityCounts; version: string; due_at?: string } | null) => void; fail: () => void; signal?: AbortSignal };
 /** A live source whose change checks the test answers by hand, in any order. */
 function checkedSource() {
   const checks: Check[] = [];
@@ -610,6 +610,29 @@ test("each check names the version on screen; no change hands over nothing and t
     await timer.tick();
     assert.equal(checks[2].known, '"v2"', "the next check names what the last one brought");
   } finally { await act(async () => view.root.unmount()); view.element.remove(); }
+});
+
+test("the clock moment the server names is when the next check goes, if it comes before the interval", async () => {
+  const timer = clock();
+  const { source } = checkedSource();
+  setSystemTime(new Date("2026-12-01T03:59:57.000Z"));
+  function Harness({ due }: { due: string | null }) {
+    useReceiptInboxRefresh({ source, active: true, reading: false, businessKey: "A", known: '"v1"', due, clock: timer.schedule, onRefresh: () => {} });
+    return null;
+  }
+  const view = await host();
+  try {
+    await act(async () => view.root.render(<Harness due="2026-12-01T04:00:00Z" />));
+    assert.equal(timer.delay(), 4000, "the Business day turns in 3 s: the check goes a second after");
+    await act(async () => view.root.render(<Harness due="2026-12-01T05:00:00Z" />));
+    assert.equal(timer.delay(), 15000, "a moment after the interval keeps the interval");
+    await act(async () => view.root.render(<Harness due="2026-12-01T03:59:00Z" />));
+    assert.equal(timer.delay(), 15000, "a moment already passed never shortens the wait");
+    await act(async () => view.root.render(<Harness due="2026-12-01T03:59:56.500Z" />));
+    assert.equal(timer.delay(), 500, "a moment just passed still gets its check, a second after it");
+    await act(async () => view.root.render(<Harness due={null} />));
+    assert.equal(timer.delay(), 15000);
+  } finally { setSystemTime(); await act(async () => view.root.unmount()); view.element.remove(); }
 });
 
 test("a slow check that lands after a reload started is dropped: the newer answer wins (#2116)", async () => {
@@ -690,8 +713,8 @@ test("every answered check is counted, also one with nothing new, and only one t
     await settle();
     assert.equal(held.listChecks, 1, "a check that got no answer is not counted");
     await timer.tick();
-    checks[2].answer(page('"v2"'));
+    checks[2].answer({ ...page('"v2"'), due_at: "2026-12-01T04:00:00Z" });
     await settle();
-    assert.deepEqual([held.listChecks, held.listChanges, held.listVersion], [2, 1, '"v2"']);
+    assert.deepEqual([held.listChecks, held.listChanges, held.listVersion, held.listDueAt], [2, 1, '"v2"', "2026-12-01T04:00:00Z"]);
   } finally { await act(async () => view.root.unmount()); view.element.remove(); }
 });

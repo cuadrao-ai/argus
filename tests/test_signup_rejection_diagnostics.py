@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.routers import auth
 from argus.api.schemas import SignupRequest
 from argus.domain.username_signup import UsernameSignupPrevalidation
@@ -20,7 +21,7 @@ fake = Faker()
 def signup_context(monkeypatch):
     monkeypatch.delenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", raising=False)
     gateway = MagicMock()
-    gateway.private_alpha_email_allowed.return_value = False
+    gateway.private_alpha_entry.return_value = None
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
     auth.reset_auth_attempt_limiter_for_tests()
     request = Request(
@@ -76,7 +77,7 @@ def test_known_rejection_stage_preserves_public_error_and_redacts_input(
     signup_context, monkeypatch, failure
 ):
     request, body, gateway = signup_context
-    gateway.private_alpha_email_allowed.return_value = True
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     sensitive_detail = (
         f"provider rejected {body.email} {body.password} {body.captcha_token}"
     )

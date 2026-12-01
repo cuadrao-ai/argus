@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from argus.api import feedback_notification
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.feedback_notification import (
     FEEDBACK_NOTIFICATION_RECIPIENT,
     build_feedback_notification,
@@ -20,7 +21,48 @@ from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS
 from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import QuotaExceededError, SupabaseGateway
 from fastapi.testclient import TestClient
-from test_access_approval_email import _FakeSMTP  # noqa: E402
+
+
+class _FakeSMTP:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        timeout: float,
+        context: ssl.SSLContext,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+        self.context = context
+        self.login_args: tuple[str, str] | None = None
+        self.mail_from: str | None = None
+        self.recipient: str | None = None
+        self.message: str | None = None
+        self.data_receipt = b"Queued. resend-message-id"
+
+    def __enter__(self) -> "_FakeSMTP":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def login(self, username: str, password: str) -> None:
+        self.login_args = (username, password)
+
+    def mail(self, sender: str) -> tuple[int, bytes]:
+        self.mail_from = sender
+        return 250, b"sender accepted"
+
+    def rcpt(self, recipient: str) -> tuple[int, bytes]:
+        self.recipient = recipient
+        return 250, b"recipient accepted"
+
+    def data(self, message: str) -> tuple[int, bytes]:
+        self.message = message
+        return 250, self.data_receipt
+
 
 client = TestClient(app)
 
@@ -87,15 +129,10 @@ def _feedback_route(
     headers: dict[str, str] = {}
     profile = _profile("person@example.com")
     gateway.get_or_create_mock_user.return_value = profile
-    gateway.get_auth_user_from_token.return_value = {
-        "id": profile.id,
-        "email": profile.email,
-    }
-    gateway.private_alpha_email_allowed.return_value = True
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     gateway.get_user.return_value = profile
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
     ):
         yield gateway, headers
 
@@ -124,7 +161,7 @@ def test_notification_carries_the_submission_with_header_safe_escaped_text() -> 
         language="es-419",
     )
 
-    excerpt = notification.subject.removeprefix("Argus feedback (general): ")
+    excerpt = notification.subject.removeprefix("Cuadrao feedback (general): ")
     assert excerpt == " ".join(message.split())[:80]
     assert "\r" not in notification.subject and "\n" not in notification.subject
     for line in (
@@ -183,7 +220,7 @@ def test_notification_goes_to_support_through_the_shared_resend_transport(
     sent = message_from_string(smtp.message or "")
     assert sent["From"] == "Cuadrao <no-responder@mail.cuadrao.ai>"
     assert sent["To"] == FEEDBACK_NOTIFICATION_RECIPIENT
-    assert str(sent["Subject"]) == "Argus feedback (bug): Search is slow"
+    assert str(sent["Subject"]) == "Cuadrao feedback (bug): Search is slow"
     assert sent["Resend-Idempotency-Key"] is None
 
 
