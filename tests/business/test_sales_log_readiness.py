@@ -1,6 +1,5 @@
 """Registros sales use document facts; fiscal assessments retain their own rules."""
 
-from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from typing import Any
@@ -47,7 +46,7 @@ def test_sale_light_check(
     day: date | None,
     expected: tuple[str, ...],
 ) -> None:
-    sale = replace(practice_records()[4], declaration=None)
+    sale = practice_records()[4]
     assessment = line_assessments((sale,), rnc="199990013", captured_on=NOW.date())[
         sale.activity_id
     ]

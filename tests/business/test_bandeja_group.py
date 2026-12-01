@@ -55,6 +55,7 @@ FACTS = BusinessFacts(
 LISTO = DraftStanding(
     draft_id=str(uuid4()),
     version=2,
+    document_type="recibo",
     facts=FACTS,
     read="finished",
     read_attention=None,
@@ -444,6 +445,7 @@ ACCEPTED_OVER: dict[str, bool] = {
     "duplicate": True,
     "credit_note": True,
     "missing_merchant": True,
+    "missing_client": True,
     "missing_date": False,
     "missing_amount": False,
     "missing_currency": False,

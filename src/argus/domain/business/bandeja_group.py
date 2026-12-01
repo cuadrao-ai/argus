@@ -7,10 +7,12 @@ only when a person may accept over each gap and the accept names every one.
 
 Listos is a record the server has confirmed in full, a sale, a receipt marked
 Personal and one in a foreign currency included. A credit note and a record
-with no comprobante stay out. ``RULE`` runs in order, so a receipt with several
-gaps names the first. A receipt still being read is in neither tab until its
-read ends: a failed read needs attention, a read still running does not yet,
-and neither does a read the Business's read limit holds.
+with no comprobante stay out. A record names its other party by its side: a
+purchase its issuer, a sale its client. A sale to a final consumer names no
+client, so it is never held for one or for its RNC. ``RULE`` runs in order, so
+a receipt with several gaps names the first. A receipt still being read is in
+neither tab until its read ends: a failed read needs attention, a read still
+running does not yet, and neither does a read the Business's read limit holds.
 
 The year check lives here too. The reader often writes the wrong year, so an
 issue date it read whose year is not the upload year waits for a person. The
@@ -24,7 +26,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from argus.domain.business.fiscal_identity import identity_digits
+from argus.domain.business.document_type import SALE, DocumentType, direction
+from argus.domain.business.fiscal_identity import consumer_final, identity_digits
 from argus.domain.business.ledger import business_day
 
 # The deletion contract imports this type while receipt contracts initialize.
@@ -57,6 +60,7 @@ ListoGap = Literal[
     "duplicate",
     "credit_note",
     "missing_merchant",
+    "missing_client",
     "missing_date",
     "missing_amount",
     "missing_currency",
@@ -111,6 +115,7 @@ class DraftStanding:
 
     draft_id: str
     version: int
+    document_type: DocumentType
     facts: BusinessFacts
     read: ReadState
     read_attention: Attention | None
@@ -133,6 +138,25 @@ def _blank(fact: object) -> bool:
 
 def _lacks(draft: DraftStanding, name: str) -> bool:
     return _blank(getattr(draft.facts, name))
+
+
+def _sale(draft: DraftStanding) -> bool:
+    return direction(draft.document_type) is SALE
+
+
+def _names_a_party(draft: DraftStanding) -> bool:
+    """Every record names its other party but a sale to a final consumer."""
+
+    fiscal = _fiscal(draft)
+    number = next(
+        (fact.value for fact in (fiscal.ecf, fiscal.ncf) if isinstance(fact, Known)),
+        None,
+    )
+    return not (_sale(draft) and consumer_final(number))
+
+
+def _lacks_party(draft: DraftStanding) -> bool:
+    return _names_a_party(draft) and _lacks(draft, "counterparty")
 
 
 def _flagged(draft: DraftStanding, code: str) -> bool:
@@ -225,7 +249,8 @@ RULE: tuple[Gap, ...] = (
         lambda draft: draft.repeated or "possible_duplicate" in draft.blockers,
     ),
     Gap("credit_note", True, lambda draft: draft.credit_note),
-    Gap("missing_merchant", True, lambda draft: _lacks(draft, "counterparty")),
+    Gap("missing_merchant", True, lambda draft: not _sale(draft) and _lacks_party(draft)),
+    Gap("missing_client", True, lambda draft: _sale(draft) and _lacks_party(draft)),
     Gap("missing_date", False, lambda draft: _lacks(draft, "occurred_on")),
     Gap(
         "check_details",
@@ -235,7 +260,11 @@ RULE: tuple[Gap, ...] = (
     Gap("missing_amount", False, lambda draft: _lacks(draft, "amount")),
     Gap("missing_currency", False, lambda draft: _lacks(draft, "currency")),
     Gap("sin_comprobante", True, lambda draft: is_sin_comprobante(draft.facts)),
-    Gap("missing_rnc", True, lambda draft: _blank(_fiscal(draft).rnc)),
+    Gap(
+        "missing_rnc",
+        True,
+        lambda draft: _names_a_party(draft) and _blank(_fiscal(draft).rnc),
+    ),
     Gap("invalid_rnc", True, _invalid_rnc),
     Gap("missing_ncf", True, _no_number),
     Gap("invalid_ncf", True, lambda draft: _flagged(draft, "ncf_malformed")),

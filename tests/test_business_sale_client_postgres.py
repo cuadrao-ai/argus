@@ -85,12 +85,14 @@ def _read(  # noqa: ANN202
     money: tuple[str, str] = ("outflow", "expense"),
     merchant_printed: bool = True,
     receipt_read: bool = True,
+    ncf: str = "B0100000002",
 ):
     """One read of a document that prints ``issuer`` and ``buyer`` as
     (name, RNC), saved as the worker saves it, and handed to the Business.
     With ``merchant_printed`` false the issuer's name is only on the
     purchase row, not in the receipt details. With ``receipt_read`` false the
-    read kept the purchase row and the QR but no receipt details."""
+    read kept the purchase row and the QR but no receipt details. ``ncf`` is
+    the printed comprobante."""
 
     service, context, _ = business
     content = uuid4().bytes
@@ -148,7 +150,7 @@ def _read(  # noqa: ANN202
                     rnc=issuer[1],
                     buyer_name=buyer[0],
                     buyer_rnc=buyer[1],
-                    ncf="B0100000002",
+                    ncf=ncf,
                     itbis="360.00",
                 ),
             )

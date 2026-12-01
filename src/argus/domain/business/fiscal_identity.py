@@ -170,6 +170,17 @@ def ncf_type(value: str) -> str | None:
     return normalized[1:3] if normalized else None
 
 
+#: The comprobantes issued to a final consumer: B02 and its e-CF, E32.
+CONSUMER_FINAL = frozenset({"B02", "E32"})
+
+
+def consumer_final(value: str | None) -> bool:
+    """A comprobante issued to a final consumer. A sale on one names no client."""
+
+    number = normalized_ncf(value)
+    return number is not None and number[:3] in CONSUMER_FINAL
+
+
 NoteKind = Literal["credit", "debit"]
 #: The comprobante types that modify another one, by what they do to it.
 NOTE_KINDS: dict[str, NoteKind] = {"03": "debit", "33": "debit", "04": "credit", "34": "credit"}

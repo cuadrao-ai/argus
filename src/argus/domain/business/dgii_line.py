@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 from argus.domain.business.contracts.dgii import (
+    DgiiDeclaration,
     PurchaseDeclaration,
+    SalesDeclaration,
     amount_or_zero,
     printed_date,
 )
 from argus.domain.business.dgii_606_rules import RULES
-from argus.domain.business.dgii_validation import FiscalRecord, fact_value, ncf_type
+from argus.domain.business.dgii_columns import PAYMENT_BUCKETS
+from argus.domain.business.dgii_validation import (
+    FiscalRecord,
+    fact_value,
+    is_credit,
+    ncf_type,
+)
 from argus.domain.business.document_type import direction
 from argus.domain.business.fiscal_identity import (
     cedula_check_digit_ok,
@@ -64,6 +73,7 @@ COPY = {
 ISSUE_REASON = {
     ("fiscal_declaration_missing", "declaration"): "expense_type_missing",
     ("fiscal_fact_required", "category"): "expense_type_missing",
+    ("fiscal_fact_required", "income_type"): "income_type_missing",
     ("fiscal_identity_required", "rnc"): "invalid_rnc",
     ("fiscal_identity_length", "rnc"): "invalid_rnc",
     ("fiscal_b01_rnc_required", "rnc"): "missing_rnc",
@@ -160,6 +170,51 @@ def confirmed_declaration(record: FiscalRecord):
     if isinstance(declaration, PurchaseDeclaration) and declaration.category_suggested:
         return declaration.model_copy(update={"category": None})
     return declaration
+
+
+def _paid(record: FiscalRecord, declaration: SalesDeclaration) -> bool:
+    """A sale's Forma de pago is the 607 bucket that holds it. A credit note
+    takes none."""
+
+    return is_credit(record) or any(
+        getattr(declaration, name) is not None for name in PAYMENT_BUCKETS
+    )
+
+
+Answered = Callable[[FiscalRecord, DgiiDeclaration], bool]
+#: The answers a person gives on each form for the record to be complete, by
+#: the reason a missing one names.
+REQUIRED_ANSWERS: dict[str, tuple[tuple[str, Answered], ...]] = {
+    "606": (
+        ("expense_type_missing", lambda _, declaration: declaration.category is not None),
+        (
+            "payment_method_missing",
+            lambda _, declaration: declaration.payment_method is not None,
+        ),
+    ),
+    "607": (
+        (
+            "income_type_missing",
+            lambda _, declaration: declaration.income_type is not None,
+        ),
+        ("payment_method_missing", _paid),
+    ),
+}
+
+
+def unanswered(record: FiscalRecord) -> tuple[str, ...]:
+    """The reasons for every answer the record's form needs and lacks. A record
+    with no declaration for its form lacks them all; one on no form needs none."""
+
+    found = direction(record.document_type)
+    if found is None:
+        return ()
+    declaration = confirmed_declaration(record)
+    return tuple(
+        code
+        for code, answered in REQUIRED_ANSWERS[found.form]
+        if declaration is None or not answered(record, declaration)
+    )
 
 
 def _reject(record: FiscalRecord, code: str, field: str) -> dict:
@@ -268,12 +323,7 @@ def line_review(record: FiscalRecord, registry: RncRegistry) -> tuple[dict, list
                 name=found.name,
             )
         )
-    if not isinstance(declaration, PurchaseDeclaration):
-        return check, warnings
-    for code, answer in (
-        ("expense_type_missing", declaration.category),
-        ("payment_method_missing", declaration.payment_method),
-    ):
-        if answer is None:
-            warnings.append(_warning(record, code, **_missing_said(code)))
+    warnings.extend(
+        _warning(record, code, **_missing_said(code)) for code in unanswered(record)
+    )
     return check, warnings

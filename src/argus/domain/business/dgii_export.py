@@ -40,6 +40,7 @@ from argus.domain.business.dgii_validation import (
 )
 from argus.domain.business.document_type import direction
 from argus.domain.business.fiscal_identity import (
+    consumer_final,
     document_identity,
     normalized_ncf,
     normalized_taxpayer_id,
@@ -320,7 +321,7 @@ def fiscal_manifest(
             totals["itbis_por_adelantar"] += sign * Decimal(mapped["itbis_advance"])
         else:
             totals["itbis_facturado"] += sign * tax
-            if ncf_type(ncf) == "02":
+            if consumer_final(ncf):
                 consumption_count += 1
                 totals["consumption_base"] += base
                 totals["consumption_itbis"] += tax
