@@ -50,7 +50,6 @@ def client(surface_env, gateway, monkeypatch):  # noqa: F811
     with (
         patch.object(api_state, "supabase_gateway", gateway),
         patch.object(api_state, "DATABASE_URL", "local-test"),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         patch("argus.api.routers.profile_apple_name.deletion_pool"),
         TestClient(app) as client,
     ):

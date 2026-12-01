@@ -74,7 +74,7 @@ class SupabaseAuthAdmin:
         # GoTrue revokes nothing on a ban, but refuses every refresh and
         # sign-in while banned_until is in the future: the session dies at
         # its access token's expiry, and the API rejects that token sooner
-        # through the in-flight run (auth_sessions).
+        # through the in-flight run (request_identity).
         self._admin.update_user_by_id(user_id, {"ban_duration": PLACEHOLDER_BAN})
 
     def delete_user(self, user_id: str) -> None:

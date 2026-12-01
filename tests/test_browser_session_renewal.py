@@ -10,8 +10,11 @@ from argus.api import state as api_state
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 
+USER_ID = "8a1f3c52-6d4e-4f0b-9c7a-2e5d1b8f4a60"
+OTHER_USER_ID = "3b7e9d14-2a6c-4e8f-b5d1-7c9a0f2e6b38"
 
-def token(subject="user-1", expired=False):
+
+def token(subject=USER_ID, expired=False):
     return jwt.encode(
         {"sub": subject, "exp": 1 if expired else 4102444800},
         "synthetic-unit-test-secret-32-bytes",
@@ -44,18 +47,13 @@ def app():
 
 
 @pytest.fixture
-def gateway(monkeypatch):
+def gateway(monkeypatch, signed_in):
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     monkeypatch.setenv("APP_ENV", "staging")
     gateway = Mock()
-    gateway.get_auth_user_from_token.return_value = {
-        "id": "user-1",
-        "email": "person@example.com",
-    }
-    gateway.get_or_create_profile_for_auth_user.return_value = SimpleNamespace(
-        id="user-1"
-    )
+    signed_in.add(token(), user_id=USER_ID, email="person@example.com")
+    gateway.get_or_create_profile_for_auth_user.return_value = SimpleNamespace(id=USER_ID)
     gateway.refresh_browser_session.return_value = {
         "session": {
             "access_token": token(),
@@ -64,7 +62,6 @@ def gateway(monkeypatch):
         }
     }
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
-    monkeypatch.setattr(deps, "auth_session_is_active", lambda **kwargs: True)
     monkeypatch.setattr(deps, "permanent_account_access_allowed", lambda *args: True)
     return gateway
 
@@ -95,19 +92,17 @@ def test_expired_session_survives_client_and_app_restart(gateway, access):
     after = TestClient(app(), base_url="https://app.example", cookies=persisted)
     response = after.get("/me")
     assert response.status_code == 200
-    assert response.json() == {"id": "user-1"}
+    assert response.json() == {"id": USER_ID}
     gateway.refresh_browser_session.assert_called_once_with("refresh-1")
     assert response.cookies.get("sb-refresh-token") == "refresh-2"
     assert response.cookies.get("sb-auth-token") == token()
     assert "Max-Age=2592000" in response.headers["set-cookie"]
-    gateway.get_auth_user_from_token.assert_called_with(token())
     after.get("/me")
     assert gateway.refresh_browser_session.call_count == 1
 
 
 @pytest.mark.parametrize("header", ["Bearer expired", "Bearer "])
 def test_bearer_never_falls_back_to_refresh_cookie(gateway, header):
-    gateway.get_auth_user_from_token.side_effect = RuntimeError("expired")
     response = TestClient(app()).get(
         "/me", headers={"Authorization": header, "Cookie": "sb-refresh-token=refresh-1"}
     )
@@ -125,7 +120,7 @@ def test_invalid_refresh_fails_closed(gateway):
 
 def test_refresh_cannot_switch_cookie_identity(gateway):
     gateway.refresh_browser_session.return_value["session"]["access_token"] = token(
-        "other-user"
+        OTHER_USER_ID
     )
     response = TestClient(app()).get(
         "/me",
@@ -137,8 +132,8 @@ def test_refresh_cannot_switch_cookie_identity(gateway):
     assert "set-cookie" not in response.headers
 
 
-def test_renewed_session_still_checks_revocation(gateway, monkeypatch):
-    monkeypatch.setattr(deps, "auth_session_is_active", lambda **kwargs: False)
+def test_renewed_session_still_checks_revocation(gateway, signed_in):
+    signed_in.end_session(token())
     response = TestClient(app()).get(
         "/me", headers={"Cookie": "sb-refresh-token=refresh-1"}
     )

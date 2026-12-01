@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
@@ -14,20 +15,22 @@ from argus.api.account_access import (
     registered_account_context,
     store_account_context,
 )
-from argus.api.auth_sessions import (
-    AuthSessionVerificationUnavailable,
-    auth_session_is_active,
-)
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
+from argus.api.request_identity import (
+    AccountFactsUnavailable,
+    Admitted,
+    DeletionRequester,
+    Door,
+    Refused,
+    resolve_identity,
+)
 from argus.api.schemas import User
 from argus.api.server_timing import (
     AUTH,
     AUTH_ALLOWLIST,
     AUTH_PROFILE,
     AUTH_RENEW,
-    AUTH_SESSION,
-    AUTH_USER,
     timed,
 )
 from argus.domain.brand import BRAND_NAME
@@ -301,10 +304,10 @@ def mock_auth_enabled() -> bool:
 
 def current_user(request: Request) -> User:
     with timed(request, AUTH):
-        return _signed_in_user(request)
+        return signed_in_user(request, Door.APP)
 
 
-def _signed_in_user(request: Request) -> User:
+def signed_in_user(request: Request, door: Door) -> User:
     if mock_auth_enabled():
         if api_state.supabase_gateway is not None:
             try:
@@ -318,7 +321,8 @@ def _signed_in_user(request: Request) -> User:
         store_account_context(request, registered_account_context(user.id))
         return user
 
-    if api_state.supabase_gateway is None:
+    gateway = api_state.supabase_gateway
+    if gateway is None:
         raise problem(
             request,
             status_code=500,
@@ -330,7 +334,7 @@ def _signed_in_user(request: Request) -> User:
     token = request_access_token(request)
     try:
         with timed(request, AUTH_RENEW):
-            token = renew_browser_token(request, api_state.supabase_gateway, token)
+            token = renew_browser_token(request, gateway, token)
     except Exception:
         raise problem(
             request,
@@ -349,41 +353,34 @@ def _signed_in_user(request: Request) -> User:
             detail="Missing or invalid Authorization header or session cookie.",
         )
 
-    try:
-        with timed(request, AUTH_USER):
-            auth_user = api_state.supabase_gateway.get_auth_user_from_token(token)
-    except Exception:
-        raise problem(
-            request,
-            status_code=401,
-            code="unauthorized",
-            title="Unauthorized",
-            detail="Invalid or expired access token.",
-        ) from None
+    identity = _identity(request, gateway, token, door)
+    if isinstance(identity, DeletionRequester):
+        request.state.account_deletion_started = True
+        # Only the id is used: the run already holds everything else it needs.
+        now = datetime.now(timezone.utc)
+        return User(id=str(identity.user_id), email=None, created_at=now, updated_at=now)
 
-    if auth_user.get("is_anonymous") is True:
-        raise problem(
-            request,
-            status_code=401,
-            code="unauthorized",
-            title="Unauthorized",
-            detail="A registered account is required.",
+    from argus.api.business_spaces import business_access
+
+    with timed(request, AUTH_ALLOWLIST):
+        allowed = permanent_account_access_allowed(
+            gateway, identity.email, business_access()
         )
+    if not allowed:
+        raise private_alpha_access_problem(request)
 
-    auth_user_id = str(auth_user.get("id") or "")
+    with timed(request, AUTH_PROFILE):
+        user = gateway.get_or_create_profile_for_auth_user(identity.as_auth_user())
+    store_account_context(request, registered_account_context(user.id))
+    return user
+
+
+def _identity(
+    request: Request, gateway: Any, token: str, door: Door
+) -> Admitted | DeletionRequester:
     try:
-        # Also false for an account-deletion placeholder (banned with no
-        # sessions, so defense in depth) and for a person whose deletion run
-        # is in flight: that account is locked until the run finishes. Only
-        # POST /account/delete accepts the latter, to resume its own run
-        # (argus.api.account_deletion_auth).
-        with timed(request, AUTH_SESSION):
-            session_is_active = auth_session_is_active(
-                database_url=api_state.DATABASE_URL,
-                token=token,
-                user_id=auth_user_id,
-            )
-    except AuthSessionVerificationUnavailable:
+        identity = resolve_identity(request, gateway, token, door)
+    except AccountFactsUnavailable:
         raise problem(
             request,
             status_code=503,
@@ -391,29 +388,19 @@ def _signed_in_user(request: Request) -> User:
             title="Session Verification Unavailable",
             detail=f"{BRAND_NAME} could not verify this session. Please try again.",
         ) from None
-    if not session_is_active:
+    if isinstance(identity, Refused):
         raise problem(
             request,
             status_code=401,
             code="unauthorized",
             title="Unauthorized",
-            detail="Invalid or expired access token.",
+            detail=(
+                "A registered account is required."
+                if identity.registered_account_required
+                else "Invalid or expired access token."
+            ),
         )
-
-    from argus.api.business_spaces import business_access
-
-    auth_email = str(auth_user.get("email") or "")
-    with timed(request, AUTH_ALLOWLIST):
-        allowed = permanent_account_access_allowed(
-            api_state.supabase_gateway, auth_email, business_access()
-        )
-    if not allowed:
-        raise private_alpha_access_problem(request)
-
-    with timed(request, AUTH_PROFILE):
-        user = api_state.supabase_gateway.get_or_create_profile_for_auth_user(auth_user)
-    store_account_context(request, registered_account_context(user.id))
-    return user
+    return identity
 
 
 def standing_account(user: User) -> bool:

@@ -20,7 +20,7 @@ SESSION = "/api/v1/auth/session"
 
 
 @pytest.fixture
-def auth(monkeypatch: pytest.MonkeyPatch):
+def auth(monkeypatch: pytest.MonkeyPatch, signed_in):  # noqa: ANN001
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
@@ -44,6 +44,7 @@ def auth(monkeypatch: pytest.MonkeyPatch):
     def sign_out(token: str, *, scope: str) -> None:
         assert scope == "local"
         active.discard(session_id(token))
+        signed_in.end_session(token)
 
     def refresh(token: str) -> dict:
         session = {"refresh-a": "a", "refresh-b": "b"}[token]
@@ -59,18 +60,10 @@ def auth(monkeypatch: pytest.MonkeyPatch):
 
     gateway.client.auth.admin.sign_out.side_effect = sign_out
     gateway.refresh_browser_session.side_effect = refresh
-    gateway.get_auth_user_from_token.return_value = {
-        "id": profile.id,
-        "email": "logout@example.test",
-        "is_anonymous": False,
-    }
+    for name in ("a", "b"):
+        signed_in.add(tokens[name], user_id=profile.id, email="logout@example.test")
     gateway.get_or_create_profile_for_auth_user.return_value = profile
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
-    monkeypatch.setattr(
-        dependencies,
-        "auth_session_is_active",
-        lambda *, database_url, token, user_id: session_id(token) in active,
-    )
     app = FastAPI()
     app.include_router(router)
     app.middleware("http")(dependencies.request_id_middleware)

@@ -49,7 +49,6 @@ def _call(client, method, path, body, token):  # noqa: ANN001, ANN202
 def test_flag_off_hides_every_gmail_route(surface_env, gateway):  # noqa: ANN001
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as client,
     ):
         assert gmail_connector() is None
@@ -73,7 +72,6 @@ def test_missing_configuration_keeps_gmail_off_but_the_surface_on(
     monkeypatch.delenv(unset)
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as client,
     ):
         assert gmail_connector() is None and ingestion_hub() is not None

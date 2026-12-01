@@ -143,7 +143,6 @@ def test_ingestion_off_at_start_serves_reading_and_removal_only(
     monkeypatch.setenv("ARGUS_DOCUMENT_EXTRACTION_ENABLED", "true")
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as client,
     ):
         assert ingestion_hub() is None

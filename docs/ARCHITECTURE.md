@@ -360,6 +360,47 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Becoming deeply stateful
 - Importing or executing the heavy backtest stack in the API startup path
 
+## How a request is identified
+
+Every signed-in route depends on `current_user` in
+`src/argus/api/dependencies.py`. `POST /api/v1/account/delete` depends on
+`deletion_requester` in `src/argus/api/account_deletion_auth.py`. Both run the
+same steps and differ only in the door they pass.
+
+1. **Token.** `AccessTokenVerifier` in `src/argus/api/access_tokens.py` checks
+   the token locally against the project's published key set at
+   `SUPABASE_URL/auth/v1/.well-known/jwks.json`. It keeps the key set for 10
+   minutes. The published key decides the algorithm, and only ES256 and RS256
+   keys are used, so an HS256 or unsigned token is refused before any key
+   lookup. The token must carry `exp` (30 seconds of leeway), `sub` and
+   `session_id`, the issuer `SUPABASE_URL/auth/v1` and the audience
+   `authenticated`. An unknown key ID fetches the key set once more, then
+   waits 30 seconds before the next fetch. When the key set cannot be fetched
+   and none is cached, the token is refused with `401`. `SupabaseGateway.from_env`
+   builds the verifier from `SUPABASE_URL` and logs the expected issuer at startup.
+2. **Account facts.** `read_account_facts` in `src/argus/api/request_identity.py`
+   reads every account fact in one statement on the warm history pool: the
+   `auth.users` row (email, metadata, anonymous, `deleted_at`, `banned_until`),
+   a live `auth.sessions` row for the token's session and user (`not_after` not
+   passed), an account placeholder, and a deletion run in flight. When that
+   read fails, the request answers `503 auth_session_verification_unavailable`.
+3. **Admission.** `judge` decides from the facts alone. A missing user, an ended
+   session, a placeholder, or a soft-deleted or banned account is `401` with
+   "Invalid or expired access token.". An anonymous account or one with no
+   email is `401` with "A registered account is required.". A deletion run in
+   flight is refused at every door except the deletion door, which admits the
+   person so a retry resumes their own run.
+4. **Allowlist and profile.** After admission, the allowlist and the profile
+   are read as before. A later change folds them into the same statement.
+
+A signed-in request never calls the sign-in service's `/user` endpoint, and
+`tests/test_request_identity_postgres.py` fails if one does. This design
+replaced the `/user` call, the separate `auth.sessions` check
+(`auth_sessions.py`), the deletion door's own HS256 and key-set branches, and
+the API's `SUPABASE_JWT_SECRET`. The local stack signs with an ES256 key that
+`scripts/qa/local_signing_key.py` writes once. `Server-Timing` names the steps
+`auth-renew`, `auth-verify`, `auth-db`, `auth-allowlist` and `auth-profile`.
+
 ## Cuadrao Business and intake surfaces
 
 The same FastAPI service hosts Cuadrao Business. Its routes live in

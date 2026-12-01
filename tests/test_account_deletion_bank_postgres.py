@@ -20,7 +20,6 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-import jwt
 import psycopg
 import pytest
 from argus.api import dependencies
@@ -36,11 +35,11 @@ from tests.business_cleanup import delete_spaces
 from tests.household.financial_fixtures import DSN, NOW
 from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
 from tests.test_account_deletion_api_postgres import (
-    SECRET,
     URL,
     _bearer,
     _session,
     _token,
+    sign_in_locally,
 )
 from tests.test_account_deletion_fk_census_postgres import (
     _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
@@ -251,18 +250,12 @@ def test_the_deletion_service_deletes_an_owner_with_bank_rows(lane, owner) -> No
 
 @pytest.fixture
 def route(monkeypatch):  # noqa: ANN001, ANN201
-    """POST /account/delete on the disposable database. GoTrue's /user is a
-    mock that returns the token's subject; mock auth is off."""
-    gateway = MagicMock()
-    gateway.get_auth_user_from_token.side_effect = lambda raw: {
-        "id": _subject(raw),
-        "email": f"{_subject(raw)}@example.test",
-    }
+    """POST /account/delete on the disposable database, mock auth off."""
+    gateway = sign_in_locally(MagicMock())
     gateway.get_or_create_profile_for_auth_user.side_effect = lambda user, **_: User(
         id=user["id"], email=user["email"], created_at=NOW, updated_at=NOW
     )
     monkeypatch.setenv(account_route.FLAG, "true")
-    monkeypatch.setenv("SUPABASE_JWT_SECRET", SECRET)
     monkeypatch.delenv("CUADRAO_MOCK_AUTH", raising=False)
     monkeypatch.delenv("NEXT_PUBLIC_MOCK_AUTH", raising=False)
     monkeypatch.setattr(api_state, "DATABASE_URL", DSN)
@@ -273,10 +266,6 @@ def route(monkeypatch):  # noqa: ANN001, ANN201
         yield TestClient(app)
     finally:
         account_route._per_account.reset()
-
-
-def _subject(raw: str) -> str:
-    return jwt.decode(raw, options={"verify_signature": False})["sub"]
 
 
 @pytest.mark.owner_acts

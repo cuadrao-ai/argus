@@ -201,7 +201,6 @@ def test_flag_off_hides_the_queue(surface_env, gateway):  # noqa: ANN001
 
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as test_client,
     ):
         for response in (

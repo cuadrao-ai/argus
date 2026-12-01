@@ -14,6 +14,7 @@ import httpx
 from loguru import logger
 from supabase_auth import SyncGoTrueClient
 
+from argus.api.access_tokens import AccessTokenVerifier
 from argus.api.age_confirmation import parse_age_confirmation
 from argus.api.schemas import (
     BacktestRun,
@@ -150,13 +151,18 @@ def _supabase_client_options() -> ClientOptions:
 AuthClientFactory = Callable[[], SyncGoTrueClient]
 
 
+def _auth_url(url: str) -> str:
+    """The sign-in service's base URL, which is also its token issuer."""
+    return f"{url.rstrip('/')}/auth/v1"
+
+
 def _auth_client_factory(url: str, key: str) -> AuthClientFactory:
     """One throwaway Auth client per call: the server keeps no user's session.
 
     A shared supabase-py client retains, auto-refreshes, and forwards as its
     default Authorization header the last session it signed in.
     """
-    auth_url = f"{url.rstrip('/')}/auth/v1"
+    auth_url = _auth_url(url)
     headers = {"apiKey": key, "Authorization": f"Bearer {key}"}
 
     def limit_password_login(request: httpx.Request) -> None:
@@ -205,6 +211,7 @@ class SupabaseGateway(
 ):
     client: Client
     auth_client_factory: AuthClientFactory | None = None
+    token_verifier: AccessTokenVerifier | None = None
     history_reader: PostgresHistoryReader | None = None
     search_reader: PostgresSearchReader | None = None
     keyset_reader: PostgresKeysetReader | None = None
@@ -232,9 +239,12 @@ class SupabaseGateway(
             logger.error("startup_config_refused{reason=missing_SUPABASE_ANON_KEY}")
             raise RuntimeError("Set SUPABASE_ANON_KEY or SUPABASE_ANON_PUBLIC_KEY.")
         history_reader = history_reader_for_database_url(database_url)
+        token_verifier = AccessTokenVerifier(_auth_url(url))
+        logger.info("Sign-in tokens are checked locally for issuer {}", token_verifier.issuer)
         return cls(
             client=create_client(url, key, options=_supabase_client_options()),
             auth_client_factory=_auth_client_factory(url, auth_key),
+            token_verifier=token_verifier,
             history_reader=history_reader,
             keyset_reader=PostgresKeysetReader(history_reader.pool),
             search_reader=PostgresSearchReader(history_reader.pool),

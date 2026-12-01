@@ -11,6 +11,7 @@ from argus.api.main import app
 from fastapi.testclient import TestClient
 
 from tests.financial_accounts.conftest import ALICE, AccountsApi
+from tests.signed_in_support import SignedInAccounts
 
 CHECKING = {"type": "checking", "currency": "DOP", "nickname": "Cuenta nomina"}
 
@@ -600,12 +601,14 @@ def test_an_unknown_balance_can_be_recorded_later_with_no_expected_revision(
 
 
 def test_flag_off_hides_the_surface_from_everyone(
-    monkeypatch: pytest.MonkeyPatch, surface_env: None, gateway: MagicMock
+    monkeypatch: pytest.MonkeyPatch,
+    surface_env: None,
+    gateway: MagicMock,
+    signed_in: SignedInAccounts,
 ) -> None:
     monkeypatch.setenv("ARGUS_FINANCIAL_ACCOUNTS_ENABLED", "false")
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as client,
     ):
         registered = AccountsApi(client, ALICE)
@@ -618,4 +621,4 @@ def test_flag_off_hides_the_surface_from_everyone(
         ):
             assert response.status_code == 404
             assert response.json()["code"] == "financial_accounts_unavailable"
-        gateway.get_auth_user_from_token.assert_not_called()
+        assert signed_in.calls == 0
