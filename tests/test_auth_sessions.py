@@ -122,7 +122,7 @@ def test_auth_session_reuses_the_history_pool(
         reader = postgres_history_reader.history_reader_for_database_url(url)
         assert verifier.pool is reader.pool
         assert captured["max_size"] == SESSION_POOL_MAX
-        assert captured["min_size"] == 0
+        assert captured["min_size"] == 1
         assert "statement_timeout=" in captured["kwargs"]["options"]
     finally:
         postgres_history_reader.history_reader_for_database_url.cache_clear()
