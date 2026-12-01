@@ -8,10 +8,8 @@ from argus.llm.openrouter import OpenRouterRouteReceipt
 
 CostLedgerSource = Literal[
     "api_turn",
-    "render_workflow",
     "eval_harness",
     "manual_reconciliation",
-    "runtime_compute",
     "storage",
     "market_data",
     "stt",
@@ -33,8 +31,6 @@ def openrouter_cost_ledger_entry_from_receipt(
     user_id: str | None = None,
     conversation_id: str | None = None,
     message_id: str | None = None,
-    backtest_run_id: str | None = None,
-    backtest_job_id: str | None = None,
     route_receipt_id: str | None = None,
     request_id: str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -62,8 +58,6 @@ def openrouter_cost_ledger_entry_from_receipt(
         "user_id": user_id,
         "conversation_id": conversation_id,
         "message_id": message_id,
-        "backtest_run_id": backtest_run_id,
-        "backtest_job_id": backtest_job_id,
         "route_receipt_id": route_receipt_id,
         "request_id": request_id,
         "correlation_id": correlation_id,
@@ -96,8 +90,6 @@ def persist_openrouter_cost_ledger_entries(
     user_id: str | None = None,
     conversation_id: str | None = None,
     message_id: str | None = None,
-    backtest_run_id: str | None = None,
-    backtest_job_id: str | None = None,
     request_id: str | None = None,
     correlation_id: str | None = None,
     route_receipt_rows: list[dict[str, Any]] | None = None,
@@ -114,8 +106,6 @@ def persist_openrouter_cost_ledger_entries(
             request_id=request_id,
             conversation_id=conversation_id,
             message_id=message_id,
-            backtest_job_id=backtest_job_id,
-            backtest_run_id=backtest_run_id,
             route_receipt_id=route_receipt_id,
         )
         entry = openrouter_cost_ledger_entry_from_receipt(
@@ -124,8 +114,6 @@ def persist_openrouter_cost_ledger_entries(
             user_id=user_id,
             conversation_id=conversation_id,
             message_id=message_id,
-            backtest_run_id=backtest_run_id,
-            backtest_job_id=backtest_job_id,
             route_receipt_id=route_receipt_id,
             request_id=request_id,
             correlation_id=resolved_correlation_id,
@@ -173,8 +161,6 @@ def normalize_cost_ledger_entry(entry: dict[str, Any]) -> dict[str, Any]:
         "user_id": entry.get("user_id"),
         "conversation_id": entry.get("conversation_id"),
         "message_id": entry.get("message_id"),
-        "backtest_run_id": entry.get("backtest_run_id"),
-        "backtest_job_id": entry.get("backtest_job_id"),
         "route_receipt_id": entry.get("route_receipt_id"),
         "request_id": entry.get("request_id"),
         "correlation_id": entry["correlation_id"],
@@ -220,21 +206,15 @@ def _default_correlation_id(
     request_id: str | None,
     conversation_id: str | None,
     message_id: str | None,
-    backtest_job_id: str | None,
-    backtest_run_id: str | None,
     route_receipt_id: str | None,
 ) -> str:
     if request_id and conversation_id and message_id:
         return f"{request_id}:{conversation_id}:{message_id}"
-    if source == "render_workflow" and backtest_job_id and backtest_run_id:
-        return f"workflow:{backtest_job_id}:{backtest_run_id}"
     parts = [
         source,
         request_id,
         conversation_id,
         message_id,
-        backtest_job_id,
-        backtest_run_id,
         route_receipt_id,
     ]
     return ":".join(part for part in parts if part) or source
