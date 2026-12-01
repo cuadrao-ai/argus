@@ -221,7 +221,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Argus could not record this access request. Please try again.
+          description: Cuadrao could not record this access request. Please try again.
           content:
             application/json:
               schema:
@@ -35069,7 +35069,7 @@ components:
           example:
             type: https://api.argus.app/problems/auth-session-verification-unavailable
             status: 503
-            detail: Argus could not verify this session. Please try again.
+            detail: Cuadrao could not verify this session. Please try again.
             code: auth_session_verification_unavailable
             request_id: req_123
 tags:

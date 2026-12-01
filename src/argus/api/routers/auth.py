@@ -25,6 +25,7 @@ from argus.api.schemas import (
     SignupRequest,
     User,
 )
+from argus.domain.brand import BRAND_NAME
 from argus.domain.existing_account_email import send_existing_account_notice
 from argus.domain.login_browser_check import CaptchaVerificationError
 from argus.domain.username_signup import serialized_username_signup
@@ -235,7 +236,7 @@ def request_access(
             status_code=503,
             code="access_request_unavailable",
             title="Access Request Unavailable",
-            detail="Argus could not record this access request. Please try again.",
+            detail=f"{BRAND_NAME} could not record this access request. Please try again.",
         )
     try:
         api_state.supabase_gateway.request_private_alpha_access(
@@ -248,7 +249,7 @@ def request_access(
             status_code=503,
             code="access_request_unavailable",
             title="Access Request Unavailable",
-            detail="Argus could not record this access request. Please try again.",
+            detail=f"{BRAND_NAME} could not record this access request. Please try again.",
         ) from None
     return AccessRequestAccepted(accepted=True)
 

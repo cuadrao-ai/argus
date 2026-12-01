@@ -26,6 +26,7 @@ import json
 from typing import Any
 
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
+from argus.domain.brand import BRAND_NAME
 
 API_PREFIX = "/api/v1"
 
@@ -60,7 +61,7 @@ _AUTH_SESSION_UNAVAILABLE_COMPONENT = {
                 ),
                 "title": "Session Verification Unavailable",
                 "status": 503,
-                "detail": "Argus could not verify this session. Please try again.",
+                "detail": f"{BRAND_NAME} could not verify this session. Please try again.",
                 "code": "auth_session_verification_unavailable",
                 "request_id": "req_123",
             },
@@ -157,7 +158,7 @@ def customize_openapi_document(document: dict[str, Any]) -> dict[str, Any]:
             "Too many access request attempts. Please wait before trying again."
         )
         responses["503"] = _error_response(
-            "Argus could not record this access request. Please try again."
+            f"{BRAND_NAME} could not record this access request. Please try again."
         )
 
     for path, path_item in spec.get("paths", {}).items():
