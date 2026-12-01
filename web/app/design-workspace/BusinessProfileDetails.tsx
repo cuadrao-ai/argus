@@ -115,7 +115,7 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
     const format = formatCopy[field];
     const answer = answers[field];
     const success = format && draft[field] && answer && !answer.code && isAbout(answer,draft[field]) ? t(`business.settings.${format}`) : undefined;
-    const reserveMessages = format ? [...Object.keys(errorCopy).filter(code=>code.startsWith(`invalid_business_${field}`)).map(code=>t(`business.settings.${errorCopy[code]}`)),t("business.settings.profile_error_length",{count:providedDetailLimits[field]}),t(`business.settings.${format}`)] : [];
+    const reserveMessages = format && group !== "contact" ? [...Object.keys(errorCopy).filter(code=>code.startsWith(`invalid_business_${field}`)).map(code=>t(`business.settings.${errorCopy[code]}`)),t("business.settings.profile_error_length",{count:providedDetailLimits[field]}),t(`business.settings.${format}`)] : [];
     return <FormField key={field} id={`${id}-${field}`} name={`profile-${field}`}
       label={t(`business.settings.profile_${field}${country && country !== "DO" && (field === "province" || field === "municipality") ? "_other" : ""}`)} placeholder={t(`business.settings.profile_placeholder_${field}`)}
       value={draft[field]} disabled={!canEdit || saving}

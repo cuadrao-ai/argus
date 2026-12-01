@@ -21,7 +21,7 @@ const serverRefusing=(refusals:Record<string,string>,forms:Record<string,string>
  return {asked,refusedOf,answer:()=>act(async()=>{for(const release of waiting.splice(0))release();}),check:async(typed:Partial<BusinessProvidedDetails>)=>{asked.push(typed);if(held)await new Promise<void>(resolve=>{waiting.push(resolve);});const refused=refusedOf(typed);return {refused,savedForm:Object.keys(refused).length?{}:Object.fromEntries(Object.entries(typed).map(([field,value])=>[field,forms[value]??value]))};}};
 };
 const settle=(ms=5)=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,ms));});
-async function mount({locale="es-419",refusals,forms={},saved={},fails=false,closes=false,held=false,location,country}:{locale?:string;refusals?:Record<string,string>;forms?:Record<string,string>;saved?:Partial<BusinessProvidedDetails>;fails?:boolean;closes?:boolean;held?:boolean;country?:string;location?:{version:string;provinces:{code:string;name:string;municipalities:{code:string;name:string}[]}[]}}={}){
+async function mount({locale="es-419",refusals,forms={},saved={},fails=false,closes=false,held=false,location,country,group}:{locale?:string;refusals?:Record<string,string>;forms?:Record<string,string>;saved?:Partial<BusinessProvidedDetails>;fails?:boolean;closes?:boolean;held?:boolean;country?:string;group?:"contact"|"presence";location?:{version:string;provinces:{code:string;name:string;municipalities:{code:string;name:string}[]}[]}}={}){
  const {default:BusinessProfileDetails}=await import("../app/design-workspace/BusinessProfileDetails");
  const messages=locale==="en" ? (await import("../public/locales/en/common.json")).default : (await import("../public/locales/es-419/common.json")).default;
  const i18n=i18next.createInstance();await i18n.init({lng:locale,resources:{[locale]:{translation:messages}}});
@@ -33,7 +33,7 @@ async function mount({locale="es-419",refusals,forms={},saved={},fails=false,clo
   if(Object.keys(refused).length)throw Object.assign(new Error("refused"),{status:422,code:"invalid_business_details",fieldErrors:refused});
   const next=normalizeBusinessProvidedDetails(details);writes.push(next);return next;
  };
- const render=(saved=normalizeBusinessProvidedDetails({}))=>act(async()=>root.render(<I18nextProvider i18n={i18n}><BusinessProfileDetails saved={saved} country={country} location={location} canEdit onCheck={server?.check} onSaved={closes?()=>{closed+=1;}:undefined} onSave={onSave}/></I18nextProvider>));
+ const render=(saved=normalizeBusinessProvidedDetails({}))=>act(async()=>root.render(<I18nextProvider i18n={i18n}><BusinessProfileDetails saved={saved} country={country} location={location} group={group} canEdit onCheck={server?.check} onSaved={closes?()=>{closed+=1;}:undefined} onSave={onSave}/></I18nextProvider>));
  await render(normalizeBusinessProvidedDetails(saved));
  const field=(name:string)=>host.querySelector<HTMLInputElement>(`[name="profile-${name}"]`)!;
  const note=(name:string)=>document.getElementById(`${field(name).id}-note`)?.textContent;
@@ -170,6 +170,22 @@ test("unrelated saved-state updates do not discard a contact draft",async()=>{
 
 test("unrelated saved-state updates do not discard a contact draft",async()=>{
  const form=await mount();try{await form.type("address","Unfinished address");await form.render(normalizeBusinessProvidedDetails({phone:"809 555 0100"}));expect(form.field("address").value).toBe("Unfinished address");expect(form.field("phone").value).toBe("");}finally{await form.close();}
+});
+
+test("contact email and phone leave no empty feedback line; a refused email shows its error",async()=>{
+ const form=await mount({group:"contact",refusals:{"invalid":"invalid_business_email"}});
+ try{
+  for(const field of ["email","phone"]){
+   expect(form.note(field)).toBeUndefined();
+   expect(form.field(field).getAttribute("aria-describedby")).toBeNull();
+  }
+  await form.type("email","invalid");
+  await form.blur("email");
+  expect(form.note("email")).toBe("Escribe un correo electrónico válido.");
+  expect(form.field("email").getAttribute("aria-describedby")).toBe(`${form.field("email").id}-note`);
+  await form.type("email","");
+  expect(form.note("email")).toBeUndefined();
+ }finally{await form.close();}
 });
 
 test.each([
