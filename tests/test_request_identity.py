@@ -251,8 +251,11 @@ def test_an_unlocked_person_at_the_deletion_door_signs_in_as_usual(
 def test_the_deletion_door_refuses_a_missing_token(wired: SimpleNamespace) -> None:
     response = wired.client.post("/borrar")
 
-    assert response.status_code == 401
-    assert response.json()["code"] == "unauthorized"
+    assert _refusal(response) == (
+        401,
+        "unauthorized",
+        "Missing or invalid Authorization header or session cookie.",
+    )
 
 
 class _TimeoutPool:
