@@ -122,6 +122,10 @@ Follow these steps in order.
    - buyer_rnc is the RNC printed for the client or buyer. Its label names the
      client, for example "RNC Cliente", "RNC Comprador" or "RNC/Cédula Cliente", or
      it sits in the client block next to the client name.
+   - buyer_name is the name printed for the client or buyer. Its label names the
+     client, for example "Cliente", "Razón social cliente" or "Nombre cliente", or
+     it sits in the client block. A supplier name never goes in buyer_name. If no
+     client name is printed, buyer_name is null.
    - A number labeled for the client or buyer never goes in rnc. If only the
      buyer's RNC is printed, rnc is null.
    - Two different RNCs on one receipt are normal. This is not a conflict.

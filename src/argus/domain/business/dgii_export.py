@@ -268,8 +268,8 @@ def fiscal_manifest(
         ):
             item.update(disposition="excluded", reason="personal")
             continue
-        if isinstance(confirmed_declaration(record), PurchaseDeclaration):
-            check, line_warnings = line_review(record, registry)
+        check, line_warnings = line_review(record, registry)
+        if check:
             checks.append(check)
             item["rnc_check_status"] = check["status"]
             warnings.extend(line_warnings)

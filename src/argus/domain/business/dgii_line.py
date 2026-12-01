@@ -213,8 +213,12 @@ def _warning(record: FiscalRecord, code: str, **said) -> dict:
 
 
 def line_review(record: FiscalRecord, registry: RncRegistry) -> tuple[dict, list[dict]]:
+    """The register's answer for the line's counterparty RNC, the supplier of
+    a purchase or the client of a sale, and the line's warnings. A record
+    with no declaration for its form has no line to review."""
+
     declaration = confirmed_declaration(record)
-    if not isinstance(declaration, PurchaseDeclaration):
+    if declaration is None:
         return {}, []
     digits = identity_digits(fact_value(record, "rnc"))
     found = registry.lookup(digits) if digits else None
@@ -264,6 +268,8 @@ def line_review(record: FiscalRecord, registry: RncRegistry) -> tuple[dict, list
                 name=found.name,
             )
         )
+    if not isinstance(declaration, PurchaseDeclaration):
+        return check, warnings
     for code, answer in (
         ("expense_type_missing", declaration.category),
         ("payment_method_missing", declaration.payment_method),

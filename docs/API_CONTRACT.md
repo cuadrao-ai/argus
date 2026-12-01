@@ -7609,8 +7609,10 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
   `preparation.receipt.issue_date_printed` (string or null) is the issue date
   exactly as the receipt prints it, copied before it is interpreted.
   `preparation.receipt.buyer_rnc` (string or null) is the RNC of the buyer as
-  printed. No server code reads these two values. A read saved before they
-  existed returns null for both.
+  printed. `preparation.receipt.buyer_name` (string or null) is the name of the
+  buyer as printed. A Business read uses the buyer's RNC and name to type the
+  draft and to name a sale's client; no server code reads the printed issue
+  date. A read saved before any of these existed returns null for it.
   `preparation.receipt.payment_form` (`01` to `07` or null) and
   `preparation.receipt.expense_type` (`01` to `11` or null) are the DGII Forma
   de pago and Tipo de gasto codes the reader read. Null means it read none, and
@@ -8755,8 +8757,11 @@ alone or with facts and `dgii`, for a document from an upload, a note or a
 chat. A change
 is one revision: a `venta` becomes income and loses a payable bill mark, a
 `recibo` becomes an expense, and a declaration saved under the other type is
-cleared unless the same request saves one. The printed RNC, NCF and ITBIS stay
-as read. Setting the type, changed or not, ends `document_type_detected`. A member with `approve`
+cleared unless the same request saves one. A change names the record's other
+party again by the read's rule, from the draft's newest stored read:
+`counterparty` and `fiscal.rnc` become the buyer's on a `venta` and the
+issuer's on a `recibo`. A name or RNC a person gave stays, and a draft no
+read reaches keeps its parties. The printed NCF and ITBIS stay as read. Setting the type, changed or not, ends `document_type_detected`. A member with `approve`
 can change the type after approval. A stale `version` is still `409`
 `stale_version` first.
 
@@ -9502,7 +9507,8 @@ is an immutable action receipt with the actor and the time. Replaying the same k
 the saved profile and does not write again. The first tax id a Business saves
 (none stored before) types its open drafts once more by the read's rule: a `recibo`
 the read chose whose issuer RNC is that tax id becomes a `venta` with
-`document_type_detected` true, in one revision. A type a person named, an approved
+`document_type_detected` true, in one revision that names its client as a type
+change in review does. A type a person named, an approved
 record and a draft with another issuer stay as they are. The answer is the profile plus
 `retyped_drafts`, the number of drafts that save moved to `venta`: zero for every save
 but that first one, and the same number when the key is replayed. Each moved draft's
@@ -10250,7 +10256,15 @@ accept path recorded.
   `422` `document_type_invalid`. Absent, the read sets the type: `venta` when
   the issuer RNC (the DGII QR's `RncEmisor` when the document carries one, else
   the RNC the read found) equals the Business's own tax id from the fiscal
-  profile after both are reduced to digits, else `recibo`. The draft records
+  profile after both are reduced to digits, else `recibo`. The buyer RNC (the
+  DGII QR's `RncComprador` when it carries one, else the buyer RNC the read
+  found) equal to the Business's own tax id is a `recibo` the read chose, with
+  or without an issuer RNC. The record's counterparty is the side that is not
+  the Business: on a `recibo` the issuer's printed name and RNC, on a `venta`
+  the buyer's printed name and RNC. A `venta` never takes the Business's own
+  name or RNC as its client: with no buyer printed, or a buyer that carries
+  the Business's own tax id, `counterparty` and `fiscal.rnc` are unknown, and
+  a buyer RNC with no printed name leaves `counterparty` unknown. The draft records
   that the read set it when it compared the two numbers, and when there was
   no Business tax id to compare with: then nothing tells a sale from a
   purchase, so the draft is a `recibo` marked as the read's choice and the
@@ -10641,6 +10655,7 @@ accept path recorded.
   capped at 2048 characters and each query value at 64. Two rows join
   `ecf_checks.checks`: `qr_present` (verified when a DGII QR
   was decoded, else `not_checked` `no_qr`) and `qr_matches_read` (issuer RNC,
+  or on a Venta the buyer RNC,
   e-NCF, total and issue date from the QR against what the record holds after
   the merge below, field by field and only where both exist; a fact the QR
   itself gave is not compared; for a read with several purchases the total is
@@ -10652,7 +10667,7 @@ accept path recorded.
   with a QR and no XML gets a verification of its own with those rows and
   `dgii_accepted` `network_not_in_tier_a`. In the typed merge step after decode
   and read the QR wins over the reader: its e-NCF, its issue date, its issuer
-  RNC (not on a Venta, whose RNC is the client's) and its total (only for a
+  RNC (on a Venta its buyer RNC, the client's) and its total (only for a
   read with at most one purchase) replace a value the reader found or left
   unknown, with origin `qr_decoded` and the attachment as source. A reader's
   value that agrees stays `extracted`. A value with any other origin is never

@@ -91,7 +91,9 @@ def capture(
                         named = request.document_type
                         if named is None and request.purchase is not None:
                             named = "recibo"
-                        document_type, detected = resolved_document_type(named, None, own)
+                        document_type, detected = resolved_document_type(
+                            named, None, own, buyer_tax_id=None
+                        )
                         if request.purchase is not None:
                             after = _typed_purchase_facts(request, source_id)
                         if document_type == "venta":

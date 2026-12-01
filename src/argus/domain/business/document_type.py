@@ -3,8 +3,9 @@
 A receipt is a purchase. A Venta is an invoice the business has already issued.
 A person may name the type when the file is saved. Otherwise the read sets it:
 a document the business itself issued is a Venta. The type stays editable while
-the draft is open. The reader is unchanged: the type gives the printed RNC, NCF,
-and ITBIS their meaning afterwards.
+the draft is open. The type gives the printed parties, NCF and ITBIS their
+meaning afterwards: the record's counterparty is the side that is not the
+Business, and ``counterparty`` is the one rule that picks it.
 
 The type is the one answer to purchase or sale. The kind is never a second
 answer: a known kind is always one the type admits. Every reader that places
@@ -73,14 +74,19 @@ def money_document_type(kind: str) -> DocumentType | None:
 
 
 def resolved_document_type(
-    named: DocumentType | None, issuer_tax_id: str | None, business_tax_id: str | None
+    named: DocumentType | None,
+    issuer_tax_id: str | None,
+    business_tax_id: str | None,
+    *,
+    buyer_tax_id: str | None,
 ) -> tuple[DocumentType, bool]:
     """The type a new draft takes, and whether the read chose it. A named type
     wins. With no Business number nothing tells a sale from a purchase: a
     receipt marked as the read's choice, so the person sees it and may switch
-    it. Otherwise the issuer decides: the Business's own number is a Venta,
-    any other a receipt. With no issuer to compare, a receipt by default,
-    never marked as the read's choice."""
+    it. Otherwise the side the Business is on decides: its own number as the
+    issuer is a Venta, as the buyer a receipt. A document that shows the
+    Business on neither side is a receipt, the read's choice when it shows an
+    issuer and a default when it shows none."""
 
     if named is not None:
         return named, False
@@ -88,9 +94,11 @@ def resolved_document_type(
     if own is None:
         return "recibo", True
     issuer = normalized_taxpayer_id(issuer_tax_id)
-    if issuer is None:
-        return "recibo", False
-    return ("venta" if issuer == own else "recibo"), True
+    if issuer == own:
+        return "venta", True
+    if normalized_taxpayer_id(buyer_tax_id) == own:
+        return "recibo", True
+    return "recibo", issuer is not None
 
 
 def issuer_tax_id(qr: DgiiQr | None, read_rnc: str | None) -> str | None:
@@ -104,6 +112,68 @@ def buyer_tax_id(qr: DgiiQr | None, read_rnc: str | None) -> str | None:
     """Use the QR's buyer when supplied, otherwise the printed buyer from the read."""
 
     return (qr.rnc_comprador if qr else None) or read_rnc
+
+
+Side = Literal["issuer", "buyer"]
+
+
+@dataclass(frozen=True)
+class Party:
+    """One side of a document: the name it prints and its tax id, the QR's
+    when the document carries one."""
+
+    name: str | None = None
+    tax_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Counterparty:
+    """The side of the document a record names as its other party, and the
+    name printed there. The record's RNC is the one that side carries."""
+
+    side: Side
+    name: str | None
+
+
+def counterparty(
+    document_type: DocumentType,
+    *,
+    issuer: Party,
+    buyer: Party,
+    business_tax_id: str | None,
+) -> Counterparty:
+    """The one rule that picks a record's other party: the side that is not
+    the Business. A receipt names its issuer. A Venta names its buyer, and
+    never the Business itself: when the Business issued it and no other buyer
+    is printed, the client is unknown. A Venta that shows the Business as
+    issuer nowhere and prints no other buyer names its issuer, as a Venta did
+    before the read knew a buyer."""
+
+    if document_type != "venta":
+        return Counterparty("issuer", issuer.name)
+    own = normalized_taxpayer_id(business_tax_id)
+    issuer_is_own = own is not None and normalized_taxpayer_id(issuer.tax_id) == own
+    buyer_is_own = own is not None and normalized_taxpayer_id(buyer.tax_id) == own
+    if buyer != Party() and not buyer_is_own:
+        logger.info(
+            "business_sale_client_counterparty name={} rnc={}",
+            buyer.name is not None,
+            buyer.tax_id is not None,
+        )
+        return Counterparty("buyer", buyer.name)
+    if issuer_is_own:
+        logger.info("business_sale_client_missing buyer_is_business={}", buyer_is_own)
+        return Counterparty("buyer", None)
+    logger.info("business_sale_client_fallback_issuer buyer_is_business={}", buyer_is_own)
+    return Counterparty("issuer", issuer.name)
+
+
+def qr_counterparty_tax_id(qr: DgiiQr | None, side: Side) -> str | None:
+    """The RNC the QR states for the side the record names."""
+
+    if qr is None:
+        return None
+    return qr.rnc_comprador if side == "buyer" else qr.rnc_emisor
 
 
 def kind_disagrees(document_type: DocumentType, facts: BusinessFacts) -> bool:

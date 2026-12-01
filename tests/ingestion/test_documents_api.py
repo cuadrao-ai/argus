@@ -381,7 +381,7 @@ def test_the_filename_header_is_utf8(client, extraction, header, expected):
     assert draft["filename"] == expected
 
 
-@pytest.mark.parametrize("field", ["issue_date_printed", "buyer_rnc"])
+@pytest.mark.parametrize("field", ["issue_date_printed", "buyer_rnc", "buyer_name"])
 @pytest.mark.parametrize("contract", ["docs/API_CONTRACT.md", "docs/api/openapi.yaml"])
 def test_read_fields_a_draft_returns_are_in_the_contract(client, field, contract):
     from argus.domain.ingestion.documents.models import ReceiptDetails
