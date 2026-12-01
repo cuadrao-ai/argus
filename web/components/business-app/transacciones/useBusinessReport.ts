@@ -9,7 +9,7 @@ import { useReadCache } from "../read-cache-context";
 
 export function useBusinessReport(scope: ReportScope, initial?: ReportRequest, transport?: ReportingTransport) {
   const { userId, businessId, grantId } = scope;
-  // The report keeps answers for the grant it belongs to; a switch revokes it rather than starting another.
+  // Bound to this controller's grant, not the chosen one: a switch must revoke the controller, not rebuild it.
   const readCache = useReadCache();
   const cache = useMemo(() => screenCache(readCache, businessScope(grantId), transport ?? liveReportingTransport), [readCache, grantId, transport]);
   const controller = useMemo(() => createBusinessReportController({ userId, businessId, grantId }, initial, transport, cache), [userId, businessId, grantId, initial, transport, cache]);

@@ -11,7 +11,7 @@ import type { RecordsSort } from "@/components/business-app/transacciones/record
 import type { ReportSort } from "./business-reports-api";
 import type { RecordsViewPreferences } from "@/components/business-app/transacciones/records-view-preferences";
 import { DENSITIES, DENSITY_ROW_PX } from "@/components/business-app/transacciones/table-density";
-import { NO_READ_CACHE, screenCache, type ScreenCache } from "./read-cache";
+import { NO_SCREEN_CACHE, type ScreenCache } from "./read-cache";
 
 /** The report API's sort prefixes differ from its column keys. */
 const REPORT_SORT_PREFIX = { date: "date", counterparty: "name", gross_amount: "amount" } as const satisfies Record<RecordsSort["key"], string>;
@@ -91,9 +91,9 @@ const KEPT_VIEWS = ["report-views"];
 
 /**
  * An instance belongs to one person, Business and selected grant. Replace it when any changes. With `cache`, a request
- * asked before starts from the answer kept for it and is read again quietly; each answer is kept for the next time.
+ * asked before starts from the answer kept for it while it is read again.
  */
-export function createBusinessReportController(scope: ReportScope, initial = defaultReportRequest(), transport: ReportingTransport = liveReportingTransport, cache: ScreenCache = screenCache(NO_READ_CACHE, "", null)) {
+export function createBusinessReportController(scope: ReportScope, initial = defaultReportRequest(), transport: ReportingTransport = liveReportingTransport, cache: ScreenCache = NO_SCREEN_CACHE) {
   const request = reportRequestSchema.parse(initial);
   const keptAnswer = cache.kept<ReportAnswer>(keptReport(request));
   const keptViews = cache.kept<SavedReportView[]>(KEPT_VIEWS);

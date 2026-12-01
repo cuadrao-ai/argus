@@ -73,9 +73,12 @@ function writeView(view: ReceptionView) {
 /** Each tab's word, under `business.reception_preview`. */
 const VIEW_WORD: Record<ReceptionView, string> = { all: "all", attention: "attention", listos: "placeholder.listos", eliminados: "eliminados" };
 type ArrivalLoad = { scope: string; source: ReturnType<typeof useBusiness>["source"]; items: ReceiptSummary[]; failure: LoadFailure | null };
-/** The rows, the list version they came with, and how many change checks the workspace had answered when they were read. */
 type KeptArrivals = { items: ReceiptSummary[]; version: string | null; checks: number };
 const ARRIVALS = ["receipts", "all"];
+/** Kept rows stand without a read once a change check answered after they were read and the version it holds is still theirs. */
+export function keptRowsStand(kept: KeptArrivals, lists: { listChecks?: number; listVersion?: string | null }): boolean {
+  return (lists.listChecks ?? 0) > kept.checks && kept.version !== null && kept.version === (lists.listVersion ?? null);
+}
 
 
 type ReturnPosition = { scope: string; filters: ReceptionFiltersValue; query: string; page: number; pageSize: PaginationState["pageSize"]; period: Period; admittedIds: string[] | null; selectedIds: string[] };
@@ -99,12 +102,9 @@ function ReceptionWorkspace() {
   const [returnPosition] = useState(() => { const saved = dossierReturns.get(source); return saved?.scope === scope ? saved : undefined; });
   useEffect(() => { if (panel.kind === "inbox") dossierReturns.delete(source); }, [source, panel.kind]);
   const cache = useBusinessCache(source);
-  // Shown again, the rows it kept draw at once. They are read again unless a change check answered since they were read and
-  // the list version it holds is still theirs.
   const [mount] = useState(() => {
     const kept = cache.kept<KeptArrivals>(ARRIVALS);
-    const checked = kept !== undefined && (records.listChecks ?? 0) > kept.checks;
-    return { kept, source, revision, holds: checked && kept.version !== null && kept.version === (records.listVersion ?? null) };
+    return { kept, source, revision, holds: kept !== undefined && keptRowsStand(kept, records) };
   });
   const [loaded, setLoaded] = useState<ArrivalLoad | null>(() => mount.kept ? { scope, source, items: mount.kept.items, failure: null } : null);
   const [attempt, setAttempt] = useState(0);

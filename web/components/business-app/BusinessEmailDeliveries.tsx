@@ -110,7 +110,6 @@ function AvailableBusinessEmailAddress() {
   const preview = useReceptionPreview(chosen?.space_id ?? "");
   const localPreview = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true";
   const cache = useBusinessCache(source);
-  // Shown again, the address draws as kept while it is read again; a reload no longer blanks it.
   const [intake, setIntake] = useState<Load<BusinessEmailIntake>>(() => {
     const kept = cache.kept<BusinessEmailIntake>(EMAIL_INTAKE);
     return kept ? { status: "ready", data: kept } : { status: "loading" };

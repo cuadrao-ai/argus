@@ -81,7 +81,6 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const receiptIds = reviewList?.receiptIds ?? [];
   const consent = useBusinessConsent();
   const cache = useBusinessCache(source);
-  // Opened again, the record draws as it was last shown while it is read again; the panel keeps what it shows.
   const [{ detail, readLanded, failure }, setView] = useReducer(readView, null, () => ({ detail: cache.kept<ReceiptDetail>(["receipt", receiptId]) ?? null, readLanded: false, failure: null }));
   useEffect(() => { if (detail) cache.put(["receipt", detail.id], detail); }, [cache, detail]);
   const [attempt, setAttempt] = useState(0);
@@ -96,7 +95,6 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const shown = useShownRecord(receiptId);
   // A receipt that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   const loadFailed = (error: unknown) => {
-    // Gone, refused or unreadable: the next visit waits for the server instead of drawing this record.
     cache.forget(["receipt", receiptId]);
     if (!recordGone(error)) {
       setView({ failure: referenceCode(error) });

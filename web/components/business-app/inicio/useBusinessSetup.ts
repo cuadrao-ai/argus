@@ -13,7 +13,7 @@ type Loaded = { business: string; steps: readonly BusinessSetupStep[] | null };
 /**
  * The selected Business's setup steps as the server answered them, or null while unknown, unreadable, or for
  * someone who may not configure this Business. Null shows no guide: progress is never guessed. A reload asks
- * again and keeps the last answer for the same Business until the new one lands; shown again, the kept answer draws.
+ * again and keeps the last answer for the same Business until the new one lands.
  */
 export function useBusinessSetup(): readonly BusinessSetupStep[] | null {
   const { source, chosen, revision } = useBusiness();

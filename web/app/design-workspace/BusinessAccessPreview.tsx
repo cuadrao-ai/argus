@@ -46,7 +46,6 @@ function BusinessAccessLive(){
   const {t}=useTranslation();
   const {chosen,reload}=useBusiness();
   const cache=useBusinessCache(getBusinessAccess);
-  // Shown again, Acceso draws the list it kept while it is read again.
   const [kept]=useState(()=>cache.kept<BusinessAccess>(ACCESS));
   const [access,setAccess]=useState<BusinessAccess|null>(kept??null);
   const [resendAt,setResendAt]=useState<Record<string,number>>(()=>kept?resendTimes(kept):{});
@@ -59,7 +58,6 @@ function BusinessAccessLive(){
   const [confirmation,setConfirmation]=useState<{id:string;email:string;pending:boolean}|null>(null);
   const refusalId=useId();
   const [attempt,setAttempt]=useState(0);
-  // Invitations wait for the server's current answer, also when a kept list is drawn: the switch may have turned off.
   const [invitationsReady,setInvitationsReady]=useState(false);
   // The list gives way to a skeleton while it is read again, so the fold's open state lives above it.
   const [pendingOpen,setPendingOpen]=useState(false);
@@ -108,7 +106,6 @@ function BusinessAccessLive(){
   },[]);
   const act=async(work:()=>Promise<unknown>,errorKey:string)=>{
     if(busy||refused)return;
-    // A read still out began before this write; its answer must not redraw the list.
     loadGeneration.current+=1;
     setBusy(true);setFailed(false);
     try{
@@ -119,7 +116,6 @@ function BusinessAccessLive(){
     try{
       const saved=await getBusinessAccess();
       if(mounted.current){
-        // The reload drops what the Business kept before this write; the list read after it is kept from here on.
         reload();
         receive(saved);
       }

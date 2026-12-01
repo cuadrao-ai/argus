@@ -165,7 +165,6 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
   const business = useContext(BusinessContext);
   const cache = usePersonCache();
   const readCache = useReadCache();
-  // Opened again, the list draws as it was last shown while it is read again; it keeps what it shows.
   const [data, setData] = useState<WhatsAppHeldFilesResponse | null>(() => cache.kept<WhatsAppHeldFilesResponse>(WHATSAPP_HELD) ?? null);
   useEffect(() => { if (data) cache.put(WHATSAPP_HELD, data); }, [cache, data]);
   const [failed, setFailed] = useState(false);
@@ -221,7 +220,7 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
     setProblem(null);
     try {
       await assignWhatsAppHeldFile(file.id, target.space_id, controller.signal);
-      // The file is now a record of a Business: nothing that Business kept from before shows again.
+      // The file is now a record in some Business, so no Business's kept data shows again.
       readCache.invalidate(BUSINESSES);
       if (controller.signal.aborted) return;
       const rowIndex = data.files.findIndex(row => row.id === file.id);

@@ -15,7 +15,7 @@ export function useBusinessCache(source: object): ScreenCache {
   return useMemo(() => screenCache(cache, businessScope(grant), source), [cache, grant, source]);
 }
 
-/** What follows the person whichever Business is chosen: WhatsApp's link and its held files. */
+/** What follows the person whichever Business is chosen. */
 export function usePersonCache(): ScreenCache {
   const cache = useContext(ReadCacheContext);
   return useMemo(() => screenCache(cache, PERSON_SCOPE, null), [cache]);

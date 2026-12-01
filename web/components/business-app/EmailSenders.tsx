@@ -90,11 +90,10 @@ function AvailableEmailSenders({ client }: { client?: EmailSenderClient }) {
   const { t } = useTranslation();
   const source = useRef<EmailSenderClient | null>(client ?? null);
   const [attempt, setAttempt] = useState(0);
-  // Only the live list is kept: shown again, it draws as it was last shown while it is read again.
   const cache = useBusinessCache(liveEmailSenderClient);
-  const [keeps] = useState(() => !client && !emailSendersUseStub());
-  const [items, setItems] = useState<EmailSender[] | null>(() => keeps ? cache.kept<EmailSender[]>(SENDERS) ?? null : null);
-  useEffect(() => { if (keeps && items) cache.put(SENDERS, items); }, [cache, keeps, items]);
+  const [liveList] = useState(() => !client && !emailSendersUseStub());
+  const [items, setItems] = useState<EmailSender[] | null>(() => liveList ? cache.kept<EmailSender[]>(SENDERS) ?? null : null);
+  useEffect(() => { if (liveList && items) cache.put(SENDERS, items); }, [cache, liveList, items]);
   const [failure, setFailure] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
@@ -121,7 +120,7 @@ function AvailableEmailSenders({ client }: { client?: EmailSenderClient }) {
 
   const change = async (sender: EmailSenderView, status: EmailSenderUpdate["status"]) => {
     if (refused || busyId || !source.current) return;
-    // A kept list takes changes before its first read lands; that read must not undo one.
+    // A change made on the kept list outranks the read still out.
     listing.current?.abort();
     setBusyId(sender.id);
     setRowError(null);

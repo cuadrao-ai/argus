@@ -174,7 +174,6 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const business = useContext(BusinessContext);
   const language = normalizeEnabledLanguage(i18n.resolvedLanguage);
   const cache = usePersonCache();
-  // Opened again, WhatsApp draws the link as it was last shown while it is read again; it keeps what it shows.
   const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(() => {
     const kept = cache.kept<WhatsAppLinkStatus>(keptLink(language));
     return kept ? { language, status: kept } : null;
@@ -297,7 +296,6 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     setBusy(true);
     try {
       await unlinkWhatsApp();
-      // Both the link and its held files changed: nothing kept from before shows again.
       cache.drop();
       setConfirmUnlink(false);
       setAnswer(null);

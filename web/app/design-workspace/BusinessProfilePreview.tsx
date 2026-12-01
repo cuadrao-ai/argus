@@ -67,7 +67,6 @@ function BusinessProfileContent() {
   const fetchFiscal=useCallback(async<T extends FiscalProfile=FiscalProfile>(options:RequestInit={})=>{
     fiscalRequest.current?.abort();
     const controller=new AbortController();fiscalRequest.current=controller;
-    // A read's answer is kept unless something was written while it was out; a save keeps its own after the reload.
     const keep=options.method?()=>undefined:cache.begin<T>(FISCAL);
     try{
       const value=await businessSettingsRequest<T>("/business/fiscal-profile",{...options,signal:controller.signal});

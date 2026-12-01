@@ -1,22 +1,13 @@
 import { browserAuthGeneration } from "./browser-auth-generation";
 
-/**
- * What the Business screens last showed, so a screen shown again draws it at once while its own read asks the server
- * quietly. One store belongs to one signed-in person in one browser session: the workspace makes it, and it keeps
- * nothing once the session changes (sign-out, another account).
- *
- * Every key starts with its scope: the chosen Business's grant, or the person for what follows no Business. The rest
- * of the key is the request's own parts (period, filters, page, language where the answer depends on it).
- */
 export type ReadKeyPart = string | number | boolean | null;
 export type ReadKey = Readonly<{ scope: string; id: string }>;
 
-/** Every Business's scope at once: a write can finish after a switch, so a reload empties them all. */
+/** Every Business's scope at once: a write can finish after a switch, so emptying after one empties them all. */
 export const BUSINESSES = "business";
 export const businessScope = (grant: string | null) => `${BUSINESSES}:${grant ?? "own"}`;
 export const PERSON_SCOPE = "person";
 
-// Sample and live data never share a key: each data source a screen reads through gets its own number.
 const sourceIds = new WeakMap<object, number>();
 let sources = 0;
 function sourceId(source: object): number {
@@ -25,6 +16,7 @@ function sourceId(source: object): number {
   return id;
 }
 
+/** A key is its scope (a Business's grant, or the person), the data source read through, then the request's own parts. */
 export function readKey(scope: string, source: object | null, parts: readonly ReadKeyPart[]): ReadKey {
   return { scope, id: JSON.stringify([scope, source ? sourceId(source) : 0, ...parts]) };
 }
@@ -33,7 +25,7 @@ export type ReadCache = Readonly<{
   peek: <T>(key: ReadKey) => T | undefined;
   /** Call as a read begins. Its answer is kept unless the key was written, or its scope emptied, after it began. */
   begin: <T>(key: ReadKey) => (value: T) => void;
-  /** A write's answer, or what the screen shows after its own change. */
+  /** A write's answer, or what the screen shows after its own change. After a write that empties its scope, put it afterwards. */
   put: <T>(key: ReadKey, value: T) => void;
   /** Nothing kept for this key shows again, also from a read that is still out. */
   forget: (key: ReadKey) => void;
@@ -42,13 +34,14 @@ export type ReadCache = Readonly<{
   clear: () => void;
 }>;
 
+/** One store per signed-in person: it keeps nothing once the browser session changes (sign-out, another account). */
 export function createReadCache(): ReadCache {
   const generation = browserAuthGeneration();
   const entries = new Map<string, { scope: string; value: unknown; at: number }>();
-  // When a scope, or one key, was last emptied: a read that began before then is not kept.
-  const emptied = new Map<string, number>();
+  // A read that began before its scope, or its key, was last emptied is not kept.
+  const emptiedAt = new Map<string, number>();
   const within = (scope: string, parent: string) => scope === parent || scope.startsWith(`${parent}:`);
-  const fence = (key: ReadKey) => Math.max(emptied.get(key.id) ?? 0, ...[...emptied].filter(([scope]) => within(key.scope, scope)).map(([, at]) => at));
+  const fence = (key: ReadKey) => Math.max(emptiedAt.get(key.id) ?? 0, ...[...emptiedAt].filter(([scope]) => within(key.scope, scope)).map(([, at]) => at));
   let clock = 0;
   let cleared = 0;
   const alive = () => {
@@ -69,11 +62,11 @@ export function createReadCache(): ReadCache {
     },
     put: (key, value) => land(key, value, ++clock),
     forget: (key) => {
-      emptied.set(key.id, ++clock);
+      emptiedAt.set(key.id, ++clock);
       entries.delete(key.id);
     },
     invalidate: (scope) => {
-      emptied.set(scope, ++clock);
+      emptiedAt.set(scope, ++clock);
       for (const [id, entry] of entries) if (within(entry.scope, scope)) entries.delete(id);
     },
     clear: () => {
@@ -84,7 +77,7 @@ export function createReadCache(): ReadCache {
 }
 
 type Parts = readonly ReadKeyPart[];
-/** The cache as one screen sees it: its scope is already chosen, so a key is only the request's own parts. */
+/** The cache with its scope already chosen, so a key is only the request's own parts. */
 export type ScreenCache = Readonly<{
   kept: <T>(parts: Parts) => T | undefined;
   begin: <T>(parts: Parts) => (value: T) => void;
@@ -105,7 +98,6 @@ export function screenCache(cache: ReadCache, scope: string, source: object | nu
   };
 }
 
-/** Outside a workspace nothing is kept: each screen reads as it mounts. */
 export const NO_READ_CACHE: ReadCache = {
   peek: () => undefined,
   begin: () => () => undefined,
@@ -114,3 +106,4 @@ export const NO_READ_CACHE: ReadCache = {
   invalidate: () => undefined,
   clear: () => undefined,
 };
+export const NO_SCREEN_CACHE: ScreenCache = screenCache(NO_READ_CACHE, "", null);

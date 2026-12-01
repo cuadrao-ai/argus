@@ -30,6 +30,12 @@ import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
 import { useBusinessCache } from "./read-cache-context";
 
 const DGII_FIELDS = ["dgii-fields"];
+
+/** The dossier to show once a read lands: a write made while it was out is newer, and fiscal typing outlives a new version. */
+export function newerDossier(shown: BusinessDossier | null, read: BusinessDossier, editingFiscal: boolean): BusinessDossier {
+  if (!shown) return read;
+  return shown.version > read.version || (editingFiscal && shown.version !== read.version) ? shown : read;
+}
 import ReceiptSourcePreview from "./ReceiptSourcePreview";
 import { receiptFilePurpose } from "./useReceiptSource";
 import { ReceiptDuplicateCompare, useDuplicateCompare } from "./ReceiptDuplicateCompare";
@@ -134,7 +140,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
   const cache = useBusinessCache(source);
-  // Opened again, the dossier draws as it was last shown while it is read again; the panel keeps what it shows.
   const [dossier, setDossier] = useState<BusinessDossier | null>(() => cache.kept<BusinessDossier>(["dossier", draftId]) ?? null);
   useEffect(() => { if (dossier) cache.put(["dossier", dossier.draft_id], dossier); }, [cache, dossier]);
   const landing = useReadLanding(readLanded ? dossier?.draft_id ?? null : null);
@@ -211,7 +216,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // A draft that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
-    // Gone, refused or unreadable: the next visit waits for the server instead of drawing this dossier.
     cache.forget(["dossier", draftId]);
     if (recordGone(error)) {
       openPanel({ kind: origin?.list ?? "inbox" });
@@ -228,8 +232,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const shown = useShownRecord(draftId);
   useEffect(() => {
     let cancelled = false;
-    // A kept dossier takes input before this read lands: a write it made is newer than the answer, and typing in the fiscal form outlives a new version.
-    source.dossier(draftId).then((next) => { if (!cancelled) setDossier((shown) => shown && (shown.version > next.version || (pendingFiscalEdits.current && shown.version !== next.version)) ? shown : next); }).catch((error: unknown) => {
+    source.dossier(draftId).then((next) => { if (!cancelled) setDossier((shown) => newerDossier(shown, next, pendingFiscalEdits.current)); }).catch((error: unknown) => {
       if (cancelled) return;
       if ((error as { code?: string }).code === "draft_not_prepared") {
         if (onUnprepared) onUnprepared();

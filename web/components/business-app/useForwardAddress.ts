@@ -7,7 +7,6 @@ import { useReceivingChannels } from "./business-context";
 import { useBusiness } from "./BusinessWorkspace";
 import { useBusinessCache } from "./read-cache-context";
 
-/** The receiving address as the server last gave it, shared by every screen that shows or offers it. */
 export const EMAIL_INTAKE = ["email-intake"];
 const OFF = {};
 

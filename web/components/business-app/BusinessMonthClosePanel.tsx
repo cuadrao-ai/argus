@@ -48,6 +48,7 @@ import moneyCard from "./month-close-money.module.css";
 import { previewOpenItems } from "./inicio/money-preview";
 import { HomeMonthCard } from "./inicio/HomeMonthCard";
 import { useBusinessCache } from "./read-cache-context";
+import { NO_SCREEN_CACHE } from "@/lib/read-cache";
 
 const monthArrowClass =
   "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-black/70 transition-colors hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cuadrao-green)]/40 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent dark:text-white/70 dark:hover:bg-white/5";
@@ -65,7 +66,6 @@ const LATENESS_TONE: Record<Lateness["tone"], string> = {
 };
 type PreviewHold = "loading" | "empty" | "error";
 const OPEN_ITEMS = ["open-items"];
-/** A month the person picked, or the server's current month while none is picked. */
 const monthKept = (month: string | null) => ["month-close", month ?? "current"];
 
 function previewHold(): PreviewHold | null {
@@ -316,9 +316,10 @@ function BusinessMonthCloseContent({
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const [seed] = useState(() => currentMonthKey(now ?? new Date()));
   const preview = previewHold();
-  // Shown again, Inicio draws the month and the open items it kept while both are read again. A design preview keeps nothing.
-  const cache = useBusinessCache(client);
-  const kept = <T,>(parts: readonly string[]) => (preview || scopeKey === null ? undefined : cache.kept<T>(parts));
+  // A design preview keeps nothing, so its held states never reach the live answers.
+  const live = useBusinessCache(client);
+  const cache = useMemo(() => (preview ? NO_SCREEN_CACHE : live), [preview, live]);
+  const kept = <T,>(parts: readonly string[]) => (scopeKey === null ? undefined : cache.kept<T>(parts));
   const [first] = useState(() => ({ month: kept<MonthCloseSnapshot>(monthKept(null)), open: settlement ? kept<OpenItems>(OPEN_ITEMS) : undefined }));
   // Null follows the server's current month; a month the person chose stays chosen.
   const [month, setMonth] = useState<string | null>(null);
@@ -342,7 +343,7 @@ function BusinessMonthCloseContent({
     const keep = cache.begin<OpenItems>(OPEN_ITEMS);
     try {
       const next = await client.openItems(scopeKey);
-      if (!preview) keep(next);
+      keep(next);
       if (openGeneration.current !== request) return;
       setOpenItems(previewOpenItems(next));
       setOpenPhase("ready");
@@ -365,9 +366,9 @@ function BusinessMonthCloseContent({
     if (shown) setOpenItems(previewOpenItems(shown));
     setOpenPhase(shown ? "ready" : "loading");
     void readOpenItems();
-    // readOpenItems and kept read the same client and scope listed here.
+    // readOpenItems and kept read the same cache, client and scope listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, openAttempt, preview, scopeKey, settlement]);
+  }, [cache, client, openAttempt, preview, scopeKey, settlement]);
 
   useEffect(() => {
     const request = ++generation.current;
@@ -386,7 +387,7 @@ function BusinessMonthCloseContent({
     const keep = cache.begin<MonthCloseSnapshot>(monthKept(month));
     (month === null ? loadCurrentMonth(client, scopeKey, seed) : client.load(month, scopeKey)).then(
       (next) => {
-        if (!preview) keep(next);
+        keep(next);
         if (generation.current !== request) return;
         setCurrentMonth(next.today?.slice(0, 7) ?? seed);
         setSnapshot(preview === "empty" ? { ...next, documents: [], figures: [], fiscal_rows: [], not_ready_rows: [] } : next);
@@ -398,9 +399,9 @@ function BusinessMonthCloseContent({
         setPhase("error");
       },
     );
-    // kept reads the same client and scope listed here.
+    // kept reads the cache listed here, for the scope listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt, client, month, preview, scopeKey, seed]);
+  }, [attempt, cache, client, month, preview, scopeKey, seed]);
 
   // The cards show one currency's block at a time; the others stay one choice away, never added in.
   // Settlement off: no document is left to mark, so a block the server does not call final waits on a rate.

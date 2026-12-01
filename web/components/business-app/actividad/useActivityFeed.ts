@@ -10,7 +10,7 @@ type Feed = { key: string; status: "ready" | "error"; items: BusinessActivityIte
 /**
  * The live Actividad history: the first page per Business (and per retry), then "Cargar más" on next_cursor. A failed
  * first page and a failed next page each keep a reference to show (the server's request id, else a generated one);
- * a failed next page keeps the rows already shown. Shown again, the first page it kept draws at once while it is read again.
+ * a failed next page keeps the rows already shown.
  */
 export function useActivityFeed(enabled: boolean, businessId: string | null) {
   const [attempt, setAttempt] = useState(0);

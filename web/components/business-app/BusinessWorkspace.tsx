@@ -538,7 +538,7 @@ function BusinessWorkspaceContent({
   const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !closedAccess;
   const awaitsBusiness = closedAccess || noBusiness || (source.mode === "live" && !chosenGrant && directoryStatus === "loading");
 
-  // Every write ends here, so nothing kept from before it shows again. A write can finish after a switch, so every Business empties.
+  // A write that ends here keeps its own answer after this call: the call empties what was kept before it.
   const readCache = useReadCache();
   const reload = useCallback(() => {
     readCache.invalidate(BUSINESSES);
@@ -945,7 +945,6 @@ function BusinessWorkspaceContent({
 
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
   const [access, setAccess] = useState<WorkspaceAccess>("open");
-  // One per person and session: the app remounts this provider when either changes.
   const [readCache] = useState(createReadCache);
   useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
     // A later answer from the same retired screen cannot replace its first refusal.

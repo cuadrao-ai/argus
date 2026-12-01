@@ -36,10 +36,9 @@ const ACCEPTED = spanish.business.activity_feed.actions.approve_expense;
 const shell = { currentView: "workspace", memberId: "actor", isBelowTablet: false, showWorkspace() {}, newChat() {}, prepareQuestion() {} } as unknown as ChatShellBridge;
 const settleTurn = () => new Promise(resolve => setTimeout(resolve, 10));
 
-/** What one commit of the workspace drew. */
 type Frame = { activityLoading: boolean; activityRows: number; receptionTitles: string[]; recordsLoading: boolean; recordsAnswered: boolean };
 
-/** The live workspace over a synthetic server. Each route counts its requests; a held route answers when released. */
+/** The live workspace over a synthetic server. */
 async function mount(start: string) {
   window.history.replaceState(null, "", start);
   const { act, Profiler } = await import("react");

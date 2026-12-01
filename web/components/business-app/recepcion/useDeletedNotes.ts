@@ -35,7 +35,6 @@ export function useDeletedNotes(active: boolean) {
     }, error => { if (live) setFailure(loadFailure(error)); });
     return () => { live = false; };
   }, [active, source, revision, attempt, cache]);
-  // Shown again, Eliminados draws the notes it kept while they are read again.
   const kept = active && !items ? cache.kept<BusinessCapture[]>(DELETED) : undefined;
   return { items: items ?? kept ?? null, failure, retry: () => setAttempt(value => value + 1) };
 }

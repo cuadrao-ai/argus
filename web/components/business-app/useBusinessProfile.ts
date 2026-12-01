@@ -7,7 +7,6 @@ import { useBusinessCache } from "./read-cache-context";
 
 export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () => void) {
   const cache = useBusinessCache(getBusinessProfile);
-  // Shown again, Perfil draws the profile it kept while the server is asked again.
   const [profile,setProfile] = useState<BusinessProfile|null>(() => enabled ? cache.kept<BusinessProfile>(["profile", id]) ?? null : null);
   const [failed,setFailed] = useState(false);
   const [refused,setRefused] = useState(false);
@@ -37,11 +36,9 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     live.current=true;
     const controller=new AbortController();
     const keep=cache.begin<BusinessProfile>(["profile", id]);
-    // A save made on a kept profile while this read was out is newer than its answer.
     if(enabled) getBusinessProfile(id,controller.signal).then(next=>{if(current.current&&next.revision<current.current.revision)return;keep(next);accept(next);},error=>{if(!controller.signal.aborted){setFailed(true);setReference(referenceCode(error));refuse(error);}});
     return()=>{live.current=false;controller.abort();imageRequest.current?.abort();};
   },[id,enabled,attempt,accept,refuse,cache]);
-  // A save's answer is kept after `onAccepted`, whose reload empties what the Business kept before the save.
   const saved=(next:BusinessProfile)=>{cache.put(["profile", id],next);accept(next);};
   const failure = async (error: unknown): Promise<never> => {
     if (!live.current) throw error;
