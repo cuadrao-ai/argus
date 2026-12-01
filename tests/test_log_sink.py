@@ -165,18 +165,6 @@ def test_argus_package_import_installs_safe_handler() -> None:
     _assert_handlers_are_safe()
 
 
-def test_perplexity_client_import_uses_package_logging_owner() -> None:
-    logger.remove()
-    logger.add(sys.stderr)
-    import argus
-
-    importlib.reload(argus)
-    from argus.domain.research.perplexity_agent import PerplexityAgentClient
-
-    assert PerplexityAgentClient is not None
-    _assert_handlers_are_safe()
-
-
 def test_memory_import_installs_safe_handler_without_observability() -> None:
     script = """
 import sys

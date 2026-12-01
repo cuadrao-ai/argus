@@ -426,17 +426,16 @@ assumptions `fixed_apr`, `fixed_monthly_payment`, `no_fees`,
 ### RM-9. Peso exchange rate path
 
 There is no FX service, no exchange-rate provider, and no stored rate on
-integration (`git grep -i exchange_rate` in `src/` finds nothing). What exists
-is the generic grounded-figure path: research through Perplexity
-(`src/argus/domain/research/perplexity_agent.py`,
-`src/argus/domain/research/contracts.py`, whose unit field is "the ISO 4217
+integration (`git grep -i exchange_rate` in `src/` finds nothing). At the time of this
+wave, the now-retired research path used typed sources
+(`src/argus/domain/research/contracts.py`, whose unit field is "the ISO 4217
 code of a money amount such as USD or DOP"), grounded answers in
 `src/argus/agent_runtime/research_grounded.py` and
 `src/argus/agent_runtime/answer_calculation.py`, and page-cited inputs via
 `ToolFactSource(kind="page", title, url, date)` in
 `src/argus/domain/tool_contracts.py`. Test reference:
 `tests/research/test_calculation_retrieval.py` (a DOP question). A
-peso-per-dollar rate reaches a calculation today only as a page-cited input
+peso-per-dollar rate reached a calculation only as a page-cited input
 that the research path extracted. Home currency: profile `country` and
 `currency_override` (`src/argus/api/schemas.py` around lines 168 and 248,
 `src/argus/domain/home_country.py`). The pilot's `BCRDProvider` is a
