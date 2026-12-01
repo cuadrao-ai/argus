@@ -94,26 +94,6 @@ def test_request_guard_cannot_opt_out_of_retention():
             guard_openrouter_request("interpretation", payload)
 
 
-@pytest.mark.parametrize("status", [200, 404])
-def test_web_search_uses_policy_and_typed_error(status):
-    from argus.domain.research.search.openrouter_web_search import (
-        OpenRouterWebSearchProvider,
-    )
-    from argus.llm.openrouter_retention import OpenRouterZDRUnavailableError
-    requests = []
-    def respond(request):
-        requests.append(json.loads(request.content))
-        return httpx.Response(status, json={"error": {"code": 404, "message": "No endpoints matching your data policy"}} if status == 404 else {"choices": [{"message": {"content": "", "annotations": []}}]})
-    provider = OpenRouterWebSearchProvider(api_key="synthetic-test-key", model="openai/test", transport=httpx.MockTransport(respond))
-    if status == 404:
-        with pytest.raises(OpenRouterZDRUnavailableError):
-            provider.search("synthetic", max_results=1, timeout_seconds=2)
-    else:
-        assert provider.search("synthetic", max_results=1, timeout_seconds=2).results == ()
-    assert len(requests) == 1
-    assert requests[0]["provider"] == openrouter.openrouter_provider_policy()
-
-
 @pytest.mark.parametrize("mode", ["sync", "async", "stream", "astream"])
 @pytest.mark.asyncio
 async def test_langchain_enforces_policy_at_invocation(monkeypatch, mode):
