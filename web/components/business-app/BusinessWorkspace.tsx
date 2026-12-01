@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -38,6 +39,8 @@ import {
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
 import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
+import { businessScope, createReadCache } from "@/lib/read-cache";
+import { ReadCacheContext } from "./read-cache-context";
 import { responsiveLayoutSnapshot, subscribeResponsiveLayout } from "@/lib/responsive-layout";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { recordList, shownScreen } from "./record-tray";
@@ -536,10 +539,13 @@ function BusinessWorkspaceContent({
   const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !closedAccess;
   const awaitsBusiness = closedAccess || noBusiness || (source.mode === "live" && !chosenGrant && directoryStatus === "loading");
 
+  // Every write ends here, so nothing this Business kept from before it shows again.
+  const readCache = useContext(ReadCacheContext);
   const reload = useCallback(() => {
+    readCache.invalidate(businessScope(getChosenGrant()));
     setDirectoryStatus("loading");
     setRevision((value) => value + 1);
-  }, []);
+  }, [readCache]);
   const [reloadWaits] = useState(createReloadWaits);
   useEffect(() => reloadWaits.committed(revision), [reloadWaits, revision]);
   const refresh = useCallback(() => {
@@ -940,6 +946,8 @@ function BusinessWorkspaceContent({
 
 export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; children: ReactNode;userId?:string|null }) {
   const [access, setAccess] = useState<WorkspaceAccess>("open");
+  // One per person and session: the app remounts this provider when either changes.
+  const [readCache] = useState(createReadCache);
   useLayoutEffect(() => subscribeBusinessReadRefusal((_grant, kind) => {
     // A later answer from the same retired screen cannot replace its first refusal.
     setAccess(current => current === "open" ? (kind === "business_closed" ? "closed" : "removed") : current);
@@ -948,8 +956,9 @@ export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; c
     if (access !== "open") {
       clearToasts();
       clearTitleFocusUnless();
+      readCache.clear();
     }
-  }, [access]);
+  }, [access, readCache]);
   if (access === "account_refused") return <main className="flex min-h-dvh items-center justify-center p-6"><BusinessClosedNotice /></main>;
   if (access === "removed") return <RemovedMemberScreen onReturn={() => {
     window.history.replaceState(null, "", window.location.pathname);
@@ -957,6 +966,6 @@ export function BusinessWorkspaceProvider(props: { source: BusinessDataSource; c
     setAccess("open");
   }} />;
   // Changing access retires every list, open drawer and search, including their pending reads.
-  return <BusinessReviewShortcutsProvider><BusinessWorkspaceContent key={access} {...props} closedAccess={access === "closed"} setAccess={setAccess} /></BusinessReviewShortcutsProvider>;
+  return <ReadCacheContext.Provider value={readCache}><BusinessReviewShortcutsProvider><BusinessWorkspaceContent key={access} {...props} closedAccess={access === "closed"} setAccess={setAccess} /></BusinessReviewShortcutsProvider></ReadCacheContext.Provider>;
 }
 

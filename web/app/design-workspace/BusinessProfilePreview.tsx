@@ -30,6 +30,7 @@ import type { FiscalProfile, FiscalProfileSaved } from "@/lib/business-dgii";
 import {referenceCode} from "@/lib/failure-screen";
 import {ReferenceCode} from "@/components/status/ReferenceCode";
 import { SettingsColumns } from "@/components/business-app/foundation/SettingsLayout";
+import { useBusinessCache } from "@/components/business-app/read-cache-context";
 
 const changedEvent = "workspace-preview-profile-changed";
 const emptyStorage = {getItem:()=>null,setItem:()=>{}};
@@ -37,6 +38,7 @@ const emptyStorage = {getItem:()=>null,setItem:()=>{}};
 const storage = () => typeof window === "undefined" ? emptyStorage : window.localStorage;
 type ProfileSection = "appearance" | "identity" | "contact" | "presence" | "invoicing";
 type Selection = {section:ProfileSection|null;trigger?:HTMLElement};
+const FISCAL = ["fiscal-profile"];
 const checklistSection: Record<ProfileChecklistKey,ProfileSection> = {name:"identity",taxId:"identity",legalName:"identity",country:"identity",address:"contact",email:"contact",phone:"contact",website:"presence",description:"presence"};
 
 export default function BusinessProfilePreview() {
@@ -56,7 +58,8 @@ function BusinessProfileContent() {
   const server = useBusinessProfile(businessId,live&&Boolean(businessId),reloadWorkspace);
   const retryProfile=server.retry;
   const refuseProfile=server.refuse;
-  const [fiscal,setFiscal] = useState<FiscalProfile|null>(null);
+  const cache = useBusinessCache(businessSettingsRequest);
+  const [fiscal,setFiscal] = useState<FiscalProfile|null>(() => live && businessId ? cache.kept<FiscalProfile>(FISCAL) ?? null : null);
   const [fiscalFailed,setFiscalFailed] = useState(false);
   const [fiscalReference,setFiscalReference]=useState<string|null>(null);
   const fiscalRequest=useRef<AbortController|null>(null);
@@ -64,18 +67,20 @@ function BusinessProfileContent() {
   const fetchFiscal=useCallback(async<T extends FiscalProfile=FiscalProfile>(options:RequestInit={})=>{
     fiscalRequest.current?.abort();
     const controller=new AbortController();fiscalRequest.current=controller;
+    // A read's answer is kept unless something was written while it was out; a save keeps its own after the reload.
+    const keep=options.method?()=>undefined:cache.begin<T>(FISCAL);
     try{
       const value=await businessSettingsRequest<T>("/business/fiscal-profile",{...options,signal:controller.signal});
-      if(!fiscalRefused.current){setFiscal(value);setFiscalFailed(false);}
+      if(!fiscalRefused.current){keep(value);setFiscal(value);setFiscalFailed(false);}
       return value;
     }catch(error){
       if(!controller.signal.aborted){
         setFiscalFailed(true);setFiscalReference(referenceCode(error));
-        if(refuseProfile(error)){fiscalRefused.current=true;setFiscal(null);}
+        if(refuseProfile(error)){fiscalRefused.current=true;cache.forget(FISCAL);setFiscal(null);}
       }
       throw error;
     }
-  },[refuseProfile]);
+  },[refuseProfile,cache]);
   useEffect(()=>{
     if(!live||!businessId||server.refused)return;
     void fetchFiscal().catch(()=>{});
@@ -120,7 +125,7 @@ function BusinessProfileContent() {
     fiscalProfile:async()=>live ? fetchFiscal() : ({name:profile.name,tax_id:taxType && taxValue ? {type:taxType,value:taxValue} : null,legal_name:null,can_edit:canEdit}),
     saveFiscalProfile:async(input:Parameters<typeof saveBusinessProfilePreview>[2],key:string)=>{
       if(!canEdit) throw new Error("permission_denied");
-      if(live){const next=await fetchFiscal<FiscalProfileSaved>({method:"PATCH",headers:{"Idempotency-Key":key},body:JSON.stringify(input)});reloadWorkspace();retryProfile();return next;}
+      if(live){const next=await fetchFiscal<FiscalProfileSaved>({method:"PATCH",headers:{"Idempotency-Key":key},body:JSON.stringify(input)});reloadWorkspace();cache.put(FISCAL,next);retryProfile();return next;}
       saveBusinessProfilePreview(storage(),businessId,input);
       renamePreviewBusiness?.(input.name);
       refresh();
@@ -128,8 +133,8 @@ function BusinessProfileContent() {
     },
     // The registry check and the confirmed legal name are the server's; the local preview has neither.
     lookupRegistry:live ? lookupRegistry : undefined,
-    saveLegalName:live && saveLegalName ? async(input:Parameters<typeof saveLegalName>[0],key:string)=>{const next=await saveLegalName(input,key);setFiscal(next);return next;} : undefined,
-  }),[workspace.source,lookupRegistry,saveLegalName,reloadWorkspace,retryProfile,profile.name,taxType,taxValue,canEdit,businessId,renamePreviewBusiness,refresh,live,fetchFiscal]);
+    saveLegalName:live && saveLegalName ? async(input:Parameters<typeof saveLegalName>[0],key:string)=>{const next=await saveLegalName(input,key);cache.put(FISCAL,next);setFiscal(next);return next;} : undefined,
+  }),[workspace.source,lookupRegistry,saveLegalName,reloadWorkspace,retryProfile,profile.name,taxType,taxValue,canEdit,businessId,renamePreviewBusiness,refresh,live,fetchFiscal,cache]);
   const formContext = useMemo(()=>({...workspace,source:localSource,reload:()=>{}}),[workspace,localSource]);
   const countryLabel = profile.country ? t(`workspace_setup_preview.country_${profile.country.toLowerCase()}`,{defaultValue:profile.country}) : null;
   const labels: Record<ProfileChecklistKey,string> = {
