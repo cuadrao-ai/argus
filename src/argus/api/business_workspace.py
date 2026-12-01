@@ -57,6 +57,18 @@ def _detail_errors(errors: Any) -> dict[str, str]:
     return fields
 
 
+def _details_refusal(request: Request, fields: dict[str, str]) -> HTTPException:
+    return problem(
+        request,
+        status_code=422,
+        code="invalid_business_details",
+        title="Business details refused",
+        detail="One or more Business details are not valid.",
+        headers=NO_STORE,
+        context={"field_errors": fields},
+    )
+
+
 class DetailsRoute(APIRoute):
     """Answers refused details with one code per field, the shape the forms show."""
 
@@ -70,15 +82,7 @@ class DetailsRoute(APIRoute):
                 fields = _detail_errors(error.errors())
                 if not fields:
                     raise
-                raise problem(
-                    request,
-                    status_code=422,
-                    code="invalid_business_details",
-                    title="Business details refused",
-                    detail="One or more Business details are not valid.",
-                    headers=NO_STORE,
-                    context={"field_errors": fields},
-                ) from None
+                raise _details_refusal(request, fields) from None
 
         return handler
 
@@ -89,7 +93,7 @@ DETAILS_REFUSED = {
     422: {
         "description": "`invalid_business_details` when only detail fields failed: "
         "`context.field_errors` maps each refused field to `invalid_business_email`, "
-        "`invalid_business_website`, `string_too_long`, or for a phone "
+        "`invalid_business_website`, `string_too_long`, or `invalid_business_location` for a location (profile save only), or for a phone "
         "`invalid_business_phone_empty`, `invalid_business_phone_length`, "
         "`invalid_business_phone_format` or `invalid_business_phone_region`. "
         "`validation_error` for any other body failure."
@@ -109,6 +113,8 @@ def _failure(
     error: WorkspaceError | MembershipError | BusinessLifecycleError | ActionError,
 ) -> HTTPException:
     code = error.code
+    if isinstance(error, WorkspaceError) and error.fields:
+        return _details_refusal(request, error.fields)
     status = 409
     if code in {
         "business_record_not_found",
@@ -189,10 +195,12 @@ def check_business_details(
 @router.get("/spaces/{space_id}/profile", response_model=BusinessProfile)
 def read_business_profile(
     request: Request,
+    response: Response,
     space_id: UUID,
     person: Annotated[BusinessPerson, Depends(require_business_person)],
 ) -> BusinessProfile:
     _selected(request, person, space_id)
+    response.headers.update(NO_STORE)
     try:
         return profile_response(
             request, person, person.spaces.read_workspace(person.person_id, str(space_id))
@@ -215,12 +223,14 @@ def read_business_profile(
 )
 def save_business_profile(
     request: Request,
+    response: Response,
     space_id: UUID,
     body: SaveWorkspace,
     person: Annotated[BusinessPerson, Depends(require_business_person)],
     key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> BusinessProfile:
     _selected(request, person, space_id)
+    response.headers.update(NO_STORE)
     try:
         images = profile_images()
         snapshot = person.spaces.save_workspace(

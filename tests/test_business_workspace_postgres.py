@@ -5,6 +5,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from argus.domain.business.access import PostgresAccessStore
+from argus.domain.business.locations import bundled_locations
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.business.workspace import SaveWorkspace, WorkspaceError
 from psycopg_pool import ConnectionPool
@@ -610,3 +611,121 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         assert refused.status_code == 403
     finally:
         objects.remove_identity(owner.space_id)
+
+
+def test_migrated_location_rows_match_the_bundled_directory(pool):
+    directory = bundled_locations()
+    assert len(directory.provinces) == 32
+    assert sum(len(province.municipalities) for province in directory.provinces) == 158
+    expected = {(p.code, None, p.name, directory.version) for p in directory.provinces}
+    expected.update(
+        (m.code, p.code, m.name, directory.version)
+        for p in directory.provinces
+        for m in p.municipalities
+    )
+    with pool.connection() as db:
+        db.execute("set local role service_role")
+        actual = db.execute(
+            "select code, parent_code, name, source_version from public.dominican_locations"
+        ).fetchall()
+    assert set(actual) == expected
+
+
+def test_dominican_location_rejects_cross_province_and_preserves_legacy(
+    pool, users, faker
+):
+    store = PostgresSpaceStore(pool)
+    actor = users["owner"]
+    space, _ = store.create(actor, faker.company(), "DO")
+    with pool.connection() as db:
+        db.execute(
+            "update public.spaces set business_provided_details=jsonb_build_object("
+            "'province', %s::text, 'municipality', %s::text) where id=%s",
+            ("Provincia anterior", "Municipio anterior", space.id),
+        )
+    current = store.read_workspace(actor, space.id)
+
+    def patch(key, **details):
+        return store.save_workspace(
+            actor,
+            space.id,
+            SaveWorkspace(
+                expected_revision=store.read_workspace(actor, space.id).revision,
+                details=details,
+            ),
+            key,
+        )
+
+    unchanged = patch("address", address=faker.street_address())
+    assert unchanged.details.province == current.details.province
+    assert unchanged.details.municipality == current.details.municipality
+    with pytest.raises(WorkspaceError, match="invalid_business_details"):
+        patch("wrong-parent", province="DO-01", municipality="0201")
+    saved = patch("right-parent", province="DO-01", municipality="0101")
+    assert (saved.details.province, saved.details.municipality) == ("DO-01", "0101")
+    switched = patch("new-parent", province="DO-02")
+    assert (switched.details.province, switched.details.municipality) == ("DO-02", "")
+
+    other, _ = store.create_additional(actor, faker.company(), "US", "us-location")
+    text = store.save_workspace(
+        actor,
+        other.id,
+        SaveWorkspace(
+            expected_revision=0, details={"province": "Kansas", "municipality": "Example"}
+        ),
+        "save-us-location",
+    )
+    assert (text.details.province, text.details.municipality) == ("Kansas", "Example")
+
+
+def test_location_directory_is_server_only(pool):
+    with pool.connection() as db:
+        db.execute("set local role service_role")
+        rows = db.execute("select code from public.dominican_locations").fetchall()
+        assert {"DO-01", "0101"} <= {code for (code,) in rows}
+    for statement in (
+        "select code from public.dominican_locations",
+        "insert into public.dominican_locations values ('0199', 'DO-01', 'Synthetic', '2020-01')",
+        "update public.dominican_locations set name='Synthetic'",
+        "delete from public.dominican_locations",
+    ):
+        with pool.connection() as db, pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with db.transaction():
+                db.execute("set local role authenticated")
+                db.execute(statement)
+
+
+@pytest.mark.skipif(
+    not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="Local Auth required"
+)
+def test_location_get_and_patch_use_the_same_directory(web):
+    headers = web.alice.headers
+    profile = f"/api/v1/business/spaces/{web.alice.space_id}/profile"
+    res = web.client.get(profile, headers=headers)
+    assert res.status_code == 200, res.text
+    directory = res.json()["location_directory"]
+    assert directory["version"] is not None
+    assert "no-store" in res.headers["Cache-Control"]
+    assert web.client.get("/api/v1/business/location-directory/do", headers=headers).status_code == 404
+    province = next(item for item in directory["provinces"] if item["code"] == "DO-01")
+    assert "0101" in [item["code"] for item in province["municipalities"]]
+
+    def save(municipality):
+        return web.client.patch(
+            profile,
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json={
+                "expected_revision": 0,
+                "details": {"province": "DO-01", "municipality": municipality},
+            },
+        )
+
+    wrong = save("0201")
+    assert wrong.status_code == 422, wrong.text
+    assert wrong.json()["context"]["field_errors"] == {
+        "municipality": "invalid_business_location"
+    }
+    saved = save("0101")
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["details"]["municipality"] == "0101"
+    assert saved.json()["location_directory"] == directory

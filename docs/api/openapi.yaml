@@ -7806,7 +7806,7 @@ paths:
         '422':
           description: '`invalid_business_details` when only detail fields failed: `context.field_errors`
             maps each refused field to `invalid_business_email`, `invalid_business_website`,
-            `string_too_long`, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
+            `string_too_long`, `invalid_business_location` for location, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
             `invalid_business_phone_format` or `invalid_business_phone_region`. `validation_error`
             for any other body failure.'
         '503':
@@ -18821,6 +18821,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/WorkspaceImageLinks'
           - type: 'null'
+        location_directory:
+          anyOf:
+          - $ref: '#/components/schemas/LocationDirectory'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -26397,6 +26401,21 @@ components:
       - inviter_name
       - role
       - expires_at
+    LocationDirectory:
+      properties:
+        version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Version
+        provinces:
+          items:
+            $ref: '#/components/schemas/Province'
+          type: array
+          title: Provinces
+          default: []
+      type: object
+      title: LocationDirectory
     LoginRequest:
       properties:
         email:
@@ -27988,6 +28007,19 @@ components:
       - counts
       - items
       - next_cursor
+    Municipality:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+      type: object
+      required:
+      - code
+      - name
+      title: Municipality
     NetAmount:
       properties:
         amount:
@@ -29222,6 +29254,25 @@ components:
       - synchronized
       - not_applicable
       - reconciliation_required
+    Province:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+        municipalities:
+          items:
+            $ref: '#/components/schemas/Municipality'
+          type: array
+          title: Municipalities
+      type: object
+      required:
+      - code
+      - name
+      - municipalities
+      title: Province
     Purchase606:
       properties:
         expense_type:

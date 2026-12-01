@@ -9770,6 +9770,17 @@ person starts their space, every route below except POST `/space` answers 404
   returned in that form, and a valid number saved in another form (such as
   `809-555-0142`) is returned in it too. There is no rule for other countries.
   Saving does not verify these facts or activate invoicing.
+- The no-store profile GET and PATCH response carries `location_directory`:
+  `{version, provinces}` for a Dominican Business, or `null` for other countries.
+  Each province has `{code, name, municipalities}`; each municipality has
+  `{code, name}`. An unloaded directory returns `version: null, provinces: []`.
+  For a Dominican Business, profile PATCH stores the ISO 3166-2:DO province
+  code and the four-digit ONE province/municipality code as strings. The server
+  rejects new or changed values outside the selected parent with
+  `422 invalid_business_details` and `invalid_business_location` in
+  `context.field_errors`. Changing the province clears an unchanged municipality
+  outside it. Unchanged legacy text reads and saves as-is; other countries still
+  accept free text. The stateless detail check does not validate location pairs.
 - The server is the only owner of the email, website and phone rules; clients
   hold no copy. A PATCH whose only failures are detail fields returns
   `422 invalid_business_details` with `context.field_errors`, a map from each
@@ -9781,8 +9792,8 @@ person starts their space, every route below except POST `/space` answers 404
   Nothing is saved. Any other body failure keeps the general `422 validation_error`.
   A detail saved before a rule existed that does not pass it is still returned
   by GET as saved, and it does not block a PATCH that leaves that field out.
-- POST `/api/v1/business/profile-details/check` applies the same rules to the
-  detail keys in its body and saves nothing. It takes any subset of the seven
+- POST `/api/v1/business/profile-details/check` applies the length, email,
+  website and phone rules to its body and saves nothing. It takes any subset of the seven
   detail keys and needs a signed-in Business person. It returns 200 with those
   keys in their saved form (a valid phone as `+1 809 555 0142`, a website with
   its scheme), or the same `422 invalid_business_details` answer. The web calls
