@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 import jwt
+import psycopg
 from loguru import logger
 
 _AUTH_SESSION_ACQUIRE_TIMEOUT_SECONDS = 2.0
@@ -29,31 +30,27 @@ class AuthSessionVerifier:
             return False
         session_id, auth_user_id = identity
 
-        with self.pool.connection(
-            timeout=_AUTH_SESSION_ACQUIRE_TIMEOUT_SECONDS
-        ) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    select exists (
-                        select 1
-                        from auth.sessions
-                        where id = %s and user_id = %s
-                    )
-                    and not exists (
-                        select 1
-                        from argus_private.account_placeholders
-                        where id = %s
-                    )
-                    and not exists (
-                        select 1
-                        from argus_private.account_deletion_runs
-                        where user_id = %s
-                    )
-                    """,
-                    (session_id, auth_user_id, auth_user_id, auth_user_id),
-                )
-                row = cursor.fetchone()
+        row = read_one_row(
+            self.pool,
+            """
+            select exists (
+                select 1
+                from auth.sessions
+                where id = %s and user_id = %s
+            )
+            and not exists (
+                select 1
+                from argus_private.account_placeholders
+                where id = %s
+            )
+            and not exists (
+                select 1
+                from argus_private.account_deletion_runs
+                where user_id = %s
+            )
+            """,
+            (session_id, auth_user_id, auth_user_id, auth_user_id),
+        )
         return bool(row and row[0])
 
     def deletion_in_flight(self, *, token: str, user_id: str) -> bool:
@@ -70,27 +67,56 @@ class AuthSessionVerifier:
             return False
         session_id, auth_user_id = identity
 
-        with self.pool.connection(
-            timeout=_AUTH_SESSION_ACQUIRE_TIMEOUT_SECONDS
-        ) as connection:
-            row = connection.execute(
-                """
-                select exists (
-                    select 1 from auth.sessions
-                    where id = %s and user_id = %s
-                      and (not_after is null or not_after > now())
-                )
-                and not exists (
-                    select 1 from argus_private.account_placeholders where id = %s
-                )
-                and exists (
-                    select 1 from argus_private.account_deletion_runs
-                    where user_id = %s and status <> 'done'
-                )
-                """,
-                (session_id, auth_user_id, auth_user_id, auth_user_id),
-            ).fetchone()
+        row = read_one_row(
+            self.pool,
+            """
+            select exists (
+                select 1 from auth.sessions
+                where id = %s and user_id = %s
+                  and (not_after is null or not_after > now())
+            )
+            and not exists (
+                select 1 from argus_private.account_placeholders where id = %s
+            )
+            and exists (
+                select 1 from argus_private.account_deletion_runs
+                where user_id = %s and status <> 'done'
+            )
+            """,
+            (session_id, auth_user_id, auth_user_id, auth_user_id),
+        )
         return bool(row and row[0])
+
+
+def read_one_row(
+    pool: Any, query: str, params: tuple[Any, ...]
+) -> tuple[Any, ...] | None:
+    """Run one read on the shared pool and return its first row.
+
+    The pool does not test a connection before it hands it out. When the
+    server has closed the held connection, the read runs once more on a new
+    one. A timeout or a query error on a live connection is raised as is."""
+    with pool.connection(timeout=_AUTH_SESSION_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        try:
+            return _first_row(connection, query, params)
+        except psycopg.OperationalError as exc:
+            if not connection.broken:
+                raise
+            error_name = type(exc).__name__
+    logger.warning(
+        "Session pool connection was closed ({}); reading once more on a new one",
+        error_name,
+    )
+    with pool.connection(timeout=_AUTH_SESSION_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        return _first_row(connection, query, params)
+
+
+def _first_row(
+    connection: Any, query: str, params: tuple[Any, ...]
+) -> tuple[Any, ...] | None:
+    with connection.cursor() as cursor:
+        cursor.execute(query, params)
+        return cursor.fetchone()
 
 
 def deletion_in_flight(*, database_url: str, token: str, user_id: str) -> bool:
