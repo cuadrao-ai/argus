@@ -5,7 +5,7 @@ the other one."""
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -19,6 +19,7 @@ from argus.domain.business.document_type import (
     resolved_document_type,
 )
 from argus.domain.business.fiscal_identity import rnc_check_digit_ok
+from argus.domain.business.rnc_registry import RncRecord, Verification
 from argus.domain.ingestion.documents import extractor
 from argus.domain.ingestion.documents.dgii_qr import (
     fill_from_qr,
@@ -36,7 +37,7 @@ from tests.business.sale_client_support import (
     OTHER_SUPPLIER_RNC,
     SUPPLIER_RNC,
 )
-from tests.dgii.test_606_review_and_rnc import MapRegistry, listed, one
+from tests.dgii.test_606_review_and_rnc import MapRegistry, one
 from tests.dgii.test_packet import practice_records
 from tests.dgii_qr_support import URL
 
@@ -236,6 +237,17 @@ def test_a_sale_record_compares_its_client_rnc_with_the_qr_buyer():
     }
 
 
+CLIENT_NAME = "DISTRIBUIDORA EJEMPLO SRL"
+
+
+def _client_row(
+    verification: Verification = "verificado", status: str = "ACTIVO"
+) -> RncRecord:
+    return RncRecord(
+        CLIENT_RNC, CLIENT_NAME, None, status, date(2026, 10, 17), verification
+    )
+
+
 def _sale():
     record = next(r for r in practice_records() if r.document_type == "venta")
     rnc = record.facts.fiscal.rnc.model_copy(update={"value": CLIENT_RNC})
@@ -250,9 +262,9 @@ def _sale():
 @pytest.mark.parametrize(
     ("registry", "status", "warning"),
     [
-        (MapRegistry({CLIENT_RNC: listed(CLIENT_RNC)}), "verificado", None),
+        (MapRegistry({CLIENT_RNC: _client_row()}), "verificado", None),
         (
-            MapRegistry({CLIENT_RNC: listed(CLIENT_RNC, "no_activo", "SUSPENDIDO")}),
+            MapRegistry({CLIENT_RNC: _client_row("no_activo", "SUSPENDIDO")}),
             "no_activo",
             "rnc_inactive",
         ),
@@ -267,7 +279,7 @@ def test_a_sale_line_gets_the_registry_check_a_purchase_line_gets(
     check, warnings = line_review(sale, registry)
     assert check["status"] == status
     assert check["line"] == sale.activity_id
-    assert check["name"] == (None if status == "sin_verificar" else "FARMACIA CAROL")
+    assert check["name"] == (None if status == "sin_verificar" else CLIENT_NAME)
     assert [item["code"] for item in warnings] == ([warning] if warning else [])
     manifest = one(sale, registry).manifest
     assert [row["status"] for row in manifest["rnc_checks"]] == [status]
