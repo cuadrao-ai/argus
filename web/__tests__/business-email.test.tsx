@@ -12,7 +12,10 @@ import { EmailDeliveryDetail, EmailDeliveryRow, EmailReceivingAddress, useEmailW
 import { createFixtureBusinessDataSource } from "../components/business-app/fixture-data";
 import { businessReceivingAddress, emailDeliveriesNeedRefresh, type BusinessEmailDelivery } from "../lib/business-email";
 
-const enabledChannels = { receivingChannels: { email: { available: true }, whatsapp: { available: true } } } as BusinessContextValue;
+const channels = { email: { available: true }, whatsapp: { available: true } };
+const as = (permissions: string[]) => ({ receivingChannels: channels, chosen: { permissions } }) as BusinessContextValue;
+const enabledChannels = as(["read", "prepare", "approve", "manage", "download", "export"]);
+const editor = as(["read", "prepare", "download", "export"]);
 
 const delivery = (overrides: Partial<BusinessEmailDelivery> = {}): BusinessEmailDelivery => ({
   id: "email-1", state: "captured", received_at: "2026-10-12T14:00:00Z", updated_at: "2026-10-12T14:01:00Z",
@@ -85,6 +88,11 @@ describe("received emails in the Inbox", () => {
       <I18nextProvider i18n={i18n}><BusinessContext.Provider value={enabledChannels}><EmailReceivingAddress intake={intake} onActivate={async () => undefined} /></BusinessContext.Provider></I18nextProvider>,
     );
     assert.ok(render({ enabled: false, receiving_address: null }).includes("Obtener una dirección"));
+    const unmanaged = renderToStaticMarkup(
+      <I18nextProvider i18n={i18n}><BusinessContext.Provider value={editor}><EmailReceivingAddress intake={{ enabled: false, receiving_address: null }} onActivate={async () => undefined} /></BusinessContext.Provider></I18nextProvider>,
+    );
+    assert.ok(unmanaged.includes("Este negocio todavía no tiene una dirección para recibir correos."), "the line stays");
+    assert.equal(unmanaged.includes("<button"), false, "someone who does not manage the Business gets no button for the address");
     // The address may break after the @; the reader still sees one address.
     const ready = render({ enabled: true, receiving_address: "recibos-7f3a9c21@recibos.cuadrao.example" }).replace(/<wbr\/?>/g, "");
     assert.ok(ready.includes("recibos-7f3a9c21@recibos.cuadrao.example") && ready.includes("Copiar dirección"));
@@ -115,8 +123,8 @@ for (const [locale, resources, label, resume] of [
     await i18n.init({ lng: locale, resources: { [locale]: { translation: resources } } });
     const waiting = delivery({ state: "received", retryable: true, error_code: "email_daily_message_budget", parts: [], original_document_id: null,
       waiting: { reason: "daily_budget", retry_at: "2026-10-15T00:00:00Z" } });
-    const render = (item: BusinessEmailDelivery) => renderToStaticMarkup(
-      <I18nextProvider i18n={i18n}><BusinessContext.Provider value={enabledChannels}>
+    const render = (item: BusinessEmailDelivery, context = enabledChannels) => renderToStaticMarkup(
+      <I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}>
         <ul><EmailDeliveryRow delivery={item} onOpen={() => undefined} /></ul>
         <EmailDeliveryDetail delivery={item} loadDetail={async () => ({ ...item, text_body: null })} openReceipt={() => undefined} retryDelivery={async () => ({ id: item.id })} />
       </BusinessContext.Provider></I18nextProvider>,
@@ -134,6 +142,10 @@ for (const [locale, resources, label, resume] of [
     const legacy = render(delivery({ state: "partial", error_code: "email_capture_incomplete", retryable: true }));
     assert.ok(legacy.includes(resources.business.email.error.email_capture_incomplete));
     assert.ok(legacy.includes(resources.business.activity_feed.retry));
+    const unmanaged = render(delivery({ state: "partial", error_code: "email_capture_incomplete", retryable: true }), editor);
+    assert.ok(unmanaged.includes(resources.business.email.error.email_capture_incomplete), "the reason stays");
+    assert.equal(unmanaged.includes(resources.business.activity_feed.retry), false, "the retry is the manager's: no one else is offered it");
+    assert.ok(unmanaged.includes(resources.business.email.original), "the original stays one press away");
     assert.equal(emailDeliveriesNeedRefresh([delivery({ state: "rejected" })]), false);
     assert.equal(emailDeliveriesNeedRefresh([delivery({ state: "received" })]), true);
   });

@@ -171,10 +171,13 @@ test("a turn-on the server refuses keeps the notice, off, with the error and a r
   assert.equal(page.notice(), null);
 });
 
-test("someone who cannot change the setting sees the notice say who can, with the button locked", async () => {
+test("someone who cannot change the setting sees the notice say who can, with no button to press", async () => {
   const page = await mount({ enabled: false, can_change: false });
-  assert.equal(page.turnOn()?.disabled, true);
-  assert.match(page.notice()!.textContent ?? "", /El dueño del negocio puede activar la lectura\./);
+  assert.deepEqual([...page.notice()!.querySelectorAll("span > span")].map((line) => line.textContent), ["La lectura automática está apagada.", "Tus documentos se guardan sin leer. El dueño del negocio puede activar la lectura."]);
+  assert.equal(page.notice()!.querySelectorAll("button").length, 0);
+
+  const owner = await mount({ enabled: false, can_change: true });
+  assert.deepEqual([...owner.notice()!.querySelectorAll("button")].map((button) => [button.textContent, button.disabled]), [["Activar lectura de documentos", false]]);
 });
 
 test("Ajustes keeps the switch beside the full paragraph, and it is where reading turns off", async () => {
