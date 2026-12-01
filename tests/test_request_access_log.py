@@ -376,7 +376,7 @@ def test_a_signed_in_request_splits_sign_in_from_work(
     _assert_absent(messages, secrets)
 
 
-def test_a_refused_sign_in_still_reports_the_time_it_spent(
+def test_a_refused_sign_in_reports_its_time_but_not_which_check_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     secrets = _secrets()
@@ -389,12 +389,7 @@ def test_a_refused_sign_in_still_reports_the_time_it_spent(
         )
 
     assert response.status_code == 401
-    assert _server_timing(response) == {
-        "auth": spent,
-        "auth-renew": 0.0,
-        "auth-user": spent,
-        "app": 0.0,
-    }
+    assert _server_timing(response) == {"auth": spent, "app": 0.0}
     assert _lines(messages) == [
         "request method=GET route=/cuenta status=401 duration_ms=500 auth_ms=500"
     ]

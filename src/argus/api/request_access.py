@@ -72,7 +72,7 @@ class RequestAccessLogMiddleware:
                     until_headers_ms = (perf_counter() - started) * 1000
                     MutableHeaders(scope=message).append(
                         "Server-Timing",
-                        server_timing_header(timings, until_headers_ms),
+                        server_timing_header(timings, until_headers_ms, steps=status not in (401, 403)),
                     )
             await send(message)
 

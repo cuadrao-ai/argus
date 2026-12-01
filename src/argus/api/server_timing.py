@@ -43,7 +43,8 @@ def spent_in_auth(timings: Timings) -> float:
     return timings.get(AUTH, 0.0)
 
 
-def server_timing_header(timings: Timings, until_headers_ms: float) -> str:
+def server_timing_header(timings: Timings, until_headers_ms: float, *, steps: bool = True) -> str:
+    """``steps=False`` keeps only the totals, so a refused sign-in does not show how far its check got."""
     auth = spent_in_auth(timings)
-    entries = {AUTH: auth, **timings, APP: max(0.0, until_headers_ms - auth)}
+    entries = {AUTH: auth, **(timings if steps else {}), APP: max(0.0, until_headers_ms - auth)}
     return ", ".join(f"{name};dur={spent:.1f}" for name, spent in entries.items())
