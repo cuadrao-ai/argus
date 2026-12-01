@@ -8,7 +8,7 @@ serialize shared object writes with last-reference deletion.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -75,6 +75,27 @@ class PostgresDocumentStore:
         return (
             ExtractionBatch.model_validate(row[0]) if row and row[0] is not None else None
         )
+
+    def drafts_and_batches(
+        self, *, user_id: str, connection_ids: Sequence[str]
+    ) -> dict[str, tuple[DocumentDraft | None, ExtractionBatch | None]]:
+        if not connection_ids:
+            return {}
+        with self._pool.connection() as connection:
+            rows = connection.execute(
+                "select d.connection_id::text,d.draft,d.batch from public.financial_document_extractions d"
+                " join public.financial_source_connections c on c.id=d.connection_id"
+                " where d.user_id=%s and d.connection_id=any(%s::uuid[]) and c.user_id=%s"
+                " and c.source='statement' and c.status <> 'disconnected'",
+                (user_id, list(connection_ids), user_id),
+            ).fetchall()
+        return {
+            connection_id: (
+                DocumentDraft.model_validate(draft) if draft is not None else None,
+                ExtractionBatch.model_validate(batch) if batch is not None else None,
+            )
+            for connection_id, draft, batch in rows
+        }
 
     def earliest_saved(self, *, space_id: str, sha256: str) -> datetime | None:
         """When these bytes were first saved in this Business, by anyone, or None."""

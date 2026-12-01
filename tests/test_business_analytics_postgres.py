@@ -376,7 +376,11 @@ def test_review_gaps_names_an_unverified_sender_beside_another_gap(  # noqa: ANN
     service, context = actions
     draft, _ = fiscal.receipt_draft(service, context, fiscal.colmado(ncf=None), "DOP")
     [(_, connection_id, _)] = _sources(service, draft)
-    monkeypatch.setattr(listos, "email_draft_standing", lambda *args: "new")
+    monkeypatch.setattr(
+        listos,
+        "email_draft_standings",
+        lambda connection, space_id, draft_ids: dict.fromkeys(draft_ids, "new"),
+    )
 
     gaps = service.review_gaps(
         user_id=context.owner_id,

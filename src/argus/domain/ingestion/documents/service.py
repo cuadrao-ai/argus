@@ -7,12 +7,12 @@ import hashlib
 import time
 import unicodedata
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
 from datetime import datetime
-from functools import partial
+from functools import cache, partial
 from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
@@ -81,6 +81,20 @@ if TYPE_CHECKING:
 
 # Marks a batch the owner entered by hand: one purchase, nothing read.
 ENTERED_BY_OWNER = {"entered_by": "owner"}
+
+
+def _read_without_draft(connection: SourceConnection) -> DocumentDraft:
+    return DocumentDraft(
+        connection_id=connection.id,
+        filename="document",
+        media_type="",
+        sha256="",
+        size_bytes=0,
+        source_available=False,
+        status="review_ready",
+        created_at=connection.created_at,
+        updated_at=connection.updated_at,
+    )
 
 
 def entered_by_owner(batch: ExtractionBatch | None) -> bool:
@@ -175,6 +189,13 @@ class DocumentOutcome:
     status: DraftStatus = "saved"
 
 
+@dataclass(frozen=True)
+class ReceiptRead:
+    draft: DocumentDraft
+    read_pending: bool
+    batch: ExtractionBatch | None
+
+
 class DocumentsService:
     source: SourceKind = "statement"
 
@@ -234,17 +255,7 @@ class DocumentsService:
         if draft is None:
             if self.store.get(user_id=user_id, connection_id=connection_id) is None:
                 raise DocumentServiceError("document_source_unavailable")
-            return DocumentDraft(
-                connection_id=connection_id,
-                filename="document",
-                media_type="",
-                sha256="",
-                size_bytes=0,
-                source_available=False,
-                status="review_ready",
-                created_at=connection.created_at,
-                updated_at=connection.updated_at,
-            )
+            return _read_without_draft(connection)
         # An expired attempt is the sweep's to settle; a read never settles it.
         return draft
 
@@ -621,12 +632,56 @@ class DocumentsService:
     ) -> tuple[DocumentDraft, bool]:
         connection = self._connection(user_id, connection_id, scope=scope)
         draft = self._stored_draft(connection)
-        return draft, draft.read_pending(
-            business_permission=self._business_permission(scope, user_id)
+        return draft, self._read_pending(
+            draft,
+            connection,
+            scope,
+            lambda: self._business_permission(scope, user_id),
+            self.hub.clock(),
+        )
+
+    def receipt_reads(
+        self,
+        *,
+        user_id: str,
+        connections: Sequence[SourceConnection],
+        scope: OwnerScope,
+    ) -> dict[str, ReceiptRead]:
+        """``get_with_read_pending`` and the read batch of every live upload
+        in ``connections``, from one store read. An upload whose source is
+        unavailable is left out."""
+
+        stored = self.store.drafts_and_batches(
+            user_id=user_id, connection_ids=[connection.id for connection in connections]
+        )
+        permission = cache(lambda: self._business_permission(scope, user_id))
+        now = self.hub.clock()
+        found = {}
+        for connection in connections:
+            draft, batch = stored.get(connection.id, (None, None))
+            if draft is None:
+                if batch is None:
+                    continue
+                draft = _read_without_draft(connection)
+            found[connection.id] = ReceiptRead(
+                draft, self._read_pending(draft, connection, scope, permission, now), batch
+            )
+        return found
+
+    @staticmethod
+    def _read_pending(
+        draft: DocumentDraft,
+        connection: SourceConnection,
+        scope: OwnerScope,
+        permission: Callable[[], dict],
+        now: datetime,
+    ) -> bool:
+        return draft.read_pending(
+            business_permission=permission()
             if draft.status == "queued" and space_id(scope) is not None
             else None,
             lease_until=connection.lease_until,
-            now=self.hub.clock(),
+            now=now,
         )
 
     def queue(

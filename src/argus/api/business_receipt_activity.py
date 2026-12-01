@@ -213,11 +213,9 @@ def bandeja_days(context) -> list[tuple[date, str | None]]:  # noqa: ANN001
     """``unreviewed_days`` over every receipt of the working Business, for the
     month close and the export preview alike."""
 
-    from argus.api.business_drafts import receipt_read_dates, receipt_summaries
+    from argus.api.business_drafts import summaries_and_read_dates
 
-    return unreviewed_days(
-        context, receipt_summaries(context, "all"), receipt_read_dates(context)
-    )
+    return unreviewed_days(context, *summaries_and_read_dates(context))
 
 
 def counts(context, views: list[dict]) -> dict:  # noqa: ANN001

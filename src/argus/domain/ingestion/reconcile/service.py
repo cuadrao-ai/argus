@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from functools import cache
 from typing import Any, get_args
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -34,6 +35,7 @@ from argus.domain.ingestion.reconcile.model import (
     AccountLink,
     EventNotFound,
     ImportEvent,
+    Observation,
     ReconcileError,
     StaleEvent,
 )
@@ -122,16 +124,23 @@ class ReconciliationService(Recording):
             self.money.accounts.list_accounts(user_id=user_id, scope=scope)
         )
         with self.store.transaction(user_id, scope=scope) as tx:
-            context = _ViewContext(tx.links(), tx.activity_links(), activities)
-            return [self._view(tx, e, context) for e in tx.events(states)]
+            context = _ViewContext(
+                tx.links(), tx.activity_links(), activities, cache(tx.account_shared)
+            )
+            events = tx.events(states)
+            observed = tx.observations_of([event.id for event in events])
+            return [self._view(e, observed.get(e.id, []), context) for e in events]
 
     def detail(self, *, user_id: str, event_id: str, scope: OwnerScope) -> dict[str, Any]:
         activities = current_activities(
             self.money.accounts.list_accounts(user_id=user_id, scope=scope)
         )
         with self.store.transaction(user_id, scope=scope) as tx:
-            context = _ViewContext(tx.links(), tx.activity_links(), activities)
-            return self._view(tx, tx.event(event_id), context)
+            context = _ViewContext(
+                tx.links(), tx.activity_links(), activities, tx.account_shared
+            )
+            event = tx.event(event_id)
+            return self._view(event, tx.observations(event.id), context)
 
     def resolve(
         self,
@@ -325,14 +334,13 @@ class ReconciliationService(Recording):
 
     # --- Internals -----------------------------------------------------
     def _view(
-        self, tx: ImportTx, event: ImportEvent, context: _ViewContext
+        self, event: ImportEvent, observations: list[Observation], context: _ViewContext
     ) -> dict[str, Any]:
         if "business" in event.resolution:
             facts = BusinessResolution.model_validate(event.resolution["business"]).facts
             event = replace(
                 event, resolution={**event.resolution, **legacy_projection(facts)}
             )
-        observations = tx.observations(event.id)
         facts = event_facts(event, observations, context.links)
         unlinked: list[str] = []
         recorded: list[str] = []
@@ -343,7 +351,7 @@ class ReconciliationService(Recording):
                     unlinked.append(activity_id)
                 elif owner != event.id:
                     recorded.append(owner)
-        shared = tx.account_shared(facts.account_id) if facts.account_id else None
+        shared = context.account_shared(facts.account_id) if facts.account_id else None
         return event_view(
             event,
             observations,
@@ -456,6 +464,7 @@ class _ViewContext:
     links: dict[tuple[str, str], str]
     activity_links: dict[str, str]
     activities: list[dict[str, Any]]
+    account_shared: Callable[[str], bool]
 
 
 def _bump(event: ImportEvent, now: datetime) -> ImportEvent:

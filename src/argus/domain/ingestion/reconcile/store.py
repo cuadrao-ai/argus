@@ -9,7 +9,7 @@ error; Postgres uses a transaction-scoped advisory lock.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from datetime import date
 from typing import Protocol
@@ -26,6 +26,7 @@ from argus.domain.owner_scope import OwnerScope, holds, space_id
 class ImportTx(Protocol):
     def observation(self, connection_id: str, external_id: str) -> Observation | None: ...
     def observations(self, event_id: str) -> list[Observation]: ...
+    def observations_of(self, event_ids: Sequence[str]) -> dict[str, list[Observation]]: ...
     def connection_observations(self, connection_id: str) -> list[Observation]: ...
     def event(self, event_id: str) -> ImportEvent: ...
     def nearby(self, start: date, end: date) -> list[ImportEvent]: ...
@@ -68,6 +69,14 @@ class _MemoryTx:
             (o for o in self._s.observations.values() if o.event_id == event_id),
             key=lambda o: (o.first_seen_at, o.id),
         )
+
+    def observations_of(self, event_ids: Sequence[str]) -> dict[str, list[Observation]]:
+        wanted = set(event_ids)
+        found: dict[str, list[Observation]] = {}
+        for o in sorted(self._s.observations.values(), key=lambda o: (o.first_seen_at, o.id)):
+            if o.event_id in wanted:
+                found.setdefault(o.event_id, []).append(o)
+        return found
 
     def connection_observations(self, connection_id: str) -> list[Observation]:
         return [
