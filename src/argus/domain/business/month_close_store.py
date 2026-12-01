@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from functools import cache
 from typing import Literal
 
 from psycopg.errors import CheckViolation, UniqueViolation
@@ -239,6 +240,8 @@ def _form_statuses(
     with connection.cursor(row_factory=dict_row) as cursor:
         records, rnc, name = fiscal_snapshot(cursor, context, activities)
 
+        # Every line of a supplier asks for the same RNC, twice.
+        @cache
         def lookup(sql, params):
             cursor.execute(sql, params)
             return cursor.fetchone()

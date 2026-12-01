@@ -8,7 +8,7 @@ person apply in order and matching never reads a half-written event.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
 from typing import Any
@@ -73,6 +73,19 @@ class _PostgresTx:
                 (self._user, event_id),
             )
         ]
+
+    def observations_of(self, event_ids: Sequence[str]) -> dict[str, list[Observation]]:
+        if not event_ids:
+            return {}
+        found: dict[str, list[Observation]] = {}
+        for r in self._rows(
+            f"""select {_OBS} from public.financial_import_observations
+            where user_id = %s and event_id = any(%s::uuid[])
+            order by first_seen_at, id""",
+            (self._user, list(event_ids)),
+        ):
+            found.setdefault(r["event_id"], []).append(_observation(r))
+        return found
 
     def connection_observations(self, connection_id: str) -> list[Observation]:
         return [
