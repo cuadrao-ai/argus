@@ -8753,8 +8753,11 @@ alone or with facts and `dgii`, for a document from an upload, a note or a
 chat. A change
 is one revision: a `venta` becomes income and loses a payable bill mark, a
 `recibo` becomes an expense, and a declaration saved under the other type is
-cleared unless the same request saves one. The printed RNC, NCF and ITBIS stay
-as read. Setting the type, changed or not, ends `document_type_detected`. A member with `approve`
+cleared unless the same request saves one. A change names the record's other
+party again by the read's rule, from the draft's newest stored read:
+`counterparty` and `fiscal.rnc` become the buyer's on a `venta` and the
+issuer's on a `recibo`. A name or RNC a person gave stays, and a draft no
+read reaches keeps its parties. The printed NCF and ITBIS stay as read. Setting the type, changed or not, ends `document_type_detected`. A member with `approve`
 can change the type after approval. A stale `version` is still `409`
 `stale_version` first.
 
@@ -9500,7 +9503,8 @@ is an immutable action receipt with the actor and the time. Replaying the same k
 the saved profile and does not write again. The first tax id a Business saves
 (none stored before) types its open drafts once more by the read's rule: a `recibo`
 the read chose whose issuer RNC is that tax id becomes a `venta` with
-`document_type_detected` true, in one revision. A type a person named, an approved
+`document_type_detected` true, in one revision that names its client as a type
+change in review does. A type a person named, an approved
 record and a draft with another issuer stay as they are. The answer is the profile plus
 `retyped_drafts`, the number of drafts that save moved to `venta`: zero for every save
 but that first one, and the same number when the key is replayed. Each moved draft's

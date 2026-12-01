@@ -4021,7 +4021,10 @@ not the Business: the issuer on a `recibo`, the buyer on a `venta`. A
 `recibo` the server fell back to with no issuer is a default and is not
 detected. The Business RNC is read when the draft is typed. The first RNC a
 Business saves types its open drafts once more: a `recibo` the read chose whose
-issuer is that RNC becomes a detected `venta` in one revision by the read. A
+issuer is that RNC becomes a detected `venta` in one revision by the read.
+Any type change takes `counterparty` and `fiscal.rnc` from the draft's newest
+stored read (`financial_document_extractions.batch`) by the same rule; a value
+a person gave stays. A
 named type, an approved record and a later change of RNC type nothing again.
 Migration `20261114103519_business_revision_reason.sql` adds the nullable
 `business_draft_revisions.reason` text column, checked against the reasons the

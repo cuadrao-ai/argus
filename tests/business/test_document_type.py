@@ -182,6 +182,8 @@ def _revised(  # noqa: ANN001
     monkeypatch.setattr(sources, "attach", lambda *args: None)
     monkeypatch.setattr(mutations, "validate_facts", lambda *args: None)
     monkeypatch.setattr(mutations, "_open_for_type", lambda *args: event)
+    # No stored read reaches this draft: the type alone gives the facts meaning.
+    monkeypatch.setattr(mutations.dossier, "newest_read", lambda *args: None)
     mutations.revise(
         tx,
         ExistingDraft(draft_id=event.id, version=event.version),
