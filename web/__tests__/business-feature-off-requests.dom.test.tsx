@@ -261,3 +261,28 @@ test("a phone that opens a receipt link directly with email off shows no See ema
     await page.unmount();
   }
 });
+
+/** The server's answer with every fact a record reads from it turned on, so an unknown answer cannot pass for it. */
+async function answerWithRecordFeatures(): Promise<BusinessWorkspaceInfo> {
+  const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+  const answer = await createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: true } }).workspace();
+  return { ...answer, ...EMAIL_ON, typed_notes_available: true, receipt_limits: { max_bytes: 4_000_000, media_types: ["application/pdf"] } };
+}
+
+test("a phone that opens a receipt link directly gives every reader the one workspace answer", async () => {
+  const { workspaceReading } = await import("@/components/business-app/ReceiptReadingControl");
+  const page = await mountWorkspace(ALL_OFF, { phoneLink: "/biz?receipt=rcpt-listo-imprenta", deliveries: ["email-imprenta"], workspace: answerWithRecordFeatures });
+  try {
+    await page.settle(() => page.host.querySelector('[data-testid="receipt-see-email"]') !== null);
+    const { records, receivingChannels } = page.api();
+    assert.equal(receivingChannels.email.available, true, "the email link");
+    assert.equal(records.workspace?.typed_notes_available, true, "the typed-note items");
+    assert.deepEqual(records.workspace?.receipt_limits, { max_bytes: 4_000_000, media_types: ["application/pdf"] }, "the receipt limits");
+    assert.equal(workspaceReading(records)?.enabled, true, "the reading control");
+    const more = [...page.host.querySelectorAll('[data-testid="receipt-more"] [role="menuitem"]')].map((item) => item.textContent);
+    assert.ok(more.includes("Agregar nota"), `the record offers the note the server turned on; it offers ${JSON.stringify(more)}`);
+    assert.equal(page.called.filter((method) => method === "workspace").length, 1, "one request answers them all");
+  } finally {
+    await page.unmount();
+  }
+});
