@@ -142,7 +142,7 @@ Timezone: UTC server-side
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
 - `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
-  `auth` is the sign-in check, with `auth-renew`, `auth-user`, `auth-session`, `auth-allowlist` and
+  `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db`, `auth-allowlist` and
   `auth-profile` for the steps that ran; `app` is the time to the response headers minus `auth`.
   CORS exposes it to the web.
 - `Idempotency-Key`: Optional for `POST` write operations. Required for expensive/critical writes in Alpha.
@@ -2503,11 +2503,16 @@ Supabase Auth handles identity/session heavy lifting. Alpha should keep auth low
 - Supabase's browser client owns password recovery, password changes, and
   scoped session revocation. Argus must not add a parallel recovery-session
   API or store session history in product tables.
-- Every non-mock Argus API request validates the signed access token and then
-  verifies that its `session_id` still exists for that user in Supabase Auth.
-  A missing or revoked session is unauthorized, including when an otherwise
-  unexpired token remains in an Argus `HttpOnly` cookie.
-- If Argus cannot complete the bounded `auth.sessions` verification because its
+- Every non-mock API request checks the access token's signature against the
+  project's published ES256 or RS256 key, its expiry (30 seconds of leeway),
+  issuer and audience, then reads the account in one database statement: the
+  user exists, is not deleted, banned or anonymous, has an email, and the
+  token's `session_id` is a live session of that user. A missing, revoked or
+  ended session is unauthorized, including when an otherwise unexpired token
+  remains in an `HttpOnly` cookie. An HS256 or unsigned token is unauthorized.
+  When the published key set cannot be fetched and none is cached, the token
+  is unauthorized.
+- If the API cannot complete that bounded account read because its
   database connection, pool acquisition, or statement times out, every
   authenticated endpoint fails closed with `503
   auth_session_verification_unavailable`. Clients must keep the user on the
@@ -3140,13 +3145,12 @@ revokes provider tokens, and deletes the auth user. A retry resumes the same run
 
 **Who may call it.** Every other route refuses a person whose run is in flight
 (the account is locked). This route alone accepts them, so a retry resumes
-their own run: GoTrue refuses a banned account's token, so the API verifies it
-itself (signature against the project's JWKS, or `SUPABASE_JWT_SECRET` for
-HS256; expiry; audience; `exp`, `sub` and `session_id` must all be present),
-then requires a live `auth.sessions` row for its session that belongs to its
-subject (live: not past its `not_after`, GoTrue's session time-box, when one is
-set), a run in flight for that subject, and a subject that is not a
-placeholder. Anything else is `401`. Anyone not locked goes through the usual session check. The route
+their own run. The token and the account are checked as on every route
+(signature against the project's published key; expiry; audience; `exp`,
+`sub` and `session_id` must all be present; a live `auth.sessions` row for its
+session that belongs to its subject, not past its `not_after`). The run bans
+the account, and the ban does not close this route. A placeholder is always
+`401`. Anyone not locked signs in as on every route. The route
 is rate limited per account per API worker (6 a minute, `429 too_many_requests`
 with `Retry-After`; N workers permit up to 6N).
 

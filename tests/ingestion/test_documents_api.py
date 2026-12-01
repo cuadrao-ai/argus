@@ -214,7 +214,6 @@ def test_bad_document_settings_fail_closed_without_darkening_connectors(
     try:
         with (
             patch.object(api_state, "supabase_gateway", gateway),
-            patch("argus.api.dependencies.auth_session_is_active", return_value=True),
             TestClient(app) as client,
         ):
             listed = client.get("/api/v1/financial-connections", headers=bearer(ALICE))

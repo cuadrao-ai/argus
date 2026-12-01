@@ -1237,7 +1237,6 @@ Keep true secrets manual in Render:
 
 - `DATABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `SUPABASE_JWT_SECRET`
 - `CUADRAO_OPENROUTER_API_KEY_STG` for staging, `CUADRAO_OPENROUTER_API_KEY_PROD` for production, one name per environment with no fallback; selection belongs to `src/argus/llm/openrouter_key_policy.py`
 - `CUADRAO_OPS_TOKEN`
 - `CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`

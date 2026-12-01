@@ -466,8 +466,6 @@ def test_render_blueprint_keeps_true_secrets_manual() -> None:
         "CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD",
     ):
         assert api_env[key] == {"key": key, "sync": False}
-    # Only account deletion reads it, and production keeps account deletion off.
-    assert "SUPABASE_JWT_SECRET" not in api_env
 
 
 def test_workflow_proof_env_is_documented_without_a_hosted_service() -> None:

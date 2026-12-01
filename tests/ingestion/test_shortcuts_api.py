@@ -43,7 +43,6 @@ def logs():
 def test_flag_off_answers_absent_even_with_a_device_token(surface_env, gateway):  # noqa: ANN001
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as client,
     ):
         enrolled = client.post(DEVICES, json={"device_name": "x"}, headers=bearer(ALICE))

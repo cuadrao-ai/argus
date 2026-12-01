@@ -7,10 +7,16 @@ blocked from production by `assert-nonprod-target.sh`.
 ## Setup
 
 ```bash
+poetry run python scripts/qa/local_signing_key.py  # once: the stack's ES256 key
 supabase start -x vector,edge-runtime,imgproxy   # once per machine boot
 supabase db reset --local                        # migrations from zero + seed
 bash scripts/qa/write-local-env.sh               # untracked .env + web/.env.local
 ```
+
+The API checks sign-in tokens against the stack's published key and refuses
+HS256 tokens, so the stack must sign with the ES256 key in the untracked
+`supabase/signing_keys.json`. A stack started before that file existed signs
+HS256: write the key, then run `supabase stop` and `supabase start` again.
 
 New worktrees have no shared env links. For credentials, set
 `CUADRAO_LOCAL_ENV_STORE=/absolute/path/local-secrets.env` before setup or a QA
@@ -86,6 +92,6 @@ The focused backend matrix must run hermetically, per `AGENTS.md`:
 ```bash
 CUADRAO_OPENROUTER_API_KEY_DEV= \
 ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture \
-poetry run pytest tests/test_auth_sessions.py tests/test_alpha_api_supabase.py \
+poetry run pytest tests/test_request_identity.py tests/test_alpha_api_supabase.py \
   tests/test_alpha_artifacts.py tests/test_environment_scripts.py -q --no-cov
 ```

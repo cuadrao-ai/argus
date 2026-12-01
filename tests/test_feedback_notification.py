@@ -87,15 +87,10 @@ def _feedback_route(
     headers: dict[str, str] = {}
     profile = _profile("person@example.com")
     gateway.get_or_create_mock_user.return_value = profile
-    gateway.get_auth_user_from_token.return_value = {
-        "id": profile.id,
-        "email": profile.email,
-    }
     gateway.private_alpha_email_allowed.return_value = True
     gateway.get_user.return_value = profile
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
     ):
         yield gateway, headers
 

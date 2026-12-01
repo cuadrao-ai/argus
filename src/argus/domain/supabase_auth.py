@@ -7,12 +7,6 @@ from argus.api.schemas import Language
 
 
 class SupabaseAuthMixin:
-    def get_auth_user_from_token(self, token: str) -> dict[str, Any]:
-        response = self.client.auth.get_user(token)
-        if not response or not response.user:
-            raise RuntimeError("Invalid or missing user in token response.")
-        return response.user.model_dump(mode="json")
-
     def refresh_browser_session(self, refresh_token: str) -> dict[str, Any]:
         response = self._auth().refresh_session(refresh_token)
         if not response or not response.session:

@@ -63,7 +63,6 @@ def connect(identities, token: str, ref: str = "item-1"):  # noqa: ANN001
 def test_flag_off_answers_absent_for_everyone(surface_env, gateway):  # noqa: ANN001
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as client,
     ):
         signed_in = client.get(URL, headers=bearer(ALICE))

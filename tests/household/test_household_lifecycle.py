@@ -98,7 +98,6 @@ def test_flag_off_hides_surface(monkeypatch, gateway) -> None:  # noqa: ANN001
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as client,
     ):
         response = client.get(

@@ -256,16 +256,15 @@ def test_public_account_mode_still_blocks_explicitly_disabled_identity(
 
 
 def test_password_login_establishes_session_with_stale_handoff_cookies(
-    mock_gateway, monkeypatch
+    mock_gateway, monkeypatch, signed_in
 ):
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
-    monkeypatch.setattr("argus.api.dependencies.auth_session_is_active", lambda **_: True)
     profile = _mock_profile()
     mock_gateway.private_alpha_email_allowed.return_value = True
     identity = {"id": profile.id, "email": profile.email, "is_anonymous": False}
     mock_gateway.login.return_value["user"] = identity
-    mock_gateway.get_auth_user_from_token.return_value = identity
+    signed_in.add("access-token-123", user_id=profile.id, email=profile.email)
     mock_gateway.get_or_create_profile_for_auth_user.return_value = profile
     with TestClient(app) as browser:
         browser.cookies.set("argus-guest-handoff-id", "obsolete")
@@ -288,4 +287,3 @@ def test_password_login_establishes_session_with_stale_handoff_cookies(
     mock_gateway.login.assert_called_once_with(
         email=profile.email, password="password123", captcha_token="captcha-proof"
     )
-    mock_gateway.get_auth_user_from_token.assert_called_once_with("access-token-123")

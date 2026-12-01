@@ -34,7 +34,6 @@ def bank_client(ingestion_env, gateway, monkeypatch) -> Iterator[TestClient]:  #
     assert api_state.PERSISTENCE_MODE == "memory"
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as test_client,
     ):
         yield test_client
@@ -120,7 +119,6 @@ def test_bank_flag_off_stays_404_while_the_pilot_is_on(
     monkeypatch.delenv("CUADRAO_BUSINESS_BANK_MATCHING_ENABLED", raising=False)
     with (
         patch.object(api_state, "supabase_gateway", gateway),
-        patch("argus.api.dependencies.auth_session_is_active", return_value=True),
         TestClient(app) as test_client,
     ):
         response = test_client.get(f"{BASE}/unmatched")
