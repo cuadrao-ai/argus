@@ -15362,14 +15362,6 @@ components:
       additionalProperties: false
       type: object
       description: The token from the link or QR, or the typed code. Exactly one.
-    AccessApprovalResponse:
-      properties:
-        approved:
-          type: boolean
-          const: true
-          default: true
-      additionalProperties: false
-      type: object
     AccessRequestAccepted:
       properties:
         accepted:

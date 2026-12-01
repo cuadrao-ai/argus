@@ -7,10 +7,14 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterator
+from unittest.mock import MagicMock
 
 import pytest
+from argus.api import state as api_state
+from argus.api.main import app
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
 from argus.api.routers import ops
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = ROOT / ".github" / "canary-requested-signup-denial.py"
@@ -151,3 +155,69 @@ def test_probe_keeps_the_signup_address_out_of_its_own_output(stub_api: Any) -> 
 
 def test_probe_path_is_the_registered_ops_route() -> None:
     assert REQUESTED_SIGNUP_DENIAL_PATH in {route.path for route in ops.router.routes}
+
+
+def test_internal_canary_denial_signal_requires_ops_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = TestClient(app)
+    gateway = MagicMock()
+    gateway.private_alpha_email_allowed.return_value = False
+    monkeypatch.setattr(api_state, "supabase_gateway", gateway)
+    monkeypatch.setenv("CUADRAO_OPS_TOKEN", "ops-token")
+
+    missing = client.post(
+        "/internal/canary/requested-signup-denial",
+        json={"email": "person@example.com"},
+    )
+    wrong = client.post(
+        "/internal/canary/requested-signup-denial",
+        json={"email": "person@example.com"},
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+    authorized = client.post(
+        "/internal/canary/requested-signup-denial",
+        json={"email": "person@example.com"},
+        headers={"Authorization": "Bearer ops-token"},
+    )
+
+    assert missing.status_code == wrong.status_code == 404
+    assert authorized.status_code == 200
+    assert authorized.json() == {"denied": True}
+    gateway.private_alpha_email_allowed.assert_called_once_with("person@example.com")
+
+
+@pytest.mark.parametrize("public_access_enabled", [True, False])
+def test_internal_canary_denies_disabled_email_in_public_and_rollback_modes(
+    monkeypatch: pytest.MonkeyPatch,
+    public_access_enabled: bool,
+) -> None:
+    client = TestClient(app)
+    gateway = MagicMock()
+    gateway.private_alpha_email_disabled.return_value = True
+    gateway.private_alpha_email_allowed.return_value = False
+    monkeypatch.setattr(api_state, "supabase_gateway", gateway)
+    monkeypatch.setenv("CUADRAO_OPS_TOKEN", "ops-token")
+    monkeypatch.setenv(
+        "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED",
+        "true" if public_access_enabled else "false",
+    )
+
+    response = client.post(
+        "/internal/canary/requested-signup-denial",
+        json={"email": "disabled@example.com"},
+        headers={"Authorization": "Bearer ops-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"denied": True}
+    if public_access_enabled:
+        gateway.private_alpha_email_disabled.assert_called_once_with(
+            "disabled@example.com"
+        )
+        gateway.private_alpha_email_allowed.assert_not_called()
+    else:
+        gateway.private_alpha_email_allowed.assert_called_once_with(
+            "disabled@example.com"
+        )
+        gateway.private_alpha_email_disabled.assert_not_called()

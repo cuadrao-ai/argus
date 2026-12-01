@@ -1099,7 +1099,7 @@ def test_private_launch_runbook_assigns_app_origin_and_smtp_secret_correctly() -
 
     assert "Both `cuadrao-app` and `cuadrao-api`" in ownership_text
     assert "password-recovery redirects" in ownership_text
-    assert "approval signup links" in ownership_text
+    assert "the API uses it for Business invitations." in ownership_text
     assert "`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`" in ownership_text
 
 

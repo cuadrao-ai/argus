@@ -47,10 +47,6 @@ def maintenance_jobs(
             ),
         ),
         MaintenanceJob(
-            name="expired_access_welcome_claims",
-            argv=("scripts/ops/release_expired_access_welcome_claims.py",),
-        ),
-        MaintenanceJob(
             name="account_deletion_resume",
             argv=(
                 "scripts/ops/resume_account_deletions.py",

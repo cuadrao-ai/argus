@@ -4,10 +4,7 @@ import ast
 from pathlib import Path
 
 import yaml
-from argus.api.ops_contract import (
-    ACCESS_REQUEST_APPROVE_PATH,
-    REQUESTED_SIGNUP_DENIAL_PATH,
-)
+from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -206,7 +203,6 @@ def test_reliability_contract_locks_openapi_authority_and_exclusions() -> None:
         "`docs/api/openapi.yaml` is the checked compatibility artifact",
         "`GET /health`",
         "`GET /internal/readiness`",
-        f"`POST {ACCESS_REQUEST_APPROVE_PATH}`",
         f"`POST {REQUESTED_SIGNUP_DENIAL_PATH}`",
         "`POST /api/v1/dev/reset`",
         "`/api/v1` appears exactly once",
@@ -221,7 +217,6 @@ def test_reliability_contract_locks_openapi_authority_and_exclusions() -> None:
     assert excluded_operations == {
         "`GET /health`",
         "`GET /internal/readiness`",
-        f"`POST {ACCESS_REQUEST_APPROVE_PATH}`",
         f"`POST {REQUESTED_SIGNUP_DENIAL_PATH}`",
         "`POST /api/v1/dev/reset`",
     }

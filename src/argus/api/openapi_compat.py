@@ -25,10 +25,7 @@ import copy
 import json
 from typing import Any
 
-from argus.api.ops_contract import (
-    ACCESS_REQUEST_APPROVE_PATH,
-    REQUESTED_SIGNUP_DENIAL_PATH,
-)
+from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
 
 API_PREFIX = "/api/v1"
 
@@ -38,7 +35,6 @@ EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("get", "/health"),
         ("get", "/internal/readiness"),
-        ("post", ACCESS_REQUEST_APPROVE_PATH),
         ("post", REQUESTED_SIGNUP_DENIAL_PATH),
         ("post", "/api/v1/dev/reset"),
     }

@@ -20,7 +20,48 @@ from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS
 from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import QuotaExceededError, SupabaseGateway
 from fastapi.testclient import TestClient
-from test_access_approval_email import _FakeSMTP  # noqa: E402
+
+
+class _FakeSMTP:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        timeout: float,
+        context: ssl.SSLContext,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+        self.context = context
+        self.login_args: tuple[str, str] | None = None
+        self.mail_from: str | None = None
+        self.recipient: str | None = None
+        self.message: str | None = None
+        self.data_receipt = b"Queued. resend-message-id"
+
+    def __enter__(self) -> "_FakeSMTP":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def login(self, username: str, password: str) -> None:
+        self.login_args = (username, password)
+
+    def mail(self, sender: str) -> tuple[int, bytes]:
+        self.mail_from = sender
+        return 250, b"sender accepted"
+
+    def rcpt(self, recipient: str) -> tuple[int, bytes]:
+        self.recipient = recipient
+        return 250, b"recipient accepted"
+
+    def data(self, message: str) -> tuple[int, bytes]:
+        self.message = message
+        return 250, self.data_receipt
+
 
 client = TestClient(app)
 
