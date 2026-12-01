@@ -785,15 +785,15 @@ def test_a_stuck_fiscal_receipt_with_no_currency_recovers_without_a_new_read(
 
 
 @_local_supabase
-def test_a_refused_leer_de_nuevo_leaves_the_receipt_unread_and_deletable(
+def test_leer_de_nuevo_under_a_reissued_grant_takes_the_read_once(
     web,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     faker,
 ) -> None:
     """A receipt bound under the owner's old grant, with no saved read, is
-    prepared again under her reissued grant. The check refuses it, and every
-    try ends the same way: the receipt is not left queued as if it were being
-    read, and the owner can delete it at once."""
+    prepared again under her reissued grant. The old grant is gone, so the
+    read moves to the new one with one ledger row, and every try after that
+    ends the same way: the receipt waits to be read."""
 
     assert _reading(web, True).status_code == 200
     leave_reads_waiting(monkeypatch)
@@ -837,17 +837,22 @@ def test_a_refused_leer_de_nuevo_leaves_the_receipt_unread_and_deletable(
                 "X-Extraction-Consent": "true",
             },
         )
-        assert (again.status_code, again.json()["code"]) == (
-            409,
-            "business_preparation_binding_conflict",
-        ), again.text
+        assert again.status_code == 200, again.text
         detail = _receipt(web, receipt_id)
-        assert detail["status"] != "queued", detail
-        assert not detail["read_pending"] and detail["delete_available"], detail
-
-    deleted = web.client.post(
-        f"{API}/business/drafts/{receipt_id}/delete",
-        json={},
-        headers={**web.alice.headers, "Idempotency-Key": str(uuid4())},
-    )
-    assert deleted.status_code == 200, deleted.text
+        assert (detail["status"], detail["read_pending"]) == ("queued", True), detail
+        with database.psycopg.connect(database.DSN) as db:
+            now, live = db.execute(
+                "select d.preparation_binding->'actor'->>'grant_id', g.id::text"
+                " from public.financial_document_extractions d"
+                " join public.business_client_grants g on g.grantee_id=d.user_id"
+                " and g.revoked_at is null where d.connection_id=%s",
+                (receipt_id,),
+            ).fetchone()
+            moves = db.execute(
+                "select command->>'previous_grant_id', command->'binding'->'actor'->>'grant_id'"
+                " from public.business_action_receipts where actor_id=%s"
+                " and command->>'action'='rebind_attachment'",
+                (web.alice.id,),
+            ).fetchall()
+        assert now == live != bound
+        assert moves == [(bound, live)]
