@@ -707,14 +707,17 @@ class BusinessActions:
                 binding = AttachmentPreparationBinding.model_validate(
                     row["preparation_binding"]
                 )
-                if (
-                    not plans.same_authority(tx, binding.actor)
-                    or binding.target != target
-                ):
+                if binding.target != target:
                     raise ActionError(
                         "idempotency_conflict", "business_preparation_binding_conflict"
                     )
-                return binding
+                # A read whose grant still works stays with it, whoever asks
+                # again; a read whose grant is gone becomes the asker's.
+                if plans.same_authority(tx, binding.actor) or self._binding_live(
+                    tx, binding
+                ):
+                    return binding
+                return self._move_binding(tx, binding, context)
             if target is not None:
                 mutations.event_at(tx, target)
             binding = AttachmentPreparationBinding(
@@ -755,43 +758,65 @@ class BusinessActions:
             binding = AttachmentPreparationBinding.model_validate(
                 row["preparation_binding"]
             )
-            try:
-                authorize(
-                    tx.connection,
-                    TrustedActor(
-                        actor_id=binding.actor.actor_id,
-                        actor_kind="extractor",
-                        space_id=binding.space_id,
-                    ),
-                    binding.actor.grant_id,
-                )
-            except ActionError:
-                pass
-            else:
+            if self._binding_live(tx, binding):
                 raise ActionError("invalid_input", "business_preparation_binding_live")
-            rebound = binding.model_copy(
-                update={
-                    "binding_id": uuid4(),
-                    "actor": tx.authorization.provenance.model_copy(
-                        update={"actor_kind": "extractor"}
-                    ),
-                    "captured_at": datetime.now(timezone.utc),
-                }
+            return self._move_binding(tx, binding, context)
+
+    @staticmethod
+    def _binding_live(
+        tx: ActionTransaction, binding: AttachmentPreparationBinding
+    ) -> bool:
+        try:
+            authorize(
+                tx.connection,
+                TrustedActor(
+                    actor_id=binding.actor.actor_id,
+                    actor_kind="extractor",
+                    space_id=binding.space_id,
+                ),
+                binding.actor.grant_id,
             )
-            command = RebindAttachmentCommand(
-                previous_binding_id=binding.binding_id,
-                previous_grant_id=binding.actor.grant_id,
-                binding=rebound,
-            )
-            key = f"rebind:{rebound.binding_id}"
-            plans.start_receipt(tx, key, command)
-            tx.rows(
-                "update public.financial_document_extractions set preparation_binding=%s"
-                " where connection_id=%s",
-                (Jsonb(rebound.model_dump(mode="json")), connection_id),
-            )
-            plans.finish_receipt(tx, key, Applied(outcome="applied"))
-            return rebound
+        except ActionError:
+            return False
+        return True
+
+    @staticmethod
+    def _move_binding(
+        tx: ActionTransaction,
+        binding: AttachmentPreparationBinding,
+        mover: ActionContext,
+    ) -> AttachmentPreparationBinding:
+        """The one way a receipt's read changes hands: it is bound to the live
+        grant of this transaction, with one ledger row naming the binding and
+        grant it left. The row is ``mover``'s, who asked; the ledger takes it
+        only from a person."""
+
+        rebound = binding.model_copy(
+            update={
+                "binding_id": uuid4(),
+                "actor": tx.authorization.provenance.model_copy(
+                    update={"actor_kind": "extractor"}
+                ),
+                "captured_at": datetime.now(timezone.utc),
+            }
+        )
+        command = RebindAttachmentCommand(
+            previous_binding_id=binding.binding_id,
+            previous_grant_id=binding.actor.grant_id,
+            binding=rebound,
+        )
+        key = f"rebind:{rebound.binding_id}"
+        asked = tx.authorization.provenance.model_copy(
+            update={"actor_kind": mover.actor.actor_kind}
+        )
+        plans.start_receipt(tx, key, command, actor=asked)
+        tx.rows(
+            "update public.financial_document_extractions set preparation_binding=%s"
+            " where connection_id=%s",
+            (Jsonb(rebound.model_dump(mode="json")), binding.connection_id),
+        )
+        plans.finish_receipt(tx, key, Applied(outcome="applied"))
+        return rebound
 
     @staticmethod
     def _attachment_row(tx: ActionTransaction, connection_id: UUID) -> dict:

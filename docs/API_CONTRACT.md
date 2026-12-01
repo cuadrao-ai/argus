@@ -10664,7 +10664,8 @@ accept path recorded.
   whose preparation grant was revoked to the owner's current grant, writes one
   `business_action_receipts` row (`rebind_attachment`, previous binding and
   grant kept in the command) and returns the receipt; the owner then prepares
-  it again. Refused while the old grant is still live
+  it again. `prepare` makes the same move on its own for any member with
+  `prepare`, so this route is no longer needed first. Refused while the old grant is still live
   (`business_preparation_binding_live`), without a binding
   (`business_preparation_binding_missing`), or for anyone but the owner
   (`business_owner_required`).
@@ -10801,7 +10802,14 @@ accept path recorded.
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
   `document_entered_by_owner`, here and on `/financial-documents`. It queues preparation as an
-  attempt on the receipt's row, which a puller takes.
+  attempt on the receipt's row, which a puller takes. Any member whose role
+  has `prepare` may call it on any receipt of the Business, whoever first sent
+  it to be read. While the grant the read was first bound to still works, the
+  read stays bound to it and runs under it. When that grant was revoked or has
+  expired, the read is bound to the caller's live grant and one
+  `business_action_receipts` row (`rebind_attachment`, previous binding and
+  grant kept in the command) names the caller. A member without `prepare` is
+  403 `business_permission_denied`.
 - POST `/api/v1/business/receipts/{id}/confirm` (`Idempotency-Key` required)
   takes `{version}` and records the receipt as one expense through the import
   accept path. Confirm changes nothing before it claims the import. A
