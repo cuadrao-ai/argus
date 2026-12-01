@@ -22,7 +22,7 @@ const groups = ["files", "reviews", "approvals", "settings"] as const;
 // Vary the response independently of the action, so a web-side lookup cannot pass.
 const items = [...actions, "untranslated_action"].map((action, i) => ({
   id: String(i), occurred_at: "2026-11-25T10:00:00Z", action,
-  actor: { kind: "member", shown_as: "name", display_name: `[row ${i}]` },
+  actor: { kind: "member", shown_as: "name", display_name: i === 0 ? "Paola Díaz" : i === 1 ? "Ana Peña" : `[row ${i}]`, photo_url: i === 0 ? "https://example.test/paola.webp" : null },
   object: null, area: areas[i % areas.length], group: groups[i % groups.length],
   restricted: i % 2 === 0,
 }));
@@ -99,4 +99,11 @@ test("Actividad filters every feed action by its supplied area and group", async
     filter.items.forEach((item, i) => assert.ok(rows[i].textContent.includes(item.actor.display_name), item.action));
     await page.click('[data-testid="activity-filter-chips"] button', words.filters.clear);
   }
+});
+
+test("a person row uses the server photo and otherwise draws initials", async () => {
+  const [withPhoto, withoutPhoto] = (await mount("live")).rows();
+  assert.equal(withPhoto.querySelector('img[alt=""]')?.getAttribute("src"), "https://example.test/paola.webp");
+  assert.equal(withoutPhoto.querySelector('img[alt=""]')?.getAttribute("src"), undefined);
+  assert.equal(withoutPhoto.querySelector('[data-avatar="initials"]')?.textContent, "AP");
 });

@@ -253,7 +253,7 @@ test("one screen shows every choice with one selected and save off until a chang
     assert.ok(page.host.querySelector('[role="radiogroup"][aria-label="Cambiar imagen"]'));
     assert.ok(page.button("Elegir imagen"));
     assert.deepEqual(page.checked(), ["Ícono predeterminado"]);
-    assert.equal(page.host.querySelectorAll('input[type="radio"]').length, 7);
+    assert.equal(page.host.querySelectorAll('input[type="radio"]').length, 4);
     assert.doesNotMatch(page.host.textContent ?? "", /10 MB/);
     assert.equal(page.button("Guardar imagen").disabled, true);
     assert.equal(page.button("Quitar imagen"), undefined);
@@ -284,13 +284,13 @@ test("a chosen color previews its initials, also when saved with the briefcase",
     page.host.remove();
   }
 });
-test("a picked file fills the upload tile instead of adding a ninth tile", async () => {
+test("a picked file fills the upload tile without adding another tile", async () => {
   const writes: IdentityAppearance[] = [];
   const page = await mount({ kind: "default" }, (value) => writes.push(value));
   const stub = stubImageDecoder(400, 200);
   try {
     await pick(page, logo());
-    assert.equal(page.host.querySelectorAll('input[type="radio"]').length, 7);
+    assert.equal(page.host.querySelectorAll('input[type="radio"]').length, 4);
     assert.deepEqual(page.checked(), []);
     assert.equal(page.uploadTile().getAttribute("aria-pressed"), "true");
     assert.ok(page.uploadTile().querySelector("img"));
@@ -332,10 +332,14 @@ test("the filled tile selects the image first and replaces it once selected", as
     page.host.remove();
   }
 });
-test("a saved old neutral color still previews with no tile checked", async () => {
-  const page = await mount({ kind: "avatar", token: "ocean", mark: "initials" }, () => {});
+test.each(["ember", "gold", "slate"] as const)("saved %s still renders without being offered", async (token) => {
+  const page = await mount({ kind: "avatar", token, mark: "initials" }, () => {});
   try {
     assert.equal(page.preview().textContent, "LP");
+    const { avatarThemeStyle } = await import("@/lib/avatar-theme");
+    const expected = { ember: "#051F20", gold: "#0B2B26", slate: "#163832" };
+    assert.equal(avatarThemeStyle(token)?.backgroundColor, expected[token]);
+    assert.equal(Boolean(page.preview().querySelector("[style*='background-color']")), true);
     assert.deepEqual(page.checked(), []);
     assert.equal(page.button("Guardar imagen").disabled, true);
   } finally {
@@ -369,7 +373,7 @@ test("every tile carries the one border token and the empty upload tile stays da
       page.uploadTile(),
       ...page.host.querySelectorAll<HTMLElement>('[role="radiogroup"] label'),
     ];
-    assert.equal(tiles().length, 8);
+    assert.equal(tiles().length, 5);
     for (const tile of tiles()) assert.ok(tile.classList.contains(border), tile.className);
     assert.ok(page.uploadTile().classList.contains("border-dashed"));
     await pick(page, logo());
@@ -417,42 +421,6 @@ test("Quitar imagen waits for a save in flight", async () => {
     page.host.remove();
   }
 });
-test("every color in the profile picker carries the tile border", async () => {
-  const Dialog = (await import("@/components/sidebar/ProfileDetailsDialog")).default;
-  const { createRef } = await import("react");
-  const stub = () => {};
-  const props = {
-    profile: { id: "person-1", display_name: "Ana Peña", email: "ana@example.test", avatar_theme: "plum" },
-    accountKind: "registered",
-    closeProfileModal: stub,
-    onEscape: stub,
-    returnFocusRef: createRef(),
-    avatarClassName: "",
-    avatarTriggerRef: createRef(),
-    avatarThemeDrawerRef: createRef(),
-    isAvatarPickerOpen: true,
-    toggleAvatarPicker: stub,
-    closeAvatarPicker: stub,
-    handleAvatarThemeSelect: stub,
-    handleAvatarThemeKeyDown: stub,
-    languagePickerRef: createRef(),
-    setIsLanguagePickerOpen: stub,
-    currentLanguage: "es-419",
-    currentLanguageAbbreviation: "es",
-    handleLanguageSelect: stub,
-  } as unknown as ComponentProps<typeof Dialog>;
-  const page = await mountNode(<Dialog {...props} />);
-  try {
-    const chips = [...document.querySelectorAll('[role="radio"] > span')];
-    assert.equal(chips.length, 7);
-    for (const chip of chips)
-      assert.ok(chip.classList.contains("border-[var(--segment-thumb-border)]"), chip.className);
-  } finally {
-    await page.act(async () => page.root.unmount());
-    page.host.remove();
-  }
-});
-
 const SPACE = "6038d05e-0000-4000-8000-000000000001";
 const STORED_CROP = { mode: "fill", zoom: 2, x: 0.25, y: -0.5 } as const;
 type ServerAppearance =
@@ -610,4 +578,76 @@ test("a saved image keeps its stored crop: reopening, a wrong file and a color c
     assert.equal(server.state.uploads, 0);
     assert.deepEqual(server.state.appearance, saved);
   });
+});
+
+test.each([
+  [false, "Elegir foto", "Predeterminado"],
+  [true, "Elegir imagen", "Ícono predeterminado"],
+])("the shared editor offers exactly five tiles (Business: %s)", async (business, upload, first) => {
+  const page = await mount({ kind: "default" }, () => {}, business);
+  try {
+    assert.deepEqual([
+      page.uploadTile().getAttribute("aria-label"),
+      ...[...page.host.querySelectorAll('input[type="radio"]')].map(node => node.getAttribute("aria-label")),
+    ], [upload, first, "Esmeralda", "Salvia", "Menta"]);
+  } finally {
+    await page.act(async () => page.root.unmount());
+    page.host.remove();
+  }
+});
+
+test("the opened person editor sends photo bytes and removal to the account routes", async () => {
+  const Dialog = (await import("@/components/sidebar/ProfileDetailsDialog")).default;
+  const { createRef, useState } = await import("react");
+  const oldFetch = globalThis.fetch;
+  const oldAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  const photo = "https://example.test/person.webp";
+  const original = { id: "person-1", display_name: "Ana Peña", email: "ana@example.test", avatar_theme: "plum", photo_url: null };
+  const requests: string[][] = [];
+  const saved: unknown[] = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith("data:")) return oldFetch(url, init);
+    if (String(url).endsWith("/me")) return Response.json({ user: original, photo_url: null });
+    assert.equal(String(url).endsWith("/me/photo"), true);
+    requests.push([init?.method ?? "", new Headers(init?.headers).get("content-type") ?? ""]);
+    return init?.method === "PUT" ? Response.json({ user: original, photo_url: photo }) : new Response(null, { status: 204 });
+  };
+  const stub = stubImageDecoder(120, 120);
+  const noop = () => {};
+  const props = { accountKind: "registered", closeProfileModal: noop, onEscape: noop, returnFocusRef: createRef(), avatarClassName: "", stopEditingName: noop, stopEditingPreferredName: noop } as unknown as ComponentProps<typeof Dialog>;
+  function Screen() {
+    const [profile, setProfile] = useState(props.profile ?? original as unknown as NonNullable<typeof props.profile>);
+    return <Dialog {...props} profile={profile} onProfileSaved={(user) => {
+      saved.push(user.photo_url);
+      setProfile(user);
+    }} />;
+  }
+  let page: Awaited<ReturnType<typeof mount>> | undefined;
+  try {
+    page = await mountNode(<Screen />);
+    const button = (label: string) => [...document.querySelectorAll("button")].find(node =>
+      node.getAttribute("aria-label") === label || node.textContent === label);
+    await page.act(async () => button("Cambiar imagen")?.click());
+    const input = document.querySelector<HTMLInputElement>('[data-testid="identity-editor"] input[type="file"]');
+    assert.equal(Boolean(input), true);
+    Object.defineProperty(input!, "files", { configurable: true, value: [logo()] });
+    await page.act(async () => { input!.dispatchEvent(new Event("change", { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 20)); });
+    await page.act(async () => button("Guardar foto")?.click());
+    assert.deepEqual(requests, [["PUT", "image/webp"]]);
+    assert.deepEqual(saved, [photo]);
+    if (!button("Quitar imagen")) await page.act(async () => button("Cambiar imagen")?.click());
+    await page.act(async () => button("Quitar imagen")?.click());
+    assert.deepEqual(requests.map(([method]) => method), ["PUT", "DELETE"]);
+    assert.deepEqual(saved, [photo, null]);
+  } finally {
+    if (page) {
+      await page.act(async () => page!.root.unmount());
+      page.host.remove();
+    }
+    stub.restore();
+    globalThis.fetch = oldFetch;
+    if (oldAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
+    else process.env.NEXT_PUBLIC_MOCK_AUTH = oldAuth;
+  }
 });

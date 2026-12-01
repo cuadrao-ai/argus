@@ -950,9 +950,6 @@
         "hide": "Hide",
         "save_error": "Could not update your avatar color yet.",
         "themes": {
-          "ember": "Night",
-          "gold": "Forest",
-          "slate": "Pine",
           "teal": "Emerald",
           "ocean": "Default",
           "indigo": "Sage",

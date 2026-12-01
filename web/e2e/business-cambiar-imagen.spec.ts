@@ -5,7 +5,7 @@ import { fulfillAcceptedBusinessConsent, installBreakpointFixture } from "./supp
 
 const SPACE = "6038d05e-0000-4000-8000-000000000001";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEUlEQVR4nGNkYPjPwMDAAAAECAEBT2vd0wAAAABJRU5ErkJggg==", "base64");
-const FILLS: [string, string][] = [["Noche", "rgb(5, 31, 32)"], ["Bosque", "rgb(11, 43, 38)"], ["Pino", "rgb(22, 56, 50)"], ["Esmeralda", "rgb(35, 83, 71)"], ["Salvia", "rgb(142, 182, 155)"], ["Menta", "rgb(218, 241, 222)"]];
+const FILLS: [string, string][] = [["Esmeralda", "rgb(35, 83, 71)"], ["Salvia", "rgb(142, 182, 155)"], ["Menta", "rgb(218, 241, 222)"]];
 
 async function liveProfile(page: Page, theme: "light" | "dark") {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
@@ -70,12 +70,12 @@ for (const theme of ["light", "dark"] as const) {
     test.describe(`Cambiar imagen ${width}px ${theme}`, () => {
       test.use({ viewport: { width, height: 844 }, hasTouch: phone, isMobile: phone });
 
-      test("eight even tiles hold their fills, and a color and a file save through the live profile", async ({ page }) => {
+      test("five even tiles hold their fills, and a color and a file save through the live profile", async ({ page }) => {
         const state = await liveProfile(page, theme);
         const editor = await openEditor(page);
 
-        await expect(tiles(editor)).toHaveCount(8);
-        expect(await rowsOf(editor)).toBe(phone ? 2 : 1);
+        await expect(tiles(editor)).toHaveCount(5);
+        expect(await rowsOf(editor)).toBe(1);
         await expect(editor).not.toContainText("10 MB");
         await expect(editor.getByRole("button", { name: "Volver", exact: true })).toHaveCount(0);
         const border = await page.evaluate(() => {
@@ -110,7 +110,7 @@ for (const theme of ["light", "dark"] as const) {
         const upload = reopenedColor.getByTestId("identity-upload");
         await expect(upload).toHaveAttribute("aria-pressed", "true");
         await expect(upload.locator("img")).toHaveCount(1);
-        await expect(tiles(reopenedColor)).toHaveCount(8);
+        await expect(tiles(reopenedColor)).toHaveCount(5);
         await expect(upload.locator("span.absolute")).toHaveCSS("opacity", phone ? "1" : "0");
         await capture(page, `filled-${width}-${theme}`);
         if (!phone) {
@@ -140,7 +140,7 @@ for (const theme of ["light", "dark"] as const) {
         await page.getByText("Añadir negocio", { exact: true }).click();
         await page.getByRole("button", { name: "Añadir imagen · Opcional", exact: true }).click();
         const editor = page.getByTestId("identity-editor");
-        await expect(tiles(editor)).toHaveCount(8);
+        await expect(tiles(editor)).toHaveCount(5);
         await capture(page, `add-business-${width}-${theme}`);
         await editor.locator("label", { has: page.getByRole("radio", { name: "Esmeralda", exact: true }) }).click();
         await save(editor);

@@ -1,6 +1,6 @@
 import type { i18n as I18n } from "i18next";
 
-import { getMe, patchMe, type ApiUser, type ProfilePatch } from "./argus-api";
+import { deleteMyPhoto, getMe, patchMe, putMyPhoto, type ApiUser, type ProfilePatch } from "./argus-api";
 import {
   localeForLanguage,
   normalizeEnabledLanguage,
@@ -61,6 +61,21 @@ export async function saveProfile(
 ): Promise<void> {
   const user = await serializeProfileRequest(() => patchProfile(patch));
   onSaved(user);
+}
+
+export async function saveProfilePhoto(picture: Blob, account: ApiUser, onSaved: (user: ApiUser) => void) {
+  const { user } = await serializeProfileRequest(() => putMyPhoto(picture, account.id));
+  onSaved(user);
+}
+
+export async function removeProfilePhoto(account: ApiUser, onSaved: (user: ApiUser) => void) {
+  await serializeProfileRequest(async () => {
+    await deleteMyPhoto(account.id);
+    // DELETE has no response body. Read the latest account so an unrelated
+    // profile write is not undone by publishing an older snapshot.
+    const { user } = await getMe(account.id);
+    onSaved(user);
+  });
 }
 
 type LanguageTarget = Pick<I18n, "language" | "changeLanguage">;

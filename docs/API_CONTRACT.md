@@ -9195,7 +9195,7 @@ changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|nul
 `id` is an opaque, stable string per row. `occurred_at` is the row's server
 timestamp.
 
-`actor` is `{display_name, email, shown_as, kind, id, membership}`, or `null` when the
+`actor` is `{display_name, email, shown_as, kind, id, membership, photo_url}`, or `null` when the
 source recorded no actor at all, or names an account with no profile and no
 departure record (the client shows "Actor no registrado"; no row says who when
 the record does not). Every row names its person live for the reader, as the
@@ -9210,6 +9210,10 @@ an account id or an email; every `extractor` row of a Business shares one `id`.
 `membership` is `current` while the person holds a live grant on the Business,
 `former` once every grant of theirs is revoked or expired, and `null` when no
 grant history exists (the extractor, an erased account).
+`photo_url` is an expiring picture URL for a person visible under the same
+live, seen-grant rule as the access list (the viewer also sees their own).
+When that rule does not allow the picture, or no picture can be served, it is
+`null`. Automated and erased actors have no photo.
 
 `action` is a closed enum of the ledger's own action names (`review_draft`,
 `approve_expense`, `approve_income`, `approve_refund`, `capture_note`,

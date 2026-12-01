@@ -42,6 +42,7 @@ import { resultReadoutFacts } from "./result-readout-facts";
 import {
   CUADRAO_API_BASE_URL,
   apiFetch,
+  apiFetchNoContent,
   unauthenticatedApiFetch,
 } from "./argus-api-transport";
 import { appendSurface, surfaceQuery, type ConversationSurface } from "./conversation-surface-api";
@@ -605,22 +606,34 @@ export type ProfilePatch = {
   table_density?: "compacto" | "normal" | "amplio";
 };
 
-/** The one place an account enters the web: its language is the one that may decide here. */
-function readAccount(response: UserResponse): UserResponse {
-  return { ...response, user: { ...response.user, language: accountLanguage(response.user) } };
+type ProfileResponse = UserResponse & { photo_url?: string | null };
+
+/** The account shell and editors share one profile snapshot. */
+function readAccount({ photo_url, ...response }: ProfileResponse): UserResponse {
+  return { ...response, user: { ...response.user, language: accountLanguage(response.user), photo_url: photo_url ?? null } };
 }
 
 export async function getMe(expectedUserId?: string) {
-  return readAccount(await apiFetch<UserResponse>("/me", { expectedUserId }));
+  return readAccount(await apiFetch<ProfileResponse>("/me", { expectedUserId }));
 }
 
 export async function patchMe(patch: ProfilePatch) {
   return readAccount(
-    await apiFetch<UserResponse>("/me", {
+    await apiFetch<ProfileResponse>("/me", {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
   );
+}
+
+export async function putMyPhoto(picture: Blob, expectedUserId: string) {
+  return readAccount(await apiFetch<ProfileResponse>("/me/photo", {
+    method: "PUT", headers: { "Content-Type": picture.type }, body: picture, expectedUserId,
+  }));
+}
+
+export function deleteMyPhoto(expectedUserId: string) {
+  return apiFetchNoContent("/me/photo", { method: "DELETE", expectedUserId });
 }
 
 export async function getStarterPrompts() {

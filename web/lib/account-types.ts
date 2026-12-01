@@ -25,6 +25,7 @@ export type ApiUser = {
   language: "en" | "es-419" | null;
   locale: "en-US" | "es-419";
   avatar_theme?: AvatarTheme;
+  photo_url?: string | null;
   country?: string | null;
   currency_override?: string | null;
   currency?: string | null;

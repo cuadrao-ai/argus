@@ -104,6 +104,8 @@ class ActivityActor(Contract):
     id: ActorId | None = None
     membership: Membership | None = None
 
+    photo_url: str | None = None
+
     @model_validator(mode="after")
     def named(self) -> ActivityActor:
         _require_named(self)

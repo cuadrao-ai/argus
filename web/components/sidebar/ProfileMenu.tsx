@@ -58,9 +58,7 @@ import {
   profileNameExceeds,
 } from "@/lib/profile-names";
 import {
-  AVATAR_THEMES,
   personAvatarAppearance,
-  type AvatarTheme,
 } from "@/lib/avatar-theme";
 import {
   localeForLanguage,
@@ -153,8 +151,6 @@ export default function ProfileMenu({
   }, [isOpen, placement, anchorRef]);
   const menuOverlayId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
-  const avatarTriggerRef = useRef<HTMLButtonElement>(null);
-  const avatarThemeDrawerRef = useRef<HTMLDivElement>(null);
   const [activeSubmenu, setActiveSubmenu] = useState<SubMenu>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [profile, setProfile] = useState<ApiUser | null>(null);
@@ -206,32 +202,10 @@ export default function ProfileMenu({
   const [preferredNameError, setPreferredNameError] = useState<string | null>(
     null,
   );
-  const [isSavingAvatarTheme, setIsSavingAvatarTheme] = useState(false);
-  const [avatarThemeError, setAvatarThemeError] = useState<string | null>(null);
-  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const isMenuVisible = isOpen && activeModal === null;
   const [usesCommandKey, setUsesCommandKey] = useState(false);
   const submenuTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverOpenedRef = useRef(false);
-
-  const closeAvatarPicker = useCallback(() => {
-    if (!isAvatarPickerOpen) return;
-
-    setIsAvatarPickerOpen(false);
-    avatarTriggerRef.current?.focus();
-  }, [isAvatarPickerOpen]);
-
-  const toggleAvatarPicker = useCallback(() => {
-    if (accountKind !== "registered") return;
-
-    if (isAvatarPickerOpen) {
-      closeAvatarPicker();
-      return;
-    }
-
-    setAvatarThemeError(null);
-    setIsAvatarPickerOpen(true);
-  }, [accountKind, closeAvatarPicker, isAvatarPickerOpen]);
 
   // The error renders in read mode too, so leaving an edit clears it.
   const stopEditingName = useCallback(() => {
@@ -253,7 +227,6 @@ export default function ProfileMenu({
   );
 
   const closeProfileModal = useCallback(() => {
-    setIsAvatarPickerOpen(false);
     // Per-edit state belongs to the dialog, which unmounts here.
     editSessionRef.current += 1;
     stopEditingName();
@@ -273,15 +246,6 @@ export default function ProfileMenu({
     },
     [onProfileUpdated],
   );
-
-  useEffect(() => {
-    if (!isAvatarPickerOpen) return;
-
-    const selectedTheme = avatarThemeDrawerRef.current?.querySelector<HTMLButtonElement>(
-      '[role="radio"][aria-checked="true"]',
-    );
-    selectedTheme?.focus();
-  }, [isAvatarPickerOpen]);
 
   // Fetch profile on open
   useEffect(() => {
@@ -369,9 +333,8 @@ export default function ProfileMenu({
   /*
    * Escape inside the Profile dialog, which registers its own layer.
    *
-   * A name edit and the avatar picker inside it are nested state rather than
-   * layers of their own, so the registry cannot see them. Defaulting Escape to
-   * onDismiss threw the whole dialog away while one was open.
+   * A name edit is nested state rather than a layer of its own, so Escape
+   * leaves the edit before dismissing the dialog.
    */
   const handleProfileModalEscape = useCallback(() => {
     if (editingName) {
@@ -382,17 +345,11 @@ export default function ProfileMenu({
       stopEditingPreferredName();
       return;
     }
-    if (isAvatarPickerOpen) {
-      closeAvatarPicker();
-      return;
-    }
     closeProfileModal();
   }, [
-    closeAvatarPicker,
     closeProfileModal,
     editingName,
     editingPreferredName,
-    isAvatarPickerOpen,
     stopEditingName,
     stopEditingPreferredName,
   ]);
@@ -602,82 +559,6 @@ export default function ProfileMenu({
     profile?.preferred_name,
     accountKind === "registered" ? profile?.avatar_theme : "ocean",
   );
-  const handleAvatarThemeSelect = useCallback(
-    async (avatarTheme: AvatarTheme) => {
-      if (!profile || accountKind !== "registered" || isSavingAvatarTheme) return;
-
-      const previousTheme = profile.avatar_theme;
-      const session = editSessionRef.current;
-        setAvatarThemeError(null);
-      setIsSavingAvatarTheme(true);
-      setProfile((current) =>
-        current ? { ...current, avatar_theme: avatarTheme } : current,
-      );
-
-      try {
-        await saveProfile({ avatar_theme: avatarTheme }, applyPatchedProfile);
-      } catch (err) {
-        console.error("Failed to update avatar theme", err);
-        setProfile((current) =>
-          current ? { ...current, avatar_theme: previousTheme } : current,
-        );
-        if (isCurrentEditSession(session)) {
-          setAvatarThemeError(
-            t(
-              "settings.profile.avatar_theme.save_error",
-              "Could not update your avatar color yet.",
-            ),
-          );
-        }
-      } finally {
-        setIsSavingAvatarTheme(false);
-      }
-    },
-    [
-      accountKind,
-      applyPatchedProfile,
-      isCurrentEditSession,
-      isSavingAvatarTheme,
-      profile,
-      t,
-    ],
-  );
-
-  const handleAvatarThemeKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
-      if (isSavingAvatarTheme) return;
-
-      const lastIndex = AVATAR_THEMES.length - 1;
-      let nextIndex: number | null = null;
-
-      switch (event.key) {
-        case "ArrowRight":
-        case "ArrowDown":
-          nextIndex = currentIndex === lastIndex ? 0 : currentIndex + 1;
-          break;
-        case "ArrowLeft":
-        case "ArrowUp":
-          nextIndex = currentIndex === 0 ? lastIndex : currentIndex - 1;
-          break;
-        case "Home":
-          nextIndex = 0;
-          break;
-        case "End":
-          nextIndex = lastIndex;
-          break;
-        default:
-          return;
-      }
-
-      event.preventDefault();
-      avatarThemeDrawerRef.current
-        ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-        [nextIndex]?.focus();
-      void handleAvatarThemeSelect(AVATAR_THEMES[nextIndex].token);
-    },
-    [handleAvatarThemeSelect, isSavingAvatarTheme],
-  );
-
   // Deleted or locked from Cuenta: signed out on the result already, so
   // closing Ajustes only clears this browser's state and leaves.
   const accountDeletedRef = useRef(false);
@@ -821,15 +702,7 @@ export default function ProfileMenu({
         returnFocusRef={anchorRef}
         avatarClassName={avatarClassName}
         avatarStyle={avatarStyle}
-        avatarTriggerRef={avatarTriggerRef}
-        avatarThemeDrawerRef={avatarThemeDrawerRef}
-        isAvatarPickerOpen={isAvatarPickerOpen}
-        toggleAvatarPicker={toggleAvatarPicker}
-        closeAvatarPicker={closeAvatarPicker}
-        isSavingAvatarTheme={isSavingAvatarTheme}
-        avatarThemeError={avatarThemeError}
-        handleAvatarThemeSelect={handleAvatarThemeSelect}
-        handleAvatarThemeKeyDown={handleAvatarThemeKeyDown}
+        onProfileSaved={applyPatchedProfile}
         editingName={editingName}
         nameValue={nameValue}
         setNameValue={setNameValue}

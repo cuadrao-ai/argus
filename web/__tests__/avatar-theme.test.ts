@@ -5,6 +5,7 @@ import {
   AVATAR_THEMES,
   avatarThemeClassName,
   avatarThemeStyle,
+  offeredAvatarThemes,
   type AvatarTheme,
 } from "@/lib/avatar-theme";
 
@@ -121,7 +122,7 @@ describe("avatar monogram themes", () => {
       import("@/public/locales/en/common.json"),
       import("@/public/locales/es-419/common.json"),
     ]);
-    const expectedThemes = new Set(AVATAR_THEMES.map((theme) => theme.token));
+    const expectedThemes = new Set(offeredAvatarThemes(false));
 
     for (const locale of [en.default, es.default]) {
       const avatarTheme = locale.settings.profile.avatar_theme;
@@ -130,8 +131,8 @@ describe("avatar monogram themes", () => {
       expect(avatarTheme.change.trim()).not.toBe("");
       expect(avatarTheme.close.trim()).not.toBe("");
       expect(avatarTheme.hide.trim()).not.toBe("");
-      for (const theme of AVATAR_THEMES) {
-        expect(avatarTheme.themes[theme.token].trim()).not.toBe("");
+      for (const token of offeredAvatarThemes(false)) {
+        expect(avatarTheme.themes[token].trim()).not.toBe("");
       }
     }
 

@@ -15589,6 +15589,11 @@ components:
             - current
             - former
           - type: 'null'
+        photo_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Expiring photo URL under the access list's live, seen-grant rule; null when unavailable or not visible.
       additionalProperties: false
       type: object
       required:

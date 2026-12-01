@@ -4,7 +4,7 @@ import { useState } from "react";
 import { User } from "lucide-react";
 import { personAvatarAppearance, type AvatarTheme } from "@/lib/avatar-theme";
 
-export type AvatarSize = 24 | 32 | 40;
+export type AvatarSize = 24 | 32 | 40 | 56;
 export type AvatarStatus = "pending" | null;
 
 /** Two initials from a name; an email uses its part before the @. */
@@ -16,8 +16,8 @@ export function initialsOf(name: string | null | undefined): string {
   return letters.join("").toLocaleUpperCase();
 }
 
-const SIZE: Record<AvatarSize, string> = { 24: "h-6 w-6 text-[10px]", 32: "h-8 w-8 text-[12px]", 40: "h-10 w-10 text-[14px]" };
-const ICON: Record<AvatarSize, string> = { 24: "h-3.5 w-3.5", 32: "h-4 w-4", 40: "h-5 w-5" };
+const SIZE: Record<AvatarSize, string> = { 24: "h-6 w-6 text-[10px]", 32: "h-8 w-8 text-[12px]", 40: "h-10 w-10 text-[14px]", 56: "h-14 w-14 text-[18px]" };
+const ICON: Record<AvatarSize, string> = { 24: "h-3.5 w-3.5", 32: "h-4 w-4", 40: "h-5 w-5", 56: "h-6 w-6" };
 
 /**
  * The one avatar: the person's photo when there is one, else two initials on

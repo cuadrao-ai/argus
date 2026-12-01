@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { AVATAR_COLOR_THEMES } from "@/lib/avatar-theme";
+import { offeredAvatarThemes } from "@/lib/avatar-theme";
 import {
   DEFAULT_APPEARANCE,
   loadIdentityImage,
@@ -30,12 +30,18 @@ export default function IdentityEditor({
   business = false,
   onBack,
   onSave,
+  onRemove,
+  beforeTiles,
+  previewDetails,
 }: {
   saved: IdentityAppearance;
   name: string;
   business?: boolean;
   onBack?: () => void;
   onSave: (appearance: IdentityAppearance) => void | Promise<void>;
+  onRemove?: () => Promise<void>;
+  beforeTiles?: React.ReactNode;
+  previewDetails?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const group = useId();
@@ -93,6 +99,24 @@ export default function IdentityEditor({
       setBusy(null);
     }
   };
+  const remove = async () => {
+    if (busy) return;
+    if (onRemove && saved.kind === "image") {
+      setBusy("save");
+      setError(null);
+      try {
+        await onRemove();
+      } catch {
+        setError("save_error");
+        return;
+      } finally {
+        setBusy(null);
+      }
+    }
+    setImage(null);
+    choose(business ? DEFAULT_APPEARANCE : saved.kind === "avatar" ? saved : { kind: "avatar", token: "ocean", mark: "initials" });
+    uploadRef.current?.focus();
+  };
   const selected = draft.kind === "avatar" ? draft.token : draft.kind;
   const imageSelected = draft.kind === "image";
   const restoresImage = image !== null && !imageSelected;
@@ -103,12 +127,12 @@ export default function IdentityEditor({
     label: string;
     appearance: IdentityAppearance;
   }[] = [
-    {
+    ...(business ? [{
       key: "default",
       label: t("identity.default_icon"),
       appearance: DEFAULT_APPEARANCE,
-    },
-    ...AVATAR_COLOR_THEMES.map(({ token }) => ({
+    }] : []),
+    ...offeredAvatarThemes(business).map((token) => ({
       key: token,
       label: t(`settings.profile.avatar_theme.themes.${token}`),
       appearance: { kind: "avatar", token, mark: "initials" } as const,
@@ -122,7 +146,8 @@ export default function IdentityEditor({
           {t("common.back")}
         </button>
       ) : null}
-      <div className="flex flex-col items-center gap-2">
+      <div className="flex flex-col gap-2">
+        <div className={previewDetails ? "flex items-center gap-[18px]" : "flex justify-center"}>
         <div
           role="img"
           aria-label={t("identity.preview")}
@@ -150,27 +175,26 @@ export default function IdentityEditor({
               appearance={draft}
               name={name}
               business={business}
-              size={PREVIEW_SIZE}
+              size={business ? PREVIEW_SIZE : 84}
             />
           </span>
+        </div>
+          {previewDetails}
         </div>
         {image ? (
           <button
             type="button"
             disabled={busy !== null}
-            className={`${quietButtonClass} ${draft.kind === "image" ? "" : "invisible"}`}
-            onClick={() => {
-              setImage(null);
-              choose(DEFAULT_APPEARANCE);
-              uploadRef.current?.focus();
-            }}
+            className={`${quietButtonClass} ${business ? "self-center" : "self-start"} ${draft.kind === "image" ? "" : "invisible"}`}
+            onClick={() => void remove()}
           >
             {t("identity.remove")}
           </button>
         ) : null}
       </div>
-      <div className="@container">
-        <div className="grid grid-cols-4 gap-2 @min-[408px]:grid-cols-8">
+      <div>
+        {beforeTiles}
+        <div className="grid grid-cols-5 gap-2 sm:gap-3.5">
           <button
             ref={uploadRef}
             type="button"
