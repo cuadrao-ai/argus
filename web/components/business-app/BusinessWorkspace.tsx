@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,8 +38,8 @@ import {
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
 import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
-import { businessScope, createReadCache } from "@/lib/read-cache";
-import { ReadCacheContext } from "./read-cache-context";
+import { BUSINESSES, createReadCache } from "@/lib/read-cache";
+import { ReadCacheContext, useReadCache } from "./read-cache-context";
 import { responsiveLayoutSnapshot, subscribeResponsiveLayout } from "@/lib/responsive-layout";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { recordList, shownScreen } from "./record-tray";
@@ -539,10 +538,10 @@ function BusinessWorkspaceContent({
   const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !closedAccess;
   const awaitsBusiness = closedAccess || noBusiness || (source.mode === "live" && !chosenGrant && directoryStatus === "loading");
 
-  // Every write ends here, so nothing this Business kept from before it shows again.
-  const readCache = useContext(ReadCacheContext);
+  // Every write ends here, so nothing kept from before it shows again. A write can finish after a switch, so every Business empties.
+  const readCache = useReadCache();
   const reload = useCallback(() => {
-    readCache.invalidate(businessScope(getChosenGrant()));
+    readCache.invalidate(BUSINESSES);
     setDirectoryStatus("loading");
     setRevision((value) => value + 1);
   }, [readCache]);

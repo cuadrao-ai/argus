@@ -30,6 +30,7 @@ import { receiptReviewAccess } from "./receipt-review-access";
 import { useShownRecord } from "./useShownRecord";
 import type { BusinessExpenseDetail, ReceiptDetail } from "@/lib/business-api";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
+import { useBusinessCache } from "./read-cache-context";
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { expensePanel } from "./business-expense-target";
@@ -79,7 +80,10 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
   const consent = useBusinessConsent();
-  const [{ detail, readLanded, failure }, setView] = useReducer(readView, { detail: null, readLanded: false, failure: null });
+  const cache = useBusinessCache(source);
+  // Opened again, the record draws as it was last shown while it is read again; the panel keeps what it shows.
+  const [{ detail, readLanded, failure }, setView] = useReducer(readView, null, () => ({ detail: cache.kept<ReceiptDetail>(["receipt", receiptId]) ?? null, readLanded: false, failure: null }));
+  useEffect(() => { if (detail) cache.put(["receipt", detail.id], detail); }, [cache, detail]);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<"prepare" | "rebind" | "refresh" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -92,6 +96,8 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const shown = useShownRecord(receiptId);
   // A receipt that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   const loadFailed = (error: unknown) => {
+    // Gone, refused or unreadable: the next visit waits for the server instead of drawing this record.
+    cache.forget(["receipt", receiptId]);
     if (!recordGone(error)) {
       setView({ failure: referenceCode(error) });
       return;

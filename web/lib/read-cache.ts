@@ -11,7 +11,9 @@ import { browserAuthGeneration } from "./browser-auth-generation";
 export type ReadKeyPart = string | number | boolean | null;
 export type ReadKey = Readonly<{ scope: string; id: string }>;
 
-export const businessScope = (grant: string | null) => `business:${grant ?? "own"}`;
+/** Every Business's scope at once: a write can finish after a switch, so a reload empties them all. */
+export const BUSINESSES = "business";
+export const businessScope = (grant: string | null) => `${BUSINESSES}:${grant ?? "own"}`;
 export const PERSON_SCOPE = "person";
 
 // Sample and live data never share a key: each data source a screen reads through gets its own number.
@@ -33,8 +35,9 @@ export type ReadCache = Readonly<{
   begin: <T>(key: ReadKey) => (value: T) => void;
   /** A write's answer, or what the screen shows after its own change. */
   put: <T>(key: ReadKey, value: T) => void;
+  /** Nothing kept for this key shows again, also from a read that is still out. */
   forget: (key: ReadKey) => void;
-  /** A write in this scope: nothing kept from before it may show again. */
+  /** A write in this scope, or in every scope under it: nothing kept from before it may show again. */
   invalidate: (scope: string) => void;
   clear: () => void;
 }>;
@@ -42,7 +45,10 @@ export type ReadCache = Readonly<{
 export function createReadCache(): ReadCache {
   const generation = browserAuthGeneration();
   const entries = new Map<string, { scope: string; value: unknown; at: number }>();
+  // When a scope, or one key, was last emptied: a read that began before then is not kept.
   const emptied = new Map<string, number>();
+  const within = (scope: string, parent: string) => scope === parent || scope.startsWith(`${parent}:`);
+  const fence = (key: ReadKey) => Math.max(emptied.get(key.id) ?? 0, ...[...emptied].filter(([scope]) => within(key.scope, scope)).map(([, at]) => at));
   let clock = 0;
   let cleared = 0;
   const alive = () => {
@@ -52,7 +58,7 @@ export function createReadCache(): ReadCache {
   };
   const land = (key: ReadKey, value: unknown, began: number) => {
     const held = entries.get(key.id);
-    if (!alive() || began < cleared || began < (emptied.get(key.scope) ?? 0) || (held && held.at > began)) return;
+    if (!alive() || began < cleared || began < fence(key) || (held && held.at > began)) return;
     entries.set(key.id, { scope: key.scope, value, at: ++clock });
   };
   return {
@@ -62,10 +68,13 @@ export function createReadCache(): ReadCache {
       return (value: T) => land(key, value, began);
     },
     put: (key, value) => land(key, value, ++clock),
-    forget: (key) => { entries.delete(key.id); },
+    forget: (key) => {
+      emptied.set(key.id, ++clock);
+      entries.delete(key.id);
+    },
     invalidate: (scope) => {
       emptied.set(scope, ++clock);
-      for (const [id, entry] of entries) if (entry.scope === scope) entries.delete(id);
+      for (const [id, entry] of entries) if (within(entry.scope, scope)) entries.delete(id);
     },
     clear: () => {
       cleared = ++clock;
@@ -81,6 +90,8 @@ export type ScreenCache = Readonly<{
   begin: <T>(parts: Parts) => (value: T) => void;
   put: <T>(parts: Parts, value: T) => void;
   forget: (parts: Parts) => void;
+  /** A write that does not end in the workspace's reload: nothing this scope kept before it shows again. */
+  drop: () => void;
 }>;
 
 export function screenCache(cache: ReadCache, scope: string, source: object | null): ScreenCache {
@@ -90,6 +101,7 @@ export function screenCache(cache: ReadCache, scope: string, source: object | nu
     begin: (parts) => cache.begin(key(parts)),
     put: (parts, value) => cache.put(key(parts), value),
     forget: (parts) => cache.forget(key(parts)),
+    drop: () => cache.invalidate(scope),
   };
 }
 

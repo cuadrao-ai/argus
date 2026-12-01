@@ -37,7 +37,8 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     live.current=true;
     const controller=new AbortController();
     const keep=cache.begin<BusinessProfile>(["profile", id]);
-    if(enabled) getBusinessProfile(id,controller.signal).then(next=>{keep(next);accept(next);},error=>{if(!controller.signal.aborted){setFailed(true);setReference(referenceCode(error));refuse(error);}});
+    // A save made on a kept profile while this read was out is newer than its answer.
+    if(enabled) getBusinessProfile(id,controller.signal).then(next=>{if(current.current&&next.revision<current.current.revision)return;keep(next);accept(next);},error=>{if(!controller.signal.aborted){setFailed(true);setReference(referenceCode(error));refuse(error);}});
     return()=>{live.current=false;controller.abort();imageRequest.current?.abort();};
   },[id,enabled,attempt,accept,refuse,cache]);
   // A save's answer is kept after `onAccepted`, whose reload empties what the Business kept before the save.

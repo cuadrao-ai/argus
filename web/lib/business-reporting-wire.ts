@@ -138,6 +138,7 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       if (abort.signal.aborted || currentGeneration !== generation) return { kind: "failed", problem: { kind: "access", code: "business_report_scope_changed" } };
       const existing = state.views.kind === "ready" ? state.views.items : [];
       const items = snapshot.kind === "delete" ? existing.filter((view) => view.id !== snapshot.id) : saved ? [...existing.filter((view) => view.id !== saved.id), saved] : existing;
+      viewsVersion += 1;
       cache.put(KEPT_VIEWS, items);
       publish({ views: { kind: "ready", items }, viewOperation: { kind: "done" } });
       return answer(snapshot.key, { kind: "done", view: saved });

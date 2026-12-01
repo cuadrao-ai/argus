@@ -343,8 +343,8 @@ the screens. No screen keeps its own copy of server data between visits.
 - **Clearing.** The cache keeps nothing once the browser session changes (sign
   out, another account). It empties when the workspace loses access to a
   Business or shows a closed one. Every write ends in the workspace's `reload`,
-  which drops what the chosen Business kept before the write. A write keeps its
-  own answer after that drop.
+  which drops what every Business kept before the write, since a write can
+  finish after a switch. A write keeps its own answer after that drop.
 - **Freshness.** A screen shown again draws what it kept at once and asks the
   server again quietly; the answer replaces what it drew. The Bandeja follows
   the receipts change check instead: while the list version it kept is the one

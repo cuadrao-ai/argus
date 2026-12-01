@@ -73,7 +73,8 @@ function writeView(view: ReceptionView) {
 /** Each tab's word, under `business.reception_preview`. */
 const VIEW_WORD: Record<ReceptionView, string> = { all: "all", attention: "attention", listos: "placeholder.listos", eliminados: "eliminados" };
 type ArrivalLoad = { scope: string; source: ReturnType<typeof useBusiness>["source"]; items: ReceiptSummary[]; failure: LoadFailure | null };
-type KeptArrivals = { items: ReceiptSummary[]; version: string | null };
+/** The rows, the list version they came with, and how many change checks the workspace had answered when they were read. */
+type KeptArrivals = { items: ReceiptSummary[]; version: string | null; checks: number };
 const ARRIVALS = ["receipts", "all"];
 
 
@@ -98,13 +99,16 @@ function ReceptionWorkspace() {
   const [returnPosition] = useState(() => { const saved = dossierReturns.get(source); return saved?.scope === scope ? saved : undefined; });
   useEffect(() => { if (panel.kind === "inbox") dossierReturns.delete(source); }, [source, panel.kind]);
   const cache = useBusinessCache(source);
-  // Shown again, the rows it kept draw at once. They are read again unless the list version they came with is still the workspace's.
+  // Shown again, the rows it kept draw at once. They are read again unless a change check answered since they were read and
+  // the list version it holds is still theirs.
   const [mount] = useState(() => {
     const kept = cache.kept<KeptArrivals>(ARRIVALS);
-    return { kept, source, revision, holds: kept !== undefined && kept.version !== null && kept.version === (records.listVersion ?? null) };
+    const checked = kept !== undefined && (records.listChecks ?? 0) > kept.checks;
+    return { kept, source, revision, holds: checked && kept.version !== null && kept.version === (records.listVersion ?? null) };
   });
   const [loaded, setLoaded] = useState<ArrivalLoad | null>(() => mount.kept ? { scope, source, items: mount.kept.items, failure: null } : null);
   const [attempt, setAttempt] = useState(0);
+  const checksAnswered = useEffectEvent(() => records.listChecks ?? 0);
   const view = useSyncExternalStore<ReceptionView>(subscribeView, readView, () => "all");
   useEffect(() => { if (panel.kind === "inbox" && panel.view === "eliminados") writeView("eliminados"); }, [panel]);
   const [deleting, setDeleting] = useState<ReceptionRow | null>(null);
@@ -137,10 +141,11 @@ function ReceptionWorkspace() {
     const controller = new AbortController();
     const asked = begin();
     const keep = cache.begin<KeptArrivals>(ARRIVALS);
+    const checks = checksAnswered();
     const request = source.receiptPage ? source.receiptPage("all", controller.signal) : source.receipts("all").then(items => ({ items, version: null }));
     void request.then(page => {
       if (!current || !asked.lands(page.version ?? null)) return;
-      keep({ items: page.items, version: page.version ?? null });
+      keep({ items: page.items, version: page.version ?? null, checks });
       setLoaded({ scope, source, items: page.items, failure: null });
     }, error => {
       if (current) setLoaded(previous => ({ scope, source, items: previous?.scope === scope && previous.source === source ? previous.items : [], failure: loadFailure(error) }));

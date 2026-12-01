@@ -35,7 +35,7 @@ export function useActivityFeed(enabled: boolean, businessId: string | null) {
     const cursor = current.next;
     setFeed({ ...current, more: "loading" });
     getBusinessActivity(cursor).then(
-      (page) => setFeed((state) => (state?.key === key ? { ...state, items: [...state.items, ...page.items], next: page.next_cursor, more: "idle" } : state)),
+      (page) => setFeed((state) => (state?.key === key && state.next === cursor ? { ...state, items: [...state.items, ...page.items], next: page.next_cursor, more: "idle" } : state)),
       (error) => setFeed((state) => (state?.key === key ? { ...state, more: "error", moreReference: referenceCode(error) } : state)),
     );
   };

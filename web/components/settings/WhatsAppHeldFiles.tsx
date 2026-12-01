@@ -17,6 +17,10 @@ import { todayIso } from "@/components/business-app/business-format";
 import { dueDistance } from "@/lib/business-month-close";
 import { getWhatsAppHeldFiles, assignWhatsAppHeldFile, type WhatsAppHeldFile, type WhatsAppHeldFilesResponse, type WhatsAppLinkError } from "@/lib/whatsapp-link-api";
 import { WhatsAppHeldFilePreview } from "./WhatsAppHeldFilePreview";
+import { usePersonCache, useReadCache } from "@/components/business-app/read-cache-context";
+import { BUSINESSES } from "@/lib/read-cache";
+
+export const WHATSAPP_HELD = ["whatsapp-held-files"];
 
 type Business = WhatsAppHeldFilesResponse["receiving_businesses"][number];
 const muted = "text-sm leading-5 text-[#56635e] dark:text-white/70";
@@ -159,7 +163,11 @@ function FileRow({ file, businesses, busy, problem, onAssign }: {
 export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: () => void; onCountChange: (count: number) => void }) {
   const { t } = useTranslation();
   const business = useContext(BusinessContext);
-  const [data, setData] = useState<WhatsAppHeldFilesResponse | null>(null);
+  const cache = usePersonCache();
+  const readCache = useReadCache();
+  // Opened again, the list draws as it was last shown while it is read again; it keeps what it shows.
+  const [data, setData] = useState<WhatsAppHeldFilesResponse | null>(() => cache.kept<WhatsAppHeldFilesResponse>(WHATSAPP_HELD) ?? null);
+  useEffect(() => { if (data) cache.put(WHATSAPP_HELD, data); }, [cache, data]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ id: string; code: string } | null>(null);
@@ -213,6 +221,8 @@ export default function WhatsAppHeldFiles({ onBack, onCountChange }: { onBack: (
     setProblem(null);
     try {
       await assignWhatsAppHeldFile(file.id, target.space_id, controller.signal);
+      // The file is now a record of a Business: nothing that Business kept from before shows again.
+      readCache.invalidate(BUSINESSES);
       if (controller.signal.aborted) return;
       const rowIndex = data.files.findIndex(row => row.id === file.id);
       const row = body.current?.querySelectorAll<HTMLElement>("[data-held-file]")[rowIndex];

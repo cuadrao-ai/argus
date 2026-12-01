@@ -177,16 +177,19 @@ test("Registros shown again draws its last answer with no loading frame and asks
   await page.settle(() => page.draw().recordsAnswered);
 });
 
-test("the Bandeja shown again keeps its rows while the list version holds, and reads once, quietly, after it moved", async () => {
+test("the Bandeja shown again keeps its rows after an unchanged check, and reads once, quietly, after the version moved", async () => {
   const page = await mount("/biz?view=inbox");
   await page.settle(() => page.draw().receptionTitles.length > 0);
   const first = page.asked("receipts/all");
   await page.open({ kind: "activity" });
+  const checks = page.context().records.listChecks ?? 0;
+  await page.run(() => window.dispatchEvent(new Event("focus")));
+  await page.settle(() => (page.context().records.listChecks ?? 0) > checks);
   page.frames.length = 0;
   await page.open({ kind: "inbox" });
   assert.equal(page.frames.filter(frame => frame.receptionTitles.length === 0 && !frame.activityRows).length, 0, "no empty frame on the way back");
   assert.equal(page.draw().receptionTitles.length > 0, true);
-  assert.equal(page.asked("receipts/all"), first, "an unchanged list version keeps the kept rows");
+  assert.equal(page.asked("receipts/all"), first, "an unchanged check keeps the kept rows");
 
   await page.open({ kind: "activity" });
   page.server.version = "list-2";
@@ -211,13 +214,13 @@ test("switching Business never draws the other Business's rows, and coming back 
   assert.equal(page.frames.filter(frame => frame.receptionTitles.some(title => title.includes(A.name))).length, 0, "no frame of A under B");
 
   page.frames.length = 0;
-  const reads = page.asked("receipts/all");
   await page.run(() => page.context().chooseBusiness(A.grant_id));
+  const release = page.hold("receipts/all");
   await page.open({ kind: "inbox" });
   await page.settle(() => page.draw().receptionTitles.length > 0);
   assert.equal(page.frames.filter(frame => frame.receptionTitles.some(title => title.includes(B.name))).length, 0, "no frame of B under A");
-  assert.equal(page.draw().receptionTitles.some(title => title.includes(A.name)), true);
-  assert.equal(page.asked("receipts/all"), reads, "A's kept rows still match A's list version, so they are not read again");
+  assert.equal(page.draw().receptionTitles.some(title => title.includes(A.name)), true, "A's kept rows draw before A's answer");
+  await release();
 });
 
 test("a write empties what the Business kept: the next visit waits for the server", async () => {
@@ -229,6 +232,20 @@ test("a write empties what the Business kept: the next visit waits for the serve
   await page.open({ kind: "activity" });
   assert.equal(page.draw().activityLoading, true);
   assert.equal(page.draw().activityRows, 0, "nothing from before the write");
+  await release();
+  await page.settle(() => page.draw().activityRows === 1);
+});
+
+test("a write that finishes after a switch still empties what the other Business kept", async () => {
+  const page = await mount("/biz?view=activity");
+  await page.settle(() => page.draw().activityRows === 1);
+  await page.run(() => page.context().chooseBusiness(B.grant_id));
+  await page.run(() => page.context().reload());
+  await page.run(() => page.context().chooseBusiness(A.grant_id));
+  await page.settle(() => page.context().records.workspaceGrant === A.grant_id);
+  const release = page.hold("activity");
+  await page.open({ kind: "activity" });
+  assert.equal(page.draw().activityRows, 0, "A draws nothing from before the write");
   await release();
   await page.settle(() => page.draw().activityRows === 1);
 });
@@ -249,23 +266,21 @@ test("lost access empties what the workspace kept", async () => {
   await release();
 });
 
-/** One hook inside a workspace cache, over a server the test answers. `reload` empties the chosen Business's keeping, as the workspace's does. */
-async function probe<T>(use: (reload: () => void) => T) {
+/** One hook inside a workspace cache, over a server the test answers. `reload` empties every Business's keeping, as the workspace's does. */
+async function probe<T>(use: (reload: () => void) => T, wrap: (children: ReactNode) => ReactNode = children => children) {
   const { act, useState } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { ReadCacheContext } = await import("@/components/business-app/read-cache-context");
-  const { createReadCache } = await import("@/lib/read-cache");
-  const { businessScope } = await import("@/lib/read-cache");
-  const { getChosenGrant } = await import("@/lib/business-grant");
+  const { BUSINESSES, createReadCache } = await import("@/lib/read-cache");
   const cache = createReadCache();
-  const reload = () => cache.invalidate(businessScope(getChosenGrant()));
+  const reload = () => cache.invalidate(BUSINESSES);
   const seen: T[] = [];
   let show: (shown: boolean) => void = () => {};
   function Probe() { seen.push(use(reload)); return null; }
   function Host() {
     const [shown, setShown] = useState(true);
     show = setShown;
-    return <ReadCacheContext.Provider value={cache}>{shown ? <Probe /> : null}</ReadCacheContext.Provider>;
+    return <ReadCacheContext.Provider value={cache}>{wrap(shown ? <Probe /> : null)}</ReadCacheContext.Provider>;
   }
   const root = createRoot(document.createElement("div"));
   close = async () => { await act(async () => root.unmount()); };
@@ -304,19 +319,62 @@ test("a saved profile is what Perfil draws next time, before the server answers 
   await page.run(async () => release());
 });
 
-test("a switched-off feature sends no request and draws nothing it kept", async () => {
-  const { useSourceForwardAddress } = await import("@/components/business-app/useForwardAddress");
-  let reads = 0;
-  const source = { mode: "live", emailIntake: async () => { reads += 1; return { enabled: true, receiving_address: "recibos@example.test" }; } } as unknown as BusinessDataSource;
-  let on = true;
-  const page = await probe(() => useSourceForwardAddress(on ? source : null));
-  assert.equal(page.latest(), "recibos@example.test");
+test("a save made on a kept profile is not undone by the quiet read that was already out", async () => {
+  const { useBusinessProfile } = await import("@/components/business-app/useBusinessProfile");
+  const profile = (name: string, revision: number) => ({ space_id: A.space_id, name, country: "DO", currency: "DOP", revision, details: {}, appearance: { kind: "avatar", token: "teal", mark: "initials" }, image: null });
+  let stored = profile("Colmado Uno", 1);
+  let hold: Promise<void> | null = null;
+  globalThis.fetch = (async (_url, options) => {
+    if (options?.method === "PATCH") { stored = profile(JSON.parse(String(options.body)).name, stored.revision + 1); return Response.json(stored); }
+    const answer = stored;
+    if (hold) await hold;
+    return Response.json(answer);
+  }) as typeof fetch;
+  const page = await probe(reload => useBusinessProfile(A.space_id, true, reload));
   await page.leave();
-  on = false;
+  let release = () => {};
+  hold = new Promise(resolve => { release = resolve; });
   await page.back();
-  assert.equal(page.latest(), null);
-  assert.equal(page.seen.filter(address => address !== null).length, 1, "the kept address never shows while email is off");
-  assert.equal(reads, 1);
+  await page.run(() => page.latest().save({ name: "Colmado Nuevo" }));
+  await page.run(async () => release());
+  assert.equal(page.latest().profile?.name, "Colmado Nuevo", "the older answer does not replace the save");
+  await page.leave();
+  hold = new Promise(() => {});
+  await page.back();
+  assert.equal(page.seen[page.seen.length - 1]?.profile?.name, "Colmado Nuevo", "nor what the next visit draws");
+});
+
+test("a switched-off feature sends no request and draws nothing it kept", async () => {
+  const { useBusinessSetup } = await import("@/components/business-app/inicio/useBusinessSetup");
+  const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
+  const { setChosenGrant } = await import("@/lib/business-grant");
+  setChosenGrant(A.grant_id);
+  let reads = 0;
+  const steps = [{ key: "invite", done: false, required: true }];
+  const source = { mode: "live", setup: async () => { reads += 1; return { steps }; } } as unknown as BusinessDataSource;
+  let manages = true;
+  const context = () => ({ source, revision: 0, chosen: { ...A, permissions: manages ? ["read", "manage"] : ["read"] } }) as unknown as BusinessContextValue;
+  const page = await probe(() => useBusinessSetup(), children => <BusinessContext.Provider value={context()}>{children}</BusinessContext.Provider>);
+  assert.equal(page.latest()?.length, 1);
+  await page.leave();
+  manages = false;
+  page.seen.length = 0;
+  await page.back();
+  assert.equal(page.seen.every(shown => shown === null), true, "the kept steps never show to someone who may not manage");
+  assert.equal(reads, 1, "and nothing is asked");
+  setChosenGrant(null);
+});
+
+test("a forgotten record is not refilled by a read that was already out", async () => {
+  const { createReadCache, readKey, businessScope } = await import("@/lib/read-cache");
+  const cache = createReadCache();
+  const key = readKey(businessScope(A.grant_id), null, ["dossier", "draft-1"]);
+  const land = cache.begin<string>(key);
+  cache.forget(key);
+  land("before the refusal");
+  assert.equal(cache.peek(key), undefined);
+  cache.put(key, "after");
+  assert.equal(cache.peek(key), "after");
 });
 
 test("sign-out empties the cache", async () => {

@@ -6,6 +6,7 @@ import { businessScope, NO_READ_CACHE, PERSON_SCOPE, screenCache, type ReadCache
 
 /** The workspace's one read cache; outside a workspace, one that keeps nothing. */
 export const ReadCacheContext = createContext<ReadCache>(NO_READ_CACHE);
+export const useReadCache = () => useContext(ReadCacheContext);
 
 /** What a screen of the chosen Business keeps, read through `source`. Another Business's keys are never reached. */
 export function useBusinessCache(source: object): ScreenCache {

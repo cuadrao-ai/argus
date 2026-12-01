@@ -19,11 +19,13 @@ import { supportEmail } from "@/lib/support-email";
 import { useRetryAfterCountdown } from "@/lib/use-retry-after-countdown";
 import BusinessInvitationForm, { clearInvitationDraft } from "@/components/business-app/BusinessInvitationForm";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
+import { useBusinessCache } from "@/components/business-app/read-cache-context";
 
 const emptyStorage = { getItem: () => null, setItem: () => {} };
 // eslint-disable-next-line no-restricted-syntax -- Development-only bridge to the existing invitation sketch keys; production uses the live access component.
 const storage = () => typeof window === "undefined" ? emptyStorage : window.localStorage;
 const announceChange = () => window.dispatchEvent(new Event(businessAccessChangedEvent));
+const ACCESS = ["access"];
 /** Roles line up across rows because every row gives the picker the same width. */
 const roleColumn = "w-36 shrink-0";
 /** When each invitation may be sent again, from the seconds the server listed with it. */
@@ -42,9 +44,12 @@ export default function BusinessAccessPreview() {
 
 function BusinessAccessLive(){
   const {t}=useTranslation();
-  const {chosen,reload}=useBusiness();
-  const [access,setAccess]=useState<BusinessAccess|null>(null);
-  const [resendAt,setResendAt]=useState<Record<string,number>>({});
+  const {chosen,reload,invitationsAvailable}=useBusiness();
+  const cache=useBusinessCache(getBusinessAccess);
+  // Shown again, Acceso draws the list it kept while it is read again.
+  const [kept]=useState(()=>cache.kept<BusinessAccess>(ACCESS));
+  const [access,setAccess]=useState<BusinessAccess|null>(kept??null);
+  const [resendAt,setResendAt]=useState<Record<string,number>>(()=>kept?resendTimes(kept):{});
   const [failed,setFailed]=useState(false);
   const [reference,setReference]=useState<string|null>(null);
   const [actionError,setActionError]=useState<string|null>(null);
@@ -54,7 +59,7 @@ function BusinessAccessLive(){
   const [confirmation,setConfirmation]=useState<{id:string;email:string;pending:boolean}|null>(null);
   const refusalId=useId();
   const [attempt,setAttempt]=useState(0);
-  const [invitationsReady,setInvitationsReady]=useState(false);
+  const [invitationsReady,setInvitationsReady]=useState(kept?.invitations_available===true);
   // The list gives way to a skeleton while it is read again, so the fold's open state lives above it.
   const [pendingOpen,setPendingOpen]=useState(false);
   // A reread of the directory hands over a new object for the same Business, so the load follows the id.
@@ -64,27 +69,31 @@ function BusinessAccessLive(){
   const failure=useCallback((error:unknown)=>{
     setFailed(true);setReference(referenceCode(error));
     const status=error&&typeof error==="object"&&"status" in error?error.status:null;
-    if(status===403||status===404){setRefused(true);setAccess(null);setInvitationsReady(false);setInviting(false);setConfirmation(null);}
+    if(status===403||status===404){cache.forget(ACCESS);setRefused(true);setAccess(null);setInvitationsReady(false);setInviting(false);setConfirmation(null);}
     else{
       setInvitationsReady(false);
       setInviting(false);
       if(businessId)clearInvitationDraft(businessId);
     }
-  },[businessId]);
-  const receive=useCallback((value:BusinessAccess)=>{setAccess(value);setResendAt(resendTimes(value));setInvitationsReady(value.invitations_available===true);},[]);
-  const canInvite=invitationsReady&&chosen?.permissions?.includes("manage")===true;
+  },[businessId,cache]);
+  const show=useCallback((value:BusinessAccess)=>{setAccess(value);setResendAt(resendTimes(value));setInvitationsReady(value.invitations_available===true);},[]);
+  const receive=useCallback((value:BusinessAccess)=>{cache.put(ACCESS,value);show(value);},[cache,show]);
+  // A kept list never offers invitations the workspace's current answer has switched off.
+  const canInvite=invitationsReady&&invitationsAvailable&&chosen?.permissions?.includes("manage")===true;
   useEffect(()=>{
     mounted.current=true;
     const generation=++loadGeneration.current;
-    setInvitationsReady(false);
-    setInviting(false);
+    // A kept list keeps its invite button while the first read is out; any later read waits for its answer.
+    if(!(kept&&attempt===0)){setInvitationsReady(false);setInviting(false);}
+    const keep=cache.begin<BusinessAccess>(ACCESS);
     getBusinessAccess().then(value=>{
       if(!mounted.current||generation!==loadGeneration.current)return;
-      receive(value);
+      keep(value);
+      show(value);
       setFailed(false);
     },error=>{if(mounted.current&&generation===loadGeneration.current){setActionError(null);failure(error);}});
     return()=>{};
-  },[attempt,failure,receive]);
+  },[attempt,failure,kept,cache,show]);
   useEffect(()=>()=>{mounted.current=false;},[]);
   useEffect(()=>{
     if(!canInvite){
@@ -99,6 +108,8 @@ function BusinessAccessLive(){
   },[]);
   const act=async(work:()=>Promise<unknown>,errorKey:string)=>{
     if(busy||refused)return;
+    // A read still out began before this write; its answer must not redraw the list.
+    loadGeneration.current+=1;
     setBusy(true);setFailed(false);
     try{
       await work();
@@ -108,8 +119,9 @@ function BusinessAccessLive(){
     try{
       const saved=await getBusinessAccess();
       if(mounted.current){
-        receive(saved);
+        // The reload drops what the Business kept before this write; the list read after it is kept from here on.
         reload();
+        receive(saved);
       }
     }
     catch(error){if(mounted.current)failure(error);}
@@ -117,6 +129,7 @@ function BusinessAccessLive(){
   };
   const resend=async(id:string)=>{
     if(busy||refused)return;
+    loadGeneration.current+=1;
     setBusy(true);setFailed(false);
     try{
       const sent=await resendBusinessAccessInvite(id);
