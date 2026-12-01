@@ -24,7 +24,7 @@ async def test_lifespan_starts_pool_before_memory_and_shares_with_invites_and_de
         pools.append(pool)
         return pool
 
-    monkeypatch.setattr("psycopg_pool.ConnectionPool", open_pool)
+    monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", open_pool)
     monkeypatch.setattr(app_setup, "validate_startup_configuration", lambda: None)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
     monkeypatch.setattr(api_state, "CHECKPOINTER_MODE", "memory")
@@ -91,7 +91,7 @@ async def test_consumer_startup_failure_closes_the_shared_pool(monkeypatch, fail
     pool = Mock()
     monkeypatch.setattr(business_database, "_pool", None)
     monkeypatch.setattr(business_database, "_database_url", None)
-    monkeypatch.setattr("psycopg_pool.ConnectionPool", Mock(return_value=pool))
+    monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", Mock(return_value=pool))
     monkeypatch.setattr(app_setup, "validate_startup_configuration", lambda: None)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
     monkeypatch.setattr(api_state, "CHECKPOINTER_MODE", "memory")

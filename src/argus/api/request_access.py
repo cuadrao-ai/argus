@@ -9,10 +9,11 @@ from loguru import logger
 from starlette.datastructures import MutableHeaders
 
 from argus.api.server_timing import (
+    request_timings,
     server_timing_header,
     spent_in_auth,
-    start_timings,
 )
+from argus.domain.db_timing import DB_STEPS, RequestTimings
 
 UNMATCHED_ROUTE = "unmatched"
 # The host asks every few seconds. Those lines bury every other request.
@@ -28,11 +29,17 @@ def route_template(scope: dict[str, Any]) -> str:
 
 
 def access_line(
-    method: str, route: str, status: int, duration_ms: int, auth_ms: int
+    method: str, route: str, status: int, duration_ms: int, timings: RequestTimings
 ) -> str:
+    database = " ".join(
+        f"{step.replace('-', '_')}_ms={int(timings.steps.get(step, 0.0))}"
+        for step in DB_STEPS
+    )
     return (
         f"request method={method} route={route} "
-        f"status={status} duration_ms={duration_ms} auth_ms={auth_ms}"
+        f"status={status} duration_ms={duration_ms} "
+        f"auth_ms={int(spent_in_auth(timings.steps))} "
+        f"{database} db_queries={timings.statements}"
     )
 
 
@@ -62,7 +69,6 @@ class RequestAccessLogMiddleware:
             return
         started = perf_counter()
         status = 500
-        timings = start_timings(scope)
 
         async def send_with_status(message: dict[str, Any]) -> None:
             nonlocal status
@@ -72,22 +78,21 @@ class RequestAccessLogMiddleware:
                     until_headers_ms = (perf_counter() - started) * 1000
                     MutableHeaders(scope=message).append(
                         "Server-Timing",
-                        server_timing_header(timings, until_headers_ms, steps=status not in (401, 403)),
+                        server_timing_header(
+                            timings.steps, until_headers_ms, steps=status not in (401, 403)
+                        ),
                     )
             await send(message)
 
-        try:
-            await self.app(scope, receive, send_with_status)
-        finally:
-            route = route_template(scope)
-            if route != HEALTH_ROUTE:
-                duration_ms = max(0, int((perf_counter() - started) * 1000))
-                logger.info(
-                    access_line(
-                        str(scope.get("method", "")),
-                        route,
-                        status,
-                        duration_ms,
-                        int(spent_in_auth(timings)),
+        with request_timings(scope) as timings:
+            try:
+                await self.app(scope, receive, send_with_status)
+            finally:
+                route = route_template(scope)
+                if route != HEALTH_ROUTE:
+                    duration_ms = max(0, int((perf_counter() - started) * 1000))
+                    logger.info(
+                        access_line(
+                            str(scope.get("method", "")), route, status, duration_ms, timings
+                        )
                     )
-                )

@@ -19,7 +19,8 @@ from argus.api.app_setup import add_core_middleware_and_handlers, cors_allow_ori
 from argus.api.dependencies import current_user
 from argus.api.request_identity import AccountFacts
 from argus.api.schemas import OnboardingState, User
-from argus.api.server_timing import APP, AUTH, AUTH_STEPS
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS, server_timing_header
+from argus.domain.db_timing import DB_STEPS
 from argus.domain.store import utcnow
 from faker import Faker
 from fastapi import Depends, FastAPI
@@ -34,6 +35,7 @@ SIGN_IN_STEPS = {
     "auth-db": 0.25,
 }
 WORK_SECONDS = 0.75
+NO_DB = " db_wait_ms=0 db_connect_ms=0 db_query_ms=0 db_queries=0"
 
 
 class ItemIn(BaseModel):
@@ -235,7 +237,7 @@ def test_a_completed_request_logs_one_line_with_the_route_template(
     assert response.status_code == 201
     assert response.json() == {"id": secrets["path"], "name": "caja"}
     assert _lines(messages) == [
-        "request method=POST route=/items/{item_id} status=201 duration_ms=125 auth_ms=0"
+        "request method=POST route=/items/{item_id} status=201 duration_ms=125 auth_ms=0" + NO_DB
     ]
     _assert_absent(messages, secrets)
 
@@ -266,7 +268,7 @@ def test_an_unknown_path_logs_the_template_slot_and_keeps_the_404(
     assert response.status_code == 404
     assert response.json() == {"detail": "Not Found"}
     assert _lines(messages) == [
-        "request method=POST route=unmatched status=404 duration_ms=250 auth_ms=0"
+        "request method=POST route=unmatched status=404 duration_ms=250 auth_ms=0" + NO_DB
     ]
     _assert_absent(messages, secrets)
 
@@ -304,7 +306,7 @@ def test_a_failed_request_logs_one_access_line_and_keeps_the_error(
     }
     access = [line for line in _lines(messages) if line.startswith("request method=")]
     assert access == [
-        "request method=POST route=/boom status=500 duration_ms=500 auth_ms=0"
+        "request method=POST route=/boom status=500 duration_ms=500 auth_ms=0" + NO_DB
     ]
     _assert_absent(messages, secrets)
 
@@ -329,7 +331,7 @@ def test_the_health_check_stays_out_of_the_request_log_and_keeps_its_response(
     assert "server-timing" not in health.headers
     assert other.status_code == 404
     assert [line for line in _lines(messages) if line.startswith("request ")] == [
-        "request method=GET route=unmatched status=404 duration_ms=0 auth_ms=0"
+        "request method=GET route=unmatched status=404 duration_ms=0 auth_ms=0" + NO_DB
     ]
 
 
@@ -379,7 +381,7 @@ def test_a_signed_in_request_splits_sign_in_from_work(
         "app": WORK_SECONDS * 1000,
     }
     assert _lines(messages) == [
-        "request method=GET route=/cuenta status=200 duration_ms=1500 auth_ms=750"
+        "request method=GET route=/cuenta status=200 duration_ms=1500 auth_ms=750" + NO_DB
     ]
     _assert_absent(messages, secrets)
 
@@ -399,7 +401,7 @@ def test_a_refused_sign_in_reports_its_time_but_not_which_check_refused(
     assert response.status_code == 401
     assert _server_timing(response) == {"auth": spent, "app": 0.0}
     assert _lines(messages) == [
-        "request method=GET route=/cuenta status=401 duration_ms=500 auth_ms=500"
+        "request method=GET route=/cuenta status=401 duration_ms=500 auth_ms=500" + NO_DB
     ]
     _assert_absent(messages, secrets)
 
@@ -426,10 +428,25 @@ def test_the_contract_names_every_entry_the_timing_can_carry() -> None:
     start = next(
         i for i, line in enumerate(lines) if line.startswith("- `Server-Timing`")
     )
-    entry = " ".join(lines[start : start + 4])
+    entry = " ".join(lines[start : start + 8])
 
-    assert set(re.findall(r"`((?:auth|app)[a-z-]*)`", entry)) == {
+    assert set(re.findall(r"`((?:auth|db|app)[a-z-]*)`", entry)) == {
         AUTH,
         *AUTH_STEPS,
+        *DB_STEPS,
         APP,
     }
+
+
+def test_database_steps_follow_the_sign_in_steps_whatever_order_they_ran_in() -> None:
+    ran = {"db-query": 3.0, "auth-db": 2.0, "db-wait": 1.0, "auth": 2.0}
+
+    assert server_timing_header(ran, 10.0) == (
+        "auth;dur=2.0, auth-db;dur=2.0, db-wait;dur=1.0, db-query;dur=3.0, app;dur=8.0"
+    )
+
+
+def test_a_refused_sign_in_hides_the_database_steps_too() -> None:
+    ran = {"auth": 2.0, "auth-db": 2.0, "db-wait": 1.0, "db-query": 1.0}
+
+    assert server_timing_header(ran, 2.0, steps=False) == "auth;dur=2.0, app;dur=0.0"

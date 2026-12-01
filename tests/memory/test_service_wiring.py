@@ -69,12 +69,10 @@ def test_construction_failure_leaves_the_surface_off(
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://invalid:1/nowhere")
 
-    import psycopg_pool
-
     def _boom(*args: object, **kwargs: object) -> object:
         raise RuntimeError("pool refused")
 
-    monkeypatch.setattr(psycopg_pool, "ConnectionPool", _boom)
+    monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", _boom)
 
     app = _app()
     start_personalization_memory(app)

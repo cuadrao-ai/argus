@@ -17,7 +17,7 @@ def pools(monkeypatch):
         opened.append(pool)
         return pool
 
-    monkeypatch.setattr("psycopg_pool.ConnectionPool", open_pool)
+    monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", open_pool)
     monkeypatch.setattr(business_database, "_pool", None)
     monkeypatch.setattr(business_database, "_database_url", None)
     monkeypatch.setattr(account_deletion_runtime, "_apple", {})
