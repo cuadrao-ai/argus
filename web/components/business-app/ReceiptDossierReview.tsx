@@ -27,6 +27,15 @@ import { randomId } from "@/lib/random-id";
 import { useRecordTray } from "./record-tray";
 import { useDossierAnnotations } from "./dossier/useDossierAnnotations";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
+import { useBusinessCache } from "./read-cache-context";
+
+const DGII_FIELDS = ["dgii-fields"];
+
+/** The dossier to show once a read lands: a write made while it was out is newer, and fiscal typing outlives a new version. */
+export function newerDossier(shown: BusinessDossier | null, read: BusinessDossier, editingFiscal: boolean): BusinessDossier {
+  if (!shown) return read;
+  return shown.version > read.version || (editingFiscal && shown.version !== read.version) ? shown : read;
+}
 import ReceiptSourcePreview from "./ReceiptSourcePreview";
 import { receiptFilePurpose } from "./useReceiptSource";
 import { ReceiptDuplicateCompare, useDuplicateCompare } from "./ReceiptDuplicateCompare";
@@ -130,7 +139,9 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
-  const [dossier, setDossier] = useState<BusinessDossier | null>(null);
+  const cache = useBusinessCache(source);
+  const [dossier, setDossier] = useState<BusinessDossier | null>(() => cache.kept<BusinessDossier>(["dossier", draftId]) ?? null);
+  useEffect(() => { if (dossier) cache.put(["dossier", dossier.draft_id], dossier); }, [cache, dossier]);
   const landing = useReadLanding(readLanded ? dossier?.draft_id ?? null : null);
   const canDelete = dossier?.delete_available === true && chosen?.capabilities.includes("approve") === true && !!source.deleteDocument;
   const title = dossier?.title ?? t("business.document_delete.unnamed");
@@ -153,7 +164,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const [unavailable, setUnavailable] = useState(false);
   const [operation, setOperation] = useState<Operation>({ kind: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [fields, setFields] = useState<DgiiFields | null>(null);
+  const [fields, setFields] = useState<DgiiFields | null>(() => cache.kept<DgiiFields>(DGII_FIELDS) ?? null);
   const [fieldsFailed, setFieldsFailed] = useState(false);
   const [fieldsAttempt, setFieldsAttempt] = useState(0);
   const tray = useRecordTray();
@@ -205,6 +216,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // A draft that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
+    cache.forget(["dossier", draftId]);
     if (recordGone(error)) {
       openPanel({ kind: origin?.list ?? "inbox" });
       showToast({ kind: "info", text: t("business.review.gone") });
@@ -220,7 +232,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const shown = useShownRecord(draftId);
   useEffect(() => {
     let cancelled = false;
-    source.dossier(draftId).then((next) => { if (!cancelled) setDossier(next); }).catch((error: unknown) => {
+    source.dossier(draftId).then((next) => { if (!cancelled) setDossier((shown) => newerDossier(shown, next, pendingFiscalEdits.current)); }).catch((error: unknown) => {
       if (cancelled) return;
       if ((error as { code?: string }).code === "draft_not_prepared") {
         if (onUnprepared) onUnprepared();
@@ -234,9 +246,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
 
   useEffect(() => {
     let live = true;
-    source.dgiiFields().then((value) => { if (live) { setFields(value); setFieldsFailed(false); } }).catch(() => { if (live) setFieldsFailed(true); });
+    const keep = cache.begin<DgiiFields>(DGII_FIELDS);
+    source.dgiiFields().then((value) => { keep(value); if (live) { setFields(value); setFieldsFailed(false); } }).catch(() => { if (live) setFieldsFailed(true); });
     return () => { live = false; };
-  }, [fieldsAttempt, source]);
+  }, [fieldsAttempt, source, cache]);
 
   const rowName = (row: SaveRow) => dossierRowLabel(t, row, dossier);
   const autosave = useReviewAutosave({
@@ -244,6 +257,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     onSaved: (next) => { setDossier(next); reload(); },
     onLost: (reference) => {
       setProblem({ text: t("business.dossier.unavailable", "This record isn't available with your current access."), reference });
+      cache.forget(["dossier", draftId]);
       setDossier(null);
       setUnavailable(true);
     },
