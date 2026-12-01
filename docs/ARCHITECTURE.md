@@ -381,24 +381,44 @@ same steps and differ only in the door they pass.
    reads every account fact in one statement on the warm history pool: the
    `auth.users` row (email, metadata, anonymous, `deleted_at`, `banned_until`),
    a live `auth.sessions` row for the token's session and user (`not_after` not
-   passed), an account placeholder, and a deletion run in flight. When that
-   read fails, the request answers `503 auth_session_verification_unavailable`.
+   passed), an account placeholder, a deletion run in flight, the
+   `private_alpha_allowlist` row for the account's email (role and
+   `disabled_at`), the `profiles` row, and, only while a Business invitation can
+   admit someone, whether a Business admits the email. That Business rule is
+   `admits_email_sql` in `src/argus/domain/business/memberships.py`, which the
+   sign-in route reads too. When that read fails, the request answers
+   `503 auth_session_verification_unavailable`.
 3. **Admission.** `judge` decides from the facts alone. A missing user, an ended
    session, a placeholder, or a soft-deleted or banned account is `401` with
    "Invalid or expired access token.". An anonymous account or one with no
    email is `401` with "A registered account is required.". A deletion run in
    flight is refused at every door except the deletion door, which admits the
-   person so a retry resumes their own run.
-4. **Allowlist and profile.** After admission, the allowlist and the profile
-   are read as before. A later change folds them into the same statement.
+   person so a retry resumes their own run. Then `admits` in
+   `src/argus/api/account_access.py` applies the gate: open sign-up
+   (`CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED`) refuses only a disabled row; closed,
+   an active `admin`, `developer` or `user` row admits, and with
+   `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` on a Business invitation or grant
+   admits an email no disabled row refuses. Anyone else is `403
+   private_alpha_access_required`. `standing`, from the same row, says whether
+   the person may start a Business; `standing_account` reads it from the
+   request's account context. Sign-up, sign-in and the ops probe have no
+   account row yet, so `permanent_account_access_allowed` reads the allowlist
+   and the Business itself and applies the same `admits`.
+4. **Profile.** The profile comes from the same row. Only a first sign-in, with
+   no row yet, runs the create path in `get_or_create_profile_for_auth_user`,
+   whose insert ignores a duplicate so two first requests create one row.
+   `profile_repair` writes only when the saved profile has no email, or when an
+   admin or developer row finds a profile without `is_admin`.
 
-A signed-in request never calls the sign-in service's `/user` endpoint, and
-`tests/test_request_identity_postgres.py` fails if one does. This design
-replaced the `/user` call, the separate `auth.sessions` check (the old
-`auth_sessions` module), the deletion door's own HS256 and key-set branches, and
-the API's `SUPABASE_JWT_SECRET`. The local stack signs with an ES256 key that
-`scripts/qa/local_signing_key.py` writes once. `Server-Timing` names the steps
-`auth-renew`, `auth-verify`, `auth-db`, `auth-allowlist` and `auth-profile`.
+A steady signed-in request is one database round trip. It never calls the
+sign-in service's `/user` endpoint or PostgREST, and
+`tests/test_request_identity_postgres.py` counts the statement and fails on any
+other call. This design replaced the `/user` call, the separate
+`auth.sessions` check (the old `auth_sessions` module), the allowlist and
+profile reads through PostgREST, the deletion door's own HS256 and key-set
+branches, and the API's `SUPABASE_JWT_SECRET`. The local stack signs with an
+ES256 key that `scripts/qa/local_signing_key.py` writes once. `Server-Timing`
+names the steps `auth-renew`, `auth-verify` and `auth-db`.
 
 ## Cuadrao Business and intake surfaces
 

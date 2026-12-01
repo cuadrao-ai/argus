@@ -5,8 +5,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from argus.api import state as api_state
 from argus.api.account_access import (
+    AdmissionPolicy,
+    AllowlistEntry,
     account_context,
+    admits,
     public_account_access_enabled,
+    standing,
 )
 from argus.api.main import app
 from argus.api.schemas import OnboardingState, User
@@ -61,7 +65,7 @@ def test_registered_auth_truth_ignores_editable_anonymous_metadata(
         email="member@example.com",
         user_metadata={"is_anonymous": True},
     )
-    gateway.private_alpha_email_allowed.return_value = True
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     gateway.get_or_create_profile_for_auth_user.return_value = profile
     gateway.get_user.return_value = profile
 
@@ -90,3 +94,95 @@ def test_account_context_requires_current_user_to_establish_verified_truth() -> 
 
     with pytest.raises(RuntimeError, match="not established"):
         account_context(request)
+
+
+ENTRIES = {
+    "no row": None,
+    "user": AllowlistEntry("user", disabled=False),
+    "admin": AllowlistEntry("admin", disabled=False),
+    "developer": AllowlistEntry("developer", disabled=False),
+    "requested": AllowlistEntry("requested", disabled=False),
+    "disabled user": AllowlistEntry("user", disabled=True),
+    "disabled admin": AllowlistEntry("admin", disabled=True),
+}
+ACTIVE = {"user", "admin", "developer"}
+NOT_DISABLED = set(ENTRIES) - {"disabled user", "disabled admin"}
+
+CLOSED = AdmissionPolicy(public_signup=False, business_invites=False)
+INVITES = AdmissionPolicy(public_signup=False, business_invites=True)
+OPEN = AdmissionPolicy(public_signup=True, business_invites=False)
+OPEN_INVITES = AdmissionPolicy(public_signup=True, business_invites=True)
+ADMITTED_WITHOUT_BUSINESS = {
+    CLOSED: ACTIVE,
+    INVITES: ACTIVE,
+    OPEN: NOT_DISABLED,
+    OPEN_INVITES: NOT_DISABLED,
+}
+ADMITTED_WITH_BUSINESS = {**ADMITTED_WITHOUT_BUSINESS, INVITES: ACTIVE | {"no row", "requested"}}
+STANDING = {
+    CLOSED: set(ENTRIES),
+    OPEN: set(ENTRIES),
+    INVITES: ACTIVE,
+    OPEN_INVITES: NOT_DISABLED,
+}
+
+
+@pytest.mark.parametrize("policy", list(ADMITTED_WITHOUT_BUSINESS))
+@pytest.mark.parametrize("business_admits", [False, True])
+@pytest.mark.parametrize("entry", list(ENTRIES))
+def test_admission_follows_the_allowlist_open_signup_and_business_switches(
+    policy: AdmissionPolicy, business_admits: bool, entry: str
+) -> None:
+    admitted = (ADMITTED_WITH_BUSINESS if business_admits else ADMITTED_WITHOUT_BUSINESS)[policy]
+
+    assert admits(ENTRIES[entry], policy, business_admits) is (entry in admitted)
+
+
+@pytest.mark.parametrize("policy", list(STANDING))
+@pytest.mark.parametrize("entry", list(ENTRIES))
+def test_standing_never_comes_from_a_business(policy: AdmissionPolicy, entry: str) -> None:
+    assert standing(ENTRIES[entry], policy) is (entry in STANDING[policy])
+
+
+@pytest.mark.parametrize(
+    ("public", "invites", "expected"),
+    [
+        ("true", "true", AdmissionPolicy(public_signup=True, business_invites=True)),
+        ("false", "true", AdmissionPolicy(public_signup=False, business_invites=True)),
+        ("on", None, AdmissionPolicy(public_signup=True, business_invites=False)),
+        (None, None, AdmissionPolicy(public_signup=False, business_invites=False)),
+    ],
+)
+def test_the_policy_reads_both_switches(
+    monkeypatch: pytest.MonkeyPatch,
+    public: str | None,
+    invites: str | None,
+    expected: AdmissionPolicy,
+) -> None:
+    for name, value in (
+        ("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", public),
+        ("CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED", invites),
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    assert AdmissionPolicy.from_settings() == expected
+
+
+@pytest.mark.parametrize(
+    ("entry", "admin"),
+    [
+        ("no row", False),
+        ("user", False),
+        ("admin", True),
+        ("developer", True),
+        ("requested", False),
+        ("disabled admin", False),
+    ],
+)
+def test_only_an_active_admin_or_developer_row_is_an_admin(entry: str, admin: bool) -> None:
+    found = ENTRIES[entry]
+
+    assert (found is not None and found.admin) is admin

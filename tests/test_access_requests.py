@@ -58,9 +58,8 @@ def test_private_alpha_role_lookup_fails_closed_for_non_access_roles(
     gateway.client.table.return_value = query
 
     assert gateway.private_alpha_role_for_email("person@example.com") == expected
-    assert gateway.private_alpha_email_allowed("person@example.com") is (
-        expected is not None
-    )
+    entry = gateway.private_alpha_entry("person@example.com")
+    assert entry is not None and entry.active is (expected is not None)
 
 
 def test_gateway_records_only_a_missing_requested_row() -> None:

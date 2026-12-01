@@ -12,7 +12,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from argus.api.account_access import permanent_account_access_allowed
+from argus.api.account_access import AllowlistEntry, permanent_account_access_allowed
 from argus.api.business_spaces import business_access
 from argus.domain.business.access import InMemoryAccessStore
 from argus.domain.business.config import business_invite_admission_enabled
@@ -58,11 +58,13 @@ def invitations_configured(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _allowlist(*, listed: set[str] = frozenset(), disabled: set[str] = frozenset()):
-    return SimpleNamespace(
-        private_alpha_email_disabled=lambda email: email.strip().lower() in disabled,
-        private_alpha_email_allowed=lambda email: email.strip().lower() in listed
-        and email.strip().lower() not in disabled,
-    )
+    def entry(email: str) -> AllowlistEntry | None:
+        address = email.strip().lower()
+        if address in disabled:
+            return AllowlistEntry("user", disabled=True)
+        return AllowlistEntry("user", disabled=False) if address in listed else None
+
+    return SimpleNamespace(private_alpha_entry=entry)
 
 
 def _business(owner: str = OWNER) -> tuple[InMemoryAccessStore, str]:
@@ -150,8 +152,8 @@ def test_an_invited_person_signs_in_accepts_and_loses_access_on_revoke(
 ) -> None:
     alice = Owner(biz, ALICE, identities[ALICE]["id"])
     bob = Owner(biz, BOB, identities[BOB]["id"])
-    gateway.private_alpha_email_allowed.side_effect = (
-        lambda email: email == identities[ALICE]["email"]
+    gateway.private_alpha_entry.side_effect = lambda email: (
+        AllowlistEntry("user", disabled=False) if email == identities[ALICE]["email"] else None
     )
     gateway.login.return_value = {
         "session": {"access_token": "t", "refresh_token": "r", "expires_in": 3600},
@@ -229,8 +231,8 @@ def test_a_person_admitted_only_by_the_business_still_signs_in_after_it_closes(
     alice = Owner(biz, ALICE, identities[ALICE]["id"])
     bob = Owner(biz, BOB, identities[BOB]["id"])
     email = identities[BOB]["email"]
-    gateway.private_alpha_email_allowed.side_effect = (
-        lambda address: address == identities[ALICE]["email"]
+    gateway.private_alpha_entry.side_effect = lambda address: (
+        AllowlistEntry("user", disabled=False) if address == identities[ALICE]["email"] else None
     )
     gateway.login.return_value = {
         "session": {"access_token": "t", "refresh_token": "r", "expires_in": 3600},
@@ -273,8 +275,8 @@ def test_an_invited_person_starts_no_business_and_invites_by_role(
 ) -> None:
     alice = Owner(biz, ALICE, identities[ALICE]["id"])
     bob = Owner(biz, BOB, identities[BOB]["id"])
-    gateway.private_alpha_email_allowed.side_effect = (
-        lambda email: email == identities[ALICE]["email"]
+    gateway.private_alpha_entry.side_effect = lambda email: (
+        AllowlistEntry("user", disabled=False) if email == identities[ALICE]["email"] else None
     )
     assert alice.start({"name": "Colmado La Esquina"}).status_code == 201
     assert alice.post("/access", {"email": identities[BOB]["email"]}).status_code == 201
@@ -363,8 +365,6 @@ def test_with_the_switch_off_the_gate_is_the_rule_before_this_switch(
         assert permanent_account_access_allowed(gateway, email, business) is before, email
         assert permanent_account_access_allowed(gateway, email, None) is before, email
     business.admits_email.assert_not_called()
-    if public_access == "false":
-        gateway.private_alpha_email_disabled.assert_not_called()
 
 
 def test_with_the_switch_off_an_invitation_admits_no_one_and_the_owner_keeps_every_power(
@@ -379,8 +379,8 @@ def test_with_the_switch_off_an_invitation_admits_no_one_and_the_owner_keeps_eve
 
     alice = Owner(biz, ALICE, identities[ALICE]["id"])
     bob = Owner(biz, BOB, identities[BOB]["id"])
-    gateway.private_alpha_email_allowed.side_effect = (
-        lambda email: email == identities[ALICE]["email"]
+    gateway.private_alpha_entry.side_effect = lambda email: (
+        AllowlistEntry("user", disabled=False) if email == identities[ALICE]["email"] else None
     )
     gateway.login.return_value = {
         "session": {"access_token": "t", "refresh_token": "r", "expires_in": 3600},
@@ -444,13 +444,12 @@ def test_with_the_switch_off_the_standing_check_never_refuses_a_person_the_gate_
     gateway,
     switch_off,  # noqa: ANN001
 ) -> None:
-    """The gate reads the Auth email and the standing check reads the profile
-    email. Off, the check is inert, so a person the gate admits starts a
-    Business even when the two emails differ."""
+    """Off, the standing check is inert, so a person the gate admits starts a
+    Business even when the saved profile email differs from the Auth email."""
 
     alice = Owner(biz, ALICE, identities[ALICE]["id"])
-    gateway.private_alpha_email_allowed.side_effect = (
-        lambda email: email == identities[ALICE]["email"]
+    gateway.private_alpha_entry.side_effect = lambda email: (
+        AllowlistEntry("user", disabled=False) if email == identities[ALICE]["email"] else None
     )
     gateway.get_or_create_profile_for_auth_user.side_effect = lambda auth_user: (
         _profile(auth_user["id"], fake.email().lower())

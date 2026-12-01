@@ -22,7 +22,6 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from argus.api import dependencies
 from argus.api import state as api_state
 from argus.api.main import app
 from argus.api.routers import account as account_route
@@ -260,7 +259,7 @@ def route(monkeypatch):  # noqa: ANN001, ANN201
     monkeypatch.delenv("NEXT_PUBLIC_MOCK_AUTH", raising=False)
     monkeypatch.setattr(api_state, "DATABASE_URL", DSN)
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
-    monkeypatch.setattr(dependencies, "permanent_account_access_allowed", lambda *_: True)
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     account_route._per_account.reset()
     try:
         yield TestClient(app)

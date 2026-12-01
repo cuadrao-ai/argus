@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from argus.api.main import app
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
 from argus.api.routers import ops
@@ -162,7 +163,7 @@ def test_internal_canary_denial_signal_requires_ops_token(
 ) -> None:
     client = TestClient(app)
     gateway = MagicMock()
-    gateway.private_alpha_email_allowed.return_value = False
+    gateway.private_alpha_entry.return_value = None
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
     monkeypatch.setenv("CUADRAO_OPS_TOKEN", "ops-token")
 
@@ -184,7 +185,7 @@ def test_internal_canary_denial_signal_requires_ops_token(
     assert missing.status_code == wrong.status_code == 404
     assert authorized.status_code == 200
     assert authorized.json() == {"denied": True}
-    gateway.private_alpha_email_allowed.assert_called_once_with("person@example.com")
+    gateway.private_alpha_entry.assert_called_once_with("person@example.com")
 
 
 @pytest.mark.parametrize("public_access_enabled", [True, False])
@@ -194,8 +195,7 @@ def test_internal_canary_denies_disabled_email_in_public_and_rollback_modes(
 ) -> None:
     client = TestClient(app)
     gateway = MagicMock()
-    gateway.private_alpha_email_disabled.return_value = True
-    gateway.private_alpha_email_allowed.return_value = False
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=True)
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
     monkeypatch.setenv("CUADRAO_OPS_TOKEN", "ops-token")
     monkeypatch.setenv(
@@ -211,13 +211,4 @@ def test_internal_canary_denies_disabled_email_in_public_and_rollback_modes(
 
     assert response.status_code == 200
     assert response.json() == {"denied": True}
-    if public_access_enabled:
-        gateway.private_alpha_email_disabled.assert_called_once_with(
-            "disabled@example.com"
-        )
-        gateway.private_alpha_email_allowed.assert_not_called()
-    else:
-        gateway.private_alpha_email_allowed.assert_called_once_with(
-            "disabled@example.com"
-        )
-        gateway.private_alpha_email_disabled.assert_not_called()
+    gateway.private_alpha_entry.assert_called_once_with("disabled@example.com")

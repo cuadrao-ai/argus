@@ -15,8 +15,8 @@ from unittest.mock import MagicMock, patch
 
 import psycopg
 import pytest
-from argus.api import dependencies
 from argus.api import state as api_state
+from argus.api.account_access import AdmissionPolicy
 from argus.api.main import app
 from argus.api.request_identity import DeletionRequester, Door, Refused, resolve_identity
 from argus.api.routers import account as account_route
@@ -75,7 +75,9 @@ def sign_in_locally(gateway: MagicMock) -> MagicMock:
 
 def _at_the_deletion_door(gateway: MagicMock, token: str) -> object:
     request = SimpleNamespace(state=SimpleNamespace())
-    return resolve_identity(request, gateway, token, Door.ACCOUNT_DELETION)
+    return resolve_identity(
+        request, gateway, token, Door.ACCOUNT_DELETION, AdmissionPolicy.from_settings()
+    )
 
 
 def _session(user_id: str) -> str:
@@ -100,7 +102,7 @@ def route(world, monkeypatch):  # noqa: F811
     monkeypatch.delenv("NEXT_PUBLIC_MOCK_AUTH", raising=False)
     monkeypatch.setattr(api_state, "DATABASE_URL", DSN)
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
-    monkeypatch.setattr(dependencies, "permanent_account_access_allowed", lambda *_: True)
+    monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     account_route._per_account.reset()
     sessions: list[str] = []
     try:

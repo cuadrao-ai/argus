@@ -379,7 +379,7 @@ def list_spaces(
             for closed in access.closed_spaces_for(person.person_id)
         ],
         "invitations_available": invitations_available(),
-        "can_start_business": standing_account(user),
+        "can_start_business": standing_account(request),
         "notifications_available": notifications_available(),
     }
 

@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from argus.api.account_access import AllowlistEntry
 from argus.api.schemas import PREFERRED_NAME_MAX_LENGTH
 from argus.domain.supabase_gateway import SupabaseGateway
 from faker import Faker
@@ -71,7 +72,7 @@ def _gateway(profiles: _Profiles) -> SupabaseGateway:
     client = MagicMock()
     client.table.side_effect = profiles.table
     gateway = SupabaseGateway(client=client)
-    gateway.private_alpha_role_for_email = MagicMock(return_value="user")
+    gateway.private_alpha_entry = MagicMock(return_value=AllowlistEntry("user", disabled=False))
     gateway.get_user = MagicMock(
         side_effect=lambda user_id: None if profiles.row is None else _user(profiles.row)
     )

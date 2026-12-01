@@ -36,7 +36,7 @@ def auth(monkeypatch: pytest.MonkeyPatch, signed_in):  # noqa: ANN001
     tokens = {"a": access("a"), "b": access("b"), "expired": access("a", 1)}
     active = {"a", "b"}
     gateway = MagicMock()
-    gateway.private_alpha_email_disabled.return_value = False
+    gateway.private_alpha_entry.return_value = None
 
     def session_id(token: str) -> str:
         return jwt.decode(token, options={"verify_signature": False})["session_id"]

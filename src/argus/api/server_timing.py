@@ -11,9 +11,7 @@ AUTH = "auth"
 AUTH_RENEW = "auth-renew"
 AUTH_VERIFY = "auth-verify"
 AUTH_DB = "auth-db"
-AUTH_ALLOWLIST = "auth-allowlist"
-AUTH_PROFILE = "auth-profile"
-AUTH_STEPS = (AUTH_RENEW, AUTH_VERIFY, AUTH_DB, AUTH_ALLOWLIST, AUTH_PROFILE)
+AUTH_STEPS = (AUTH_RENEW, AUTH_VERIFY, AUTH_DB)
 APP = "app"
 _STATE_KEY = "server_timings"
 

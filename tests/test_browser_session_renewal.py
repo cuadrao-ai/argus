@@ -7,6 +7,7 @@ import jwt
 import pytest
 from argus.api import dependencies as deps
 from argus.api import state as api_state
+from argus.api.account_access import AllowlistEntry
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 
@@ -61,8 +62,8 @@ def gateway(monkeypatch, signed_in):
             "expires_in": 3600,
         }
     }
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
-    monkeypatch.setattr(deps, "permanent_account_access_allowed", lambda *args: True)
     return gateway
 
 
@@ -162,8 +163,8 @@ def test_valid_access_does_not_rotate_refresh(gateway):
     gateway.refresh_browser_session.assert_not_called()
 
 
-def test_renewal_still_checks_account_access(gateway, monkeypatch):
-    monkeypatch.setattr(deps, "permanent_account_access_allowed", lambda *args: False)
+def test_renewal_still_checks_account_access(gateway):
+    gateway.private_alpha_entry.return_value = None
     response = TestClient(app()).get(
         "/me", headers={"Cookie": "sb-refresh-token=refresh-1"}
     )

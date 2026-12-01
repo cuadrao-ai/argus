@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
+from argus.api.account_access import AllowlistEntry
 from argus.api.business_spaces import business_access
 from argus.domain.business.access import AccessInvite
 from argus.domain.business.invite_email import invite_path, render_invite_email
@@ -45,8 +46,8 @@ def people(biz: TestClient, identities, gateway) -> tuple[Owner, Owner]:  # noqa
 
     alice = Owner(biz, ALICE, identities[ALICE]["id"])
     bob = Owner(biz, BOB, identities[BOB]["id"])
-    gateway.private_alpha_email_allowed.side_effect = (
-        lambda email: email == identities[ALICE]["email"]
+    gateway.private_alpha_entry.side_effect = lambda email: (
+        AllowlistEntry("user", disabled=False) if email == identities[ALICE]["email"] else None
     )
     assert alice.start({"name": "Colmado La Esquina"}).status_code == 201
     business_access().confirm(alice.person, identities[ALICE]["email"])

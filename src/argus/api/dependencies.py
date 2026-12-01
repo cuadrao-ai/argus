@@ -11,7 +11,8 @@ from loguru import logger
 
 from argus.api import state as api_state
 from argus.api.account_access import (
-    permanent_account_access_allowed,
+    AdmissionPolicy,
+    account_context,
     registered_account_context,
     store_account_context,
 )
@@ -26,14 +27,9 @@ from argus.api.request_identity import (
     resolve_identity,
 )
 from argus.api.schemas import User
-from argus.api.server_timing import (
-    AUTH,
-    AUTH_ALLOWLIST,
-    AUTH_PROFILE,
-    AUTH_RENEW,
-    timed,
-)
+from argus.api.server_timing import AUTH, AUTH_RENEW, timed
 from argus.domain.brand import BRAND_NAME
+from argus.domain.supabase_gateway import apply_profile_repair
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -360,26 +356,28 @@ def signed_in_user(request: Request, door: Door) -> User:
         now = datetime.now(timezone.utc)
         return User(id=str(identity.user_id), email=None, created_at=now, updated_at=now)
 
-    from argus.api.business_spaces import business_access
-
-    with timed(request, AUTH_ALLOWLIST):
-        allowed = permanent_account_access_allowed(
-            gateway, identity.email, business_access()
-        )
-    if not allowed:
-        raise private_alpha_access_problem(request)
-
-    with timed(request, AUTH_PROFILE):
-        user = gateway.get_or_create_profile_for_auth_user(identity.as_auth_user())
-    store_account_context(request, registered_account_context(user.id))
+    user = _profile(gateway, identity)
+    store_account_context(
+        request, registered_account_context(user.id, standing=identity.standing)
+    )
     return user
+
+
+def _profile(gateway: Any, identity: Admitted) -> User:
+    if identity.profile is None:
+        return gateway.get_or_create_profile_for_auth_user(identity.as_auth_user())
+    return apply_profile_repair(
+        gateway, User.model_validate(identity.profile), identity.email, identity.admin
+    )
 
 
 def _identity(
     request: Request, gateway: Any, token: str, door: Door
 ) -> Admitted | DeletionRequester:
     try:
-        identity = resolve_identity(request, gateway, token, door)
+        identity = resolve_identity(
+            request, gateway, token, door, AdmissionPolicy.from_settings()
+        )
     except AccountFactsUnavailable:
         raise problem(
             request,
@@ -388,6 +386,8 @@ def _identity(
             title="Session Verification Unavailable",
             detail=f"{BRAND_NAME} could not verify this session. Please try again.",
         ) from None
+    if isinstance(identity, Refused) and identity.reason == "not_admitted":
+        raise private_alpha_access_problem(request)
     if isinstance(identity, Refused):
         raise problem(
             request,
@@ -403,28 +403,13 @@ def _identity(
     return identity
 
 
-def standing_account(user: User) -> bool:
-    """The caller is admitted by the allowlist or by open sign-up, not only by a
-    Business invitation or grant. Only starting a new Business requires standing. True
-    while ``CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`` is off, when a Business
-    admits no one and the gate alone decides."""
-
-    from argus.domain.business.config import business_invite_admission_enabled
-
-    if (
-        not business_invite_admission_enabled()
-        or mock_auth_enabled()
-        or api_state.supabase_gateway is None
-    ):
-        return True
-    return permanent_account_access_allowed(
-        api_state.supabase_gateway, user.email or "", None
-    )
+def standing_account(request: Request) -> bool:
+    return account_context(request).standing
 
 
 def require_standing_account(
     request: Request,
     user: User = Depends(current_user),  # noqa: B008
 ) -> None:
-    if not standing_account(user):
+    if not standing_account(request):
         raise private_alpha_access_problem(request)

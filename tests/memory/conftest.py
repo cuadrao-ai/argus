@@ -80,8 +80,9 @@ def memory_api(monkeypatch: pytest.MonkeyPatch, signed_in):  # noqa: ANN001
         str(auth_user["id"]),
         auth_user.get("email"),
     )
-    gateway.private_alpha_email_allowed.return_value = True
-    gateway.private_alpha_email_disabled.return_value = False
+    from argus.api.account_access import AllowlistEntry
+
+    gateway.private_alpha_entry.return_value = AllowlistEntry("user", disabled=False)
     # Exposure default for the harness: a developer-role allowlist row. Role
     # gate tests override this per case.
     gateway.private_alpha_role_for_email.return_value = "developer"
