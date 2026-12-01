@@ -58,7 +58,7 @@ test("a member who joined by invitation works in that Business and no page load 
     expect(page.chosen()).toBe(joined.grant_id);
     expect(page.starts()).toBe(0);
     expect(page.item(english.workspace_setup_preview.batch_title)?.disabled).toBe(false);
-    expect(page.item(english.business.switcher.add)?.disabled).toBe(true);
+    expect(page.item(english.business.switcher.add) === undefined).toBe(true);
   } finally { await page.unmount(); }
 });
 

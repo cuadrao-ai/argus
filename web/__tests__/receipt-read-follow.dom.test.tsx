@@ -75,7 +75,7 @@ async function mount(answers: (() => Promise<ReceiptDetail>)[]) {
     openPanel: () => undefined,
     guardPanel: () => () => undefined,
     panel: { kind: "receipt", receiptId: "r1", list: "inbox" },
-    chosen: { space_id: "s", role: "owner", permissions: ["read"], capabilities: ["read", "prepare", "approve"] },
+    chosen: { space_id: "s", role: "owner", permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], capabilities: ["read", "prepare", "approve"] },
     actions: { create: [] },
     revision: 0,
   } as unknown as BusinessContextValue;

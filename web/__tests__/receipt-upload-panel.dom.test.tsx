@@ -308,8 +308,8 @@ test("the owner turns reading on in the panel, beside the server's words the fir
   document.body.innerHTML = "";
 
   await mount({ read: reading({ enabled: false, can_change: false }) });
-  assert.equal(toggle()?.disabled, true);
-  assert.match(document.body.textContent ?? "", /El dueño del negocio puede activar la lectura\./);
+  assert.equal(document.querySelectorAll('[data-testid="receipt-reading-control"] [role="switch"]').length, 0, "no switch for someone who cannot turn reading on");
+  assert.equal(document.querySelector('[data-testid="receipt-reading-control"]')?.textContent, "Leer mis documentos automáticamenteTus documentos se guardan sin leer. El dueño del negocio puede activar la lectura.");
 });
 
 test("the other ways show only for the channels the server enables", async () => {

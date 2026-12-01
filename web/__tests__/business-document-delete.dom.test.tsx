@@ -392,7 +392,7 @@ for (const kind of ["draft", "receipt"] as const) {
     const fields = document.querySelector('[data-testid="receipt-current-facts"]');
     assert.ok(frame);
     assert.ok(fields);
-    assert.equal(page.button("Aceptar")?.disabled, true);
+    assert.equal(page.button("Aceptar") === null, true, "a deleted record offers Restaurar, never an Aceptar that cannot run");
     assert.equal(fields.querySelector('button[aria-label^="Editar detalles"]'), null);
 
     await page.click(page.button("Restaurar"));

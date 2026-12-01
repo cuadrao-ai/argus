@@ -135,7 +135,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     };
   }, [receiptId, source, revision, attempt, begin]);
 
-  const { canPrepare, canApprove } = detail ? receiptReviewAccess(detail) : { canPrepare: false, canApprove: false };
+  const canPrepare = detail ? receiptReviewAccess(detail).canPrepare : false;
 
   const retry = () => { setView({ failure: null }); setAttempt((value) => value + 1); };
   const openDraft = unprepared ? null : detail?.draft_id ?? null;
@@ -271,7 +271,8 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     }
   };
 
-  const canRebind = needsAttention && detail.error_code === "business_record_not_found" && canApprove;
+  // Moving a link is the owner's alone: the server refuses a grant without `assign_owner`.
+  const canRebind = needsAttention && detail.error_code === "business_record_not_found" && chosen?.permissions?.includes("assign_owner") === true;
   const canRetry = needsAttention && detail.preparable && canPrepare;
   const duplicateId = needsAttention ? detail.duplicate_of : null;
   const recovery: RecoveryAction[] = [];
