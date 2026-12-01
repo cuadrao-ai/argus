@@ -8,6 +8,12 @@ from typing import Any
 from fastapi import Request
 
 AUTH = "auth"
+AUTH_RENEW = "auth-renew"
+AUTH_USER = "auth-user"
+AUTH_SESSION = "auth-session"
+AUTH_ALLOWLIST = "auth-allowlist"
+AUTH_PROFILE = "auth-profile"
+AUTH_STEPS = (AUTH_RENEW, AUTH_USER, AUTH_SESSION, AUTH_ALLOWLIST, AUTH_PROFILE)
 APP = "app"
 _STATE_KEY = "server_timings"
 

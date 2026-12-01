@@ -35066,6 +35066,15 @@ components:
       - planned_minor
       - projected_minor
       - projection_end_date
+  headers:
+    Server-Timing:
+      description: 'On every response except `GET /health`. Durations in milliseconds, nothing
+        else: `auth` is the sign-in check, with `auth-renew`, `auth-user`, `auth-session`,
+        `auth-allowlist`, `auth-profile` for the steps that ran; `app` is the time to the
+        response headers minus `auth`.'
+      schema:
+        type: string
+      example: auth;dur=83.2, auth-user;dur=50.1, app;dur=41.9
   responses:
     AuthSessionVerificationUnavailable:
       description: Bounded Supabase session verification is temporarily unavailable; retry

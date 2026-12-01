@@ -5,6 +5,7 @@ import logging
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from argus.api import state as api_state
 from argus.api.app_setup import add_core_middleware_and_handlers, cors_allow_origins
 from argus.api.dependencies import current_user
 from argus.api.schemas import OnboardingState, User
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS
 from argus.domain.store import utcnow
 from faker import Faker
 from fastapi import Depends, FastAPI
@@ -20,6 +22,7 @@ from fastapi.testclient import TestClient
 from loguru import logger
 from pydantic import BaseModel
 
+API_CONTRACT = Path(__file__).resolve().parents[1] / "docs" / "API_CONTRACT.md"
 SIGN_IN_STEPS = {
     "auth-renew": 0.0,
     "auth-user": 0.5,
@@ -412,3 +415,18 @@ def test_a_browser_on_an_allowed_origin_may_read_the_timing() -> None:
     assert response.status_code == 201
     assert "server-timing" in exposed
     assert _server_timing(response).keys() == {"auth", "app"}
+
+
+def test_the_contract_names_every_entry_the_timing_can_carry() -> None:
+    assert tuple(SIGN_IN_STEPS) == AUTH_STEPS
+    lines = API_CONTRACT.read_text(encoding="utf-8").splitlines()
+    start = next(
+        i for i, line in enumerate(lines) if line.startswith("- `Server-Timing`")
+    )
+    entry = " ".join(lines[start : start + 4])
+
+    assert set(re.findall(r"`((?:auth|app)[a-z-]*)`", entry)) == {
+        AUTH,
+        *AUTH_STEPS,
+        APP,
+    }

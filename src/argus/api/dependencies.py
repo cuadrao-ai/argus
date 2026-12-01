@@ -21,7 +21,15 @@ from argus.api.auth_sessions import (
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
 from argus.api.schemas import User
-from argus.api.server_timing import AUTH, timed
+from argus.api.server_timing import (
+    AUTH,
+    AUTH_ALLOWLIST,
+    AUTH_PROFILE,
+    AUTH_RENEW,
+    AUTH_SESSION,
+    AUTH_USER,
+    timed,
+)
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
 
@@ -320,7 +328,7 @@ def _signed_in_user(request: Request) -> User:
 
     token = request_access_token(request)
     try:
-        with timed(request, "auth-renew"):
+        with timed(request, AUTH_RENEW):
             token = renew_browser_token(request, api_state.supabase_gateway, token)
     except Exception:
         raise problem(
@@ -341,7 +349,7 @@ def _signed_in_user(request: Request) -> User:
         )
 
     try:
-        with timed(request, "auth-user"):
+        with timed(request, AUTH_USER):
             auth_user = api_state.supabase_gateway.get_auth_user_from_token(token)
     except Exception:
         raise problem(
@@ -368,7 +376,7 @@ def _signed_in_user(request: Request) -> User:
         # is in flight: that account is locked until the run finishes. Only
         # POST /account/delete accepts the latter, to resume its own run
         # (argus.api.account_deletion_auth).
-        with timed(request, "auth-session"):
+        with timed(request, AUTH_SESSION):
             session_is_active = auth_session_is_active(
                 database_url=api_state.DATABASE_URL,
                 token=token,
@@ -394,14 +402,14 @@ def _signed_in_user(request: Request) -> User:
     from argus.api.business_spaces import business_access
 
     auth_email = str(auth_user.get("email") or "")
-    with timed(request, "auth-allowlist"):
+    with timed(request, AUTH_ALLOWLIST):
         allowed = permanent_account_access_allowed(
             api_state.supabase_gateway, auth_email, business_access()
         )
     if not allowed:
         raise private_alpha_access_problem(request)
 
-    with timed(request, "auth-profile"):
+    with timed(request, AUTH_PROFILE):
         user = api_state.supabase_gateway.get_or_create_profile_for_auth_user(auth_user)
     store_account_context(request, registered_account_context(user.id))
     return user
