@@ -1,4 +1,5 @@
 import { apiFetch } from "./argus-api-transport";
+import { businessDay } from "./business-day";
 import { currencyDigits, minorToDecimal } from "./money-entry";
 
 /**
@@ -19,8 +20,9 @@ import { currencyDigits, minorToDecimal } from "./money-entry";
  *   and Por pagar. The first 100 per list; `count` and `overdue` include the rest.
  *
  * Both reads carry `today`, the server's day. It is the only clock for the
- * current month, overdue, lateness and a mark's `settled_on`; the browser's
- * clock only picks the first month asked for (`loadCurrentMonth`).
+ * current month, overdue, lateness and a mark's `settled_on`. Until the first
+ * answer, the month asked for and shown is the Business's own
+ * (`currentMonthKey`), never the device's.
  *
  * Each amount is read from its integer `_minor` field and kept as decimal text
  * in its own currency's digits, never a float. A line keeps its currency, and
@@ -453,15 +455,15 @@ export function calendarMonthOf(from: string, to: string | null, today: string):
   return DAY.test(to) && to === end ? key : null;
 }
 
-/** `YYYY-MM` for a local calendar month. */
+/** `YYYY-MM` of the Business's day at `now`. It names the month only until the server's `today` arrives. */
 export function currentMonthKey(now = new Date()): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  return businessDay(now).slice(0, 7);
 }
 
 /** Move a `YYYY-MM` key by whole months. January minus one is the previous December. */
 export function shiftMonthKey(month: string, offset: number): string {
   if (!MONTH.test(month)) throw new MonthCloseError("unavailable", "month close month is unknown");
-  return currentMonthKey(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + offset, 1));
+  return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + offset, 1)).toISOString().slice(0, 7);
 }
 
 /** "Octubre 2026" in Spanish, "October 2026" in English. The month name and the year stay separate so the label is not "octubre de 2026". */
@@ -694,7 +696,8 @@ export type MockMonthCloseOptions = {
 };
 
 export function createMockMonthCloseClient(options: MockMonthCloseOptions = {}): MonthCloseClient {
-  const now = options.now ?? new Date();
+  // With no clock handed in, the sample server keeps the Business's calendar, as the real one does.
+  const now = options.now ?? new Date(`${businessDay()}T12:00:00`);
   const today = calendarDay(now);
   const failIds = new Set(options.failIds ?? []);
   const books = new Map<string, { documents: MonthCloseDocument[] }>();
