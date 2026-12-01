@@ -44,7 +44,7 @@ export default function BusinessAccessPreview() {
 
 function BusinessAccessLive(){
   const {t}=useTranslation();
-  const {chosen,reload,invitationsAvailable}=useBusiness();
+  const {chosen,reload}=useBusiness();
   const cache=useBusinessCache(getBusinessAccess);
   // Shown again, Acceso draws the list it kept while it is read again.
   const [kept]=useState(()=>cache.kept<BusinessAccess>(ACCESS));
@@ -59,7 +59,8 @@ function BusinessAccessLive(){
   const [confirmation,setConfirmation]=useState<{id:string;email:string;pending:boolean}|null>(null);
   const refusalId=useId();
   const [attempt,setAttempt]=useState(0);
-  const [invitationsReady,setInvitationsReady]=useState(kept?.invitations_available===true);
+  // Invitations wait for the server's current answer, also when a kept list is drawn: the switch may have turned off.
+  const [invitationsReady,setInvitationsReady]=useState(false);
   // The list gives way to a skeleton while it is read again, so the fold's open state lives above it.
   const [pendingOpen,setPendingOpen]=useState(false);
   // A reread of the directory hands over a new object for the same Business, so the load follows the id.
@@ -78,13 +79,12 @@ function BusinessAccessLive(){
   },[businessId,cache]);
   const show=useCallback((value:BusinessAccess)=>{setAccess(value);setResendAt(resendTimes(value));setInvitationsReady(value.invitations_available===true);},[]);
   const receive=useCallback((value:BusinessAccess)=>{cache.put(ACCESS,value);show(value);},[cache,show]);
-  // A kept list never offers invitations the workspace's current answer has switched off.
-  const canInvite=invitationsReady&&invitationsAvailable&&chosen?.permissions?.includes("manage")===true;
+  const canInvite=invitationsReady&&chosen?.permissions?.includes("manage")===true;
   useEffect(()=>{
     mounted.current=true;
     const generation=++loadGeneration.current;
-    // A kept list keeps its invite button while the first read is out; any later read waits for its answer.
-    if(!(kept&&attempt===0)){setInvitationsReady(false);setInviting(false);}
+    setInvitationsReady(false);
+    setInviting(false);
     const keep=cache.begin<BusinessAccess>(ACCESS);
     getBusinessAccess().then(value=>{
       if(!mounted.current||generation!==loadGeneration.current)return;
@@ -93,7 +93,7 @@ function BusinessAccessLive(){
       setFailed(false);
     },error=>{if(mounted.current&&generation===loadGeneration.current){setActionError(null);failure(error);}});
     return()=>{};
-  },[attempt,failure,kept,cache,show]);
+  },[attempt,failure,cache,show]);
   useEffect(()=>()=>{mounted.current=false;},[]);
   useEffect(()=>{
     if(!canInvite){

@@ -347,10 +347,11 @@ the screens. No screen keeps its own copy of server data between visits.
   finish after a switch. A write keeps its own answer after that drop.
 - **Freshness.** A screen shown again draws what it kept at once and asks the
   server again quietly; the answer replaces what it drew. The Bandeja follows
-  the receipts change check instead: while the list version it kept is the one
-  the workspace holds, it is not read again. Kept money and statuses are never
-  final: the backend's answer replaces them, and a failed answer shows the
-  screen's usual failure.
+  the receipts change check instead: once a check has answered since its rows
+  were read, and the list version it holds is still theirs, it is not read
+  again. A write made on kept data wins over a read that was already out.
+  Kept money and statuses are never final: the backend's answer replaces them,
+  and a failed answer shows the screen's usual failure.
 - **Off features.** A switched-off feature reads nothing and draws nothing it
   kept.
 
