@@ -84,11 +84,13 @@ def _read(  # noqa: ANN202
     target: ExistingDraft | None = None,
     money: tuple[str, str] = ("outflow", "expense"),
     merchant_printed: bool = True,
+    receipt_read: bool = True,
 ):
     """One read of a document that prints ``issuer`` and ``buyer`` as
     (name, RNC), saved as the worker saves it, and handed to the Business.
     With ``merchant_printed`` false the issuer's name is only on the
-    purchase row, not in the receipt details."""
+    purchase row, not in the receipt details. With ``receipt_read`` false the
+    read kept the purchase row and the QR but no receipt details."""
 
     service, context, _ = business
     content = uuid4().bytes
@@ -136,7 +138,9 @@ def _read(  # noqa: ANN202
                         merchant=issuer[0],
                     )
                 ],
-                receipt=dict(
+                receipt=None
+                if not receipt_read
+                else dict(
                     payment_status="paid",
                     currency="DOP",
                     total=TOTAL,
@@ -462,4 +466,56 @@ def test_a_retype_reads_both_parties_from_the_newest_read(business):  # noqa: AN
     assert _saved(business, first.draft_id)[2:] == (
         ("known", client),
         ("known", OTHER_CLIENT_RNC, "extracted"),
+    )
+
+
+def test_a_retype_reads_a_read_that_kept_no_receipt(business):  # noqa: ANN001
+    """A read with a purchase row and a QR but no receipt details names its
+    parties on a type change as it did on the first read: the row's issuer
+    and the QR's RNCs."""
+
+    supplier = fake.company()
+    result = _read(
+        business,
+        issuer=(supplier, SUPPLIER_RNC),
+        qr_buyer=CLIENT_RNC,
+        receipt_read=False,
+    )
+    assert result.outcome == "applied", result
+    read = _saved(business, result.draft_id)
+    assert read == ("recibo", True, ("known", supplier), ("known", SUPPLIER_RNC, "qr_decoded"))
+    _retype(business, result.draft_id, "venta")
+    assert _saved(business, result.draft_id)[2:] == (
+        ("unknown", None),
+        ("known", CLIENT_RNC, "qr_decoded"),
+    )
+    _retype(business, result.draft_id, "recibo")
+    assert _saved(business, result.draft_id)[2:] == read[2:]
+
+
+def test_a_retype_reads_the_newest_read_even_with_no_receipt(business):  # noqa: ANN001
+    """The draft's newest read kept no receipt: a type change names its QR
+    buyer, never the client an earlier document printed."""
+
+    service, context, _ = business
+    supplier = fake.company()
+    first = _read(
+        business,
+        issuer=(supplier, SUPPLIER_RNC),
+        buyer=(fake.company(), OTHER_CLIENT_RNC),
+    )
+    assert first.outcome == "applied", first
+    view = service.dossier(context, first.draft_id)
+    later = _read(
+        business,
+        issuer=(supplier, SUPPLIER_RNC),
+        qr_buyer=CLIENT_RNC,
+        receipt_read=False,
+        target=ExistingDraft(draft_id=first.draft_id, version=view.version),
+    )
+    assert later.outcome == "applied", later
+    _retype(business, first.draft_id, "venta")
+    assert _saved(business, first.draft_id)[2:] == (
+        ("unknown", None),
+        ("known", CLIENT_RNC, "qr_decoded"),
     )

@@ -893,7 +893,7 @@ def _retyped_parties(
 
     from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
 
-    stored = dossier.newest_read(tx, event.id)
+    stored = dossier.newest_read(tx, event.id, with_receipt=False)
     if stored is None:
         return facts
     source_id, batch = stored[0], ExtractionBatch.model_validate(stored[1])
