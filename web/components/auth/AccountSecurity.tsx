@@ -30,7 +30,7 @@ import {
 } from "@/lib/auth-security";
 import { getMe } from "@/lib/argus-api";
 import { PASSWORD_MIN_LENGTH } from "@/lib/password-strength";
-import { referenceCode, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
+import { leaveEndedSession, referenceCode, runQuietRetries } from "@/lib/failure-screen";
 
 type SignOutScope = "local" | "others" | "global";
 type Confirmation = Exclude<SignOutScope, "local"> | null;
@@ -91,7 +91,7 @@ export function AccountSecurity({ actions = getAuthSecurityActions, loadSession 
       .catch((loadError: unknown) => {
         const action = accountSecurityLoadFailureAction(loadError);
         if (action === "redirect_to_login") {
-          window.location.replace(sessionEndedLoginPath("/account/security", window.location.search));
+          leaveEndedSession();
           return;
         }
         if (action === "closed") {

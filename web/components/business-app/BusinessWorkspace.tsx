@@ -36,7 +36,7 @@ import {
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
-import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
+import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { BUSINESSES, createReadCache } from "@/lib/read-cache";
 import { ReadCacheContext, useReadCache } from "./read-cache-context";
@@ -612,10 +612,6 @@ function BusinessWorkspaceContent({
       .catch((error: unknown) => {
         if (cancelled) return;
         const kind = classifyFailure(error, { fetch: true });
-        if (kind === "session_ended") {
-          window.location.replace(sessionEndedLoginPath(window.location.pathname, window.location.search));
-          return;
-        }
         reloadWaits.answered("records", revision, false);
         // The email list may be waiting on this answer to learn whether email is on. The refresh has failed either way, so it stops waiting.
         reloadWaits.answered("emails", revision, false);
