@@ -3829,7 +3829,8 @@ Dominican profile location writes use `public.dominican_locations`, added by
 `20261201051200_dominican_locations.sql`. First-level rows have ISO 3166-2:DO
 codes and no parent; municipality rows use the four-digit ONE province and
 municipality code and point to their province. The directory has a source
-version. Authenticated readers have SELECT through RLS; clients cannot write.
+version. Row-level security stays enabled. The API reads the directory through
+the server; browser roles have no direct table access.
 Existing profile strings are not migrated. A changed pair is checked against
 the directory; an unrelated update leaves legacy strings as saved.
 

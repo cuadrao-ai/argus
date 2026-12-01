@@ -681,12 +681,13 @@ def test_dominican_location_rejects_cross_province_and_preserves_legacy(
     assert (text.details.province, text.details.municipality) == ("Kansas", "Example")
 
 
-def test_location_directory_is_auth_reference_read_only(pool, location_rows):
+def test_location_directory_is_server_only(pool, location_rows):
     with pool.connection() as db:
-        db.execute("set local role authenticated")
+        db.execute("set local role service_role")
         rows = db.execute("select code from public.dominican_locations").fetchall()
         assert {"DO-01", "0101"} <= {code for (code,) in rows}
     for statement in (
+        "select code from public.dominican_locations",
         "insert into public.dominican_locations values ('DO-03', null, 'Synthetic', '2020-01')",
         "update public.dominican_locations set name='Synthetic'",
         "delete from public.dominican_locations",

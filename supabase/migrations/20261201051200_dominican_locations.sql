@@ -16,7 +16,4 @@ create table public.dominican_locations (
 
 alter table public.dominican_locations enable row level security;
 revoke all on public.dominican_locations from public, anon, authenticated;
-grant select on public.dominican_locations to authenticated;
 grant select on public.dominican_locations to service_role;
-create policy dominican_locations_read on public.dominican_locations
-    for select to authenticated using (true);
