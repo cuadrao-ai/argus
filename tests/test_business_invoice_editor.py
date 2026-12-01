@@ -203,3 +203,36 @@ def test_non_dop_invoice_issue_is_refused_until_exchange_rate_exists(
     with pytest.raises(InvoiceError) as caught:
         payload(draft.model_copy(update={"currency": currency}), case, issuer(case))
     assert caught.value.field_errors["currency"] == "foreign_currency_pending_rate"
+
+
+@pytest.mark.parametrize(
+    ("price", "named"),
+    [("249999.99", False), ("250000.00", True), ("250000.01", True)],
+)
+def test_a_consumer_invoice_needs_its_client_rnc_from_the_dgii_limit(
+    draft, case_factory, price, named
+):
+    case = case_factory(kind="E32")
+    data = draft.model_copy(
+        update={
+            "document_type": "E32",
+            "customer_input": CustomerInput(name="Cliente de prueba"),
+            "items": (
+                draft.items[0].model_copy(
+                    update={
+                        "quantity": "1",
+                        "price": price,
+                        "tax": "0",
+                        "discount": "0",
+                        "tax_treatment": "exempt",
+                    }
+                ),
+            ),
+        }
+    )
+    if not named:
+        assert "rnc" not in payload(data, case, issuer(case))["buyer"]
+        return
+    with pytest.raises(InvoiceError) as caught:
+        payload(data, case, issuer(case))
+    assert caught.value.field_errors == {"customer_input.tax_id": "required"}

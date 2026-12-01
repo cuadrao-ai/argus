@@ -154,6 +154,7 @@ def _standing(
     return DraftStanding(
         draft_id=event.id,
         version=event.version,
+        document_type=resolution.document_type,
         facts=resolution.facts,
         read=read,
         read_attention=read_attention(event).get("attention"),

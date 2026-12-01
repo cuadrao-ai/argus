@@ -32,6 +32,7 @@ from argus.domain.business.reporting_projection import (
 from argus.domain.business.reporting_query import ReportRecord
 
 from scripts import generate_records_file_words
+from tests.business.test_sale_gaps import registros, sale
 from tests.dgii import test_606_rule_table as table
 
 LOCALES = ("es-419", "en")
@@ -105,6 +106,7 @@ SENT = {
     "missing_ncf": lambda: judged((unread(table.record(), "ncf"),)),
     "missing_date": lambda: judged((unread(table.record(), "occurred_on"),)),
     "duplicate": lambda: judged((table.record(),), blockers=("possible_duplicate",)),
+    "income_type_missing": lambda: registros((sale(income_type=None, paid=True),))[0],
 }
 
 

@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.authority import TrustedActor
 from argus.domain.business.contracts.invoicing import Invoice, InvoiceDraft
+from argus.domain.business.fiscal_identity import client_required
 from argus.domain.business.fiscal_sandbox.contracts import Case, digest
 from argus.domain.business.fiscal_sandbox.service import Service
 
@@ -69,7 +70,11 @@ def payload(
     if len(data.customer_input.address) > 100:
         errors["customer_input.address"] = "provider_max_100"
     total = amounts(data)
-    if total and Decimal(total.total) >= 250000 and not data.customer_input.tax_id:
+    if (
+        total
+        and client_required(allocation.number, total.total)
+        and not data.customer_input.tax_id
+    ):
         errors["customer_input.tax_id"] = "required"
     for item in data.items:
         prefix = "items." + item.id + "."

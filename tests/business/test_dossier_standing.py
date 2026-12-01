@@ -47,6 +47,9 @@ GAPS: dict[str, DraftStanding] = {
     "duplicate": replace(LISTO, repeated=True),
     "credit_note": replace(LISTO, credit_note=True),
     "missing_merchant": with_facts(counterparty=Unknown()),
+    "missing_client": replace(
+        with_facts(kind=known("income"), counterparty=Unknown()), document_type="venta"
+    ),
     "missing_date": with_facts(occurred_on=Unknown()),
     "missing_amount": with_facts(amount=Unknown()),
     "missing_currency": with_facts(currency=Unknown()),
