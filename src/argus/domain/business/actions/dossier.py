@@ -487,11 +487,12 @@ def best_suggestion(
 
 
 def newest_read(tx: ActionTransaction, draft_id: UUID | str) -> tuple[UUID, dict] | None:
-    """The draft's newest stored receipt read, as saved with its batch, and
-    the source it came from. None for a draft no attachment read reaches."""
+    """The draft's newest stored read with a receipt, its whole batch as
+    saved, and the source it came from. None for a draft no attachment read
+    reaches."""
 
     rows = tx.rows(
-        "select s.id as source_id,d.batch->'receipt' as receipt"
+        "select s.id as source_id,d.batch"
         " from public.business_draft_sources l join public.business_sources s"
         " on s.id=l.source_id and s.space_id=l.space_id"
         " join public.financial_document_extractions d on d.connection_id=s.connection_id"
@@ -503,7 +504,7 @@ def newest_read(tx: ActionTransaction, draft_id: UUID | str) -> tuple[UUID, dict
         " order by s.received_at desc,s.id desc limit 1",
         (tx.context.actor.space_id, draft_id, tx.context.owner_id),
     )
-    return (rows[0]["source_id"], rows[0]["receipt"]) if rows else None
+    return (rows[0]["source_id"], rows[0]["batch"]) if rows else None
 
 
 def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | None]:
@@ -512,7 +513,7 @@ def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | N
     read = newest_read(tx, draft_id)
     if read is None:
         return {}
-    return {field: read[1].get(name) for field, name in _READ_FIELD.items()}
+    return {field: read[1]["receipt"].get(name) for field, name in _READ_FIELD.items()}
 
 
 def offered_suggestions(

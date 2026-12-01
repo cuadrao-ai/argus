@@ -83,9 +83,12 @@ def _read(  # noqa: ANN202
     qr_buyer: str | None = None,
     target: ExistingDraft | None = None,
     money: tuple[str, str] = ("outflow", "expense"),
+    merchant_printed: bool = True,
 ):
     """One read of a document that prints ``issuer`` and ``buyer`` as
-    (name, RNC), saved as the worker saves it, and handed to the Business."""
+    (name, RNC), saved as the worker saves it, and handed to the Business.
+    With ``merchant_printed`` false the issuer's name is only on the
+    purchase row, not in the receipt details."""
 
     service, context, _ = business
     content = uuid4().bytes
@@ -137,7 +140,7 @@ def _read(  # noqa: ANN202
                     payment_status="paid",
                     currency="DOP",
                     total=TOTAL,
-                    merchant=issuer[0],
+                    merchant=issuer[0] if merchant_printed else None,
                     rnc=issuer[1],
                     buyer_name=buyer[0],
                     buyer_rnc=buyer[1],
@@ -197,6 +200,18 @@ def _saved(business, draft_id: UUID) -> tuple:  # noqa: ANN001
         (name.state, getattr(name, "value", None)),
         (rnc.state, getattr(rnc, "value", None), rnc.origin),
     )
+
+
+def _retype(business, draft_id: UUID, document_type: str) -> None:  # noqa: ANN001
+    service, context, _ = business
+    view = service.dossier(context, draft_id)
+    changed = service.review(
+        context,
+        draft_id,
+        ReviewDraft(version=view.version, document_type=document_type),
+        str(uuid4()),
+    )
+    assert changed.outcome == "applied", changed
 
 
 @pytest.fixture
@@ -398,3 +413,53 @@ def test_a_sale_dossier_carries_the_registers_answer_for_the_client(
     view = service.dossier(context, result.draft_id)
     assert view.document_type == "venta"
     assert view.rnc_registry_status == status
+
+
+@pytest.mark.parametrize("merchant_printed", [True, False], ids=["receipt", "row only"])
+def test_a_retype_names_the_supplier_the_read_named(business, merchant_printed):  # noqa: ANN001
+    """The issuer's name comes from the same read on a type change as on the
+    first read, even when only the purchase row carries it."""
+
+    supplier = fake.company()
+    result = _read(
+        business,
+        issuer=(supplier, SUPPLIER_RNC),
+        merchant_printed=merchant_printed,
+    )
+    assert result.outcome == "applied", result
+    read = _saved(business, result.draft_id)
+    assert read == ("recibo", True, ("known", supplier), ("known", SUPPLIER_RNC, "extracted"))
+    _retype(business, result.draft_id, "venta")
+    assert _saved(business, result.draft_id)[2:] == read[2:]
+    _retype(business, result.draft_id, "recibo")
+    assert _saved(business, result.draft_id)[2:] == read[2:]
+
+
+def test_a_retype_reads_both_parties_from_the_newest_read(business):  # noqa: ANN001
+    """A later document on the draft carries no QR: its client is the one it
+    prints, never the earlier document's QR buyer."""
+
+    _, _, own_name = business
+    first = _read(
+        business,
+        issuer=(own_name, BUSINESS_RNC),
+        buyer=(fake.company(), CLIENT_RNC),
+        qr_buyer=CLIENT_RNC,
+        named="recibo",
+    )
+    assert first.outcome == "applied", first
+    service, context, _ = business
+    view = service.dossier(context, first.draft_id)
+    client = fake.company()
+    later = _read(
+        business,
+        issuer=(own_name, BUSINESS_RNC),
+        buyer=(client, OTHER_CLIENT_RNC),
+        target=ExistingDraft(draft_id=first.draft_id, version=view.version),
+    )
+    assert later.outcome == "applied", later
+    _retype(business, first.draft_id, "venta")
+    assert _saved(business, first.draft_id)[2:] == (
+        ("known", client),
+        ("known", OTHER_CLIENT_RNC, "extracted"),
+    )

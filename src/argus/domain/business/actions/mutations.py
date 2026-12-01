@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -630,12 +630,7 @@ def prepare_attachment(
     actor: ActorProvenance,
 ) -> Applied:
     from argus.domain.business.contracts.dossier import AttachmentSource
-    from argus.domain.ingestion.documents.extractor import (
-        fiscal_facts_from_receipt,
-        ncf_bill,
-        priced_amounts,
-        review_amount,
-    )
+    from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
 
     candidates = [
         candidate for candidate in batch.candidates if candidate.evidence == "transaction"
@@ -647,25 +642,8 @@ def prepare_attachment(
         candidate.source.connection_id != draft.connection_id for candidate in candidates
     ):
         raise ActionError("invalid_input", "business_preparation_source_changed")
-    bill = ncf_bill(batch)
-    purchases = _booked_rows(batch)
-    booked_from_bill = False
-    if not purchases and bill and batch.receipt is not None:
-        purchases = [_bill_purchase(batch.receipt)]
-        booked_from_bill = True
-    priced = () if purchases else priced_amounts(batch)
-    chosen = review_amount(batch) if priced else None
-    if chosen is not None:
-        purchases = [_review_purchase(item) for item in priced]
-    elif not purchases and (chosen := _total_without_currency(batch)) is not None:
-        purchases = [_review_purchase(chosen)]
-    # One clean purchase becomes the draft's facts. Several purchases, or an
-    # ambiguous read, still become one draft: it keeps only what every read
-    # purchase shares, leaves the amount for a person, and carries each read
-    # purchase as evidence, so there is always something to review.
-    ambiguous = len(purchases) != 1 or any(
-        issue.code == "receipt_purchase_ambiguous" for issue in batch.issues
-    )
+    read = _purchase_read(batch)
+    purchases, chosen, ambiguous = read.purchases, read.chosen, read.ambiguous
     read_purchases = (
         tuple(
             ReadPurchase(
@@ -682,7 +660,7 @@ def prepare_attachment(
         else ()
     )
     read_total = batch.receipt.total if ambiguous and batch.receipt is not None else None
-    candidate = _consensus(purchases) if ambiguous else purchases[0]
+    candidate = read.candidate
     source_id = sources.record_source(
         tx,
         f"attachment:{draft.connection_id}",
@@ -706,7 +684,6 @@ def prepare_attachment(
         "amount": _read_amount(candidate.amount),
         "currency": candidate.currency,
         "occurred_on": candidate.occurred_on,
-        "counterparty": candidate.merchant,
         "kind": _kind(candidate.kind_hint),
     }
     # Only a new read clears its old stamp; human revisions keep it.
@@ -719,16 +696,10 @@ def prepare_attachment(
             "business_post_read_rule draft_id={} rule=read_amount_unknown", event.id
         )
     uncertain = set(candidate.uncertain)
-    _fill_unknown_purchase(values, uncertain, batch)
-    if "merchant" in uncertain:
-        uncertain.add("counterparty")
-    document_type, detected = _read_document_type(tx, event, draft, batch)
+    _fill_unknown_currency(values, uncertain, batch)
+    issuer, buyer = _parties(batch)
+    document_type, detected = _read_document_type(tx, event, draft, batch, issuer, buyer)
     receipt = batch.receipt
-    issuer, buyer = _parties(
-        batch.dgii_qr,
-        receipt,
-        None if "counterparty" in uncertain else values["counterparty"],
-    )
     other = counterparty(
         document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx)
     )
@@ -824,7 +795,7 @@ def prepare_attachment(
             rnc_side=other.side,
         ),
         batch.dgii_qr,
-        _due_notice_mark(batch, bill=bill, booked_from_bill=booked_from_bill),
+        _due_notice_mark(batch, bill=read.bill, booked_from_bill=read.booked_from_bill),
         document_type=document_type,
         document_type_detected=detected,
     )
@@ -835,11 +806,13 @@ def _read_document_type(
     event: ImportEvent,
     draft: DocumentDraft,
     batch: ExtractionBatch,
+    issuer: Party,
+    buyer: Party,
 ) -> tuple[DocumentType, bool]:
     """The type the upload named wins. A later document on a draft keeps the
-    draft's type. Otherwise the side the Business is on decides, each side the
-    QR's when there is one, else the RNC the read found, by the one rule typed
-    entry follows."""
+    draft's type. Otherwise the side the Business is on decides, ``issuer``
+    and ``buyer`` as ``_parties`` reads them from ``batch``, by the one rule
+    typed entry follows."""
 
     previous = event.resolution.get("business")
     if draft.document_type is None and previous is not None:
@@ -847,7 +820,6 @@ def _read_document_type(
             "document_type_detected", False
         )
     own = business_tax_id(tx)
-    issuer, buyer = _parties(batch.dgii_qr, batch.receipt, None)
     document_type, detected = resolved_document_type(
         draft.document_type, issuer.tax_id, own, buyer_tax_id=buyer.tax_id
     )
@@ -871,19 +843,33 @@ def _printed(value: str | None) -> str | None:
 _READ_ORIGINS = (None, "extracted", "qr_decoded")
 
 
-def _parties(
-    qr: DgiiQr | None, receipt: ReceiptDetails | None, issuer_name: str | None
-) -> tuple[Party, Party]:
-    """The document's issuer and buyer as the read gives them, each side's
-    RNC the QR's when it states one, else the one printed."""
+def _parties(batch: ExtractionBatch) -> tuple[Party, Party]:
+    """The document's issuer and buyer as one stored read gives them, the one
+    source for a first read and for a type change. The issuer's name is the
+    purchase row's, else the receipt's; each side's RNC is the QR's when it
+    states one, else the one printed."""
 
+    receipt, qr = batch.receipt, batch.dgii_qr
     return (
-        Party(issuer_name, issuer_tax_id(qr, receipt.rnc if receipt else None)),
+        Party(_issuer_name(batch), issuer_tax_id(qr, receipt.rnc if receipt else None)),
         Party(
             _printed(receipt.buyer_name) if receipt else None,
             buyer_tax_id(qr, _printed(receipt.buyer_rnc) if receipt else None),
         ),
     )
+
+
+def _issuer_name(batch: ExtractionBatch) -> str | None:
+    """The supplier the read names: the purchase's, else the receipt's when
+    the purchase left it unknown or unsure."""
+
+    candidate = _purchase_read(batch).candidate
+    unsure = bool({"counterparty", "merchant"} & set(candidate.uncertain))
+    printed = batch.receipt.merchant if batch.receipt is not None else None
+    if (candidate.merchant is None or unsure) and printed:
+        logger.info("business.receipt_filled_purchase fields={}", ["counterparty"])
+        return printed
+    return None if unsure else candidate.merchant
 
 
 def _side_read(receipt: ReceiptDetails | None, side: Side) -> ReceiptDetails | None:
@@ -910,10 +896,9 @@ def _retyped_parties(
     stored = dossier.newest_read(tx, event.id)
     if stored is None:
         return facts
-    source_id, receipt = stored[0], ReceiptDetails.model_validate(stored[1])
-    kept_qr = (event.resolution.get("business") or {}).get("dgii_qr")
-    qr = DgiiQr.model_validate(kept_qr) if kept_qr else None
-    issuer, buyer = _parties(qr, receipt, _printed(receipt.merchant))
+    source_id, batch = stored[0], ExtractionBatch.model_validate(stored[1])
+    receipt, qr = batch.receipt, batch.dgii_qr
+    issuer, buyer = _parties(batch)
     other = counterparty(
         document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx)
     )
@@ -1062,6 +1047,52 @@ def _read_amount(text: str | None) -> str | None:
     return amount if amount is not None and Decimal(amount) > 0 else None
 
 
+@dataclass(frozen=True)
+class _PurchaseRead:
+    """The purchases a read books, the priced amount a person reviews, and
+    whether the receipt's own total booked the one purchase."""
+
+    purchases: list
+    chosen: object | None
+    bill: bool
+    booked_from_bill: bool
+    ambiguous: bool
+
+    @property
+    def candidate(self) -> SimpleNamespace:
+        """One clean purchase becomes the draft's facts. Several purchases, or
+        an ambiguous read, still become one draft: it keeps only what every
+        read purchase shares, leaves the amount for a person, and carries each
+        read purchase as evidence, so there is always something to review."""
+
+        return _consensus(self.purchases) if self.ambiguous else self.purchases[0]
+
+
+def _purchase_read(batch: ExtractionBatch) -> _PurchaseRead:
+    from argus.domain.ingestion.documents.extractor import (
+        ncf_bill,
+        priced_amounts,
+        review_amount,
+    )
+
+    bill = ncf_bill(batch)
+    purchases = _booked_rows(batch)
+    booked_from_bill = False
+    if not purchases and bill and batch.receipt is not None:
+        purchases = [_bill_purchase(batch.receipt)]
+        booked_from_bill = True
+    priced = () if purchases else priced_amounts(batch)
+    chosen = review_amount(batch) if priced else None
+    if chosen is not None:
+        purchases = [_review_purchase(item) for item in priced]
+    elif not purchases and (chosen := _total_without_currency(batch)) is not None:
+        purchases = [_review_purchase(chosen)]
+    ambiguous = len(purchases) != 1 or any(
+        issue.code == "receipt_purchase_ambiguous" for issue in batch.issues
+    )
+    return _PurchaseRead(purchases, chosen, bill, booked_from_bill, ambiguous)
+
+
 def _booked_rows(batch: ExtractionBatch) -> list:
     """The purchase rows the hand-off books: the projected transaction
     candidates, else the transaction rows the read showed."""
@@ -1190,10 +1221,10 @@ def _consensus(purchases: list) -> SimpleNamespace:  # noqa: ANN001
     )
 
 
-def _fill_unknown_purchase(
+def _fill_unknown_currency(
     values: dict, uncertain: set[str], batch: ExtractionBatch
 ) -> None:
-    """A candidate that left the supplier or the currency unknown takes the receipt's.
+    """A candidate that left the currency unknown takes the receipt's.
 
     The currency is the one every part of the read names, never a raw symbol.
     A later merge still runs ``_retain_or_fill``, so a member or owner value stays.
@@ -1201,24 +1232,11 @@ def _fill_unknown_purchase(
 
     from argus.domain.ingestion.documents.extractor import _agreed_currency
 
-    filled = []
-    merchant = batch.receipt.merchant if batch.receipt is not None else None
-    if (
-        values["counterparty"] is None
-        or "counterparty" in uncertain
-        or "merchant" in uncertain
-    ) and merchant:
-        values["counterparty"] = merchant
-        uncertain.discard("counterparty")
-        uncertain.discard("merchant")
-        filled.append("counterparty")
     currency = _agreed_currency(batch) if batch.receipt is not None else None
     if values["currency"] is None and currency:
         values["currency"] = currency
         uncertain.discard("currency")
-        filled.append("currency")
-    if filled:
-        logger.info("business.receipt_filled_purchase fields={}", filled)
+        logger.info("business.receipt_filled_purchase fields={}", ["currency"])
 
 
 def _retain_or_fill(prior: dict, incoming: dict, *, currency: bool = False) -> dict:

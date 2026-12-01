@@ -107,15 +107,21 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
     """The QR's issuer is the business here, whatever RNC the read printed."""
 
     own = QR_ISSUER if qr else OWN
+    batch = _batch(printed, qr)
     found = mutations._read_document_type(
-        _tx(own), _event(previous), _draft(document_type=named), _batch(printed, qr)
+        _tx(own),
+        _event(previous),
+        _draft(document_type=named),
+        batch,
+        *mutations._parties(batch),
     )
     assert found == expected
 
 
 def test_the_issuer_from_the_qr_outranks_a_printed_own_rnc():
+    batch = _batch(OWN, qr=True)
     found = mutations._read_document_type(
-        _tx(OWN), _event(), _draft(), _batch(OWN, qr=True)
+        _tx(OWN), _event(), _draft(), batch, *mutations._parties(batch)
     )
     assert found == ("recibo", True)
 
