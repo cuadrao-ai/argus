@@ -44,7 +44,7 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     if (!live.current) throw error;
     const status = error && typeof error === "object" && "status" in error ? error.status : null;
     refuse(error);
-    if(status===409){command.current=null;imageCommand.current=null;try{saved(await getBusinessProfile(id));}catch(refreshError){refuse(refreshError);setFailed(true);}}
+    if(status===409){command.current=null;imageCommand.current=null;const keep=cache.begin<BusinessProfile>(["profile", id]);try{const next=await getBusinessProfile(id);keep(next);accept(next);}catch(refreshError){refuse(refreshError);setFailed(true);}}
     throw error;
   };
   const save = async (patch: Omit<BusinessProfilePatch,"expected_revision">) => {

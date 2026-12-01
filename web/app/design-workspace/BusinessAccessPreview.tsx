@@ -113,12 +113,13 @@ function BusinessAccessLive(){
     }catch(error){if(mounted.current){setActionError(errorKey);failure(error);setBusy(false);}return;}
     if(!mounted.current)return;
     setAccess(null);setInvitationsReady(false);setActionError(null);
+    // The write empties what the Business kept, so the read that follows begins after it and is kept.
+    reload();
+    const keep=cache.begin<BusinessAccess>(ACCESS);
     try{
       const saved=await getBusinessAccess();
-      if(mounted.current){
-        reload();
-        receive(saved);
-      }
+      keep(saved);
+      if(mounted.current)show(saved);
     }
     catch(error){if(mounted.current)failure(error);}
     finally{if(mounted.current)setBusy(false);}
@@ -141,9 +142,11 @@ function BusinessAccessLive(){
         setResendAt(times=>({...times,[id]:0}));
         setAccess(current=>current&&({...current,invites:current.invites.map(invite=>invite.id===id?{...invite,resend_refusal:code}:invite)}));
         // A race can exhaust the shared cap for other invitations too. Ask the server for the new list.
+        const keep=cache.begin<BusinessAccess>(ACCESS);
         try{
           const value=await getBusinessAccess();
-          if(mounted.current)receive(value);
+          keep(value);
+          if(mounted.current)show(value);
         }catch(error){if(mounted.current)failure(error);}
       }
     }finally{if(mounted.current)setBusy(false);}

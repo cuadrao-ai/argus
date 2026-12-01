@@ -23,9 +23,9 @@ export function readKey(scope: string, source: object | null, parts: readonly Re
 
 export type ReadCache = Readonly<{
   peek: <T>(key: ReadKey) => T | undefined;
-  /** Call as a read begins. Its answer is kept unless the key was written, or its scope emptied, after it began. */
+  /** Call as a read begins. Its answer replaces what is kept only if that was asked before it, and is dropped if the key or its scope was emptied after it began. */
   begin: <T>(key: ReadKey) => (value: T) => void;
-  /** A write's answer, or what the screen shows after its own change. After a write that empties its scope, put it afterwards. */
+  /** A write's answer, or what the screen shows after its own change: asked and answered now, so a read still out never replaces it. After a write that empties its scope, put it afterwards. */
   put: <T>(key: ReadKey, value: T) => void;
   /** Nothing kept for this key shows again, also from a read that is still out. */
   forget: (key: ReadKey) => void;
@@ -37,7 +37,8 @@ export type ReadCache = Readonly<{
 /** One store per signed-in person: it keeps nothing once the browser session changes (sign-out, another account). */
 export function createReadCache(): ReadCache {
   const generation = browserAuthGeneration();
-  const entries = new Map<string, { scope: string; value: unknown; at: number }>();
+  // Each answer is ordered by when it was asked, never by when it arrived.
+  const entries = new Map<string, { scope: string; value: unknown; began: number }>();
   // A read that began before its scope, or its key, was last emptied is not kept.
   const emptiedAt = new Map<string, number>();
   const within = (scope: string, parent: string) => scope === parent || scope.startsWith(`${parent}:`);
@@ -51,8 +52,8 @@ export function createReadCache(): ReadCache {
   };
   const land = (key: ReadKey, value: unknown, began: number) => {
     const held = entries.get(key.id);
-    if (!alive() || began < cleared || began < fence(key) || (held && held.at > began)) return;
-    entries.set(key.id, { scope: key.scope, value, at: ++clock });
+    if (!alive() || began < cleared || began < fence(key) || (held && held.began > began)) return;
+    entries.set(key.id, { scope: key.scope, value, began });
   };
   return {
     peek: <T>(key: ReadKey) => (alive() ? entries.get(key.id)?.value as T | undefined : undefined),

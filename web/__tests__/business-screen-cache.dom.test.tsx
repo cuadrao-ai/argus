@@ -376,6 +376,36 @@ test("a forgotten record is not refilled by a read that was already out", async 
   assert.equal(cache.peek(key), "after");
 });
 
+test("of two reads out at once, the one that began later is kept, whichever answers first", async () => {
+  const { createReadCache, readKey, businessScope } = await import("@/lib/read-cache");
+  const cache = createReadCache();
+  const key = readKey(businessScope(A.grant_id), null, ["email-intake"]);
+  const older = cache.begin<string>(key);
+  const newer = cache.begin<string>(key);
+  older("old@recibos.test");
+  newer("new@recibos.test");
+  assert.equal(cache.peek(key), "new@recibos.test", "answers in request order keep the newer one");
+
+  const first = cache.begin<string>(key);
+  const second = cache.begin<string>(key);
+  second("second@recibos.test");
+  first("first@recibos.test");
+  assert.equal(cache.peek(key), "second@recibos.test", "answers out of order keep the one that began later");
+});
+
+test("a write's answer outranks a read that began before it, and not one that began after it", async () => {
+  const { createReadCache, readKey, businessScope } = await import("@/lib/read-cache");
+  const cache = createReadCache();
+  const key = readKey(businessScope(A.grant_id), null, ["profile", "business-1"]);
+  const before = cache.begin<string>(key);
+  cache.put(key, "saved");
+  before("read before the save");
+  assert.equal(cache.peek(key), "saved");
+  const after = cache.begin<string>(key);
+  after("read after the save");
+  assert.equal(cache.peek(key), "read after the save");
+});
+
 test("sign-out empties the cache", async () => {
   const { createReadCache, readKey, businessScope } = await import("@/lib/read-cache");
   const { invalidateBrowserAuth } = await import("@/lib/browser-auth-generation");
