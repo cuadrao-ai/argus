@@ -77,7 +77,7 @@ from argus.domain.business.document_type import (
     resolved_document_type,
     typed_facts,
 )
-from argus.domain.business.fiscal_identity import normalized_ncf, printed_ncf
+from argus.domain.business.fiscal_identity import normalized_ncf, printed_ncf, printed_rnc
 from argus.domain.business.purchase_review import (
     amount_is_derived,
     apply_payment_split,
@@ -838,6 +838,14 @@ def _printed(value: str | None) -> str | None:
     return (value or "").strip() or None
 
 
+def _printed_tax_id(value: str | None) -> str | None:
+    """The tax id a read printed for one side, without label or note text.
+    These are the digits ``fiscal_facts_from_receipt`` saves as the RNC."""
+
+    printed = _printed(value)
+    return None if printed is None else printed_rnc(printed)
+
+
 #: The origins of a value the read gave, which a later rule over the read may
 #: replace; any other value a person or a match settled.
 _READ_ORIGINS = (None, "extracted", "qr_decoded")
@@ -847,14 +855,17 @@ def _parties(batch: ExtractionBatch) -> tuple[Party, Party]:
     """The document's issuer and buyer as one stored read gives them, the one
     source for a first read and for a type change. The issuer's name is the
     purchase row's, else the receipt's; each side's RNC is the QR's when it
-    states one, else the one printed."""
+    states one, else the one printed, as the record saves it."""
 
     receipt, qr = batch.receipt, batch.dgii_qr
     return (
-        Party(_issuer_name(batch), issuer_tax_id(qr, receipt.rnc if receipt else None)),
+        Party(
+            _issuer_name(batch),
+            issuer_tax_id(qr, _printed_tax_id(receipt.rnc) if receipt else None),
+        ),
         Party(
             _printed(receipt.buyer_name) if receipt else None,
-            buyer_tax_id(qr, _printed(receipt.buyer_rnc) if receipt else None),
+            buyer_tax_id(qr, _printed_tax_id(receipt.buyer_rnc) if receipt else None),
         ),
     )
 

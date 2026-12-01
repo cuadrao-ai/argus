@@ -345,6 +345,63 @@ def test_the_qr_buyer_wins_over_the_printed_buyer(business):  # noqa: ANN001
     )
 
 
+@pytest.mark.parametrize(
+    "retyped", [False, True], ids=["named Venta", "retyped to Venta"]
+)
+def test_a_labeled_business_rnc_as_buyer_falls_back_to_the_supplier(business, retyped):  # noqa: ANN001
+    """The read keeps the label printed by the buyer's RNC. With no QR, the
+    side rule sees the digits the record saves. The Business printed as buyer
+    is never the client, so the Venta names its issuer and that RNC."""
+
+    _, _, own_name = business
+    supplier = fake.company()
+    result = _read(
+        business,
+        issuer=(supplier, SUPPLIER_RNC),
+        buyer=(own_name, f"RNC Cliente: {BUSINESS_RNC}"),
+        named=None if retyped else "venta",
+    )
+    assert result.outcome == "applied", result
+    if retyped:
+        _retype(business, result.draft_id, "venta")
+    assert _saved(business, result.draft_id) == (
+        "venta",
+        False,
+        ("known", supplier),
+        ("known", SUPPLIER_RNC, "extracted"),
+    )
+
+
+def test_a_labeled_business_rnc_as_issuer_reads_as_a_venta(business):  # noqa: ANN001
+    _, _, own_name = business
+    result = _read(business, issuer=(own_name, f"RNC: {BUSINESS_RNC}"))
+    assert result.outcome == "applied", result
+    kind, detected, name, rnc = _saved(business, result.draft_id)
+    assert (kind, detected, name, rnc[:2]) == (
+        "venta",
+        True,
+        ("unknown", None),
+        ("unknown", None),
+    )
+
+
+def test_a_labeled_client_rnc_fills_the_client(business):  # noqa: ANN001
+    _, _, own_name = business
+    client = fake.company()
+    result = _read(
+        business,
+        issuer=(own_name, f"RNC: {BUSINESS_RNC}"),
+        buyer=(client, f"RNC Cliente: {CLIENT_RNC}"),
+    )
+    assert result.outcome == "applied", result
+    assert _saved(business, result.draft_id) == (
+        "venta",
+        True,
+        ("known", client),
+        ("known", CLIENT_RNC, "extracted"),
+    )
+
+
 def test_a_persons_client_name_and_rnc_stay_over_a_later_read(business):  # noqa: ANN001
     service, context, own_name = business
     first = _read(business, issuer=(own_name, BUSINESS_RNC), buyer=(None, CLIENT_RNC))
