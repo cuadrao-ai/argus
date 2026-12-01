@@ -290,7 +290,8 @@ test("a read that passed its deadline says the read did not finish, why, and rea
   }
 });
 
-const owner: GrantedSpace = { ...client, role: "owner", capabilities: ["read", "prepare", "approve"] };
+const owner: GrantedSpace = { ...client, role: "owner", business_role: "owner", capabilities: ["read", "prepare", "approve"], permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"] };
+const admin: GrantedSpace = { ...client, business_role: "admin", capabilities: ["read", "prepare", "approve"], permissions: ["read", "prepare", "approve", "manage", "download", "export"] };
 
 /** A failed read opened by the owner, with the server's delete answer and a recording delete. */
 async function openFailed(state: Partial<ReceiptDetail>, chosen: GrantedSpace = owner, overrides: Partial<BusinessDataSource> = {}) {
@@ -352,6 +353,14 @@ test("a grant without approval can retry an interrupted read and cannot link it 
     await page.act(async () => page.button("Leer de nuevo")!.click());
     await page.settle();
     assert.deepEqual(readRequests, [`prepare:${id}`]);
+  } finally { await page.close(); }
+});
+
+test("an Admin, who approves but may not move a link, is not offered Vincular or told to use it", async () => {
+  const { page, notice, labels } = await openFailed(interruptedBinding, admin);
+  try {
+    assert.deepEqual(labels(), ["Leer de nuevo"]);
+    assert.doesNotMatch(notice().textContent ?? "", /El acceso que preparó este recibo ya no es válido/);
   } finally { await page.close(); }
 });
 

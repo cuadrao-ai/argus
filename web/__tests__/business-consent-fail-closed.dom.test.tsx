@@ -31,7 +31,7 @@ function context(source: BusinessDataSource, inbox: ReceiptSummary[] = []): Busi
     source,
     records: { workspace: null, workspaceGrant: null, overview: null, inbox, notes: [], notesTruncated: false, emails: [], error: false },
     spaces: [],
-    chosen: { space_id: "own", grant_id: "own", name: "Colmado", role: "owner", capabilities: ["prepare", "approve"], access_seen: true },
+    chosen: { space_id: "own", grant_id: "own", name: "Colmado", role: "owner", capabilities: ["prepare", "approve"], permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], access_seen: true },
     chooseBusiness: () => {},
     markAccessSeen: async () => {},
     revision: 0,
