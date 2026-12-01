@@ -528,7 +528,8 @@ into `codex/private-alpha-next`.
   sends the local date, not the UTC date, near midnight; plus
   `tests/agent_runtime/test_calculated_answer.py::test_ask_order_requests_one_field_at_a_time`;
   web test for the field-specific ask key; `test_web_fixture.py`,
-  `test_calculation_driving_inputs.py`, `test_calculation_kernels.py` green.
+  `test_calculation_driving_inputs.py` green. The former rerun kernel check
+  was retired with the rerun adapter.
 - Gate: E6 plus Priya's eval check and Codex re-review (money math, B8),
   AND model-facing text: the declaration description and domain lines are
   rendered into the list the interpreter reads

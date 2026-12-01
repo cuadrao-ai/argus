@@ -1139,7 +1139,7 @@ calculations. Do not restate that inventory here: names, count, and modules
 belong to that owner. Each registered calculation is local, never confirmed,
 and recomputes in process through its own compute function. CI derives the
 live set from the same owner (for example
-`tests/test_calculation_kernels.py` parametrizes over
+`tests/domain/calculations/test_web_fixture.py` reads
 `get_calculation_declarations()`), so a new registration cannot leave a
 hand-maintained doc table behind.
 

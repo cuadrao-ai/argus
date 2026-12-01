@@ -494,8 +494,13 @@ def test_history_pool_bounds_connections_and_statement_timeout(
         "postgresql://history-pool/argus"
     )
 
-    assert captured["min_size"] == 0
+    assert captured["min_size"] == 1
     assert captured["max_size"] == postgres_history_reader._HISTORY_POOL_SIZE
+    assert captured["max_lifetime"] == 3600
+    assert captured["kwargs"]["keepalives"] == 1
+    assert captured["kwargs"]["keepalives_idle"] == 60
+    assert captured["kwargs"]["keepalives_interval"] == 10
+    assert captured["kwargs"]["keepalives_count"] == 3
     assert (
         f"statement_timeout={postgres_history_reader._HISTORY_STATEMENT_TIMEOUT_MS}"
         in captured["kwargs"]["options"]

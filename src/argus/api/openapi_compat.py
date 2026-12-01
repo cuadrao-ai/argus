@@ -29,6 +29,7 @@ from argus.api.ops_contract import (
     ACCESS_REQUEST_APPROVE_PATH,
     REQUESTED_SIGNUP_DENIAL_PATH,
 )
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS
 from argus.domain.brand import BRAND_NAME
 
 API_PREFIX = "/api/v1"
@@ -71,6 +72,18 @@ _AUTH_SESSION_UNAVAILABLE_COMPONENT = {
             },
         }
     },
+}
+
+_SERVER_TIMING_HEADER = {
+    "description": (
+        "On every response except `GET /health`. Durations in milliseconds, "
+        f"nothing else: `{AUTH}` is the sign-in check, with "
+        + ", ".join(f"`{step}`" for step in AUTH_STEPS)
+        + f" for the steps that ran; `{APP}` is the time to the response "
+        f"headers minus `{AUTH}`."
+    ),
+    "schema": {"type": "string"},
+    "example": f"{AUTH};dur=83.2, {AUTH_STEPS[1]};dur=50.1, {APP};dur=41.9",
 }
 
 HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
@@ -139,6 +152,9 @@ def customize_openapi_document(document: dict[str, Any]) -> dict[str, Any]:
     if amount is not None:
         amount["description"] = _CREATE_ACCOUNT_AMOUNT
     schemas["Error"] = copy.deepcopy(ERROR_COMPONENT)
+    spec["components"].setdefault("headers", {})["Server-Timing"] = copy.deepcopy(
+        _SERVER_TIMING_HEADER
+    )
     responses_components = spec["components"].setdefault("responses", {})
     responses_components["AuthSessionVerificationUnavailable"] = copy.deepcopy(
         _AUTH_SESSION_UNAVAILABLE_COMPONENT

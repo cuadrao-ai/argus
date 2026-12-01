@@ -24,6 +24,9 @@ _HISTORY_CONNECT_TIMEOUT_SECONDS = 2
 _HISTORY_ACQUIRE_TIMEOUT_SECONDS = 2.0
 _HISTORY_STATEMENT_TIMEOUT_MS = 2_000
 _HISTORY_POOL_SIZE = SESSION_POOL_MAX
+# One connection stays open, so a request after a pause does not wait for a new one.
+_HISTORY_POOL_MIN_SIZE = 1
+_HISTORY_MAX_LIFETIME_SECONDS = 3_600
 
 
 class HistoryCursorError(ValueError):
@@ -565,9 +568,15 @@ def history_reader_for_database_url(database_url: str) -> PostgresHistoryReader:
             "autocommit": True,
             "connect_timeout": _HISTORY_CONNECT_TIMEOUT_SECONDS,
             "options": f"-c statement_timeout={_HISTORY_STATEMENT_TIMEOUT_MS}",
+            # A dropped idle connection fails fast instead of hanging.
+            "keepalives": 1,
+            "keepalives_idle": 60,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
         },
-        min_size=0,
+        min_size=_HISTORY_POOL_MIN_SIZE,
         max_size=_HISTORY_POOL_SIZE,
+        max_lifetime=_HISTORY_MAX_LIFETIME_SECONDS,
         open=True,
         timeout=_HISTORY_ACQUIRE_TIMEOUT_SECONDS,
         name="argus-history",
