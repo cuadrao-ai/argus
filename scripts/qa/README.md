@@ -7,10 +7,16 @@ blocked from production by `assert-nonprod-target.sh`.
 ## Setup
 
 ```bash
+poetry run python scripts/qa/local_signing_key.py  # once: the stack's ES256 key
 supabase start -x vector,edge-runtime,imgproxy   # once per machine boot
 supabase db reset --local                        # migrations from zero + seed
 bash scripts/qa/write-local-env.sh               # untracked .env + web/.env.local
 ```
+
+The API checks sign-in tokens against the stack's published key and refuses
+HS256 tokens, so the stack must sign with the ES256 key in the untracked
+`supabase/signing_keys.json`. A stack started before that file existed signs
+HS256: write the key, then run `supabase stop` and `supabase start` again.
 
 New worktrees have no shared env links. For credentials, set
 `CUADRAO_LOCAL_ENV_STORE=/absolute/path/local-secrets.env` before setup or a QA
