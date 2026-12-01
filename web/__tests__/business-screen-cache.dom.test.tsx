@@ -7,6 +7,7 @@ import type { BusinessDataSource } from "@/components/business-app/business-data
 import type { ChatShellBridge } from "@/components/chat/ChatWorkspace";
 import type { GrantedSpace } from "@/lib/business-api";
 import spanish from "@/public/locales/es-419/common.json";
+import reportAnswer from "@/test-fixtures/records-default-report-answer.json";
 
 mock.module("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -29,14 +30,14 @@ afterAll(async () => {
 });
 
 const A = { space_id: "9b0c3d2e-5a41-4f6e-8d7c-1a2b3c4d5e6f", grant_id: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", name: "Colmado Uno", role: "owner", capabilities: ["read"], permissions: ["read"], access_seen: true } satisfies GrantedSpace;
-const B: GrantedSpace = { ...A, space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", name: "Taller Dos" };
+const B = { ...A, space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", name: "Taller Dos" } satisfies GrantedSpace;
 const UPLOADED = spanish.business.activity_feed.actions.receipt_upload;
 const ACCEPTED = spanish.business.activity_feed.actions.approve_expense;
 const shell = { currentView: "workspace", memberId: "actor", isBelowTablet: false, showWorkspace() {}, newChat() {}, prepareQuestion() {} } as unknown as ChatShellBridge;
 const settleTurn = () => new Promise(resolve => setTimeout(resolve, 10));
 
 /** What one commit of the workspace drew. */
-type Frame = { activityLoading: boolean; activityRows: number; receptionTitles: string[] };
+type Frame = { activityLoading: boolean; activityRows: number; receptionTitles: string[]; recordsLoading: boolean; recordsAnswered: boolean };
 
 /** The live workspace over a synthetic server. Each route counts its requests; a held route answers when released. */
 async function mount(start: string) {
@@ -68,8 +69,13 @@ async function mount(start: string) {
   };
   const asked = new Map<string, number>();
   const held = new Map<string, () => void>();
-  const answer = (path: string, grant: string | null): Response => {
+  const answer = (path: string, grant: string | null, body: string | null): Response => {
     if (server.refused === path) return Response.json({ code: "business_grant_not_live" }, { status: 403 });
+    if (path === "reports/query") {
+      const asked = JSON.parse(body ?? "{}") as { page: number; page_size: number };
+      return Response.json({ ...reportAnswer, page: asked.page, page_size: asked.page_size });
+    }
+    if (path === "report-views") return Response.json([]);
     if (path === "receipts") return Response.json({
       ...receipts, activity: noneReading, version: server.version,
       items: receipts.items.map(row => ({ ...row, title: grant === B.grant_id ? B.name : A.name })),
@@ -87,10 +93,11 @@ async function mount(start: string) {
     const route = [path, endpoint.searchParams.get("view")].filter(Boolean).join("/");
     const grant = new Headers(options?.headers).get("X-Business-Grant");
     asked.set(route, (asked.get(route) ?? 0) + 1);
+    const body = typeof options?.body === "string" ? options.body : null;
     const wait = held.get(route);
-    if (!wait) return answer(path, grant);
+    if (!wait) return answer(path, grant, body);
     held.delete(route);
-    return new Promise<Response>(resolve => { wait(); held.set(`${route}:release`, () => resolve(answer(path, grant))); });
+    return new Promise<Response>(resolve => { wait(); held.set(`${route}:release`, () => resolve(answer(path, grant, body))); });
   }) as typeof fetch;
   let context: BusinessContextValue | null = null;
   const frames: Frame[] = [];
@@ -100,6 +107,8 @@ async function mount(start: string) {
     activityLoading: !!host.querySelector('[data-testid="activity-loading"]'),
     activityRows: (host.textContent?.split(UPLOADED).length ?? 1) - 1 + (host.textContent?.split(ACCEPTED).length ?? 1) - 1,
     receptionTitles: [...host.querySelectorAll('[data-testid="reception-row"]')].map(row => row.textContent ?? ""),
+    recordsLoading: !!host.querySelector('[data-testid="transacciones-loading"]'),
+    recordsAnswered: !!host.querySelector('[data-testid="records-overview-preview"]') && !host.querySelector('[data-testid="transacciones-loading"]'),
   });
   function Screen() {
     context = useBusiness();
@@ -151,6 +160,21 @@ test("Actividad shown again draws its last rows with no loading frame and asks t
   await page.settle(() => page.host.textContent?.includes(ACCEPTED) === true);
   assert.equal(page.host.textContent?.includes(UPLOADED), false, "the quiet answer replaces the kept rows");
   assert.equal(page.asked("activity") - before, 1);
+});
+
+test("Registros shown again draws its last answer with no loading frame and asks the server once, quietly", async () => {
+  const page = await mount("/biz?view=transactions");
+  await page.settle(() => page.draw().recordsAnswered);
+  await page.open({ kind: "overview" });
+  const before = page.asked("reports/query");
+  const release = page.hold("reports/query");
+  page.frames.length = 0;
+  await page.open({ kind: "transactions" });
+  assert.equal(page.frames.filter(frame => frame.recordsLoading).length, 0, "no loading frame on the way back");
+  assert.equal(page.draw().recordsAnswered, true);
+  assert.equal(page.asked("reports/query") - before, 1);
+  await release();
+  await page.settle(() => page.draw().recordsAnswered);
 });
 
 test("the Bandeja shown again keeps its rows while the list version holds, and reads once, quietly, after it moved", async () => {

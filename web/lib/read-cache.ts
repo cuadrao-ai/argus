@@ -74,6 +74,25 @@ export function createReadCache(): ReadCache {
   };
 }
 
+type Parts = readonly ReadKeyPart[];
+/** The cache as one screen sees it: its scope is already chosen, so a key is only the request's own parts. */
+export type ScreenCache = Readonly<{
+  kept: <T>(parts: Parts) => T | undefined;
+  begin: <T>(parts: Parts) => (value: T) => void;
+  put: <T>(parts: Parts, value: T) => void;
+  forget: (parts: Parts) => void;
+}>;
+
+export function screenCache(cache: ReadCache, scope: string, source: object | null): ScreenCache {
+  const key = (parts: Parts) => readKey(scope, source, parts);
+  return {
+    kept: (parts) => cache.peek(key(parts)),
+    begin: (parts) => cache.begin(key(parts)),
+    put: (parts, value) => cache.put(key(parts), value),
+    forget: (parts) => cache.forget(key(parts)),
+  };
+}
+
 /** Outside a workspace nothing is kept: each screen reads as it mounts. */
 export const NO_READ_CACHE: ReadCache = {
   peek: () => undefined,

@@ -1,13 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
-import { createBusinessReportController, type ReportingTransport } from "@/lib/business-reporting-wire";
+import { createBusinessReportController, liveReportingTransport, type ReportingTransport } from "@/lib/business-reporting-wire";
 import type { ReportRequest, ReportScope } from "@/lib/business-reports-api";
+import { businessScope, screenCache } from "@/lib/read-cache";
+import { ReadCacheContext } from "../read-cache-context";
 
 export function useBusinessReport(scope: ReportScope, initial?: ReportRequest, transport?: ReportingTransport) {
   const { userId, businessId, grantId } = scope;
-  const controller = useMemo(() => createBusinessReportController({ userId, businessId, grantId }, initial, transport), [userId, businessId, grantId, initial, transport]);
+  // The report keeps answers for the grant it belongs to; a switch revokes it rather than starting another.
+  const readCache = useContext(ReadCacheContext);
+  const cache = useMemo(() => screenCache(readCache, businessScope(grantId), transport ?? liveReportingTransport), [readCache, grantId, transport]);
+  const controller = useMemo(() => createBusinessReportController({ userId, businessId, grantId }, initial, transport, cache), [userId, businessId, grantId, initial, transport, cache]);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   useEffect(() => {
     void controller.load();

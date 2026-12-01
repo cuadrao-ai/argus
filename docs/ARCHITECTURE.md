@@ -328,6 +328,32 @@ Sources checked September 28, 2026: [xAI voice APIs](https://docs.x.ai/developer
 - Settings/preferences
 - Local UI state
 
+## Web data cache
+
+The Business web app keeps one read cache per signed-in person and browser
+session. `web/lib/read-cache.ts` owns it. The workspace provider in
+`web/components/business-app/BusinessWorkspace.tsx` makes it and hands it to
+the screens. No screen keeps its own copy of server data between visits.
+
+- **Key.** Each key starts with its scope: the chosen Business's grant, or the
+  person for what follows no Business (the WhatsApp link and its held files).
+  The data source the screen reads through comes next, so sample data never
+  answers for live data. The rest is the request's own parts: period, filters,
+  page, and the language where the answer depends on it.
+- **Clearing.** The cache keeps nothing once the browser session changes (sign
+  out, another account). It empties when the workspace loses access to a
+  Business or shows a closed one. Every write ends in the workspace's `reload`,
+  which drops what the chosen Business kept before the write. A write keeps its
+  own answer after that drop.
+- **Freshness.** A screen shown again draws what it kept at once and asks the
+  server again quietly; the answer replaces what it drew. The Bandeja follows
+  the receipts change check instead: while the list version it kept is the one
+  the workspace holds, it is not read again. Kept money and statuses are never
+  final: the backend's answer replaces them, and a failed answer shows the
+  screen's usual failure.
+- **Off features.** A switched-off feature reads nothing and draws nothing it
+  kept.
+
 # 6. Backend API Architecture
 
 ## Primary Role

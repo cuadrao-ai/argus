@@ -13,6 +13,8 @@ import { useReceivingChannels } from "./business-context";
 import { useBusiness } from "./BusinessWorkspace";
 import { useRecordTray } from "./record-tray";
 import { POLL_MS, POLLS } from "./useEmailDeliveries";
+import { EMAIL_INTAKE } from "./useForwardAddress";
+import { useBusinessCache } from "./read-cache-context";
 import { savedUnread, savedUnreadLine } from "./ReceiptReadNotice";
 import { formatBusinessName, formatDate, formatRelativeTime } from "./business-format";
 import { Settle } from "./business-skeletons";
@@ -107,17 +109,23 @@ function AvailableBusinessEmailAddress() {
   const { source, revision, reload, chosen } = useBusiness();
   const preview = useReceptionPreview(chosen?.space_id ?? "");
   const localPreview = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true";
-  const [intake, setIntake] = useState<Load<BusinessEmailIntake>>({ status: "loading" });
+  const cache = useBusinessCache(source);
+  // Shown again, the address draws as kept while it is read again; a reload no longer blanks it.
+  const [intake, setIntake] = useState<Load<BusinessEmailIntake>>(() => {
+    const kept = cache.kept<BusinessEmailIntake>(EMAIL_INTAKE);
+    return kept ? { status: "ready", data: kept } : { status: "loading" };
+  });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
-    setIntake({ status: "loading" });
-    source.emailIntake().then((data) => { if (current) setIntake({ status: "ready", data }); }).catch(() => { if (current) setIntake({ status: "error" }); });
+    setIntake((shown) => shown.status === "ready" ? shown : { status: "loading" });
+    const keep = cache.begin<BusinessEmailIntake>(EMAIL_INTAKE);
+    source.emailIntake().then((data) => { keep(data); if (current) setIntake({ status: "ready", data }); }).catch(() => { if (current) setIntake({ status: "error" }); });
     return () => { current = false; };
-  }, [source, revision, attempt]);
+  }, [source, revision, attempt, cache]);
   const defaultAddress = intake.status === "ready" ? businessReceivingAddress(intake.data) : null;
   const displayed = localPreview && defaultAddress && preview.address && intake.status === "ready" ? {...intake,data:{...intake.data,receiving_address:preview.address}} : intake;
-  return <><EmailAddressSection intake={displayed} onRetry={() => setAttempt((value) => value + 1)} onActivated={(next) => { setIntake({ status: "ready", data: next }); reload(); }} />{localPreview && defaultAddress && chosen ? <BusinessEmailAliasPreview key={chosen.space_id} businessId={chosen.space_id} businessName={chosen.name} defaultAddress={defaultAddress} canEdit={canManageBusiness(chosen)} /> : null}</>;
+  return <><EmailAddressSection intake={displayed} onRetry={() => setAttempt((value) => value + 1)} onActivated={(next) => { reload(); cache.put(EMAIL_INTAKE, next); setIntake({ status: "ready", data: next }); }} />{localPreview && defaultAddress && chosen ? <BusinessEmailAliasPreview key={chosen.space_id} businessId={chosen.space_id} businessName={chosen.name} defaultAddress={defaultAddress} canEdit={canManageBusiness(chosen)} /> : null}</>;
 }
 
 /** One received email: subject and where it stands, then who sent it, when, and how many files. */

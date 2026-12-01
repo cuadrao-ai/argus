@@ -1453,6 +1453,8 @@ so nothing moves when data arrives.
 - Each main block carries `data-surface-block` on the component both views share.
   `web/__tests__/surface-loading-parity.dom.test.tsx` fails when a covered surface's
   loading view has a missing, extra or reordered block.
+- A surface shown again draws what it last showed, with no loading view, while it
+  is read again. The [web data cache](../../../docs/ARCHITECTURE.md#web-data-cache) owns this.
 
 ### Entry into Home
 
