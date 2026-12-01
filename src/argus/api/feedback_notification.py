@@ -7,6 +7,7 @@ from typing import Any
 
 from loguru import logger
 
+from argus.domain.brand import BRAND_NAME
 from argus.domain.resend_email import SUPPORT_EMAIL_ADDRESS, send_resend_email
 from argus.domain.store import utcnow
 
@@ -41,7 +42,7 @@ def build_feedback_notification(
     context_lines = [f"  {key}: {_context_text(value)}" for key, value in context.items()]
     plain_text = "\n".join(
         [
-            "New feedback was submitted in Argus.",
+            f"New feedback was submitted in {BRAND_NAME}.",
             "",
             f"Type: {feedback_type}",
             f"Account: {account_kind}",
@@ -56,7 +57,7 @@ def build_feedback_notification(
         ]
     )
     return FeedbackNotification(
-        subject=f"Argus feedback ({feedback_type}): {excerpt}",
+        subject=f"{BRAND_NAME} feedback ({feedback_type}): {excerpt}",
         plain_text=plain_text,
         html=(
             '<pre style="font-family:Arial,Helvetica,sans-serif;'

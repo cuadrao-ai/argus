@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from argus.domain.brand import BRAND_NAME
 from argus.memory.contracts import (
     ConfirmationResult,
     MemoryCandidate,
@@ -133,7 +134,9 @@ class MemoryServiceConfig(BaseModel):
     candidate_ttl: timedelta = Field(default=timedelta(days=1), gt=timedelta(0))
 
 
-SAVED_DECISION_FUTURE_BENEFIT = "Argus can revisit and compare this saved decision later."
+SAVED_DECISION_FUTURE_BENEFIT = (
+    f"{BRAND_NAME} can revisit and compare this saved decision later."
+)
 
 
 def _utc_now() -> datetime:
