@@ -9,6 +9,7 @@ import { primaryButtonClass, secondaryButtonClass } from "@/components/business-
 import { CHANNEL_ICON } from "@/components/business-app/foundation/channel-icons";
 import SettingsSurface, { useInSettingsWindow, useSettingsStep } from "@/components/settings/SettingsSurface";
 import WhatsAppHeldFiles from "./WhatsAppHeldFiles";
+import { usePersonCache } from "@/components/business-app/read-cache-context";
 import CopyCodeButton from "@/components/settings/CopyCodeButton";
 import { normalizeEnabledLanguage, type ArgusLanguage } from "@/lib/language-features";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -161,6 +162,8 @@ function WhatsAppLinkedDetails({ status, heldRow }: { status: WhatsAppLinkStatus
 }
 
 type Frame = { onClose: () => void; onBack?: () => void; backLabel?: string };
+/** The link's state depends on the language its disclosure is written in. */
+const keptLink = (language: ArgusLanguage) => ["whatsapp-link", language];
 type Issued = { code: WhatsAppLinkCode; seconds: number; expired: boolean; language: ArgusLanguage; token: string };
 const remaining = (expires: string) => Math.max(0, Math.ceil((Date.parse(expires) - Date.now()) / 1000));
 
@@ -170,7 +173,12 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const inWindow = useInSettingsWindow();
   const business = useContext(BusinessContext);
   const language = normalizeEnabledLanguage(i18n.resolvedLanguage);
-  const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(null);
+  const cache = usePersonCache();
+  const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(() => {
+    const kept = cache.kept<WhatsAppLinkStatus>(keptLink(language));
+    return kept ? { language, status: kept } : null;
+  });
+  useEffect(() => { if (answer) cache.put(keptLink(answer.language), answer.status); }, [cache, answer]);
   const status = answer?.language === language ? answer.status : null;
   const [refresh, setRefresh] = useState(0);
   const [listOpen, setListOpen] = useState(heldFiles);
@@ -216,11 +224,11 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     }).catch((error) => {
       if (request.signal.aborted) return;
       const failure = whatsAppLinkProblem(error);
-      if (failure === "unavailable") closeUnavailable();
+      if (failure === "unavailable") { cache.forget(keptLink(language)); closeUnavailable(); }
       else setProblem(failure);
     });
     return () => request.abort();
-  }, [language, refresh]);
+  }, [language, refresh, cache]);
 
   useEffect(() => {
     if (!code) return;
@@ -275,6 +283,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
       const failure = whatsAppLinkProblem(error);
       setProblem(failure);
       if (failure === "stale") {
+        cache.forget(keptLink(language));
         setAnswer(null);
         setRefresh((value) => value + 1);
       }
@@ -287,6 +296,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     setBusy(true);
     try {
       await unlinkWhatsApp();
+      cache.drop();
       setConfirmUnlink(false);
       setAnswer(null);
       setRefresh((value) => value + 1);

@@ -23,6 +23,9 @@ import { useReceivingChannels } from "./business-context";
 import { quietButtonClass } from "./business-ui";
 import { RowAction, RowTextAction } from "./foundation/RowAction";
 import { ATTENTION_INK, FOCUS_RING } from "./foundation/presentation";
+import { useBusinessCache } from "./read-cache-context";
+
+const SENDERS = ["email-senders"];
 
 const copy = (key: string) => `business.reception.senders.${key}`;
 
@@ -87,11 +90,15 @@ function AvailableEmailSenders({ client }: { client?: EmailSenderClient }) {
   const { t } = useTranslation();
   const source = useRef<EmailSenderClient | null>(client ?? null);
   const [attempt, setAttempt] = useState(0);
-  const [items, setItems] = useState<EmailSender[] | null>(null);
+  const cache = useBusinessCache(liveEmailSenderClient);
+  const [liveList] = useState(() => !client && !emailSendersUseStub());
+  const [items, setItems] = useState<EmailSender[] | null>(() => liveList ? cache.kept<EmailSender[]>(SENDERS) ?? null : null);
+  useEffect(() => { if (liveList && items) cache.put(SENDERS, items); }, [cache, liveList, items]);
   const [failure, setFailure] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
+  const listing = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!source.current) {
@@ -102,6 +109,7 @@ function AvailableEmailSenders({ client }: { client?: EmailSenderClient }) {
     const active = source.current;
     let current = true;
     const controller = new AbortController();
+    listing.current = controller;
     setFailure(false);
     void active.list(controller.signal).then(
       (next) => { if (current) setItems(next); },
@@ -112,6 +120,8 @@ function AvailableEmailSenders({ client }: { client?: EmailSenderClient }) {
 
   const change = async (sender: EmailSenderView, status: EmailSenderUpdate["status"]) => {
     if (refused || busyId || !source.current) return;
+    // A change made on the kept list outranks the read still out.
+    listing.current?.abort();
     setBusyId(sender.id);
     setRowError(null);
     try {

@@ -11,6 +11,7 @@ import type { RecordsSort } from "@/components/business-app/transacciones/record
 import type { ReportSort } from "./business-reports-api";
 import type { RecordsViewPreferences } from "@/components/business-app/transacciones/records-view-preferences";
 import { DENSITIES, DENSITY_ROW_PX } from "@/components/business-app/transacciones/table-density";
+import { NO_SCREEN_CACHE, type ScreenCache } from "./read-cache";
 
 /** The report API's sort prefixes differ from its column keys. */
 const REPORT_SORT_PREFIX = { date: "date", counterparty: "name", gross_amount: "amount" } as const satisfies Record<RecordsSort["key"], string>;
@@ -84,9 +85,19 @@ export type ReportingTransport = {
 };
 export const liveReportingTransport: ReportingTransport = { query: queryBusinessReport, exportPreview: previewRecordsExport, exportFile: downloadRecordsExport, listViews: listBusinessReportViews, mutateView: mutateBusinessReportView };
 
-/** An instance belongs to one person, Business and selected grant. Replace it when any changes. */
-export function createBusinessReportController(scope: ReportScope, initial = defaultReportRequest(), transport: ReportingTransport = liveReportingTransport) {
-  let state: ReportState = { request: reportRequestSchema.parse(initial), load: { kind: "idle" }, views: { kind: "idle" }, viewOperation: { kind: "idle" }, anchor: null, missingAnchor: false };
+/** An answer is kept by what it was asked; the layout the person chose for the table is not part of the question. */
+const keptReport = (request: ReportRequest) => ["report", JSON.stringify({ ...request, presentation: undefined })];
+const KEPT_VIEWS = ["report-views"];
+
+/**
+ * An instance belongs to one person, Business and selected grant. Replace it when any changes. With `cache`, a request
+ * asked before starts from the answer kept for it while it is read again.
+ */
+export function createBusinessReportController(scope: ReportScope, initial = defaultReportRequest(), transport: ReportingTransport = liveReportingTransport, cache: ScreenCache = NO_SCREEN_CACHE) {
+  const request = reportRequestSchema.parse(initial);
+  const keptAnswer = cache.kept<ReportAnswer>(keptReport(request));
+  const keptViews = cache.kept<SavedReportView[]>(KEPT_VIEWS);
+  let state: ReportState = { request, load: keptAnswer ? { kind: "ready", answer: keptAnswer } : { kind: "idle" }, views: keptViews ? { kind: "ready", items: keptViews } : { kind: "idle" }, viewOperation: { kind: "idle" }, anchor: null, missingAnchor: false };
   const listeners = new Set<() => void>();
   let generation = 0;
   let queryVersion = 0;
@@ -127,6 +138,8 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       if (abort.signal.aborted || currentGeneration !== generation) return { kind: "failed", problem: { kind: "access", code: "business_report_scope_changed" } };
       const existing = state.views.kind === "ready" ? state.views.items : [];
       const items = snapshot.kind === "delete" ? existing.filter((view) => view.id !== snapshot.id) : saved ? [...existing.filter((view) => view.id !== saved.id), saved] : existing;
+      viewsVersion += 1;
+      cache.put(KEPT_VIEWS, items);
       publish({ views: { kind: "ready", items }, viewOperation: { kind: "done" } });
       return answer(snapshot.key, { kind: "done", view: saved });
     } catch (error) {
@@ -149,11 +162,14 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       queryAbort = abort;
       const version = ++queryVersion;
       const currentGeneration = generation;
-      publish({ request: report, load: { kind: "loading" }, missingAnchor: false });
+      const kept = cache.kept<ReportAnswer>(keptReport(report));
+      const keep = cache.begin<ReportAnswer>(keptReport(report));
+      publish({ request: report, load: kept ? { kind: "ready", answer: kept } : { kind: "loading" }, missingAnchor: false });
       try {
         const answer = await transport.query(scope, report, abort.signal);
         if (abort.signal.aborted || version !== queryVersion || currentGeneration !== generation) return;
         if (answer.page !== report.page || answer.page_size !== report.page_size || answer.items.length > report.page_size) throw new Error("Invalid report page response");
+        keep(answer);
         // A page the records no longer have opens the last one that exists.
         const lastPage = Math.max(1, answer.page_count);
         if (report.page > lastPage) return controller.load({ ...state.request, page: lastPage });
@@ -196,9 +212,11 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       const version = ++queryVersion;
       const currentGeneration = generation;
       const superseded = () => abort.signal.aborted || version !== queryVersion || currentGeneration !== generation || state.request !== report;
+      const keep = cache.begin<ReportAnswer>(keptReport(report));
       try {
         const answer = await transport.query(scope, report, abort.signal);
         if (superseded() || answer.page !== report.page || answer.page_size !== report.page_size || answer.items.length > report.page_size) return null;
+        keep(answer);
         // A page the records no longer have opens the last one that exists.
         if (report.page > Math.max(1, answer.page_count)) { await controller.load({ ...report, page: Math.max(1, answer.page_count) }); return state.load.kind === "ready" ? [] : null; }
         publish({ load: { kind: "ready", answer }, missingAnchor: state.anchor !== null && !answer.items.some((row) => row.row_id === state.anchor) });
@@ -217,10 +235,11 @@ export function createBusinessReportController(scope: ReportScope, initial = def
       const version = ++viewsVersion;
       const abort = new AbortController();
       operations.add(abort);
-      publish({ views: { kind: "loading" } });
+      const keep = cache.begin<SavedReportView[]>(KEPT_VIEWS);
+      if (state.views.kind !== "ready") publish({ views: { kind: "loading" } });
       try {
         const items = await transport.listViews(scope, abort.signal);
-        if (!abort.signal.aborted && generation === currentGeneration && version === viewsVersion) publish({ views: { kind: "ready", items } });
+        if (!abort.signal.aborted && generation === currentGeneration && version === viewsVersion) { keep(items); publish({ views: { kind: "ready", items } }); }
       } catch (error) {
         if (abort.signal.aborted || generation !== currentGeneration || version !== viewsVersion) return;
         const problem = reportFailure(error);

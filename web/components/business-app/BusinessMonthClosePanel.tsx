@@ -47,6 +47,8 @@ import { MonthCurrencyMenu } from "./MonthCurrencyMenu";
 import moneyCard from "./month-close-money.module.css";
 import { previewOpenItems } from "./inicio/money-preview";
 import { HomeMonthCard } from "./inicio/HomeMonthCard";
+import { useBusinessCache } from "./read-cache-context";
+import { NO_SCREEN_CACHE } from "@/lib/read-cache";
 
 const monthArrowClass =
   "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-black/70 transition-colors hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cuadrao-green)]/40 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent dark:text-white/70 dark:hover:bg-white/5";
@@ -63,6 +65,8 @@ const LATENESS_TONE: Record<Lateness["tone"], string> = {
   upcoming: "bg-black/[0.05] text-[#56635e] dark:bg-white/[0.08] dark:text-white/75",
 };
 type PreviewHold = "loading" | "empty" | "error";
+const OPEN_ITEMS = ["open-items"];
+const monthKept = (month: string | null) => ["month-close", month ?? "current"];
 
 function previewHold(): PreviewHold | null {
   if (typeof window === "undefined") return null;
@@ -312,17 +316,22 @@ function BusinessMonthCloseContent({
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const [seed] = useState(() => currentMonthKey(now ?? new Date()));
   const preview = previewHold();
+  // A design preview keeps nothing, so its held states never reach the live answers.
+  const live = useBusinessCache(client);
+  const cache = useMemo(() => (preview ? NO_SCREEN_CACHE : live), [preview, live]);
+  const kept = <T,>(parts: readonly string[]) => (scopeKey === null ? undefined : cache.kept<T>(parts));
+  const [first] = useState(() => ({ month: kept<MonthCloseSnapshot>(monthKept(null)), open: settlement ? kept<OpenItems>(OPEN_ITEMS) : undefined }));
   // Null follows the server's current month; a month the person chose stays chosen.
   const [month, setMonth] = useState<string | null>(null);
   // The server's current month, known once the first month arrives.
-  const [currentMonth, setCurrentMonth] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<MonthCloseSnapshot | null>(null);
-  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [currentMonth, setCurrentMonth] = useState<string | null>(() => first.month ? first.month.today?.slice(0, 7) ?? seed : null);
+  const [snapshot, setSnapshot] = useState<MonthCloseSnapshot | null>(first.month ?? null);
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">(first.month ? "ready" : "loading");
   const [reference, setReference] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const [openItems, setOpenItems] = useState<OpenItems | null>(null);
-  const [openPhase, setOpenPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [openItems, setOpenItems] = useState<OpenItems | null>(first.open ? previewOpenItems(first.open) : null);
+  const [openPhase, setOpenPhase] = useState<"loading" | "ready" | "error">(first.open ? "ready" : "loading");
   const [openReference, setOpenReference] = useState<string | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
   const generation = useRef(0);
@@ -331,8 +340,10 @@ function BusinessMonthCloseContent({
   async function readOpenItems(): Promise<void> {
     if (scopeKey === null) return;
     const request = ++openGeneration.current;
+    const keep = cache.begin<OpenItems>(OPEN_ITEMS);
     try {
       const next = await client.openItems(scopeKey);
+      keep(next);
       if (openGeneration.current !== request) return;
       setOpenItems(previewOpenItems(next));
       setOpenPhase("ready");
@@ -351,23 +362,32 @@ function BusinessMonthCloseContent({
       setOpenPhase("ready");
       return;
     }
-    setOpenPhase("loading");
+    const shown = kept<OpenItems>(OPEN_ITEMS);
+    if (shown) setOpenItems(previewOpenItems(shown));
+    setOpenPhase(shown ? "ready" : "loading");
     void readOpenItems();
-    // readOpenItems reads the same client and scope listed here.
+    // readOpenItems and kept read the same cache, client and scope listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, openAttempt, preview, scopeKey, settlement]);
+  }, [cache, client, openAttempt, preview, scopeKey, settlement]);
 
   useEffect(() => {
     const request = ++generation.current;
     const held = preview === "loading" || preview === "error";
-    setPhase(preview === "error" ? "error" : "loading");
+    const shown = kept<MonthCloseSnapshot>(monthKept(month));
+    if (shown) {
+      setSnapshot(shown);
+      if (month === null) setCurrentMonth(shown.today?.slice(0, 7) ?? seed);
+    }
+    setPhase(preview === "error" ? "error" : shown ? "ready" : "loading");
     if (held) {
       setSnapshot(null);
       return;
     }
     if (scopeKey === null) return;
+    const keep = cache.begin<MonthCloseSnapshot>(monthKept(month));
     (month === null ? loadCurrentMonth(client, scopeKey, seed) : client.load(month, scopeKey)).then(
       (next) => {
+        keep(next);
         if (generation.current !== request) return;
         setCurrentMonth(next.today?.slice(0, 7) ?? seed);
         setSnapshot(preview === "empty" ? { ...next, documents: [], figures: [], fiscal_rows: [], not_ready_rows: [] } : next);
@@ -379,7 +399,9 @@ function BusinessMonthCloseContent({
         setPhase("error");
       },
     );
-  }, [attempt, client, month, preview, scopeKey, seed]);
+    // kept reads the cache listed here, for the scope listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt, cache, client, month, preview, scopeKey, seed]);
 
   // The cards show one currency's block at a time; the others stay one choice away, never added in.
   // Settlement off: no document is left to mark, so a block the server does not call final waits on a rate.
