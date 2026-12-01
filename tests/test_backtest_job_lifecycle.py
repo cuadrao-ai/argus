@@ -94,17 +94,9 @@ def test_unknown_states_fail_closed_on_both_sides() -> None:
             assert not _python_reading_of_attach_predicate(status, retryable)
 
 
-def test_every_lifecycle_writer_embeds_the_generated_predicates() -> None:
-    """Source contract: the worker, the API gateway, and the proof task
-    build their lifecycle guards from the generators, never from
-    hand-typed copies. The attach guard must sit on both link writes with
-    no way for a caller to opt out."""
+def test_proof_lifecycle_writer_embeds_the_generated_predicate() -> None:
+    """The surviving proof writer uses the shared guard, not a copy."""
     root = Path(__file__).resolve().parents[1]
-    gateway = (root / "src/argus/domain/supabase_gateway.py").read_text()
-    assert "job_success_write_postgrest_filter" in gateway
-    assert (
-        "job_result_attach_postgrest_filter" in gateway
-    ), "the API gateway's link write must apply the generated attach filter"
     proof = (root / "workflows" / "proof.py").read_text()
     assert (
         "{job_success_write_sql_predicate()}" in proof
