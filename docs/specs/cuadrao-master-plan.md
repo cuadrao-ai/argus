@@ -682,7 +682,7 @@ The server is the real boundary in both flavors. A consumer build that called bu
 - **Known violation:** `agent_runtime/calculation_rows.py` `dollar_rate` converts amounts at Argus's latest close against the dollar, in the frozen Argus web chat only (the market counterfactual row; `docs/API_CONTRACT.md` about L5748). It breaks Lucas's no-conversion rule. Nothing new may build on it, it goes away with the chat retirement, and it isn't a TestFlight blocker.
 
 
-**Perplexity [fact]: Keep. It's wired into the backend, but not into the Cuadrao app yet.** `PERPLEXITY_API_KEY` is read via `domain/research/credentials.py` `perplexity_api_key()`. The research rail (`domain/research/perplexity_agent.py`, `ARGUS_RESEARCH_RAIL_ENABLED=true` on Render) serves the Argus web chat. Memory embeddings reuse the same key (`llm/memory_embedding.py:301`). The iOS Cuadrao chat doesn't call it yet; a separately assigned Cuadrao runtime slice must connect it for finance search. #813 records the delivery sequence, not that implementation.
+**Historical research rail:** the investing-chat research implementation has been retired. The separate memory-embedding credential path and any future finance-search decisions are outside this cleanup.
 
 **AI providers (Lucas, locked Oct 4, 2:20 PM CT, relayed by Yelena).** All three stay behind the server, and none of them writes saved balances.
 - **OpenRouter: Keep**, for the chat models (GPT and Grok) and for vision extraction.
@@ -735,10 +735,10 @@ The server is the real boundary in both flavors. A consumer build that called bu
 | `NEXT_PUBLIC_ARGUS_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_ARGUS_LOCAL_QA_CAPTCHA_TOKEN` | `web/lib/guest-captcha.ts` | Cloudflare | Keep →C | **Not guest-only.** iOS sign-up captcha goes `web/app/auth/native-captcha` → `lib/native-captcha.ts` → `guest-captcha.ts`. Rename the file before the guest deletion PR. |
 | `ARGUS_CAPTCHA_URL` | `NativeAuthConfiguration.swift`, Info.plist | Cloudflare | Keep →C | iOS captcha page URL |
 | **Perplexity** | | | | |
-| `PERPLEXITY_API_KEY` | `domain/research/credentials.py`, `research/search/selection.py`, `llm/memory_embedding.py` | Perplexity | Keep | Finance search (Lucas's Oct 4 lock); Cuadrao runtime integration remains separately assigned (see above) |
-| `ARGUS_RESEARCH_RAIL_ENABLED`, `ARGUS_RESEARCH_BACKGROUND_DEADLINE_SECONDS` | `domain/research/config.py` | Perplexity | Keep →C | Research rail |
+| `PERPLEXITY_API_KEY` | `llm/memory_embedding.py` (retired research readers removed) | Perplexity | Keep | Finance search (Lucas's Oct 4 lock); Cuadrao runtime integration remains separately assigned (see above) |
+| `ARGUS_RESEARCH_RAIL_ENABLED`, `ARGUS_RESEARCH_BACKGROUND_DEADLINE_SECONDS` | (retired research reader) | Perplexity | Historical | Research rail |
 | `ARGUS_REGISTERED_DAILY_RESEARCH_CEILING`, `ARGUS_RESEARCH_GLOBAL_DAILY_CEILING` | `domain/usage_limits.py` | Perplexity | Keep →C | Cost caps |
-| `ARGUS_GROUNDED_DISCOVERY_ENABLED`, `ARGUS_DISCOVERY_{SEARCH_PROVIDER,SEARCH_TIMEOUT_SECONDS,MAX_CANDIDATES,HOURLY_LIMIT,DAILY_LIMIT,GLOBAL_DAILY_CEILING,OPENROUTER_SEARCH_MODEL}` (8) | `domain/research/search/config.py`, `selection.py`, `domain/usage_limits.py` | Perplexity/OpenRouter | Drop (blocked) | Asset discovery for backtests ("5-symbol run cap") |
+| `ARGUS_GROUNDED_DISCOVERY_ENABLED`, `ARGUS_DISCOVERY_{SEARCH_PROVIDER,SEARCH_TIMEOUT_SECONDS,MAX_CANDIDATES,HOURLY_LIMIT,DAILY_LIMIT,GLOBAL_DAILY_CEILING,OPENROUTER_SEARCH_MODEL}` (8) | `domain/usage_limits.py` (retired search readers removed) | Perplexity/OpenRouter | Drop (blocked) | Asset discovery for backtests ("5-symbol run cap") |
 | `NEXT_PUBLIC_RESEARCH_RAIL_ENABLED` | `web/lib/private-alpha-flags.ts` | none | Drop (blocked) | Web chat UI |
 | **OpenRouter** | | | | |
 | `CUADRAO_PROD_OPENROUTER_API_KEY`, `OPENROUTER_API_KEY` (dev) | `llm/openrouter_key_policy.py` | OpenRouter | Keep (prod →C) | Locked Keep by Lucas (Oct 4, 2:20 PM CT) for the chat models (GPT and Grok) and vision extraction. Document vision extraction runs on it (`ingestion/documents/extractor.py:222`). |
