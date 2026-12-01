@@ -101,6 +101,7 @@ export default function ReceiptReadingControl({ variant = "notice", pending = fa
 /**
  * Turning reading on where the person is, for a setting that is known and off. A Business that agreed before
  * turns it on at once. The first time, `start` opens the server's words and their one confirm turns it on.
+ * `offered` is the server's `can_change`: without it the surface keeps the line and draws no control.
  */
 function useTurnOn({ reading, change, canSet, consentOpen, setConsentOpen }: ReadingState) {
   const { t } = useTranslation();
@@ -115,7 +116,8 @@ function useTurnOn({ reading, change, canSet, consentOpen, setConsentOpen }: Rea
     help: !reading.can_change
       ? t("business.activity.owner_only")
       : reading.available ? t("business.intake.reading_help_on") : t("business.activity.unavailable"),
-    disabled: !reading.can_change || !canSet || !reading.available || saving,
+    offered: reading.can_change,
+    disabled: !canSet || !reading.available || saving,
     saving,
     save,
     start: () => reading.consented_at ? save() : setConsentOpen(!consentOpen),
@@ -152,13 +154,13 @@ export function ReceiptReadingOption({ state, className = "" }: { state: Reading
           <span className={titleClass}>{t("business.activity.switch_label")}</span>
           <span className={helpClass}>{turn.help}</span>
         </span>
-        <Switch
+        {turn.offered ? <Switch
           testId="receipt-reading-switch"
           label={t("business.activity.switch_label")}
           checked={false}
           disabled={turn.disabled}
           onChange={turn.start}
-        />
+        /> : null}
       </div>
       {state.consentOpen ? (
         <div data-testid="receipt-reading-consent" className="flex flex-col items-start gap-3 pb-3">
@@ -187,7 +189,7 @@ function ReceiptReadingNotice({ state, pending }: { state: ReadingState; pending
           <span className={titleClass}>{t("business.activity.off_notice")}</span>
           <span className={helpClass}>{turn.help}</span>
         </span>
-        <button
+        {turn.offered ? <button
           type="button"
           data-testid="receipt-reading-turn-on"
           disabled={turn.disabled}
@@ -199,7 +201,7 @@ function ReceiptReadingNotice({ state, pending }: { state: ReadingState; pending
           className={noticeButtonClass}
         >
           {t("business.home_setup.steps.receipt_reading.title")}
-        </button>
+        </button> : null}
       </div>
       {state.consentOpen ? (
         <ConfirmDialog
