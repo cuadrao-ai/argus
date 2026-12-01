@@ -2,8 +2,9 @@ import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen"
 import type { ReceiptFilePurpose } from "./business-api";
 import { z } from "zod";
 import i18n from "i18next";
-import { CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
+import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
+import { BUSINESS_TIME_ZONE } from "./business-day";
 import { readBusinessDossier } from "./business-dossier";
 import { getChosenGrant, subscribeChosenGrant } from "./business-grant";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
@@ -110,7 +111,7 @@ export const reportAnswerSchema = z.object({
   items: z.array(reportRecordSchema), matching_count: count, page: z.number().int().positive(), page_size: z.union([z.literal(25), z.literal(50), z.literal(100)]), page_count: count,
   fiscal_totals: z.array(reportFiscalTotalSchema).optional(),
   totals: z.array(reportTotalSchema), fingerprint: z.string().regex(/^[0-9a-f]{64}$/), captured_at: z.string(),
-  resolved_period: z.object({ from_date: day.nullable(), to_date: day.nullable(), calendar: z.literal("America/Santo_Domingo") }),
+  resolved_period: z.object({ from_date: day.nullable(), to_date: day.nullable(), calendar: z.literal(BUSINESS_TIME_ZONE) }),
   excluded_unknown_dates: count, excluded_personal: z.object({ income: count, expense: count }).optional(),
   counterparties: z.array(z.object({ key: z.string(), labels: z.array(z.string()) })), categories: z.array(z.string()), expense_types: z.array(dgiiChoiceSchema).default([]),
   coverage_notes: z.array(z.string()),
@@ -158,7 +159,7 @@ async function request<T>(scope: ReportScope, path: string, options: RequestInit
     assertScope();
     const deadline = AbortSignal.timeout(30_000);
     const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
-    const response = await fetch(`${CUADRAO_API_BASE_URL}${path}`, { ...options, signal, cache: "no-store", credentials: "omit", headers: argusApiRequestHeaders(options.headers, auth, scope.grantId) });
+    const response = await businessFetch(path, { ...options, signal, cache: "no-store", credentials: "omit", headers: argusApiRequestHeaders(options.headers, auth, scope.grantId) });
     assertScope();
     if (!response.ok) {
       const raw: unknown = await response.json().catch(() => ({}));

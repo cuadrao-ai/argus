@@ -58,7 +58,7 @@ async function mount(start: string) {
     fixture.receiptPage!("inbox"), fixture.workspace(), fixture.overview("", null), fixture.captures(), fixture.emailDeliveries(),
   ]);
   const noneReading = receipts.activity && { ...receipts.activity, reading_count: 0 };
-  const server = { spaces: [A, B], version: "list-1", action: "receipt_upload", refused: null as string | null };
+  const server = { spaces: [A, B], version: "list-1", action: "receipt_upload", refused: null as string | null, sessionEnded: false };
   const source: BusinessDataSource = {
     ...fixture, mode: "live",
     spaceDirectory: async () => ({ spaces: server.spaces, closed_spaces: [] }),
@@ -69,6 +69,7 @@ async function mount(start: string) {
   const asked = new Map<string, number>();
   const held = new Map<string, () => void>();
   const answer = (path: string, grant: string | null, body: string | null): Response => {
+    if (server.sessionEnded) return Response.json({ code: "unauthorized" }, { status: 401 });
     if (server.refused === path) return Response.json({ code: "business_grant_not_live" }, { status: 403 });
     if (path === "reports/query") {
       const asked = JSON.parse(body ?? "{}") as { page: number; page_size: number };
@@ -220,6 +221,26 @@ test("switching Business never draws the other Business's rows, and coming back 
   assert.equal(page.frames.filter(frame => frame.receptionTitles.some(title => title.includes(B.name))).length, 0, "no frame of B under A");
   assert.equal(page.draw().receptionTitles.some(title => title.includes(A.name)), true, "A's kept rows draw before A's answer");
   await release();
+});
+
+test("a session that ended elsewhere opens sign-in once on the change check, and no screen draws what it kept", async () => {
+  const page = await mount("/biz?view=activity");
+  await page.settle(() => page.draw().activityRows === 1);
+  await page.open({ kind: "overview" });
+  const navigations: string[] = [];
+  const replace = window.location.replace;
+  window.location.replace = (url: string | URL) => void navigations.push(String(url));
+  try {
+    page.server.sessionEnded = true;
+    await page.run(() => window.dispatchEvent(new Event("focus")));
+    await page.settle(() => navigations.length > 0);
+    assert.equal(navigations.length, 1);
+    assert.equal(new URL(navigations[0]!, "http://localhost").searchParams.get("notice"), "session_ended");
+    await page.open({ kind: "activity" });
+    assert.equal(page.draw().activityRows, 0, "the rows of the ended session do not come back");
+  } finally {
+    window.location.replace = replace;
+  }
 });
 
 test("a write empties what the Business kept: the next visit waits for the server", async () => {

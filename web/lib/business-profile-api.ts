@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
-import { CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
+import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
 import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
 import { parseRetryAfterDelaySeconds } from "./retry-after";
@@ -26,7 +26,7 @@ export async function businessSettingsRequest<T>(path: string, options: RequestI
   const auth = await authenticatedRequestHeaders(scope.userId);
   check();
   const headers = argusApiRequestHeaders(options.headers, auth, scope.grant);
-  const response = await fetch(`${CUADRAO_API_BASE_URL}${path}`, { ...requestOptions, headers, credentials: "include", cache: "no-store" });
+  const response = await businessFetch(path, { ...requestOptions, headers, credentials: "include", cache: "no-store" });
   check();
   const text = await response.text();
   const body = text ? JSON.parse(text) : undefined;
