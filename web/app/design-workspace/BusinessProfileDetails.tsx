@@ -4,7 +4,7 @@ import {useCallback,useEffect,useId,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useTranslation} from "react-i18next";
 import {ErrorSummary,FormField,SelectField} from "@/components/ui/FormField";
-import {primaryButtonClass,secondaryButtonClass} from "@/components/business-app/business-ui";
+import {primaryButtonClass,quietButtonClass,secondaryButtonClass} from "@/components/business-app/business-ui";
 import {getDominicanLocationDirectory,refusedFields,type DetailsCheck,type LocationDirectory} from "@/lib/business-profile-api";
 import {normalizeBusinessProvidedDetails,providedDetailFields,providedDetailLimits,type BusinessProvidedDetails,type ProvidedDetailField} from "./businessProfilePreviewState";
 
@@ -47,16 +47,19 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
   const [draft,setDraft] = useState(initialDraft ?? saved);
   const useDirectory = country === "DO" || location !== undefined;
   const [fetched,setFetched] = useState<LocationDirectory | null>(null);
+  const [directoryAttempt,setDirectoryAttempt] = useState(0);
+  const [failedDirectoryAttempt,setFailedDirectoryAttempt] = useState<number | null>(null);
   useEffect(()=>{
     if (!useDirectory || location || group === "presence") return;
     const controller = new AbortController();
     void getDominicanLocationDirectory(controller.signal).then(
-      result=>{if(!controller.signal.aborted)setFetched(result);},
-      ()=>{},
+      result=>{if(!controller.signal.aborted){setFetched(result);setFailedDirectoryAttempt(null);}},
+      ()=>{if(!controller.signal.aborted)setFailedDirectoryAttempt(directoryAttempt);},
     );
     return ()=>controller.abort();
-  },[useDirectory,location,group]);
+  },[useDirectory,location,group,directoryAttempt]);
   const directory = location ?? fetched;
+  const directoryFailed = !location && failedDirectoryAttempt === directoryAttempt;
   const provinces = directory?.provinces ?? [];
   const province = provinces.find(item=>item.code===draft.province);
   const municipalities = province?.municipalities ?? [];
@@ -114,6 +117,10 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
       {options.map(option=><option key={option.code} value={option.code}>{option.name}</option>)}
     </SelectField>;
   });
+  const locationRetry = directoryFailed ? <div className="flex flex-wrap items-center gap-x-3">
+    <p role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{t("common.error_occurred")}</p>
+    <button type="button" className={quietButtonClass} onClick={()=>setDirectoryAttempt(value=>value+1)}>{t("common.retry")}</button>
+  </div> : null;
   const fields = (names:ProvidedDetailField[]) => names.map(field=>{
     const format = formatCopy[field];
     const answer = answers[field];
@@ -157,7 +164,7 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
       finally {if(mounted.current)setSaving(false);}
     }}>
       <ErrorSummary key={attempt} title={t("common.form_summary")} items={refusedNow.map(field=>({id:`${id}-${field}`,label:t(`business.settings.profile_${field}`)}))} />
-      {group !== "presence" ? <>{fields(["address"])}<div className="grid gap-4">{useDirectory ? locationFields : fields(["province","municipality"])}</div><div className="grid gap-4">{fields(["email","phone"])}</div></> : null}
+      {group !== "presence" ? <>{fields(["address"])}<div className="grid gap-4">{useDirectory ? <>{locationFields}{locationRetry}</> : fields(["province","municipality"])}</div><div className="grid gap-4">{fields(["email","phone"])}</div></> : null}
       {group !== "contact" ? fields(["website","description"]) : null}
       {canEdit ? footerTarget === undefined ? actions : footerTarget ? createPortal(actions,footerTarget) : null : null}
     </form>

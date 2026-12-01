@@ -251,3 +251,42 @@ test("a typed municipality can stay as typed without a municipality hint",async(
   expect(form.writes.map(({province,municipality})=>[province,municipality])).toEqual([["DO-01","Municipio anterior"]]);
  }finally{await form.close();}
 });
+
+test.each([
+ ["es-419",spanish.common],
+ ["en",english.common],
+])("the Dominican lists report a failed load and retry without losing edits in %s",async(locale,copy)=>{
+ const previousFetch=globalThis.fetch;
+ const previousAuth=process.env.NEXT_PUBLIC_MOCK_AUTH;
+ process.env.NEXT_PUBLIC_MOCK_AUTH="true";
+ let requests=0;
+ globalThis.fetch=async url=>{
+  if(!String(url).endsWith("/business/location-directory/do"))throw new Error(`Unexpected request: ${url}`);
+  if(++requests===1)return Response.json({code:"unavailable"},{status:503});
+  return Response.json({version:"2020-01",provinces:[{code:"DO-01",name:"Provincia A",municipalities:[{code:"0101",name:"Municipio A"}]}]});
+ };
+ let form:Awaited<ReturnType<typeof mount>>|undefined;
+ try{
+  form=await mount({locale,country:"DO",saved:{province:"DO-01",municipality:"0101"}});
+  expect(requests).toBe(1);
+  expect(form.host.querySelector('[role="alert"]')?.textContent).toBe(copy.error_occurred);
+  expect(form.field("province").disabled).toBe(true);
+  expect(form.field("municipality").disabled).toBe(true);
+  await form.type("address","Calle de prueba");
+  const retry=[...form.host.querySelectorAll("button")].find(button=>button.textContent===copy.retry);
+  expect(retry?.type).toBe("button");
+  await act(async()=>retry?.click());
+  expect(requests).toBe(2);
+  expect(form.host.querySelector('[role="alert"]')?.textContent).toBeUndefined();
+  expect(form.field("province").disabled).toBe(false);
+  expect(form.field("municipality").disabled).toBe(false);
+  expect(form.field("province").value).toBe("DO-01");
+  expect(form.field("municipality").value).toBe("0101");
+  expect(form.field("address").value).toBe("Calle de prueba");
+  expect(form.writes).toHaveLength(0);
+ }finally{
+  await form?.close();
+  globalThis.fetch=previousFetch;
+  if(previousAuth===undefined)delete process.env.NEXT_PUBLIC_MOCK_AUTH;else process.env.NEXT_PUBLIC_MOCK_AUTH=previousAuth;
+ }
+});
