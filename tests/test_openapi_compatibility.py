@@ -10,6 +10,7 @@ import yaml
 from argus.api import openapi_compat
 from argus.api.main import app
 from argus.api.ops_contract import REQUESTED_SIGNUP_DENIAL_PATH
+from argus.api.server_timing import APP, AUTH, AUTH_STEPS
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT = ROOT / "docs" / "api" / "openapi.yaml"
@@ -78,7 +79,7 @@ def test_exclusions_are_exactly_the_named_operations(checked: dict) -> None:
         {
             ("get", "/health"),
             ("get", "/internal/readiness"),
-                ("post", REQUESTED_SIGNUP_DENIAL_PATH),
+            ("post", REQUESTED_SIGNUP_DENIAL_PATH),
             ("post", "/api/v1/dev/reset"),
         }
     )
@@ -350,6 +351,16 @@ def test_openapi_exposes_conversation_activity_and_read_contract(
                 assert activity_path[method]["responses"][status]["content"][
                     "application/json"
                 ]["schema"] == {"$ref": "#/components/schemas/Error"}
+
+
+def test_server_timing_header_is_checked_in_as_the_app_declares_it(
+    generated: dict, checked: dict
+) -> None:
+    declared = generated["components"]["headers"]["Server-Timing"]
+
+    assert checked["components"]["headers"]["Server-Timing"] == declared
+    for name in (AUTH, *AUTH_STEPS, APP):
+        assert f"`{name}`" in declared["description"]
 
 
 def test_regeneration_script_matches_checked_artifact() -> None:

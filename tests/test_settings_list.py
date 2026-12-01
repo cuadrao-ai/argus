@@ -53,6 +53,27 @@ def test_os_environ_get_is_a_read(tmp_path: Path) -> None:
     assert result.stderr == "CUADRAO_DEMO_ENABLED is read and is not in the settings list.\n"
 
 
+def test_a_script_read_keeps_a_listed_setting_live(tmp_path: Path) -> None:
+    write(tmp_path, "scripts/ci/deploy.py", 'import os\nos.environ.get("RENDER_API_KEY")\n')
+    dump(tmp_path, [setting("RENDER_API_KEY", kind="secret")])
+    result = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+
+
+def test_script_only_ci_metadata_does_not_expand_the_application_list(tmp_path: Path) -> None:
+    write(tmp_path, "scripts/ci/deploy.py", 'import os\nos.getenv("GITHUB_RUN_ID")\n')
+    dump(tmp_path, [])
+    result = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+
+
+def test_script_test_reads_do_not_count(tmp_path: Path) -> None:
+    write(tmp_path, "scripts/ops/tests/test_config.py", 'import os\nos.getenv("CUADRAO_TEST_ONLY")\n')
+    dump(tmp_path, [])
+    result = run(tmp_path)
+    assert result.returncode == 0, result.stderr
+
+
 def test_a_server_env_property_is_a_read(tmp_path: Path) -> None:
     folder = "w" + "eb"
     target = tmp_path.joinpath(folder, "server", "hook.ts")

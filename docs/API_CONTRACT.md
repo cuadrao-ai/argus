@@ -141,6 +141,10 @@ Timezone: UTC server-side
 
 ### Headers
 - `X-Request-Id`: Required for all responses (success and error) for debugging.
+- `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
+  `auth` is the sign-in check, with `auth-renew`, `auth-user`, `auth-session`, `auth-allowlist` and
+  `auth-profile` for the steps that ran; `app` is the time to the response headers minus `auth`.
+  CORS exposes it to the web.
 - `Idempotency-Key`: Optional for `POST` write operations. Required for expensive/critical writes in Alpha.
 ```
 
@@ -5151,8 +5155,8 @@ runs, so only backtest decisions appear there.
 A free calculation is a declared tool that is local, never confirmed, makes no
 external call and has editable fields (`argus.domain.calculations`). Each is
 exactly four artifacts: its `ToolDeclaration`, its compute function, its tests
-and its presenter, and each registers a decision kernel of the same name in
-`argus.domain.computations` that calls the declaration's one compute function.
+and its presenter. The retired rerun route used a decision kernel that called
+the declaration's one compute function.
 Its computed answer declares `{"kind": <tool name>, "inputs": <the card's
 arguments>}` in `metadata.computation` for each of its cards, derived from the
 cards by the marker owner.

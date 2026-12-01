@@ -21,6 +21,15 @@ from argus.api.auth_sessions import (
 from argus.api.browser_cookies import set_browser_cookie
 from argus.api.browser_session import REFRESH_COOKIE_MAX_AGE, renew_browser_token
 from argus.api.schemas import User
+from argus.api.server_timing import (
+    AUTH,
+    AUTH_ALLOWLIST,
+    AUTH_PROFILE,
+    AUTH_RENEW,
+    AUTH_SESSION,
+    AUTH_USER,
+    timed,
+)
 from argus.domain.brand import BRAND_NAME
 from argus.observability.envelope import capture_exception
 from argus.observability.product_events import actor_hash_for_user
@@ -291,6 +300,11 @@ def mock_auth_enabled() -> bool:
 
 
 def current_user(request: Request) -> User:
+    with timed(request, AUTH):
+        return _signed_in_user(request)
+
+
+def _signed_in_user(request: Request) -> User:
     if mock_auth_enabled():
         if api_state.supabase_gateway is not None:
             try:
@@ -315,7 +329,8 @@ def current_user(request: Request) -> User:
 
     token = request_access_token(request)
     try:
-        token = renew_browser_token(request, api_state.supabase_gateway, token)
+        with timed(request, AUTH_RENEW):
+            token = renew_browser_token(request, api_state.supabase_gateway, token)
     except Exception:
         raise problem(
             request,
@@ -335,7 +350,8 @@ def current_user(request: Request) -> User:
         )
 
     try:
-        auth_user = api_state.supabase_gateway.get_auth_user_from_token(token)
+        with timed(request, AUTH_USER):
+            auth_user = api_state.supabase_gateway.get_auth_user_from_token(token)
     except Exception:
         raise problem(
             request,
@@ -361,11 +377,12 @@ def current_user(request: Request) -> User:
         # is in flight: that account is locked until the run finishes. Only
         # POST /account/delete accepts the latter, to resume its own run
         # (argus.api.account_deletion_auth).
-        session_is_active = auth_session_is_active(
-            database_url=api_state.DATABASE_URL,
-            token=token,
-            user_id=auth_user_id,
-        )
+        with timed(request, AUTH_SESSION):
+            session_is_active = auth_session_is_active(
+                database_url=api_state.DATABASE_URL,
+                token=token,
+                user_id=auth_user_id,
+            )
     except AuthSessionVerificationUnavailable:
         raise problem(
             request,
@@ -386,12 +403,15 @@ def current_user(request: Request) -> User:
     from argus.api.business_spaces import business_access
 
     auth_email = str(auth_user.get("email") or "")
-    if not permanent_account_access_allowed(
-        api_state.supabase_gateway, auth_email, business_access()
-    ):
+    with timed(request, AUTH_ALLOWLIST):
+        allowed = permanent_account_access_allowed(
+            api_state.supabase_gateway, auth_email, business_access()
+        )
+    if not allowed:
         raise private_alpha_access_problem(request)
 
-    user = api_state.supabase_gateway.get_or_create_profile_for_auth_user(auth_user)
+    with timed(request, AUTH_PROFILE):
+        user = api_state.supabase_gateway.get_or_create_profile_for_auth_user(auth_user)
     store_account_context(request, registered_account_context(user.id))
     return user
 

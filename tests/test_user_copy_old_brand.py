@@ -16,14 +16,11 @@ OLD_NAME = re.compile(r"\bArgus\b")
 
 # Files whose strings keep the old name, with the reason. Paths are under src/.
 KEPT_FILES = {
-    "argus/agent_runtime/recovery_messages.py": "retired investing chat reply",
     "argus/api/naming.py": "model-facing prompt",
     "argus/domain/calculations/answer_request.py": "model-facing field description",
     "argus/domain/calculations/discounted_cash_flow.py": "model-facing tool rule",
     "argus/domain/calculations/expense_ratio.py": "model-facing tool rule",
     "argus/domain/public_excerpts.py": "retired investing share refusal",
-    "argus/domain/research/answer_contract.py": "model-facing field description",
-    "argus/domain/research/config.py": "model-facing prompt",
     "argus/domain/strategy_capabilities.py": "retired investing strategy registry",
 }
 

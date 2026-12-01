@@ -487,12 +487,9 @@ authorized by its existing membership/grants and scoped revocable AI consent;
 no Business Full/payment gate is approved or implemented. Consumer Full holds
 remain intact. These docs establish no new Business gate or consent.
 
-The root-approved research-access amendment adds exactly
+The historical research-access amendment added the now-retired research
+implementation and assigned the following paths at the time:
 `src/argus/domain/agent_execution_access.py`,
-`src/argus/domain/research/admission.py`,
-`src/argus/domain/research/perplexity_agent.py`,
-`src/argus/domain/research/search/http_post.py`,
-`src/argus/domain/research/cache.py`,
 `src/argus/agent_runtime/stages/tool_execution.py`,
 `src/argus/api/chat/research_jobs.py`,
 `src/argus/domain/tool_declaration.py` to the existing Personal owner. Root

@@ -18,9 +18,7 @@ GENERAL_MODULES = (
     "argus.agent_runtime",
     "argus.agent_runtime.state",
     "argus.agent_runtime.state.models",
-    "argus.agent_runtime.recovery_messages",
     "argus.agent_runtime.research_query",
-    "argus.agent_runtime.stages.interpret_types",
     "argus.api.schemas",
     "argus.api.artifact_presentation",
 )
