@@ -7,9 +7,12 @@ and the same list version."""
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
+from datetime import datetime, timezone
 
 import psycopg
 import pytest
+from argus.domain.business import reporting_file
 from argus.domain.ingestion.email_intake.store import email_connection_standing
 
 from tests import test_business_listos_postgres as listos
@@ -22,6 +25,9 @@ from tests.test_business_scope_switch_routes_postgres import API, _as
 pytestmark = listos.pytestmark
 people = listos.people
 listos_rig = listos.rig
+#: The one instant both paths export at: the preview names its files to the
+#: minute of the transaction it reads in, and each path reads in its own.
+EXPORTED_AT = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 PREVIEW = {"schema_version": 2, "filters": {"record_families": ["purchase"]}}
 READS = (
     ("GET", "/business/receipts", {"view": "all"}),
@@ -98,6 +104,14 @@ def test_the_reads_answer_as_the_reads_they_replaced(
     kinds = seed(rig, rig.alice, 2 * len(KINDS), workers=3)
     seed(rig, rig.bob, len(KINDS), first=10_001, workers=3)
     receipts = [*kinds, emailed, original]
+    read_export_source = reporting_file.read_export_source
+    monkeypatch.setattr(
+        reporting_file,
+        "read_export_source",
+        lambda *args, **kwargs: replace(
+            read_export_source(*args, **kwargs), observed_at=EXPORTED_AT
+        ),
+    )
     for headers in (rig.alice.headers, _as(rig.bob, rig.grant_a)):
         batched = _answers(rig, receipts, headers)
         with old_path():
