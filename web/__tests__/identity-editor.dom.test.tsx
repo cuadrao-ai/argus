@@ -729,6 +729,22 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     assert.match(radio("Foto")?.querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
     assert.deepEqual(tabStops(), ["Foto"]);
 
+    await page.act(async () => radio("Foto").click());
+    assert.equal(chooser, 2, "the selected photo opens the chooser to replace it");
+    refuseUpload = true;
+    await pickFile();
+    assert.equal(alert()?.includes("No pudimos guardar la imagen."), true);
+    assert.equal(stored, photo, "a failed replacement keeps the stored photo");
+    assert.deepEqual(saved, [photo]);
+    assert.deepEqual(tabStops(), ["Foto"]);
+    assert.match(radio("Foto")?.querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
+    refuseUpload = false;
+    await pickFile();
+    assert.deepEqual(requests.slice(2), [["PUT", "image/png"], ["PUT", "image/png"]]);
+    assert.deepEqual(saved, [photo, photo]);
+    assert.equal(alert(), undefined);
+    await settle(page);
+
     refuseColor = true;
     await page.act(async () => radio("Esmeralda").click());
     assert.deepEqual(tabStops(), ["Esmeralda"], "the color shows before the server answers");
@@ -750,6 +766,7 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     assert.equal(alert(), undefined);
     await page.act(async () => radio("Foto").click());
     assert.deepEqual(requests.at(-1), ["PATCH", "photo"]);
+    assert.equal(chooser, 2, "with a color active the photo dot restores the stored photo");
     await settle(page);
     assert.match(trigger().querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
     await page.act(async () => radio("Esmeralda").click());

@@ -149,7 +149,7 @@ function ProfileDetailsDialogSurface({
 
   const chooseAppearance = (choice: Choice, mayOpenFileChooser: boolean) => {
     if (!profile || pending) return;
-    if (choice === "photo" && !photo) {
+    if (choice === "photo" && (!photo || selected === "photo")) {
       if (mayOpenFileChooser) fileRef.current?.click();
       return;
     }
