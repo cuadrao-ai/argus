@@ -87,15 +87,15 @@ def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Imag
         raise InvalidImage("undecodable") from error
 
 
-def crop_square(source: Image.Image, crop: Crop) -> Image.Image:
+def crop_square(source: Image.Image, crop: Crop, size: int = SIZE) -> Image.Image:
     scale = (min if crop.mode == "fit" else max)(
-        SIZE / source.width, SIZE / source.height
+        size / source.width, size / source.height
     ) * crop.zoom
     width, height = source.width * scale, source.height * scale
-    left = (SIZE - width) / 2 + crop.x * abs(SIZE - width) / 2
-    top = (SIZE - height) / 2 + crop.y * abs(SIZE - height) / 2
+    left = (size - width) / 2 + crop.x * abs(size - width) / 2
+    top = (size - height) / 2 + crop.y * abs(size - height) / 2
     return source.convert("RGBA").transform(
-        (SIZE, SIZE),
+        (size, size),
         Image.Transform.AFFINE,
         (1 / scale, 0, -left / scale, 0, 1 / scale, -top / scale),
         Image.Resampling.BICUBIC,

@@ -21,6 +21,7 @@ from argus.domain.profile_images.images import (
 from argus.domain.profile_images.objects import ProfileImageObjects
 
 SOURCE_EDGE = 1280
+RENDER_EDGE = 512
 MAX_STORED_BYTES = 1024 * 1024
 
 
@@ -88,5 +89,5 @@ def render(objects: ProfileImageObjects, asset: WorkspaceAsset, crop: Crop) -> N
         raise InvalidImage("source_changed")
     with Image.open(io.BytesIO(content), formats=["WEBP"]) as source:
         source.load()
-        image = crop_square(source, crop)
+        image = crop_square(source, crop, RENDER_EDGE)
     objects.put(asset.render_path(crop), _webp(image), OUTPUT_MEDIA_TYPE)
