@@ -668,7 +668,9 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
   const props = { accountKind: "registered", closeProfileModal: noop, onEscape: () => { escapeCount += 1; }, returnFocusRef: createRef(), avatarClassName: "", stopEditingName: noop, stopEditingPreferredName: noop } as unknown as ComponentProps<typeof Dialog>;
   function Screen() {
     const [profile, setProfile] = useState(props.profile ?? original as unknown as NonNullable<typeof props.profile>);
-    return <Dialog {...props} profile={profile} onProfileSaved={(user) => {
+    const [open, setOpen] = useState(true);
+    if (!open) return <button onClick={() => setOpen(true)}>Reabrir perfil</button>;
+    return <Dialog {...props} profile={profile} closeProfileModal={() => setOpen(false)} onProfileSaved={(user) => {
       saved.push(user.photo_url);
       setProfile(user);
     }} />;
@@ -678,7 +680,7 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     page = await mountNode(<Screen />);
     const button = (label: string) => [...document.querySelectorAll("button")].find(node =>
       node.getAttribute("aria-label") === label || node.textContent === label);
-    const trigger = document.querySelector<HTMLButtonElement>("[data-avatar-theme-trigger]")!;
+    const trigger = () => document.querySelector<HTMLButtonElement>("[data-avatar-theme-trigger]")!;
     const drawer = () => document.querySelector<HTMLDivElement>("#argus-avatar-theme-drawer");
     const radio = (label: string) => drawer()!.querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${label}"]`)!;
     const tabStops = () => [...drawer()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
@@ -687,18 +689,18 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     const escape = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     const tick = () => new Promise(resolve => setTimeout(resolve, 25));
 
-    assert.equal(trigger.textContent, "CR");
+    assert.equal(trigger().textContent, "CR");
     assert.equal(drawer()?.hasAttribute("inert"), true);
     assert.equal(drawer()?.getAttribute("aria-hidden"), "true");
     assert.equal(drawer()?.classList.contains("grid-rows-[0fr]"), true);
-    await page.act(async () => { trigger.click(); await tick(); });
+    await page.act(async () => { trigger().click(); await tick(); });
     assert.equal(drawer()?.hasAttribute("inert"), false);
     assert.equal(drawer()?.classList.contains("grid-rows-[1fr]"), true);
     assert.equal(drawer()?.classList.contains("transition-[grid-template-rows,margin,opacity]"), true);
     assert.equal(drawer()?.classList.contains("duration-200"), true);
     assert.equal(Boolean(document.querySelector('[data-testid="identity-editor"]')), false);
     assert.equal(Boolean(button("Guardar foto")), false);
-    assert.equal(trigger.textContent, "CR");
+    assert.equal(trigger().textContent, "CR");
     assert.deepEqual([...drawer()!.querySelectorAll('[role="radio"]')].map(node => node.getAttribute("aria-label")),
       ["Elegir foto", "Predeterminado", "Esmeralda", "Salvia", "Menta"]);
     assert.deepEqual(tabStops(), ["Menta"]);
@@ -710,7 +712,7 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     await page.act(async () => { escape(); });
     assert.equal(escapeCount, 1);
 
-    await page.act(async () => trigger.click());
+    await page.act(async () => trigger().click());
     const input = drawer()!.querySelector<HTMLInputElement>('input[type="file"]')!;
     let chooser = 0;
     input.addEventListener("click", () => { chooser += 1; });
@@ -734,7 +736,7 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     refuseColor = true;
     await page.act(async () => radio("Esmeralda").click());
     assert.deepEqual(tabStops(), ["Esmeralda"], "the color shows before the server answers");
-    assert.equal(trigger.querySelector("img")?.getAttribute("src") ?? null, null);
+    assert.equal(trigger().querySelector("img")?.getAttribute("src") ?? null, null);
     assert.equal(radio("Esmeralda").classList.contains("cursor-wait"), true);
     await page.act(async () => releaseColor?.());
     assert.equal(alert(), "No pudimos actualizar el color de tu avatar todavía.");
@@ -747,13 +749,13 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     assert.deepEqual(tabStops(), ["Predeterminado"], "keyboard navigation selects and saves immediately");
     assert.equal(document.activeElement?.getAttribute("aria-label"), "Predeterminado");
     assert.deepEqual(requests.at(-1), ["PATCH", "color"]);
-    assert.equal(trigger.querySelector("img")?.getAttribute("src") ?? null, null);
+    assert.equal(trigger().querySelector("img")?.getAttribute("src") ?? null, null);
     assert.equal(stored, photo);
     assert.equal(alert(), undefined);
     await page.act(async () => radio("Foto").click());
     assert.deepEqual(requests.at(-1), ["PATCH", "photo"]);
     await settle(page);
-    assert.match(trigger.querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
+    assert.match(trigger().querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
     await page.act(async () => radio("Esmeralda").click());
     assert.equal(appearance.appearance_kind, "color");
     assert.equal(appearance.avatar_theme, "teal");
@@ -769,6 +771,19 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     assert.equal(requests.at(-1)?.[0], "DELETE");
     assert.equal(saved.at(-1), null);
     assert.equal(appearance.avatar_theme, "teal");
+
+    // Closing Perfil unmounts the busy edit, not the shared profile writer.
+    refuseColor = true;
+    await page.act(async () => radio("Salvia").click());
+    assert.equal(radio("Salvia").classList.contains("cursor-wait"), true);
+    await page.act(async () => button("Cerrar perfil")!.click());
+    await page.act(async () => button("Reabrir perfil")!.click());
+    await page.act(async () => trigger().click());
+    assert.deepEqual(tabStops(), ["Esmeralda"]);
+    await page.act(async () => releaseColor?.());
+    assert.equal(alert(), undefined, "a late refusal belongs to the closed edit");
+    assert.equal(drawer()?.hasAttribute("inert"), false);
+    assert.deepEqual(tabStops(), ["Esmeralda"]);
   } finally {
     if (page) {
       await page.act(async () => page!.root.unmount());
