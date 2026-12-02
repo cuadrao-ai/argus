@@ -37,6 +37,7 @@ from argus.domain.business.dgii_validation import (
     ncf_type,
     purchase_calculated,
     record_issues,
+    sale_credit_original,
 )
 from argus.domain.business.document_type import direction
 from argus.domain.business.fiscal_identity import (
@@ -422,6 +423,7 @@ class LineAssessment:
     # Export holds can stop later checks. Readiness still needs every fix;
     # legacy export fields continue to read only the manifest's issues.
     readiness_issues: tuple[dict, ...] | None = None
+    sale_original: FiscalRecord | None = None
 
     @property
     def missing(self) -> tuple[str, ...] | None:
@@ -492,6 +494,10 @@ def line_assessments(
                         *(issue for issue in complete if issue["field"] != "ncf"),
                     )
                 assessment = replace(assessment, readiness_issues=complete)
+            if is_credit(record):
+                assessment = replace(
+                    assessment, sale_original=sale_credit_original(record, by_id)
+                )
             verdicts[identifier] = assessment
     return verdicts
 
