@@ -204,7 +204,7 @@ def test_a_sale_keeps_the_client_rnc_the_read_found(checked, monkeypatch):  # no
     monkeypatch.setattr(mutations, "business_tax_id", lambda tx: RNC)
     read = _read(
         rows=[{**_row(TOTAL), "direction": "inflow", "kind_hint": "income"}],
-        receipt=dict(total=TOTAL, currency="DOP", rnc="101000001", ecf=ENCF),
+        receipt=dict(total=TOTAL, currency="DOP", buyer_rnc="101000001", ecf=ENCF),
     )
     _, resolution = _resolution(checked, monkeypatch, read, QR)
     rnc = resolution.facts.fiscal.rnc

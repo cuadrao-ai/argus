@@ -7806,7 +7806,7 @@ paths:
         '422':
           description: '`invalid_business_details` when only detail fields failed: `context.field_errors`
             maps each refused field to `invalid_business_email`, `invalid_business_website`,
-            `string_too_long`, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
+            `string_too_long`, `invalid_business_location` for location, or for a phone `invalid_business_phone_empty`, `invalid_business_phone_length`,
             `invalid_business_phone_format` or `invalid_business_phone_region`. `validation_error`
             for any other body failure.'
         '503':
@@ -10326,11 +10326,11 @@ paths:
       - financial-documents
       description: Returns the saved draft and its optional `preparation`. In `preparation.receipt`,
         `issue_date_printed` (string or null) is the issue date exactly as the receipt prints
-        it, copied before it is interpreted, and `buyer_rnc` (string or null) is the RNC of
-        the buyer as printed. No server code reads these two values. `payment_form` (`01`
-        to `07` or null) and `expense_type` (`01` to `11` or null) are the DGII Forma de pago
-        and Tipo de gasto codes the reader read; null means it read none. A held WhatsApp
-        draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
+        it, copied before it is interpreted, `buyer_rnc` (string or null) is the RNC of the
+        buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
+        `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
+        the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
+        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
         the existing resume pass can queue it on the next Santo Domingo day while intake is
         ready.
       parameters:
@@ -10407,11 +10407,11 @@ paths:
       - financial-documents
       description: Returns the saved draft and its optional `preparation`. In `preparation.receipt`,
         `issue_date_printed` (string or null) is the issue date exactly as the receipt prints
-        it, copied before it is interpreted, and `buyer_rnc` (string or null) is the RNC of
-        the buyer as printed. No server code reads these two values. `payment_form` (`01`
-        to `07` or null) and `expense_type` (`01` to `11` or null) are the DGII Forma de pago
-        and Tipo de gasto codes the reader read; null means it read none. A held WhatsApp
-        draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
+        it, copied before it is interpreted, `buyer_rnc` (string or null) is the RNC of the
+        buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
+        `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
+        the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
+        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
         the existing resume pass can queue it on the next Santo Domingo day while intake is
         ready.
       parameters:
@@ -16246,6 +16246,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16300,6 +16301,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16363,6 +16365,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16816,6 +16819,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -16904,6 +16908,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -18305,6 +18310,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -18342,6 +18348,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -18813,6 +18820,10 @@ components:
         image:
           anyOf:
           - $ref: '#/components/schemas/WorkspaceImageLinks'
+          - type: 'null'
+        location_directory:
+          anyOf:
+          - $ref: '#/components/schemas/LocationDirectory'
           - type: 'null'
       additionalProperties: false
       type: object
@@ -21641,6 +21652,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -21678,6 +21690,7 @@ components:
             - not_read
             - credit_note
             - missing_merchant
+            - missing_client
             - missing_date
             - missing_amount
             - missing_currency
@@ -26388,6 +26401,21 @@ components:
       - inviter_name
       - role
       - expires_at
+    LocationDirectory:
+      properties:
+        version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Version
+        provinces:
+          items:
+            $ref: '#/components/schemas/Province'
+          type: array
+          title: Provinces
+          default: []
+      type: object
+      title: LocationDirectory
     LoginRequest:
       properties:
         email:
@@ -27979,6 +28007,19 @@ components:
       - counts
       - items
       - next_cursor
+    Municipality:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+      type: object
+      required:
+      - code
+      - name
+      title: Municipality
     NetAmount:
       properties:
         amount:
@@ -29213,6 +29254,25 @@ components:
       - synchronized
       - not_applicable
       - reconciliation_required
+    Province:
+      properties:
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+        municipalities:
+          items:
+            $ref: '#/components/schemas/Municipality'
+          type: array
+          title: Municipalities
+      type: object
+      required:
+      - code
+      - name
+      - municipalities
+      title: Province
     Purchase606:
       properties:
         expense_type:
@@ -35061,8 +35121,11 @@ components:
   headers:
     Server-Timing:
       description: 'On every response except `GET /health`. Durations in milliseconds, nothing
-        else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for the
-        steps that ran; `app` is the time to the response headers minus `auth`.'
+        else: `auth` is the sign-in check, with `auth-renew`, `auth-verify`, `auth-db` for
+        the steps that ran; `app` is the time to the response headers minus `auth`. `db-connect`
+        is the time the request waited while the connection it received was opening; `db-wait`
+        is the rest of its wait for a database connection; `db-query` is the time in database
+        round trips. The three cover the whole request and show only when they ran.'
       schema:
         type: string
       example: auth;dur=83.2, auth-verify;dur=50.1, app;dur=41.9

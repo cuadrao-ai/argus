@@ -1,5 +1,5 @@
 import { businessSelectionRevision, getChosenGrant, grantNotLive } from "./business-grant";
-import { browserAuthGeneration } from "./browser-auth-generation";
+import { browserAuthGeneration, invalidateBrowserAuth } from "./browser-auth-generation";
 import { authLoginPathFromSearch } from "./landing-intent";
 import { parseRetryAfterDelaySeconds } from "./retry-after";
 
@@ -145,6 +145,28 @@ export function sessionEndedLoginPath(pathname: string, search: string): string 
   const params = new URLSearchParams(login.slice(login.indexOf("?") + 1));
   params.set("notice", "session_ended");
   return `/?${params.toString()}`;
+}
+
+/**
+ * The session this tab holds ended somewhere else. The auth generation moves,
+ * so the read cache keeps nothing and every answer still out is refused. Then
+ * the tab opens sign-in, which says the session ended.
+ */
+export function leaveEndedSession(): void {
+  invalidateBrowserAuth();
+  window.location.replace(sessionEndedLoginPath(window.location.pathname, window.location.search));
+}
+
+/**
+ * Bound to the session that sends a Business request. The first answer that
+ * says the session ended leaves it; every other request of that session was
+ * sent before it, so the tab leaves once. An answer for a session the person
+ * already left, by signing out or changing account, says nothing about this one.
+ */
+export function onSessionEnded(sent = browserAuthGeneration()) {
+  return (status: number): void => {
+    if (sent === browserAuthGeneration() && classifyFailure({ status }) === "session_ended") leaveEndedSession();
+  };
 }
 
 export function sessionEndedNotice(search: string): boolean {

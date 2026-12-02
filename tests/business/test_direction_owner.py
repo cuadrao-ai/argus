@@ -82,7 +82,7 @@ PERIOD = dict(start=date(2026, 9, 1), end=date(2026, 9, 30), captured_on=date(20
 def test_one_rule_names_the_type_and_whether_the_read_chose_it(
     named, issuer, own, expected
 ):
-    assert types.resolved_document_type(named, issuer, own) == expected
+    assert types.resolved_document_type(named, issuer, own, buyer_tax_id=None) == expected
 
 
 @pytest.mark.parametrize(

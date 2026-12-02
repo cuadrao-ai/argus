@@ -624,7 +624,8 @@ def test_a_steady_signed_in_request_is_one_database_round_trip(
     assert response.json()["user"]["email"] == email
     assert gateway_refusing_http.fetches == 1
     steps = {step.split(";")[0] for step in response.headers["server-timing"].split(", ")}
-    assert steps == {"auth", "auth-renew", "auth-verify", "auth-db", "app"}
+    measured = {"auth", "auth-renew", "auth-verify", "auth-db", "db-wait", "db-query", "app"}
+    assert steps - {"db-connect"} == measured
 
 
 @pytest.fixture

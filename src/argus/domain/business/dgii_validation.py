@@ -26,6 +26,7 @@ from argus.domain.business.document_type import (
 )
 from argus.domain.business.fiscal_identity import (
     COUNTERPARTY_ID_LENGTH,
+    client_required,
     credit_note,
     debit_note,
     ncf_type,
@@ -154,7 +155,6 @@ def record_issues(
     if record.approved_revision < 1 or not record.source_ids:
         issue("fiscal_approval_evidence_missing", "approved_revision")
     ncf = normalized_ncf(fact_value(record, "ecf") or fact_value(record, "ncf"))
-    kind = ncf_type(ncf or "")
     supported = (
         {
             "B01",
@@ -228,11 +228,9 @@ def record_issues(
         else None
     )
     consumption = isinstance(declaration, SalesDeclaration) and (
-        kind == "02"
-        and Decimal(record.amount) < 250000
+        not client_required(ncf, record.amount)
         or original_sale is not None
-        and ncf_type(fact_value(original_sale, "ncf") or "") == "02"
-        and Decimal(original_sale.amount) < 250000
+        and not client_required(fact_value(original_sale, "ncf"), original_sale.amount)
     )
     if isinstance(declaration, SalesDeclaration) and is_credit(record):
         optional.update(PAYMENT_BUCKETS)

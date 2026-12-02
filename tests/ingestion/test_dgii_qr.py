@@ -326,7 +326,13 @@ def merge(
     fill_amount: bool = True,
     fill_rnc: bool = True,
 ) -> dict:
-    return fill_from_qr(facts, qr, source, fill_amount=fill_amount, fill_rnc=fill_rnc)
+    return fill_from_qr(
+        facts,
+        qr,
+        source,
+        fill_amount=fill_amount,
+        rnc_side="issuer" if fill_rnc else "buyer",
+    )
 
 
 def test_the_qr_fills_what_the_read_left_empty_and_names_the_source():

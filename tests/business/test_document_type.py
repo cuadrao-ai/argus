@@ -42,7 +42,7 @@ OTHER = "101000007"
     ],
 )
 def test_only_the_business_own_identity_reads_as_a_venta(issuer, own, expected):
-    assert resolved_document_type(None, issuer, own)[0] == expected
+    assert resolved_document_type(None, issuer, own, buyer_tax_id=None)[0] == expected
 
 
 def _batch(rnc: str | None, qr: bool = False) -> ExtractionBatch:
@@ -107,15 +107,21 @@ def test_the_named_type_wins_then_the_draft_then_the_issuer(
     """The QR's issuer is the business here, whatever RNC the read printed."""
 
     own = QR_ISSUER if qr else OWN
+    batch = _batch(printed, qr)
     found = mutations._read_document_type(
-        _tx(own), _event(previous), _draft(document_type=named), _batch(printed, qr)
+        _tx(own),
+        _event(previous),
+        _draft(document_type=named),
+        batch,
+        *mutations._parties(batch),
     )
     assert found == expected
 
 
 def test_the_issuer_from_the_qr_outranks_a_printed_own_rnc():
+    batch = _batch(OWN, qr=True)
     found = mutations._read_document_type(
-        _tx(OWN), _event(), _draft(), _batch(OWN, qr=True)
+        _tx(OWN), _event(), _draft(), batch, *mutations._parties(batch)
     )
     assert found == ("recibo", True)
 
@@ -182,6 +188,8 @@ def _revised(  # noqa: ANN001
     monkeypatch.setattr(sources, "attach", lambda *args: None)
     monkeypatch.setattr(mutations, "validate_facts", lambda *args: None)
     monkeypatch.setattr(mutations, "_open_for_type", lambda *args: event)
+    # No stored read reaches this draft: the type alone gives the facts meaning.
+    monkeypatch.setattr(mutations.dossier, "newest_read", lambda *args, **kwargs: None)
     mutations.revise(
         tx,
         ExistingDraft(draft_id=event.id, version=event.version),

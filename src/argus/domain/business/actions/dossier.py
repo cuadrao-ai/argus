@@ -486,27 +486,38 @@ def best_suggestion(
     return None
 
 
-def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | None]:
-    """What the reader read for each answer on the draft's newest receipt."""
+def newest_read(
+    tx: ActionTransaction, draft_id: UUID | str, *, with_receipt: bool
+) -> tuple[UUID, dict] | None:
+    """The draft's newest stored read, its whole batch as saved, and the
+    source it came from. With ``with_receipt`` only a read that kept receipt
+    details counts; without it, the newest read of all, the one the draft's
+    last preparation used. None for a draft no such read reaches."""
 
+    kept = "d.batch->'receipt'" if with_receipt else "d.batch"
     rows = tx.rows(
-        "select "
-        + ",".join(
-            f"d.batch->'receipt'->>'{name}' as {field}"
-            for field, name in _READ_FIELD.items()
-        )
-        + " from public.business_draft_sources l join public.business_sources s"
+        "select s.id as source_id,d.batch"
+        " from public.business_draft_sources l join public.business_sources s"
         " on s.id=l.source_id and s.space_id=l.space_id"
         " join public.financial_document_extractions d on d.connection_id=s.connection_id"
         " join public.financial_source_connections c on c.id=s.connection_id"
         " and c.owner_space_id=s.space_id"
         " where l.space_id=%s and l.draft_id=%s and s.kind='attachment' and c.user_id=%s"
         f" and {OWN_SOURCE_SQL}"
-        " and jsonb_typeof(d.batch->'receipt')='object'"
+        f" and jsonb_typeof({kept})='object'"
         " order by s.received_at desc,s.id desc limit 1",
         (tx.context.actor.space_id, draft_id, tx.context.owner_id),
     )
-    return rows[0] if rows else {}
+    return (rows[0]["source_id"], rows[0]["batch"]) if rows else None
+
+
+def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | None]:
+    """What the reader read for each answer on the draft's newest receipt."""
+
+    read = newest_read(tx, draft_id, with_receipt=True)
+    if read is None:
+        return {}
+    return {field: read[1]["receipt"].get(name) for field, name in _READ_FIELD.items()}
 
 
 def offered_suggestions(

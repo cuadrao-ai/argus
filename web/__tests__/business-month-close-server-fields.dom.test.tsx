@@ -11,8 +11,8 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/** The browser's clock: one day behind the server's, across a month end. */
-const browser = new Date(2026, 9, 31, 23, 30);
+/** The device's clock: one day behind the server's, across a month end. Midday UTC is the same day in Santo Domingo. */
+const browser = new Date("2026-10-31T12:00:00Z");
 const SERVER_TODAY = "2026-11-01";
 const METHODS = ["efectivo", "transferencia", "tarjeta", "credito", "otro"];
 
@@ -131,7 +131,7 @@ describe("Inicio reads today from the server", () => {
   test("a browser clock one day ahead stays on the server's month", async () => {
     const { client } = serverClient({ month: () => ({ today: "2026-10-31" }), open: { today: "2026-10-31", cuentas_por_cobrar: { count: 0, totals: [], overdue: { count: 0, totals: [] }, items: [] }, cuentas_por_pagar: { count: 0, totals: [], overdue: { count: 0, totals: [] }, items: [] } } });
     const { act } = await import("react");
-    const ahead = new Date(2026, 10, 1, 0, 30);
+    const ahead = new Date("2026-11-01T12:00:00Z");
     const { createRoot } = await import("react-dom/client");
     const i18next = (await import("i18next")).default;
     const { I18nextProvider } = await import("react-i18next");

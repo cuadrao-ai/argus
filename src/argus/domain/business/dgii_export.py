@@ -40,6 +40,8 @@ from argus.domain.business.dgii_validation import (
 )
 from argus.domain.business.document_type import direction
 from argus.domain.business.fiscal_identity import (
+    client_required,
+    consumer_final,
     document_identity,
     normalized_ncf,
     normalized_taxpayer_id,
@@ -268,8 +270,8 @@ def fiscal_manifest(
         ):
             item.update(disposition="excluded", reason="personal")
             continue
-        if isinstance(confirmed_declaration(record), PurchaseDeclaration):
-            check, line_warnings = line_review(record, registry)
+        check, line_warnings = line_review(record, registry)
+        if check:
             checks.append(check)
             item["rnc_check_status"] = check["status"]
             warnings.extend(line_warnings)
@@ -320,12 +322,12 @@ def fiscal_manifest(
             totals["itbis_por_adelantar"] += sign * Decimal(mapped["itbis_advance"])
         else:
             totals["itbis_facturado"] += sign * tax
-            if ncf_type(ncf) == "02":
+            if consumer_final(ncf):
                 consumption_count += 1
                 totals["consumption_base"] += base
                 totals["consumption_itbis"] += tax
                 totals["consumption_gross"] += gross
-                if gross < 250000:
+                if not client_required(ncf, gross):
                     item.update(
                         disposition="consumption_summary", reason="b02_below_250000"
                     )

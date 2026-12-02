@@ -3,13 +3,13 @@ import type { Purchase606, RecordsCurrency } from "./business-reports-api";
 import type { BusinessEmailDelivery, BusinessEmailDetail, BusinessEmailIntake } from "./business-email";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
-import { apiFailure, apiFetch, apiFetchIfChanged, CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
+import { apiFailure, apiFetch, apiFetchIfChanged, businessFetch, CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
 import type { ArgusLanguage } from "./language-features";
 import type { PersonName } from "./person-name";
 import type { SentBy } from "./sent-by";
 import { LISTO_GAPS, readBusinessDossier, type BusinessApprovalAction, type BusinessDossier, type BusinessDuplicateDecision, type BusinessFactPatch, type BusinessMontosReview, type BusinessRecordContext, type ListoGap, type RecordReadiness, type ShownSuggestions } from "./business-dossier";
 import type { DgiiDeclaration } from "./business-dgii";
-import { onBusinessReadFailure } from "./failure-screen";
+import { onBusinessReadFailure, onSessionEnded } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
 import { resendRefusalSchema, type ResendRefusal } from "./business-invite-resend";
 import { businessSettingsRequest } from "./business-profile-api";
@@ -205,7 +205,7 @@ export async function fetchBusinessExport(start: string, end: string, signal?: A
   const authHeaders = await authenticatedRequestHeaders();
   requireScope();
   const query = new URLSearchParams({ start, end });
-  const response = await fetch(`${CUADRAO_API_BASE_URL}/business/exports?${query}`, {
+  const response = await businessFetch(`/business/exports?${query}`, {
     headers: argusApiRequestHeaders(undefined, authHeaders, grant), credentials: "include", cache: "no-store", signal,
   });
   if (!response.ok) {
@@ -499,7 +499,7 @@ export async function captureBusinessNote(input: BusinessCaptureInput, key: stri
   const generation = browserAuthGeneration();
   const authHeaders = await authenticatedRequestHeaders();
   requireBrowserAuthGeneration(generation);
-  const response = await fetch(`${CUADRAO_API_BASE_URL}/business/captures`, {
+  const response = await businessFetch("/business/captures", {
     method: "POST",
     credentials: "include",
     headers: argusApiRequestHeaders({ "Idempotency-Key": key }, authHeaders, grant),
@@ -613,7 +613,7 @@ export async function markBusinessAccessSeen(grantId: string): Promise<void> {
   const grant = getChosenGrant();
   const authHeaders = await authenticatedRequestHeaders();
   requireBrowserAuthGeneration(generation);
-  const response = await fetch(`${CUADRAO_API_BASE_URL}/business/spaces/${encodeURIComponent(grantId)}/seen`, {
+  const response = await businessFetch(`/business/spaces/${encodeURIComponent(grantId)}/seen`, {
     method: "POST",
     credentials: "include",
     headers: argusApiRequestHeaders(undefined, authHeaders, grant),
@@ -754,15 +754,17 @@ export async function uploadBusinessReceipt(
     authHeaders,
     grant,
   );
-  const url = `${CUADRAO_API_BASE_URL}/business/receipts`;
+  const path = "/business/receipts";
   if (onProgress && typeof XMLHttpRequest !== "undefined") {
     return new Promise<ReceiptSummary>((resolve, reject) => {
       const request = new XMLHttpRequest();
-      request.open("POST", url);
+      const heard = onSessionEnded();
+      request.open("POST", `${CUADRAO_API_BASE_URL}${path}`);
       request.withCredentials = true;
       headers.forEach((value, key) => request.setRequestHeader(key, value));
       request.upload.onprogress = (event) => onProgress(event.loaded, event.lengthComputable ? event.total : file.size);
       request.onload = () => {
+        heard(request.status);
         if (request.status >= 200 && request.status < 300) {
           try {
             resolve(JSON.parse(request.responseText) as ReceiptSummary);
@@ -778,7 +780,7 @@ export async function uploadBusinessReceipt(
       request.send(file);
     });
   }
-  const response = await fetch(url, {
+  const response = await businessFetch(path, {
     method: "POST",
     body: file,
     credentials: "include",
@@ -805,8 +807,8 @@ export async function fetchBusinessReceiptSource(id: string, options: { purpose?
   const authHeaders = await authenticatedRequestHeaders();
   requireScope();
   const timeout = AbortSignal.timeout(options.timeoutMs ?? RECEIPT_SOURCE_TIMEOUT_MS);
-  const response = await fetch(
-    `${CUADRAO_API_BASE_URL}/business/receipts/${encodeURIComponent(id)}/${options.purpose ?? "source"}`,
+  const response = await businessFetch(
+    `/business/receipts/${encodeURIComponent(id)}/${options.purpose ?? "source"}`,
     { credentials: "include", cache: "no-store", headers: argusApiRequestHeaders(undefined, authHeaders, grant), signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout },
   );
   if (!response.ok) {

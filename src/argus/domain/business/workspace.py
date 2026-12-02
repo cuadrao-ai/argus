@@ -14,8 +14,9 @@ from argus.domain.business.workspace_images import Appearance, DefaultAppearance
 
 
 class WorkspaceError(ValueError):
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, fields: dict[str, str] | None = None) -> None:
         self.code = code
+        self.fields = fields
         super().__init__(code)
 
 

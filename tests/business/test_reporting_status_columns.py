@@ -26,6 +26,7 @@ FIELD_COLUMNS = {
 FIELDS_WITHOUT_COLUMNS = {
     None,
     "currency",
+    "income_type",
     "itbis_cost",
     "itbis_proportionality",
     "itbis_withheld",

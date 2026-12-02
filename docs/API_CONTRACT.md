@@ -144,6 +144,10 @@ Timezone: UTC server-side
 - `Server-Timing`: On every response except `GET /health`. Durations in milliseconds, nothing else:
   `auth` is the sign-in check, with `auth-renew`, `auth-verify` and `auth-db` for the steps that
   ran; `app` is the time to the response headers minus `auth`.
+  `db-connect` is the time the request waited while the connection it received was opening.
+  `db-wait` is the rest of its wait for a database connection.
+  `db-query` is the time in database round trips: statements, and the start and end of transactions.
+  Those three cover the whole request, the sign-in check included, and show only when they ran.
   CORS exposes it to the web.
 - `Idempotency-Key`: Optional for `POST` write operations. Required for expensive/critical writes in Alpha.
 ```
@@ -7605,8 +7609,10 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
   `preparation.receipt.issue_date_printed` (string or null) is the issue date
   exactly as the receipt prints it, copied before it is interpreted.
   `preparation.receipt.buyer_rnc` (string or null) is the RNC of the buyer as
-  printed. No server code reads these two values. A read saved before they
-  existed returns null for both.
+  printed. `preparation.receipt.buyer_name` (string or null) is the name of the
+  buyer as printed. A Business read uses the buyer's RNC and name to type the
+  draft and to name a sale's client; no server code reads the printed issue
+  date. A read saved before any of these existed returns null for it.
   `preparation.receipt.payment_form` (`01` to `07` or null) and
   `preparation.receipt.expense_type` (`01` to `11` or null) are the DGII Forma
   de pago and Tipo de gasto codes the reader read. Null means it read none, and
@@ -8190,10 +8196,10 @@ A receipt is `listo` only when the server confirms all of these, in this order:
 | One purchase | `several_purchases`, `no_purchase_found` |
 | No duplicate | `duplicate`, for a possible repeat no person settled, or another open, accepting or accepted purchase with the same supplier RNC and comprobante |
 | Not a credit note | `credit_note` for a refund or a B04 or E34 number |
-| Supplier, date, total and currency | `missing_merchant`, `missing_date`, `missing_amount`, `missing_currency` |
+| The other party, date, total and currency | `missing_merchant` for a purchase with no supplier, `missing_client` for a sale with no client, `missing_date`, `missing_amount`, `missing_currency`. A sale on a consumer-final comprobante (B02 or E32, `fiscal_identity.consumer_final`) under the DGII limit names no client and is not held for one; from the limit up it is held like any other sale, by the rule the 607 export applies (`fiscal_identity.client_required`) |
 | An issue date whose year is likely | `check_details`, for a year to check: the reader wrote the date (origin `extracted`) and its year is not the upload year |
 | A comprobante, unless a person said there is none | `sin_comprobante`, for a record a person stated has no comprobante fiscal (`sin_comprobante` true), in place of the `missing_rnc` and `missing_ncf` a read gap gives. Such a record stays in `attention` and is accepted alone, over that gap |
-| An RNC or cédula with a valid check digit | `missing_rnc`; `invalid_rnc` when it is not 9 or 11 digits, or its check digit fails and the DGII register does not list it, the rule the 606 export applies |
+| An RNC or cédula with a valid check digit | `missing_rnc`, except on a consumer-final sale under the DGII limit; `invalid_rnc` when it is not 9 or 11 digits, or its check digit fails and the DGII register does not list it, the rule the 606 export applies |
 | A valid NCF or e-CF | `missing_ncf`; `invalid_ncf`; `ecf_check_failed` for a failed check on the e-CF or its QR, or a file that names an e-CF the record does not hold |
 | ITBIS | `missing_itbis` |
 | No other review flag | `review_flag`, for a warning such as `itbis_high`. A flag an earlier row names (`rnc_check_digit`, `ncf_malformed`) is that row's gap alone |
@@ -8224,7 +8230,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 | `credit_note` | yes | A credit note is never Listos by its kind, and a person records it alone |
 | `missing_date`, `missing_amount`, `missing_currency` | no | The money record cannot be written without them |
 | `sin_comprobante` | yes | A person stated there is no comprobante, and the DGII packet leaves the record out |
-| `missing_merchant`, `missing_rnc`, `missing_ncf`, `missing_itbis` | yes | Data the document may not carry; the record is written without it |
+| `missing_merchant`, `missing_client`, `missing_rnc`, `missing_ncf`, `missing_itbis` | yes | Data the document may not carry; the record is written without it |
 | `invalid_rnc`, `invalid_ncf` | yes | A number to look at again, stored exactly as read; the 606 export still refuses it |
 | `ecf_check_failed` | yes | A failed check on the e-CF that no edit of the record clears |
 | `review_flag` | yes | A warning, such as `itbis_high` or `amounts_mismatch` |
@@ -8751,8 +8757,11 @@ alone or with facts and `dgii`, for a document from an upload, a note or a
 chat. A change
 is one revision: a `venta` becomes income and loses a payable bill mark, a
 `recibo` becomes an expense, and a declaration saved under the other type is
-cleared unless the same request saves one. The printed RNC, NCF and ITBIS stay
-as read. Setting the type, changed or not, ends `document_type_detected`. A member with `approve`
+cleared unless the same request saves one. A change names the record's other
+party again by the read's rule, from the draft's newest stored read:
+`counterparty` and `fiscal.rnc` become the buyer's on a `venta` and the
+issuer's on a `recibo`. A name or RNC a person gave stays, and a draft no
+read reaches keeps its parties. The printed NCF and ITBIS stay as read. Setting the type, changed or not, ends `document_type_detected`. A member with `approve`
 can change the type after approval. A stale `version` is still `409`
 `stale_version` first.
 
@@ -8801,8 +8810,8 @@ each with `payment_form` null; it adds no `reasons` code and does not read into
 `closed`) and `missing_fiscal_data` (every document the 606 or 607 holds this
 month, as a document line plus `missing`, the export's own words for what it
 still needs, first fix first, a missing value before a wrong one:
-`expense_type_missing`, `missing_rnc`, `invalid_rnc`, `invalid_ncf`,
-`missing_date`, `missing_ncf`, `payment_method_missing`,
+`expense_type_missing`, `income_type_missing`, `missing_rnc`, `invalid_rnc`,
+`invalid_ncf`, `missing_date`, `missing_ncf`, `payment_method_missing`,
 `payment_date_missing`, `duplicate_document`, `own_rnc_required`,
 `billed_amount_zero`, `itbis_cost_over_itbis`, `payment_after_month`,
 `credit_note_reference`, `credit_note_too_late`, `credit_note_payment_form`,
@@ -9498,7 +9507,8 @@ is an immutable action receipt with the actor and the time. Replaying the same k
 the saved profile and does not write again. The first tax id a Business saves
 (none stored before) types its open drafts once more by the read's rule: a `recibo`
 the read chose whose issuer RNC is that tax id becomes a `venta` with
-`document_type_detected` true, in one revision. A type a person named, an approved
+`document_type_detected` true, in one revision that names its client as a type
+change in review does. A type a person named, an approved
 record and a draft with another issuer stay as they are. The answer is the profile plus
 `retyped_drafts`, the number of drafts that save moved to `venta`: zero for every save
 but that first one, and the same number when the key is replayed. Each moved draft's
@@ -9760,6 +9770,17 @@ person starts their space, every route below except POST `/space` answers 404
   returned in that form, and a valid number saved in another form (such as
   `809-555-0142`) is returned in it too. There is no rule for other countries.
   Saving does not verify these facts or activate invoicing.
+- The no-store profile GET and PATCH response carries `location_directory`:
+  `{version, provinces}` for a Dominican Business, or `null` for other countries.
+  Each province has `{code, name, municipalities}`; each municipality has
+  `{code, name}`. An unloaded directory returns `version: null, provinces: []`.
+  For a Dominican Business, profile PATCH stores the ISO 3166-2:DO province
+  code and the four-digit ONE province/municipality code as strings. The server
+  rejects new or changed values outside the selected parent with
+  `422 invalid_business_details` and `invalid_business_location` in
+  `context.field_errors`. Changing the province clears an unchanged municipality
+  outside it. Unchanged legacy text reads and saves as-is; other countries still
+  accept free text. The stateless detail check does not validate location pairs.
 - The server is the only owner of the email, website and phone rules; clients
   hold no copy. A PATCH whose only failures are detail fields returns
   `422 invalid_business_details` with `context.field_errors`, a map from each
@@ -9771,8 +9792,8 @@ person starts their space, every route below except POST `/space` answers 404
   Nothing is saved. Any other body failure keeps the general `422 validation_error`.
   A detail saved before a rule existed that does not pass it is still returned
   by GET as saved, and it does not block a PATCH that leaves that field out.
-- POST `/api/v1/business/profile-details/check` applies the same rules to the
-  detail keys in its body and saves nothing. It takes any subset of the seven
+- POST `/api/v1/business/profile-details/check` applies the length, email,
+  website and phone rules to its body and saves nothing. It takes any subset of the seven
   detail keys and needs a signed-in Business person. It returns 200 with those
   keys in their saved form (a valid phone as `+1 809 555 0142`, a website with
   its scheme), or the same `422 invalid_business_details` answer. The web calls
@@ -10246,7 +10267,15 @@ accept path recorded.
   `422` `document_type_invalid`. Absent, the read sets the type: `venta` when
   the issuer RNC (the DGII QR's `RncEmisor` when the document carries one, else
   the RNC the read found) equals the Business's own tax id from the fiscal
-  profile after both are reduced to digits, else `recibo`. The draft records
+  profile after both are reduced to digits, else `recibo`. The buyer RNC (the
+  DGII QR's `RncComprador` when it carries one, else the buyer RNC the read
+  found) equal to the Business's own tax id is a `recibo` the read chose, with
+  or without an issuer RNC. The record's counterparty is the side that is not
+  the Business: on a `recibo` the issuer's printed name and RNC, on a `venta`
+  the buyer's printed name and RNC. A `venta` never takes the Business's own
+  name or RNC as its client: with no buyer printed, or a buyer that carries
+  the Business's own tax id, `counterparty` and `fiscal.rnc` are unknown, and
+  a buyer RNC with no printed name leaves `counterparty` unknown. The draft records
   that the read set it when it compared the two numbers, and when there was
   no Business tax id to compare with: then nothing tells a sale from a
   purchase, so the draft is a `recibo` marked as the read's choice and the
@@ -10637,6 +10666,7 @@ accept path recorded.
   capped at 2048 characters and each query value at 64. Two rows join
   `ecf_checks.checks`: `qr_present` (verified when a DGII QR
   was decoded, else `not_checked` `no_qr`) and `qr_matches_read` (issuer RNC,
+  or on a Venta the buyer RNC,
   e-NCF, total and issue date from the QR against what the record holds after
   the merge below, field by field and only where both exist; a fact the QR
   itself gave is not compared; for a read with several purchases the total is
@@ -10648,7 +10678,7 @@ accept path recorded.
   with a QR and no XML gets a verification of its own with those rows and
   `dgii_accepted` `network_not_in_tier_a`. In the typed merge step after decode
   and read the QR wins over the reader: its e-NCF, its issue date, its issuer
-  RNC (not on a Venta, whose RNC is the client's) and its total (only for a
+  RNC (on a Venta its buyer RNC, the client's) and its total (only for a
   read with at most one purchase) replace a value the reader found or left
   unknown, with origin `qr_decoded` and the attachment as source. A reader's
   value that agrees stays `extracted`. A value with any other origin is never
@@ -10664,7 +10694,8 @@ accept path recorded.
   whose preparation grant was revoked to the owner's current grant, writes one
   `business_action_receipts` row (`rebind_attachment`, previous binding and
   grant kept in the command) and returns the receipt; the owner then prepares
-  it again. Refused while the old grant is still live
+  it again. `prepare` makes the same move on its own for any member with
+  `prepare`, so this route is no longer needed first. Refused while the old grant is still live
   (`business_preparation_binding_live`), without a binding
   (`business_preparation_binding_missing`), or for anyone but the owner
   (`business_owner_required`).
@@ -10801,7 +10832,14 @@ accept path recorded.
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
   `document_entered_by_owner`, here and on `/financial-documents`. It queues preparation as an
-  attempt on the receipt's row, which a puller takes.
+  attempt on the receipt's row, which a puller takes. Any member whose role
+  has `prepare` may call it on any receipt of the Business, whoever first sent
+  it to be read. While the grant the read was first bound to still works, the
+  read stays bound to it and runs under it. When that grant was revoked or has
+  expired, the read is bound to the caller's live grant and one
+  `business_action_receipts` row (`rebind_attachment`, previous binding and
+  grant kept in the command) names the caller. A member without `prepare` is
+  403 `business_permission_denied`.
 - POST `/api/v1/business/receipts/{id}/confirm` (`Idempotency-Key` required)
   takes `{version}` and records the receipt as one expense through the import
   accept path. Confirm changes nothing before it claims the import. A
@@ -10985,11 +11023,17 @@ accept path recorded.
   `missing_fiscal_data` words, and `export_missing_several` is true when there
   is more than one.
   Independently of these legacy fields, every row carries `ready` and `missing`,
-  the full ordered list of reason keys. `readiness` is their one owner. Sales
-  require only Fecha and NCF, plus Cliente RNC for B01 or E31, in registry order.
-  Approval and accepted edits already require Total. Sales ignore 607 assessment
-  issues, workflow blockers and technical state for this verdict. Purchases
-  retain the fiscal and blocker rules below. Every
+  the full ordered list of reason keys. `readiness` is their one owner. Every
+  row also needs the answers its form asks of a person, by one rule,
+  `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`)
+  and Forma de pago (`payment_method_missing`), a sale its Tipo de ingreso
+  (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
+  payment bucket; a credit note needs none). Sales otherwise require only Fecha
+  and NCF, plus Cliente RNC for B01 or E31, and for B02 or E32 from the DGII
+  limit (`fiscal_identity.client_required`), in registry order.
+  Approval and accepted edits already require Total. Sales ignore other 607
+  assessment issues, workflow blockers and technical state for this verdict.
+  Purchases retain the fiscal and blocker rules below. Every
   key is a code of the one registry, `missing_reasons.py`, which holds each
   reason's code, the field a person fixes and the locale path of its words. A
   reason the Bandeja's Listo rule also names has the same code there

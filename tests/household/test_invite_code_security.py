@@ -214,7 +214,7 @@ def test_beta_invites_start_closed_without_the_secret(monkeypatch):
         pools.append(args)
         return MagicMock()
 
-    monkeypatch.setattr("psycopg_pool.ConnectionPool", _pool)
+    monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", _pool)
     application = MagicMock()
     try:
         monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET", raising=False)

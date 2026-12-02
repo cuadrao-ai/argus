@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
-import { CUADRAO_API_BASE_URL, argusApiRequestHeaders, serverRequestId } from "./argus-api-transport";
+import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
 import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
 import { parseRetryAfterDelaySeconds } from "./retry-after";
@@ -11,7 +11,14 @@ const crop = z.object({ mode: z.enum(["fit", "fill"]), zoom: z.number().min(1).m
 const appearance = z.discriminatedUnion("kind", [z.object({ kind: z.literal("default") }), z.object({ kind: z.literal("avatar"), token: z.enum(["ocean", "ember", "gold", "slate", "teal", "indigo", "plum"]), mark: z.enum(["initials", "icon"]) }), z.object({ kind: z.literal("image"), asset_id: z.string(), crop })]);
 const image = z.object({ asset_id: z.string(), width: z.number(), height: z.number(), source_url: z.string().nullable(), rendered_url: z.string().nullable() });
 const details = z.object({ address: z.string().default(""), province: z.string().default(""), municipality: z.string().default(""), email: z.string().default(""), phone: z.string().default(""), website: z.string().default(""), description: z.string().default("") });
-const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable() });
+const locality = z.object({ code: z.string(), name: z.string() });
+const locationDirectory = z.object({
+  version: z.string().nullable(),
+  provinces: z.array(locality.extend({ municipalities: z.array(locality) })),
+});
+export type LocationDirectory = z.infer<typeof locationDirectory>;
+
+const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable(), location_directory: locationDirectory.nullable().default(null) });
 export type BusinessProfile = z.infer<typeof profile>;
 export type BusinessProfilePatch = { expected_revision: number; name?: string; details?: Partial<BusinessProfile["details"]>; appearance?: BusinessProfile["appearance"] };
 type Scope = { selection: string | null; grant: string | null; userId?:string };
@@ -26,7 +33,7 @@ export async function businessSettingsRequest<T>(path: string, options: RequestI
   const auth = await authenticatedRequestHeaders(scope.userId);
   check();
   const headers = argusApiRequestHeaders(options.headers, auth, scope.grant);
-  const response = await fetch(`${CUADRAO_API_BASE_URL}${path}`, { ...requestOptions, headers, credentials: "include", cache: "no-store" });
+  const response = await businessFetch(path, { ...requestOptions, headers, credentials: "include", cache: "no-store" });
   check();
   const text = await response.text();
   const body = text ? JSON.parse(text) : undefined;

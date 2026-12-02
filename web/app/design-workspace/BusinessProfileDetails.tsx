@@ -5,14 +5,16 @@ import {createPortal} from "react-dom";
 import {useTranslation} from "react-i18next";
 import {ErrorSummary,FormField} from "@/components/ui/FormField";
 import {primaryButtonClass,secondaryButtonClass} from "@/components/business-app/business-ui";
-import {refusedFields,type DetailsCheck} from "@/lib/business-profile-api";
+import {refusedFields,type DetailsCheck,type LocationDirectory} from "@/lib/business-profile-api";
+import {fieldNoteClass,fieldNoteTone} from "@/components/ui/form-field";
+import AccessRolePicker from "./AccessRolePicker";
 import {normalizeBusinessProvidedDetails,providedDetailFields,providedDetailLimits,type BusinessProvidedDetails,type ProvidedDetailField} from "./businessProfilePreviewState";
 
 /** What the server said about one typed value, and the form it saves an accepted one in. The form holds no format rule of its own. */
 type Answer = {value:string;code:string|null;savedForm:string};
 type Check = (typed:Partial<BusinessProvidedDetails>,signal:AbortSignal)=>Promise<DetailsCheck>;
 const isAbout = (answer:Answer,value:string) => answer.value === value || (!answer.code && answer.savedForm === value);
-const errorCopy: Record<string,string> = {invalid_business_email:"profile_error_email",invalid_business_website:"profile_error_website",invalid_business_phone_empty:"profile_error_phone_empty",invalid_business_phone_length:"profile_error_phone_length",invalid_business_phone_format:"profile_error_phone_format",invalid_business_phone_region:"profile_error_phone_region",string_too_long:"profile_error_length"};
+const errorCopy: Record<string,string> = {invalid_business_location:"profile_review_province",invalid_business_email:"profile_error_email",invalid_business_website:"profile_error_website",invalid_business_phone_empty:"profile_error_phone_empty",invalid_business_phone_length:"profile_error_phone_length",invalid_business_phone_format:"profile_error_phone_format",invalid_business_phone_region:"profile_error_phone_region",string_too_long:"profile_error_length"};
 const formatCopy: Partial<Record<ProvidedDetailField,string>> = {email:"profile_format_email",website:"profile_format_website",phone:"profile_format_phone_placeholder"};
 const FIXING_DELAY_MS = 300;
 
@@ -42,9 +44,15 @@ function useServerAnswers(onCheck:Check|undefined,onAnswer:(field:ProvidedDetail
   return {answers,setAnswers,ask,drop,forget,stop};
 }
 
-export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onSaved,group="all",onDirtyChange,initialDraft,onDraftChange,footerTarget}:{saved:BusinessProvidedDetails;canEdit:boolean;onSave:(details:BusinessProvidedDetails)=>BusinessProvidedDetails|Promise<BusinessProvidedDetails>;onCheck?:Check;onSaved?:()=>void;group?:"all"|"contact"|"presence";onDirtyChange?:(dirty:boolean)=>void;initialDraft?:BusinessProvidedDetails|null;onDraftChange?:(draft:BusinessProvidedDetails)=>void;footerTarget?:HTMLElement|null}) {
+export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onSaved,group="all",onDirtyChange,initialDraft,onDraftChange,footerTarget,country,location}:{saved:BusinessProvidedDetails;canEdit:boolean;onSave:(details:BusinessProvidedDetails)=>BusinessProvidedDetails|Promise<BusinessProvidedDetails>;onCheck?:Check;onSaved?:()=>void;group?:"all"|"contact"|"presence";onDirtyChange?:(dirty:boolean)=>void;initialDraft?:BusinessProvidedDetails|null;onDraftChange?:(draft:BusinessProvidedDetails)=>void;footerTarget?:HTMLElement|null;country?:string;location?:LocationDirectory|null}) {
   const {t} = useTranslation();
   const [draft,setDraft] = useState(initialDraft ?? saved);
+  const useDirectory = country === "DO" || location != null;
+  const directory = location;
+  const provinces = directory?.provinces ?? [];
+  const province = provinces.find(item=>item.code===draft.province);
+  const municipalities = province?.municipalities ?? [];
+  const reviewProvince = Boolean(directory?.version && draft.province && !province);
   useEffect(()=>{onDraftChange?.(draft);},[draft,onDraftChange]);
   const [feedback,setFeedback] = useState<"saved"|"failed"|"conflict"|null>(null);
   const [saving,setSaving] = useState(false);
@@ -73,13 +81,43 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
   const normalized = normalizeBusinessProvidedDetails(draft);
   const unchanged = visibleFields.every(field=>normalized[field] === saved[field]);
   useEffect(()=>{onDirtyChange?.(!unchanged);},[unchanged,onDirtyChange]);
+  const locationFields = (["province","municipality"] as const).map(field=>{
+    const options = field === "province" ? provinces : municipalities;
+    const value = draft[field];
+    const legacy = value && !options.some(option=>option.code===value);
+    const placeholder = t(field === "province" ? "business.settings.profile_province_pick" : province ? "business.settings.profile_municipality_pick" : "business.settings.profile_municipality_pick_province_first");
+    const error = errorOf(field);
+    const note = error || (field === "province" && reviewProvince ? t("business.settings.profile_review_province") : null);
+    const controlId = `${id}-${field}`;
+    return <div key={field}>
+      <AccessRolePicker id={controlId} label={t(`business.settings.profile_${field}`)} value={value}
+        showDetail={false} disabled={!canEdit || saving || !directory?.version || (field === "municipality" && !province)}
+        invalid={Boolean(error)} describedBy={note ? `${controlId}-note` : undefined}
+        options={[
+          {value:"",label:placeholder,description:""},
+          ...(legacy ? [{value,label:value,description:"",disabled:true}] : []),
+          ...options.map(option=>({value:option.code,label:option.name,description:""})),
+        ]}
+        onChange={next=>{
+          setDraft(current=>{
+            if(field === "municipality")return {...current,municipality:next};
+            const fits = provinces.find(item=>item.code===next)?.municipalities.some(item=>item.code===current.municipality);
+            return {...current,province:next,municipality:fits ? current.municipality : ""};
+          });
+          setFeedback(null);
+          forget("province");
+          forget("municipality");
+        }}/>
+      {note ? <p id={`${controlId}-note`} aria-live="polite" className={`${fieldNoteClass} ${error ? fieldNoteTone.error : fieldNoteTone.hint}`}>{note}</p> : null}
+    </div>;
+  });
   const fields = (names:ProvidedDetailField[]) => names.map(field=>{
     const format = formatCopy[field];
     const answer = answers[field];
     const success = format && draft[field] && answer && !answer.code && isAbout(answer,draft[field]) ? t(`business.settings.${format}`) : undefined;
-    const reserveMessages = format ? [...Object.keys(errorCopy).filter(code=>code.startsWith(`invalid_business_${field}`)).map(code=>t(`business.settings.${errorCopy[code]}`)),t("business.settings.profile_error_length",{count:providedDetailLimits[field]}),t(`business.settings.${format}`)] : [];
+    const reserveMessages = format && group !== "contact" ? [...Object.keys(errorCopy).filter(code=>code.startsWith(`invalid_business_${field}`)).map(code=>t(`business.settings.${errorCopy[code]}`)),t("business.settings.profile_error_length",{count:providedDetailLimits[field]}),t(`business.settings.${format}`)] : [];
     return <FormField key={field} id={`${id}-${field}`} name={`profile-${field}`}
-      label={t(`business.settings.profile_${field}`)} placeholder={t(`business.settings.profile_placeholder_${field}`)}
+      label={t(`business.settings.profile_${field}${country && country !== "DO" && (field === "province" || field === "municipality") ? "_other" : ""}`)} placeholder={t(`business.settings.profile_placeholder_${field}`)}
       value={draft[field]} disabled={!canEdit || saving}
       type={field === "email" ? "email" : field === "website" ? "url" : field === "phone" ? "tel" : "text"}
       autoComplete={field === "email" ? "email" : field === "website" ? "url" : field === "phone" ? "tel" : field === "address" ? "street-address" : field === "province" ? "address-level1" : field === "municipality" ? "address-level2" : "off"}
@@ -104,14 +142,19 @@ export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onS
       }
       catch(error) {
         if(!mounted.current)return;
-        const refused=refusedFields(error),refusedHere=visibleFields.filter(field=>refused[field]);
+        const refused=refusedFields(error);
+        if(useDirectory && refused.municipality==="invalid_business_location"){
+          refused.province=refused.municipality;
+          delete refused.municipality;
+        }
+        const refusedHere=visibleFields.filter(field=>refused[field]);
         if(refusedHere.length){setAnswers(was=>({...was,...Object.fromEntries(refusedHere.map(field=>[field,{value:draft[field],code:refused[field],savedForm:draft[field]}]))}));setAttempt(count=>count+1);}
         else setFeedback(error&&typeof error==="object"&&"status" in error&&error.status===409?"conflict":"failed");
       }
       finally {if(mounted.current)setSaving(false);}
     }}>
       <ErrorSummary key={attempt} title={t("common.form_summary")} items={refusedNow.map(field=>({id:`${id}-${field}`,label:t(`business.settings.profile_${field}`)}))} />
-      {group !== "presence" ? <>{fields(["address"])}<div className="grid gap-4">{fields(["province","municipality"])}</div><div className="grid gap-4">{fields(["email","phone"])}</div></> : null}
+      {group !== "presence" ? <>{fields(["address"])}<div className="grid gap-4">{useDirectory ? locationFields : fields(["province","municipality"])}</div><div className="grid gap-4">{fields(["email","phone"])}</div></> : null}
       {group !== "contact" ? fields(["website","description"]) : null}
       {canEdit ? footerTarget === undefined ? actions : footerTarget ? createPortal(actions,footerTarget) : null : null}
     </form>

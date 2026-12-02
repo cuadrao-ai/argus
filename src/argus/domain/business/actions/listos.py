@@ -31,7 +31,7 @@ from argus.domain.business.receipts import read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
 from argus.domain.business.review_flags import review_flags
 from argus.domain.business.transactions import ActionTransaction
-from argus.domain.ingestion.email_intake.store import email_draft_standing
+from argus.domain.ingestion.email_intake.store import email_draft_standings
 from argus.domain.ingestion.reconcile.model import ImportEvent
 
 
@@ -129,9 +129,32 @@ def draft_standing(
     uploaded: int | None,
     every_gap: bool,
 ) -> DraftStanding:
-    standing = DraftStanding(
+    standing = _standing(
+        event,
+        resolution,
+        blocked=blocked,
+        flags=flags,
+        read=read,
+        repeated=repeated,
+        uploaded=uploaded,
+    )
+    return _with_senders(tx, {event.id: standing}, every_gap)[event.id]
+
+
+def _standing(
+    event: ImportEvent,
+    resolution: BusinessResolution,
+    *,
+    blocked: Sequence[Blocker],
+    flags: tuple[ReviewFlag, ...],
+    read: ReadState,
+    repeated: bool,
+    uploaded: int | None,
+) -> DraftStanding:
+    return DraftStanding(
         draft_id=event.id,
         version=event.version,
+        document_type=resolution.document_type,
         facts=resolution.facts,
         read=read,
         read_attention=read_attention(event).get("attention"),
@@ -150,14 +173,27 @@ def draft_standing(
         flags=flags,
         upload_year=uploaded,
     )
-    if every_gap or listo_reason(standing) is None:
-        standing = replace(
-            standing,
-            sender=email_draft_standing(
-                tx.connection, str(tx.context.actor.space_id), event.id
-            ),
-        )
-    return standing
+
+
+def _with_senders(
+    tx: ActionTransaction, standings: dict[str, DraftStanding], every_gap: bool
+) -> dict[str, DraftStanding]:
+    """The sender costs the most, so it is read last and only for a draft
+    nothing else keeps out: that answers the first reason. ``every_gap`` reads
+    it for every draft, for a caller that names every gap."""
+
+    wanted = [
+        draft_id
+        for draft_id, standing in standings.items()
+        if every_gap or listo_reason(standing) is None
+    ]
+    senders = email_draft_standings(tx.connection, str(tx.context.actor.space_id), wanted)
+    return {
+        draft_id: replace(standing, sender=senders[draft_id])
+        if draft_id in senders
+        else standing
+        for draft_id, standing in standings.items()
+    }
 
 
 def draft_standings(
@@ -168,10 +204,7 @@ def draft_standings(
     live_siblings: bool = False,
     arrivals: Mapping[UUID, DraftArrival] | None = None,
 ) -> dict[str, DraftStanding]:
-    """The standing of each open Business draft, by id. The sender costs the
-    most, so it is read last and only for a draft nothing else keeps out: that
-    answers the first reason. ``every_gap`` reads it for every draft, for a
-    caller that names every gap."""
+    """The standing of each open Business draft, by id."""
 
     drafts = {UUID(event.id): event for event in events if "business" in event.resolution}
     if not drafts:
@@ -192,16 +225,15 @@ def draft_standings(
         blocked, _ = workflow_blockers(
             tx, event, facts, accounts, questions.get(event.id, ())
         )
-        found[event.id] = draft_standing(
-            tx, event, resolution,
+        found[event.id] = _standing(
+            event, resolution,
             blocked=blocked,
             flags=review_flags(facts, registry, declaration=resolution.dgii),
             read=reads.get(draft_id, "none"),
             repeated=draft_id in repeated,
             uploaded=uploaded.get(draft_id),
-            every_gap=every_gap,
         )
-    return found
+    return _with_senders(tx, found, every_gap)
 
 
 def linked_standings(

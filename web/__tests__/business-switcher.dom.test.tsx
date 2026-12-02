@@ -33,7 +33,7 @@ async function setup() {
   return { act, root, host, settle, I18nextProvider, i18n };
 }
 
-async function mountSwitcher(spaces: GrantedSpace[] | null, chosen: GrantedSpace | null, collapsed = false, closedSpaces: ClosedGrantedSpace[] = [], invite = false, chosenClosed: ClosedGrantedSpace | null = null) {
+async function mountSwitcher(spaces: GrantedSpace[] | null, chosen: GrantedSpace | null, collapsed = false, closedSpaces: ClosedGrantedSpace[] = [], invite = false, chosenClosed: ClosedGrantedSpace | null = null, canStart = false) {
   const env = await setup();
   const { default: BusinessSwitcher } = await import("@/components/business-app/BusinessSwitcher");
   const chosenIds: (string | null)[] = [];
@@ -41,7 +41,7 @@ async function mountSwitcher(spaces: GrantedSpace[] | null, chosen: GrantedSpace
   await env.act(async () => {
     env.root.render(
       <env.I18nextProvider i18n={env.i18n}>
-        <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={chosenClosed} collapsed={collapsed} onChoose={(id) => chosenIds.push(id)} onOpenSettings={() => opened.push("settings")} onInvite={invite ? () => opened.push("access") : undefined} memberEmail="member@example.test" />
+        <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={chosenClosed} collapsed={collapsed} onChoose={(id) => chosenIds.push(id)} onOpenSettings={() => opened.push("settings")} onInvite={invite ? () => opened.push("access") : undefined} onAddBusiness={canStart ? () => opened.push("add") : undefined} memberEmail="member@example.test" />
       </env.I18nextProvider>,
     );
   });
@@ -52,6 +52,23 @@ async function mountSwitcher(spaces: GrantedSpace[] | null, chosen: GrantedSpace
 const key = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 
 describe("the Business mark menu", () => {
+  test("Añadir negocio shows only to a person the server lets start a Business, and then it works", async () => {
+    const labels = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map((item) => [item.textContent?.trim(), item.disabled]);
+    const invited = await mountSwitcher([CLIENT], CLIENT);
+    try {
+      await invited.act(async () => (invited.host.querySelector("button[aria-haspopup=menu]") as HTMLButtonElement).click());
+      assert.deepEqual(labels(), [["Configurar", false]]);
+    } finally { await invited.act(async () => invited.root.unmount()); }
+
+    const standing = await mountSwitcher([CLIENT], CLIENT, false, [], false, null, true);
+    try {
+      await standing.act(async () => (standing.host.querySelector("button[aria-haspopup=menu]") as HTMLButtonElement).click());
+      assert.deepEqual(labels(), [["Configurar", false], ["Añadir negocio", false]]);
+      await standing.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')][1].click());
+      assert.deepEqual(standing.opened, ["add"]);
+    } finally { await standing.act(async () => standing.root.unmount()); }
+  });
+
   test("owner invite opens the one invitation form and member identity is separate from the Business", async () => {
     const page = await mountSwitcher([OWN, CLIENT], OWN, false, [], true);
     await page.act(async () => (page.host.querySelector("button[aria-haspopup=menu]") as HTMLButtonElement).click());
@@ -59,8 +76,7 @@ describe("the Business mark menu", () => {
     assert.equal(document.querySelector('[data-testid="business-member-access"]')?.textContent, "Tu acceso · Dueño");
     assert.equal(document.querySelector('[data-testid="business-member-access"]')?.parentElement, document.querySelector('[data-testid="business-member-email"]')?.parentElement);
     const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    assert.deepEqual(items.map(item => item.textContent?.trim()), ["Invita a colaboradores", "Configurar", "Añadir negocio", "Cambiar de negocio"]);
-    assert.equal(items[2].disabled, true, "creation is not connected by this design preview");
+    assert.deepEqual(items.map(item => item.textContent?.trim()), ["Invita a colaboradores", "Configurar", "Cambiar de negocio"]);
     await page.act(async () => items[0].click());
     assert.deepEqual(page.opened, ["access"]);
     assert.equal(document.querySelector('[role="menu"]'), null);
@@ -98,7 +114,7 @@ describe("the Business mark menu", () => {
     await page.act(async () => button.click());
     await page.settle();
     const items = [...document.querySelectorAll('[role="menuitem"]')];
-    assert.deepEqual(items.map((item) => item.textContent?.trim()), ["Configurar", "Añadir negocio"]);
+    assert.deepEqual(items.map((item) => item.textContent?.trim()), ["Configurar"]);
     await page.act(async () => (items[0] as HTMLButtonElement).click());
     assert.deepEqual(page.opened, ["settings"]);
     assert.equal(document.querySelector('[role="menu"]'), null, "the menu closes as the Negocio page opens");
@@ -114,7 +130,7 @@ describe("the Business mark menu", () => {
     await page.act(async () => button.click());
     await page.settle();
     const items = [...document.querySelectorAll('[role="menuitem"]')];
-    assert.deepEqual(items.map((item) => item.textContent?.trim()), ["Configurar", "Añadir negocio"]);
+    assert.deepEqual(items.map((item) => item.textContent?.trim()), ["Configurar"]);
     await page.act(async () => page.root.unmount());
   });
 

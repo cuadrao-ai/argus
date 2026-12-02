@@ -1,0 +1,165 @@
+"""A Business holding every kind of receipt the receipt list and the Inicio
+overview read: purchases in DOP and USD, credit notes, sales, receipts with no
+comprobante, repeats, Personal marks, and accepted, pending, deleted and
+restored rows. Each receipt goes through the product path: upload, the stub's
+read, review and the owner's actions."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from types import SimpleNamespace
+from uuid import uuid4
+
+from tests.business.receipt_stub import ReceiptStub, receipt_details, receipt_purchase
+from tests.business.test_business_api import RECEIPT
+from tests.business_accept_support import accepting
+from tests.test_business_reading_setting_postgres import _reading, _upload
+from tests.test_business_scope_switch_routes_postgres import API
+
+SUPPLIER = "199990021"
+MONTH = {"from": "2026-11-01", "to": "2026-11-30"}
+#: What each receipt is, by its position: how the read differs from a clean
+#: DOP purchase of its own (by index and day), then the owner's actions.
+KINDS = (
+    ("purchase", lambda i, d: {}, ()),
+    ("usd", lambda i, d: {"currency": "USD"}, ()),
+    ("credit_note", lambda i, d: {"ncf": f"B04{i:08d}"}, ()),
+    ("sale", lambda i, d: {}, ("venta",)),
+    ("no_ncf", lambda i, d: {"ncf": None}, ()),
+    ("accepted", lambda i, d: {}, ("approve",)),
+    ("accepted_usd", lambda i, d: {"currency": "USD"}, ("approve",)),
+    ("accepted_sale", lambda i, d: {}, ("venta", "approve")),
+    ("deleted", lambda i, d: {}, ("delete",)),
+    ("restored", lambda i, d: {}, ("delete", "restore")),
+    ("accepted_deleted", lambda i, d: {}, ("approve", "delete")),
+    ("accepted_restored", lambda i, d: {}, ("approve", "delete", "restore")),
+    ("personal", lambda i, d: {}, ("personal", "approve")),
+    ("repeat", lambda i, d: {"ncf": f"B01{i - 13:08d}"}, ()),
+    ("october", lambda i, d: {"occurred_on": f"2026-10-{d:02d}"}, ("approve",)),
+)
+
+
+class MixStub(ReceiptStub):
+    """The stub's read chosen by the uploaded bytes, so uploads may run at
+    once; bytes it was not told about get its current read."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads: dict[str, tuple[dict, list[dict]]] = {}
+
+    async def extract(self, *, content: bytes, before_request=None, **kwargs):  # noqa: ANN001, ANN003, ANN201
+        if before_request is not None:
+            await before_request()
+        digest = sha256(content).hexdigest()
+        if digest in self.reads:
+            self.details, self.rows = self.reads[digest]
+        return await super().extract(content=content, **kwargs)
+
+
+def _as(rig, person) -> SimpleNamespace:  # noqa: ANN001
+    return SimpleNamespace(client=rig.client, alice=person)
+
+
+def _post(rig, person, path: str, body: dict | None = None):  # noqa: ANN001, ANN202
+    answer = rig.client.post(
+        f"{API}{path}",
+        json=body,
+        headers={**person.headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert answer.status_code == 200, (path, answer.text)
+    return answer.json()
+
+
+def _dossier(rig, person, receipt_id: str) -> dict:  # noqa: ANN001
+    answer = rig.client.get(
+        f"{API}/business/receipts/{receipt_id}", headers=person.headers
+    )
+    assert answer.status_code == 200, answer.text
+    draft = answer.json()["draft_id"]
+    assert draft is not None, answer.json()
+    found = rig.client.get(
+        f"{API}/business/drafts/{draft}/dossier", headers=person.headers
+    )
+    assert found.status_code == 200, found.text
+    return found.json()
+
+
+def _act(rig, person, receipt_id: str, action: str) -> None:  # noqa: ANN001
+    dossier = _dossier(rig, person, receipt_id)
+    draft = dossier["draft_id"]
+    if action == "venta":
+        answer = rig.client.patch(
+            f"{API}/business/drafts/{draft}/review",
+            json={"version": dossier["version"], "document_type": "venta"},
+            headers={**person.headers, "Idempotency-Key": str(uuid4())},
+        )
+        assert answer.status_code == 200, answer.text
+    elif action == "approve":
+        _post(
+            rig,
+            person,
+            f"/business/drafts/{draft}/approve",
+            accepting(dossier, dossier["approval_action"]),
+        )
+    elif action == "personal":
+        _post(
+            rig,
+            person,
+            f"/business/drafts/{draft}/personal",
+            {"version": dossier["version"], "personal": True},
+        )
+    else:
+        _post(rig, person, f"/business/drafts/{draft}/{action}")
+
+
+def _read(rig, person, index: int, read) -> str:  # noqa: ANN001
+    """One upload the stub reads as a clean fiscal receipt of its own amount,
+    supplier line and comprobante, changed by ``read``."""
+
+    day = 1 + index % 27
+    details = {
+        **receipt_details(),
+        "merchant": f"FERRETERIA {index}",
+        "subtotal": None,
+        "total": f"{1000 + index}.{index % 100:02d}",
+        "rnc": SUPPLIER,
+        "ncf": f"B01{index:08d}",
+        "itbis": "18.00",
+        "occurred_on": f"2026-11-{day:02d}",
+        **read(index, day),
+    }
+    content = RECEIPT + index.to_bytes(4, "big")
+    rig.stub.reads[sha256(content).hexdigest()] = (
+        details,
+        [
+            {
+                **receipt_purchase(),
+                "merchant": details["merchant"],
+                "amount": details["total"],
+                "currency": details["currency"],
+                "occurred_on": details["occurred_on"],
+            }
+        ],
+    )
+    uploaded = _upload(_as(rig, person), content)
+    assert uploaded.status_code == 200, uploaded.text
+    return uploaded.json()["id"]
+
+
+def _receipt(rig, person, index: int) -> tuple[str, str]:  # noqa: ANN001
+    kind, read, actions = KINDS[index % len(KINDS)]
+    receipt_id = _read(rig, person, index, read)
+    for action in actions:
+        _act(rig, person, receipt_id, action)
+    return receipt_id, kind
+
+
+def seed(rig, person, count: int, *, first: int = 1, workers: int = 1) -> dict[str, str]:  # noqa: ANN001
+    """``count`` receipts in ``person``'s Business, read on, every kind in
+    turn; each receipt id with its kind. ``rig.stub`` is a ``MixStub``."""
+
+    assert _reading(_as(rig, person), True).status_code == 200
+    indexes = range(first, first + count)
+    with ThreadPoolExecutor(workers) as pool:
+        return dict(pool.map(lambda index: _receipt(rig, person, index), indexes))

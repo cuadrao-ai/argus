@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, CircleAlert, FileText, Mail, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
@@ -9,7 +9,7 @@ import type { ReceiptSummary } from "@/lib/business-api";
 import type { BusinessEmailDelivery, BusinessEmailDetail, BusinessEmailIntake, BusinessEmailPart } from "@/lib/business-email";
 import { businessReceivingAddress, emailDeliveriesNeedRefresh } from "@/lib/business-email";
 import { recordGone, referenceCode } from "@/lib/failure-screen";
-import { useReceivingChannels } from "./business-context";
+import { BusinessContext, useReceivingChannels } from "./business-context";
 import { useBusiness } from "./BusinessWorkspace";
 import { useRecordTray } from "./record-tray";
 import { POLL_MS, POLLS } from "./useEmailDeliveries";
@@ -47,9 +47,15 @@ function StateWord({ tone, children, testId }: { tone: Tone; children: string; t
   );
 }
 
+/** The address and a failed email are the manager's to act on: the server refuses anyone without `manage`. */
+function useManagesEmail(): boolean {
+  return canManageBusiness(useContext(BusinessContext)?.chosen);
+}
+
 /** The Business's own receiving address: copy it, or turn it on. A failed load always offers a retry. */
 export function EmailReceivingAddress({ intake, onActivate }: { intake: BusinessEmailIntake; onActivate: () => Promise<void> }) {
   const { t } = useTranslation();
+  const manages = useManagesEmail();
   const address = businessReceivingAddress(intake);
   const labels = useCopyLabels(address ?? "");
   const [activation, setActivation] = useState<"idle" | "working" | "failed">("idle");
@@ -57,10 +63,10 @@ export function EmailReceivingAddress({ intake, onActivate }: { intake: Business
     return (
       <div className="space-y-2" data-testid="email-address">
         <p className="text-[14px] text-[#56635e] dark:text-white/70">{t("business.email.no_address", "This business has no receiving address yet.")}</p>
-        <button type="button" className={primaryButtonClass} disabled={activation === "working"} onClick={async () => {
+        {manages ? <button type="button" className={primaryButtonClass} disabled={activation === "working"} onClick={async () => {
           setActivation("working");
           try { await onActivate(); setActivation("idle"); } catch { setActivation("failed"); }
-        }}>{t("business.email.activate", "Get a receiving address")}</button>
+        }}>{t("business.email.activate", "Get a receiving address")}</button> : null}
         {activation === "failed" ? <p role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.email.activate_failed", "Email receiving is not available for this business yet.")}</p> : null}
       </div>
     );
@@ -174,8 +180,10 @@ export function EmailDeliveryDetail({ delivery, loadDetail, openReceipt, retryDe
 }) {
   const { t, i18n } = useTranslation();
   const emailAvailable = useReceivingChannels().email.available;
+  const manages = useManagesEmail();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const waiting = delivery.waiting;
+  const retryOffered = manages && emailAvailable && !waiting && delivery.retryable;
   const [body, setBody] = useState<Load<BusinessEmailDetail>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [retry, setRetry] = useState<"idle" | "sending" | "accepted" | "error">("idle");
@@ -248,9 +256,9 @@ export function EmailDeliveryDetail({ delivery, loadDetail, openReceipt, retryDe
         </ul>
       </section>
 
-      {delivery.original_document_id || (emailAvailable && !waiting && delivery.retryable) ? (
+      {delivery.original_document_id || retryOffered ? (
         <div className="flex flex-wrap gap-2">
-          {emailAvailable && !waiting && delivery.retryable ? <button type="button" className={primaryButtonClass} disabled={retry === "sending" || retry === "accepted"} onClick={async () => {
+          {retryOffered ? <button type="button" className={primaryButtonClass} disabled={retry === "sending" || retry === "accepted"} onClick={async () => {
             setRetry("sending");
             try { await retryDelivery(delivery.id); setRetry("accepted"); } catch { setRetry("error"); }
           }}>{retry === "sending" ? t("business.email.retrying", "Requesting…") : t("business.activity_feed.retry", "Try again")}</button> : null}

@@ -644,25 +644,30 @@ def _receipt_views(
 def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:
     """The receipt list, overlaid; the inbox leaves out what is saved or dismissed."""
 
+    return _summaries(context, context.service.receipts(context.scope), view)
+
+
+def _summaries(context: BusinessContext, receipts: list[Receipt], view: str) -> list[dict]:
     from argus.domain.business.receipts import CLOSED
 
-    receipts = context.service.receipts(context.scope)
     items = _receipt_views(context, receipts)
     if view == "inbox":
         items = [item for item in items if item["status"] not in CLOSED]
     return sorted(items, key=lambda row: row["received_at"], reverse=True)
 
 
-def receipt_read_dates(context: BusinessContext) -> dict[str, str]:
-    """Each receipt's own read date by id, for the month close of a receipt
-    whose proposal has none (an ambiguous purchase)."""
+def summaries_and_read_dates(
+    context: BusinessContext,
+) -> tuple[list[dict], dict[str, str]]:
+    """Every receipt's summary, and each receipt's own read date by id for the
+    month close of a receipt whose proposal has none (an ambiguous purchase),
+    from one read of the receipts."""
 
     from argus.domain.business.receipts import read_date
 
-    return {
-        receipt.id: day
-        for receipt in context.service.receipts(context.scope)
-        if (day := read_date(receipt.review))
+    receipts = context.service.receipts(context.scope)
+    return _summaries(context, receipts, "all"), {
+        receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
     }
 
 
@@ -675,6 +680,7 @@ def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa:
     from argus.domain.business import ledger
 
     data = context.service.overview(context.scope, start, end)
+    period_rows = data.pop("expenses")
     views, counts = receipts_now(context)
     data["last_received_at"] = max((view["received_at"] for view in views), default=None)
     data["ready_to_review_count"] = counts["ready_to_review_count"]
@@ -685,9 +691,7 @@ def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa:
     # month close and Registros share; con valor fiscal are the real ones that
     # carry an NCF or an e-CF; the rest do not go into the 606. All three from
     # the same rows, so the line never disagrees.
-    rows = _with_records(
-        context, context.service.expense_rows(context.scope, start, data["to"])
-    )
+    rows = _with_records(context, period_rows)
     real = [
         row
         for row in rows

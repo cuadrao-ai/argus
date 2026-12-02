@@ -150,7 +150,7 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, ch
       {memberEmail ? <p data-testid="business-member-email" className="break-words text-[16px] leading-6 text-[#172b26] dark:text-white">{memberEmail}</p> : <span aria-hidden="true" className="block h-5 w-40 rounded bg-black/[0.05] dark:bg-white/[0.08]" />}
       {live ? <p data-testid="business-member-access" className="mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t("workspace_setup_preview.your_access")} · {live.business_role ? t(`workspace_setup_preview.permission_${live.business_role}`) : "-"}</p> : null}
     </div>
-    <div className="mb-2 border-b border-black/10 pb-2 empty:hidden dark:border-white/10">
+    <div className="mb-2 border-b border-black/10 pb-2 last:mb-0 last:border-b-0 last:pb-0 empty:hidden dark:border-white/10">
       {onOpenActivity ? <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setMode("closed"); onOpenActivity(); }}>
         <History aria-hidden="true" className="h-5 w-5 shrink-0" />
         {t("business.nav.activity")}
@@ -164,10 +164,10 @@ export default function BusinessSwitcher({ spaces, closedSpaces = [], chosen, ch
         {t("business.switcher.configure")}
       </button> : null}
     </div>
-    <button type="button" role="menuitem" disabled={!onAddBusiness} onClick={() => { if (onAddBusiness) { setMode("closed"); onAddBusiness(); } }} className={menuItemClass}>
+    {onAddBusiness ? <button type="button" role="menuitem" onClick={() => { setMode("closed"); onAddBusiness(); }} className={menuItemClass}>
       <span aria-hidden="true" className="relative h-5 w-5 shrink-0"><BriefcaseBusiness className="h-5 w-5" /><Plus style={{ bottom: -2, right: -4 }} className="absolute h-3 w-3 bg-[#fffefa] dark:bg-[var(--cuadrao-menu-surface)]" strokeWidth={2.5} /></span>
       {t("business.switcher.add")}
-    </button>
+    </button> : null}
     {held.length ? <div className="mt-2 border-t border-black/10 pt-2 dark:border-white/10">
       <p className="px-2 py-1 text-[12px]">{t("business.lifecycle.closed_group")}</p>
       {held.map(space => <ClosedRow key={space.grant_id} space={space} name={formatBusinessName(space.name, fallback)} onChoose={() => { setMode("closed"); onChoose(space.grant_id); }} />)}

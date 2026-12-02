@@ -1,7 +1,7 @@
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { getChosenGrant, grantHeader } from "./business-grant";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
-import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
+import { onBusinessReadFailure, onSessionEnded, type BusinessReadScope } from "./failure-screen";
 import { publicApiUrl } from "./public-env";
 
 export type AccountRequestOptions = RequestInit & { expectedUserId?: string; businessRead?: BusinessReadScope };
@@ -65,6 +65,18 @@ export function serverRequestId(response: Response, body: Record<string, unknown
   return typeof id === "string" && id ? id : undefined;
 }
 
+/**
+ * Every Business request leaves the browser here, so one place hears the
+ * answer that the session ended. A request that is not a Business request
+ * (the sign-in page's own, the person's WhatsApp link) keeps its 401.
+ */
+export async function businessFetch(path: string, init?: RequestInit): Promise<Response> {
+  const heard = onSessionEnded();
+  const response = await fetch(`${CUADRAO_API_BASE_URL}${path}`, init);
+  heard(response.status);
+  return response;
+}
+
 async function apiResponse(path: string, options?: AccountRequestOptions, allowUnchanged = false): Promise<{ response: Response; generation: number }> {
   const { expectedUserId, businessRead, ...requestOptions } = options ?? {};
   const generation = browserAuthGeneration();
@@ -75,11 +87,12 @@ async function apiResponse(path: string, options?: AccountRequestOptions, allowU
   requireBrowserAuthGeneration(generation);
   requestOptions.signal?.throwIfAborted();
 
-  const response = await fetch(`${CUADRAO_API_BASE_URL}${path}`, {
+  const init: RequestInit = {
     ...requestOptions,
     credentials: expectedUserId === undefined && (authHeaders.Authorization || process.env.NEXT_PUBLIC_MOCK_AUTH === "true") ? "include" : "omit",
     headers: argusApiRequestHeaders(requestOptions.headers, authHeaders, grant),
-  });
+  };
+  const response = await (carriesChosenGrant(path) ? businessFetch(path, init) : fetch(`${CUADRAO_API_BASE_URL}${path}`, init));
   requireBrowserAuthGeneration(generation);
   if (!response.ok && !(allowUnchanged && response.status === 304)) {
     const error = await apiFailure(response, generation);

@@ -36,7 +36,7 @@ import {
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
-import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries, sessionEndedLoginPath } from "@/lib/failure-screen";
+import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { BUSINESSES, createReadCache } from "@/lib/read-cache";
 import { ReadCacheContext, useReadCache } from "./read-cache-context";
@@ -612,10 +612,6 @@ function BusinessWorkspaceContent({
       .catch((error: unknown) => {
         if (cancelled) return;
         const kind = classifyFailure(error, { fetch: true });
-        if (kind === "session_ended") {
-          window.location.replace(sessionEndedLoginPath(window.location.pathname, window.location.search));
-          return;
-        }
         reloadWaits.answered("records", revision, false);
         // The email list may be waiting on this answer to learn whether email is on. The refresh has failed either way, so it stops waiting.
         reloadWaits.answered("emails", revision, false);
@@ -631,14 +627,13 @@ function BusinessWorkspaceContent({
     };
   }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, source, reloadWaits]);
 
-  // A phone that lands on a record skips the lists, but the record still learns whether email is on before it links to an email.
-  // A failed answer leaves it unknown, and the record links to no email.
-  const [recordWorkspace, setRecordWorkspace] = useState<{ grant: string | null; workspace: BusinessWorkspaceInfo } | null>(null);
+  // A phone that lands on a record skips the lists, but the record still reads the workspace answer, into the place every reader looks.
+  // A failed answer leaves it unknown, and the record offers nothing that depends on it.
   useEffect(() => {
     if (!onRecord || awaitsBusiness) return;
     let cancelled = false;
     runQuietRetries(() => source.workspace(normalizeEnabledLanguage(i18n.language))).then(
-      (workspace) => { if (!cancelled) setRecordWorkspace({ grant: chosenGrant, workspace }); },
+      (workspace) => { if (!cancelled) setRecords((current) => ({ ...current, workspace, workspaceGrant: chosenGrant })); },
       () => undefined,
     );
     return () => {
@@ -646,7 +641,7 @@ function BusinessWorkspaceContent({
     };
   }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, source]);
 
-  const workspaceAnswer = records.workspaceGrant === chosenGrant ? records.workspace : recordWorkspace?.grant === chosenGrant ? recordWorkspace.workspace : null;
+  const workspaceAnswer = records.workspaceGrant === chosenGrant ? records.workspace : null;
   const answeredChannels = useMemo(() => businessReceivingChannels(workspaceAnswer), [workspaceAnswer]);
   // Null until the server answers for this Business; only its answer of off hides email.
   const emailReceiving = answeredChannels?.email.available ?? null;
@@ -791,9 +786,10 @@ function BusinessWorkspaceContent({
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
-  // Wait for the first workspace answer too: its list version must precede Todos's
-  // first read. Background directory checks retain both answers and the mounted list.
-  const inboxReady = directorySpaces !== null && chosen !== null && (records.workspaceGrant === chosenGrant || records.error);
+  // Wait for the lists' first answer too: its list version must precede Todos's
+  // first read. A record opened from its link answers the workspace without the lists.
+  // Background directory checks retain both answers and the mounted list.
+  const inboxReady = directorySpaces !== null && chosen !== null && ((records.workspaceGrant === chosenGrant && records.inbox !== null) || records.error);
   const directoryValue = useMemo<BusinessContextValue>(() => ({ ...value, directoryStatus, directoryReference, inboxReady }), [value, directoryStatus, directoryReference, inboxReady]);
 
   const chatAvailable = businessChatAvailable(records.workspace) && consent.accepted && !closedAccess;

@@ -47,6 +47,9 @@ GAPS: dict[str, DraftStanding] = {
     "duplicate": replace(LISTO, repeated=True),
     "credit_note": replace(LISTO, credit_note=True),
     "missing_merchant": with_facts(counterparty=Unknown()),
+    "missing_client": replace(
+        with_facts(kind=known("income"), counterparty=Unknown()), document_type="venta"
+    ),
     "missing_date": with_facts(occurred_on=Unknown()),
     "missing_amount": with_facts(amount=Unknown()),
     "missing_currency": with_facts(currency=Unknown()),
@@ -169,9 +172,9 @@ def senders(monkeypatch):  # noqa: ANN001, ANN201
 
     asked: list[str] = []
 
-    def sender(connection: object, space_id: str, draft_id: str) -> str:
-        asked.append(draft_id)
-        return "new"
+    def read(connection: object, space_id: str, draft_ids: list[str]) -> dict:
+        asked.extend(draft_ids)
+        return dict.fromkeys(draft_ids, "new")
 
     for name, answer in {
         "review_questions": lambda tx, ids: {},
@@ -182,7 +185,7 @@ def senders(monkeypatch):  # noqa: ANN001, ANN201
         "rnc_registry": lambda tx: None,
         "review_flags": lambda *args, **more: (),
         "workflow_blockers": lambda *args: ([], ()),
-        "email_draft_standing": sender,
+        "email_draft_standings": read,
     }.items():
         monkeypatch.setattr(listos, name, answer)
     return asked
