@@ -80,6 +80,8 @@ export class ReceiptUploadQueue {
   private items: readonly ReceiptUpload[] = [];
   private listeners = new Set<() => void>();
   private running = false;
+  /** Each Business's distinct receipts in this drain, independent of its panel rows. */
+  private runReceipts = new Map<string | null, Map<string, boolean>>();
   private attempted = new Map<string, Pick<ReceiptUpload, "key" | "target" | "grant">>();
   /** Files asked to upload and not yet taken by the drain, with the consent they were asked with. */
   private asked = new Map<string, boolean>();
@@ -95,6 +97,12 @@ export class ReceiptUploadQueue {
   };
   get uploading() { return this.running; }
   get attempts() { return this.attempted.values(); }
+  savedInRun(grant: string | null): number {
+    const receipts = this.runReceipts.get(grant);
+    let count = 0;
+    if (receipts) for (const saved of receipts.values()) if (saved) count += 1;
+    return count;
+  }
   get unfinished() { return this.items.some(isUnfinishedUpload); }
   /** Whether this failed file's retry waits for the running drain. */
   retryWaiting = (key: string) => this.asked.has(key) && this.items.some((item) => item.key === key && item.status === "failed");
@@ -122,6 +130,9 @@ export class ReceiptUploadQueue {
   }
 
   updateReceipt(receipt: ReceiptSummary) {
+    for (const receipts of this.runReceipts.values()) {
+      if (receipts.has(receipt.id)) receipts.set(receipt.id, !receipt.deleted);
+    }
     this.publish(this.items.map(item => item.status === "saved" && item.receipt.id === receipt.id ? { ...item, receipt } : item));
   }
 
@@ -197,9 +208,10 @@ export class ReceiptUploadQueue {
   }
 
   private async drain() {
-    if (this.running) return;
+    if (this.running || !this.items.some(this.waiting)) return;
     this.running = true;
     this.attempted.clear();
+    this.runReceipts.clear();
     try {
       await runFifo(
         () => this.items.find(this.waiting),
@@ -237,6 +249,10 @@ export class ReceiptUploadQueue {
             }
             return;
           }
+          const receipts = this.runReceipts.get(item.grant) ?? new Map<string, boolean>();
+          // A replay of the same server receipt is still one saved document.
+          receipts.set(receipt.id, !receipt.deleted);
+          this.runReceipts.set(item.grant, receipts);
           this.replace({ ...attempt, status: "saved", receipt, savedAt: Date.now() });
           this.onSaved(receipt, item);
         },

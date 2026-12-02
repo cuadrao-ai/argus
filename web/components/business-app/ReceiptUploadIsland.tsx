@@ -85,19 +85,22 @@ export default function ReceiptUploadIsland({ queue, grant, panelOpen, drawer, p
   const { t } = useTranslation();
   const entries = useSyncExternalStore(queue.subscribe, queue.snapshot, queue.snapshot).filter(enteredIn(grant));
   const batch = uploadBatchView(entries, queue.retryWaiting, queue.attempts);
+  const savedInRun = queue.savedInRun(grant);
+  // Visible saved rows can outlast their drain, but cannot supply a new run's success.
+  const uploadState = batch.state === "saved" && !savedInRun ? "idle" : batch.state;
   const exporting = useRecordsExportJob();
   // The open export panel shows its own failure. An export of another Business stays out, as its uploads do.
   const exported = exporting.state.kind === "idle" || (exporting.state.run.panel.scope.grantId ?? null) !== grant || failureOn(exporting.state, exporting.panel) ? null : exporting.state;
   // Of two jobs the one that runs shows, and of two that run, the newer.
-  const exportInFront = exported !== null && (ORDER[exported.kind] < ORDER[batch.state] || (ORDER[exported.kind] === ORDER[batch.state] && exported.at >= (batch.state === "saved" ? batch.lastSavedAt : batch.lastAddedAt)));
-  const state = exportInFront ? exported.kind : batch.state;
+  const exportInFront = exported !== null && (ORDER[exported.kind] < ORDER[uploadState] || (ORDER[exported.kind] === ORDER[uploadState] && exported.at >= (uploadState === "saved" ? batch.lastSavedAt : batch.lastAddedAt)));
+  const state = exportInFront ? exported.kind : uploadState;
   // A failed export shows the alert icon alone. Its sentence is the name, and Exportar says it in full.
-  const words = !exportInFront ? uploadSummaryText(t, batch, "island")
+  const words = !exportInFront ? uploadSummaryText(t, batch, "island", savedInRun)
     : exported.kind === "preparing" ? t("business.transactions.reporting.export.preparing") : "";
   const label = !exportInFront ? batch.progress ? t("business.intake.chip_uploading", batch.progress) : words
     : exported.kind === "failed" ? exportFailureText(t, exported.problem, exported.place !== null) : words;
   const open = exportInFront ? exported.kind === "failed" ? onOpenExport : null : () => batch.target && onOpen(batch.target);
-  const expires = exportInFront ? exported.kind === "done" ? exported.at + EXPORTED_MS : 0 : batch.state === "saved" ? batch.lastSavedAt + SAVED_MS : 0;
+  const expires = exportInFront ? exported.kind === "done" ? exported.at + EXPORTED_MS : 0 : uploadState === "saved" ? batch.lastSavedAt + SAVED_MS : 0;
   const subscribeExpiry = useCallback((notify: () => void) => {
     const remaining = expires - Date.now();
     if (remaining <= 0) return () => {};

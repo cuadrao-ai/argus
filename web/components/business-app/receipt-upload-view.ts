@@ -55,7 +55,7 @@ function receiptsOf(items: readonly { receipt: ReceiptSummary }[]): ReceiptSumma
  * left cover the bytes still to send at the current file's rate, and are null
  * until a byte is measured. `saved` and `deleted` are files, one row each;
  * `savedReceipts` and `deletedReceipts` are the documents they became, which
- * every count and the review list read.
+ * the panel counts and the review list read.
  */
 export function uploadBatchView(
   entries: readonly ReceiptUpload[],
@@ -114,12 +114,12 @@ export function uploadBatchView(
 export type UploadBatch = ReturnType<typeof uploadBatchView>;
 
 /** The panel lists each outcome. The island names the batch's current state. */
-export function uploadSummaryText(t: TFunction, batch: UploadBatch, place: "panel" | "composer" | "island"): string {
+export function uploadSummaryText(t: TFunction, batch: UploadBatch, ...[place, savedInRun]: [place: "panel" | "composer"] | [place: "island", savedInRun: number]): string {
   const progress = place === "composer" ? null : batch.progress;
   if (place === "island") {
     if (progress) return t("business.intake.island_uploading", progress);
     if (batch.state === "failed") return t("business.intake.summary_failed", { count: batch.attention.length });
-    if (batch.state === "saved") return t("business.intake.chip_saved", { count: batch.savedReceipts.length });
+    if (batch.state === "saved") return savedInRun ? t("business.intake.chip_saved", { count: savedInRun }) : "";
     return "";
   }
   return [
