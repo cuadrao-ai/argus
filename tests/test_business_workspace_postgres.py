@@ -515,6 +515,7 @@ def test_same_creator_additional_business_starts_empty_on_existing_api(web):
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="Local Auth and Storage required"
 )
 def test_profile_image_source_tracks_live_download_permission(web, pool, monkeypatch):
+    import json
     import logging
     from io import BytesIO
     from urllib.parse import urlsplit
@@ -555,6 +556,14 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         replay = web.client.post(upload_path, headers=headers, params=params, content=content.getvalue())
         assert replay.status_code == 200, replay.text
         assert replay.json()["revision"] == saved.json()["revision"]
+        recorded_save = {
+            "expected_revision": 0,
+            "appearance": {"kind": "image", "asset_id": upload["asset_id"], "crop": json.loads(params["crop"])},
+        }
+        same_key = {**owner.headers, "Idempotency-Key": "save-picture"}
+        recovered = web.client.patch(path, headers=same_key, json=recorded_save)
+        assert recovered.status_code == 200, recovered.text
+        assert recovered.json()["revision"] == saved.json()["revision"]
         stale = web.client.post(upload_path, headers={**headers, "Idempotency-Key": "stale-picture"}, params=params, content=content.getvalue())
         assert stale.status_code == 409, stale.text
         monkeypatch.setattr(objects, "signed_urls", sign)

@@ -9836,6 +9836,9 @@ person starts their space, every route below except POST `/space` answers 404
   `expected_revision` and `crop` (JSON as above). The request saves the image
   and its crop and answers with the current Business profile. A stale revision
   answers 409 `business_workspace_stale` without changing the saved appearance.
+  The save shares its key with the profile PATCH: a PATCH with the same key,
+  revision, asset and crop replays it, so a client that lost the reply can
+  finish from the asset the profile shows.
   With both parameters omitted, the endpoint only stages the asset and answers
   `{asset_id, width, height, source_url, rendered_url: null}`. A profile PATCH may
   reference an existing asset to change its crop; a foreign asset answers

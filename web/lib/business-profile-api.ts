@@ -169,6 +169,23 @@ export function appearanceCommand(id: string, value: IdentityAppearance, saved?:
 const createdSpace = z.object({ id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), logo_url: z.string().nullable() });
 export const businessCreationState = z.object({key:z.string().min(1),upload:z.string().min(1),save:z.string().min(1),asset_id:z.string().optional(),crop:crop.optional(),revision:z.number().int().nonnegative().optional(),created:z.object({id:z.string()}).optional()});
 export type BusinessCreationState = z.infer<typeof businessCreationState>;
+async function createdGrant(id:string,scope:Scope,signal?:AbortSignal){
+  const directory = z.object({ spaces: z.array(z.object({ space_id: z.string(), grant_id: z.string() })) }).parse(await businessSettingsRequest("/business/spaces", {signal}, scope));
+  const selected = directory.spaces.find(item => item.space_id === id);
+  if (!selected) throw new Error("Created Business is not accessible");
+  return selected;
+}
+/** The picture and its save travel in one request, so a lost reply leaves no asset ID behind. When the server
+ * already shows that crop, its asset completes the recorded save, which then replays under the same key. */
+export async function recoverCreationPicture(state:BusinessCreationState,userId:string,signal?:AbortSignal):Promise<BusinessCreationState|undefined>{
+  if(!state.created||!state.crop||state.asset_id)return undefined;
+  const selection=getChosenGrant();
+  const {grant_id}=await createdGrant(state.created.id,{selection,grant:selection,userId},signal);
+  const {appearance}=await getBusinessProfile(state.created.id,signal,{selection,grant:grant_id,userId});
+  const crop=state.crop;
+  if(appearance.kind!=="image"||(["mode","zoom","x","y"] as const).some(field=>appearance.crop[field]!==crop[field]))return undefined;
+  return {...state,asset_id:appearance.asset_id};
+}
 export function createBusinessCommand(input: { name: string; country: "DO" | "US" | "CA"; appearance: IdentityAppearance;userId?:string }, restored?: BusinessCreationState, onProgress?: (state:BusinessCreationState)=>void) {
   const state = restored ?? {key:crypto.randomUUID(),upload:crypto.randomUUID(),save:crypto.randomUUID()};
   const key = state.key, selection = getChosenGrant();
@@ -180,9 +197,7 @@ export function createBusinessCommand(input: { name: string; country: "DO" | "US
       onProgress?.(state);
       created ??= createdSpace.parse(await businessSettingsRequest("/business/spaces", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ name: input.name, country: input.country }) }, { selection, grant: selection,userId:input.userId }));
       state.created={id:created.id};onProgress?.(state);
-      const directory = z.object({ spaces: z.array(z.object({ space_id: z.string(), grant_id: z.string() })) }).parse(await businessSettingsRequest("/business/spaces", {}, { selection, grant: selection,userId:input.userId }));
-      const selected = directory.spaces.find(item => item.space_id === created?.id);
-      if (!selected) throw new Error("Created Business is not accessible");
+      const selected = await createdGrant(created.id, { selection, grant: selection,userId:input.userId });
       let accepted:BusinessProfile|undefined;
       if(state.asset_id&&state.crop&&input.appearance.kind==="default"){
         state.revision??=(await getBusinessProfile(created.id,undefined,{selection,grant:selected.grant_id,userId:input.userId})).revision;
