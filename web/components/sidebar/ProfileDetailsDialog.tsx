@@ -1,31 +1,32 @@
 "use client";
 
-import { Tooltip } from "@/components/ui/Tooltip";
 import { withViewportPortal } from "@/components/ui/withViewportPortal";
-
-import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import {useResponsiveLayout} from "@/components/layout/useResponsiveLayout";
 import IdentityEditor from "@/components/identity/IdentityEditor";
-import {SavedIdentityMark,useIdentityAppearance} from "@/components/identity/IdentityMark";
-import {saveAppearance,IDENTITY_EVENT,identityPreviewEnabled} from "@/lib/identity-appearance";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronUp, Edit2, X } from "lucide-react";
-
 import { useModalSurface } from "@/components/layout/useModalSurface";
 import ProfileNameFields from "@/components/sidebar/ProfileNameFields";
-import ProfileAvatar, { profileInitial } from "@/components/sidebar/ProfileAvatar";
+import ProfileAvatar from "@/components/sidebar/ProfileAvatar";
 import type { ApiUser } from "@/lib/argus-api";
-import {
-  AVATAR_THEMES,
-  avatarThemeClassName,
-  avatarThemeStyle,
-  type AvatarTheme,
-} from "@/lib/avatar-theme";
+import { profileAvatarName } from "@/lib/account-profile";
+import { activeProfilePhoto } from "@/lib/account-types";
+import type { IdentityAppearance, IdentityImage } from "@/lib/identity-appearance";
+import { removeProfilePhoto, saveProfile, saveProfilePhoto } from "@/lib/profile-writes";
 
 /* The Profile dialog. ProfileMenu owns every value it renders; the layer
  * registration is this file's own, scoped to the panel rather than the backdrop
  * so focus does not open on an invisible dismiss control. */
+
+function personImage(profile: ApiUser | null): IdentityImage | null {
+  const photo = profile?.photo_url;
+  return photo ? { kind: "image", source: photo, rendered: photo, width: 256, height: 256, crop: { mode: "fill", zoom: 1, x: 0, y: 0 } } : null;
+}
+
+function personAppearance(profile: ApiUser | null): IdentityAppearance {
+  return (activeProfilePhoto(profile) && personImage(profile))
+    || { kind: "avatar", token: profile?.avatar_theme ?? "ocean", mark: "initials" };
+}
 
 type ProfileDetailsDialogProps = {
   profile: ApiUser | null;
@@ -37,18 +38,7 @@ type ProfileDetailsDialogProps = {
 
   avatarClassName: string;
   avatarStyle: React.CSSProperties | undefined;
-  avatarTriggerRef: React.RefObject<HTMLButtonElement | null>;
-  avatarThemeDrawerRef: React.RefObject<HTMLDivElement | null>;
-  isAvatarPickerOpen: boolean;
-  toggleAvatarPicker: () => void;
-  closeAvatarPicker: () => void;
-  isSavingAvatarTheme: boolean;
-  avatarThemeError: string | null;
-  handleAvatarThemeSelect: (avatarTheme: AvatarTheme) => void | Promise<void>;
-  handleAvatarThemeKeyDown: (
-    event: React.KeyboardEvent<HTMLButtonElement>,
-    currentIndex: number,
-  ) => void;
+  onProfileSaved: (user: ApiUser) => void;
 
   editingName: boolean;
   nameValue: string;
@@ -81,15 +71,7 @@ function ProfileDetailsDialogSurface({
   returnFocusRef,
   avatarClassName,
   avatarStyle,
-  avatarTriggerRef,
-  avatarThemeDrawerRef,
-  isAvatarPickerOpen,
-  toggleAvatarPicker,
-  closeAvatarPicker,
-  isSavingAvatarTheme,
-  avatarThemeError,
-  handleAvatarThemeSelect,
-  handleAvatarThemeKeyDown,
+  onProfileSaved,
   editingName,
   nameValue,
   setNameValue,
@@ -109,28 +91,62 @@ function ProfileDetailsDialogSurface({
 }: ProfileDetailsDialogProps) {
   const { t } = useTranslation();
   const overlayId = useId();
-  const {isBelowDesktop} = useResponsiveLayout();
-  const [editingImage,setEditingImage] = useState(false);
-  const identityScope = profile?.id?`person:${profile.id}`:"";
-  const savedAppearance = useIdentityAppearance(identityScope);
+  const [editingImage, setEditingImage] = useState(false);
+  const imageSession = useRef(0);
+  const avatarTriggerRef = useRef<HTMLButtonElement>(null);
   const profileModalRef = useRef<HTMLDivElement>(null);
+  const hideEditorRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (editingImage) hideEditorRef.current?.focus(); }, [editingImage]);
+  const hideEditor = () => {
+    imageSession.current++;
+    setEditingImage(false);
+    requestAnimationFrame(() => avatarTriggerRef.current?.focus());
+  };
 
   useModalSurface({
-    isOpen: !(editingImage&&isBelowDesktop),
+    isOpen: true,
     overlayId,
     containerRef: profileModalRef,
-    onDismiss: editingImage?()=>setEditingImage(false):closeProfileModal,
-    onEscape: editingImage?()=>setEditingImage(false):onEscape,
+    onDismiss: closeProfileModal,
+    onEscape: editingImage ? hideEditor : onEscape,
     returnFocusRef,
   });
 
-  // eslint-disable-next-line no-restricted-syntax -- Local preview photo only; no profile API mutation.
-  const imageEditor = profile ? <IdentityEditor onBack={()=>setEditingImage(false)} saved={savedAppearance??{kind:"avatar",token:profile.avatar_theme??"ocean",mark:"initials"}} name={profile.display_name??profile.email??""} onSave={appearance=>{saveAppearance(window.localStorage,identityScope,appearance);window.dispatchEvent(new Event(IDENTITY_EVENT));setEditingImage(false);}}/> : null;
-  if(editingImage && profile){
-    if(isBelowDesktop)return <AdaptivePanel title={t("identity.photo")} closeLabel={t("common.close")} onClose={()=>setEditingImage(false)} backLabel={t("common.back")} snaps={["full"]} initialSnap="full"><div className="p-4">{imageEditor}</div></AdaptivePanel>;
-    return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/25 p-4 dark:bg-black/60"><div ref={profileModalRef} role="dialog" aria-modal="true" aria-label={t("identity.photo")} className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-surface bg-white p-5 text-[#172b26] dark:bg-[#1f2225] dark:text-white"><div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-display text-[24px] font-medium">{t("identity.photo")}</h2><button type="button" className="flex min-h-11 min-w-11 items-center justify-center rounded-item" aria-label={t("common.close")} onClick={()=>setEditingImage(false)}><X className="h-5 w-5"/></button></div>{imageEditor}</div></div>;
-  }
+  const photo = profile?.photo_url;
+  const storedImage = personImage(profile);
+  const saved = personAppearance(profile);
 
+  const saveImage = async (appearance: IdentityAppearance) => {
+    if (!profile) return;
+    const session = imageSession.current;
+    let updated = profile;
+    if (appearance.kind === "image" && appearance.rendered !== photo) {
+      const picture = await fetch(appearance.rendered).then(response => response.blob());
+      await saveProfilePhoto(picture, profile, (user) => { updated = user; onProfileSaved(user); });
+    } else if (appearance.kind !== "default") {
+      await saveProfile(appearance.kind === "image"
+        ? { appearance_kind: "photo" }
+        : { appearance_kind: "color", avatar_theme: appearance.token },
+      (user) => { updated = user; onProfileSaved(user); });
+    } else {
+      return;
+    }
+    if (imageSession.current === session) return { appearance: personAppearance(updated), storedImage: personImage(updated) };
+  };
+  const removeImage = async () => {
+    if (!profile) return;
+    const session = imageSession.current;
+    let updated = profile;
+    await removeProfilePhoto(profile, (user) => { updated = user; onProfileSaved(user); });
+    if (imageSession.current === session) return { appearance: personAppearance(updated), storedImage: personImage(updated) };
+  };
+
+  const profileDetails = (
+    <div className="min-w-0">
+      <p className="truncate text-[16px] font-medium">{profile?.display_name || t("settings.profile.default_user", "User")}</p>
+      <p className="truncate text-[14px] text-[#56635e] dark:text-white/70">{profile?.email ?? ""}</p>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 dark:bg-black/60">
@@ -163,21 +179,19 @@ function ProfileDetailsDialogSurface({
 
         <div className="flex flex-col gap-3 border-b border-[#DCE0DA] pb-[21px] dark:border-white/10">
           {/* Who this is: the avatar, the name and the email. The names are edited below. */}
-          <div className="flex items-center gap-[13px]">
+          <div className={editingImage ? "hidden" : "flex items-center gap-[13px]"}>
             {accountKind === "registered" ? (
               <button
                 ref={avatarTriggerRef}
                 type="button"
-                onClick={identityPreviewEnabled() ? () => setEditingImage(true) : toggleAvatarPicker}
+                onClick={() => setEditingImage(true)}
                 className="group relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full transition-transform hover:scale-[1.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cuadrao-green)]"
-                aria-label={t("settings.profile.avatar_theme.change", "Edit avatar")}
-                aria-expanded={isAvatarPickerOpen}
+                aria-label={t("identity.change_image")}
+                aria-expanded={editingImage}
                 aria-controls="argus-avatar-theme-drawer"
                 data-avatar-theme-trigger
               >
-                <span className={`flex h-full w-full items-center justify-center rounded-full text-[18px] font-bold ${avatarClassName}`} style={avatarStyle}>
-                  <SavedIdentityMark scope={identityScope} name={profile?.display_name ?? ""} size={56} fallback={profileInitial(profile)} />
-                </span>
+                <ProfileAvatar profile={profile} className={avatarClassName} style={avatarStyle} />
                 <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-white text-black ring-1 ring-black/10 dark:bg-[#2b2e33] dark:text-white dark:ring-white/15" aria-hidden="true">
                   <Edit2 className="h-3 w-3" />
                 </span>
@@ -185,118 +199,30 @@ function ProfileDetailsDialogSurface({
             ) : (
               <ProfileAvatar profile={profile} className={avatarClassName} style={avatarStyle} />
             )}
-            <div className="min-w-0">
-              <p className="truncate text-[16px] font-medium">{profile?.display_name || t("settings.profile.default_user", "User")}</p>
-              <p className="truncate text-[14px] text-[#56635e] dark:text-white/70">{profile?.email ?? ""}</p>
-            </div>
+            {profileDetails}
           </div>
 
-            {accountKind === "registered" && (
-              <div
-                id="argus-avatar-theme-drawer"
-                ref={avatarThemeDrawerRef}
-                className={`grid transition-[grid-template-rows,margin,opacity] duration-200 ease-out motion-reduce:transition-none ${
-                  isAvatarPickerOpen
-                    ? "mt-0 grid-rows-[1fr] opacity-100"
-                    : "mt-0 grid-rows-[0fr] opacity-0"
-                }`}
-                aria-hidden={!isAvatarPickerOpen}
-                inert={!isAvatarPickerOpen}
-              >
-                <div className="min-h-0 overflow-hidden">
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={closeAvatarPicker}
-                      className="flex h-11 w-full items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/20 dark:focus-visible:ring-white/30"
-                      aria-label={t(
-                        "settings.profile.avatar_theme.close",
-                        "Hide avatar colors",
-                      )}
-                    >
-                      <span className="whitespace-nowrap text-[13px] text-black/50 dark:text-white/50">
-                        {t(
-                          "settings.profile.avatar_theme.label",
-                          "Avatar color",
-                        )}
-                      </span>
-                      <span
-                        className="h-px flex-1 bg-black/10 dark:bg-white/10"
-                        aria-hidden="true"
-                      />
-                      <span className="text-[11px] text-black/35 dark:text-white/35">
-                        {t(
-                          "settings.profile.avatar_theme.hide",
-                          "Hide",
-                        )}
-                      </span>
-                      <ChevronUp
-                        className="h-3.5 w-3.5 text-black/35 dark:text-white/35"
-                        aria-hidden="true"
-                      />
-                    </button>
-                    <div
-                      className="grid grid-cols-8 place-items-center gap-y-2 sm:grid-cols-7"
-                      role="radiogroup"
-                      aria-busy={isSavingAvatarTheme || undefined}
-                      aria-label={t(
-                        "settings.profile.avatar_theme.label",
-                        "Avatar color",
-                      )}
-                    >
-                      {AVATAR_THEMES.map((theme, index) => {
-                        const selected =
-                          (profile?.avatar_theme ?? "ocean") === theme.token;
-                        const themeLabel = t(
-                          `settings.profile.avatar_theme.themes.${theme.token}`,
-                          theme.token,
-                        );
-                        return (
-                          <Tooltip key={theme.token} content={themeLabel} side="top">
-                            <button
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              aria-label={themeLabel}
-                              aria-disabled={isSavingAvatarTheme || undefined}
-                              onClick={() => void handleAvatarThemeSelect(theme.token)}
-                              onKeyDown={(event) =>
-                                handleAvatarThemeKeyDown(event, index)
-                              }
-                              tabIndex={selected ? 0 : -1}
-                              className={`col-span-2 flex h-11 w-11 items-center justify-center rounded-full outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-black/30 dark:focus-visible:ring-white/50 sm:col-span-1 ${
-                                isSavingAvatarTheme
-                                  ? "cursor-wait opacity-60"
-                                  : ""
-                              } ${
-                                index === 4 ? "col-start-2 sm:col-auto" : ""
-                              }`}
-                            >
-                              <span
-                                className={`flex h-9 w-9 items-center justify-center rounded-full border border-[var(--segment-thumb-border)] text-[12px] font-bold ${avatarThemeClassName(theme.token)} ${
-                                  selected
-                                    ? "ring-2 ring-black/70 dark:ring-white/80"
-                                    : ""
-                                }`}
-                                style={avatarThemeStyle(theme.token)}
-                                aria-hidden="true"
-                              >
-                                {profileInitial(profile)}
-                              </span>
-                            </button>
-                          </Tooltip>
-                        );
-                      })}
-                    </div>
-                    {avatarThemeError && (
-                      <span className="mt-3 block text-[12px] text-[#d66d75]">
-                        {avatarThemeError}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+          {editingImage && profile && accountKind === "registered" ? (
+            <div id="argus-avatar-theme-drawer">
+              <IdentityEditor
+                saved={saved}
+                storedImage={storedImage}
+                name={profileAvatarName(profile) ?? ""}
+                onSave={saveImage}
+                onRemove={removeImage}
+                previewDetails={profileDetails}
+                beforeTiles={(
+                  <button ref={hideEditorRef} type="button" className="flex min-h-11 w-full items-center gap-2 text-left text-[14px] text-[#56635e] dark:text-white/70"
+                    onClick={hideEditor} aria-label={t("settings.profile.avatar_theme.close")}>
+                    <span>{t("settings.profile.avatar_theme.label")}</span>
+                    <span aria-hidden="true" className="h-px flex-1 bg-black/10 dark:bg-white/10"/>
+                    <span>{t("settings.profile.avatar_theme.hide")}</span>
+                    <ChevronUp className="h-4 w-4" aria-hidden="true"/>
+                  </button>
+                )}
+              />
+            </div>
+          ) : null}
         </div>
 
         {accountKind === "registered" ? (

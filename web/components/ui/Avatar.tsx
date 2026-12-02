@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { User } from "lucide-react";
+import { useInlineIdentityImage } from "@/components/identity/useInlineIdentityImage";
 import { personAvatarAppearance, type AvatarTheme } from "@/lib/avatar-theme";
 
-export type AvatarSize = 24 | 32 | 40;
+export type AvatarSize = 24 | 32 | 40 | 56;
 export type AvatarStatus = "pending" | null;
 
 /** Two initials from a name; an email uses its part before the @. */
@@ -16,8 +17,8 @@ export function initialsOf(name: string | null | undefined): string {
   return letters.join("").toLocaleUpperCase();
 }
 
-const SIZE: Record<AvatarSize, string> = { 24: "h-6 w-6 text-[10px]", 32: "h-8 w-8 text-[12px]", 40: "h-10 w-10 text-[14px]" };
-const ICON: Record<AvatarSize, string> = { 24: "h-3.5 w-3.5", 32: "h-4 w-4", 40: "h-5 w-5" };
+const SIZE: Record<AvatarSize, string> = { 24: "h-6 w-6 text-[10px]", 32: "h-8 w-8 text-[12px]", 40: "h-10 w-10 text-[14px]", 56: "h-14 w-14 text-[18px]" };
+const ICON: Record<AvatarSize, string> = { 24: "h-3.5 w-3.5", 32: "h-4 w-4", 40: "h-5 w-5", 56: "h-6 w-6" };
 
 /**
  * The one avatar: the person's photo when there is one, else two initials on
@@ -34,14 +35,15 @@ export function Avatar({ name, src, size = 32, status = null, className = "", te
   testId?: string;
   theme?: AvatarTheme;
 }) {
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<string | null>(null);
+  const inline = useInlineIdentityImage(src);
   const initials = initialsOf(name);
   const appearance = personAvatarAppearance(name, theme);
   const pending = status === "pending";
   const base = `relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-medium leading-none ${SIZE[size]} ${className}`;
-  if (src && !broken) {
+  if (inline && inline !== broken) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" aria-hidden="true" data-testid={testId} onError={() => setBroken(true)} className={`${base} object-cover`} />;
+    return <img src={inline} alt="" aria-hidden="true" data-testid={testId} onError={() => setBroken(inline)} className={`${base} object-cover`} />;
   }
   return (
     <span

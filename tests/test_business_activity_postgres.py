@@ -729,6 +729,8 @@ def test_over_http_a_page_shows_only_what_the_feed_promises(people, business, au
                 "kind",
                 "id",
                 "membership",
+                "avatar_theme",
+                "photo_url",
             }
             assert item["object"] is None or set(item["object"]) == {
                 "kind",
@@ -901,3 +903,80 @@ def test_an_actor_id_spells_no_account_id(people, business, authority):
     for person in people.values():
         for spelling in (person, person.replace("-", ""), person.upper()):
             assert spelling.lower() not in text, spelling
+
+
+def test_over_http_actor_photo_follows_the_access_list_seen_rule(
+    people, business, authority, monkeypatch
+):
+    from argus.api import profile_images as images_api
+    from argus.domain.business.access import PostgresAccessStore
+    from argus.domain.profile_images import ProfileImages, person
+    from argus.domain.profile_images.objects import InMemoryProfileImageObjects
+    from argus.domain.profile_images.store import PostgresProfileImageStore
+
+    from tests.profile_images.pictures import png
+
+    editor, viewer, owner = (people[role] for role in ("editor", "viewer", "owner"))
+    images = ProfileImages(
+        PostgresProfileImageStore(authority.pool), InMemoryProfileImageObjects()
+    )
+    monkeypatch.setattr(images_api, "_images", images)
+    images.replace(person(editor), png(), "image/png")
+    expected = images.url(person(editor))
+    assert expected is not None
+    with Connection.connect(shared.DSN) as db:
+        grant = db.execute(
+            "select id::text from public.business_client_grants"
+            " where space_id=%s and grantee_id=%s",
+            (business, editor),
+        ).fetchone()[0]
+        draft_id = str(uuid4())
+        receipt(
+            db,
+            business,
+            editor,
+            {"action": "review_draft", "draft_id": draft_id},
+            draft_id=draft_id,
+        )
+        db.commit()
+
+    access = PostgresAccessStore(authority.pool)
+    with _activity_http(business, authority) as (client, acting_as):
+
+        def appearance() -> tuple[str | None, str | None]:
+            response = client.get("/business/activity")
+            assert response.status_code == 200
+            return next(
+                (row["actor"]["photo_url"], row["actor"]["avatar_theme"])
+                for row in response.json()["items"]
+                if row["action"] == "review_draft"
+            )
+
+        acting_as(viewer)
+        assert appearance() == (None, None)
+        assert not next(
+            g for g in access.list(business, owner).grants if g.grantee_id == editor
+        ).seen
+        access.mark_seen(editor, grant)
+        assert next(
+            g for g in access.list(business, owner).grants if g.grantee_id == editor
+        ).seen
+        assert appearance() == (expected, "ocean")
+
+        with Connection.connect(shared.DSN) as db:
+            db.execute(
+                "update public.profiles set appearance_kind='color', avatar_theme='plum' where id=%s",
+                (editor,),
+            )
+        assert appearance() == (None, "plum")
+        assert images.url(person(editor)) == expected
+
+        with Connection.connect(shared.DSN) as db:
+            db.execute(
+                "update public.business_client_grants set revoked_at=now() where id=%s",
+                (grant,),
+            )
+            db.commit()
+        assert appearance() == (None, None)
+        acting_as(people["stranger"])
+        assert client.get("/business/activity").status_code in (403, 404)

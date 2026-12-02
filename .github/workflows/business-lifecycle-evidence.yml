@@ -36,6 +36,7 @@ on:
       - web/components/feedback/FeedbackDialog.tsx
       - web/components/identity/IdentityEditor.tsx
       - web/components/identity/IdentityMark.tsx
+      - web/components/identity/useInlineIdentityImage.ts
       - web/components/keyboard/*
       - web/components/layout/*
       - web/components/money/MoneyInput.tsx

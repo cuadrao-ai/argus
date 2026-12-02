@@ -1,6 +1,5 @@
 "use client";
 
-import {SavedIdentityMark} from "@/components/identity/IdentityMark";
 import { Avatar } from "@/components/ui/Avatar";
 import { BANNER_HEIGHT_PX, ConnectionBanner, useOnline } from "@/components/ui/ConnectionBanner";
 import { useCallback, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -53,6 +52,8 @@ import {
   type BacktestRun, type BacktestJobResponse,
   type SearchConversationItem,
 } from "@/lib/argus-api";
+import { activeProfilePhoto } from "@/lib/account-types";
+import { profileAvatarName } from "@/lib/account-profile";
 import { endSessionKeepingSurface, type LogoutOptions } from "@/lib/account-deletion-api";
 import type { KeyboardDeleteRequest } from "@/lib/keyboard-shortcuts";
 import { commitShellLanguage } from "@/lib/language-features";
@@ -2049,6 +2050,7 @@ function ChatInterfaceContent() {
     return <ChatStartup business={workspace?.id === "business"} />;
   }
 
+  const profilePhoto = activeProfilePhoto(account?.user);
   return (
     <ConversationActivityPresentationProvider
       selectPresentation={conversationActivity.selectPresentation}
@@ -2119,7 +2121,7 @@ function ChatInterfaceContent() {
         showSearch={!(workspace?.headerSearch && !mobileShell.isBelowTablet)}
         shortcutHintsSuppressed={searchOverlayOpen}
         canManageConversation={canManageConversation}
-        primaryNav={workspace?.sidebarNav(shellBridge)} headerSlot={workspace?.sidebarHeader?.(shellBridge)} headerMark={workspace?.sidebarMark?.(shellBridge)} profileAvatar={workspace?.id === "business" ? <SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={40} testId="header-avatar"/>}/> : undefined} footerActions={workspace?.sidebarFooter(shellBridge)} profileSlot={workspace?.profileInHeader && !mobileShell.isBelowTablet ? profileSlot : undefined}
+        primaryNav={workspace?.sidebarNav(shellBridge)} headerSlot={workspace?.sidebarHeader?.(shellBridge)} headerMark={workspace?.sidebarMark?.(shellBridge)} profileAvatar={workspace?.id === "business" ? <Avatar key={profilePhoto} name={profileAvatarName(account?.user)} src={profilePhoto} theme={account?.user.avatar_theme} size={40} testId="header-avatar"/> : undefined} footerActions={workspace?.sidebarFooter(shellBridge)} profileSlot={workspace?.profileInHeader && !mobileShell.isBelowTablet ? profileSlot : undefined}
       />
       </SidebarShell>
 
@@ -2231,7 +2233,7 @@ function ChatInterfaceContent() {
                   memoryChrome={memoryChrome}
                 />
               ) : null}
-              {layout.businessPhone ? <BusinessPhoneAccount avatar={<SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} size={32} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={32}/>}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} heldFilesRequest={heldFilesRequest} /> : null}
+              {layout.businessPhone ? <BusinessPhoneAccount avatar={<Avatar key={profilePhoto} name={profileAvatarName(account?.user)} src={profilePhoto} theme={account?.user.avatar_theme} size={32}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} heldFilesRequest={heldFilesRequest} /> : null}
               {workspace?.profileInHeader && !mobileShell.isBelowTablet ? <div ref={setProfileSlot} className="relative" /> : null}
             </div>
           </header>

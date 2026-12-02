@@ -22,24 +22,33 @@ const groups = ["files", "reviews", "approvals", "settings"] as const;
 // Vary the response independently of the action, so a web-side lookup cannot pass.
 const items = [...actions, "untranslated_action"].map((action, i) => ({
   id: String(i), occurred_at: "2026-11-25T10:00:00Z", action,
-  actor: { kind: "member", shown_as: "name", display_name: `[row ${i}]` },
+  actor: { kind: "member", shown_as: "name", display_name: i === 0 ? "Paola Díaz" : i === 1 ? "Ana Peña" : `[row ${i}]`, photo_url: i === 0 ? "https://example.test/paola.webp" : null },
   object: null, area: areas[i % areas.length], group: groups[i % groups.length],
   restricted: i % 2 === 0,
 }));
 
+const withoutPhotos = items.map(item => ({ ...item, actor: { ...item.actor, photo_url: null } }));
+let liveItems = withoutPhotos;
+let activityReads = 0;
 mock.module("@/lib/business-activity-api", () => ({
-  getBusinessActivity: async () => ({ items, next_cursor: null }),
+  getBusinessActivity: async () => { activityReads++; return { items: liveItems, next_cursor: null }; },
 }));
 mock.module("@/components/business-app/actividad/activity-sample", () => ({
-  fixtureItems: () => items,
+  fixtureItems: () => withoutPhotos,
 }));
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/biz?view=activity", width: 1440 });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 });
+const originalFetch = globalThis.fetch;
 let cleanup = async () => {};
-afterEach(async () => { await cleanup(); });
+afterEach(async () => {
+  await cleanup();
+  globalThis.fetch = originalFetch;
+  liveItems = withoutPhotos;
+  activityReads = 0;
+});
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 async function mount(mode: "live" | "fixture") {
@@ -58,6 +67,7 @@ async function mount(mode: "live" | "fixture") {
     <I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><ActivityDraft /></BusinessContext.Provider></I18nextProvider>,
   ));
   return {
+    act,
     rows: () => [...host.querySelectorAll('[data-surface-block="history"] li')],
     click: async (selector: string, label: string) => {
       const control = [...document.querySelectorAll<HTMLElement>(selector)].find(node => node.textContent === label);
@@ -99,4 +109,30 @@ test("Actividad filters every feed action by its supplied area and group", async
     filter.items.forEach((item, i) => assert.ok(rows[i].textContent.includes(item.actor.display_name), item.action));
     await page.click('[data-testid="activity-filter-chips"] button', words.filters.clear);
   }
+});
+
+test("Actividad downloads signed photos as inline images and refreshes after a person save", async () => {
+  const { profileAppearanceChanged } = await import("@/lib/account-profile");
+  liveItems = items;
+  const signed = items[0].actor.photo_url;
+  const downloads: Array<[string, RequestCredentials | undefined]> = [];
+  globalThis.fetch = async (url, options) => {
+    assert.equal(String(url), signed);
+    downloads.push([String(url), options?.credentials]);
+    return new Response("pixels", { headers: { "Content-Type": "image/webp" } });
+  };
+  const page = await mount("live");
+  await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
+  const [withPhoto, withoutPhoto] = page.rows();
+  assert.match(withPhoto.querySelector('img[alt=""]')?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
+  assert.equal(withoutPhoto.querySelector('img[alt=""]')?.getAttribute("src"), undefined);
+  assert.equal(withoutPhoto.querySelector('[data-avatar="initials"]')?.textContent, "AP");
+  assert.equal(downloads.length > 0 && downloads.every(([, credentials]) => credentials === "omit"), true);
+  assert.equal(activityReads, 1);
+
+  liveItems = items.map((item, i) => i === 0 ? { ...item, actor: { ...item.actor, photo_url: null } } : item);
+  await page.act(async () => { window.dispatchEvent(new Event(profileAppearanceChanged)); });
+  assert.equal(activityReads, 2);
+  assert.equal(page.rows()[0]?.querySelector('img[alt=""]')?.getAttribute("src") ?? null, null);
+  assert.equal(page.rows()[0]?.querySelector('[data-avatar="initials"]')?.textContent, "PD");
 });

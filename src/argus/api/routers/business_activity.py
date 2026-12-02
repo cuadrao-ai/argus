@@ -14,6 +14,7 @@ from argus.api.business import BusinessPerson, require_business_person
 from argus.api.business_drafts import DraftContext, action_problem, stored_drafts
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
+from argus.api.profile_images import person_appearances
 from argus.domain.business.activity.queries import (
     InvalidCursor,
     decode_cursor,
@@ -108,6 +109,9 @@ def activity_page(
             limit=limit,
             filters=filters,
             before=before,
+            appearances=lambda connection, ids: person_appearances(
+                ids, connection=connection
+            ),
         )
     except InvalidCursor:
         raise problem(

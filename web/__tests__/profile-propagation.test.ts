@@ -34,7 +34,7 @@ const SOURCES = ["app", "components", "lib"].flatMap(sourcesUnder);
 
 /** Each save call's arguments, however the call wraps. */
 function saveCalls(text: string): Array<{ awaited: boolean; args: string }> {
-  return [...text.matchAll(/\b(?:saveProfile|saveProfileLanguage)\(/g)].map(
+  return [...text.matchAll(/\b(?:saveProfile|saveProfileLanguage|saveProfilePhoto|removeProfilePhoto)\(/g)].map(
     (match) => {
       const start = match.index + match[0].length;
       let end = start;
@@ -312,17 +312,19 @@ describe("a name is measured after it is normalized", () => {
     // ending that edit bumps it, so those captures stop matching.
     for (const file of WRITERS) {
       const awaited = saveCalls(file.text).filter((call) => call.awaited);
-      const captures =
-        file.text.match(/const session = editSessionRef\.current;/g) ?? [];
-      expect(captures.length).toBe(awaited.length);
-      if (awaited.length > 0) {
-        expect(file.text).toContain("editSessionRef.current += 1");
-      }
+      const photoEditor = file.path === "components/sidebar/ProfileDetailsDialog.tsx";
+      const captures = file.text.match(photoEditor
+        ? /const session = imageSession\.current;/g
+        : /const session = editSessionRef\.current;/g) ?? [];
+      expect(captures.length).toBe(photoEditor ? 2 : awaited.length);
+      if (awaited.length > 0) expect(file.text).toContain(photoEditor
+        ? "imageSession.current++"
+        : "editSessionRef.current += 1");
     }
 
     const menu = source(MENU);
-    // Display name, preferred name and avatar colour; the language lives in Ajustes now.
-    expect(saveCalls(menu).filter((call) => call.awaited).length).toBeGreaterThanOrEqual(3);
+    // The menu keeps name edits; the one identity editor now owns all image and color edits.
+    expect(saveCalls(menu).filter((call) => call.awaited).length).toBe(2);
     const close = menu.slice(
       menu.indexOf("const closeProfileModal = useCallback"),
       menu.indexOf("setActiveModal(null);", menu.indexOf("const closeProfileModal")),

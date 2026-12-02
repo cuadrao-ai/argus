@@ -23,6 +23,7 @@ from argus.domain.profile_images import (
     ProfileImages,
     ProfileImageStorageUnavailable,
 )
+from argus.domain.profile_images.appearance import PersonAppearance, PersonChoice
 from argus.domain.profile_images.images import MAX_BYTES, MEDIA_TYPES
 from argus.domain.profile_images.objects import (
     InMemoryProfileImageObjects,
@@ -50,10 +51,18 @@ def configure_profile_images(service: ProfileImages | None) -> None:
     _images = service
 
 
+def _memory_choices(ids: Sequence[str]) -> dict[str, PersonChoice]:
+    return {
+        user_id: (user.appearance_kind, user.avatar_theme)
+        for user_id in ids
+        if (user := api_state.store.users.get(user_id)) is not None
+    }
+
+
 def start_profile_images(app: object) -> None:
     if api_state.PERSISTENCE_MODE != "supabase":
         configure_profile_images(
-            ProfileImages(InMemoryProfileImageStore(), InMemoryProfileImageObjects())
+            ProfileImages(InMemoryProfileImageStore(_memory_choices), InMemoryProfileImageObjects())
         )
         return
     pool = getattr(getattr(app, "state", None), "financial_accounts_pool", None)
@@ -90,6 +99,13 @@ def picture_urls(
     except ProfileImageStorageUnavailable as error:
         logger.warning("profile_image_urls_unavailable", kind=kind, error=str(error))
         return dict.fromkeys(ids)
+
+
+def person_appearances(
+    ids: Sequence[str], *, connection: Connection | None = None
+) -> dict[str, PersonAppearance]:
+    images = profile_images(connection)
+    return images.person_appearances(ids) if images is not None else {}
 
 
 def require_profile_images(
