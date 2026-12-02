@@ -3319,6 +3319,11 @@ worker, `429 too_many_requests` with `Retry-After`). No request body.
 
 *Note: `language` controls the AI response language and the static UI preference. `locale` controls formatting (dates, numbers, currency).*
 
+The profile response includes `picture_transport: {edge, media_types}`. For a
+person photo, `edge` is the recommended short edge, derived from the saved
+render size. The picker can prepare a smaller upload using these hints; if the
+field is absent, it sends the original. The API validates the bytes it receives.
+
 ## `PUT /me/photo`
 
 Replace the person's profile photo. The body is the picture bytes: JPEG, PNG,
@@ -9821,6 +9826,10 @@ person starts their space, every route below except POST `/space` answers 404
   fill the larger; zoom multiplies it, and x/y shift by half the absolute remaining
   frame width/height. Appearance null or default resets the saved identity.
   Cancel sends no PATCH and preserves it. Personal photos and invoice logos are separate.
+- The Business profile includes `picture_transport: {edge, media_types}`.
+  Its `edge` is the recommended long edge, derived from the normalized source
+  size. The hints are for transport only; without them the picker sends the
+  original. They do not replace server-side validation.
 - POST `/api/v1/business/spaces/{space_id}/appearance/assets` requires current
   `manage` and `Idempotency-Key`. Send the picture bytes (JPEG, PNG, WebP, HEIC
   or HEIF; at most 10 MiB and 25 million pixels) and both query parameters:

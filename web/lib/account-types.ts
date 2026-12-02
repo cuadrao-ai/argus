@@ -1,3 +1,4 @@
+import type { PictureTransport } from "./identity-upload";
 import type { AvatarTheme } from "./avatar-theme";
 import type { BusinessGuideCardId } from "./business-guide-api";
 
@@ -29,6 +30,7 @@ export type ApiUser = {
   appearance_kind?: PersonAppearanceKind;
   avatar_theme?: AvatarTheme;
   photo_url?: string | null;
+  picture_transport?: PictureTransport;
   country?: string | null;
   currency_override?: string | null;
   currency?: string | null;

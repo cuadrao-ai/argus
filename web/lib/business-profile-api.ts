@@ -20,7 +20,7 @@ const locationDirectory = z.object({
 });
 export type LocationDirectory = z.infer<typeof locationDirectory>;
 
-const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable(), location_directory: locationDirectory.nullable().default(null) });
+const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable(), location_directory: locationDirectory.nullable().default(null), picture_transport: z.object({ edge: z.number().int().positive(), media_types: z.array(z.string()) }).optional() });
 export type BusinessProfile = z.infer<typeof profile>;
 export type BusinessProfilePatch = { expected_revision: number; name?: string; details?: Partial<BusinessProfile["details"]>; appearance?: BusinessProfile["appearance"] };
 type Scope = { selection: string | null; grant: string | null; userId?:string };
@@ -82,7 +82,7 @@ export async function saveBusinessProfile(id: string, patch: BusinessProfilePatc
 }
 const savedAppearances = new Map<string, IdentityAppearance>();
 const appearanceAssets = new Map<string,Set<string>>();
-const imageSources = new Map<string,{source:string;rendered:string}>();
+const renderedImages = new Map<string,string>();
 const appearanceStates=new Map<string,"loading"|"ready"|"failed">();
 const appearanceRevisions=new Map<string,number>();
 const listeners = new Set<() => void>();
@@ -93,19 +93,19 @@ export function beginBusinessAppearance(id:string){appearanceStates.set(`${brows
 export function failBusinessAppearance(id:string){appearanceStates.set(`${browserAuthGeneration()}:${id}`,"failed");for(const listener of listeners)listener();}
 export function clearBusinessAppearance(id:string){
   const target=`${browserAuthGeneration()}:${id}`;
-  for(const asset of appearanceAssets.get(target)??[])imageSources.delete(asset);
+  for(const asset of appearanceAssets.get(target)??[])renderedImages.delete(asset);
   appearanceAssets.delete(target);savedAppearances.delete(target);appearanceStates.delete(target);appearanceRevisions.delete(target);
   for(const listener of listeners)listener();
 }
 /** Test seam: forget every Business appearance, so one test's load is not the next test's mark. */
 export function resetBusinessAppearances(){
-  for(const store of [savedAppearances,appearanceAssets,imageSources,appearanceStates,appearanceRevisions])store.clear();
+  for(const store of [savedAppearances,appearanceAssets,renderedImages,appearanceStates,appearanceRevisions])store.clear();
 }
 export function profileIdentity(profile: BusinessProfile): IdentityAppearance {
   if (profile.appearance.kind !== "image") return profile.appearance;
-  const bytes=profile.image?imageSources.get(`${browserAuthGeneration()}:${profile.image.asset_id}`):null;
-  if (!profile.image || !bytes) return { kind: "default" };
-  return { kind: "image", source: bytes.source, rendered: bytes.rendered, width: profile.image.width, height: profile.image.height, crop: profile.appearance.crop };
+  const rendered=profile.image?renderedImages.get(`${browserAuthGeneration()}:${profile.image.asset_id}`):null;
+  if (!profile.image || !rendered) return { kind: "default" };
+  return { kind: "image", source: rendered, rendered, asset_id: profile.image.asset_id, width: profile.image.width, height: profile.image.height, crop: profile.appearance.crop };
 }
 export async function publishBusinessAppearance(value: BusinessProfile,signal?:AbortSignal) {
   const generation=browserAuthGeneration();
@@ -118,10 +118,9 @@ export async function publishBusinessAppearance(value: BusinessProfile,signal?:A
     appearanceStates.set(target,"loading");for(const listener of listeners)listener();
     try{
       const rendered=await imageDataUrl(value.image.rendered_url,signal);
-      const source=value.image.source_url?await imageDataUrl(value.image.source_url,signal):rendered;
       signal?.throwIfAborted();requireBrowserAuthGeneration(generation);
       if(appearanceRevisions.get(target)!==value.revision)return;
-      imageSources.set(`${generation}:${value.image.asset_id}`,{source,rendered});
+      renderedImages.set(`${generation}:${value.image.asset_id}`,rendered);
     }catch{if(!signal?.aborted&&browserAuthGeneration()===generation&&appearanceRevisions.get(target)===value.revision)failBusinessAppearance(value.space_id);return;}
   }
   signal?.throwIfAborted();requireBrowserAuthGeneration(generation);
@@ -140,10 +139,10 @@ export function appearanceCommand(id: string, value: IdentityAppearance, saved?:
     if (value.kind !== "image") next = value;
     else {
       state.crop=value.crop;onProgress?.();
-      if (saved?.appearance.kind === "image" && saved.image && (saved.image.source_url === value.source || imageSources.get(`${browserAuthGeneration()}:${saved.image.asset_id}`)?.source===value.source)) asset = saved.image;
+      if (value.asset_id) asset = { asset_id: value.asset_id };
       if (!asset) {
         const blob = value.file ?? await (await fetch(value.source)).blob();
-        const { query, headers, body } = await identityPictureRequest(blob, value.crop);
+        const { query, headers, body } = identityPictureRequest(blob, value.crop);
         query.set("expected_revision", String(state.revision));
         try {
           const response = await businessSettingsRequest(

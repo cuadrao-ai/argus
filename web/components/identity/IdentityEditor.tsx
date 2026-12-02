@@ -14,7 +14,7 @@ import {
 } from "@/components/business-app/business-ui";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import pointerAffordances from "@/components/sidebar/pointerAffordances.module.css";
-import { identityUploadError, previewIdentityFile } from "@/lib/identity-upload";
+import { identityUploadError, prepareIdentityPicture, previewIdentityFile, type PictureTransport } from "@/lib/identity-upload";
 import { IdentityMark } from "./IdentityMark";
 
 type PublishedAppearance = { appearance: IdentityAppearance; storedImage: IdentityImage | null };
@@ -31,6 +31,7 @@ export default function IdentityEditor({
   storedImage = saved.kind === "image" ? saved : null,
   name,
   business = false,
+  pictureTransport,
   onBack,
   onSave,
   onRemove,
@@ -41,6 +42,7 @@ export default function IdentityEditor({
   storedImage?: IdentityImage | null;
   name: string;
   business?: boolean;
+  pictureTransport?: PictureTransport;
   onBack?: () => void;
   onSave: (appearance: IdentityAppearance) => void | Promise<PublishedAppearance | void>;
   onRemove?: () => Promise<PublishedAppearance | void>;
@@ -78,10 +80,11 @@ export default function IdentityEditor({
     setBusy("file");
     setError(null);
     try {
-      const source = await previewIdentityFile(value);
+      const body = await prepareIdentityPicture(value, pictureTransport, business ? "long" : "short");
+      const source = await previewIdentityFile(body);
       if (request === generation.current) {
         const next: IdentityImage = {
-          kind: "image", source, rendered: source, file: value,
+          kind: "image", source, rendered: source, file: body,
           crop: { mode: business ? "fit" : "fill", zoom: 1, x: 0, y: 0 },
         };
         setImage(next);
@@ -286,6 +289,7 @@ export default function IdentityEditor({
           ref={fileRef}
           hidden
           type="file"
+          accept="image/*"
           onChange={(event) => {
             const picked = event.target.files?.[0];
             event.target.value = "";

@@ -16,7 +16,8 @@ export type IdentityAppearance =
       height?: number;
       crop: IdentityCrop;
       rendered: string;
-      file?: File;
+      file?: Blob;
+      asset_id?: string;
     };
 export type IdentityImage = Extract<IdentityAppearance, { kind: "image" }>;
 export const DEFAULT_APPEARANCE: IdentityAppearance = { kind: "default" };
@@ -87,23 +88,4 @@ export function saveAppearance(
   if (appearance.kind !== "default" && valid.kind === "default")
     throw new Error("invalid_image");
   storage.setItem(identityKey(scope), JSON.stringify(valid));
-}
-export function imageGeometry(
-  width: number,
-  height: number,
-  crop: IdentityCrop,
-  size = 256,
-) {
-  const scale =
-    (crop.mode === "fit"
-      ? Math.min(size / width, size / height)
-      : Math.max(size / width, size / height)) * crop.zoom;
-  const w = width * scale,
-    h = height * scale;
-  return {
-    width: w,
-    height: h,
-    left: (size - w) / 2 + (crop.x * Math.abs(size - w)) / 2,
-    top: (size - h) / 2 + (crop.y * Math.abs(size - h)) / 2,
-  };
 }

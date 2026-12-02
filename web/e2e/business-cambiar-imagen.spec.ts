@@ -7,11 +7,11 @@ const SPACE = "6038d05e-0000-4000-8000-000000000001";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEUlEQVR4nGNkYPjPwMDAAAAECAEBT2vd0wAAAABJRU5ErkJggg==", "base64");
 const FILLS: [string, string][] = [["Esmeralda", "rgb(35, 83, 71)"], ["Salvia", "rgb(142, 182, 155)"], ["Menta", "rgb(218, 241, 222)"]];
 
-async function liveProfile(page: Page, theme: "light" | "dark") {
+async function liveProfile(page: Page, theme: "light" | "dark", pictureTransport?: { edge: number; media_types: string[] }) {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
   const source = createFixtureBusinessDataSource({ chatAvailable: false });
-  const state = { appearance: { kind: "default" } as Record<string, unknown>, revision: 1, uploads: 0, patches: [] as unknown[], pauseSave: null as Promise<void> | null };
+  const state = { appearance: { kind: "default" } as Record<string, unknown>, revision: 1, uploads: 0, pictureRequests: [] as { key: string; mime: string; bytes: string }[], failPicture: false, patches: [] as unknown[], pauseSave: null as Promise<void> | null };
   await page.route("**/fixture-image/**", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/api/v1/business/**", async (route) => {
     const request = route.request();
@@ -29,6 +29,15 @@ async function liveProfile(page: Page, theme: "light" | "dark") {
       if (request.headers()["content-type"] === "image/svg+xml") {
         return route.fulfill({ status: 415, json: { code: "image_media_type_unsupported" } });
       }
+      state.pictureRequests.push({
+        key: request.headers()["idempotency-key"],
+        mime: request.headers()["content-type"],
+        bytes: request.postDataBuffer()?.toString("base64") ?? "",
+      });
+      if (state.failPicture) {
+        state.failPicture = false;
+        return route.fulfill({ status: 503, json: { code: "profile_image_storage_unavailable" } });
+      }
       expect(url.searchParams.get("expected_revision")).toBe(String(state.revision));
       state.uploads++;
       state.appearance = { kind: "image", asset_id: "asset-1", crop: JSON.parse(url.searchParams.get("crop")!) };
@@ -44,7 +53,7 @@ async function liveProfile(page: Page, theme: "light" | "dark") {
         state.revision++;
       }
       const origin = new URL(request.url()).origin;
-      return route.fulfill({ json: { space_id: SPACE, name: "La Palma", country: "DO", currency: "DOP", revision: state.revision, details: {}, appearance: state.appearance, image: state.appearance.kind === "image" ? { asset_id: "asset-1", width: 2, height: 1, source_url: `${origin}/fixture-image/source.png`, rendered_url: `${origin}/fixture-image/rendered.png` } : null } });
+      return route.fulfill({ json: { space_id: SPACE, name: "La Palma", country: "DO", currency: "DOP", revision: state.revision, picture_transport: pictureTransport, details: {}, appearance: state.appearance, image: state.appearance.kind === "image" ? { asset_id: "asset-1", width: 2, height: 1, source_url: `${origin}/fixture-image/source.png`, rendered_url: `${origin}/fixture-image/rendered.png` } : null } });
     }
     return route.fulfill({ status: 404, json: { code: "fixture_only" } });
   });
@@ -195,3 +204,34 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("the picked transport is previewed and retried byte-for-byte", async ({ page }) => {
+  const state = await liveProfile(page, "light", { edge: 120, media_types: ["image/png", "image/jpeg", "image/webp"] });
+  const editor = await openEditor(page);
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 320;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#306755";
+    context.fillRect(0, 0, 640, 320);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await editor.locator('input[type="file"]').setInputFiles({ name: "opaque.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") });
+  const preview = editor.getByTestId("identity-preview").locator("img");
+  await expect(preview).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
+  expect(await preview.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([120, 60]);
+  const picked = (await preview.getAttribute("src"))!.split(",")[1];
+  expect(state.pictureRequests.length).toBe(0);
+
+  state.failPicture = true;
+  await editor.getByRole("button", { name: "Guardar imagen", exact: true }).click();
+  await expect(editor.getByRole("button", { name: "Reintentar", exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Reintentar", exact: true }).click();
+  await expect(editor.getByRole("status")).toHaveText("Guardado");
+  expect(state.pictureRequests.length).toBe(2);
+  expect(state.pictureRequests[0].key).not.toBe("");
+  expect(state.pictureRequests[0].mime).toBe("image/jpeg");
+  expect(state.pictureRequests[0].bytes).toBe(picked);
+  expect(state.pictureRequests[1]).toEqual(state.pictureRequests[0]);
+});

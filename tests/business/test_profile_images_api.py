@@ -410,3 +410,45 @@ def test_one_business_image_request_commits_the_crop(biz: TestClient, alice: Own
     assert saved.json() == profile
     assert profile["appearance"]["crop"] == {"mode": "fit", "zoom": 2, "x": 0.5, "y": 0}
     assert profile["image"]["rendered_url"]
+
+
+def test_each_editor_reads_transport_policy_from_its_existing_profile(
+    biz: TestClient, alice: Owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from argus.domain.business import workspace_images
+    from argus.domain.profile_images import images
+
+    path = f"{BASE}/spaces/{alice.scope().owner.space_id}/profile"
+
+    def current() -> tuple[dict, dict]:
+        return (
+            _me(biz, ALICE)["picture_transport"],
+            biz.get(path, headers=alice.auth).json()["picture_transport"],
+        )
+
+    personal, business = current()
+    assert personal == {"edge": images.SIZE, "media_types": list(images.MEDIA_TYPES)}
+    assert business == {
+        "edge": workspace_images.SOURCE_EDGE,
+        "media_types": list(images.MEDIA_TYPES),
+    }
+
+    monkeypatch.setattr(images, "SIZE", 192)
+    monkeypatch.setattr(workspace_images, "SOURCE_EDGE", 960)
+    assert [policy["edge"] for policy in current()] == [192, 960]
+
+
+def test_picture_documentation_uses_the_same_validation_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from argus.api.profile_images import image_dimension_description, image_max_mib
+    from argus.domain.profile_images import images
+
+    monkeypatch.setattr(images, "MAX_BYTES", 9 * 1024 * 1024)
+    monkeypatch.setattr(images, "MIN_SIDE", 72)
+    monkeypatch.setattr(images, "MAX_PIXELS", 19_000_000)
+    assert image_max_mib() == "9 MiB"
+    assert image_dimension_description() == (
+        "one still picture of at least 72 pixels on each side and at most 19 million pixels in all"
+    )
+    assert images.Crop(zoom=images.MAX_ZOOM).zoom == images.MAX_ZOOM
+    with pytest.raises(ValueError):
+        images.Crop(zoom=images.MAX_ZOOM + 1)

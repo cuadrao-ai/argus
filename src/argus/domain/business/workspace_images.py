@@ -20,6 +20,7 @@ from argus.domain.profile_images.images import (
 )
 from argus.domain.profile_images.objects import ProfileImageObjects
 
+SOURCE_EDGE = 1280
 MAX_STORED_BYTES = 1024 * 1024
 
 
@@ -77,7 +78,7 @@ def _webp(image: Image.Image) -> bytes:
 
 def normalized_source(content: bytes, media_type: str) -> tuple[bytes, int, int]:
     image = decode_upload(content, media_type)
-    image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+    image.thumbnail((SOURCE_EDGE, SOURCE_EDGE), Image.Resampling.LANCZOS)
     return _webp(image), image.width, image.height
 
 

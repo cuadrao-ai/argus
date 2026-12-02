@@ -6,7 +6,6 @@ import {
   readAppearance,
   saveAppearance,
   parseAppearance,
-  imageGeometry,
   type IdentityAppearance,
 } from "@/lib/identity-appearance";
 import {
@@ -70,14 +69,6 @@ describe("local identity and business ownership", () => {
       }),
     ).toEqual(DEFAULT_APPEARANCE);
 
-  });
-  test("fit keeps the original aspect and fill centers the square crop", () => {
-    expect(
-      imageGeometry(400, 200, { mode: "fit", zoom: 1, x: 0, y: 0 }),
-    ).toEqual({ width: 256, height: 128, left: 0, top: 64 });
-    expect(
-      imageGeometry(400, 200, { mode: "fill", zoom: 1, x: 0, y: 0 }),
-    ).toEqual({ width: 512, height: 256, left: -128, top: 0 });
   });
   test("creation needs explicit country and name, persists once, and keeps separate identities", () => {
     const store = memory();

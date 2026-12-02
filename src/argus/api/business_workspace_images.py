@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from argus.api.business import BusinessPerson, chosen_scope, require_business_person
 from argus.api.business_spaces import business_access
@@ -19,6 +19,7 @@ from argus.api.profile_images import (
     require_profile_images,
     storage_problem,
 )
+from argus.domain.business import workspace_images as image_rules
 from argus.domain.business.authority import ActionError
 from argus.domain.business.lifecycle import BusinessLifecycleError
 from argus.domain.business.locations import LocationDirectory
@@ -33,7 +34,11 @@ from argus.domain.business.workspace_images import (
     ImageAppearance,
     WorkspaceAsset,
 )
-from argus.domain.profile_images.images import InvalidImage
+from argus.domain.profile_images.images import (
+    InvalidImage,
+    PictureTransport,
+    picture_transport,
+)
 from argus.domain.profile_images.objects import ProfileImageStorageUnavailable
 
 router = APIRouter()
@@ -63,6 +68,7 @@ class BusinessProfile(WorkspaceSnapshot):
     name: GivenName
     image: WorkspaceImageLinks | None = None
     location_directory: LocationDirectory | None = None
+    picture_transport: PictureTransport = Field(description="Recommended long edge for preparing a Business picture before upload.")
 
 
 def _links(
@@ -122,7 +128,8 @@ def profile_response(
         )
     directory = person.spaces.dominican_locations() if snapshot.country == "DO" else None
     return BusinessProfile(
-        **snapshot.model_dump(), image=image, location_directory=directory
+        **snapshot.model_dump(), image=image, location_directory=directory,
+        picture_transport=picture_transport(image_rules.SOURCE_EDGE),
     )
 
 

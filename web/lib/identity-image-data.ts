@@ -15,7 +15,7 @@ export async function imageDataUrl(url: string, signal?: AbortSignal): Promise<s
     });
     if (!response.ok) throw new Error("Identity image unavailable");
     const blob = await response.blob();
-    if (!["image/jpeg", "image/png", "image/webp"].includes(blob.type) || blob.size > 1024 * 1024) {
+    if (!blob.type.startsWith("image/")) {
       throw new Error("Invalid identity image");
     }
     return await new Promise<string>((resolve, reject) => {

@@ -13,7 +13,7 @@ import ProfileAvatar from "@/components/sidebar/ProfileAvatar";
 import type { ApiUser } from "@/lib/argus-api";
 import { profileAvatarName } from "@/lib/account-profile";
 import { activeProfilePhoto } from "@/lib/account-types";
-import { identityUploadError } from "@/lib/identity-upload";
+import { identityUploadError, prepareIdentityPicture } from "@/lib/identity-upload";
 import { avatarThemeClassName, avatarThemeStyle, offeredAvatarThemes, type AvatarTheme } from "@/lib/avatar-theme";
 import { removeProfilePhoto, saveProfile, saveProfilePhoto } from "@/lib/profile-writes";
 
@@ -179,7 +179,10 @@ function ProfileDetailsDialogSurface({
 
   const upload = (file: File) => {
     if (!profile) return;
-    void writeAppearance("upload", () => saveProfilePhoto(file, profile, onProfileSaved));
+    void writeAppearance("upload", async () => {
+      const picture = await prepareIdentityPicture(file, profile.picture_transport, "short");
+      await saveProfilePhoto(picture, profile, onProfileSaved);
+    });
   };
 
   const profileDetails = (
@@ -325,6 +328,7 @@ function ProfileDetailsDialogSurface({
                     ref={fileRef}
                     hidden
                     type="file"
+                    accept="image/*"
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.target.value = "";

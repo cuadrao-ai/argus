@@ -1,6 +1,6 @@
 import type { IdentityCrop } from "./identity-appearance";
 
-const TRANSPORT_EDGE = 1024;
+export type PictureTransport = { edge: number; media_types: readonly string[] };
 
 export function previewIdentityFile(file: Blob): Promise<string> {
   return new Promise((resolve) => {
@@ -11,23 +11,66 @@ export function previewIdentityFile(file: Blob): Promise<string> {
   });
 }
 
-async function jpegForTransport(file: Blob): Promise<Blob> {
-  if (file.type.toLowerCase() !== "image/jpeg") return file;
+async function decodePicture(file: Blob) {
   try {
-    const signature = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-    if (signature[0] !== 0xff || signature[1] !== 0xd8 || signature[2] !== 0xff) return file;
-    const picture = await createImageBitmap(file);
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+  } catch {
+    // Some engines can open HEIF in an image element but not as an ImageBitmap.
+    if (typeof Image === "undefined" || typeof FileReader === "undefined") return null;
+    const image = new Image();
+    image.src = await previewIdentityFile(file);
+    if (!image.src) return null;
     try {
-      const ratio = TRANSPORT_EDGE / Math.max(picture.width, picture.height);
-      if (ratio >= 1) return file;
+      await image.decode();
+      return { image, width: image.naturalWidth, height: image.naturalHeight, close: () => image.removeAttribute("src") };
+    } catch {
+      return null;
+    }
+  }
+}
+
+const encode = (canvas: HTMLCanvasElement, type: string) =>
+  new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, 0.85));
+
+/** Optional transport optimization only: originals always go through the server on fallback. */
+export async function prepareIdentityPicture(
+  file: Blob,
+  transport: PictureTransport | null | undefined,
+  edge: "short" | "long",
+): Promise<Blob> {
+  if (!transport || !Number.isSafeInteger(transport.edge) || transport.edge <= 0 ||
+      !transport.media_types.includes(file.type.toLowerCase())) return file;
+  try {
+    const picture = await decodePicture(file);
+    if (!picture) return file;
+    try {
+      const measured = edge === "short" ? Math.min(picture.width, picture.height) : Math.max(picture.width, picture.height);
+      if (!measured) return file;
+      const scale = Math.min(1, transport.edge / measured);
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(picture.width * ratio));
-      canvas.height = Math.max(1, Math.round(picture.height * ratio));
-      const context = canvas.getContext("2d");
+      canvas.width = Math.max(1, Math.round(picture.width * scale));
+      canvas.height = Math.max(1, Math.round(picture.height * scale));
+      const context = canvas.getContext("2d", { willReadFrequently: true });
       if (!context) return file;
-      context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-      const encoded = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
-      return encoded?.type === "image/jpeg" ? encoded : file;
+      context.drawImage(picture.image, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let hasAlpha = false;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] < 255) {
+          hasAlpha = true;
+          break;
+        }
+      }
+      let encoded = await encode(canvas, hasAlpha ? "image/webp" : "image/jpeg");
+      if (hasAlpha && encoded?.type !== "image/webp" && encoded?.type !== "image/png") {
+        encoded = await encode(canvas, "image/png");
+      }
+      if (!encoded || (!hasAlpha && encoded.type !== "image/jpeg") ||
+          (hasAlpha && encoded.type !== "image/webp" && encoded.type !== "image/png") ||
+          !transport.media_types.includes(encoded.type) ||
+          (scale === 1 && file.size <= encoded.size)) return file;
+      return encoded;
     } finally {
       picture.close();
     }
@@ -36,8 +79,7 @@ async function jpegForTransport(file: Blob): Promise<Blob> {
   }
 }
 
-export async function identityPictureRequest(file: Blob, crop: IdentityCrop) {
-  const body = await jpegForTransport(file);
+export function identityPictureRequest(body: Blob, crop: IdentityCrop) {
   const query = new URLSearchParams({ crop: JSON.stringify(crop) });
   const headers = { "Content-Type": body.type || "application/octet-stream" };
   return { query, body, headers };

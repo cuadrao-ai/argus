@@ -24,9 +24,9 @@ from argus.domain.profile_images import (
     ProfileImages,
     ProfileImageStorageUnavailable,
 )
+from argus.domain.profile_images import images as image_rules
 from argus.domain.profile_images.appearance import PersonAppearance, PersonChoice
 from argus.domain.profile_images.images import (
-    MAX_BYTES,
     MEDIA_TYPES,
     UNSPECIFIED_TYPES,
     Crop,
@@ -41,6 +41,18 @@ from argus.domain.profile_images.store import (
     PostgresProfileImageStore,
 )
 
+
+def image_max_mib() -> str:
+    return f"{image_rules.MAX_BYTES / 1048576:g} MiB"
+
+
+def image_dimension_description() -> str:
+    return (
+        f"one still picture of at least {image_rules.MIN_SIDE} pixels on each side "
+        f"and at most {image_rules.MAX_PIXELS / 1_000_000:g} million pixels in all"
+    )
+
+
 IMAGE_UPLOAD_BODY = {
     "requestBody": {
         "required": True,
@@ -51,7 +63,7 @@ IMAGE_UPLOAD_BODY = {
     }
 }
 IMAGE_UPLOAD_REFUSALS = {
-    413: {"description": "`image_too_large`: the picture is over 10 MiB."},
+    413: {"description": f"`image_too_large`: the picture is over {image_max_mib()}."},
     415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
 }
 
@@ -160,13 +172,13 @@ async def read_image_upload(request: Request) -> tuple[str, bytes]:
         )
     content = bytearray()
     async for chunk in request.stream():
-        if len(content) + len(chunk) > MAX_BYTES:
+        if len(content) + len(chunk) > image_rules.MAX_BYTES:
             raise problem(
                 request,
                 status_code=413,
                 code="image_too_large",
                 title="Picture too large",
-                detail=f"Upload a picture of at most {MAX_BYTES / 1048576:g} MiB.",
+                detail=f"Upload a picture of at most {image_max_mib()}.",
                 headers=NO_STORE,
             )
         content.extend(chunk)
@@ -186,7 +198,7 @@ def image_problem(request: Request, error: InvalidImage) -> HTTPException:
         status_code=422,
         code="image_invalid",
         title="Unprocessable picture",
-        detail="The picture could not be read. Upload a still image of at least 64 pixels.",
+        detail=f"The picture could not be read. Upload a still image of at least {image_rules.MIN_SIDE} pixels.",
         context={"reason": error.reason},
         headers=NO_STORE,
     )

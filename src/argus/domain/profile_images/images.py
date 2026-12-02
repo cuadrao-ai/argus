@@ -14,6 +14,7 @@ SIZE = 256
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 25_000_000
 MIN_SIDE = 64
+MAX_ZOOM = 4
 MEDIA_TYPES = {
     "image/jpeg": "JPEG",
     "image/png": "PNG",
@@ -31,12 +32,21 @@ class Crop(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     mode: Literal["fit", "fill"] = "fill"
-    zoom: float = Field(default=1, ge=1, le=4)
+    zoom: float = Field(default=1, ge=1, le=MAX_ZOOM)
     x: float = Field(default=0, ge=-1, le=1)
     y: float = Field(default=0, ge=-1, le=1)
 
 
 CENTERED_FILL = Crop()
+
+
+class PictureTransport(BaseModel):
+    edge: int
+    media_types: list[str]
+
+
+def picture_transport(edge: int) -> PictureTransport:
+    return PictureTransport(edge=edge, media_types=list(MEDIA_TYPES))
 
 
 class InvalidImage(ValueError):
