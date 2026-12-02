@@ -146,7 +146,7 @@ test("closing the panel keeps the uploads going behind an island, leaving asks f
   assert.equal(page.attempts[2].key, page.attempts[1].key, "with the same upload key, so it is never saved twice");
   assert.equal(page.island()?.textContent, "1 de 1");
   await page.act(async () => page.attempts[2].finish(page.receipt("receipt-b")));
-  await page.until(() => page.island()?.textContent === "2 subidos", "both are saved");
+  await page.until(() => page.island()?.textContent === "1 subido", "only the retried file belongs to the new run");
   assert.equal(page.leavingAsks(), false, "saved files need nothing from this page");
 
   await page.click(page.island());
@@ -382,5 +382,42 @@ test("retrying a failed file during the same upload keeps two distinct files in 
   assert.equal(page.attempts[2].key, page.attempts[0].key);
   assert.equal(page.island()?.textContent, "2 de 2", "a repeat attempt cannot become a third file");
   await page.act(async () => page.attempts[2].finish(page.receipt("a")));
+  assert.equal(page.island()?.textContent, "2 subidos");
+});
+
+test("closing twice keeps the whole upload run in the island, not in the panel or the next run", async () => {
+  const page = await workspace();
+  const names = Array.from({ length: 13 }, (_, index) => `run-${index + 1}.jpg`);
+  await page.choose(...names);
+  for (const [index, name] of names.entries()) {
+    assert.equal(page.attempts[index]?.name, name);
+    await page.act(async () => page.attempts[index].finish(page.receipt(name)));
+    if (index === 1) {
+      await page.close();
+      assert.equal(page.island()?.textContent, "3 de 13");
+      await page.click(page.island());
+      assert.equal(page.dialog()?.querySelector('[data-testid="receipt-upload-saved-fold"]')?.textContent ?? null, null);
+    }
+    if (index === 11) {
+      await page.close();
+      assert.equal(page.island()?.textContent, "13 de 13");
+    }
+  }
+  assert.equal(page.island()?.textContent, "13 subidos");
+
+  await page.click(page.island());
+  await page.choose("next-1.jpg", "next-2.jpg");
+  await page.act(async () => page.attempts[13].finish(page.receipt("next-1")));
+  await page.act(async () => page.attempts[14].finish(page.receipt("next-2")));
+  assert.equal(page.dialog()?.querySelector('[data-testid="receipt-upload-saved-fold"]')?.textContent?.includes("3 guardados"), true);
+  await page.close();
+  assert.equal(page.island()?.textContent ?? null, null, "closing a finished panel still clears its saved rows");
+
+  const add = document.querySelector<HTMLButtonElement>('[data-testid="business-primary-upload"]');
+  await page.click(add);
+  await page.choose("last-1.jpg", "last-2.jpg");
+  await page.act(async () => page.attempts[15].finish(page.receipt("last-1")));
+  await page.close();
+  await page.act(async () => page.attempts[16].finish(page.receipt("last-2")));
   assert.equal(page.island()?.textContent, "2 subidos");
 });
