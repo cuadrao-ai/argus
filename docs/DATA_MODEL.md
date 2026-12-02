@@ -3893,12 +3893,10 @@ with the graph intact, and holds while a logo row exists without picture
 storage.
 
 `20261201235550_person_appearance_kind.sql` adds server-managed
-`profiles.appearance_kind` (`color` or `photo`) to the existing profile row,
-without adding client grants. Existing profiles with photo rows keep their photo
-selected; other profiles default to color. The choice is independent of the
-stored asset: the profile patch changes the choice without deleting a photo.
-Photo upload selects the asset and deletion returns to the saved color; each
-change to the photo row and profile choice shares one database transaction.
+`profiles.appearance_kind` (`color` or `photo`, default `color`) to the existing
+profile row, without adding client grants. It is applied on staging, and no API or
+web code reads or writes it yet: the profile photo work that uses it was reverted
+and returns under #2639.
 
 ### Business receipt reading consent and attention
 

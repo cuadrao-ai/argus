@@ -60,23 +60,3 @@ test("a saved color wins over the name tint, including the neutral saved theme",
     assert.equal(fallback.style.backgroundColor, "#e3ebe1");
   } finally { await view.close(); }
 });
-
-test("one signed photo shown on many rows downloads once and renders inline", async () => {
-  const realFetch = globalThis.fetch;
-  const asked: string[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    asked.push(String(input));
-    return new Response(new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), { status: 200 });
-  }) as typeof fetch;
-  const src = "https://storage.example.test/object/sign/people/ana.png?token=one";
-  const view = await render(<>{["a", "b", "c"].map((id) => <Avatar key={id} name="Ana Luna" src={src} testId={id} />)}</>);
-  try {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-    const sources = ["a", "b", "c"].map((id) => view.host.querySelector<HTMLImageElement>(`[data-testid="${id}"]`)?.getAttribute("src") ?? "");
-    assert.deepEqual(asked, [src]);
-    assert.ok(sources.every((value) => value.startsWith("data:image/png")), "every row shows the inline image");
-  } finally {
-    globalThis.fetch = realFetch;
-    await view.close();
-  }
-});

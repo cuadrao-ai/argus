@@ -945,9 +945,14 @@
       "currency_save_error": "No pudimos actualizar tu moneda todavía.",
       "avatar_theme": {
         "label": "Color del avatar",
+        "change": "Editar avatar",
         "close": "Ocultar colores del avatar",
         "hide": "Ocultar",
+        "save_error": "No pudimos actualizar el color de tu avatar todavía.",
         "themes": {
+          "ember": "Noche",
+          "gold": "Bosque",
+          "slate": "Pino",
           "teal": "Esmeralda",
           "ocean": "Predeterminado",
           "indigo": "Salvia",

@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal, Protocol
 
 from psycopg_pool import ConnectionPool
-
-from argus.domain.profile_images.appearance import PersonChoice
 
 Kind = Literal["person", "business"]
 
@@ -27,8 +25,6 @@ class StoredImage:
 
 
 class ProfileImageStore(Protocol):
-    def person_choices(self, ids: Sequence[str]) -> dict[str, PersonChoice]: ...
-
     def get_many(self, kind: Kind, ids: Sequence[str]) -> dict[str, StoredImage]: ...
 
     def save(self, kind: Kind, subject_id: str, sha256: str) -> StoredImage:
@@ -41,17 +37,6 @@ class ProfileImageStore(Protocol):
 class PostgresProfileImageStore:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
-
-    def person_choices(self, ids: Sequence[str]) -> dict[str, PersonChoice]:
-        if not ids:
-            return {}
-        with self._pool.connection() as connection:
-            rows = connection.execute(
-                "select id::text, appearance_kind, avatar_theme from public.profiles"
-                " where id = any(%s::uuid[])",
-                (list(ids),),
-            ).fetchall()
-        return {user_id: (kind, theme) for user_id, kind, theme in rows}
 
     def get_many(self, kind: Kind, ids: Sequence[str]) -> dict[str, StoredImage]:
         if not ids:
@@ -75,11 +60,6 @@ class PostgresProfileImageStore:
                 " returning sha256, updated_at",
                 (subject_id, sha256),
             ).fetchone()
-            if kind == "person":
-                connection.execute(
-                    "update public.profiles set appearance_kind = 'photo' where id = %s",
-                    (subject_id,),
-                )
         return StoredImage(row[0], row[1])
 
     def delete(self, kind: Kind, subject_id: str) -> bool:
@@ -88,25 +68,13 @@ class PostgresProfileImageStore:
             row = connection.execute(
                 f"delete from {table} where {key} = %s returning 1", (subject_id,)
             ).fetchone()
-            if kind == "person":
-                connection.execute(
-                    "update public.profiles set appearance_kind = 'color' where id = %s",
-                    (subject_id,),
-                )
         return row is not None
 
 
 class InMemoryProfileImageStore:
-    def __init__(
-        self,
-        read_choices: Callable[[Sequence[str]], dict[str, PersonChoice]] | None = None,
-    ) -> None:
-        self._read_choices = read_choices
+    def __init__(self) -> None:
         self._rows: dict[tuple[Kind, str], StoredImage] = {}
         self._lock = threading.Lock()
-
-    def person_choices(self, ids: Sequence[str]) -> dict[str, PersonChoice]:
-        return self._read_choices(ids) if self._read_choices is not None else {}
 
     def get_many(self, kind: Kind, ids: Sequence[str]) -> dict[str, StoredImage]:
         with self._lock:

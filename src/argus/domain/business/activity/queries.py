@@ -8,18 +8,16 @@ import base64
 import binascii
 import hashlib
 import json
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from psycopg import Connection
 from psycopg.rows import dict_row
 
 from argus.domain.business import search
-from argus.domain.business.access import live_access_grants, seen_access_person_ids
 from argus.domain.business.activity.catalog import (
     LEGACY,
     EventRow,
@@ -45,7 +43,6 @@ from argus.domain.business.contracts.activity import (
 )
 from argus.domain.business.people import people, person_label
 from argus.domain.business.reporting_query import CALENDAR
-from argus.domain.profile_images.appearance import PersonAppearance
 
 
 class InvalidCursor(ValueError):
@@ -217,8 +214,6 @@ def read_activity(
     limit: PageSize,
     filters: ActivityFilters | None = None,
     before: Cursor | None = None,
-    appearances: Callable[[Connection, list[str]], Mapping[str, PersonAppearance]]
-    | None = None,
 ) -> ActivityPage:
     filters = filters or ActivityFilters()
     with authority.pool.connection() as connection, connection.transaction():
@@ -247,8 +242,6 @@ def read_activity(
             else:
                 items, more = read.page(before, limit)
                 last = items[-1] if more else None
-            if appearances is not None:
-                items = read.with_appearances(items, appearances)
     return ActivityPage(
         items=items,
         next_cursor=None if last is None else encode_cursor(last, filters),
@@ -274,43 +267,6 @@ class _Read:
     scope: dict[str, Any]
     filters: ActivityFilters
 
-    person_ids: dict[str, str] = field(default_factory=dict)
-
-    def with_appearances(
-        self,
-        items: tuple[ActivityItem, ...],
-        read_appearances: Callable[[Connection, list[str]], Mapping[str, PersonAppearance]],
-    ) -> tuple[ActivityItem, ...]:
-        def person_id(item: ActivityItem) -> str | None:
-            actor = item.actor
-            return (
-                self.person_ids.get(actor.id)
-                if actor and actor.shown_as != "former"
-                else None
-            )
-
-        ids = sorted({subject for item in items if (subject := person_id(item))})
-        if not ids:
-            return items
-        grants = live_access_grants(
-            self.cursor.connection,
-            str(self.viewer.context.actor.space_id),
-            str(self.viewer.context.actor.actor_id),
-            ids,
-        )
-        visible = seen_access_person_ids(grants)
-        if not visible:
-            return items
-        appearances = read_appearances(self.cursor.connection, visible)
-        return tuple(
-            item.model_copy(
-                update={"actor": item.actor.model_copy(update=appearance)}
-            )
-            if (appearance := appearances.get(person_id(item)))
-            else item
-            for item in items
-        )
-
     def page(
         self, before: Cursor | ActivityItem | None, limit: int
     ) -> tuple[tuple[ActivityItem, ...], bool]:
@@ -329,11 +285,6 @@ class _Read:
         rows = self.cursor.fetchall()
         page = rows[:limit]
         _fill_names(self.cursor, self.viewer, page)
-        self.person_ids.update(
-            (row["actor_key"], str(row["actor_id"]))
-            for row in page
-            if row["actor_key"] and row["actor_id"] and row["actor_kind"] != "extractor"
-        )
         space_id = self.viewer.context.actor.space_id
         items = _receipt_targets(
             self.cursor,

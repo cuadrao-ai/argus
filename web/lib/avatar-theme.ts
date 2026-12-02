@@ -19,14 +19,6 @@ export const AVATAR_THEMES = [
 
 export type AvatarTheme = (typeof AVATAR_THEMES)[number]["token"];
 
-const OFFERED_COLORS = ["teal", "indigo", "plum"] as const;
-
-/** Older tokens still paint a saved avatar; only these choices are offered. */
-export function offeredAvatarThemes(business: boolean) {
-  return business ? OFFERED_COLORS : ["ocean", ...OFFERED_COLORS] as const;
-}
-
-
 const colorTheme = (theme: AvatarTheme | undefined) =>
   AVATAR_COLOR_THEMES.find(({ token }) => token === theme);
 

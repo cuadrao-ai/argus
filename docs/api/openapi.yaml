@@ -15589,23 +15589,6 @@ components:
             - current
             - former
           - type: 'null'
-        avatar_theme:
-          anyOf:
-          - type: string
-            enum:
-            - ocean
-            - plum
-            - teal
-            - ember
-            - gold
-            - indigo
-            - slate
-          - type: 'null'
-        photo_url:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: Expiring selected photo URL under the access list's live, seen-grant rule; null when not selected, unavailable or not visible.
       additionalProperties: false
       type: object
       required:
@@ -17767,24 +17750,13 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-        avatar_theme:
-          anyOf:
-          - type: string
-            enum:
-            - ocean
-            - plum
-            - teal
-            - ember
-            - gold
-            - indigo
-            - slate
-          - type: 'null'
         photo_url:
           anyOf:
           - type: string
           - type: 'null'
-          description: A signed URL to the member's selected photo, valid for about an
-            hour; null when not selected or not visible under the access_seen rule.
+          description: A signed URL to the member's 256 px profile photo, valid for about
+            an hour; null without one, and null until the member has dismissed their access
+            line (access_seen).
         capabilities:
           items:
             type: string
@@ -29235,12 +29207,6 @@ components:
             - en-US
             - es-419
           - type: 'null'
-        appearance_kind:
-          type: string
-          enum:
-          - photo
-          - color
-          default: color
         avatar_theme:
           type: string
           enum:
@@ -34398,12 +34364,6 @@ components:
           - en-US
           - es-419
           default: en-US
-        appearance_kind:
-          type: string
-          enum:
-          - photo
-          - color
-          default: color
         avatar_theme:
           type: string
           enum:

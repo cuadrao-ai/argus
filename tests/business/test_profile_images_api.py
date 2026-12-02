@@ -107,39 +107,6 @@ def test_upload_replace_and_remove_the_own_photo(biz: TestClient, identities) ->
     assert biz.delete(PHOTO, headers=_bearer(ALICE)).status_code == 204
 
 
-def test_saving_a_color_keeps_the_photo_for_reselection(biz: TestClient, alice: Owner, gateway) -> None:
-    from argus.api import state
-
-    gateway.get_user.side_effect = lambda *, user_id: state.store.users.get(user_id)
-    gateway.update_user.side_effect = lambda user_id, updates: state.store.users[user_id].model_copy(
-        update={key: value for key, value in updates.items() if key != "updated_at"}
-    )
-    upload = _put(biz, PHOTO, png(), "image/png", **alice.auth)
-    assert upload.status_code == 200
-    photo = upload.json()["photo_url"]
-    assert photo
-
-    def choose(kind: str, **fields: str) -> dict:
-        result = biz.patch(ME, headers=alice.auth, json={"appearance_kind": kind, **fields})
-        assert result.status_code == 200, result.text
-        assert result.json()["user"].get("appearance_kind") == kind
-        return result.json()
-
-    assert choose("color", avatar_theme="plum")["photo_url"] == photo
-    profile = _me(biz, ALICE)
-    assert (profile["user"]["appearance_kind"], profile["user"]["avatar_theme"]) == ("color", "plum")
-    assert profile["photo_url"] == photo
-    owner = alice.get("/access").json()["grants"][0]
-    assert (owner["photo_url"], owner["avatar_theme"]) == (None, "plum")
-
-    assert choose("photo")["photo_url"] == photo
-    assert alice.get("/access").json()["grants"][0]["photo_url"] == photo
-    assert biz.delete(PHOTO, headers=alice.auth).status_code == 204
-    profile = _me(biz, ALICE)
-    assert (profile["user"]["appearance_kind"], profile["photo_url"]) == ("color", None)
-    assert profile["user"]["avatar_theme"] == "plum"
-
-
 @pytest.mark.parametrize(
     "content,media_type,status,code",
     [

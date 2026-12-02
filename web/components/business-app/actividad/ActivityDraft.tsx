@@ -215,7 +215,7 @@ export default function ActivityDraft() {
     const erased = item.actor.shown_as === "former";
     const former = item.actor.membership === "former" && !erased;
     return {
-      mark: <Avatar key={item.actor.photo_url} name={erased ? null : activityActorName(t, item.actor)} src={item.actor.photo_url} theme={item.actor.avatar_theme ?? undefined} size={size} />,
+      mark: <Avatar name={erased ? null : activityActorName(t, item.actor)} size={size} />,
       name: <span className={erased ? "text-[#56635e] dark:text-white/60" : undefined}>{activityActorName(t, item.actor)}{former ? <span className="text-[#56635e] dark:text-white/60"> · {c.formerMember}</span> : null}</span>,
     };
   };

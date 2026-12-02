@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { profileAppearanceChanged } from "@/lib/account-profile";
 import { getBusinessActivity, type BusinessActivityItem, type BusinessActivityPage } from "@/lib/business-activity-api";
 import { referenceCode } from "@/lib/failure-screen";
 import { useBusinessCache } from "../read-cache-context";
@@ -25,19 +24,10 @@ export function useActivityFeed(enabled: boolean, businessId: string | null) {
     const controller = new AbortController();
     const keep = cache.begin<BusinessActivityPage>(["activity"]);
     getBusinessActivity(null, controller.signal).then(
-      (page) => { if (!controller.signal.aborted) { keep(page); setFeed({ key, status: "ready", items: page.items, next: page.next_cursor, more: "idle" }); } },
+      (page) => { keep(page); setFeed({ key, status: "ready", items: page.items, next: page.next_cursor, more: "idle" }); },
       (error) => { if (!controller.signal.aborted) setFeed({ key, status: "error", items: [], next: null, more: "idle", reference: referenceCode(error) }); },
     );
-    const refreshAppearance = () => {
-      controller.abort();
-      cache.forget(["activity"]);
-      setAttempt(value => value + 1);
-    };
-    window.addEventListener(profileAppearanceChanged, refreshAppearance);
-    return () => {
-      controller.abort();
-      window.removeEventListener(profileAppearanceChanged, refreshAppearance);
-    };
+    return () => controller.abort();
   }, [enabled, businessId, key, cache]);
   const current: Feed | null = feed?.key === key ? feed : kept ? { key, status: "ready", items: kept.items, next: kept.next_cursor, more: "idle" } : null;
   const loadMore = () => {

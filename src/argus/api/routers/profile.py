@@ -40,7 +40,6 @@ from argus.domain.profile_images import (
     ProfileImageStorageUnavailable,
     person,
 )
-from argus.domain.profile_images.appearance import PersonAppearanceKind
 from argus.domain.store import utcnow
 
 router = APIRouter(prefix="/api/v1", tags=["profile"])
@@ -116,8 +115,6 @@ def _me(request: Request, user: User) -> UserResponse:
                 error=str(exc),
                 user_id=user.id,
             )
-    if api_state.PERSISTENCE_MODE != "supabase":
-        user = api_state.store.users.get(user.id, user)
     return _user_response(user, context, identity, guides)
 
 
@@ -188,12 +185,6 @@ def patch_me(
     )
 
 
-def _choose_in_memory(user: User, kind: PersonAppearanceKind) -> None:
-    if api_state.PERSISTENCE_MODE != "supabase":
-        current = api_state.store.users.get(user.id, user)
-        api_state.store.users[user.id] = current.model_copy(update={"appearance_kind": kind})
-
-
 _PHOTO_RESPONSES = {
     413: {"description": "`image_too_large`: the picture is over 5 MiB."},
     415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG or WebP."},
@@ -220,7 +211,6 @@ async def put_my_photo(
         raise image_problem(request, error) from None
     except ProfileImageStorageUnavailable:
         raise storage_problem(request) from None
-    _choose_in_memory(user, "photo")
     return _me(request, user)
 
 
@@ -238,5 +228,4 @@ def delete_my_photo(
         images.remove(person(user.id))
     except ProfileImageStorageUnavailable:
         raise storage_problem(request) from None
-    _choose_in_memory(user, "color")
     return Response(status_code=204, headers=NO_STORE)

@@ -11,14 +11,8 @@ import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from loguru import logger
-
-from argus.domain.profile_images.appearance import PersonAppearance
 from argus.domain.profile_images.images import OUTPUT_MEDIA_TYPE, SIZE, square_webp
-from argus.domain.profile_images.objects import (
-    ProfileImageObjects,
-    ProfileImageStorageUnavailable,
-)
+from argus.domain.profile_images.objects import ProfileImageObjects
 from argus.domain.profile_images.store import Kind, ProfileImageStore, StoredImage
 
 URL_TTL_SECONDS = 3600
@@ -77,19 +71,6 @@ class ProfileImages:
             if subject_id in rows
             else None
             for subject_id in ids
-        }
-
-    def person_appearances(self, ids: Sequence[str]) -> dict[str, PersonAppearance]:
-        choices = self._store.person_choices(ids)
-        selected = [user_id for user_id, (kind, _) in choices.items() if kind == "photo"]
-        try:
-            photos = self.urls("person", selected) if selected else {}
-        except ProfileImageStorageUnavailable as error:
-            logger.warning("profile_image_urls_unavailable", kind="person", error=str(error))
-            photos = {}
-        return {
-            user_id: {"avatar_theme": theme, "photo_url": photos.get(user_id)}
-            for user_id, (_, theme) in choices.items()
         }
 
     def url(self, subject: Subject) -> str | None:

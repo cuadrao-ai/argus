@@ -14,8 +14,6 @@ type LegacyPrimaryGoal =
   | "explore_crypto"
   | "surprise_me";
 
-export type PersonAppearanceKind = "photo" | "color";
-
 export type ApiUser = {
   id: string;
   email: string | null;
@@ -26,9 +24,7 @@ export type ApiUser = {
   /** The language the web may show for the account: null on Business until the person saved one. */
   language: "en" | "es-419" | null;
   locale: "en-US" | "es-419";
-  appearance_kind?: PersonAppearanceKind;
   avatar_theme?: AvatarTheme;
-  photo_url?: string | null;
   country?: string | null;
   currency_override?: string | null;
   currency?: string | null;
@@ -41,11 +37,6 @@ export type ApiUser = {
     primary_goal: LegacyPrimaryGoal | null;
   };
 };
-
-/** /me keeps the stored URL for the editor even when it is not selected. */
-export function activeProfilePhoto(profile?: ApiUser | null) {
-  return profile?.appearance_kind === "photo" ? profile.photo_url : null;
-}
 
 export type AccountCapabilities = {
   can_create_additional_conversation: boolean;

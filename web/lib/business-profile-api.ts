@@ -1,4 +1,3 @@
-import { imageDataUrl } from "./identity-image-data";
 import { z } from "zod";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
@@ -104,6 +103,20 @@ export function profileIdentity(profile: BusinessProfile): IdentityAppearance {
   const bytes=profile.image?imageSources.get(`${browserAuthGeneration()}:${profile.image.asset_id}`):null;
   if (!profile.image || !bytes) return { kind: "default" };
   return { kind: "image", source: bytes.source, rendered: bytes.rendered, width: profile.image.width, height: profile.image.height, crop: profile.appearance.crop };
+}
+async function imageDataUrl(url:string,signal?:AbortSignal){
+  if(!["http:","https:"].includes(new URL(url).protocol))throw new Error("Invalid Business image URL");
+  signal?.throwIfAborted();
+  const controller=new AbortController(),abort=()=>controller.abort();
+  signal?.addEventListener("abort",abort,{once:true});
+  const deadline=setTimeout(abort,15000);
+  try{
+    const response=await fetch(url,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store"});
+    if(!response.ok)throw new Error("Business image unavailable");
+    const blob=await response.blob();
+    if(!["image/jpeg","image/png","image/webp"].includes(blob.type)||blob.size>1024*1024)throw new Error("Invalid Business image");
+    return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("Invalid Business image"));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});
+  }finally{clearTimeout(deadline);signal?.removeEventListener("abort",abort);}
 }
 export async function publishBusinessAppearance(value: BusinessProfile,signal?:AbortSignal) {
   const generation=browserAuthGeneration();

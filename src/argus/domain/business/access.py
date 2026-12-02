@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Protocol
@@ -352,54 +352,6 @@ def ensure_owner_grant(
     return row[0]
 
 
-def live_access_grants(
-    connection: Connection,
-    space_id: str,
-    viewer_id: str,
-    person_ids: list[str] | None = None,
-) -> tuple[AccessGrant, ...]:
-    """Live grants and their acknowledgment for a viewer authorized on this Business.
-
-    Shared by Acceso and Actividad; Actividad restricts this to the page's actors.
-    """
-    with connection.cursor(row_factory=dict_row) as cursor:
-        rows = cursor.execute(
-            "select g.id::text, g.grantee_id::text, u.email, p.display_name,"
-            " g.capabilities, g.created_at, g.business_role, g.grantee_id = %s::uuid or exists("
-            "  select 1 from public.business_action_receipts r"
-            "  where r.actor_id=g.grantee_id and r.turn_key is null"
-            "  and r.command->>'action'='access_seen' and r.command->>'grant_id'=g.id::text"
-            " ) as seen from public.business_client_grants g"
-            " join auth.users u on u.id=g.grantee_id"
-            " left join public.profiles p on p.id=g.grantee_id"
-            " where g.space_id=%s and g.revoked_at is null"
-            " and (g.expires_at is null or g.expires_at > now())"
-            " and (%s::uuid[] is null or g.grantee_id = any(%s::uuid[]))"
-            " order by (g.grantee_id = %s::uuid) desc, g.created_at, g.id",
-            (viewer_id, space_id, person_ids, person_ids, viewer_id),
-        ).fetchall()
-
-    return tuple(
-        AccessGrant(
-            row["id"],
-            row["grantee_id"],
-            row["email"],
-            profile_name(row["display_name"]),
-            tuple(row["capabilities"]),
-            row["created_at"],
-            row["business_role"] == "owner",
-            row["seen"],
-            BusinessRole(row["business_role"]),
-        )
-        for row in rows
-    )
-
-
-def seen_access_person_ids(grants: Iterable[AccessGrant]) -> list[str]:
-    """The people whose pictures this Business viewer can read."""
-    return sorted({grant.grantee_id for grant in grants if grant.seen})
-
-
 class PostgresAccessStore(PostgresMembershipCommands):
     def __init__(self, pool: ConnectionPool) -> None:
         self.pool = pool
@@ -419,8 +371,21 @@ class PostgresAccessStore(PostgresMembershipCommands):
 
     def _list(self, connection: Connection, space_id: str, owner_id: str) -> AccessList:
         limits = InviteSendLimits()
-        grants = live_access_grants(connection, space_id, owner_id)
         with connection.cursor(row_factory=dict_row) as cursor:
+            grants = cursor.execute(
+                "select g.id::text, g.grantee_id::text, u.email, p.display_name,"
+                " g.capabilities, g.created_at, g.business_role, g.grantee_id = %s::uuid or exists("
+                "  select 1 from public.business_action_receipts r"
+                "  where r.actor_id=g.grantee_id and r.turn_key is null"
+                "  and r.command->>'action'='access_seen' and r.command->>'grant_id'=g.id::text"
+                " ) as seen from public.business_client_grants g"
+                " join auth.users u on u.id=g.grantee_id"
+                " left join public.profiles p on p.id=g.grantee_id"
+                " where g.space_id=%s and g.revoked_at is null"
+                " and (g.expires_at is null or g.expires_at > now())"
+                " order by (g.grantee_id = %s::uuid) desc, g.created_at, g.id",
+                (owner_id, space_id, owner_id),
+            ).fetchall()
             invites = cursor.execute(
                 "with snapshot as (select clock_timestamp() as now),"
                 " daily as (select count(*) as total from argus_private.business_invite_sends"
@@ -437,7 +402,20 @@ class PostgresAccessStore(PostgresMembershipCommands):
                 (space_id, DAILY_WINDOW, space_id),
             ).fetchall()
         return AccessList(
-            grants,
+            tuple(
+                AccessGrant(
+                    row["id"],
+                    row["grantee_id"],
+                    row["email"],
+                    profile_name(row["display_name"]),
+                    tuple(row["capabilities"]),
+                    row["created_at"],
+                    row["business_role"] == "owner",
+                    row["seen"],
+                    BusinessRole(row["business_role"]),
+                )
+                for row in grants
+            ),
             tuple(
                 AccessInvite(
                     row["id"],
@@ -459,8 +437,7 @@ class PostgresAccessStore(PostgresMembershipCommands):
                         business_resends_today=row["resends_today"],
                         now=row["now"],
                         limits=limits,
-                    )
-                    or (None, 0),
+                    ) or (None, 0),
                 )
             ),
         )

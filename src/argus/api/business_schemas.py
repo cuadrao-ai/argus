@@ -45,7 +45,6 @@ from argus.domain.business.space_name import GivenName
 from argus.domain.business.spaces import MAX_NAME_LENGTH
 from argus.domain.financial_search import query_text
 from argus.domain.ingestion.receipt_review import ReceiptStatus
-from argus.domain.profile_images.appearance import AvatarTheme
 
 ExpenseAccountType = Literal["cash", "checking", "savings", "credit_card"]
 
@@ -193,10 +192,9 @@ class BusinessAccessGrant(_Wire):
     email: str | None
     #: The profile name, null without one: the row shows the email (#2219).
     display_name: str | None
-    avatar_theme: AvatarTheme | None = None
     photo_url: str | None = Field(
         default=None,
-        description="A signed URL to the member's selected photo, valid for about an hour; null when not selected or not visible under the access_seen rule.",
+        description="A signed URL to the member's 256 px profile photo, valid for about an hour; null without one, and null until the member has dismissed their access line (access_seen).",
     )
     capabilities: list[Literal["read", "prepare", "approve"]]
     created_at: datetime

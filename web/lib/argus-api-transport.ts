@@ -132,11 +132,6 @@ export async function apiFetch<T>(
   return body;
 }
 
-export async function apiFetchNoContent(path: string, options: AccountRequestOptions): Promise<void> {
-  const { generation } = await apiResponse(path, options);
-  requireBrowserAuthGeneration(generation);
-}
-
 /**
  * A read that names the version the caller already holds. The server answers
  * 304 with no body when nothing changed, and this answers null. Otherwise it
