@@ -9848,7 +9848,7 @@ person starts their space, every route below except POST `/space` answers 404
   and no source signature is minted; the rendered avatar, dimensions and crop remain
   visible. Owner/Admin/Editor retain source access. These signed URLs last about an
   hour and are response-only; clients
-  never send durable data URLs, paths or signed URLs. Source and 256 px render objects
+  never send durable data URLs, paths or signed URLs. Source and 512px render objects
   use separate immutable keys derived from source bytes and the versioned crop
   recipe, each at most the existing bucket's 1 MiB limit. Stale or unauthorized
   saves do not write render objects. Storage failure is 503, never false save success.

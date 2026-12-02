@@ -8,6 +8,7 @@ from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.locations import bundled_locations
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.business.workspace import SaveWorkspace, WorkspaceError
+from argus.domain.business.workspace_images import RENDER_EDGE
 from psycopg_pool import ConnectionPool
 
 from tests import test_financial_accounts_postgres as shared
@@ -550,7 +551,7 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         saved = web.client.post(upload_path, headers=headers, params=params, content=content.getvalue())
         assert saved.status_code == 200, saved.text
         upload = saved.json()["image"]
-        assert fetch_size(upload["rendered_url"]) == (256, 256)
+        assert fetch_size(upload["rendered_url"]) == (RENDER_EDGE, RENDER_EDGE)
         replay = web.client.post(upload_path, headers=headers, params=params, content=content.getvalue())
         assert replay.status_code == 200, replay.text
         assert replay.json()["revision"] == saved.json()["revision"]
@@ -592,7 +593,7 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
             source_available = bool(image.get("source_url"))
             assert source_available is False
             assert signed_source == [False]
-            assert fetch_size(image["rendered_url"]) == (256, 256)
+            assert fetch_size(image["rendered_url"]) == (RENDER_EDGE, RENDER_EDGE)
             assert (image["width"], image["height"]) == (180, 90)
             assert viewer.json()["appearance"] == saved.json()["appearance"]
         access.revoke_grant(owner.space_id, owner.id, web.grant_a)

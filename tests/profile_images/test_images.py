@@ -106,5 +106,5 @@ def test_real_heic_is_accepted(media_type: str):
     content = io.BytesIO()
     from_pillow(Image.new("RGB", (128, 96), BLUE)).save(content)
     stored = _open(square_webp(content.getvalue(), media_type))
-    assert (stored.format, stored.size) == ("WEBP", (256, 256))
-    assert _close_to(stored.getpixel((128, 128)), BLUE)
+    assert (stored.format, stored.size) == ("WEBP", (SIZE, SIZE))
+    assert _close_to(stored.getpixel((SIZE // 2, SIZE // 2)), BLUE)

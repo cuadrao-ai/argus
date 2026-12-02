@@ -3857,7 +3857,7 @@ Images use the existing private profile-images bucket, under the exact
 `business/{space_id}/identity/` prefix. Flat source keys include the normalized
 byte digest; render keys include that digest and versioned normalized crop recipe.
 No image data URL or signed URL is persisted. Sources normalize to at most 1280 px;
-new renders are 256 px (earlier renders can still be 512 px); each stored WebP stays at most 1 MiB and contains no upload metadata.
+renders are 512 px; each stored WebP stays at most 1 MiB and contains no upload metadata.
 The invoice logo at `business/{space_id}/256.webp` and personal photos are unchanged.
 Saved reset/crop changes do not destroy historical assets immediately. The existing
 Business purge erases all identity objects before deleting metadata, including
