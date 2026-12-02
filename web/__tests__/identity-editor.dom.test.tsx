@@ -618,7 +618,7 @@ test.each([
   }
 });
 
-test("the person editor can delete a stored photo while the saved color is selected", async () => {
+test("Perfil keeps the sliding drawer and saves, restores and removes photos in place", async () => {
   const Dialog = (await import("@/components/sidebar/ProfileDetailsDialog")).default;
   const { createRef, useState } = await import("react");
   const oldFetch = globalThis.fetch;
@@ -629,7 +629,10 @@ test("the person editor can delete a stored photo while the saved color is selec
   let appearance = { ...original, appearance_kind: "color" };
   let stored: string | null = null;
   let releaseRemove: (() => void) | undefined;
-  let refuseRemove = true;
+  let refuseColor = false;
+  let releaseColor: (() => void) | undefined;
+  let refuseUpload = false;
+  let escapeCount = 0;
   const requests: string[][] = [];
   const saved: unknown[] = [];
   globalThis.fetch = async (url, init) => {
@@ -639,6 +642,10 @@ test("the person editor can delete a stored photo while the saved color is selec
       if (init?.method === "PATCH") {
         const patch = JSON.parse(String(init.body));
         requests.push(["PATCH", patch.appearance_kind]);
+        if (refuseColor) {
+          await new Promise<void>(resolve => { releaseColor = resolve; });
+          return Response.json({ title: "Color save failed" }, { status: 503 });
+        }
         appearance = { ...appearance, ...patch };
       }
       return Response.json({ user: appearance, photo_url: stored });
@@ -646,19 +653,19 @@ test("the person editor can delete a stored photo while the saved color is selec
     assert.equal(String(url).endsWith("/me/photo"), true);
     requests.push([init?.method ?? "", new Headers(init?.headers).get("content-type") ?? ""]);
     if (init?.method === "PUT") {
+      if (refuseUpload) return Response.json({ title: "Photo save failed" }, { status: 503 });
       stored = photo;
       appearance.appearance_kind = "photo";
       return Response.json({ user: appearance, photo_url: stored });
     }
     await new Promise<void>(resolve => { releaseRemove = resolve; });
-    if (refuseRemove) return Response.json({ title: "Photo removal failed" }, { status: 503 });
     stored = null;
     appearance.appearance_kind = "color";
     return new Response(null, { status: 204 });
   };
   const stub = stubImageDecoder(120, 120);
   const noop = () => {};
-  const props = { accountKind: "registered", closeProfileModal: noop, onEscape: noop, returnFocusRef: createRef(), avatarClassName: "", stopEditingName: noop, stopEditingPreferredName: noop } as unknown as ComponentProps<typeof Dialog>;
+  const props = { accountKind: "registered", closeProfileModal: noop, onEscape: () => { escapeCount += 1; }, returnFocusRef: createRef(), avatarClassName: "", stopEditingName: noop, stopEditingPreferredName: noop } as unknown as ComponentProps<typeof Dialog>;
   function Screen() {
     const [profile, setProfile] = useState(props.profile ?? original as unknown as NonNullable<typeof props.profile>);
     return <Dialog {...props} profile={profile} onProfileSaved={(user) => {
@@ -671,51 +678,96 @@ test("the person editor can delete a stored photo while the saved color is selec
     page = await mountNode(<Screen />);
     const button = (label: string) => [...document.querySelectorAll("button")].find(node =>
       node.getAttribute("aria-label") === label || node.textContent === label);
-    assert.equal(button("Cambiar imagen")?.textContent, "CR");
-    await page.act(async () => button("Cambiar imagen")?.click());
-    assert.equal(document.querySelector('[data-testid="identity-preview"]')?.textContent, "CR");
-    const input = document.querySelector<HTMLInputElement>('[data-testid="identity-editor"] input[type="file"]');
-    assert.equal(Boolean(input), true);
-    Object.defineProperty(input!, "files", { configurable: true, value: [logo()] });
-    await page.act(async () => { input!.dispatchEvent(new Event("change", { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 20)); });
-    await page.act(async () => button("Guardar foto")?.click());
-    assert.deepEqual(requests, [["PUT", "image/webp"]]);
+    const trigger = document.querySelector<HTMLButtonElement>("[data-avatar-theme-trigger]")!;
+    const drawer = () => document.querySelector<HTMLDivElement>("#argus-avatar-theme-drawer");
+    const radio = (label: string) => drawer()!.querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${label}"]`)!;
+    const tabStops = () => [...drawer()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+      .filter(node => node.tabIndex === 0).map(node => node.getAttribute("aria-label"));
+    const alert = () => drawer()?.querySelector('[role="alert"]')?.textContent;
+    const escape = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    const tick = () => new Promise(resolve => setTimeout(resolve, 25));
+
+    assert.equal(trigger.textContent, "CR");
+    assert.equal(drawer()?.hasAttribute("inert"), true);
+    assert.equal(drawer()?.getAttribute("aria-hidden"), "true");
+    assert.equal(drawer()?.classList.contains("grid-rows-[0fr]"), true);
+    await page.act(async () => { trigger.click(); await tick(); });
+    assert.equal(drawer()?.hasAttribute("inert"), false);
+    assert.equal(drawer()?.classList.contains("grid-rows-[1fr]"), true);
+    assert.equal(drawer()?.classList.contains("transition-[grid-template-rows,margin,opacity]"), true);
+    assert.equal(drawer()?.classList.contains("duration-200"), true);
+    assert.equal(Boolean(document.querySelector('[data-testid="identity-editor"]')), false);
+    assert.equal(Boolean(button("Guardar foto")), false);
+    assert.equal(trigger.textContent, "CR");
+    assert.deepEqual([...drawer()!.querySelectorAll('[role="radio"]')].map(node => node.getAttribute("aria-label")),
+      ["Elegir foto", "Predeterminado", "Esmeralda", "Salvia", "Menta"]);
+    assert.deepEqual(tabStops(), ["Menta"]);
+    assert.equal(document.activeElement?.getAttribute("aria-label"), "Menta");
+    await page.act(async () => { escape(); await tick(); });
+    assert.equal(drawer()?.hasAttribute("inert"), true);
+    assert.equal(document.activeElement?.hasAttribute("data-avatar-theme-trigger"), true);
+    assert.equal(escapeCount, 0);
+    await page.act(async () => { escape(); });
+    assert.equal(escapeCount, 1);
+
+    await page.act(async () => trigger.click());
+    const input = drawer()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+    let chooser = 0;
+    input.addEventListener("click", () => { chooser += 1; });
+    await page.act(async () => radio("Elegir foto").click());
+    assert.equal(chooser, 1);
+    Object.defineProperty(input, "files", { configurable: true, value: [logo()] });
+    const pickFile = () => page!.act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await tick(); });
+    refuseUpload = true;
+    await pickFile();
+    assert.equal(alert()?.includes("No pudimos guardar la imagen."), true);
+    assert.equal(stored, null);
+    refuseUpload = false;
+    await pickFile();
+    assert.deepEqual(requests, [["PUT", "image/webp"], ["PUT", "image/webp"]]);
     assert.deepEqual(saved, [photo]);
-    assert.equal(document.querySelector('#argus-avatar-theme-drawer [role="status"]')?.textContent, "Guardado");
-    await page.act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Esmeralda"]')?.click());
-    await page.act(async () => button("Guardar foto")?.click());
-    assert.deepEqual(requests, [["PUT", "image/webp"], ["PATCH", "color"]]);
-    assert.equal(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src") ?? null, null);
-    assert.equal(stored, photo);
-    assert.equal(appearance.avatar_theme, "teal");
-    const tile = document.querySelector<HTMLButtonElement>('[data-testid="identity-upload"]');
+    assert.equal(alert(), undefined);
     await settle(page);
-    assert.match(tile?.querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
-    await page.act(async () => tile?.click());
-    await page.act(async () => button("Guardar foto")?.click());
+    assert.match(radio("Foto")?.querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
+    assert.deepEqual(tabStops(), ["Foto"]);
+
+    refuseColor = true;
+    await page.act(async () => radio("Esmeralda").click());
+    assert.deepEqual(tabStops(), ["Esmeralda"], "the color shows before the server answers");
+    assert.equal(trigger.querySelector("img")?.getAttribute("src") ?? null, null);
+    assert.equal(radio("Esmeralda").classList.contains("cursor-wait"), true);
+    await page.act(async () => releaseColor?.());
+    assert.equal(alert(), "No pudimos actualizar el color de tu avatar todavía.");
+    assert.deepEqual(tabStops(), ["Foto"], "a failed optimistic color rolls back to the photo");
+    assert.equal(stored, photo);
+    refuseColor = false;
+    await page.act(async () => {
+      radio("Foto").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    assert.deepEqual(tabStops(), ["Predeterminado"], "keyboard navigation selects and saves immediately");
+    assert.equal(document.activeElement?.getAttribute("aria-label"), "Predeterminado");
+    assert.deepEqual(requests.at(-1), ["PATCH", "color"]);
+    assert.equal(trigger.querySelector("img")?.getAttribute("src") ?? null, null);
+    assert.equal(stored, photo);
+    assert.equal(alert(), undefined);
+    await page.act(async () => radio("Foto").click());
     assert.deepEqual(requests.at(-1), ["PATCH", "photo"]);
     await settle(page);
-    assert.match(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
-    await page.act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Esmeralda"]')?.click());
-    await page.act(async () => button("Guardar foto")?.click());
+    assert.match(trigger.querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
+    await page.act(async () => radio("Esmeralda").click());
     assert.equal(appearance.appearance_kind, "color");
-    assert.equal(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src") ?? null, null);
-    const remove = button("Quitar imagen");
-    assert.ok(remove);
-    assert.equal(remove.classList.contains("invisible"), false);
-    assert.equal(remove.disabled, false);
-    await page.act(async () => remove.click());
-    assert.equal(button("Guardando…")?.getAttribute("aria-busy"), "true");
-    assert.equal(Boolean(button("Guardando…")?.querySelector("svg")), true);
+    assert.equal(appearance.avatar_theme, "teal");
+    assert.equal(stored, photo);
+    assert.equal(Boolean(button("Quitar imagen")), true);
+    await page.act(async () => button("Quitar imagen")!.click());
+    assert.equal(drawer()?.querySelector('[role="radiogroup"]')?.getAttribute("aria-busy"), "true");
+    assert.equal(radio("Foto")?.getAttribute("aria-busy"), "true");
     await page.act(async () => releaseRemove?.());
-    assert.equal(document.querySelector('#argus-avatar-theme-drawer [role="alert"]')?.textContent?.includes("Reintentar"), true);
-    refuseRemove = false;
-    await page.act(async () => button("Reintentar")?.click());
-    await page.act(async () => releaseRemove?.());
-    assert.equal(document.querySelector('#argus-avatar-theme-drawer [role="status"]')?.textContent, "Guardado");
-    assert.equal(Boolean(document.querySelector('[data-testid="identity-upload"] img')), false);
-    assert.deepEqual(requests.slice(-2).map(([method]) => method), ["DELETE", "DELETE"]);
-    assert.deepEqual(saved, [photo, photo, photo, photo, null]);
+    assert.equal(drawer()?.querySelector('[role="radiogroup"]')?.getAttribute("aria-busy") ?? null, null);
+    assert.equal(Boolean(radio("Elegir foto")?.querySelector("img")), false);
+    assert.equal(Boolean(button("Quitar imagen")), false);
+    assert.equal(requests.at(-1)?.[0], "DELETE");
+    assert.equal(saved.at(-1), null);
     assert.equal(appearance.avatar_theme, "teal");
   } finally {
     if (page) {

@@ -945,8 +945,10 @@
       "currency_save_error": "Could not update your currency yet.",
       "avatar_theme": {
         "label": "Avatar color",
+        "change": "Edit avatar",
         "close": "Hide avatar colors",
         "hide": "Hide",
+        "save_error": "Could not update your avatar color yet.",
         "themes": {
           "teal": "Emerald",
           "ocean": "Default",
