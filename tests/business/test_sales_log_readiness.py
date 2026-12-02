@@ -35,8 +35,8 @@ from tests.dgii.test_packet import practice_records
         (None, None, None, ("missing_date", "missing_ncf")),
         (" b0100000001 ", "131000001", date(2026, 9, 1), ()),
         ("E310000000001", "131000001", date(2026, 9, 1), ()),
-        ("B3100000001", None, date(2026, 9, 1), ()),
-        ("E010000000001", None, date(2026, 9, 1), ()),
+        ("B3100000001", None, date(2026, 9, 1), ("missing_rnc",)),
+        ("E010000000001", None, date(2026, 9, 1), ("missing_rnc",)),
     ],
 )
 def test_sale_light_check(
