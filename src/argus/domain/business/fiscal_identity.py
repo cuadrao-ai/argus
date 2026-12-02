@@ -102,6 +102,15 @@ def normalized_taxpayer_id(value: str | None) -> str | None:
     return digits
 
 
+def valid_foreign_id(value: str | None) -> bool:
+    """The nonzero alphanumeric identity admitted by 607 ID type 3."""
+    return (
+        value is not None
+        and re.fullmatch(r"[A-Z0-9]{1,11}", value) is not None
+        and any(char in "123456789" for char in value)
+    )
+
+
 def normalized_filer_tax_id(kind: str, value: str) -> str:
     if kind not in FILER_TAX_ID_LENGTH:
         raise ValueError("tax_id_type")
@@ -186,14 +195,22 @@ def consumer_final(value: str | None) -> bool:
 CONSUMER_FINAL_LIMIT = Decimal(250000)
 
 
-def client_required(number: str | None, total: str | Decimal | None) -> bool:
-    """Whether a sale on comprobante ``number`` for ``total`` must name its
-    client: every sale but a consumer-final one under the DGII limit. A
-    consumer-final sale with no total yet asks for none."""
+def client_required(
+    number: str | None,
+    total: str | Decimal | None,
+    *,
+    original_sale: tuple[str | None, str | Decimal | None] | None = None,
+) -> bool:
+    """Whether a sale must name its buyer. Consumer-final sales under the DGII
+    limit (or with no total yet) can be unnamed, as can a credit note for such
+    a sale when the original is known."""
 
-    if not consumer_final(number):
-        return True
-    return total is not None and Decimal(total) >= CONSUMER_FINAL_LIMIT
+    if consumer_final(number):
+        return total is not None and Decimal(total) >= CONSUMER_FINAL_LIMIT
+    if credit_note(number) and original_sale is not None:
+        original_number, original_total = original_sale
+        return client_required(original_number, original_total)
+    return True
 
 
 NoteKind = Literal["credit", "debit"]

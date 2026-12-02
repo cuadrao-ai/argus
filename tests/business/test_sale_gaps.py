@@ -8,13 +8,18 @@ counts a purchase's Tipo de gasto and Forma de pago."""
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 from argus.domain.business.bandeja_group import listo_gaps
 from argus.domain.business.contracts.facts import Known, Unknown
 from argus.domain.business.dgii_columns import PAYMENT_BUCKETS
-from argus.domain.business.fiscal_identity import client_required, consumer_final
+from argus.domain.business.fiscal_identity import (
+    client_required,
+    consumer_final,
+    normalized_taxpayer_id,
+)
 from argus.domain.business.missing_reasons import REASONS, words
 from argus.domain.business.reporting_query import ReportFilters
 from faker import Faker
@@ -176,7 +181,7 @@ def registros(records):
             update={
                 "family": "sale",
                 "fiscal_number": subject.facts.fiscal.ncf.value,
-                "counterparty_key": subject.facts.fiscal.rnc.value,
+                "counterparty_key": normalized_taxpayer_id(subject.facts.fiscal.rnc.value),
                 "counterparty": "selected",
                 "gross_amount": subject.amount,
             }
@@ -327,3 +332,124 @@ def test_a_sale_with_its_client_is_listo() -> None:
     draft = standing("venta", "B0100000011", rnc=known(CLIENT_RNC))
     assert isinstance(draft.facts.counterparty, Known)
     assert listo_gaps(draft) == ()
+
+
+def sale_for_buyer_check(series, with_client, original=None):
+    subject = sale(income_type="1", paid=True)
+    customer = Faker("es")
+    customer.seed_instance(2640)
+    amount = "118.00" if original is not None else subject.amount
+    identity = (
+        original.facts.fiscal.rnc if original is not None else subject.facts.fiscal.rnc
+    )
+    fiscal = subject.facts.fiscal.model_copy(
+        update={
+            "ncf": known(f"{series}00000099"),
+            "rnc": identity if with_client else Unknown(),
+            "itbis": known("18.00")
+            if original is not None
+            else subject.facts.fiscal.itbis,
+        }
+    )
+    occurred_on = (
+        original.occurred_on + timedelta(days=1)
+        if original is not None
+        else subject.occurred_on
+    )
+    declaration = {"id_type": "1" if with_client else None}
+    if original is not None:
+        declaration.update(
+            modified_ncf=original.facts.fiscal.ncf.value,
+            billed_amount="100.00",
+            **dict.fromkeys(PAYMENT_FORMS),
+        )
+    return replace(
+        subject,
+        activity_id=customer.uuid4(),
+        occurred_on=occurred_on,
+        amount=amount,
+        facts=subject.facts.model_copy(
+            update={
+                "amount": known(amount),
+                "occurred_on": known(occurred_on),
+                "counterparty": known(customer.company()) if with_client else Unknown(),
+                "fiscal": fiscal,
+            }
+        ),
+        declaration=subject.declaration.model_copy(update=declaration),
+    )
+
+
+@pytest.mark.parametrize("series", ["B14", "B15", "B16", "B04"])
+@pytest.mark.parametrize("with_client", [False, True], ids=["unnamed", "named"])
+def test_sales_readiness_asks_for_the_buyer_on_special_sales_and_named_credits(
+    series, with_client
+) -> None:
+    original = sale(income_type="1", paid=True) if series == "B04" else None
+    subject = sale_for_buyer_check(series, with_client, original)
+    records = (subject,) if original is None else (original, subject)
+    *_, row = registros(records)
+    draft = standing("venta", subject.facts.fiscal.ncf.value)
+    if with_client:
+        draft = replace(draft, facts=subject.facts)
+    else:
+        draft = no_party(draft)
+    assert listo_gaps(draft) == (() if with_client else ("missing_client", "missing_rnc"))
+    assert (row.ready, row.missing) == (
+        (True, ()) if with_client else (False, ("missing_rnc",))
+    )
+    result = packet(records)
+    buyer_issues = {
+        (issue["code"], issue["field"])
+        for issue in result.manifest["issues"]
+        if issue["activity_id"] == subject.activity_id
+        and issue["field"] in {"rnc", "id_type"}
+    }
+    assert buyer_issues == (
+        set()
+        if with_client
+        else {("fiscal_fact_required", "id_type"), ("fiscal_identity_required", "rnc")}
+    )
+    assert (
+        any(line[2] == subject.facts.fiscal.ncf.value for line in result.rows["607"])
+        == with_client
+    )
+
+
+@pytest.mark.parametrize(("total", "held"), BY_TOTAL)
+def test_consumer_credit_uses_the_original_total_in_registros_and_607(
+    total, held
+) -> None:
+    original = unnamed_consumer_sale(total)
+    note = sale_for_buyer_check("B04", False, original)
+    *_, row = registros((original, note))
+    assert (row.ready, row.missing) == ((False, ("missing_rnc",)) if held else (True, ()))
+    lines = packet((original, note)).rows["607"]
+    if held:
+        assert lines == []
+        return
+    [line] = lines
+    assert line[:4] == (
+        "",
+        "",
+        note.facts.fiscal.ncf.value,
+        original.facts.fiscal.ncf.value,
+    )
+
+
+def test_b16_accepts_the_foreign_buyer_identity_reported_in_607() -> None:
+    subject = sale_for_buyer_check("B16", True)
+    buyer_id = "XZ9876543"
+    subject = replace(
+        subject,
+        facts=subject.facts.model_copy(
+            update={
+                "fiscal": subject.facts.fiscal.model_copy(update={"rnc": known(buyer_id)})
+            }
+        ),
+        declaration=subject.declaration.model_copy(update={"id_type": "3"}),
+    )
+    [line] = packet((subject,)).rows["607"]
+    assert line[:2] == (buyer_id, "3")
+    [row] = registros((subject,))
+    assert (row.ready, row.missing) == (True, ())
