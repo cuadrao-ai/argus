@@ -57,6 +57,7 @@ from argus.domain.home_country import (
 )
 from argus.domain.owner_scope import surface_of
 from argus.domain.profile_images.appearance import AvatarTheme, PersonAppearanceKind
+from argus.domain.profile_images.images import PictureTransport
 from argus.domain.result_readout_content import ResultReadoutContent
 from argus.domain.strategy_template_contract import (
     ExecutableStrategyTemplate as StrategyTemplate,
@@ -193,6 +194,7 @@ GuideCardId = Literal[
 
 
 class UserResponse(BaseModel):
+    picture_transport: PictureTransport = Field(description="Recommended short edge for preparing a person photo before upload.")
     user: User
     apple_identity: AppleIdentity | None = None
     account_kind: Literal["registered"]

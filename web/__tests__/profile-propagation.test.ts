@@ -311,19 +311,17 @@ describe("a name is measured after it is normalized", () => {
     // Every surface that waits on a save captures the edit it belongs to, and
     // ending that edit bumps it, so those captures stop matching.
     for (const file of WRITERS) {
+      // Perfil's appearance state is local to a dialog that unmounts on close.
+      // The mounted test covers closing and reopening while a save is pending.
+      if (file.path === "components/sidebar/ProfileDetailsDialog.tsx") continue;
       const awaited = saveCalls(file.text).filter((call) => call.awaited);
-      const photoEditor = file.path === "components/sidebar/ProfileDetailsDialog.tsx";
-      const captures = file.text.match(photoEditor
-        ? /const session = imageSession\.current;/g
-        : /const session = editSessionRef\.current;/g) ?? [];
-      expect(captures.length).toBe(photoEditor ? 2 : awaited.length);
-      if (awaited.length > 0) expect(file.text).toContain(photoEditor
-        ? "imageSession.current++"
-        : "editSessionRef.current += 1");
+      const captures = file.text.match(/const session = editSessionRef\.current;/g) ?? [];
+      expect(captures.length).toBe(awaited.length);
+      if (awaited.length > 0) expect(file.text).toContain("editSessionRef.current += 1");
     }
 
     const menu = source(MENU);
-    // The menu keeps name edits; the one identity editor now owns all image and color edits.
+    // The menu keeps name edits; the dialog owns its own appearance edits.
     expect(saveCalls(menu).filter((call) => call.awaited).length).toBe(2);
     const close = menu.slice(
       menu.indexOf("const closeProfileModal = useCallback"),

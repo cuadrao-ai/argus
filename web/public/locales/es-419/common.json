@@ -945,8 +945,10 @@
       "currency_save_error": "No pudimos actualizar tu moneda todavía.",
       "avatar_theme": {
         "label": "Color del avatar",
+        "change": "Editar avatar",
         "close": "Ocultar colores del avatar",
         "hide": "Ocultar",
+        "save_error": "No pudimos actualizar el color de tu avatar todavía.",
         "themes": {
           "teal": "Esmeralda",
           "ocean": "Predeterminado",
@@ -1101,7 +1103,6 @@
     "default_icon": "Ícono predeterminado",
     "file_decode": "No pudimos abrir esa imagen. Prueba con otra.",
     "file_size": "Elige una imagen de hasta 10 MB.",
-    "file_type": "Elige una imagen JPG, PNG o WebP.",
     "image": "Imagen",
     "photo": "Foto",
     "preview": "Vista de la imagen",

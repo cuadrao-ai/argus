@@ -163,6 +163,7 @@ def test_identity_geometry_preserves_fit_fill_and_bounded_extreme_aspect():
     from io import BytesIO
 
     from argus.domain.business.workspace_images import (
+        RENDER_EDGE,
         Crop,
         WorkspaceAsset,
         normalized_source,
@@ -186,11 +187,12 @@ def test_identity_geometry_preserves_fit_fill_and_bounded_extreme_aspect():
         render(objects, asset, fill)
         assert objects.read(asset.render_path(fit)) == first
         with Image.open(BytesIO(first)) as image:
-            assert image.size == (512, 512)
+            assert image.size == (RENDER_EDGE, RENDER_EDGE)
             assert image.convert("RGBA").getpixel((0, 0))[3] == 0
         with Image.open(BytesIO(objects.read(asset.render_path(fill)))) as image:
-            assert image.size == (512, 512)
-            assert image.convert("RGBA").getpixel((256, 256))[3] == 255
+            assert image.size == (RENDER_EDGE, RENDER_EDGE)
+            center = RENDER_EDGE // 2
+            assert image.convert("RGBA").getpixel((center, center))[3] == 255
         assert len(first) <= 1024 * 1024
 
 

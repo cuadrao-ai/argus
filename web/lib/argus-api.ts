@@ -1,3 +1,4 @@
+import { identityPictureRequest, type PictureTransport } from "./identity-upload";
 import { browserAuthGeneration, browserLogoutGeneration, invalidateBrowserAuth, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { clearBusinessSelectionOnSignOut, synchronizeBusinessAccount } from "./business-grant";
 import { parseToolProgress, type ToolProgress, type ToolResultCard, type ToolScalar } from "./tool-result-card";
@@ -608,11 +609,11 @@ export type ProfilePatch = {
   table_density?: "compacto" | "normal" | "amplio";
 };
 
-type ProfileResponse = UserResponse & { photo_url?: string | null };
+type ProfileResponse = UserResponse & { photo_url?: string | null; picture_transport?: PictureTransport };
 
 /** The account shell and editors share one profile snapshot. */
-function readAccount({ photo_url, ...response }: ProfileResponse): UserResponse {
-  return { ...response, user: { ...response.user, language: accountLanguage(response.user), photo_url: photo_url ?? null } };
+function readAccount({ photo_url, picture_transport, ...response }: ProfileResponse): UserResponse {
+  return { ...response, user: { ...response.user, language: accountLanguage(response.user), photo_url: photo_url ?? null, picture_transport } };
 }
 
 export async function getMe(expectedUserId?: string) {
@@ -629,8 +630,11 @@ export async function patchMe(patch: ProfilePatch) {
 }
 
 export async function putMyPhoto(picture: Blob, expectedUserId: string) {
-  return readAccount(await apiFetch<ProfileResponse>("/me/photo", {
-    method: "PUT", headers: { "Content-Type": picture.type }, body: picture, expectedUserId,
+  const { query, headers, body } = identityPictureRequest(picture, {
+    mode: "fill", zoom: 1, x: 0, y: 0,
+  });
+  return readAccount(await apiFetch<ProfileResponse>(`/me/photo?${query}`, {
+    method: "PUT", headers, body, expectedUserId,
   }));
 }
 

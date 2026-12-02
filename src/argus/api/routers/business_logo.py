@@ -19,6 +19,8 @@ from argus.api.business_spaces import (
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import (
+    image_dimension_description,
+    image_max_mib,
     image_problem,
     read_image_upload,
     require_profile_images,
@@ -39,10 +41,10 @@ _RESPONSES = {
     403: {
         "description": "`business_permission_denied`: the live grant does not hold `manage`."
     },
-    413: {"description": "`image_too_large`: the picture is over 5 MiB."},
-    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG or WebP."},
+    413: {"description": f"`image_too_large`: the picture is over {image_max_mib()}."},
+    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
     422: {
-        "description": "`image_invalid`: not one still picture of at least 64 pixels on each side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`)."
+        "description": f"`image_invalid`: not {image_dimension_description()} (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`)."
     },
     503: {
         "description": "`profile_images_unavailable` or `profile_image_storage_unavailable`: pictures cannot be served or saved right now."
@@ -90,7 +92,11 @@ async def _read_logo_upload(request: Request) -> tuple[str, bytes] | HTTPExcepti
         return error
 
 
-@router.put("/logo", response_model=BusinessSpaceInfo, responses=_RESPONSES)
+@router.put(
+    "/logo", response_model=BusinessSpaceInfo, responses=_RESPONSES,
+    description=f"Replace the Business logo with raw JPEG, PNG, WebP or HEIF bytes (at most {image_max_mib()}). "
+    "It is stored as a WebP square with its metadata dropped.",
+)
 def put_logo(
     request: Request,
     # Dependencies resolve in declaration order: finish the bounded body read
@@ -100,10 +106,6 @@ def put_logo(
         BusinessContext, Depends(require_business_management, scope="function")
     ],
 ) -> dict[str, Any]:
-    """Replace the Business logo with the raw picture in the body
-    (`Content-Type: image/jpeg`, `image/png` or `image/webp`, at most 5 MiB).
-    It is stored as a 256 px WebP square with its metadata dropped."""
-
     _require_manager(request, context)
     images = require_profile_images(request, connection=context.connection)
     if isinstance(upload, HTTPException):

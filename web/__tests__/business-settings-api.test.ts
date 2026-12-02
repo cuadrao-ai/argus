@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { acceptBusinessInvitation, changeBusinessRole, getBusinessDirectory, inviteBusinessMembers, revokeBusinessAccessGrant } from "@/lib/business-api";
 import { setChosenGrant } from "@/lib/business-grant";
-import { businessAppearanceState,checkBusinessDetails,failBusinessAppearance,createBusinessCommand, getBusinessProfile,publishBusinessAppearance,saveBusinessProfile } from "@/lib/business-profile-api";
+import { businessAppearanceState,checkBusinessDetails,failBusinessAppearance,createBusinessCommand, getBusinessProfile,publishBusinessAppearance,recoverCreationPicture,saveBusinessProfile } from "@/lib/business-profile-api";
 
 const originalFetch = globalThis.fetch;
 const originalMock = process.env.NEXT_PUBLIC_MOCK_AUTH;
@@ -120,6 +120,39 @@ test("reload after a lost appearance reply reuses the committed Business and exa
  const remount=createBusinessCommand(input,checkpoint);
  await remount.run();
  expect(creates).toBe(1);expect(patches).toHaveLength(2);expect(patches[1]).toEqual(patches[0]);
+});
+test("reload after a lost picture reply finds the saved picture and replays its exact save",async()=>{
+ process.env.NEXT_PUBLIC_MOCK_AUTH="true";
+ const crop={mode:"fill" as const,zoom:2,x:0.25,y:-0.5};
+ let revision=3,appearance:Record<string,unknown>={kind:"default"};
+ let checkpoint:Parameters<typeof createBusinessCommand>[1];
+ const saves:{key:string|null;expected_revision:number;asset_id:string;crop:unknown}[]=[];
+ globalThis.fetch=async(url,init)=>{
+  const endpoint=new URL(String(url),"http://localhost");
+  if(endpoint.pathname.endsWith("/spaces")&&init?.method==="POST")return Response.json({id:"second",name:profile.name,country:"DO",currency:"DOP",logo_url:null});
+  if(endpoint.pathname.endsWith("/spaces"))return Response.json({spaces:[{space_id:"second",grant_id:"grant-2"}]});
+  if(endpoint.pathname.endsWith("/appearance/assets")){
+   saves.push({key:new Headers(init?.headers).get("Idempotency-Key"),expected_revision:Number(endpoint.searchParams.get("expected_revision")),asset_id:"asset-one",crop:JSON.parse(endpoint.searchParams.get("crop")!)});
+   appearance={kind:"image",asset_id:"asset-one",crop};revision++;
+   throw new TypeError("Reply lost after commit");
+  }
+  if(init?.method==="PATCH"){
+   const body=JSON.parse(String(init.body));
+   saves.push({key:new Headers(init.headers).get("Idempotency-Key"),expected_revision:body.expected_revision,asset_id:body.appearance.asset_id,crop:body.appearance.crop});
+  }
+  return Response.json({...profile,revision,appearance,image:null});
+ };
+ const input={name:profile.name,country:"DO" as const,userId:"owner"};
+ const picture={kind:"image" as const,source:"data:image/png;base64,AA==",rendered:"data:image/png;base64,AA==",file:new Blob(["png"],{type:"image/png"}),crop};
+ await expect(createBusinessCommand({...input,appearance:picture},undefined,state=>{checkpoint=JSON.parse(JSON.stringify(state));}).run()).rejects.toThrow("Reply lost");
+ expect(checkpoint?.asset_id).toBeUndefined();
+ const recovered=await recoverCreationPicture(checkpoint!,"owner");
+ expect(recovered?.asset_id).toBe("asset-one");
+ const reopened=await createBusinessCommand({...input,appearance:{kind:"default"}},recovered).run();
+ expect(reopened.id).toBe("second");
+ expect(saves).toHaveLength(2);expect(saves[1]).toEqual(saves[0]);
+ appearance={kind:"default"};
+ expect(await recoverCreationPicture(checkpoint!,"owner")).toBeUndefined();
 });
 test("profile transport does not start asset reads without a mounted owner",async()=>{
  process.env.NEXT_PUBLIC_MOCK_AUTH="true";const calls:string[]=[];

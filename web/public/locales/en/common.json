@@ -945,8 +945,10 @@
       "currency_save_error": "Could not update your currency yet.",
       "avatar_theme": {
         "label": "Avatar color",
+        "change": "Edit avatar",
         "close": "Hide avatar colors",
         "hide": "Hide",
+        "save_error": "Could not update your avatar color yet.",
         "themes": {
           "teal": "Emerald",
           "ocean": "Default",
@@ -1101,7 +1103,6 @@
     "default_icon": "Default icon",
     "file_decode": "We could not open that image. Try another.",
     "file_size": "Choose an image of up to 10 MB.",
-    "file_type": "Choose a JPG, PNG or WebP image.",
     "image": "Image",
     "photo": "Photo",
     "preview": "Image preview",
