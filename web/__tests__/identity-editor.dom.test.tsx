@@ -596,7 +596,7 @@ test.each([
   }
 });
 
-test("the opened person editor sends photo bytes and removal to the account routes", async () => {
+test("the person editor can delete a stored photo while the saved color is selected", async () => {
   const Dialog = (await import("@/components/sidebar/ProfileDetailsDialog")).default;
   const { createRef, useState } = await import("react");
   const oldFetch = globalThis.fetch;
@@ -667,9 +667,19 @@ test("the opened person editor sends photo bytes and removal to the account rout
     assert.deepEqual(requests.at(-1), ["PATCH", "photo"]);
     assert.equal(document.querySelector(`img[src="${photo}"]`)?.getAttribute("src"), photo);
     await page.act(async () => button("Cambiar imagen")?.click());
-    await page.act(async () => button("Quitar imagen")?.click());
-    assert.deepEqual(requests.map(([method]) => method), ["PUT", "PATCH", "PATCH", "DELETE"]);
-    assert.deepEqual(saved, [photo, photo, photo, null]);
+    await page.act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Esmeralda"]')?.click());
+    await page.act(async () => button("Guardar foto")?.click());
+    await page.act(async () => button("Cambiar imagen")?.click());
+    assert.equal(appearance.appearance_kind, "color");
+    assert.equal(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src") ?? null, null);
+    const remove = button("Quitar imagen");
+    assert.ok(remove);
+    assert.equal(remove.classList.contains("invisible"), false);
+    assert.equal(remove.disabled, false);
+    await page.act(async () => remove.click());
+    assert.deepEqual(requests.slice(-2).map(([method]) => method), ["PATCH", "DELETE"]);
+    assert.deepEqual(saved, [photo, photo, photo, photo, null]);
+    assert.equal(appearance.avatar_theme, "teal");
   } finally {
     if (page) {
       await page.act(async () => page!.root.unmount());

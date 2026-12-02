@@ -185,7 +185,7 @@ export default function IdentityEditor({
           <button
             type="button"
             disabled={busy !== null}
-            className={`${quietButtonClass} ${business ? "self-center" : "self-start"} ${draft.kind === "image" ? "" : "invisible"}`}
+            className={`${quietButtonClass} ${business ? "self-center" : "self-start"} ${business && draft.kind !== "image" ? "invisible" : ""}`}
             onClick={() => void remove()}
           >
             {t("identity.remove")}

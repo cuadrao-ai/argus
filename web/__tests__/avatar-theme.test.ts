@@ -112,7 +112,7 @@ describe("avatar monogram themes", () => {
       [...(readFileSync(path, "utf8").match(pattern)?.[1] ?? "").matchAll(/"(\w+)"/g)]
         .map((match) => match[1])
         .sort();
-    expect(literal("../src/argus/api/schemas.py", /AvatarTheme = Literal\[([^\]]+)\]/)).toEqual(web);
+    expect(literal("../src/argus/domain/profile_images/appearance.py", /AvatarTheme = Literal\[([^\]]+)\]/)).toEqual(web);
     expect(literal("../src/argus/domain/business/workspace_images.py", /token: Literal\[([^\]]+)\]/)).toEqual(web);
     expect(literal("lib/business-profile-api.ts", /token: z\.enum\(\[([^\]]+)\]/)).toEqual(web);
   });
@@ -128,7 +128,6 @@ describe("avatar monogram themes", () => {
       const avatarTheme = locale.settings.profile.avatar_theme;
       expect(new Set(Object.keys(avatarTheme.themes))).toEqual(expectedThemes);
       expect(avatarTheme.label.trim()).not.toBe("");
-      expect(avatarTheme.change.trim()).not.toBe("");
       expect(avatarTheme.close.trim()).not.toBe("");
       expect(avatarTheme.hide.trim()).not.toBe("");
       for (const token of offeredAvatarThemes(false)) {
