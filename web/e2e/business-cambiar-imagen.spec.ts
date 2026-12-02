@@ -11,7 +11,7 @@ async function liveProfile(page: Page, theme: "light" | "dark") {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
   const source = createFixtureBusinessDataSource({ chatAvailable: false });
-  const state = { appearance: { kind: "default" } as Record<string, unknown>, revision: 1, uploads: 0, patches: [] as unknown[] };
+  const state = { appearance: { kind: "default" } as Record<string, unknown>, revision: 1, uploads: 0, patches: [] as unknown[], pauseSave: null as Promise<void> | null };
   await page.route("**/fixture-image/**", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/api/v1/business/**", async (route) => {
     const request = route.request();
@@ -30,6 +30,8 @@ async function liveProfile(page: Page, theme: "light" | "dark") {
     }
     if (path === `spaces/${SPACE}/profile`) {
       if (request.method() === "PATCH") {
+        await state.pauseSave;
+        state.pauseSave = null;
         state.appearance = request.postDataJSON().appearance;
         state.patches.push(state.appearance);
         state.revision++;
@@ -59,9 +61,15 @@ async function capture(page: Page, name: string) {
   await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
   await page.screenshot({ path: `${process.env.CUADRAO_RECORD_EVIDENCE_DIR}/${name}.png` });
 }
-async function save(editor: Locator) {
+async function save(editor: Locator, draftOnly = false) {
   await editor.getByRole("button", { name: "Guardar imagen", exact: true }).click();
-  await expect(editor).toHaveCount(0);
+  if (draftOnly) await expect(editor).toHaveCount(0);
+  else await expect(editor.getByRole("status")).toHaveText("Guardado");
+}
+
+async function reopenEditor(page: Page) {
+  await page.getByRole("button", { name: "Cerrar", exact: true }).click();
+  return openEditor(page);
 }
 
 for (const theme of ["light", "dark"] as const) {
@@ -99,10 +107,24 @@ for (const theme of ["light", "dark"] as const) {
         await capture(page, `wrong-file-${width}-${theme}`);
 
         await editor.locator("label", { has: page.getByRole("radio", { name: "Menta", exact: true }) }).click();
-        await save(editor);
+        const saveButton = editor.getByRole("button", { name: /^(Guardar imagen|Guardando…)$/ });
+        await saveButton.scrollIntoViewIfNeeded();
+        const atRest = await saveButton.boundingBox();
+        let complete = () => {};
+        state.pauseSave = new Promise<void>(resolve => { complete = resolve; });
+        try {
+          await saveButton.click();
+          await expect(saveButton).toHaveText("Guardando…");
+          await expect(saveButton.locator("svg")).toBeVisible();
+          expect(await saveButton.boundingBox()).toEqual(atRest);
+        } finally {
+          complete();
+        }
+        await expect(editor.getByRole("status")).toHaveText("Guardado");
+        expect(await saveButton.boundingBox()).toEqual(atRest);
         expect(state.patches).toEqual([{ kind: "avatar", token: "plum", mark: "initials" }]);
 
-        const reopenedColor = await openEditor(page);
+        const reopenedColor = await reopenEditor(page);
         await expect(reopenedColor.getByRole("radio", { name: "Menta", exact: true })).toBeChecked();
         await expect(reopenedColor.getByRole("button", { name: "Guardar imagen", exact: true })).toBeDisabled();
 
@@ -121,14 +143,14 @@ for (const theme of ["light", "dark"] as const) {
         expect(state.uploads).toBe(1);
         expect(state.patches.at(-1)).toEqual({ kind: "image", asset_id: "asset-1", crop: { mode: "fit", zoom: 1, x: 0, y: 0 } });
 
-        const reopenedImage = await openEditor(page);
+        const reopenedImage = await reopenEditor(page);
         await expect(reopenedImage.getByTestId("identity-upload")).toHaveAttribute("aria-pressed", "true");
         await expect(reopenedImage.getByTestId("identity-preview").locator("img")).toHaveCount(1);
         await reopenedImage.getByRole("button", { name: "Quitar imagen", exact: true }).click();
         await save(reopenedImage);
         expect(state.patches.at(-1)).toEqual({ kind: "default" });
 
-        const reopenedDefault = await openEditor(page);
+        const reopenedDefault = await reopenEditor(page);
         await expect(reopenedDefault.getByRole("radio", { name: "Ícono predeterminado", exact: true })).toBeChecked();
         await expect(reopenedDefault.getByTestId("identity-upload").locator("img")).toHaveCount(0);
         expect(state.uploads).toBe(1);
@@ -143,7 +165,7 @@ for (const theme of ["light", "dark"] as const) {
         await expect(tiles(editor)).toHaveCount(5);
         await capture(page, `add-business-${width}-${theme}`);
         await editor.locator("label", { has: page.getByRole("radio", { name: "Esmeralda", exact: true }) }).click();
-        await save(editor);
+        await save(editor, true);
         expect(state.patches).toEqual([]);
         await expect(page.getByRole("button", { name: "Cambiar imagen", exact: true }).last()).toBeVisible();
       });

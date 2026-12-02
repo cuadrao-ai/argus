@@ -99,26 +99,48 @@ function pick(page: Awaited<ReturnType<typeof mount>>, file: File) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
 }
-test("avatar edits stay drafts until save and failed save preserves the edit", async () => {
-  const saved: IdentityAppearance = { kind: "default" },
-    writes: IdentityAppearance[] = [];
-  let fail = true;
+test.each([true, false])("identity save follows the locked states (Business: %s)", async (business) => {
+  const saved: IdentityAppearance = business ? { kind: "default" } : { kind: "avatar", token: "ocean", mark: "initials" };
+  const label = business ? "Guardar imagen" : "Guardar foto";
+  const writes: IdentityAppearance[] = [];
+  let complete = () => {}, reject = () => {};
   const page = await mount(saved, (value) => {
-    if (fail) throw new Error("quota");
     writes.push(value);
-  });
+    return new Promise<void>((resolve, refuse) => {
+      complete = resolve;
+      reject = () => refuse(new Error("save failed"));
+    });
+  }, business);
+  const status = () => page.host.querySelector('[role="status"]')?.textContent?.trim();
+  const alert = () => page.host.querySelector('[role="alert"]');
+  const below = (button: HTMLElement, message: Element) => Boolean(button.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING);
   try {
-    await page.act(async () =>
-      page.host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[2].click(),
-    );
+    assert.equal(page.button(label).disabled, true);
+    assert.equal(status(), "");
+    await page.act(async () => page.radio("Menta").click());
+    assert.equal(page.button(label).disabled, false);
     assert.equal(writes.length, 0);
-    await page.act(async () => page.button("Guardar imagen").click());
-    assert.ok(page.host.querySelector('[role="alert"]'));
-    assert.equal(page.button("Guardar imagen").disabled, false);
-    fail = false;
-    await page.act(async () => page.button("Guardar imagen").click());
-    assert.equal(writes[0].kind, "avatar");
-    assert.deepEqual(saved, { kind: "default" });
+    await page.act(async () => page.button(label).click());
+    const saving = page.button("Guardando…");
+    assert.equal(saving?.disabled, true);
+    assert.equal(saving?.getAttribute("aria-busy"), "true");
+    assert.equal(Boolean(saving?.querySelector("svg")), true);
+
+    await page.act(async () => reject());
+    assert.equal(alert()?.textContent?.includes("No pudimos guardar la imagen."), true);
+    assert.equal(below(page.button(label), alert()!), true);
+    assert.equal(page.button("Reintentar")?.disabled, false);
+    assert.deepEqual(page.checked(), ["Menta"]);
+    await page.act(async () => page.button("Reintentar").click());
+    await page.act(async () => complete());
+    assert.equal(alert()?.textContent ?? null, null);
+    assert.equal(status(), "Guardado");
+    assert.equal(below(page.button(label), page.host.querySelector('[role="status"]')!), true);
+    assert.equal(page.button(label).disabled, true);
+    assert.deepEqual(writes, Array(2).fill({ kind: "avatar", token: "plum", mark: "initials" }));
+    await page.act(async () => page.radio("Esmeralda").click());
+    assert.equal(status(), "");
+    assert.equal(page.button(label).disabled, false);
   } finally {
     await page.act(async () => page.root.unmount());
     page.host.remove();
@@ -131,7 +153,7 @@ test("discarding the editor leaves saved identity unchanged", async () => {
     mark: "initials",
   };
   const writes: IdentityAppearance[] = [];
-  const page = await mount(saved, (value) => writes.push(value));
+  const page = await mount(saved, (value) => { writes.push(value); });
   await page.act(async () => page.radio("Ícono predeterminado").click());
   await page.act(async () => page.root.unmount());
   page.host.remove();
@@ -148,7 +170,7 @@ test("removing an image is a draft until explicit save", async () => {
       crop: { mode: "fit", zoom: 1, x: 0, y: 0 },
     },
     writes: IdentityAppearance[] = [];
-  const page = await mount(saved, (value) => writes.push(value));
+  const page = await mount(saved, (value) => { writes.push(value); });
   try {
     await page.act(async () => page.button("Quitar imagen").click());
     assert.equal(writes.length, 0);
@@ -169,7 +191,7 @@ test("unsupported file leaves the current image draft intact", async () => {
       crop: { mode: "fit", zoom: 1, x: 0, y: 0 },
     },
     writes: IdentityAppearance[] = [];
-  const page = await mount(saved, (value) => writes.push(value));
+  const page = await mount(saved, (value) => { writes.push(value); });
   try {
     const input =
       page.host.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -286,7 +308,7 @@ test("a chosen color previews its initials, also when saved with the briefcase",
 });
 test("a picked file fills the upload tile without adding another tile", async () => {
   const writes: IdentityAppearance[] = [];
-  const page = await mount({ kind: "default" }, (value) => writes.push(value));
+  const page = await mount({ kind: "default" }, (value) => { writes.push(value); });
   const stub = stubImageDecoder(400, 200);
   try {
     await pick(page, logo());
@@ -652,24 +674,21 @@ test("the person editor can delete a stored photo while the saved color is selec
     await page.act(async () => button("Guardar foto")?.click());
     assert.deepEqual(requests, [["PUT", "image/webp"]]);
     assert.deepEqual(saved, [photo]);
-    await page.act(async () => button("Cambiar imagen")?.click());
+    assert.equal(document.querySelector('#argus-avatar-theme-drawer [role="status"]')?.textContent, "Guardado");
     await page.act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Esmeralda"]')?.click());
     await page.act(async () => button("Guardar foto")?.click());
     assert.deepEqual(requests, [["PUT", "image/webp"], ["PATCH", "color"]]);
-    assert.equal(document.querySelector(`img[src="${photo}"]`)?.getAttribute("src") ?? null, null);
+    assert.equal(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src") ?? null, null);
     assert.equal(stored, photo);
     assert.equal(appearance.avatar_theme, "teal");
-    await page.act(async () => button("Cambiar imagen")?.click());
     const tile = document.querySelector<HTMLButtonElement>('[data-testid="identity-upload"]');
     assert.equal(tile?.querySelector("img")?.getAttribute("src"), photo);
     await page.act(async () => tile?.click());
     await page.act(async () => button("Guardar foto")?.click());
     assert.deepEqual(requests.at(-1), ["PATCH", "photo"]);
-    assert.equal(document.querySelector(`img[src="${photo}"]`)?.getAttribute("src"), photo);
-    await page.act(async () => button("Cambiar imagen")?.click());
+    assert.equal(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src"), photo);
     await page.act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Esmeralda"]')?.click());
     await page.act(async () => button("Guardar foto")?.click());
-    await page.act(async () => button("Cambiar imagen")?.click());
     assert.equal(appearance.appearance_kind, "color");
     assert.equal(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src") ?? null, null);
     const remove = button("Quitar imagen");

@@ -17,6 +17,16 @@ import { removeProfilePhoto, saveProfile, saveProfilePhoto } from "@/lib/profile
  * registration is this file's own, scoped to the panel rather than the backdrop
  * so focus does not open on an invisible dismiss control. */
 
+function personImage(profile: ApiUser | null): IdentityImage | null {
+  const photo = profile?.photo_url;
+  return photo ? { kind: "image", source: photo, rendered: photo, width: 256, height: 256, crop: { mode: "fill", zoom: 1, x: 0, y: 0 } } : null;
+}
+
+function personAppearance(profile: ApiUser | null): IdentityAppearance {
+  return (activeProfilePhoto(profile) && personImage(profile))
+    || { kind: "avatar", token: profile?.avatar_theme ?? "ocean", mark: "initials" };
+}
+
 type ProfileDetailsDialogProps = {
   profile: ApiUser | null;
   accountKind: "registered" | null;
@@ -102,27 +112,25 @@ function ProfileDetailsDialogSurface({
   });
 
   const photo = profile?.photo_url;
-  const storedImage: IdentityImage | null = photo
-    ? { kind: "image", source: photo, rendered: photo, width: 256, height: 256, crop: { mode: "fill", zoom: 1, x: 0, y: 0 } }
-    : null;
-  const saved: IdentityAppearance = activeProfilePhoto(profile) && storedImage
-    ? storedImage
-    : { kind: "avatar", token: profile?.avatar_theme ?? "ocean", mark: "initials" };
+  const storedImage = personImage(profile);
+  const saved = personAppearance(profile);
 
   const saveImage = async (appearance: IdentityAppearance) => {
     if (!profile) return;
     const session = imageSession.current;
-    if (appearance.kind === "image") {
-      if (appearance.rendered === photo) {
-        await saveProfile({ appearance_kind: "photo" }, onProfileSaved);
-      } else {
-        const picture = await fetch(appearance.rendered).then(response => response.blob());
-        await saveProfilePhoto(picture, profile, onProfileSaved);
-      }
-    } else if (appearance.kind === "avatar") {
-      await saveProfile({ appearance_kind: "color", avatar_theme: appearance.token }, onProfileSaved);
+    let updated = profile;
+    if (appearance.kind === "image" && appearance.rendered !== photo) {
+      const picture = await fetch(appearance.rendered).then(response => response.blob());
+      await saveProfilePhoto(picture, profile, (user) => { updated = user; onProfileSaved(user); });
+    } else if (appearance.kind !== "default") {
+      await saveProfile(appearance.kind === "image"
+        ? { appearance_kind: "photo" }
+        : { appearance_kind: "color", avatar_theme: appearance.token },
+      (user) => { updated = user; onProfileSaved(user); });
+    } else {
+      return;
     }
-    if (imageSession.current === session) hideEditor();
+    if (imageSession.current === session) return { appearance: personAppearance(updated), storedImage: personImage(updated) };
   };
   const removeImage = async () => {
     if (!profile) return;

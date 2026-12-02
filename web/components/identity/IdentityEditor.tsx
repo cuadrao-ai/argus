@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { AlertCircle, Check, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { offeredAvatarThemes } from "@/lib/avatar-theme";
 import {
@@ -40,7 +40,7 @@ export default function IdentityEditor({
   name: string;
   business?: boolean;
   onBack?: () => void;
-  onSave: (appearance: IdentityAppearance) => void | Promise<void>;
+  onSave: (appearance: IdentityAppearance) => void | Promise<{ appearance: IdentityAppearance; storedImage: IdentityImage | null } | void>;
   onRemove?: () => Promise<void>;
   beforeTiles?: React.ReactNode;
   previewDetails?: React.ReactNode;
@@ -50,8 +50,11 @@ export default function IdentityEditor({
   const [draft, setDraft] = useState<IdentityAppearance>(
     saved.kind === "avatar" ? { ...saved, mark: "initials" } : saved,
   );
+  const [committed, setCommitted] = useState(saved);
   const [image, setImage] = useState(storedImage);
-  const [busy, setBusy] = useState<"file" | "save" | null>(null);
+  const [busy, setBusy] = useState<"file" | "save" | "remove" | null>(null);
+  const [feedback, setFeedback] = useState<"saved" | "save" | "remove" | null>(null);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(committed);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0),
@@ -66,6 +69,7 @@ export default function IdentityEditor({
   const choose = (next: IdentityAppearance) => {
     setDraft(next);
     setError(null);
+    setFeedback(null);
   };
   const file = async (value: File) => {
     const request = ++generation.current;
@@ -78,7 +82,7 @@ export default function IdentityEditor({
       });
       if (request === generation.current) {
         setImage(next);
-        setDraft(next);
+        choose(next);
       }
     } catch (e) {
       if (request === generation.current)
@@ -88,13 +92,19 @@ export default function IdentityEditor({
     }
   };
   const save = async () => {
-    if (busy) return;
+    if (busy || !dirty) return;
     setBusy("save");
     setError(null);
+    setFeedback(null);
     try {
-      await onSave(draft);
+      const result = await onSave(draft);
+      const next = result ? result.appearance : draft;
+      setCommitted(next);
+      setDraft(next);
+      setImage(result ? result.storedImage : next.kind === "image" ? next : null);
+      setFeedback("saved");
     } catch {
-      setError("save_error");
+      setFeedback("save");
     } finally {
       setBusy(null);
     }
@@ -102,21 +112,24 @@ export default function IdentityEditor({
   const remove = async () => {
     if (busy) return;
     if (onRemove && storedImage) {
-      setBusy("save");
+      setBusy("remove");
       setError(null);
+      setFeedback(null);
       try {
         await onRemove();
       } catch {
-        setError("save_error");
+        setFeedback("remove");
         return;
       } finally {
         setBusy(null);
       }
     }
     setImage(null);
-    choose(business ? DEFAULT_APPEARANCE : saved.kind === "avatar" ? saved : { kind: "avatar", token: "ocean", mark: "initials" });
+    choose(business ? DEFAULT_APPEARANCE : committed.kind === "avatar" ? committed : { kind: "avatar", token: "ocean", mark: "initials" });
     uploadRef.current?.focus();
   };
+  const failed = !error && (feedback === "save" || feedback === "remove");
+  const saving = busy === "save";
   const selected = draft.kind === "avatar" ? draft.token : draft.kind;
   const imageSelected = draft.kind === "image";
   const restoresImage = image !== null && !imageSelected;
@@ -278,31 +291,37 @@ export default function IdentityEditor({
           }}
         />
       </div>
-      {error ? (
-        <p
-          role="alert"
-          className="text-[14px] text-[#b52335] dark:text-[#ff929c]"
-        >
-          {t(`identity.${error}`)}
-        </p>
-      ) : null}
       <div className="border-t border-black/10 pt-4 dark:border-white/10">
         <button
           type="button"
-          disabled={
-            busy !== null || JSON.stringify(draft) === JSON.stringify(saved)
-          }
-          className={`${primaryButtonClass} w-full`}
+          aria-busy={saving || undefined}
+          disabled={busy !== null || !dirty}
+          className={`${primaryButtonClass} h-12 w-full rounded-item`}
           onClick={() => void save()}
         >
-          {t(
-            busy === "save"
-              ? "identity.working"
-              : business
-                ? "identity.save_image"
-                : "identity.save_photo",
-          )}
+          {saving ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
+          {t(saving ? "identity.working" : business ? "identity.save_image" : "identity.save_photo")}
         </button>
+        {/* Keep the footer's height while the centered profile dialog changes state. */}
+        <div className="mt-2 grid">
+          <p role="status" className="col-start-1 row-start-1 flex items-center gap-2 text-[14px] text-[#56635e] dark:text-white/70">
+            {feedback === "saved" && !error ? <><Check className="h-4 w-4" aria-hidden="true" />{t("business.settings.profile_saved")}</> : null}
+          </p>
+          {error ? (
+            <p role="alert" className="col-start-1 row-start-1 text-[14px] leading-relaxed text-[#9e2f39] dark:text-[#ec9aa0]">
+              {t(`identity.${error}`)}
+            </p>
+          ) : null}
+          <div role={failed ? "alert" : undefined} aria-hidden={!failed || undefined} className={`col-start-1 row-start-1 flex items-start gap-2 text-[14px] leading-relaxed text-[#9e2f39] dark:text-[#ec9aa0] ${failed ? "" : "invisible"}`}>
+            <AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p>{t("identity.save_error")}</p>
+              <button type="button" disabled={!failed || busy !== null} className={`${quietButtonClass} -ml-1`} onClick={() => void (feedback === "remove" ? remove() : save())}>
+                {t("common.retry")}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
