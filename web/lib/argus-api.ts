@@ -1,3 +1,4 @@
+import { identityPictureRequest } from "./identity-upload";
 import { browserAuthGeneration, browserLogoutGeneration, invalidateBrowserAuth, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { clearBusinessSelectionOnSignOut, synchronizeBusinessAccount } from "./business-grant";
 import { parseToolProgress, type ToolProgress, type ToolResultCard, type ToolScalar } from "./tool-result-card";
@@ -629,8 +630,11 @@ export async function patchMe(patch: ProfilePatch) {
 }
 
 export async function putMyPhoto(picture: Blob, expectedUserId: string) {
-  return readAccount(await apiFetch<ProfileResponse>("/me/photo", {
-    method: "PUT", headers: { "Content-Type": picture.type }, body: picture, expectedUserId,
+  const { query, headers, body } = await identityPictureRequest(picture, {
+    mode: "fill", zoom: 1, x: 0, y: 0,
+  });
+  return readAccount(await apiFetch<ProfileResponse>(`/me/photo?${query}`, {
+    method: "PUT", headers, body, expectedUserId,
   }));
 }
 

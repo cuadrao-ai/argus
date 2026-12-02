@@ -186,11 +186,11 @@ def test_identity_geometry_preserves_fit_fill_and_bounded_extreme_aspect():
         render(objects, asset, fill)
         assert objects.read(asset.render_path(fit)) == first
         with Image.open(BytesIO(first)) as image:
-            assert image.size == (512, 512)
+            assert image.size == (256, 256)
             assert image.convert("RGBA").getpixel((0, 0))[3] == 0
         with Image.open(BytesIO(objects.read(asset.render_path(fill)))) as image:
-            assert image.size == (512, 512)
-            assert image.convert("RGBA").getpixel((256, 256))[3] == 255
+            assert image.size == (256, 256)
+            assert image.convert("RGBA").getpixel((128, 128))[3] == 255
         assert len(first) <= 1024 * 1024
 
 

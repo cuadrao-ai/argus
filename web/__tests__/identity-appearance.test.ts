@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
+import { identityUploadError } from "@/lib/identity-upload";
 import { describe, test, expect } from "bun:test";
 import {
   DEFAULT_APPEARANCE,
   readAppearance,
   saveAppearance,
   parseAppearance,
-  validateImageFile,
   imageGeometry,
   type IdentityAppearance,
 } from "@/lib/identity-appearance";
@@ -61,20 +62,14 @@ describe("local identity and business ownership", () => {
     expect(readAppearance(store, "business:a")).toEqual(DEFAULT_APPEARANCE);
     expect(readAppearance(store, "person:a").kind).toBe("avatar");
   });
-  test("untrusted image sources and oversized files cannot enter saved identity", () => {
+  test("remote URLs cannot enter the local saved preview", () => {
     expect(
       parseAppearance({
         kind: "image",
         source: "https://outside.example/image.png",
       }),
     ).toEqual(DEFAULT_APPEARANCE);
-    expect(validateImageFile({ type: "image/svg+xml", size: 100 })).toBe(
-      "file_type",
-    );
-    expect(
-      validateImageFile({ type: "image/png", size: 11 * 1024 * 1024 }),
-    ).toBe("file_size");
-    expect(validateImageFile({ type: "image/webp", size: 1024 })).toBeNull();
+
   });
   test("fit keeps the original aspect and fill centers the square crop", () => {
     expect(
@@ -157,4 +152,21 @@ describe("local identity and business ownership", () => {
     ).rejects.toThrow("local_action_unavailable");
     expect(leaked).toBe(0);
   });
+});
+
+test("only the upload server refuses file types, bytes and pixels", () => {
+  const files = ["identity-appearance.ts", "identity-upload.ts"];
+  for (const file of files) {
+    const source = readFileSync(new URL(`../lib/${file}`, import.meta.url), "utf8");
+    expect(source).not.toMatch(/MAX_(?:BYTES|PIXELS)|validateImageFile|loadIdentityImage|renderIdentityImage/);
+  }
+  const spanish = JSON.parse(readFileSync(new URL("../public/locales/es-419/common.json", import.meta.url), "utf8"));
+  const english = JSON.parse(readFileSync(new URL("../public/locales/en/common.json", import.meta.url), "utf8"));
+  expect("file_type" in spanish.identity || "file_type" in english.identity).toBe(false);
+  expect(identityUploadError({ code: "image_media_type_unsupported" })).toBe("file_decode");
+  expect(identityUploadError({ code: "image_invalid", context: { reason: "undecodable" } })).toBe("file_decode");
+  expect(identityUploadError({ code: "image_invalid", context: { reason: "too_many_pixels" } })).toBe("file_size");
+  expect(identityUploadError({ code: "image_too_large" })).toBe("file_size");
+  expect(identityUploadError({ code: "profile_image_storage_unavailable" })).toBeNull();
+  expect(identityUploadError(new Error("offline"))).toBeNull();
 });

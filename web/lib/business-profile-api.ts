@@ -1,3 +1,4 @@
+import { identityPictureRequest } from "./identity-upload";
 import { imageDataUrl } from "./identity-image-data";
 import { z } from "zod";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
@@ -45,7 +46,8 @@ export async function businessSettingsRequest<T>(path: string, options: RequestI
       status: response.status,
       code: body?.code ?? "unknown",
       requestId: serverRequestId(response, body ?? {}),
-      context: typeof grant === "string" ? { existing_grant_id: grant } : undefined,
+      context: typeof grant === "string" ? { existing_grant_id: grant } :
+        typeof body?.context?.reason === "string" ? { reason: body.context.reason } : undefined,
       fieldErrors: body?.context?.field_errors,
       retryAfterSeconds: parseRetryAfterDelaySeconds(response.headers.get("Retry-After")),
     });
@@ -140,9 +142,24 @@ export function appearanceCommand(id: string, value: IdentityAppearance, saved?:
       state.crop=value.crop;onProgress?.();
       if (saved?.appearance.kind === "image" && saved.image && (saved.image.source_url === value.source || imageSources.get(`${browserAuthGeneration()}:${saved.image.asset_id}`)?.source===value.source)) asset = saved.image;
       if (!asset) {
-        const blob = await (await fetch(value.source)).blob();
-        asset = z.object({ asset_id: z.string() }).parse(await businessSettingsRequest(`/business/spaces/${encodeURIComponent(id)}/appearance/assets`, { method: "POST", headers: { "Idempotency-Key": state.upload, "Content-Type": blob.type }, body: blob }, scope));
-        state.asset_id=asset.asset_id;onProgress?.();
+        const blob = value.file ?? await (await fetch(value.source)).blob();
+        const { query, headers, body } = await identityPictureRequest(blob, value.crop);
+        query.set("expected_revision", String(state.revision));
+        try {
+          const response = await businessSettingsRequest(
+            `/business/spaces/${encodeURIComponent(id)}/appearance/assets?${query}`,
+            { method: "POST", headers: { ...headers, "Idempotency-Key": state.save }, body },
+            scope,
+          );
+          return selectedProfile(response, id);
+        } catch (error) {
+          if (error && typeof error === "object" && "status" in error && error.status === 409) {
+            state.revision = undefined;
+            state.save = crypto.randomUUID();
+            onProgress?.();
+          }
+          throw error;
+        }
       }
       next = { kind: "image", asset_id: asset.asset_id, crop: value.crop satisfies IdentityCrop };
     }

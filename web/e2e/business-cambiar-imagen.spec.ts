@@ -15,7 +15,8 @@ async function liveProfile(page: Page, theme: "light" | "dark") {
   await page.route("**/fixture-image/**", (route) => route.fulfill({ contentType: "image/png", body: PNG }));
   await page.route("**/api/v1/business/**", async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname.split("/business/")[1];
+    const url = new URL(request.url());
+    const path = url.pathname.split("/business/")[1];
     if (path === "consent") return fulfillAcceptedBusinessConsent(route);
     if (path === "spaces") return route.fulfill({ json: { spaces: [{ space_id: SPACE, name: "La Palma", grant_id: "owner-grant", role: "owner", business_role: "owner", permissions: ["read", "manage"], capabilities: ["read", "prepare", "approve"], access_seen: true }], can_start_business: true } });
     if (path === "space") return route.fulfill({ json: { id: SPACE, name: "La Palma" } });
@@ -25,10 +26,16 @@ async function liveProfile(page: Page, theme: "light" | "dark") {
     if (path === "receipts" || path === "captures") return route.fulfill({ json: { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none" } } });
     if (path === "owned-spaces") return route.fulfill({ json: { spaces: [] } });
     if (path === `spaces/${SPACE}/appearance/assets`) {
+      if (request.headers()["content-type"] === "image/svg+xml") {
+        return route.fulfill({ status: 415, json: { code: "image_media_type_unsupported" } });
+      }
+      expect(url.searchParams.get("expected_revision")).toBe(String(state.revision));
       state.uploads++;
-      return route.fulfill({ json: { asset_id: "asset-1" } });
+      state.appearance = { kind: "image", asset_id: "asset-1", crop: JSON.parse(url.searchParams.get("crop")!) };
+      state.patches.push(state.appearance);
+      state.revision++;
     }
-    if (path === `spaces/${SPACE}/profile`) {
+    if (path === `spaces/${SPACE}/profile` || path === `spaces/${SPACE}/appearance/assets`) {
       if (request.method() === "PATCH") {
         await state.pauseSave;
         state.pauseSave = null;
@@ -103,7 +110,8 @@ for (const theme of ["light", "dark"] as const) {
         await capture(page, `tray-${width}-${theme}`);
 
         await editor.locator('input[type="file"]').setInputFiles({ name: "unsafe.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
-        await expect(editor.getByRole("alert")).toHaveText("Elige una imagen JPG, PNG o WebP.");
+        await editor.getByRole("button", { name: "Guardar imagen", exact: true }).click();
+        await expect(editor.getByRole("alert")).toHaveText("No pudimos abrir esa imagen. Prueba con otra.");
         await capture(page, `wrong-file-${width}-${theme}`);
 
         await editor.locator("label", { has: page.getByRole("radio", { name: "Menta", exact: true }) }).click();

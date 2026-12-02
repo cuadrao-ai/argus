@@ -39,8 +39,8 @@ _RESPONSES = {
     403: {
         "description": "`business_permission_denied`: the live grant does not hold `manage`."
     },
-    413: {"description": "`image_too_large`: the picture is over 5 MiB."},
-    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG or WebP."},
+    413: {"description": "`image_too_large`: the picture is over 10 MiB."},
+    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
     422: {
         "description": "`image_invalid`: not one still picture of at least 64 pixels on each side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`)."
     },
@@ -101,7 +101,7 @@ def put_logo(
     ],
 ) -> dict[str, Any]:
     """Replace the Business logo with the raw picture in the body
-    (`Content-Type: image/jpeg`, `image/png` or `image/webp`, at most 5 MiB).
+    (JPEG, PNG, WebP or HEIF, at most 10 MiB).
     It is stored as a 256 px WebP square with its metadata dropped."""
 
     _require_manager(request, context)

@@ -91,7 +91,10 @@ def test_upload_replace_and_remove_the_own_photo(biz: TestClient, identities) ->
     first = _put(biz, PHOTO, jpeg_with_gps(), "image/jpeg", **_bearer(ALICE))
     assert first.status_code == 200, first.text
     url = first.json()["photo_url"]
-    assert url and url == _me(biz, ALICE)["photo_url"]
+    current = _me(biz, ALICE)
+    assert set(first.json()) == set(current)
+    assert set(first.json()["user"]) == set(current["user"])
+    assert url and url == current["photo_url"]
     assert first.json()["user"]["id"] == identities[ALICE]["id"]
 
     replaced = _put(biz, PHOTO, png(), "image/png", **_bearer(ALICE))
@@ -388,3 +391,22 @@ def test_erasing_a_subject_removes_only_its_object(biz: TestClient, identities) 
     assert set(objects) == {bob_path}
     stored.erase(business(str(uuid4())))
     assert set(objects) == {bob_path}
+
+
+def test_one_business_image_request_commits_the_crop(biz: TestClient, alice: Owner) -> None:
+    scope = alice.scope()
+    url = f"{BASE}/spaces/{scope.owner.space_id}"
+    headers = alice.auth
+    prior = biz.get(url + "/profile", headers=headers).json()
+    crop = '{"mode":"fit","zoom":2,"x":0.5,"y":0}'
+    saved = biz.post(
+        url + "/appearance/assets",
+        params={"crop": crop, "expected_revision": prior["revision"]},
+        headers={**headers, "Idempotency-Key": str(uuid4()), "Content-Type": "image/png"},
+        content=png(alpha=True),
+    )
+    assert saved.status_code == 200, saved.text
+    profile = biz.get(url + "/profile", headers=headers).json()
+    assert saved.json() == profile
+    assert profile["appearance"]["crop"] == {"mode": "fit", "zoom": 2, "x": 0.5, "y": 0}
+    assert profile["image"]["rendered_url"]

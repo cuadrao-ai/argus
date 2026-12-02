@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from fastapi import HTTPException, Request
 from loguru import logger
 from psycopg import Connection
+from pydantic import ValidationError
 
 from argus.api import state as api_state
 from argus.api.dependencies import problem
@@ -24,7 +25,12 @@ from argus.domain.profile_images import (
     ProfileImageStorageUnavailable,
 )
 from argus.domain.profile_images.appearance import PersonAppearance, PersonChoice
-from argus.domain.profile_images.images import MAX_BYTES, MEDIA_TYPES
+from argus.domain.profile_images.images import (
+    MAX_BYTES,
+    MEDIA_TYPES,
+    UNSPECIFIED_TYPES,
+    Crop,
+)
 from argus.domain.profile_images.objects import (
     InMemoryProfileImageObjects,
     SupabaseProfileImageObjects,
@@ -34,6 +40,21 @@ from argus.domain.profile_images.store import (
     Kind,
     PostgresProfileImageStore,
 )
+
+IMAGE_UPLOAD_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            media: {"schema": {"type": "string", "format": "binary"}}
+            for media in (*MEDIA_TYPES, "application/octet-stream")
+        },
+    }
+}
+IMAGE_UPLOAD_REFUSALS = {
+    413: {"description": "`image_too_large`: the picture is over 10 MiB."},
+    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
+}
+
 
 _images: ProfileImages | None = None
 
@@ -128,13 +149,13 @@ async def read_image_upload(request: Request) -> tuple[str, bytes]:
     """The media type and bounded raw bytes of a picture upload."""
 
     media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if media_type not in MEDIA_TYPES:
+    if media_type not in MEDIA_TYPES and media_type not in UNSPECIFIED_TYPES:
         raise problem(
             request,
             status_code=415,
             code="image_media_type_unsupported",
             title="Unsupported picture",
-            detail="Upload a JPEG, PNG or WebP picture.",
+            detail="Upload a JPEG, PNG, WebP or HEIF picture.",
             headers=NO_STORE,
         )
     content = bytearray()
@@ -150,6 +171,13 @@ async def read_image_upload(request: Request) -> tuple[str, bytes]:
             )
         content.extend(chunk)
     return media_type, bytes(content)
+
+
+def image_crop(request: Request, raw: str | None) -> Crop:
+    try:
+        return Crop.model_validate_json(raw) if raw is not None else Crop()
+    except ValidationError:
+        raise image_problem(request, InvalidImage("invalid_crop")) from None
 
 
 def image_problem(request: Request, error: InvalidImage) -> HTTPException:

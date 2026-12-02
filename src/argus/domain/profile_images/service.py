@@ -14,7 +14,13 @@ from dataclasses import dataclass
 from loguru import logger
 
 from argus.domain.profile_images.appearance import PersonAppearance
-from argus.domain.profile_images.images import OUTPUT_MEDIA_TYPE, SIZE, square_webp
+from argus.domain.profile_images.images import (
+    CENTERED_FILL,
+    OUTPUT_MEDIA_TYPE,
+    SIZE,
+    Crop,
+    square_webp,
+)
 from argus.domain.profile_images.objects import (
     ProfileImageObjects,
     ProfileImageStorageUnavailable,
@@ -95,10 +101,12 @@ class ProfileImages:
     def url(self, subject: Subject) -> str | None:
         return self.urls(subject.kind, [subject.id])[subject.id]
 
-    def replace(self, subject: Subject, content: bytes, media_type: str) -> None:
+    def replace(
+        self, subject: Subject, content: bytes, media_type: str, crop: Crop = CENTERED_FILL
+    ) -> None:
         """Store ``content`` as the subject's picture. Raises ``InvalidImage``."""
 
-        stored = square_webp(content, media_type)
+        stored = square_webp(content, media_type, crop)
         # The object first, then the row: a crash leaves an object nobody is
         # told about, never a row pointing at nothing.
         self._objects.put(subject.path, stored, OUTPUT_MEDIA_TYPE)

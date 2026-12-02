@@ -181,50 +181,36 @@ test("removing an image is a draft until explicit save", async () => {
     page.host.remove();
   }
 });
-test("unsupported file leaves the current image draft intact", async () => {
+test("a server-refused file leaves the saved image intact", async () => {
   const saved: IdentityAppearance = {
-      kind: "image",
-      source: "data:image/png;base64,YQ==",
-      rendered: "data:image/png;base64,YQ==",
-      width: 10,
-      height: 10,
-      crop: { mode: "fit", zoom: 1, x: 0, y: 0 },
-    },
-    writes: IdentityAppearance[] = [];
-  const page = await mount(saved, (value) => { writes.push(value); });
+    kind: "image",
+    source: "data:image/png;base64,YQ==",
+    rendered: "data:image/png;base64,YQ==",
+    width: 10,
+    height: 10,
+    crop: { mode: "fit", zoom: 1, x: 0, y: 0 },
+  };
+  const writes: string[] = [];
+  const page = await mount(saved, (value) => {
+    if (value.kind === "image") writes.push(value.file?.type ?? "");
+    return Promise.reject(Object.assign(new Error("refused"), { code: "image_media_type_unsupported" }));
+  });
   try {
-    const input =
-      page.host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    Object.defineProperty(input, "files", {
-      configurable: true,
-      value: [new File(["<svg/>"], "unsafe.svg", { type: "image/svg+xml" })],
-    });
-    await page.act(async () =>
-      input.dispatchEvent(new Event("change", { bubbles: true })),
-    );
-    assert.match(
-      page.host.querySelector('[role="alert"]')?.textContent ?? "",
-      /JPG, PNG o WebP/,
-    );
-    assert.ok(page.button("Quitar imagen"));
-    assert.deepEqual(writes, []);
+    await pick(page, new File(["<svg/>"], "unsafe.svg", { type: "image/svg+xml" }));
+    assert.equal(page.host.querySelector('[role="alert"]')?.textContent ?? "", "");
+    await page.act(async () => page.button("Guardar imagen").click());
+    assert.match(page.host.querySelector('[role="alert"]')?.textContent ?? "", /No pudimos abrir esa imagen/);
+    assert.equal(page.button("Guardar imagen").disabled, true);
+    assert.deepEqual(writes, ["image/svg+xml"]);
   } finally {
     await page.act(async () => page.root.unmount());
     page.host.remove();
   }
 });
-test("file decoding uses CSP-safe data bytes and bounds the saved source", async () => {
-  const { loadIdentityImage } = await import("@/lib/identity-appearance");
-  const stub = stubImageDecoder(2560, 1280);
-  try {
-    const image = await loadIdentityImage(logo());
-    assert.match(stub.decoded.source, /^data:image\/png;base64,/);
-    assert.equal(image.width, 1280);
-    assert.equal(image.height, 640);
-    assert.equal(stub.decoded.drawn, true);
-  } finally {
-    stub.restore();
-  }
+test("preview uses original CSP-safe data, without canvas encoding", async () => {
+  const { previewIdentityFile } = await import("@/lib/identity-upload");
+  const image = logo();
+  assert.match(await previewIdentityFile(image), /^data:image\/png;base64,/);
 });
 
 
@@ -461,9 +447,16 @@ function profileServer(initial: ServerAppearance = { kind: "default" }) {
     const path = String(url);
     if (path.startsWith("data:") || path.endsWith(".webp"))
       return new Response(new Blob(["image bytes"], { type: "image/webp" }));
-    if (path.endsWith("/appearance/assets")) {
+    const endpoint = new URL(path, "http://localhost");
+    if (endpoint.pathname.endsWith("/appearance/assets")) {
       state.uploads += 1;
-      return Response.json({ asset_id: "asset-1" });
+      if (new Headers(init?.headers).get("content-type") === "image/svg+xml") {
+        return Response.json({ code: "image_media_type_unsupported" }, { status: 415 });
+      }
+      assert.equal(endpoint.searchParams.get("expected_revision"), String(state.revision));
+      state.appearance = { kind: "image", asset_id: "asset-1", crop: JSON.parse(endpoint.searchParams.get("crop")!) };
+      state.patches.push(state.appearance);
+      state.revision += 1;
     }
     if (init?.method === "PATCH") {
       state.appearance = JSON.parse(String(init.body)).appearance;
@@ -583,21 +576,22 @@ test("a new file uploads once, saves the centered crop, reopens filled, and Quit
     assert.equal(server.state.uploads, 1);
   });
 });
-test("a saved image keeps its stored crop: reopening, a wrong file and a color change write nothing", async () => {
+test("a rejected file and an unsaved color change preserve the stored crop", async () => {
   const saved = { kind: "image", asset_id: "asset-1", crop: STORED_CROP } as const;
   await liveTest(saved, async (page, server) => {
     assert.equal(page.uploadTile().getAttribute("aria-pressed"), "true");
     assert.ok(page.preview().querySelector("img"));
     assert.equal(page.button("Guardar imagen").disabled, true);
     await pick(page, new File(["<svg/>"], "unsafe.svg", { type: "image/svg+xml" }));
-    assert.match(page.host.querySelector('[role="alert"]')?.textContent ?? "", /JPG, PNG o WebP/);
+    await page.act(async () => page.button("Guardar imagen").click());
+    assert.match(page.host.querySelector('[role="alert"]')?.textContent ?? "", /No pudimos abrir esa imagen/);
     assert.equal(page.button("Guardar imagen").disabled, true);
     await page.act(async () => page.radio("Esmeralda").click());
     assert.equal(page.button("Guardar imagen").disabled, false);
     await page.act(async () => page.uploadTile().click());
     assert.equal(page.button("Guardar imagen").disabled, true);
     assert.deepEqual(server.state.patches, []);
-    assert.equal(server.state.uploads, 0);
+    assert.equal(server.state.uploads, 1);
     assert.deepEqual(server.state.appearance, saved);
   });
 });
@@ -650,7 +644,9 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
       }
       return Response.json({ user: appearance, photo_url: stored });
     }
-    assert.equal(String(url).endsWith("/me/photo"), true);
+    const endpoint = new URL(String(url), "http://localhost");
+    assert.equal(endpoint.pathname.endsWith("/me/photo"), true);
+    if (init?.method === "PUT") assert.deepEqual(JSON.parse(endpoint.searchParams.get("crop")!), { mode: "fill", zoom: 1, x: 0, y: 0 });
     requests.push([init?.method ?? "", new Headers(init?.headers).get("content-type") ?? ""]);
     if (init?.method === "PUT") {
       if (refuseUpload) return Response.json({ title: "Photo save failed" }, { status: 503 });
@@ -726,7 +722,7 @@ test("Perfil keeps the sliding drawer and saves, restores and removes photos in 
     assert.equal(stored, null);
     refuseUpload = false;
     await pickFile();
-    assert.deepEqual(requests, [["PUT", "image/webp"], ["PUT", "image/webp"]]);
+    assert.deepEqual(requests, [["PUT", "image/png"], ["PUT", "image/png"]]);
     assert.deepEqual(saved, [photo]);
     assert.equal(alert(), undefined);
     await settle(page);

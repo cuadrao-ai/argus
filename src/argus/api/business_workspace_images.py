@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
 from argus.api.business import BusinessPerson, chosen_scope, require_business_person
@@ -11,6 +11,11 @@ from argus.api.business_spaces import business_access
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import (
+    IMAGE_UPLOAD_BODY,
+    IMAGE_UPLOAD_REFUSALS,
+    image_crop,
+    image_problem,
+    read_image_upload,
     require_profile_images,
     storage_problem,
 )
@@ -19,13 +24,16 @@ from argus.domain.business.lifecycle import BusinessLifecycleError
 from argus.domain.business.locations import LocationDirectory
 from argus.domain.business.memberships import MembershipError
 from argus.domain.business.space_name import GivenName
-from argus.domain.business.workspace import WorkspaceError, WorkspaceSnapshot
+from argus.domain.business.workspace import (
+    SaveWorkspace,
+    WorkspaceError,
+    WorkspaceSnapshot,
+)
 from argus.domain.business.workspace_images import (
-    MAX_UPLOAD_BYTES,
     ImageAppearance,
     WorkspaceAsset,
 )
-from argus.domain.profile_images.images import MEDIA_TYPES, InvalidImage
+from argus.domain.profile_images.images import InvalidImage
 from argus.domain.profile_images.objects import ProfileImageStorageUnavailable
 
 router = APIRouter()
@@ -120,59 +128,53 @@ def profile_response(
 
 @router.post(
     "/spaces/{space_id}/appearance/assets",
-    response_model=WorkspaceImageLinks,
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                media: {"schema": {"type": "string", "format": "binary"}}
-                for media in MEDIA_TYPES
-            },
-        }
+    response_model=BusinessProfile | WorkspaceImageLinks,
+    responses={
+        **IMAGE_UPLOAD_REFUSALS,
+        409: {"description": "`business_workspace_stale`: the revision has changed."},
     },
+    openapi_extra=IMAGE_UPLOAD_BODY,
 )
 async def upload_business_identity(
     request: Request,
+    response: Response,
     space_id: UUID,
     person: Annotated[BusinessPerson, Depends(require_business_person)],
     key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
-) -> WorkspaceImageLinks:
+    crop: str | None = None,
+    expected_revision: Annotated[int | None, Query(ge=0)] = None,
+) -> BusinessProfile | WorkspaceImageLinks:
     from argus.api.business_workspace import _failure, _selected
 
     _selected(request, person, space_id)
-    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if media_type not in MEDIA_TYPES:
-        raise problem(
-            request,
-            status_code=415,
-            code="image_media_type_unsupported",
-            title="Unsupported picture",
-            detail="Upload a JPEG, PNG or WebP picture.",
-            headers=NO_STORE,
-        )
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > MAX_UPLOAD_BYTES:
-            raise problem(
-                request,
-                status_code=413,
-                code="image_too_large",
-                title="Picture too large",
-                detail="Upload a picture of at most 10 MiB.",
-                headers=NO_STORE,
-            )
-        content.extend(chunk)
+    response.headers.update(NO_STORE)
+    if (crop is None) != (expected_revision is None):
+        raise image_problem(request, InvalidImage("invalid_crop"))
+    recipe = image_crop(request, crop)
+    media_type, content = await read_image_upload(request)
     images = require_profile_images(request)
     try:
         asset = person.spaces.upload_workspace_image(
             person.person_id,
             str(space_id),
-            bytes(content),
+            content,
             media_type,
             key or "",
             images.objects,
         )
-        return _links(request, asset)
+        if expected_revision is None:
+            return _links(request, asset)
+        snapshot = person.spaces.save_workspace(
+            person.person_id,
+            str(space_id),
+            SaveWorkspace(
+                expected_revision=expected_revision,
+                appearance=ImageAppearance(kind="image", asset_id=asset.id, crop=recipe),
+            ),
+            key or "",
+            images.objects,
+        )
+        return profile_response(request, person, snapshot)
     except InvalidImage as error:
         raise workspace_image_problem(request, error) from None
     except ProfileImageStorageUnavailable:

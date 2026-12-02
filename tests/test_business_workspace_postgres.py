@@ -544,29 +544,18 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         return Image.open(BytesIO(response.content)).size
 
     try:
-        upload = web.client.post(
-            f"/api/v1/business/spaces/{owner.space_id}/appearance/assets",
-            headers={
-                **owner.headers,
-                "Idempotency-Key": "upload",
-                "Content-Type": "image/png",
-            },
-            content=content.getvalue(),
-        )
-        assert upload.status_code == 200
-        saved = web.client.patch(
-            path,
-            headers={**owner.headers, "Idempotency-Key": "save"},
-            json={
-                "expected_revision": 0,
-                "appearance": {
-                    "kind": "image",
-                    "asset_id": upload.json()["asset_id"],
-                    "crop": {"mode": "fill", "zoom": 2},
-                },
-            },
-        )
-        assert saved.status_code == 200
+        upload_path = f"/api/v1/business/spaces/{owner.space_id}/appearance/assets"
+        headers = {**owner.headers, "Idempotency-Key": "save-picture", "Content-Type": "image/png"}
+        params = {"crop": '{"mode":"fill","zoom":2}', "expected_revision": 0}
+        saved = web.client.post(upload_path, headers=headers, params=params, content=content.getvalue())
+        assert saved.status_code == 200, saved.text
+        upload = saved.json()["image"]
+        assert fetch_size(upload["rendered_url"]) == (256, 256)
+        replay = web.client.post(upload_path, headers=headers, params=params, content=content.getvalue())
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["revision"] == saved.json()["revision"]
+        stale = web.client.post(upload_path, headers={**headers, "Idempotency-Key": "stale-picture"}, params=params, content=content.getvalue())
+        assert stale.status_code == 409, stale.text
         monkeypatch.setattr(objects, "signed_urls", sign)
         headers = {**web.bob.headers, "X-Business-Grant": web.grant_a}
         editor = web.client.get(path, headers=headers)
@@ -577,7 +566,7 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         access.change_role(owner.space_id, owner.id, web.grant_a, BusinessRole.VIEWER)
         storage_url = os.environ["ARGUS_LOCAL_SUPABASE_URL"] + "/storage/v1/object"
         assert urlsplit(storage_url).hostname in ("localhost", "127.0.0.1")
-        source_path = urlsplit(upload.json()["source_url"]).path.split(
+        source_path = urlsplit(upload["source_url"]).path.split(
             "/profile-images/", 1
         )[1]
         storage_headers = {
@@ -603,7 +592,7 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
             source_available = bool(image.get("source_url"))
             assert source_available is False
             assert signed_source == [False]
-            assert fetch_size(image["rendered_url"]) == (512, 512)
+            assert fetch_size(image["rendered_url"]) == (256, 256)
             assert (image["width"], image["height"]) == (180, 90)
             assert viewer.json()["appearance"] == saved.json()["appearance"]
         access.revoke_grant(owner.space_id, owner.id, web.grant_a)

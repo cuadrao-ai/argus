@@ -5031,7 +5031,7 @@ paths:
       - business
       description: 'Replace the Business logo with the raw picture in the body
 
-        (`Content-Type: image/jpeg`, `image/png` or `image/webp`, at most 5 MiB).
+        (JPEG, PNG, WebP or HEIF, at most 10 MiB).
 
         It is stored as a 256 px WebP square with its metadata dropped.'
       parameters:
@@ -5058,9 +5058,9 @@ paths:
         '403':
           description: '`business_permission_denied`: the live grant does not hold `manage`.'
         '413':
-          description: '`image_too_large`: the picture is over 5 MiB.'
+          description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
         '422':
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
@@ -7527,6 +7527,21 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: crop
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: expected_revision
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
       - name: Idempotency-Key
         in: header
         required: false
@@ -7553,11 +7568,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WorkspaceImageLinks'
+                anyOf:
+                - $ref: '#/components/schemas/BusinessProfile'
+                - $ref: '#/components/schemas/WorkspaceImageLinks'
         '403':
           description: '`business_grant_not_live`: the chosen grant (`X-Business-Grant`) is
             missing, someone else''s, revoked or expired; `business_permission_denied`: the
             live grant does not allow this.'
+        '413':
+          description: '`image_too_large`: the picture is over 10 MiB.'
+        '415':
+          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
+        '409':
+          description: '`business_workspace_stale`: the revision has changed.'
         '422':
           description: Validation Error
           content:
@@ -7584,6 +7607,18 @@ paths:
               type: string
               format: binary
           image/webp:
+            schema:
+              type: string
+              format: binary
+          image/heic:
+            schema:
+              type: string
+              format: binary
+          image/heif:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
             schema:
               type: string
               format: binary
@@ -14498,11 +14533,20 @@ paths:
       - profile
       description: 'Replace the person''s photo with the raw picture in the body
 
-        (`Content-Type: image/jpeg`, `image/png` or `image/webp`, at most 5 MiB,
+        (`Content-Type: image/jpeg`, `image/png`, `image/webp`,
 
-        cropped square by the client). It is stored as a 256 px WebP square with
+        `image/heic` or `image/heif`, at most 10 MiB). It is stored as a 256 px WebP square
+        with
 
         its metadata dropped. The reply is the `GET /me` document.'
+      parameters:
+      - name: crop
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
       responses:
         '200':
           description: Successful Response
@@ -14511,13 +14555,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserResponse'
         '413':
-          description: '`image_too_large`: the picture is over 5 MiB.'
+          description: '`image_too_large`: the picture is over 10 MiB.'
         '415':
-          description: '`image_media_type_unsupported`: not a JPEG, PNG or WebP.'
+          description: '`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF.'
         '422':
           description: '`image_invalid`: not one still picture of at least 64 pixels on each
             side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`,
-            `animated`, `too_many_pixels`).'
+            `animated`, `too_many_pixels`, `invalid_crop`).'
         '503':
           $ref: '#/components/responses/AuthSessionVerificationUnavailable'
         '500':
@@ -14526,6 +14570,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+          image/heic:
+            schema:
+              type: string
+              format: binary
+          image/heif:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
     delete:
       tags:
       - profile

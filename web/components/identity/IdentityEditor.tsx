@@ -5,8 +5,6 @@ import { useTranslation } from "react-i18next";
 import { offeredAvatarThemes } from "@/lib/avatar-theme";
 import {
   DEFAULT_APPEARANCE,
-  loadIdentityImage,
-  renderIdentityImage,
   type IdentityAppearance,
   type IdentityImage,
 } from "@/lib/identity-appearance";
@@ -16,6 +14,7 @@ import {
 } from "@/components/business-app/business-ui";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import pointerAffordances from "@/components/sidebar/pointerAffordances.module.css";
+import { identityUploadError, previewIdentityFile } from "@/lib/identity-upload";
 import { IdentityMark } from "./IdentityMark";
 
 type PublishedAppearance = { appearance: IdentityAppearance; storedImage: IdentityImage | null };
@@ -79,17 +78,15 @@ export default function IdentityEditor({
     setBusy("file");
     setError(null);
     try {
-      const next = await renderIdentityImage({
-        ...(await loadIdentityImage(value)),
-        crop: { mode: business ? "fit" : "fill", zoom: 1, x: 0, y: 0 },
-      });
+      const source = await previewIdentityFile(value);
       if (request === generation.current) {
+        const next: IdentityImage = {
+          kind: "image", source, rendered: source, file: value,
+          crop: { mode: business ? "fit" : "fill", zoom: 1, x: 0, y: 0 },
+        };
         setImage(next);
         choose(next);
       }
-    } catch (e) {
-      if (request === generation.current)
-        setError(e instanceof Error ? e.message : "file_decode");
     } finally {
       if (request === generation.current) setBusy(null);
     }
@@ -110,8 +107,13 @@ export default function IdentityEditor({
       setImage(result ? result.storedImage : next.kind === "image" ? next : null);
       setFeedback("saved");
       if (operation === "remove") uploadRef.current?.focus();
-    } catch {
-      setFeedback(operation);
+    } catch (error) {
+      const refusal = identityUploadError(error);
+      if (refusal) {
+        setDraft(committed);
+        setImage(storedImage);
+        setError(refusal);
+      } else setFeedback(operation);
     } finally {
       setBusy(null);
     }
@@ -284,7 +286,6 @@ export default function IdentityEditor({
           ref={fileRef}
           hidden
           type="file"
-          accept="image/jpeg,image/png,image/webp"
           onChange={(event) => {
             const picked = event.target.files?.[0];
             event.target.value = "";

@@ -97,3 +97,14 @@ def test_a_picture_over_the_pixel_ceiling_is_refused_before_decoding() -> None:
     with pytest.raises(InvalidImage) as refused:
         square_webp(output.getvalue(), "image/png")
     assert refused.value.reason == "too_many_pixels"
+
+
+@pytest.mark.parametrize("media_type", ["image/heic", "image/heif", "application/octet-stream"])
+def test_real_heic_is_accepted(media_type: str):
+    from pillow_heif import from_pillow
+
+    content = io.BytesIO()
+    from_pillow(Image.new("RGB", (128, 96), BLUE)).save(content)
+    stored = _open(square_webp(content.getvalue(), media_type))
+    assert (stored.format, stored.size) == ("WEBP", (256, 256))
+    assert _close_to(stored.getpixel((128, 128)), BLUE)

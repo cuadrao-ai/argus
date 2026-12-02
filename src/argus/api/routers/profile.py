@@ -21,6 +21,9 @@ from argus.api.dependencies import (
 )
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import (
+    IMAGE_UPLOAD_BODY,
+    IMAGE_UPLOAD_REFUSALS,
+    image_crop,
     image_problem,
     picture_urls,
     read_image_upload,
@@ -195,27 +198,30 @@ def _choose_in_memory(user: User, kind: PersonAppearanceKind) -> None:
 
 
 _PHOTO_RESPONSES = {
-    413: {"description": "`image_too_large`: the picture is over 5 MiB."},
-    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG or WebP."},
-    422: {"description": "`image_invalid`: not one still picture of at least 64 pixels on each side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`)."},
+    **IMAGE_UPLOAD_REFUSALS,
+    422: {"description": "`image_invalid`: not one still picture of at least 64 pixels on each side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`, `invalid_crop`)."},
     503: {"description": "`profile_images_unavailable` or `profile_image_storage_unavailable`: pictures cannot be served or saved right now."},
 }
 
 
-@router.put("/me/photo", response_model=UserResponse, responses=_PHOTO_RESPONSES)
+@router.put(
+    "/me/photo", response_model=UserResponse, responses=_PHOTO_RESPONSES,
+    openapi_extra=IMAGE_UPLOAD_BODY,
+)
 async def put_my_photo(
     request: Request,
     user: User = Depends(current_user),  # noqa: B008
+    crop: str | None = None,
 ) -> UserResponse:
     """Replace the person's photo with the raw picture in the body
-    (`Content-Type: image/jpeg`, `image/png` or `image/webp`, at most 5 MiB,
-    cropped square by the client). It is stored as a 256 px WebP square with
+    (`Content-Type: image/jpeg`, `image/png`, `image/webp`,
+    `image/heic` or `image/heif`, at most 10 MiB). It is stored as a 256 px WebP square with
     its metadata dropped. The reply is the `GET /me` document."""
 
     images = require_profile_images(request)
     media_type, content = await read_image_upload(request)
     try:
-        images.replace(person(user.id), content, media_type)
+        images.replace(person(user.id), content, media_type, image_crop(request, crop))
     except InvalidImage as error:
         raise image_problem(request, error) from None
     except ProfileImageStorageUnavailable:

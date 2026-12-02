@@ -3321,16 +3321,17 @@ worker, `429 too_many_requests` with `Retry-After`). No request body.
 
 ## `PUT /me/photo`
 
-Replace the person's profile photo. The body is the picture itself, cropped
-square by the client: `Content-Type: image/jpeg`, `image/png` or `image/webp`
-(case-insensitive), at most 5 MiB, one still image of at least 64 pixels on
-each side and at most 25 million pixels in all. The server
-re-encodes it to a 256 px WebP square and drops every EXIF, GPS, ICC and XMP
-block; a non-square picture is center-cropped. The reply is the `GET /me`
-document with the fresh `photo_url` and `user.appearance_kind: "photo"`. Errors: 415 `image_media_type_unsupported`,
-413 `image_too_large`, 422 `image_invalid` (`context.reason` is `undecodable`,
-`too_small`, `animated` or `too_many_pixels`), or 503
-`profile_images_unavailable` or `profile_image_storage_unavailable`.
+Replace the person's profile photo. The body is the picture bytes: JPEG, PNG,
+WebP, HEIC or HEIF (case-insensitive), at most 10 MiB and 25 million pixels.
+Provide an optional `crop` query parameter as a JSON object with
+`{mode, zoom, x, y}`; when omitted the server uses a centered fill. The server
+requires one still image of at least 64 pixels on each side, applies orientation
+and crop, and saves a 256 px WebP square without EXIF, GPS, ICC or XMP.
+The reply stays the `GET /me` document with the fresh `photo_url` and
+`user.appearance_kind: "photo"`. Errors: 415 `image_media_type_unsupported`,
+413 `image_too_large`, 422 `image_invalid` (see `context.reason`:
+`undecodable`, `too_small`, `animated`, `too_many_pixels` or `invalid_crop`),
+or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
 
 ## `DELETE /me/photo`
 
@@ -9820,21 +9821,25 @@ person starts their space, every route below except POST `/space` answers 404
   fill the larger; zoom multiplies it, and x/y shift by half the absolute remaining
   frame width/height. Appearance null or default resets the saved identity.
   Cancel sends no PATCH and preserves it. Personal photos and invoice logos are separate.
-- POST `/api/v1/business/spaces/{space_id}/appearance/assets` stages an immutable
-  image and requires current `manage` plus `Idempotency-Key`. Body is raw JPEG,
-  PNG or WebP, nonempty and at most 10 MiB. Oversize/type/decode errors are 413/415/422.
-  Decoded images are bounded to 40 million pixels; animations are refused. The
-  server strips metadata and normalizes the source to at most 1280 pixels per side.
-  It returns `{asset_id, width, height, source_url, rendered_url: null}`. Upload alone
-  does not change saved appearance. A later profile PATCH references that asset ID
-  and crop; another Business's asset returns `404 business_image_not_found`.
+- POST `/api/v1/business/spaces/{space_id}/appearance/assets` requires current
+  `manage` and `Idempotency-Key`. Send the picture bytes (JPEG, PNG, WebP, HEIC
+  or HEIF; at most 10 MiB and 25 million pixels) and both query parameters:
+  `expected_revision` and `crop` (JSON as above). The request saves the image
+  and its crop and answers with the current Business profile. A stale revision
+  answers 409 `business_workspace_stale` without changing the saved appearance.
+  With both parameters omitted, the endpoint only stages the asset and answers
+  `{asset_id, width, height, source_url, rendered_url: null}`. A profile PATCH may
+  reference an existing asset to change its crop; a foreign asset answers
+  404 `business_image_not_found`. The server validates file bytes (413 size, 415
+  media type, 422 invalid image or crop), strips metadata, and preserves an
+  uncropped source up to 1280 px per side for later edits.
   Saved image responses include `image: {asset_id, width, height, source_url,
   rendered_url}`. `source_url` is nullable: it is signed only when the actor has
   current canonical `download` permission for this Business. Viewer receives null
   and no source signature is minted; the rendered avatar, dimensions and crop remain
   visible. Owner/Admin/Editor retain source access. These signed URLs last about an
   hour and are response-only; clients
-  never send durable data URLs, paths or signed URLs. Source and 512px render objects
+  never send durable data URLs, paths or signed URLs. Source and 256 px render objects
   use separate immutable keys derived from source bytes and the versioned crop
   recipe, each at most the existing bucket's 1 MiB limit. Stale or unauthorized
   saves do not write render objects. Storage failure is 503, never false save success.
@@ -10255,7 +10260,7 @@ accept path recorded.
   and `/workspace` is a signed URL to the Business's 256 px logo, valid for
   about an hour, or null. PUT `/api/v1/business/logo` replaces it with the
   raw picture in the body (`image/jpeg`, `image/png` or `image/webp`, at most
-  5 MiB, re-encoded to a 256 px WebP square with its metadata dropped;
+  10 MiB, re-encoded to a 256 px WebP square with its metadata dropped;
   transparency is kept) and answers `{id, name, logo_url}` for the Business in
   scope, `name` null while it keeps a default name; DELETE `/api/v1/business/logo` removes it (204, also when absent).
   Both take the grant header like every Business route and are allowed to the

@@ -13,7 +13,7 @@ import ProfileAvatar from "@/components/sidebar/ProfileAvatar";
 import type { ApiUser } from "@/lib/argus-api";
 import { profileAvatarName } from "@/lib/account-profile";
 import { activeProfilePhoto } from "@/lib/account-types";
-import { loadIdentityImage, renderIdentityImage } from "@/lib/identity-appearance";
+import { identityUploadError } from "@/lib/identity-upload";
 import { avatarThemeClassName, avatarThemeStyle, offeredAvatarThemes, type AvatarTheme } from "@/lib/avatar-theme";
 import { removeProfilePhoto, saveProfile, saveProfilePhoto } from "@/lib/profile-writes";
 
@@ -138,8 +138,9 @@ function ProfileDetailsDialogSurface({
     if (theme) setPreviewTheme(theme);
     try {
       await write();
-    } catch {
-      setAppearanceError(t(operation === "color" ? "settings.profile.avatar_theme.save_error" : "identity.save_error"));
+    } catch (error) {
+      const refusal = operation === "upload" ? identityUploadError(error) : null;
+      setAppearanceError(t(refusal ? `identity.${refusal}` : operation === "color" ? "settings.profile.avatar_theme.save_error" : "identity.save_error"));
     } finally {
       setPreviewTheme(null);
       setPending(null);
@@ -178,14 +179,7 @@ function ProfileDetailsDialogSurface({
 
   const upload = (file: File) => {
     if (!profile) return;
-    void writeAppearance("upload", async () => {
-      const image = await renderIdentityImage({
-        ...(await loadIdentityImage(file)),
-        crop: { mode: "fill", zoom: 1, x: 0, y: 0 },
-      });
-      const picture = await fetch(image.rendered).then(response => response.blob());
-      await saveProfilePhoto(picture, profile, onProfileSaved);
-    });
+    void writeAppearance("upload", () => saveProfilePhoto(file, profile, onProfileSaved));
   };
 
   const profileDetails = (
@@ -331,7 +325,6 @@ function ProfileDetailsDialogSurface({
                     ref={fileRef}
                     hidden
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.target.value = "";
