@@ -1,5 +1,6 @@
 import type { i18n as I18n } from "i18next";
 
+import { profileAppearanceChanged } from "./account-profile";
 import { deleteMyPhoto, getMe, patchMe, putMyPhoto, type ApiUser, type ProfilePatch } from "./argus-api";
 import {
   localeForLanguage,
@@ -54,6 +55,10 @@ function holdsPatch(user: ApiUser, patch: ProfilePatch): boolean {
     .every(([field, value]) => saved[field] === value);
 }
 
+const announceAppearance = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(profileAppearanceChanged));
+};
+
 /** Rejects when the account does not hold the patch; `onSaved` hears every save it does. */
 export async function saveProfile(
   patch: ProfilePatch,
@@ -61,11 +66,13 @@ export async function saveProfile(
 ): Promise<void> {
   const user = await serializeProfileRequest(() => patchProfile(patch));
   onSaved(user);
+  if ("appearance_kind" in patch || "avatar_theme" in patch || "display_name" in patch) announceAppearance();
 }
 
 export async function saveProfilePhoto(picture: Blob, account: ApiUser, onSaved: (user: ApiUser) => void) {
   const { user } = await serializeProfileRequest(() => putMyPhoto(picture, account.id));
   onSaved(user);
+  announceAppearance();
 }
 
 export async function removeProfilePhoto(account: ApiUser, onSaved: (user: ApiUser) => void) {
@@ -75,6 +82,7 @@ export async function removeProfilePhoto(account: ApiUser, onSaved: (user: ApiUs
     // profile write is not undone by publishing an older snapshot.
     const { user } = await getMe(account.id);
     onSaved(user);
+    announceAppearance();
   });
 }
 

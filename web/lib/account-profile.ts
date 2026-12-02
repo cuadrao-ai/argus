@@ -14,3 +14,10 @@ export function applyProfileUpdate<T extends { user: ApiUser }>(
 export function greetingNameFor(account: UserResponse | null): string | null {
   return account?.user.preferred_name ?? null;
 }
+
+/** One name input for the account's avatar and editor. */
+export function profileAvatarName(user?: ApiUser | null): string | undefined {
+  return user?.display_name?.trim() || user?.username?.trim() || user?.email?.trim() || undefined;
+}
+
+export const profileAppearanceChanged = "cuadrao-profile-appearance-changed";

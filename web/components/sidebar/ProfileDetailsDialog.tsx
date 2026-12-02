@@ -9,6 +9,7 @@ import { useModalSurface } from "@/components/layout/useModalSurface";
 import ProfileNameFields from "@/components/sidebar/ProfileNameFields";
 import ProfileAvatar from "@/components/sidebar/ProfileAvatar";
 import type { ApiUser } from "@/lib/argus-api";
+import { profileAvatarName } from "@/lib/account-profile";
 import { activeProfilePhoto } from "@/lib/account-types";
 import type { IdentityAppearance, IdentityImage } from "@/lib/identity-appearance";
 import { removeProfilePhoto, saveProfile, saveProfilePhoto } from "@/lib/profile-writes";
@@ -135,8 +136,9 @@ function ProfileDetailsDialogSurface({
   const removeImage = async () => {
     if (!profile) return;
     const session = imageSession.current;
-    await removeProfilePhoto(profile, onProfileSaved);
-    if (imageSession.current === session) hideEditor();
+    let updated = profile;
+    await removeProfilePhoto(profile, (user) => { updated = user; onProfileSaved(user); });
+    if (imageSession.current === session) return { appearance: personAppearance(updated), storedImage: personImage(updated) };
   };
 
   const profileDetails = (
@@ -205,7 +207,7 @@ function ProfileDetailsDialogSurface({
               <IdentityEditor
                 saved={saved}
                 storedImage={storedImage}
-                name={profile.display_name ?? profile.email ?? ""}
+                name={profileAvatarName(profile) ?? ""}
                 onSave={saveImage}
                 onRemove={removeImage}
                 previewDetails={profileDetails}

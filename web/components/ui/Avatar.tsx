@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { User } from "lucide-react";
+import { useInlineIdentityImage } from "@/components/identity/useInlineIdentityImage";
 import { personAvatarAppearance, type AvatarTheme } from "@/lib/avatar-theme";
 
 export type AvatarSize = 24 | 32 | 40 | 56;
@@ -34,14 +35,15 @@ export function Avatar({ name, src, size = 32, status = null, className = "", te
   testId?: string;
   theme?: AvatarTheme;
 }) {
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<string | null>(null);
+  const inline = useInlineIdentityImage(src);
   const initials = initialsOf(name);
   const appearance = personAvatarAppearance(name, theme);
   const pending = status === "pending";
   const base = `relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-medium leading-none ${SIZE[size]} ${className}`;
-  if (src && !broken) {
+  if (inline && inline !== broken) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" aria-hidden="true" data-testid={testId} onError={() => setBroken(true)} className={`${base} object-cover`} />;
+    return <img src={inline} alt="" aria-hidden="true" data-testid={testId} onError={() => setBroken(inline)} className={`${base} object-cover`} />;
   }
   return (
     <span

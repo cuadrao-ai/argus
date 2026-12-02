@@ -625,13 +625,16 @@ test("the person editor can delete a stored photo while the saved color is selec
   const oldAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   const photo = "https://example.test/person.webp";
-  const original = { id: "person-1", display_name: "Ana Peña", email: "ana@example.test", avatar_theme: "plum", photo_url: null };
+  const original = { id: "person-1", display_name: "Carla Reyes", email: "ana@example.test", avatar_theme: "plum", photo_url: null };
   let appearance = { ...original, appearance_kind: "color" };
   let stored: string | null = null;
+  let releaseRemove: (() => void) | undefined;
+  let refuseRemove = true;
   const requests: string[][] = [];
   const saved: unknown[] = [];
   globalThis.fetch = async (url, init) => {
     if (String(url).startsWith("data:")) return oldFetch(url, init);
+    if (String(url) === photo) return new Response("bytes", { headers: { "Content-Type": "image/webp" } });
     if (String(url).endsWith("/me")) {
       if (init?.method === "PATCH") {
         const patch = JSON.parse(String(init.body));
@@ -647,6 +650,8 @@ test("the person editor can delete a stored photo while the saved color is selec
       appearance.appearance_kind = "photo";
       return Response.json({ user: appearance, photo_url: stored });
     }
+    await new Promise<void>(resolve => { releaseRemove = resolve; });
+    if (refuseRemove) return Response.json({ title: "Photo removal failed" }, { status: 503 });
     stored = null;
     appearance.appearance_kind = "color";
     return new Response(null, { status: 204 });
@@ -666,7 +671,9 @@ test("the person editor can delete a stored photo while the saved color is selec
     page = await mountNode(<Screen />);
     const button = (label: string) => [...document.querySelectorAll("button")].find(node =>
       node.getAttribute("aria-label") === label || node.textContent === label);
+    assert.equal(button("Cambiar imagen")?.textContent, "CR");
     await page.act(async () => button("Cambiar imagen")?.click());
+    assert.equal(document.querySelector('[data-testid="identity-preview"]')?.textContent, "CR");
     const input = document.querySelector<HTMLInputElement>('[data-testid="identity-editor"] input[type="file"]');
     assert.equal(Boolean(input), true);
     Object.defineProperty(input!, "files", { configurable: true, value: [logo()] });
@@ -682,11 +689,13 @@ test("the person editor can delete a stored photo while the saved color is selec
     assert.equal(stored, photo);
     assert.equal(appearance.avatar_theme, "teal");
     const tile = document.querySelector<HTMLButtonElement>('[data-testid="identity-upload"]');
-    assert.equal(tile?.querySelector("img")?.getAttribute("src"), photo);
+    await settle(page);
+    assert.match(tile?.querySelector("img")?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
     await page.act(async () => tile?.click());
     await page.act(async () => button("Guardar foto")?.click());
     assert.deepEqual(requests.at(-1), ["PATCH", "photo"]);
-    assert.equal(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src"), photo);
+    await settle(page);
+    assert.match(document.querySelector('[data-testid="identity-preview"] img')?.getAttribute("src") ?? "", /^data:image\/webp;base64,/);
     await page.act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Esmeralda"]')?.click());
     await page.act(async () => button("Guardar foto")?.click());
     assert.equal(appearance.appearance_kind, "color");
@@ -696,7 +705,16 @@ test("the person editor can delete a stored photo while the saved color is selec
     assert.equal(remove.classList.contains("invisible"), false);
     assert.equal(remove.disabled, false);
     await page.act(async () => remove.click());
-    assert.deepEqual(requests.slice(-2).map(([method]) => method), ["PATCH", "DELETE"]);
+    assert.equal(button("Guardando…")?.getAttribute("aria-busy"), "true");
+    assert.equal(Boolean(button("Guardando…")?.querySelector("svg")), true);
+    await page.act(async () => releaseRemove?.());
+    assert.equal(document.querySelector('#argus-avatar-theme-drawer [role="alert"]')?.textContent?.includes("Reintentar"), true);
+    refuseRemove = false;
+    await page.act(async () => button("Reintentar")?.click());
+    await page.act(async () => releaseRemove?.());
+    assert.equal(document.querySelector('#argus-avatar-theme-drawer [role="status"]')?.textContent, "Guardado");
+    assert.equal(Boolean(document.querySelector('[data-testid="identity-upload"] img')), false);
+    assert.deepEqual(requests.slice(-2).map(([method]) => method), ["DELETE", "DELETE"]);
     assert.deepEqual(saved, [photo, photo, photo, photo, null]);
     assert.equal(appearance.avatar_theme, "teal");
   } finally {

@@ -18,6 +18,9 @@ import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import pointerAffordances from "@/components/sidebar/pointerAffordances.module.css";
 import { IdentityMark } from "./IdentityMark";
 
+type PublishedAppearance = { appearance: IdentityAppearance; storedImage: IdentityImage | null };
+type Write = "save" | "remove";
+
 const PREVIEW_SIZE = 160;
 const SELECTED_RING =
   "outline outline-2 outline-offset-2 outline-[var(--cuadrao-green)]";
@@ -40,8 +43,8 @@ export default function IdentityEditor({
   name: string;
   business?: boolean;
   onBack?: () => void;
-  onSave: (appearance: IdentityAppearance) => void | Promise<{ appearance: IdentityAppearance; storedImage: IdentityImage | null } | void>;
-  onRemove?: () => Promise<void>;
+  onSave: (appearance: IdentityAppearance) => void | Promise<PublishedAppearance | void>;
+  onRemove?: () => Promise<PublishedAppearance | void>;
   beforeTiles?: React.ReactNode;
   previewDetails?: React.ReactNode;
 }) {
@@ -91,45 +94,41 @@ export default function IdentityEditor({
       if (request === generation.current) setBusy(null);
     }
   };
-  const save = async () => {
-    if (busy || !dirty) return;
-    setBusy("save");
+  const cleared = () => business ? DEFAULT_APPEARANCE : committed.kind === "avatar"
+    ? committed
+    : { kind: "avatar", token: "ocean", mark: "initials" } as const;
+  const write = async (operation: Write) => {
+    if (busy || (operation === "save" ? !dirty : !onRemove || !storedImage)) return;
+    setBusy(operation);
     setError(null);
     setFeedback(null);
     try {
-      const result = await onSave(draft);
-      const next = result ? result.appearance : draft;
+      const result = await (operation === "save" ? onSave(draft) : onRemove?.());
+      const next = result ? result.appearance : operation === "save" ? draft : cleared();
       setCommitted(next);
       setDraft(next);
       setImage(result ? result.storedImage : next.kind === "image" ? next : null);
       setFeedback("saved");
+      if (operation === "remove") uploadRef.current?.focus();
     } catch {
-      setFeedback("save");
+      setFeedback(operation);
     } finally {
       setBusy(null);
     }
   };
-  const remove = async () => {
+  const remove = () => {
     if (busy) return;
     if (onRemove && storedImage) {
-      setBusy("remove");
-      setError(null);
-      setFeedback(null);
-      try {
-        await onRemove();
-      } catch {
-        setFeedback("remove");
-        return;
-      } finally {
-        setBusy(null);
-      }
+      void write("remove");
+    } else {
+      setImage(null);
+      choose(cleared());
+      uploadRef.current?.focus();
     }
-    setImage(null);
-    choose(business ? DEFAULT_APPEARANCE : committed.kind === "avatar" ? committed : { kind: "avatar", token: "ocean", mark: "initials" });
-    uploadRef.current?.focus();
   };
   const failed = !error && (feedback === "save" || feedback === "remove");
   const saving = busy === "save";
+  const removing = busy === "remove";
   const selected = draft.kind === "avatar" ? draft.token : draft.kind;
   const imageSelected = draft.kind === "image";
   const restoresImage = image !== null && !imageSelected;
@@ -198,10 +197,12 @@ export default function IdentityEditor({
           <button
             type="button"
             disabled={busy !== null}
+            aria-busy={removing || undefined}
             className={`${quietButtonClass} ${business ? "self-center" : "self-start"} ${business && draft.kind !== "image" ? "invisible" : ""}`}
-            onClick={() => void remove()}
+            onClick={remove}
           >
-            {t("identity.remove")}
+            {removing ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
+            {t(removing ? "identity.working" : "identity.remove")}
           </button>
         ) : null}
       </div>
@@ -297,7 +298,7 @@ export default function IdentityEditor({
           aria-busy={saving || undefined}
           disabled={busy !== null || !dirty}
           className={`${primaryButtonClass} h-12 w-full rounded-item`}
-          onClick={() => void save()}
+          onClick={() => void write("save")}
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
           {t(saving ? "identity.working" : business ? "identity.save_image" : "identity.save_photo")}
@@ -316,7 +317,7 @@ export default function IdentityEditor({
             <AlertCircle className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <p>{t("identity.save_error")}</p>
-              <button type="button" disabled={!failed || busy !== null} className={`${quietButtonClass} -ml-1`} onClick={() => void (feedback === "remove" ? remove() : save())}>
+              <button type="button" disabled={!failed || busy !== null} className={`${quietButtonClass} -ml-1`} onClick={() => void write(feedback === "remove" ? "remove" : "save")}>
                 {t("common.retry")}
               </button>
             </div>

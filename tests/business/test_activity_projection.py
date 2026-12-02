@@ -455,6 +455,8 @@ def test_the_item_carries_the_live_name_and_only_the_promised_fields():
         "kind": "member",
         "id": ACTOR_KEY,
         "membership": "current",
+        "avatar_theme": None,
+        "photo_url": None,
     }
     assert dumped["object"] == {
         "kind": "draft",
