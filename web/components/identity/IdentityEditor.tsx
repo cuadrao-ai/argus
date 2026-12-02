@@ -26,6 +26,7 @@ const FOCUSED_RADIO_RING =
 
 export default function IdentityEditor({
   saved,
+  storedImage = saved.kind === "image" ? saved : null,
   name,
   business = false,
   onBack,
@@ -35,6 +36,7 @@ export default function IdentityEditor({
   previewDetails,
 }: {
   saved: IdentityAppearance;
+  storedImage?: IdentityImage | null;
   name: string;
   business?: boolean;
   onBack?: () => void;
@@ -48,9 +50,7 @@ export default function IdentityEditor({
   const [draft, setDraft] = useState<IdentityAppearance>(
     saved.kind === "avatar" ? { ...saved, mark: "initials" } : saved,
   );
-  const [image, setImage] = useState<IdentityImage | null>(
-    saved.kind === "image" ? saved : null,
-  );
+  const [image, setImage] = useState(storedImage);
   const [busy, setBusy] = useState<"file" | "save" | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +101,7 @@ export default function IdentityEditor({
   };
   const remove = async () => {
     if (busy) return;
-    if (onRemove && saved.kind === "image") {
+    if (onRemove && storedImage) {
       setBusy("save");
       setError(null);
       try {

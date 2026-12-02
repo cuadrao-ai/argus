@@ -729,6 +729,7 @@ def test_over_http_a_page_shows_only_what_the_feed_promises(people, business, au
                 "kind",
                 "id",
                 "membership",
+                "avatar_theme",
                 "photo_url",
             }
             assert item["object"] is None or set(item["object"]) == {
@@ -942,17 +943,17 @@ def test_over_http_actor_photo_follows_the_access_list_seen_rule(
     access = PostgresAccessStore(authority.pool)
     with _activity_http(business, authority) as (client, acting_as):
 
-        def photo() -> str | None:
+        def appearance() -> tuple[str | None, str | None]:
             response = client.get("/business/activity")
             assert response.status_code == 200
             return next(
-                row["actor"]["photo_url"]
+                (row["actor"]["photo_url"], row["actor"]["avatar_theme"])
                 for row in response.json()["items"]
                 if row["action"] == "review_draft"
             )
 
         acting_as(viewer)
-        assert photo() is None
+        assert appearance() == (None, None)
         assert not next(
             g for g in access.list(business, owner).grants if g.grantee_id == editor
         ).seen
@@ -960,7 +961,15 @@ def test_over_http_actor_photo_follows_the_access_list_seen_rule(
         assert next(
             g for g in access.list(business, owner).grants if g.grantee_id == editor
         ).seen
-        assert photo() == expected
+        assert appearance() == (expected, "ocean")
+
+        with Connection.connect(shared.DSN) as db:
+            db.execute(
+                "update public.profiles set appearance_kind='color', avatar_theme='plum' where id=%s",
+                (editor,),
+            )
+        assert appearance() == (None, "plum")
+        assert images.url(person(editor)) == expected
 
         with Connection.connect(shared.DSN) as db:
             db.execute(
@@ -968,6 +977,6 @@ def test_over_http_actor_photo_follows_the_access_list_seen_rule(
                 (grant,),
             )
             db.commit()
-        assert photo() is None
+        assert appearance() == (None, None)
         acting_as(people["stranger"])
         assert client.get("/business/activity").status_code in (403, 404)

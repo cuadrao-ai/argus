@@ -3892,6 +3892,14 @@ custodian by then, so its logo stays with it. The day-30 purge erases
 with the graph intact, and holds while a logo row exists without picture
 storage.
 
+`20261201235550_person_appearance_kind.sql` adds server-managed
+`profiles.appearance_kind` (`color` or `photo`) to the existing profile row,
+without adding client grants. Existing profiles with photo rows keep their photo
+selected; other profiles default to color. The choice is independent of the
+stored asset: the profile patch changes the choice without deleting a photo.
+Photo upload selects the asset and deletion returns to the saved color; each
+change to the photo row and profile choice shares one database transaction.
+
 ### Business receipt reading consent and attention
 
 `20261014130000_business_receipt_reading_activity.sql` adds server-only `business_receipt_reading_consents`. Each generation records the Business, consenting member, scope version, displayed disclosure, disclosed configured route and accepted time. Revocation ends that generation. `20261103040226_business_receipt_reading_scope_2.sql` widens the scope check from 1 to 1 or 2 and changes no row. `20261109070949_business_receipt_reading_scope_3.sql` widens it to 1, 2 or 3 and changes no row; scope 3 names invoices, receipts and PDFs. `SCOPE_VERSION` in `src/argus/domain/business/receipt_consent.py` names the current scope. The stored scope version, route and disclosure record what the member accepted. Reading stays enabled across model, gateway, scope version and disclosure changes until that generation is revoked. An accepted transfer revokes the existing generation. A member with `approve` can enable reading again. The generation also ends if the consenting member loses approval authority. The stored `owner_id` identifies the consenting person. `business_receipt_consent_commands` records every scoped enable, no-op and disable key/hash under the owner lock. Replays cannot override later choices. Existing channel-specific consent does not backfill it. DocumentDraft JSON captures `business_reading_consent_id` at capture or explicit backlog/recovery queue. Dispatch and result use validate the same active generation and original grant through the shared Business consent store. Completion holds the consent row lock through its transaction and rechecks before commit; current model, gateway and scope do not invalidate the recorded permission.

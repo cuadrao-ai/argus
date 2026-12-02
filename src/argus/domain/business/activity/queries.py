@@ -45,6 +45,7 @@ from argus.domain.business.contracts.activity import (
 )
 from argus.domain.business.people import people, person_label
 from argus.domain.business.reporting_query import CALENDAR
+from argus.domain.profile_images.appearance import PersonAppearance
 
 
 class InvalidCursor(ValueError):
@@ -216,7 +217,7 @@ def read_activity(
     limit: PageSize,
     filters: ActivityFilters | None = None,
     before: Cursor | None = None,
-    person_photos: Callable[[Connection, list[str]], Mapping[str, str | None]]
+    appearances: Callable[[Connection, list[str]], Mapping[str, PersonAppearance]]
     | None = None,
 ) -> ActivityPage:
     filters = filters or ActivityFilters()
@@ -246,8 +247,8 @@ def read_activity(
             else:
                 items, more = read.page(before, limit)
                 last = items[-1] if more else None
-            if person_photos is not None:
-                items = read.with_photos(items, person_photos)
+            if appearances is not None:
+                items = read.with_appearances(items, appearances)
     return ActivityPage(
         items=items,
         next_cursor=None if last is None else encode_cursor(last, filters),
@@ -275,10 +276,10 @@ class _Read:
 
     person_ids: dict[str, str] = field(default_factory=dict)
 
-    def with_photos(
+    def with_appearances(
         self,
         items: tuple[ActivityItem, ...],
-        picture_urls: Callable[[Connection, list[str]], Mapping[str, str | None]],
+        read_appearances: Callable[[Connection, list[str]], Mapping[str, PersonAppearance]],
     ) -> tuple[ActivityItem, ...]:
         def person_id(item: ActivityItem) -> str | None:
             actor = item.actor
@@ -300,12 +301,12 @@ class _Read:
         visible = seen_access_person_ids(grants)
         if not visible:
             return items
-        photos = picture_urls(self.cursor.connection, visible)
+        appearances = read_appearances(self.cursor.connection, visible)
         return tuple(
             item.model_copy(
-                update={"actor": item.actor.model_copy(update={"photo_url": url})}
+                update={"actor": item.actor.model_copy(update=appearance)}
             )
-            if (url := photos.get(person_id(item)))
+            if (appearance := appearances.get(person_id(item)))
             else item
             for item in items
         )

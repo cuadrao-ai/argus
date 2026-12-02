@@ -604,14 +604,30 @@ test("the opened person editor sends photo bytes and removal to the account rout
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   const photo = "https://example.test/person.webp";
   const original = { id: "person-1", display_name: "Ana Peña", email: "ana@example.test", avatar_theme: "plum", photo_url: null };
+  let appearance = { ...original, appearance_kind: "color" };
+  let stored: string | null = null;
   const requests: string[][] = [];
   const saved: unknown[] = [];
   globalThis.fetch = async (url, init) => {
     if (String(url).startsWith("data:")) return oldFetch(url, init);
-    if (String(url).endsWith("/me")) return Response.json({ user: original, photo_url: null });
+    if (String(url).endsWith("/me")) {
+      if (init?.method === "PATCH") {
+        const patch = JSON.parse(String(init.body));
+        requests.push(["PATCH", patch.appearance_kind]);
+        appearance = { ...appearance, ...patch };
+      }
+      return Response.json({ user: appearance, photo_url: stored });
+    }
     assert.equal(String(url).endsWith("/me/photo"), true);
     requests.push([init?.method ?? "", new Headers(init?.headers).get("content-type") ?? ""]);
-    return init?.method === "PUT" ? Response.json({ user: original, photo_url: photo }) : new Response(null, { status: 204 });
+    if (init?.method === "PUT") {
+      stored = photo;
+      appearance.appearance_kind = "photo";
+      return Response.json({ user: appearance, photo_url: stored });
+    }
+    stored = null;
+    appearance.appearance_kind = "color";
+    return new Response(null, { status: 204 });
   };
   const stub = stubImageDecoder(120, 120);
   const noop = () => {};
@@ -636,10 +652,24 @@ test("the opened person editor sends photo bytes and removal to the account rout
     await page.act(async () => button("Guardar foto")?.click());
     assert.deepEqual(requests, [["PUT", "image/webp"]]);
     assert.deepEqual(saved, [photo]);
-    if (!button("Quitar imagen")) await page.act(async () => button("Cambiar imagen")?.click());
+    await page.act(async () => button("Cambiar imagen")?.click());
+    await page.act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Esmeralda"]')?.click());
+    await page.act(async () => button("Guardar foto")?.click());
+    assert.deepEqual(requests, [["PUT", "image/webp"], ["PATCH", "color"]]);
+    assert.equal(document.querySelector(`img[src="${photo}"]`)?.getAttribute("src") ?? null, null);
+    assert.equal(stored, photo);
+    assert.equal(appearance.avatar_theme, "teal");
+    await page.act(async () => button("Cambiar imagen")?.click());
+    const tile = document.querySelector<HTMLButtonElement>('[data-testid="identity-upload"]');
+    assert.equal(tile?.querySelector("img")?.getAttribute("src"), photo);
+    await page.act(async () => tile?.click());
+    await page.act(async () => button("Guardar foto")?.click());
+    assert.deepEqual(requests.at(-1), ["PATCH", "photo"]);
+    assert.equal(document.querySelector(`img[src="${photo}"]`)?.getAttribute("src"), photo);
+    await page.act(async () => button("Cambiar imagen")?.click());
     await page.act(async () => button("Quitar imagen")?.click());
-    assert.deepEqual(requests.map(([method]) => method), ["PUT", "DELETE"]);
-    assert.deepEqual(saved, [photo, null]);
+    assert.deepEqual(requests.map(([method]) => method), ["PUT", "PATCH", "PATCH", "DELETE"]);
+    assert.deepEqual(saved, [photo, photo, photo, null]);
   } finally {
     if (page) {
       await page.act(async () => page!.root.unmount());

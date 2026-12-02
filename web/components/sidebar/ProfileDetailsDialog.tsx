@@ -9,7 +9,8 @@ import { useModalSurface } from "@/components/layout/useModalSurface";
 import ProfileNameFields from "@/components/sidebar/ProfileNameFields";
 import ProfileAvatar from "@/components/sidebar/ProfileAvatar";
 import type { ApiUser } from "@/lib/argus-api";
-import type { IdentityAppearance } from "@/lib/identity-appearance";
+import { activeProfilePhoto } from "@/lib/account-types";
+import type { IdentityAppearance, IdentityImage } from "@/lib/identity-appearance";
 import { removeProfilePhoto, saveProfile, saveProfilePhoto } from "@/lib/profile-writes";
 
 /* The Profile dialog. ProfileMenu owns every value it renders; the layer
@@ -101,18 +102,25 @@ function ProfileDetailsDialogSurface({
   });
 
   const photo = profile?.photo_url;
-  const saved: IdentityAppearance = photo
+  const storedImage: IdentityImage | null = photo
     ? { kind: "image", source: photo, rendered: photo, width: 256, height: 256, crop: { mode: "fill", zoom: 1, x: 0, y: 0 } }
+    : null;
+  const saved: IdentityAppearance = activeProfilePhoto(profile) && storedImage
+    ? storedImage
     : { kind: "avatar", token: profile?.avatar_theme ?? "ocean", mark: "initials" };
 
   const saveImage = async (appearance: IdentityAppearance) => {
     if (!profile) return;
     const session = imageSession.current;
     if (appearance.kind === "image") {
-      const picture = await fetch(appearance.rendered).then(response => response.blob());
-      await saveProfilePhoto(picture, profile, onProfileSaved);
+      if (appearance.rendered === photo) {
+        await saveProfile({ appearance_kind: "photo" }, onProfileSaved);
+      } else {
+        const picture = await fetch(appearance.rendered).then(response => response.blob());
+        await saveProfilePhoto(picture, profile, onProfileSaved);
+      }
     } else if (appearance.kind === "avatar") {
-      await saveProfile({ avatar_theme: appearance.token }, onProfileSaved);
+      await saveProfile({ appearance_kind: "color", avatar_theme: appearance.token }, onProfileSaved);
     }
     if (imageSession.current === session) hideEditor();
   };
@@ -188,6 +196,7 @@ function ProfileDetailsDialogSurface({
             <div id="argus-avatar-theme-drawer">
               <IdentityEditor
                 saved={saved}
+                storedImage={storedImage}
                 name={profile.display_name ?? profile.email ?? ""}
                 onSave={saveImage}
                 onRemove={removeImage}

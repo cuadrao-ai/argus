@@ -2919,6 +2919,7 @@ Retrieve the current authenticated user profile and preferences.
     "display_name": "Alex",
     "language": "en",
     "locale": "en-US",
+    "appearance_kind": "photo",
     "avatar_theme": "ocean",
     "country": "MX",
     "currency_override": null,
@@ -2937,8 +2938,11 @@ Retrieve the current authenticated user profile and preferences.
 }
 ```
 
-`photo_url` is a signed URL to the person's 256 px profile photo, valid for
-about an hour, or null without one. Re-read `/me` for a fresh one.
+`user.appearance_kind` is the saved presentation: `photo` or `color`.
+`photo_url` is a signed URL to the person's stored 256 px photo, even when
+color is selected, or null without one. Re-read `/me` for a fresh URL, valid
+for about an hour. If the selected photo cannot be served, show initials
+with the saved `avatar_theme`.
 
 ## `GET /me/usage`
 
@@ -3015,6 +3019,7 @@ Update profile preferences. Partial update semantics are supported.
   "preferred_name": "Alex",
   "language": "es",
   "locale": "es-419",
+  "appearance_kind": "color",
   "avatar_theme": "plum",
   "country": "DO",
   "currency_override": "USD",
@@ -3040,6 +3045,9 @@ Update profile preferences. Partial update semantics are supported.
 - `preferred_name` is bounded at 40 characters; longer values return 422. An
   empty or whitespace-only value clears it rather than storing a blank name.
   Omitting it leaves it untouched, so editing another preference cannot wipe it.
+- `appearance_kind` accepts `photo` or `color`. Saving `color` keeps the
+  stored photo selectable in the editor. Selecting `photo` again does not
+  re-upload it.
 - `avatar_theme` accepts only `ocean`, `plum`, `teal`, `ember`, `gold`,
   `indigo`, or `slate`; it cannot be `null`, and invalid values return 422.
 - `country` accepts an officially assigned ISO 3166-1 alpha-2 code in any
@@ -3319,14 +3327,14 @@ square by the client: `Content-Type: image/jpeg`, `image/png` or `image/webp`
 each side and at most 25 million pixels in all. The server
 re-encodes it to a 256 px WebP square and drops every EXIF, GPS, ICC and XMP
 block; a non-square picture is center-cropped. The reply is the `GET /me`
-document with the fresh `photo_url`. Errors: 415 `image_media_type_unsupported`,
+document with the fresh `photo_url` and `user.appearance_kind: "photo"`. Errors: 415 `image_media_type_unsupported`,
 413 `image_too_large`, 422 `image_invalid` (`context.reason` is `undecodable`,
 `too_small`, `animated` or `too_many_pixels`), or 503
 `profile_images_unavailable` or `profile_image_storage_unavailable`.
 
 ## `DELETE /me/photo`
 
-Remove the person's profile photo. 204, also when there is none.
+Remove the person's profile photo and select their saved color. 204, also when there is no photo.
 
 ## Runtime Language Contract
 - User input may arrive in any supported language, currently English or Spanish (Latin America).
@@ -9195,7 +9203,7 @@ changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|nul
 `id` is an opaque, stable string per row. `occurred_at` is the row's server
 timestamp.
 
-`actor` is `{display_name, email, shown_as, kind, id, membership, photo_url}`, or `null` when the
+`actor` is `{display_name, email, shown_as, kind, id, membership, avatar_theme, photo_url}`, or `null` when the
 source recorded no actor at all, or names an account with no profile and no
 departure record (the client shows "Actor no registrado"; no row says who when
 the record does not). Every row names its person live for the reader, as the
@@ -9212,8 +9220,9 @@ an account id or an email; every `extractor` row of a Business shares one `id`.
 grant history exists (the extractor, an erased account).
 `photo_url` is an expiring picture URL for a person visible under the same
 live, seen-grant rule as the access list (the viewer also sees their own).
-When that rule does not allow the picture, or no picture can be served, it is
-`null`. Automated and erased actors have no photo.
+The actor's `avatar_theme` comes through the same rule. The photo URL is
+`null` when the rule does not allow it, the person selected color, or no
+photo can be served. Automated and erased actors have no person appearance.
 
 `action` is a closed enum of the ledger's own action names (`review_draft`,
 `approve_expense`, `approve_income`, `approve_refund`, `capture_note`,

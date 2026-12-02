@@ -28,6 +28,7 @@ import { currentViewportBand } from "./responsive-layout";
 import {
   runActionIdempotencyKey,
 } from "./usage-allowance";
+import type { PersonAppearanceKind } from "./account-types";
 import type { AvatarTheme } from "./avatar-theme";
 import {
   displayResultActionLabel,
@@ -598,6 +599,7 @@ export type ProfilePatch = {
   display_name?: string;
   /** Empty clears it, which is how a user opts out of being addressed by name. */
   preferred_name?: string | null;
+  appearance_kind?: PersonAppearanceKind;
   avatar_theme?: AvatarTheme;
   /** ISO 3166-1 alpha-2; null clears it, and a user with none sends no location. */
   country?: string | null;

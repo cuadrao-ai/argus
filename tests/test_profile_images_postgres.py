@@ -89,6 +89,43 @@ def test_no_client_role_reads_or_writes_the_rows(users, table: str, role: str) -
                 )
 
 
+def test_person_photo_write_selects_the_photo_and_remove_returns_to_the_saved_color(pool, users):
+    store = PostgresProfileImageStore(pool)
+    owner = users["owner"]
+    assert store.person_choices([owner]) == {owner: ("color", "ocean")}
+
+    store.save("person", owner, "a" * 64)
+    assert store.person_choices([owner]) == {owner: ("photo", "ocean")}
+
+    with pool.connection() as db:
+        db.execute(
+            "update public.profiles set appearance_kind='color', avatar_theme='plum' where id=%s",
+            (owner,),
+        )
+    assert store.get_many("person", [owner])[owner].sha256 == "a" * 64
+    assert store.person_choices([owner]) == {owner: ("color", "plum")}
+    store.save("person", owner, "b" * 64)
+    assert store.person_choices([owner]) == {owner: ("photo", "plum")}
+    assert store.delete("person", owner)
+    assert store.person_choices([owner]) == {owner: ("color", "plum")}
+    assert store.get_many("person", [owner]) == {}
+
+
+def test_person_appearance_kind_is_only_read_and_written_through_the_server(users):
+    with psycopg.connect(DSN) as db, db.transaction():
+        db.execute("set local role authenticated")
+        db.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (f'{{"sub": "{users["owner"]}", "role": "authenticated"}}',),
+        )
+        for statement in (
+            "select appearance_kind from public.profiles where id = %s",
+            "update public.profiles set appearance_kind = 'photo' where id = %s",
+        ):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), db.transaction():
+                db.execute(statement, (users["owner"],))
+
+
 def test_rows_are_replaced_in_place_and_go_with_their_user_or_space(pool, users) -> None:
     store = PostgresProfileImageStore(pool)
     owner = users["owner"]
@@ -125,6 +162,8 @@ def test_rows_are_replaced_in_place_and_go_with_their_user_or_space(pool, users)
 
 @pytest.mark.skipif(not LOCAL_STORAGE, reason="Local Supabase Storage required")
 def test_a_picture_round_trips_through_the_bucket_and_its_signed_url(pool, users) -> None:
+    from tests.local_supabase_support import local_supabase_gateway
+
     owner = users["owner"]
     images = ProfileImages(PostgresProfileImageStore(pool), _objects(), url_ttl_seconds=120)
     subject = person(owner)
@@ -147,6 +186,17 @@ def test_a_picture_round_trips_through_the_bucket_and_its_signed_url(pool, users
         assert replaced is not None and replaced != url
         again = httpx.get(replaced, timeout=10)
         assert again.status_code == 200 and again.content != served.content
+
+        gateway = local_supabase_gateway()
+        saved = gateway.update_user(owner, {"appearance_kind": "color", "avatar_theme": "plum"})
+        assert saved.appearance_kind == "color"
+        assert gateway.get_user(user_id=owner).avatar_theme == "plum"
+        assert images.person_appearances([owner]) == {
+            owner: {"avatar_theme": "plum", "photo_url": None},
+        }
+        assert httpx.get(images.url(subject), timeout=10).content == again.content
+        gateway.update_user(owner, {"appearance_kind": "photo"})
+        assert images.person_appearances([owner])[owner]["photo_url"]
 
         images.remove(subject)
         assert images.url(subject) is None

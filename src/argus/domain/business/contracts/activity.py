@@ -18,6 +18,7 @@ from argus.domain.business.contracts.authority import (
 )
 from argus.domain.business.contracts.facts import Contract
 from argus.domain.business.roles import BusinessRole
+from argus.domain.profile_images.appearance import AvatarTheme
 
 ActivityAction = Literal[
     "review_draft",
@@ -104,6 +105,7 @@ class ActivityActor(Contract):
     id: ActorId | None = None
     membership: Membership | None = None
 
+    avatar_theme: AvatarTheme | None = None
     photo_url: str | None = None
 
     @model_validator(mode="after")
