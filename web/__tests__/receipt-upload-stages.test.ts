@@ -94,7 +94,30 @@ test("identical bytes under two names are one saved document, in every count and
   assert.deepEqual(batch.savedReceipts.map((receipt) => receipt.id), ["a", "b"], "first order, once each");
   assert.equal(batch.savedReceipts[0].replayed, undefined, "the first answer for a document is the one kept");
   assert.equal(uploadSummaryText(t, batch, "panel"), 'business.intake.summary_saved{"count":2}');
-  assert.equal(uploadSummaryText(t, batch, "island"), 'business.intake.chip_saved{"count":2}');
+  assert.equal(uploadSummaryText(t, batch, "island", queue.savedInRun(null)), 'business.intake.chip_saved{"count":2}');
+});
+
+test("a run counts receipts by Business across upload targets, not by panel row", async () => {
+  const { queue, attempts } = heldQueue();
+  queue.add([file("first.txt")], limits, "inbox", null, null, "grant-a");
+  queue.add([file("other.txt")], limits, "inbox", null, null, "grant-b");
+  queue.add([file("replay.txt")], limits, "composer", "conversation", null, "grant-a");
+  const run = queue.save("inbox", false);
+  attempts[0].finish(savedReceipt("shared"));
+  await settle(() => attempts.length === 2);
+  queue.clearSettled("inbox", "grant-a");
+  attempts[1].finish(savedReceipt("other"));
+  await settle(() => attempts.length === 3);
+  attempts[2].finish(savedReceipt("shared", { replayed: true }));
+  await run;
+  assert.deepEqual([queue.savedInRun("grant-a"), queue.savedInRun("grant-b"), queue.savedInRun(null)], [1, 1, 0]);
+  await queue.save("inbox", false);
+  assert.deepEqual([queue.savedInRun("grant-a"), queue.savedInRun("grant-b")], [1, 1], "a no-op is not a new run");
+  queue.add([file("next.txt")], limits, "inbox", null, null, "grant-a");
+  const next = queue.save("inbox", false);
+  attempts[3].finish(savedReceipt("next"));
+  await next;
+  assert.deepEqual([queue.savedInRun("grant-a"), queue.savedInRun("grant-b")], [1, 0], "old rows cannot supply a run count");
 });
 
 test("a file the upload limit makes send again starts over with no number, not at the share of the attempt that was refused", async () => {
@@ -172,14 +195,14 @@ test("the panel and island share progress, and only the panel lists the full sum
   const view = () => uploadBatchView(queue.snapshot(), queue.retryWaiting);
   assert.equal(view().busy, true);
   assert.equal(uploadSummaryText(t, view(), "panel"), 'business.intake.uploading_progress{"position":1,"total":2}');
-  assert.equal(uploadSummaryText(t, view(), "island"), 'business.intake.island_uploading{"position":1,"total":2}');
+  assert.equal(uploadSummaryText(t, view(), "island", queue.savedInRun(null)), 'business.intake.island_uploading{"position":1,"total":2}');
   attempts[0].finish(savedReceipt("a"));
   await settle(() => attempts.length === 2);
   attempts[1].fail(new TypeError("Failed to fetch"));
   await settle(() => !queue.uploading);
   assert.equal(view().busy, false, "a stopped file that nobody retried is not busy");
   assert.equal(uploadSummaryText(t, view(), "panel"), 'business.intake.summary_saved{"count":1} · business.intake.summary_failed{"count":1}');
-  assert.equal(uploadSummaryText(t, view(), "island"), 'business.intake.summary_failed{"count":1}');
+  assert.equal(uploadSummaryText(t, view(), "island", queue.savedInRun(null)), 'business.intake.summary_failed{"count":1}');
 });
 
 test("the time left is said in round words, and not at all before there is an honest rate", () => {

@@ -32,6 +32,7 @@ from argus.domain.business.fiscal_identity import (
     ncf_type,
     normalized_ncf,
     normalized_taxpayer_id,
+    valid_foreign_id,
 )
 
 
@@ -128,6 +129,35 @@ def is_debit(record: FiscalRecord) -> bool:
     return debit_note(fact_value(record, "ecf") or fact_value(record, "ncf"))
 
 
+def sale_credit_original(
+    record: FiscalRecord, originals: dict[str, FiscalRecord]
+) -> FiscalRecord | None:
+    """The original sale the 607 validator uses for a credit note."""
+    from argus.domain.business.dgii_line import confirmed_declaration
+
+    declaration = confirmed_declaration(record)
+    if not isinstance(declaration, SalesDeclaration) or not is_credit(record):
+        return None
+    modified = normalized_ncf(declaration.modified_ncf)
+    return next(
+        (
+            item
+            for item in originals.values()
+            if direction(item.document_type) is SALE
+            and not is_credit(item)
+            and normalized_ncf(fact_value(item, "ncf")) == modified
+        ),
+        None,
+    )
+
+
+def sale_client_basis(
+    original: FiscalRecord | None,
+) -> tuple[str | None, str] | None:
+    """The original sale's fiscal inputs for the common buyer rule."""
+    return (fact_value(original, "ncf"), original.amount) if original else None
+
+
 def record_issues(
     record: FiscalRecord,
     originals: dict[str, FiscalRecord],
@@ -212,25 +242,9 @@ def record_issues(
     }
     if isinstance(declaration, PurchaseDeclaration):
         optional.update(REQUIRED_ZERO_606)
-    original_sale = (
-        next(
-            (
-                item
-                for item in originals.values()
-                if direction(item.document_type) is SALE
-                and not is_credit(item)
-                and normalized_ncf(fact_value(item, "ncf"))
-                == normalized_ncf(declaration.modified_ncf)
-            ),
-            None,
-        )
-        if isinstance(declaration, SalesDeclaration) and is_credit(record)
-        else None
-    )
-    consumption = isinstance(declaration, SalesDeclaration) and (
-        not client_required(ncf, record.amount)
-        or original_sale is not None
-        and not client_required(fact_value(original_sale, "ncf"), original_sale.amount)
+    original_sale = sale_credit_original(record, originals)
+    consumption = isinstance(declaration, SalesDeclaration) and not client_required(
+        ncf, record.amount, original_sale=sale_client_basis(original_sale)
     )
     if isinstance(declaration, SalesDeclaration) and is_credit(record):
         optional.update(PAYMENT_BUCKETS)
@@ -254,10 +268,7 @@ def record_issues(
             and not any(c in "123456789" for c in identity)
         ):
             issue("fiscal_identity_required", "rnc")
-        elif (
-            declaration.id_type == "3"
-            and re.fullmatch(r"[A-Z0-9]{1,11}", identity) is None
-        ):
+        elif declaration.id_type == "3" and not valid_foreign_id(identity):
             issue("fiscal_identity_required", "rnc")
     values = declaration.model_dump()
     for name in ("itbis_perceived", "income_perceived"):

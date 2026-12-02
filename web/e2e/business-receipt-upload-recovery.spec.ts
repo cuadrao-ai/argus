@@ -8,7 +8,7 @@ async function openIntake(page: Page, reading = false) {
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
   const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: reading } });
   const attempts: { key: string; consent: string | undefined; bytes: Buffer; documentType?: string }[] = [];
-  const state: { status: number; limitOnce?: string } = { status: 422 };
+  const state: { status: number; limitOnce?: string; beforeReply?: (filename: string) => Promise<void> } = { status: 422 };
   await page.route("**/api/v1/business/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.split("/business/")[1];
@@ -23,6 +23,7 @@ async function openIntake(page: Page, reading = false) {
         state.limitOnce = undefined;
         return route.fulfill({ status: 429, headers: { "Retry-After": "2", "Access-Control-Expose-Headers": "Retry-After" }, json: { code: "document_rate_limited", detail: "Wait before uploading another document." } });
       }
+      await state.beforeReply?.(filename);
       if (state.status === 201) return route.fulfill({ status: 201, json: { id: `receipt-${attempts.length}`, channel: "web", filename, media_type: "image/jpeg", size_bytes: 1, received_at: "2026-10-19T12:00:00Z", status: "saved", error_code: null, attention: null, preparable: true, enterable: true, expense_id: null, merchant: null, occurred_on: null, amount: null, currency: null, category_id: null, account_id: null } });
       return route.fulfill({ status: state.status, json: { code: state.status === 415 ? "document_media_type_unsupported" : "invalid_document", detail: "PRIVATE_VALIDATION_DETAIL" } });
     }
@@ -78,6 +79,36 @@ for (const width of [1280, 390]) {
       await expect.poll(() => attempts.length).toBe(3);
       expect(attempts[2].key).not.toBe(attempts[0].key);
       expect(attempts[2].bytes.toString()).toBe("synthetic fixture");
+    });
+
+    test("the island counts all thirteen files after the upload panel closes twice", async ({ page }, testInfo) => {
+      const { dialog, attempts, state } = await openIntake(page);
+      state.status = 201;
+      const held = new Map<number, () => void>();
+      const gates = new Map([3, 13].map(index => [`run-${index}.jpg`, new Promise<void>(resolve => held.set(index, resolve))]));
+      state.beforeReply = async filename => { await gates.get(filename); };
+      const files = Array.from({ length: 13 }, (_, index) => ({
+        name: `run-${index + 1}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(`synthetic receipt ${index + 1}`),
+      }));
+      await dialog.locator('input[type="file"]').first().setInputFiles(files);
+      const island = page.getByTestId("receipt-upload-island");
+      try {
+        await expect.poll(() => attempts.length).toBe(3);
+        await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
+        await expect.poll(() => island.getAttribute("aria-label")).toBe("Subiendo 3 de 13");
+        await island.click();
+        await expect(dialog.getByTestId("receipt-upload-saved-fold")).toHaveCount(0);
+        held.get(3)!();
+
+        await expect.poll(() => attempts.length).toBe(13);
+        await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
+        await expect.poll(() => island.getAttribute("aria-label")).toBe("Subiendo 13 de 13");
+        held.get(13)!();
+        await expect.poll(() => island.getAttribute("aria-label")).toBe("13 subidos");
+        await page.screenshot({ path: testInfo.outputPath(`receipt-upload-whole-run-${width}.png`) });
+      } finally {
+        for (const release of held.values()) release();
+      }
     });
 
     test("nine files under the upload limit wait it out, show their place and all save", async ({ page }, testInfo) => {
