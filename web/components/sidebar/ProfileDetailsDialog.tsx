@@ -281,7 +281,7 @@ function ProfileDetailsDialogSurface({
                     <ChevronUp className="h-3.5 w-3.5 text-black/35 dark:text-white/35" aria-hidden="true" />
                   </button>
                   <div
-                    className="grid grid-cols-8 place-items-center gap-y-2 sm:grid-cols-7"
+                    className="grid grid-cols-5 place-items-center gap-y-2 sm:grid-cols-7"
                     role="radiogroup"
                     aria-busy={pending !== null || undefined}
                     aria-label={t("settings.profile.avatar_theme.label")}
@@ -304,9 +304,9 @@ function ProfileDetailsDialogSurface({
                             onClick={() => chooseAppearance(choice, true)}
                             onKeyDown={(event) => navigateChoices(event, index)}
                             tabIndex={focusChoice === choice ? 0 : -1}
-                            className={`col-span-2 flex h-11 w-11 items-center justify-center rounded-full outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-black/30 dark:focus-visible:ring-white/50 sm:col-span-1 ${
+                            className={`flex h-11 w-11 items-center justify-center rounded-full outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-black/30 dark:focus-visible:ring-white/50 ${
                               pending ? "cursor-wait opacity-60" : ""
-                            } ${index === 4 ? "col-start-2 sm:col-auto" : ""}`}
+                            }`}
                           >
                             <span
                               className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[var(--segment-thumb-border)] text-[12px] font-bold ${
