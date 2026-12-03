@@ -63,6 +63,7 @@ from argus.domain.ingestion.documents.store import InMemoryDocumentStore
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.owner_scope import BusinessSpace
+from argus.llm.openrouter_transport import IncompleteAnswer
 from faker import Faker
 from loguru import logger
 
@@ -96,6 +97,9 @@ TRANSIENT = [
     pytest.param(lambda: httpx.RemoteProtocolError("cut"), 1, id="interrupted answer"),
     pytest.param(
         lambda: httpx.ReadTimeout("slow"), PROVIDER_CALLS_PER_READ, id="timeout"
+    ),
+    pytest.param(
+        lambda: IncompleteAnswer("error"), PROVIDER_CALLS_PER_READ, id="broken-off answer"
     ),
 ]
 
@@ -465,6 +469,9 @@ async def test_a_missing_model_or_key_fails_fast_and_alerts_us(
         (status(400), "permanent"),
         (status(404), "permanent"),
         (ValueError("Incomplete document response"), "permanent"),
+        (IncompleteAnswer("error"), "transient"),
+        (IncompleteAnswer("length"), "permanent"),
+        (IncompleteAnswer("content_filter"), "permanent"),
         (DocumentExtractionError("unsupported_media_type"), "permanent"),
         (DocumentServiceError("document_source_unavailable"), "permanent"),
         (DocumentServiceError("document_source_changed"), "permanent"),
