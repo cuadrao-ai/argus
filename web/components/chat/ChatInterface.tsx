@@ -54,7 +54,7 @@ import {
 } from "@/lib/argus-api";
 import { activeProfilePhoto } from "@/lib/account-types";
 import { profileAvatarName } from "@/lib/account-profile";
-import { endSessionKeepingSurface, type LogoutOptions } from "@/lib/account-deletion-api";
+import type { LogoutOptions } from "@/lib/account-deletion-api";
 import type { KeyboardDeleteRequest } from "@/lib/keyboard-shortcuts";
 import { commitShellLanguage } from "@/lib/language-features";
 import { leaveSession } from "@/lib/logout-flow";
@@ -1692,11 +1692,10 @@ function ChatInterfaceContent() {
   // ── Action routing ─────────────────────────────────────────────────────────
 
   const handleLogout = async (options: LogoutOptions = {}) => {
-    if (options.afterAccountDeletion) return endSessionKeepingSurface(accountBoundary);
     await leaveSession({
       boundary: accountBoundary,
       currentUserId: account?.user.id ?? null,
-      signOut: () => (options.sessionEnded ? Promise.resolve(null) : logoutFromApi()),
+      signOut: logoutFromApi,
       clearLocalState: () => {
         requestSessions.synchronizeAccountScope(null);
         dailyCap.clear();
@@ -1705,7 +1704,7 @@ function ChatInterfaceContent() {
       },
       navigate: (href) => { window.location.href = href; },
       businessBuild: true,
-      accountDeleted: Boolean(options.sessionEnded),
+      accountDeleted: options.accountDeleted,
     });
   };
 

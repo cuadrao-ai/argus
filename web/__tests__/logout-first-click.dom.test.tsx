@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, describe, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { leaveSession, resetLeavingSession, signedOutLanding, signOutPhase, subscribeSignOutPhase } from "@/lib/logout-flow";
+import { endedSurface, leaveEndedElsewhere, leaveSession, resetLeavingSession, signedOutLanding, signOutPhase, subscribeSignOutPhase, type LeaveSessionDeps } from "@/lib/logout-flow";
+import { openOverlayEntries, recordOverlayEntry, resetOverlayEntries } from "@/lib/overlay-history";
 
 // A real DOM: the Log out control is clicked once and the flow runs from that click.
 beforeAll(() => {
@@ -15,7 +16,7 @@ afterAll(async () => {
 
 type Log = string[];
 
-async function mount(options: { businessBuild: boolean; revocation?: "complete" | "failed"; throws?: boolean; cookieSync?: "cleared" | "failed"; accountDeleted?: boolean }) {
+async function mount(options: { businessBuild: boolean; revocation?: "complete" | "failed"; throws?: boolean; cookieSync?: "cleared" | "failed"; accountDeleted?: LeaveSessionDeps["accountDeleted"] }) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const log: Log = [];
@@ -60,13 +61,15 @@ describe("logout on the first click", () => {
     await page.act(async () => page.root.unmount());
   });
 
-  test("Done after account deletion lands on the landing page on a Business build too, never on a Business login", async () => {
-    const page = await mount({ businessBuild: true, accountDeleted: true });
-    await page.clickOnce();
-    assert.deepEqual(page.log, ["beginConversion", "signOut", "clear", "navigate:/"]);
-    assert.equal(signedOutLanding(true, true), "/");
-    await page.act(async () => page.root.unmount());
-  });
+  for (const answer of [{ revocation: "complete" }, { revocation: "failed" }, { cookieSync: "failed" }, { throws: true }] as const) {
+    test(`a deleted account with no answer on screen lands on the landing page on a Business build too, whatever the sign-out says (${JSON.stringify(answer)})`, async () => {
+      const page = await mount({ businessBuild: true, accountDeleted: { confirmation: null }, ...answer });
+      await page.clickOnce();
+      assert.deepEqual(page.log, ["beginConversion", "signOut", "clear", "navigate:/"]);
+      assert.equal(signedOutLanding(true, true), "/");
+      await page.act(async () => page.root.unmount());
+    });
+  }
 
   test("a failed revocation stays signed in and says so", async () => {
     const page = await mount({ businessBuild: true, revocation: "failed" });
@@ -155,7 +158,7 @@ describe("logout on the first click", () => {
 
 describe("the sign-out phase", () => {
   type Outcome = { revocation: "complete" | "failed"; cookieSync: "cleared" | "failed" };
-  function attempt(log: Log) {
+  function attempt(log: Log, accountDeleted?: LeaveSessionDeps["accountDeleted"]) {
     const signedOut = Promise.withResolvers<Outcome>();
     const left = leaveSession({
       boundary: { beginConversion: () => log.push("beginConversion"), finishConversion: () => log.push("finishConversion") },
@@ -164,8 +167,16 @@ describe("the sign-out phase", () => {
       clearLocalState: () => log.push("clear"),
       navigate: (href) => log.push(`navigate:${href}`),
       businessBuild: true,
+      accountDeleted,
     });
     return { left, answer: signedOut.resolve };
+  }
+  const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** A deleted account whose confirmation is on screen: what the screen draws, and its way out. */
+  function deletedWithConfirmation(log: Log) {
+    let close = () => {};
+    const flight = attempt(log, { confirmation: (leave) => { close = leave; return "Tu cuenta está eliminada."; } });
+    return { ...flight, close: () => close() };
   }
 
   test("a subscriber hears leaving at the tap, before any sign-out step runs, and it holds until the browser has left", async () => {
@@ -198,6 +209,98 @@ describe("the sign-out phase", () => {
       assert.equal(await second.left, "left");
       assert.deepEqual(log, ["phase:leaving", "beginConversion", "signOut", "clear", "navigate:/?auth=login"]);
     } finally { unsubscribe(); }
+  });
+
+  for (const answer of [{ revocation: "complete", cookieSync: "cleared" }, { revocation: "failed", cookieSync: "failed" }] as const) {
+    test(`a deleted account's confirmation goes up before any sign-out step runs and holds until the person closes it (sign-out ${answer.revocation})`, async () => {
+      resetLeavingSession();
+      const log: Log = [];
+      const unsubscribe = subscribeSignOutPhase(() => log.push(`phase:${signOutPhase()}`));
+      try {
+        assert.equal(endedSurface(), null);
+        const deleted = deletedWithConfirmation(log);
+        assert.deepEqual(log, ["phase:ended", "beginConversion", "signOut"]);
+        assert.equal(endedSurface(), "Tu cuenta está eliminada.");
+        deleted.answer(answer);
+        await turn();
+        assert.deepEqual(log, ["phase:ended", "beginConversion", "signOut", "clear"]);
+        assert.equal(signOutPhase(), "ended");
+        deleted.close();
+        deleted.close();
+        assert.equal(await deleted.left, "left");
+        assert.deepEqual(log, ["phase:ended", "beginConversion", "signOut", "clear", "phase:leaving", "navigate:/"]);
+      } finally { unsubscribe(); }
+    });
+  }
+
+  test("closing the confirmation before the sign-out answers shows the way out at once and leaves when it answers", async () => {
+    resetLeavingSession();
+    const log: Log = [];
+    const unsubscribe = subscribeSignOutPhase(() => log.push(`phase:${signOutPhase()}`));
+    try {
+      const deleted = deletedWithConfirmation(log);
+      endedSurface();
+      deleted.close();
+      await turn();
+      assert.deepEqual(log, ["phase:ended", "beginConversion", "signOut", "phase:leaving"]);
+      deleted.answer({ revocation: "complete", cookieSync: "cleared" });
+      assert.equal(await deleted.left, "left");
+      assert.deepEqual(log, ["phase:ended", "beginConversion", "signOut", "phase:leaving", "clear", "navigate:/"]);
+    } finally { unsubscribe(); }
+  });
+
+  test("a session that ended somewhere else takes the surface down first and leaves once", () => {
+    resetLeavingSession();
+    const log: Log = [];
+    const unsubscribe = subscribeSignOutPhase(() => log.push(`phase:${signOutPhase()}`));
+    try {
+      leaveEndedElsewhere(() => log.push("leave"));
+      leaveEndedElsewhere(() => log.push("leave"));
+      assert.deepEqual(log, ["phase:leaving", "leave"]);
+    } finally { unsubscribe(); }
+  });
+
+  test("while the session ends here, an ending heard from elsewhere leaves the way out alone", async () => {
+    resetLeavingSession();
+    const log: Log = [];
+    const signingOut = attempt(log);
+    leaveEndedElsewhere(() => log.push("leave"));
+    signingOut.answer({ revocation: "failed", cookieSync: "cleared" });
+    await signingOut.left;
+    const deleted = deletedWithConfirmation(log);
+    endedSurface();
+    leaveEndedElsewhere(() => log.push("leave"));
+    assert.equal(log.includes("leave"), false);
+    deleted.answer({ revocation: "complete", cookieSync: "cleared" });
+    deleted.close();
+    await deleted.left;
+  });
+
+  test("a failed sign-out is over: a session that then ends somewhere else leaves", async () => {
+    resetLeavingSession();
+    const log: Log = [];
+    const signingOut = attempt(log);
+    signingOut.answer({ revocation: "failed", cookieSync: "cleared" });
+    await signingOut.left;
+    leaveEndedElsewhere(() => log.push("leave"));
+    assert.equal(log.at(-1), "leave");
+    assert.equal(signOutPhase(), "leaving");
+  });
+
+  test("every way out claims the open overlays' history entries, so a closing overlay cannot step back over it", async () => {
+    resetLeavingSession();
+    resetOverlayEntries();
+    try {
+      recordOverlayEntry("ajustes");
+      leaveEndedElsewhere(() => assert.deepEqual(openOverlayEntries(), []));
+      resetLeavingSession();
+      const log: Log = [];
+      const signingOut = attempt(log);
+      recordOverlayEntry("ajustes");
+      signingOut.answer({ revocation: "complete", cookieSync: "cleared" });
+      await signingOut.left;
+      assert.deepEqual(openOverlayEntries(), []);
+    } finally { resetOverlayEntries(); }
   });
 
   test("a screen that stopped listening hears nothing more", async () => {

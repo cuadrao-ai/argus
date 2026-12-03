@@ -127,8 +127,9 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /**
  * A signed-in Business tab, watched from the moment its session ends here:
  * every Business request, every watched text the screen paints, every
- * navigation, and whether the server sign-out finished. Both sign-out answers
- * are slow, so a workspace that stays mounted has time to show itself.
+ * navigation the tab starts out of /biz, and whether the server sign-out
+ * finished. Both sign-out answers are slow, so a workspace that stays mounted
+ * has time to show itself.
  */
 async function businessTabThatEnds(page: Page, context: BrowserContext, baseURL: string, spaces: (typeof ownBusiness)[], shown: typeof ownBusiness, providerSignOut: "answers" | "fails" = "answers") {
   const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
@@ -139,7 +140,8 @@ async function businessTabThatEnds(page: Page, context: BrowserContext, baseURL:
   page.on("requestfailed", request => { if (new URL(request.url()).pathname === "/api/v1/auth/logout") ending.logout = `aborted: ${request.failure()?.errorText}`; });
   page.on("request", request => {
     const softNavigation = request.headers()["rsc"] !== undefined || request.url().includes("_rsc=");
-    if (ending.started && (request.isNavigationRequest() || softNavigation)) ending.navigations.push(new URL(request.url()).pathname + new URL(request.url()).search);
+    const startedByTab = !request.redirectedFrom() && (request.isNavigationRequest() || softNavigation);
+    if (ending.started && startedByTab && new URL(page.url()).pathname === "/biz") ending.navigations.push(new URL(request.url()).pathname + new URL(request.url()).search);
   });
   await page.exposeFunction("sessionEndingStarted", () => { ending.started = true; });
   await page.exposeFunction("sessionEndingSaw", (text: string) => { if (!ending.seen.includes(text)) ending.seen.push(text); });
@@ -224,7 +226,6 @@ test("deleting the account keeps its answer on screen, signed out, and leaves on
   await expect(page.getByText(ownBusiness.name, { exact: true })).toHaveCount(0);
   await page.getByTestId("settings-window-close").click();
   await page.waitForURL(url => url.pathname === "/");
-  await expect.soft(page).toHaveURL(/\/$/);
   await expect.soft(page.getByText("Tu sesión terminó")).toHaveCount(0);
   expect.soft(ending.navigations).toEqual(["/"]);
 });
@@ -243,13 +244,21 @@ test("a failed sign-out brings the workspace back and says so once", async ({ pa
   expect.soft(ending.navigations).toEqual([]);
 });
 
-test("a session that ended somewhere else takes the workspace down and opens sign-in once", async ({ page, context, baseURL }) => {
+for (const open of ["the workspace", "Ajustes"] as const) {
+test(`a session that ended somewhere else with ${open} open takes it down and opens sign-in once`, async ({ page, context, baseURL }) => {
   const ending = await businessTabThatEnds(page, context, baseURL!, [ownBusiness], ownBusiness);
   await page.route(url => url.pathname === "/", async route => { await pause(1200); await route.continue(); });
+  if (open === "Ajustes") {
+    await page.getByRole("button", { name: "Ajustes" }).click();
+    await page.getByTestId("profile-menu-settings").click();
+    await expect(page.getByTestId("settings-window")).toBeVisible();
+  }
   expect(await watchScreen(page, ["No pudimos cargar"], false)).toEqual([]);
   ending.started = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.waitForURL(url => url.pathname === "/");
   await expect.soft(page).toHaveURL(/notice=session_ended/);
   expect.soft(ending.seen).toEqual([]);
-  expect.soft(ending.navigations.filter(path => path.startsWith("/?"))).toEqual(["/?return_to=%2Fbiz&auth=login&notice=session_ended"]);
+  expect.soft(ending.navigations).toEqual(["/?return_to=%2Fbiz&auth=login&notice=session_ended"]);
 });
+}

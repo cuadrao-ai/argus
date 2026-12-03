@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { endedSurface } from "@/lib/logout-flow";
 import { useSignOutPhase } from "@/lib/use-sign-out-phase";
 import { getSupabaseClient } from "@/lib/supabase-client";
 import { closedGrantToShow, setChosenGrant, synchronizeBusinessAccount } from "@/lib/business-grant";
@@ -83,6 +84,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
     return () => { stop(); controller.abort(); };
   }, [discoverDirectory, checkSession, recovery, session, owner, attempt, openBusiness]);
   if (signOut === "leaving") return <FullscreenLoading />;
+  if (signOut === "ended") return endedSurface();
   if (checkSession && session.kind !== "same-owner") {
     if (session.kind === "pending") return <FullscreenLoading />;
     return <SessionRecoveryScreen state={session.kind} busy={session.busy} onRetry={recovery.retry} continueDisabled={session.kind === "different-owner" && !session.canContinue} onContinue={() => recovery.continueTo(() => window.location.replace("/biz"))} />;

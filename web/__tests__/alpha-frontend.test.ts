@@ -2738,11 +2738,11 @@ describe("Argus Alpha frontend contract", () => {
     expect(logoutHandler).toContain("clearActiveConversationPointer()");
     expect(logoutHandler).not.toContain("resetToEmptyChatSurface()");
     expect(logoutHandler).not.toContain("router.");
-    expect(flow).toContain('result?.revocation === "failed"');
+    expect(flow).toContain('result.revocation === "failed"');
     expect(flow.indexOf('return "failed"')).toBeLessThan(flow.indexOf("deps.clearLocalState()"));
     expect(flow).toContain("finishConversion(deps.currentUserId)");
     expect(flow.indexOf("deps.clearLocalState()")).toBeLessThan(
-      flow.indexOf("deps.navigate(signedOutLanding(deps.businessBuild, deps.accountDeleted))"),
+      flow.indexOf("deps.navigate(signedOutLanding(deps.businessBuild, Boolean(deps.accountDeleted)))"),
     );
     const closedHome = readFileSync(join(root, "components/status/BusinessClosedNotice.tsx"), "utf-8");
     expect(closedHome).toContain('useSignOutPhase() === "failed"');
