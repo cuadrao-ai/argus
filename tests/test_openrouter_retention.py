@@ -5,6 +5,8 @@ import json
 import httpx
 import pytest
 from argus.llm import openrouter
+from faker import Faker
+from loguru import logger
 from pydantic import BaseModel
 
 
@@ -159,6 +161,44 @@ async def test_reasoning_retry_keeps_retention_policy(configured, monkeypatch, m
     assert len(requests) == 2
     assert "reasoning" not in requests[1]
     assert all(body["provider"] == openrouter.openrouter_provider_policy() for body in requests)
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("first_status", [400, 200])
+@pytest.mark.asyncio
+async def test_a_resend_without_reasoning_logs_one_warning(configured, monkeypatch, mode, first_status):
+    """The resend patches around a refused request, so it says when it fires.
+    The line names the task and model, never the request or the key."""
+    fake = Faker()
+    model = f"openai/{fake.word()}"
+    secret_text = fake.sentence()
+    requests = []
+    def respond(request):
+        requests.append(json.loads(request.content))
+        if len(requests) == 1 and first_status == 400:
+            return httpx.Response(400, json={"error": {"code": 400, "message": "Unsupported reasoning parameter"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"answer":"ok"}'}}]})
+    transport = httpx.MockTransport(respond)
+    client = httpx.Client(transport=transport) if mode == "sync" else httpx.AsyncClient(transport=transport)
+    monkeypatch.setattr(openrouter.httpx, "Client" if mode == "sync" else "AsyncClient", lambda **kwargs: client)
+    warnings = []
+    sink = logger.add(lambda message: warnings.append(message.record), level="WARNING")
+    try:
+        args = dict(task="interpretation", messages=[{"role": "user", "content": secret_text}], model_name=model, schema_model=Result, schema_name="Result")
+        result = openrouter.invoke_openrouter_json_schema_sync(**args) if mode == "sync" else await openrouter.invoke_openrouter_json_schema(**args)
+    finally:
+        logger.remove(sink)
+    assert result.answer == "ok"
+    assert "reasoning" in requests[0]
+    resent = [record for record in warnings if record["message"].startswith("openrouter_resent_without_reasoning")]
+    if first_status == 200:
+        assert len(requests) == 1 and resent == []
+        return
+    assert len(requests) == 2 and "reasoning" not in requests[1]
+    [line] = resent
+    assert line["extra"] == {"task": "interpretation", "model": model, "status": 400}
+    assert "task=interpretation" in line["message"] and f"model={model}" in line["message"]
+    assert secret_text not in str(line) and "synthetic-test-key" not in str(line)
 
 
 @pytest.mark.parametrize("status", [200, 404])

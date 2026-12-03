@@ -568,6 +568,7 @@ def _profile() -> dict:
         "max_tokens": profile.max_tokens,
         "timeout_seconds": timeout,
         "max_retries": profile.max_retries,
+        "reasoning_effort": profile.reasoning_effort,
     }
 
 

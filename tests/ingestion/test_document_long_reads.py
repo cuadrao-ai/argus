@@ -59,17 +59,28 @@ def _page() -> bytes:
 
 
 class Answer:
-    """One provider answer with made-up usage."""
+    """One provider answer with made-up usage. ``reasoning_tokens`` None is
+    a provider that reports no reasoning count."""
 
     def __init__(self, finish_reason: str | None) -> None:
         self.finish_reason = finish_reason
         self.prompt_tokens = fake.random_int(5000, 9000)
         self.completion_tokens = fake.random_int(200, 16000)
+        self.reasoning_tokens: int | None = fake.random_int(0, 4000)
         self.cost = fake.random_int(1000, 90000) / 1_000_000
         whole = json.dumps(observation("250.50"))
         self.content = whole if finish_reason == "stop" else whole[: len(whole) // 2]
 
     def body(self) -> dict[str, object]:
+        usage: dict[str, object] = {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "cost": self.cost,
+        }
+        if self.reasoning_tokens is not None:
+            usage["completion_tokens_details"] = {
+                "reasoning_tokens": self.reasoning_tokens
+            }
         return {
             "choices": [
                 {
@@ -77,11 +88,7 @@ class Answer:
                     "message": {"content": self.content},
                 }
             ],
-            "usage": {
-                "prompt_tokens": self.prompt_tokens,
-                "completion_tokens": self.completion_tokens,
-                "cost": self.cost,
-            },
+            "usage": usage,
         }
 
 
@@ -415,6 +422,7 @@ FIELDS = {
     "finish_reason",
     "prompt_tokens",
     "completion_tokens",
+    "reasoning_tokens",
     "cost_usd",
     "duration_ms",
     "retry_in_s",
@@ -454,13 +462,21 @@ FAILED_TAKES = [
         (retries.FAILED, "permanent", False),
         id="wrong answer",
     ),
-    pytest.param(lambda: [400], (retries.FAILED, "permanent", False), id="400"),
+    pytest.param(
+        lambda: [400, 400],
+        (retries.FAILED, "permanent", False),
+        id="400, then 400 on the resend without reasoning",
+    ),
 ]
 
 
 def _spent(calls: list[object], field: str) -> float | int | None:
     """What the calls that came back with usage reported, added up."""
-    known = [getattr(call, field) for call in calls if isinstance(call, Answer)]
+    known = [
+        getattr(call, field)
+        for call in calls
+        if isinstance(call, Answer) and getattr(call, field) is not None
+    ]
     return sum(known) if known else None
 
 
@@ -473,6 +489,7 @@ def _assert_logs_its_calls(logged: dict, connection: str, calls: list[object]) -
     )
     assert logged["prompt_tokens"] == _spent(calls, "prompt_tokens")
     assert logged["completion_tokens"] == _spent(calls, "completion_tokens")
+    assert logged["reasoning_tokens"] == _spent(calls, "reasoning_tokens")
     assert logged["cost_usd"] == _spent(calls, "cost")
     assert isinstance(logged["duration_ms"], int) and logged["duration_ms"] >= 0
 
@@ -589,6 +606,30 @@ async def test_a_read_that_succeeds_logs_how_its_answer_ended_and_what_it_cost(
     )
     assert isinstance(logged["duration_ms"], int) and logged["duration_ms"] >= 0
     assert _named(events, "document_read_failed") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reported",
+    [None, 0, fake.random_int(1, 4000)],
+    ids=["not reported", "zero", "counted"],
+)
+async def test_a_read_logs_the_reasoning_tokens_its_provider_reported(
+    rig, wire, events, reported
+):
+    """The count comes from the call's usage: 0 stays 0, and a provider that
+    reports no count logs none."""
+    whole = Answer("stop")
+    whole.reasoning_tokens = reported
+    wire(whole)
+    connection = await rig.queued()
+
+    assert await rig.take() == "prepared"
+
+    [succeeded] = _named(events, "document_read_succeeded")
+    assert succeeded["extra"]["connection_id"] == connection
+    assert succeeded["extra"]["reasoning_tokens"] == reported
+    assert f"reasoning_tokens={reported}" in succeeded["message"]
 
 
 @pytest.mark.asyncio
