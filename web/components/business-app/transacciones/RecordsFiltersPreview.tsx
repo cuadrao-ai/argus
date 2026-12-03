@@ -67,7 +67,7 @@ export default function RecordsFiltersPreview({ options, value: filters, onChang
     return filters.expense_type.map((value) => value === "missing" ? t("business.dossier.standing.missing") : t(`business.dgii.option.category.${value}`, { defaultValue: catalogues?.expense_types.find((choice) => choice.code === value)?.label ?? value })).join(", ");
   };
   return <>
-    <FilterPanel ref={panel} count={active.length}>{(opening) => <FilterEditor opening={opening} offered={offered} family={family} catalogues={catalogues} initial={filters} apply={setFilters} />}</FilterPanel>
+    <FilterPanel ref={panel} count={active.length} height={320}>{(opening) => <FilterEditor opening={opening} offered={offered} family={family} catalogues={catalogues} initial={filters} apply={setFilters} />}</FilterPanel>
     <div className={styles.toolbarOptions}>{options}</div>
     <div className={styles.chips} data-testid="records-preview-filter-chips">{active.map((group) => <button key={group} type="button" className={styles.chip} aria-label={group === "amount" ? undefined : word("remove") + " " + chipLabel(group)} aria-haspopup={group === "amount" ? "dialog" : undefined} onClick={(event) => group === "amount" ? panel.current?.open(event.currentTarget, "amount") : setFilters({ ...filters, [group]: emptyPreviewFilters(filters.amount.currency)[group] })}><span>{`${chipLabel(group)}${group === "fiscal_data" ? ": " : " · "}${valueLabel(group)}`}</span>{group !== "amount" ? <X size={14} aria-hidden="true" /> : null}</button>)}{canClear ? <button type="button" className={styles.clear} onClick={() => setFilters(emptyPreviewFilters(filters.amount.currency))}>{t("business.transactions.layout.clear")}</button> : null}</div>
   </>;

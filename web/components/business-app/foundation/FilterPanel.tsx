@@ -17,10 +17,12 @@ export type FilterOpening<K extends string> = { phone: boolean; section?: K; clo
 export type FilterPanelHandle<K extends string> = { open: (anchor: HTMLButtonElement, section: K) => void };
 
 const POPOVER_WIDTH = 660;
-const POPOVER_HEIGHT = 405;
 
-/** The Filtros trigger and where its editor opens: a popover on desktop, a full sheet below desktop. */
-export function FilterPanel<K extends string>({ count, ref, children }: { count: number; ref?: Ref<FilterPanelHandle<K>>; children: (opening: FilterOpening<K>) => ReactNode }) {
+/**
+ * The Filtros trigger and where its editor opens: a popover on desktop, a full sheet below desktop.
+ * `height` is the room the screen keeps under the trigger; with less room the popover opens higher.
+ */
+export function FilterPanel<K extends string>({ count, height, ref, children }: { count: number; height: number; ref?: Ref<FilterPanelHandle<K>>; children: (opening: FilterOpening<K>) => ReactNode }) {
   const { t } = useTranslation();
   const { isBelowDesktop: phone } = useResponsiveLayout();
   const [opened, setOpened] = useState<{ section?: K } | null>(null);
@@ -33,9 +35,9 @@ export function FilterPanel<K extends string>({ count, ref, children }: { count:
     const rect = opener.current?.getBoundingClientRect();
     if (!rect) return;
     const width = Math.min(POPOVER_WIDTH, window.innerWidth - 32);
-    const top = Math.min(rect.bottom + 8, Math.max(16, window.innerHeight - POPOVER_HEIGHT - 16));
+    const top = Math.min(rect.bottom + 8, Math.max(16, window.innerHeight - height - 16));
     setPosition({ left: Math.max(16, Math.min(rect.left, window.innerWidth - width - 16)), top, width, maxHeight: window.innerHeight - top - 16 });
-  }, []);
+  }, [height]);
   const openFrom = (anchor: HTMLButtonElement, section?: K) => {
     if (opened && opened.section === section && opener.current === anchor) { close(); return; }
     opener.current = anchor; place(); setOpened({ section });

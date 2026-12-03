@@ -39,7 +39,7 @@ export default function ActivityFilters(props: Props & { datePicker: ReactNode }
   const count = groups.filter(group => isActive(props.value, group)).length;
   return <>
     {narrow ? null : props.datePicker}
-    <FilterPanel<Group> count={count}>{opening => <FilterEditor {...props} groups={groups} opening={opening} />}</FilterPanel>
+    <FilterPanel<Group> count={count} height={405}>{opening => <FilterEditor {...props} groups={groups} opening={opening} />}</FilterPanel>
   </>;
 }
 

@@ -116,3 +116,14 @@ for (const width of [1440, 390]) test(`Registros at ${width}px keeps an inverted
   assert.ok([...document.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')].every(input => input.value === ""));
   assert.ok(document.querySelector('[role="alert"]') === null, "the range error is gone");
 });
+
+for (const [name, reserved] of [["Registros", 320], ["Bandeja", 405], ["Actividad", 405]] as const) test(`${name} keeps its own ${reserved}px popover above a low toolbar`, async () => {
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) { return this.getAttribute("aria-haspopup") === "dialog" ? new DOMRect(400, 625, 120, 44) : measure.call(this); };
+  try {
+    await open(screens[name], 1440);
+    const popover = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    assert.equal(popover.style.top, `${844 - reserved - 16}px`);
+    assert.equal(popover.style.maxHeight, `${reserved}px`);
+  } finally { HTMLElement.prototype.getBoundingClientRect = measure; }
+});

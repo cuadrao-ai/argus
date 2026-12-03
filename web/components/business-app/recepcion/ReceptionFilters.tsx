@@ -35,7 +35,7 @@ function FilterEditor({ opening, senders, value, onChange }: Props & { opening: 
 
 export default function ReceptionFilters(props: Props) {
   const count = Number(props.value.channels.length > 0) + Number(props.value.senders.length > 0);
-  return <FilterPanel<Group> count={count}>{opening => <FilterEditor {...props} opening={opening} />}</FilterPanel>;
+  return <FilterPanel<Group> count={count} height={405}>{opening => <FilterEditor {...props} opening={opening} />}</FilterPanel>;
 }
 
 export function ReceptionFilterChips({ value, senders, onChange }: Props) {
