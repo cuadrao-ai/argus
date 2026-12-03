@@ -10,6 +10,7 @@ import * as api from "@/lib/business-api";
 import { listInvoices } from "@/lib/business-invoices-api";
 import { getBusinessNotices } from "@/lib/business-notifications";
 import { businessSettingsRequest } from "@/lib/business-profile-api";
+import { leaveSession } from "@/lib/logout-flow";
 import { listBusinessReportViews } from "@/lib/business-reports-api";
 import { businessScope, createReadCache, readKey } from "@/lib/read-cache";
 
@@ -126,6 +127,25 @@ test("an answer for a session the person already left does not open sign-in", as
   for (const release of server.waiting) release();
   await read;
   assert.deepEqual(navigations, []);
+});
+
+test("a 401 answered while the person signs out here leaves the way out to that sign-out", async () => {
+  const landed: string[] = [];
+  const left = await leaveSession({
+    boundary: { beginConversion() {}, finishConversion() {} },
+    currentUserId: "owner",
+    signOut: async () => {
+      invalidateBrowserAuth();
+      await api.getBusinessWorkspace("es-419").catch(() => undefined);
+      return { revocation: "complete", cookieSync: "cleared" };
+    },
+    clearLocalState() {},
+    navigate: (href) => landed.push(href),
+    businessBuild: true,
+  });
+  assert.equal(left, "left");
+  assert.deepEqual(navigations, []);
+  assert.deepEqual(landed, ["/?auth=login"]);
 });
 
 test("a request that is not a Business request leaves a 401 to its caller", async () => {

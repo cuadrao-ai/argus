@@ -30,9 +30,9 @@ export type AccountDeletionAnswer = { outcome: FinishedOutcome; notices: Account
 
 const FinishDeletionContext = createContext<((answer: AccountDeletionAnswer) => void) | null>(null);
 
-/** One answer owner, mounted by Ajustes above its responsive layouts. */
-export function AccountDeletionState({ children }: { children: (answer: AccountDeletionAnswer | null) => ReactNode }) {
-  const [answer, setAnswer] = useState<AccountDeletionAnswer | null>(null);
+/** One answer owner, mounted by Ajustes above its responsive layouts. `answered` is the answer a window opens on. */
+export function AccountDeletionState({ answered = null, children }: { answered?: AccountDeletionAnswer | null; children: (answer: AccountDeletionAnswer | null) => ReactNode }) {
+  const [answer, setAnswer] = useState<AccountDeletionAnswer | null>(answered);
   return <FinishDeletionContext.Provider value={setAnswer}>{children(answer)}</FinishDeletionContext.Provider>;
 }
 
@@ -64,7 +64,8 @@ type AccountDeletionConfirmProps = {
   notices: AccountDeletionNotice[];
   profileLanguage: string;
   onBack: () => void;
-  onAccountDeleted: () => void;
+  /** The session ended with this answer; whoever signs out keeps it on screen. */
+  onAccountDeleted: (answer: AccountDeletionAnswer) => void;
   onClose: () => void;
 };
 
@@ -95,10 +96,14 @@ function AccountDeletionForm({ notices, profileLanguage, onBack, onAccountDelete
     try {
       // 202 and a post-lock 503 are in_progress; 404 (command off here) files a support ticket.
       const outcome = await requestAccountDeletion(profileLanguage);
-      if (outcome === "unavailable") setState(outcome);
-      else onFinished({ outcome, notices });
-      if (deletionEndsSession(outcome)) onAccountDeleted();
-      else busy.current = outcome === "requested";
+      if (outcome === "unavailable") {
+        setState(outcome);
+        busy.current = false;
+        return;
+      }
+      const answer = { outcome, notices };
+      onFinished(answer);
+      if (deletionEndsSession(outcome)) onAccountDeleted(answer);
     } catch (err) {
       console.error("Account deletion failed", err);
       setState("error");

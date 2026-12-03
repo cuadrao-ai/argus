@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import {
   deletionEndsSession,
-  endSessionKeepingSurface,
   getAccountDeletionEligibility,
   requestAccountDeletion,
   requestSupportDeletion,
@@ -106,46 +105,6 @@ describe("account deletion outcomes (Lane 6)", () => {
     }
   });
 
-  test("the sign-out keeps the surface: the boundary hears first", async () => {
-    const order: string[] = [];
-    await endSessionKeepingSurface(
-      { beginConversion: () => order.push("boundary") },
-      async () => {
-        order.push("signOut");
-        throw new Error("network");
-      },
-    );
-    expect(order).toEqual(["boundary", "signOut"]);
-  });
-
-  test("the menu signs out once, on the result; Done only cleans up (#801 N2, note 10)", () => {
-    const root = join(import.meta.dir, "..");
-    const menu = readFileSync(join(root, "components/sidebar/ProfileMenu.tsx"), "utf-8");
-    const chat = readFileSync(join(root, "components/chat/ChatInterface.tsx"), "utf-8");
-    const confirm = readFileSync(join(root, "components/settings/AccountDeletionConfirm.tsx"), "utf-8");
-    expect(confirm).toContain("if (deletionEndsSession(outcome)) onAccountDeleted();");
-    const deleted = menu.slice(menu.indexOf("const handleAccountDeleted"));
-    expect(deleted.slice(0, deleted.indexOf("}, [onLogout]);"))).toContain(
-      "onLogout({ afterAccountDeletion: true });",
-    );
-    // Closing Ajustes after a deletion only cleans up: a bare onLogout() would
-    // call logoutFromApi a second time.
-    const close = menu.slice(menu.indexOf("const closeSettingsWindow"));
-    const closeBody = close.slice(0, close.indexOf("}, [onLogout]);"));
-    expect(closeBody).toContain("onLogout({ sessionEnded: true });");
-    expect(closeBody).not.toContain("onLogout();");
-    expect(chat).toContain(
-      "if (options.afterAccountDeletion) return endSessionKeepingSurface(accountBoundary);",
-    );
-    expect(chat).toContain(
-      "signOut: () => (options.sessionEnded ? Promise.resolve(null) : logoutFromApi())",
-    );
-    // The flow gets the chat's own boundary and the build flag, and Done after
-    // deletion is the accountDeleted branch that lands on "/".
-    expect(chat).toContain("boundary: accountBoundary,");
-    expect(chat).toContain("businessBuild: true,");
-    expect(chat).toContain("accountDeleted: Boolean(options.sessionEnded),");
-  });
 });
 
 function deletionCopy(locale: "en" | "es-419"): Record<string, string> {

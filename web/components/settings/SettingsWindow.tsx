@@ -25,7 +25,9 @@ import styles from "./settings-window.module.css";
  * A section may open a second step in place (Cuenta's confirmation): the
  * header then carries that step's title and an arrow back to the section.
  * A step with no way back (a finished deletion) holds the window: every exit
- * closes Ajustes, so nothing returns to the list or another section.
+ * closes Ajustes, so nothing returns to the list or another section. A
+ * deletion that ended the session draws this window again in place of the
+ * workspace, already holding its answer, so it does not arrive a second time.
  */
 
 type SettingsRow = { id: SettingsPanel; label: string; icon: LucideIcon };
@@ -43,6 +45,8 @@ type SettingsWindowProps = {
   legalLinks: readonly LegalLink[];
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
+  /** The finished deletion this window opens on, in place of the one that asked for it. */
+  answered?: AccountDeletionAnswer;
 };
 
 const rowBase =
@@ -117,7 +121,7 @@ function CloseButton({ label, onClick, buttonRef }: { label: string; onClick: ()
   );
 }
 
-function DesktopWindow({ sections, opening, renderSection, legalLinks, returnFocusRef, onClose, deletion }: SettingsWindowProps & { deletion: AccountDeletionAnswer | null }) {
+function DesktopWindow({ sections, opening, renderSection, legalLinks, returnFocusRef, onClose, answered, deletion }: SettingsWindowProps & { deletion: AccountDeletionAnswer | null }) {
   const { t } = useTranslation();
   const overlayId = useId();
   const titleId = useId();
@@ -152,7 +156,7 @@ function DesktopWindow({ sections, opening, renderSection, legalLinks, returnFoc
   const activeNav = active ? settingsPanelNav(active) : null;
 
   return (
-    <div className={`fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-8 dark:bg-black/60 ${dialogStyles.scrim}`}>
+    <div className={`fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-8 dark:bg-black/60 ${answered ? "" : dialogStyles.scrim}`}>
       <button type="button" tabIndex={-1} aria-label={t("common.close", "Close")} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div
         ref={panelRef}
@@ -160,7 +164,7 @@ function DesktopWindow({ sections, opening, renderSection, legalLinks, returnFoc
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="settings-window"
-        className={`relative flex h-[min(640px,calc(100dvh-64px))] w-[min(860px,100%)] overflow-hidden rounded-surface border bg-white text-[#172b26] dark:bg-[#1b1d20] dark:text-white ${hairline} ${dialogStyles.dialog}`}
+        className={`relative flex h-[min(640px,calc(100dvh-64px))] w-[min(860px,100%)] overflow-hidden rounded-surface border bg-white text-[#172b26] dark:bg-[#1b1d20] dark:text-white ${hairline} ${answered ? "" : dialogStyles.dialog}`}
       >
         <nav ref={navRef} aria-labelledby={titleId} onKeyDown={walk} className={`flex w-[264px] shrink-0 flex-col border-r ${hairline}`}>
           <h2 id={titleId} className="px-5 pb-2 pt-5 font-display text-[21px] font-medium">
@@ -352,7 +356,7 @@ function PhoneScreen({ sections, opening, renderSection, legalLinks, returnFocus
 function SettingsWindowSurface(props: SettingsWindowProps) {
   const { isBelowDesktop } = useResponsiveLayout();
   return (
-    <AccountDeletionState>
+    <AccountDeletionState answered={props.answered}>
       {(deletion) => isBelowDesktop ? (
         deletion ? <PhoneSection {...props} panel="account" deletion={deletion} onBack={props.onClose} /> : <PhoneScreen {...props} />
       ) : <DesktopWindow {...props} deletion={deletion} />}

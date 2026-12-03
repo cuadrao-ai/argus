@@ -22,6 +22,7 @@ import ProfileSettingsPanels, {
 import { useReceivingChannels } from "@/components/business-app/business-context";
 import { getWhatsAppLink } from "@/lib/whatsapp-link-api";
 import SettingsWindow from "@/components/settings/SettingsWindow";
+import type { AccountDeletionAnswer } from "@/components/settings/AccountDeletionConfirm";
 import {
   SHEET_SUBMENU_CLASS,
   profileMenuClass,
@@ -559,27 +560,14 @@ export default function ProfileMenu({
     profile?.preferred_name,
     accountKind === "registered" ? profile?.avatar_theme : "ocean",
   );
-  // Deleted or locked from Cuenta: signed out on the result already, so
-  // closing Ajustes only clears this browser's state and leaves.
-  const accountDeletedRef = useRef(false);
   const settingsOpenRef = useRef(false);
   useEffect(() => {
     settingsOpenRef.current = activeModal === "settings-window";
   }, [activeModal]);
   const closeSettingsWindow = useCallback(() => {
-    if (accountDeletedRef.current) {
-      onLogout({ sessionEnded: true });
-      return;
-    }
     setActiveModal(null);
     setHeldFiles(false);
-  }, [onLogout]);
-  const handleAccountDeleted = useCallback(() => {
-    onLogout({ afterAccountDeletion: true });
-    // Ajustes closed while the command ran: nothing is left to clean up after.
-    if (settingsOpenRef.current) accountDeletedRef.current = true;
-    else onLogout({ sessionEnded: true });
-  }, [onLogout]);
+  }, []);
 
   // The row leaves with the menu, so the dialog's way back is the account button.
   const openFeedback = useCallback(() => {
@@ -647,9 +635,30 @@ export default function ProfileMenu({
   const locale = localeForLanguage(settingsLanguage);
 
   if (activeModal === "settings-window") {
+    const frame = {
+      sections: windowSections,
+      legalLinks: LEGAL_LINK_IDS.map((id) => ({
+        id,
+        href: legalHref[id],
+        label: id === "terms" ? t("landing.terms", "Terms") : t("settings.help.privacy", "Privacy"),
+      })),
+      returnFocusRef: anchorRef,
+    };
+    // Deleted or locked from Cuenta: the session ends now, and the sign-out
+    // draws this window's answer again in place of the workspace. Ajustes closed
+    // while the command ran: no answer is on screen to keep.
+    const handleAccountDeleted = (answer: AccountDeletionAnswer) => {
+      onLogout({
+        accountDeleted: {
+          confirmation: settingsOpenRef.current
+            ? (leave) => <SettingsWindow {...frame} renderSection={() => null} answered={answer} onClose={leave} />
+            : null,
+        },
+      });
+    };
     return (
       <SettingsWindow
-        sections={windowSections}
+        {...frame}
         opening={heldFiles ? "whatsapp" : undefined}
         renderSection={(panel) => panel === "whatsapp" && !whatsappLinkAvailable && !heldFiles ? null : (
           <ProfileSettingsPanels
@@ -677,12 +686,6 @@ export default function ProfileMenu({
             }}
           />
         )}
-        legalLinks={LEGAL_LINK_IDS.map((id) => ({
-          id,
-          href: legalHref[id],
-          label: id === "terms" ? t("landing.terms", "Terms") : t("settings.help.privacy", "Privacy"),
-        }))}
-        returnFocusRef={anchorRef}
         onClose={closeSettingsWindow}
       />
     );
