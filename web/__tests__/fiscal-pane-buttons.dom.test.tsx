@@ -24,7 +24,7 @@ test("an open fiscal row has its own save and cancel actions", async () => {
     await page.openRow("itbis_cost");
     const save = page.action("itbis_cost", "Guardar");
     const cancel = page.action("itbis_cost", "Cancelar");
-    assert.equal(save.parentElement, cancel.parentElement);
+    assert.ok(save.parentElement === cancel.parentElement);
     assert.ok(save.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING, "Guardar comes first");
   } finally { await page.close(); }
 });

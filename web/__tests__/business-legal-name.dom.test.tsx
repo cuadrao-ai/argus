@@ -102,16 +102,16 @@ test("Por confirmar shows the registry name, says who it confirms, and saving co
     expect(block.dataset.legalNameStatus).toBe("pending");
     expect(block.textContent).toContain("Razón social");expect(block.textContent).toContain("Por confirmar");
     expect(block.textContent).toContain(LONG_NAME);expect(block.textContent).toContain("Según la DGII");
-    expect(block.querySelector("input")).toBeNull();
+    expect(block.querySelector("input") === null).toBe(true);
     expect(document.querySelector('[data-testid="legal-name-confirm"]')?.textContent).toBe("Al guardar, confirmas que este RNC corresponde a La Palma.");
     await page.save();
     expect(writes(calls)).toEqual(["PATCH /business/fiscal-profile","PUT /business/fiscal-profile/legal-name"]);
     expect(calls.find(call=>call.method==="PUT")?.body).toEqual({legal_name:LONG_NAME,previous_legal_name:null,tax_id:{type:"rnc",value:"131000014"},confirmed:true});
-    expect(page.block()).toBeNull();
+    expect(page.block() === null).toBe(true);
     await page.reopen();
     expect(page.block()?.dataset.legalNameStatus).toBe("verified");
     expect(page.block()?.textContent).toContain("Verificado");expect(page.block()?.querySelector("svg")).not.toBeNull();
-    expect(document.querySelector('[data-testid="legal-name-confirm"]')).toBeNull();
+    expect(document.querySelector('[data-testid="legal-name-confirm"]') === null).toBe(true);
   }finally{await page.close();}
 });
 
@@ -123,7 +123,7 @@ test("Verificado needs the stored name and the registry saying verificado now, a
   try{
     expect(page.block()?.dataset.legalNameStatus).toBe("verified");
     expect(page.block()?.textContent).toContain("TALLER PALMA SRL");expect(page.block()?.textContent).toContain("Según la DGII");
-    expect(document.querySelector('[data-testid="legal-name-confirm"]')).toBeNull();
+    expect(document.querySelector('[data-testid="legal-name-confirm"]') === null).toBe(true);
     await page.type("131000022");
     expect(calls.filter(call=>call.path==="/business/fiscal-profile/registry").map(call=>(call.body as {tax_id:{value:string}}).tax_id.value)).toEqual(["131000014","131000022"]);
     expect(page.block()?.dataset.legalNameStatus).toBe("failed");
@@ -138,7 +138,7 @@ test("a stored name whose number the registry now lists as not active shows No a
     expect(block.dataset.legalNameStatus).toBe("inactive");
     expect(block.textContent).toContain("No activo");expect(block.textContent).not.toContain("Verificado");
     expect(block.textContent).toContain("TALLER PALMA SRL");expect(block.textContent).toContain("Según la DGII: SUSPENDIDO");
-    expect(document.querySelector('[data-testid="legal-name-confirm"]')).toBeNull();
+    expect(document.querySelector('[data-testid="legal-name-confirm"]') === null).toBe(true);
   }finally{await page.close();}
 });
 
@@ -166,10 +166,10 @@ test("Sin verificar shows the tag and a dash only, with no source line, and savi
     const block=page.block()!;
     expect(block.dataset.legalNameStatus).toBe("unverified");
     expect(block.textContent).toContain("Sin verificar");
-    expect(block.querySelector('[data-testid="legal-name-value"]')).toBeNull();
+    expect(block.querySelector('[data-testid="legal-name-value"]') === null).toBe(true);
     expect([...block.querySelectorAll("p")].map(item=>item.textContent)).toEqual(["-"]);
     expect(block.textContent).not.toContain("DGII");
-    expect(document.querySelector('[data-testid="legal-name-confirm"]')).toBeNull();
+    expect(document.querySelector('[data-testid="legal-name-confirm"]') === null).toBe(true);
     await page.save();
     expect(writes(calls)).toEqual(["PATCH /business/fiscal-profile"]);
   }finally{await page.close();}
@@ -186,11 +186,11 @@ test("No activo names the registry status and saving still confirms it",async()=
     expect(document.querySelector('[data-testid="legal-name-confirm"]')).not.toBeNull();
     await page.save();
     expect(writes(calls)).toEqual(["PATCH /business/fiscal-profile","PUT /business/fiscal-profile/legal-name"]);
-    expect(page.block()).toBeNull();
+    expect(page.block() === null).toBe(true);
     await page.reopen();
     expect(page.block()?.dataset.legalNameStatus).toBe("inactive");
     expect(page.block()?.textContent).toContain("No activo");expect(page.block()?.textContent).not.toContain("Verificado");
-    expect(document.querySelector('[data-testid="legal-name-confirm"]')).toBeNull();
+    expect(document.querySelector('[data-testid="legal-name-confirm"]') === null).toBe(true);
   }finally{await page.close();}
 });
 
@@ -227,7 +227,7 @@ test("a failed lookup shows Ref. and Reintentar, the number still saves and clos
     expect(page.button("Reintentar")).toBeDefined();
     await page.save();
     expect(writes(calls)).toEqual(["PATCH /business/fiscal-profile"]);
-    expect(page.block()).toBeNull();
+    expect(page.block() === null).toBe(true);
     fail=false;
     await page.reopen();
     expect(page.block()?.dataset.legalNameStatus).toBe("pending");
@@ -250,7 +250,7 @@ test("a failed confirmation keeps the saved number, shows Ref., and its retry re
     expect(writes(calls)).toEqual(["PATCH /business/fiscal-profile","PUT /business/fiscal-profile/legal-name","PUT /business/fiscal-profile/legal-name"]);
     const keys=calls.filter(call=>call.method==="PUT").map(call=>call.key);
     expect(keys[0]).toBeTruthy();expect(keys[1]).toBe(keys[0]);
-    expect(page.block()).toBeNull();
+    expect(page.block() === null).toBe(true);
   }finally{await page.close();}
 });
 
@@ -290,7 +290,7 @@ test("someone who cannot manage the Business sees no Razón social block and nev
   const page=await mount();
   try{
     expect(document.querySelector('[data-testid="business-fiscal-profile"]')?.textContent).toContain("131000014");
-    expect(page.block()).toBeNull();
+    expect(page.block() === null).toBe(true);
     expect(calls.some(call=>call.path==="/business/fiscal-profile/registry")).toBe(false);
   }finally{await page.close();}
 });
@@ -330,7 +330,7 @@ test("a grant returned on fiscal save selects the existing Business and closes t
     await page.type("131-00001-4");
     await page.save();
     expect(page.chosenGrants).toEqual([EXISTING_GRANT]);
-    expect(document.querySelector('[name="tax-id-value"]')).toBeNull();
+    expect(document.querySelector('[name="tax-id-value"]') === null).toBe(true);
     const identity = page.button("Identidad y datos fiscales");
     expect(identity.textContent).toContain("131000014");
     expect(document.activeElement === identity).toBe(true);

@@ -64,8 +64,8 @@ describe("the form marks the rows the server's listo gaps name; blockers alone m
     const base = await fixture();
     const dossier = { ...base, facts: { ...base.facts, amount: known("owner_stated") }, blockers: [], questions: [] } as BusinessDossier;
     const { page, html } = await render(dossier);
-    assert.equal(page.querySelector('[data-status="warn"]'), null);
-    assert.equal(page.querySelector('[data-attention="true"]'), null);
+    assert.ok(page.querySelector('[data-status="warn"]') === null);
+    assert.ok(page.querySelector('[data-attention="true"]') === null);
     assert.ok(!html.includes("Falta"));
   });
 
@@ -79,15 +79,15 @@ describe("the form marks the rows the server's listo gaps name; blockers alone m
     } as BusinessDossier;
     const { page, row, html } = await render(dossier);
     assert.ok(row("funding"), "the server waits on funding, so its row shows");
-    assert.equal(page.querySelector('[data-status="warn"]'), null);
-    assert.equal(page.querySelector('[data-attention="true"]'), null);
+    assert.ok(page.querySelector('[data-status="warn"]') === null);
+    assert.ok(page.querySelector('[data-attention="true"]') === null);
     assert.ok(!html.includes("Necesita una decisión"));
     for (const fact of ["amount", "funding"]) {
       const value = row(fact)?.querySelector("[data-row-value]");
       assert.equal(value?.getAttribute("data-empty"), "true", fact);
       assert.equal(value?.textContent, "Sin dato", fact);
     }
-    assert.equal(row("category_id"), null, "a Business record shows no ledger category row; its 606 tipo de gasto is the one classification");
+    assert.ok(row("category_id") === null, "a Business record shows no ledger category row; its 606 tipo de gasto is the one classification");
     assert.ok(!html.includes("Desconocido"));
   });
 
@@ -100,7 +100,7 @@ describe("the form marks the rows the server's listo gaps name; blockers alone m
     assert.equal(status?.getAttribute("data-status"), "warn");
     assert.equal(status?.getAttribute("aria-label"), "Escribe el total del documento.");
     assert.equal(row("counterparty")?.getAttribute("data-attention"), null);
-    assert.equal(page.querySelector('[data-testid="row-status-counterparty"]'), null);
+    assert.ok(page.querySelector('[data-testid="row-status-counterparty"]') === null);
     assert.equal(page.querySelectorAll('[data-status="warn"]').length, 1);
   });
 
@@ -115,13 +115,13 @@ describe("the form marks the rows the server's listo gaps name; blockers alone m
       questions: [],
     } as unknown as BusinessDossier;
     const { row, html } = await render(dossier);
-    assert.equal(row("ncf"), null);
-    assert.equal(row("ecf"), null);
+    assert.ok(row("ncf") === null);
+    assert.ok(row("ecf") === null);
     const number = row("fiscal_number");
     assert.equal(number?.firstElementChild?.textContent, "e-CF");
     assert.equal(number?.querySelector("[data-row-value]")?.textContent, "E310000000001");
     assert.equal(number?.querySelector("[data-row-value]")?.getAttribute("data-empty"), null);
-    assert.equal(number?.querySelector('[data-status="warn"]'), null);
+    assert.ok(number?.querySelector('[data-status="warn"]') === null);
     assert.ok(!html.includes("Falta") && !html.includes("Faltan"));
   });
 
@@ -139,8 +139,8 @@ describe("the form marks the rows the server's listo gaps name; blockers alone m
     assert.ok(!html.includes("confirm-amount"));
     assert.equal(row("funding")?.querySelector("[data-row-value]")?.textContent, "El dueño no sabe");
     assert.equal(page.querySelector('[data-testid="montos-currency"]')?.getAttribute("data-fact"), "currency", "currency belongs to the Montos header");
-    assert.equal(row("currency"), null);
-    assert.equal(page.querySelector('[data-attention="true"]'), null);
+    assert.ok(row("currency") === null);
+    assert.ok(page.querySelector('[data-attention="true"]') === null);
     assert.ok(!html.includes("Necesita una decisión"));
   });
 });
@@ -157,12 +157,12 @@ describe("the record facts on the review page", () => {
       questions: [],
     } as unknown as BusinessDossier;
     const { html, page, facts } = await render(dossier);
-    assert.equal(page.querySelector("[data-origin]"), null, "a read value carries no origin tag");
+    assert.ok(page.querySelector("[data-origin]") === null, "a read value carries no origin tag");
     assert.ok(!/· (del recibo|del mensaje|del código QR|vinculada a la fuente|del dueño)/.test(html));
     assert.ok(!html.includes('data-testid="receipt-read-banner"'));
     assert.ok(!html.includes("Leído de la fuente · sugerencia sin verificar"));
     assert.ok(!html.includes("confirm-counterparty") && !html.includes("lucide-sparkles"));
-    for (const quiet of ["counterparty", "occurred_on", "fiscal_number"]) assert.equal(page.querySelector(`[data-testid="row-status-${quiet}"]`), null, quiet);
+    for (const quiet of ["counterparty", "occurred_on", "fiscal_number"]) assert.ok(page.querySelector(`[data-testid="row-status-${quiet}"]`) === null, quiet);
     for (const chip of ["Sin verificar", "lucide-circle-dashed"]) assert.ok(!html.includes(chip), chip);
     assert.ok(!html.includes("confirm-ecf"));
     const order = facts();
@@ -189,8 +189,8 @@ describe("the record facts on the review page", () => {
     assert.ok(row("kind") && row("funding"));
     const settled = { ...base, facts: { ...base.facts, funding: { state: "known", value: { kind: "owner_funds" }, origin: "owner_stated", verified: false, source_ids: [] } }, blockers: [], questions: [] } as unknown as BusinessDossier;
     const quiet = await render(settled, "es-419", true, [], true);
-    assert.equal(quiet.row("kind"), null, "Compra or Venta already says the kind");
-    assert.equal(quiet.row("funding"), null, "nobody waits on funding");
+    assert.ok(quiet.row("kind") === null, "Compra or Venta already says the kind");
+    assert.ok(quiet.row("funding") === null, "nobody waits on funding");
     const asked = { ...blocked, blockers: [], questions: [{ id: "q", draft_id: base.draft_id, field: "business_share", asked_of: "owner", channel: "web", state: "open", prompt: "¿Qué parte?", allowed_answers: ["known"], answer_source_id: null }] } as unknown as BusinessDossier;
     const partial = { ...blocked, facts: { ...blocked.facts, business_share: { state: "known", value: { kind: "partial", amount: "100.00" }, origin: "owner_stated", verified: false, source_ids: [] } }, blockers: [{ code: "business_allocation_unsupported", field: "business_share" }] } as unknown as BusinessDossier;
     for (const waiting of [blocked, asked, partial]) {
@@ -213,7 +213,7 @@ describe("the record facts on the review page", () => {
     const { html, row, page } = await render(await fixture(), "es-419", false, [], true);
     assert.ok(row("itbis"));
     assert.ok(!html.includes("Editar detalles"));
-    assert.equal(page.querySelector("button[data-row-value]"), null);
+    assert.ok(page.querySelector("button[data-row-value]") === null);
   });
 
   test("an RNC nobody knows reads Sin dato, never a number", async () => {
@@ -251,7 +251,7 @@ describe("the record facts on the review page", () => {
     assert.deepEqual(doubted, [["row-status-fiscal_number", "revisar"], ["row-status-itbis", "revisar"]], "the flagged NCF and the disputed ITBIS say revisar in their status slot");
     for (const view of [reviewing, await render(dossier)]) {
       assert.equal(view.row("counterparty")?.querySelector("[data-row-value]")?.textContent, "Ferretería Norte");
-      assert.equal(view.page.querySelector('[data-testid="row-status-counterparty"]'), null);
+      assert.ok(view.page.querySelector('[data-testid="row-status-counterparty"]') === null);
       assert.ok(!view.html.includes("del revisor") && !view.html.includes('data-origin="member_set"'));
     }
   });
@@ -301,7 +301,7 @@ describe("the NCF and the e-CF are one fiscal number, on a recorded receipt and 
         const row = view.row("fiscal_number");
         assert.equal(row?.firstElementChild?.textContent, label);
         assert.equal(row?.querySelector("[data-row-value]")?.textContent, number);
-        assert.equal(row?.querySelector("[data-status]"), null);
+        assert.ok(row?.querySelector("[data-status]") === null);
       }
       assert.ok(!recorded.page.querySelector('[data-testid="receipt-facts-comprobante"]')?.textContent?.includes("El dueño no sabe"));
     });

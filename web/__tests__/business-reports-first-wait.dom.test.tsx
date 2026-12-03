@@ -109,7 +109,7 @@ for (const width of [1440, 390]) test(`Registros at ${width}px holds the guide's
   const asLoaded = (slots: string[]) => slots.map((name) => name === "guide-slot" ? "guide" : name);
   for (const frame of frames) assert.deepEqual(asLoaded(frame), asLoaded(first), "only the guide's place changes, into the guide");
   assert.deepEqual(frames.map((frame) => frame.includes("guide-slot") ? "place" : "guide"), ["place", "guide"], "the place turns into the guide once");
-  assert.equal(document.querySelector("[data-guide-slot]"), null);
+  assert.ok(document.querySelector("[data-guide-slot]") === null);
   assert.deepEqual(page.guideRequests, [], "no guide read");
 });
 

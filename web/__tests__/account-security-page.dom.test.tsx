@@ -131,12 +131,12 @@ describe("account security", () => {
         assert.deepEqual(providerCalls, expectedCalls, "cleanup does not update, revoke, or validate the ended session");
         assert.equal(section.querySelector('[role="alert"] p')?.textContent, warning);
         assert.equal(page.input("new-password").disabled, true);
-        assert.equal(page.host.querySelector('button[type="submit"]'), null);
+        assert.ok(page.host.querySelector('button[type="submit"]') === null);
         await page.press("Reintentar");
         await page.settle();
         assert.equal(cookieClears, 3);
         assert.deepEqual(providerCalls, expectedCalls);
-        assert.equal(page.host.querySelector('[role="alert"]'), null);
+        assert.ok(page.host.querySelector('[role="alert"]') === null);
         const spanish = (await import("@/public/locales/es-419/common.json")).default;
         assert.equal(section.querySelector('[role="status"]')?.textContent,
           source === "password" ? spanish.account_security.password.changed : spanish.account_security.sessions.signed_out);
@@ -155,7 +155,7 @@ describe("account security", () => {
         ["Contraseña nueva", "new-password", "password"],
       ], "no retype field: the eye and the password manager cover typos");
       assert.equal(page.input("new-password").getAttribute("passwordrules"), "minlength: 8;");
-      assert.equal(page.host.querySelector('[data-testid="password-coach"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="password-coach"]') === null);
       assert.ok(fields.every(field => field.placeholder));
       await act(async () => page.input("new-password").focus());
       assert.match(page.host.querySelector('[data-testid="password-coach"]')?.textContent ?? "", /Al menos 8 caracteres/);
@@ -185,8 +185,8 @@ describe("account security", () => {
     try {
       await page.press("Cambiar contraseña");
       const summary = page.host.querySelector('[data-testid="form-error-summary"]');
-      assert.equal(summary, null);
-      assert.equal(page.host.querySelector('[data-testid="password-coach"]'), null, "errors alone must not expand untouched password guidance");
+      assert.ok(summary === null);
+      assert.ok(page.host.querySelector('[data-testid="password-coach"]') === null, "errors alone must not expand untouched password guidance");
       assert.equal(document.activeElement?.id, "current-password");
       assert.equal(page.input("current-password").getAttribute("aria-invalid"), "true");
       assert.equal(page.input("new-password").getAttribute("aria-invalid"), "true");
@@ -222,7 +222,7 @@ describe("account security", () => {
       await page.press("Cambiar contraseña");
       assert.ok(page.host.querySelector('[role="alert"]'));
       await page.type("current-password", "Corrected synthetic password");
-      assert.equal(page.host.querySelector('[role="alert"]'), null);
+      assert.ok(page.host.querySelector('[role="alert"]') === null);
       assert.equal(page.input("new-password").value, "Synthetic next password");
     } finally { await page.close(); }
   });
@@ -251,7 +251,7 @@ describe("account security", () => {
       await page.type("new-password", strong());
       await page.press("Cambiar contraseña");
       await page.settle();
-      assert.equal(page.host.querySelector('button[type="submit"]'), null);
+      assert.ok(page.host.querySelector('button[type="submit"]') === null);
       const link = [...page.host.querySelectorAll("a")].find((node) => node.textContent?.trim() === "Volver a iniciar sesión");
       assert.ok(link, "the sign-in link is shown");
       assert.match(link.className, /bg-\[var\(--cuadrao-green\)\]/);
@@ -306,7 +306,7 @@ describe("account security", () => {
       const text = alert.querySelector("p");
       const retry = alert.querySelector("button");
       assert.equal(text?.textContent, "No pudimos completar ese cambio de sesión. Inténtalo de nuevo.");
-      assert.equal(retry?.parentElement, text?.parentElement, "the retry sits in the text's column");
+      assert.ok(retry?.parentElement === text?.parentElement, "the retry sits in the text's column");
       failing = new Set();
       await act(async () => retry?.click());
       await page.settle();

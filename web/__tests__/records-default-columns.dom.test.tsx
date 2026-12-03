@@ -100,7 +100,7 @@ test("the RNC cell shows hyphens in tabular figures, a dash with none, and the n
   assert.equal(digits.firstChild?.textContent, "1-01-00157-7");
   assert.equal(known.textContent, "1-01-00157-7, Ferretería Ozama");
   assert.equal(cell(host, "person", "counterparty_id").querySelector("[data-taxpayer-id]")?.firstChild?.textContent, "001-0000000-1");
-  assert.equal(cell(host, "none", "counterparty_id").querySelector("[data-taxpayer-id]"), null);
+  assert.ok(cell(host, "none", "counterparty_id").querySelector("[data-taxpayer-id]") === null);
   assert.match(cell(host, "none", "counterparty_id").textContent ?? "", /^-/);
   const { TOOLTIP_DELAY_MS } = await import("@/components/ui/Tooltip");
   await act(async () => { digits.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, TOOLTIP_DELAY_MS + 30)); });

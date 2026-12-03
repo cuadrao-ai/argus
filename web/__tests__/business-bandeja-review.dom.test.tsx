@@ -120,7 +120,7 @@ test("the tabs show the server's pair, never a count of the rows that loaded", a
   try {
     await page.settle(() => /\d/.test(tabCount(page.host, "attention") ?? ""));
     assert.deepEqual([tabCount(page.host, "attention"), tabCount(page.host, "listos")], ["9", "3"]);
-    assert.equal(receptionTab(page.host, "all")?.querySelector("span"), null, "Todos has no count");
+    assert.ok(receptionTab(page.host, "all")?.querySelector("span") === null, "Todos has no count");
     assert.equal(page.host.textContent?.includes("necesita tu atención"), false);
     assert.match(page.host.textContent ?? "", /Ferretería/);
     assert.equal((page.host.textContent ?? "").includes("DOP"), false);
@@ -194,10 +194,10 @@ test("each tab has its own empty state, with no Ver todo, and the Todos tab lead
     assert.equal(empty()?.querySelector("h3")?.textContent, "No hay recibos listos");
     await page.act(async () => receptionTab(page.host, "attention")!.click());
     assert.equal(empty()?.querySelector("h3")?.textContent, "Nada por resolver");
-    assert.equal(empty()?.querySelector("button"), null);
+    assert.ok(empty()?.querySelector("button") === null);
     await page.act(async () => receptionTab(page.host, "all")!.click());
     assert.equal(receptionTab(page.host, "all")?.getAttribute("aria-selected"), "true");
-    assert.equal(empty(), null);
+    assert.ok(empty() === null);
   } finally { await page.close(); }
 });
 
@@ -209,7 +209,7 @@ test("a contador gets a quiet Revisar recibos and no upload", async () => {
     assert.equal(review.textContent, "Revisar recibos");
     assert.equal(review.className.includes("bg-[var(--cuadrao-green)]"), false);
     assert.equal(review.hasAttribute("data-primary"), false);
-    assert.equal(page.host.querySelector('[data-testid="business-primary-upload"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-primary-upload"]') === null);
     assert.equal([...page.host.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Subir recibo"), false);
     await page.act(async () => { review.click(); });
     assert.equal(page.panel(), "rcpt-ferreteria");

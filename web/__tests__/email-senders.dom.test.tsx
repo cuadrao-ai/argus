@@ -138,8 +138,8 @@ test("an empty pending group hides, settled groups keep their counts, and no sen
   const page = await mount({ list: async () => settled, update: async (body) => ({ ...settled[0]!, ...body }) });
   try {
     await page.settle(() => rows(page.host).length === 2);
-    assert.equal(page.host.querySelector("[data-testid='email-senders-pending']"), null);
-    assert.equal(page.host.querySelector("[data-testid='email-senders-pending-count']"), null);
+    assert.ok(page.host.querySelector("[data-testid='email-senders-pending']") === null);
+    assert.ok(page.host.querySelector("[data-testid='email-senders-pending-count']") === null);
     assert.doesNotMatch(page.host.textContent ?? "", /No hay remitentes pendientes\./);
     assert.match(page.host.textContent ?? "", /proveedor\.example/);
     assert.match(page.host.textContent ?? "", /spam@lista\.example/);
@@ -148,7 +148,7 @@ test("an empty pending group hides, settled groups keep their counts, and no sen
   try {
     await empty.settle(() => empty.host.querySelector("[data-testid='email-senders-empty']") !== null);
     assert.match(empty.host.textContent ?? "", /Todavía no hay remitentes\./);
-    assert.equal(empty.host.querySelector("details"), null);
+    assert.ok(empty.host.querySelector("details") === null);
   } finally { await empty.close(); }
 });
 
@@ -218,14 +218,14 @@ test("authorize and block replace the row from the returned item, including a ne
     await act(async () => authorize.click());
     await page.settle(() => rows(page.host)[0]?.getAttribute("data-status") === "authorized");
     assert.deepEqual(calls[0], { kind: "address", value: "facturas@ferreteria.example", status: "authorized" });
-    assert.equal(page.host.querySelector("[data-testid='email-senders-pending-count']"), null);
-    assert.equal(button(rows(page.host)[0]!, "Autorizar"), undefined);
+    assert.ok(page.host.querySelector("[data-testid='email-senders-pending-count']") === null);
+    assert.ok(button(rows(page.host)[0]!, "Autorizar") === undefined);
     created = true;
     const block = button(rows(page.host)[0]!, "Bloquear")!;
     await act(async () => block.click());
     await page.settle(() => text(rows(page.host)[0]!).includes("nueva@negocio.example"));
     assert.equal(rows(page.host)[0]?.getAttribute("data-status"), "blocked");
-    assert.equal(button(rows(page.host)[0]!, "Bloquear"), undefined);
+    assert.ok(button(rows(page.host)[0]!, "Bloquear") === undefined);
     assert.deepEqual(calls[1], { kind: "address", value: "facturas@ferreteria.example", status: "blocked" });
   } finally { await page.close(); }
 });
@@ -307,9 +307,9 @@ test("a failed check is a plain muted line that opens the locked tooltip by poin
     assert.equal(tip?.textContent, senderCopy.tag_unverified_tip);
     assert.equal(line.getAttribute("aria-describedby"), tip?.id);
     await act(async () => { line.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    assert.equal(document.querySelector("[role='tooltip']"), null);
+    assert.ok(document.querySelector("[role='tooltip']") === null);
     line.focus();
-    assert.equal(document.activeElement, line);
+    assert.ok(document.activeElement === line);
     assert.equal(line.matches(":focus-visible"), true);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, TOOLTIP_DELAY_MS + 30)); });
     assert.equal(document.querySelector("[role='tooltip']")?.textContent, senderCopy.tag_unverified_tip);

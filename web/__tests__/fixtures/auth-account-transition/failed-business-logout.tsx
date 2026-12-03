@@ -316,7 +316,7 @@ for (const [outcome, title] of [
       const oldBoundary = page.boundary();
       assert.equal(await page.signOut(), "failed");
       await page.waitFor(() => page.recoveryHeading() === title, title);
-      assert.equal(page.host.querySelector('[data-testid="workspace-probe"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="workspace-probe"]') === null);
       assert.equal(oldBoundary.admission.current.signal.aborted, true);
       assert.equal(oldBoundary.recovery.takeLogoutFailure(), false);
       assert.deepEqual(page.navigations, []);
@@ -348,7 +348,7 @@ test.each([
     const oldSource = page.api().source;
     await page.failFocusCheck(failure);
     assert.equal(page.recoveryHeading(), "No pudimos comprobar tu sesión");
-    assert.equal(page.host.querySelector('[data-testid="workspace-probe"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="workspace-probe"]') === null);
     await assert.rejects(oldSource.captureNote({ text: "Old note" }, "old-note"));
 
     await page.retryAsOwner();
@@ -366,7 +366,7 @@ test("signing out in another tab closes the workspace and clears the selected cl
     await page.selectClient();
     await page.signOutFromAnotherTab();
     assert.equal(page.recoveryHeading(), "Inicia sesión para continuar");
-    assert.equal(page.host.querySelector('[data-testid="workspace-probe"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="workspace-probe"]') === null);
     assert.equal(page.chosenGrant(), null);
   } finally {
     await page.close();

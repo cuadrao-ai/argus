@@ -107,7 +107,7 @@ test("Descargar asks where to save, then the panel closes and the island shows t
   await page.click(downloadButton());
   assert.deepEqual(save.asked, ["Compras todas las monedas.xlsx"]);
   assert.ok(panel(), "the panel waits while Save As is open");
-  assert.equal(island(), null, "no export runs before a place is chosen");
+  assert.ok(island() === null, "no export runs before a place is chosen");
   assert.equal(page.exportCalls(), 0);
 
   await save.pick();
@@ -119,7 +119,7 @@ test("Descargar asks where to save, then the panel closes and the island shows t
 
   await page.open();
   assert.equal(downloadButton()!.textContent, label, "the button keeps its words");
-  assert.equal(downloadButton()!.querySelector("svg"), null, "no spinner on the button");
+  assert.ok(downloadButton()!.querySelector("svg") === null, "no spinner on the button");
   assert.equal(downloadButton()!.getAttribute("aria-busy"), null);
 });
 
@@ -192,10 +192,10 @@ test("done: the island shows its check with no words and closes, and the toast s
   assert.equal(island()!.querySelectorAll("svg path").length, 1);
   assert.equal(save.written.length, 1);
   assert.match(page.toasts().textContent!, /Guardado/);
-  assert.equal(panel(), null);
+  assert.ok(panel() === null);
   later(1600);
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1700)); });
-  assert.equal(island(), null, "the island closes by itself");
+  assert.ok(island() === null, "the island closes by itself");
 });
 
 test("done without Save As: the toast offers Descargar de nuevo and the island never does", async () => {
@@ -224,7 +224,7 @@ test("failed: the island turns red with the alert icon and no words, its name is
   await save.pick();
   await page.answer();
   await page.settle(() => island()?.dataset.state === "failed");
-  assert.equal(panel(), null, "the panel stays closed");
+  assert.ok(panel() === null, "the panel stays closed");
   assert.equal(island()!.textContent, "", "the alert icon alone, at every width");
   assert.equal(island()!.getAttribute("aria-label"), SAVE_FAILED);
   assert.match(island()!.className, /text-\[#9e2f39\]/);
@@ -232,7 +232,7 @@ test("failed: the island turns red with the alert icon and no words, its name is
 
   await page.click(island());
   await page.settle(() => alert() !== null);
-  assert.equal(island(), null, "the open panel says it");
+  assert.ok(island() === null, "the open panel says it");
   assert.ok(alert()!.textContent!.startsWith(SAVE_FAILED), "the panel shows the island's sentence");
   assert.equal(page.button("CSV")!.getAttribute("aria-checked"), "true", "the panel opens on the failed file's choices");
 
@@ -262,9 +262,9 @@ test("failed without Save As: the island's name and the panel both say the file 
   assert.ok(alert()!.textContent!.startsWith(BUILD_FAILED));
   await page.click(page.button("Cerrar"));
   await page.settle(() => panel() === null);
-  assert.equal(island(), null);
+  assert.ok(island() === null);
   await page.open();
-  assert.equal(alert(), null);
+  assert.ok(alert() === null);
 });
 
 /** What each export request asked the server for. */
@@ -289,8 +289,8 @@ test("a failure never shows on another request: Exportar on a changed table open
   const page = await failThenSearch();
   await page.open();
   assert.match(panel()!.textContent!, /1 filtro/, "the panel is on the table's new request");
-  assert.equal(alert(), null, "the other file's failure is not this request's");
-  assert.equal(page.button("Reintentar"), undefined);
+  assert.ok(alert() === null, "the other file's failure is not this request's");
+  assert.ok(page.button("Reintentar") === undefined);
   assert.equal(page.button("CSV")!.getAttribute("aria-checked"), "false", "the panel does not take the failed file's choices");
   assert.equal(island()?.dataset.state, "failed", "the failed file is still in the island");
 
@@ -313,10 +313,10 @@ test("a click on the red island opens the panel on the failed file's own request
   assert.ok(alert()!.textContent!.startsWith(BUILD_FAILED));
   assert.doesNotMatch(panel()!.textContent!, /1 filtro/, "the panel is on the failed file's request, not the table's");
   assert.equal(page.button("CSV")!.getAttribute("aria-checked"), "true");
-  assert.equal(island(), null, "the open panel says it");
+  assert.ok(island() === null, "the open panel says it");
 
   await page.click(page.button("Excel"));
-  assert.equal(alert(), null, "another format is another file: the failure is not its own");
+  assert.ok(alert() === null, "another format is another file: the failure is not its own");
   await page.click(page.button("CSV"));
   assert.ok(alert(), "back on the failed file, its failure shows again");
 
@@ -355,11 +355,11 @@ test("after a failed file, cancelling Save As for another request lets the faile
   await save.cancel();
   await page.settle(() => save.removed.length === 1);
   assert.deepEqual(save.removed, [1], "the failed file's empty place goes");
-  assert.equal(alert(), null, "no error on the panel's own request");
+  assert.ok(alert() === null, "no error on the panel's own request");
   assert.equal(page.exportCalls(), 1, "no request for the cancelled file");
   await page.click(page.button("Cerrar"));
   await page.settle(() => panel() === null);
-  assert.equal(island(), null, "the failed file is no longer in the island");
+  assert.ok(island() === null, "the failed file is no longer in the island");
 });
 
 test("after the table changes, Reintentar on the failed file reopened from the island writes to its own place without asking", async () => {
@@ -496,7 +496,7 @@ test("with a failed file in the island, Revisar in Exportar opened on the table 
   await page.open();
   await page.click(dgiiMode());
   await page.settle(() => page.button("Revisar") !== undefined);
-  assert.equal(alert(), null);
+  assert.ok(alert() === null);
   await page.click(page.button("Revisar"));
   await page.settle(() => panel() === null && tableFilters(page).at(-1)!.fiscal_data === "missing");
   assert.deepEqual(tableFilters(page).at(-1), pendingOf(current));

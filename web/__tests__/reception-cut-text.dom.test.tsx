@@ -28,7 +28,7 @@ test("text that fits takes no focus and no tooltip", async () => {
   assert.equal(page.node().getAttribute("tabindex"), null);
   await page.act(async () => { page.node().dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
   await wait(page.act);
-  assert.equal(tip(), null);
+  assert.ok(tip() === null);
   await page.close();
 });
 
@@ -43,7 +43,7 @@ test("cut-off text takes keyboard focus and shows the full text on it", async ()
   HTMLElement.prototype.matches = matches;
   assert.equal(tip()?.textContent, "Este tipo de archivo no se puede guardar como recibo");
   await page.act(async () => { page.node().blur(); });
-  assert.equal(tip(), null);
+  assert.ok(tip() === null);
   await page.close();
 });
 

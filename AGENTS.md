@@ -69,6 +69,9 @@ cd web && bun run lint && bun test && bun run build
 cd marketing && bun run lint && bun run typecheck && bun test && bun run build
 ```
 
+- Web tests never hand a DOM node to an assertion, because a failed one prints without end. Compare first:
+  `assert.ok(a === b, "...")`. `bun run lint` refuses the rest. Every `bun test` in `web/` stops at the
+  memory ceiling in `web/__tests__/memory-ceiling-worker.ts`.
 - Postgres tests need `ARGUS_DISPOSABLE_DATABASE_URL` on a throwaway local DB, never staging/prod.
 - When changing the remaining runtime types, blank the local model credential:
   `CUADRAO_OPENROUTER_API_KEY_DEV= ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture poetry run pytest tests/test_spine_guardrails.py -q --no-cov`

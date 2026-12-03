@@ -72,7 +72,7 @@ describe("the single-date picker", () => {
   test("shows the day as 14 Oct 2026, never a native date input, and takes dd/mm/aaaa", async () => {
     const changes: [string | null, boolean][] = [];
     const page = await picker("2026-10-14", (iso, invalid) => changes.push([iso, invalid]));
-    assert.equal(page.host.querySelector('input[type="date"]'), null);
+    assert.ok(page.host.querySelector('input[type="date"]') === null);
     assert.equal(page.input.type, "text");
     assert.equal(page.input.value, "14 Oct 2026");
     assert.equal(page.input.placeholder, "dd/mm/aaaa");
@@ -92,7 +92,7 @@ describe("the single-date picker", () => {
 
   test("opens one month that starts on Monday, with Hoy and Ayer", async () => {
     const page = await picker("2026-10-14");
-    assert.equal(page.dialog(), null);
+    assert.ok(page.dialog() === null);
     await page.act(async () => { page.trigger.click(); });
     const dialog = page.dialog()!;
     assert.equal(page.trigger.getAttribute("aria-expanded"), "true");
@@ -122,12 +122,12 @@ describe("the single-date picker", () => {
     await page.act(async () => { page.trigger.click(); });
     const ayer = [...page.dialog()!.querySelectorAll("button")].find((button) => button.textContent === "Ayer")!;
     await page.act(async () => { ayer.click(); });
-    assert.equal(page.dialog(), null);
+    assert.ok(page.dialog() === null);
     await page.act(async () => { page.trigger.click(); });
     const hoy = [...page.dialog()!.querySelectorAll("button")].find((button) => button.textContent === "Hoy")!;
     await page.act(async () => { hoy.click(); });
     assert.deepEqual(changes, [yesterday, todayIso()]);
-    assert.equal(document.activeElement, page.trigger);
+    assert.ok(document.activeElement === page.trigger);
     await page.close();
   });
 
@@ -135,18 +135,18 @@ describe("the single-date picker", () => {
     const changes: (string | null)[] = [];
     const page = await picker("2026-10-30", (iso) => changes.push(iso));
     await page.act(async () => { page.trigger.click(); });
-    assert.equal(document.activeElement, page.day("2026-10-30"));
+    assert.ok(document.activeElement === page.day("2026-10-30"));
     await page.key(page.day("2026-10-30"), "ArrowRight");
-    assert.equal(document.activeElement, page.day("2026-10-31"));
+    assert.ok(document.activeElement === page.day("2026-10-31"));
     await page.key(page.day("2026-10-31"), "ArrowDown");
-    assert.equal(document.activeElement, page.day("2026-11-07"), "a week down crosses into noviembre");
+    assert.ok(document.activeElement === page.day("2026-11-07"), "a week down crosses into noviembre");
     assert.match(page.dialog()!.textContent ?? "", /noviembre de 2026/);
     await page.key(page.day("2026-11-07"), "ArrowUp");
     await page.key(page.day("2026-10-31"), "ArrowLeft");
-    assert.equal(document.activeElement, page.day("2026-10-30"));
+    assert.ok(document.activeElement === page.day("2026-10-30"));
     await page.key(page.day("2026-10-30"), "Escape");
-    assert.equal(page.dialog(), null);
-    assert.equal(document.activeElement, page.trigger);
+    assert.ok(page.dialog() === null);
+    assert.ok(document.activeElement === page.trigger);
     await page.act(async () => { page.trigger.click(); });
     await page.key(page.day("2026-10-30"), "ArrowLeft");
     await page.act(async () => { (document.activeElement as HTMLButtonElement).click(); });
@@ -201,7 +201,7 @@ describe("the single-date picker", () => {
     await page.act(async () => { page.trigger.click(); });
     assert.ok(page.dialog());
     await page.act(async () => { document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
-    assert.equal(page.dialog(), null);
+    assert.ok(page.dialog() === null);
     await page.close();
   });
 
@@ -305,7 +305,7 @@ describe("the document date offers the upload year when the server says to check
     await page.act(async () => { use.click(); });
     assert.deepEqual(changes, ["2026-11-04"]);
     assert.equal(page.input.value, "4 Nov 2026");
-    assert.equal(page.dialog(), null, "choosing closes the month like a day does");
+    assert.ok(page.dialog() === null, "choosing closes the month like a day does");
     await page.close();
   });
 
@@ -319,7 +319,7 @@ describe("the document date offers the upload year when the server says to check
     ] as [string, DateFieldContext][]) {
       const page = await picker(value, () => {}, context);
       await page.act(async () => { page.trigger.click(); });
-      assert.equal(note(page), null, `${value} ${JSON.stringify(context)}`);
+      assert.ok(note(page) === null, `${value} ${JSON.stringify(context)}`);
       await page.close();
     }
   });
@@ -385,7 +385,7 @@ describe("the month header jumps to a month and a year", () => {
     assert.equal(years.querySelectorAll('[data-upload-year]').length, 1, "only the upload year");
     await page.act(async () => { uploadYear.click(); });
     assert.equal(headerButton(page).textContent, "noviembre de 2026");
-    assert.equal(document.activeElement, page.day("2026-11-04"));
+    assert.ok(document.activeElement === page.day("2026-11-04"));
     assert.deepEqual(changes, [], "moving the view sets no date");
     await page.act(async () => { page.day("2026-11-04").click(); });
     assert.deepEqual(changes, ["2026-11-04"]);
@@ -428,13 +428,13 @@ describe("receipt detail uses the picker for its date", () => {
     const dossier = await createFixtureBusinessDataSource().dossier(dossierFixtureIds.ready);
     const patches: unknown[] = [];
     const page = await render(<ReceiptFactEditor field="occurred_on" facts={{ ...dossier.facts, occurred_on: { ...dossier.facts.occurred_on, state: "known", value: "2024-10-09" } as typeof dossier.facts.occurred_on }} uploadYear={2026} yearToCheck patch={{}} accounts={[]} currencies={[]} disabled={false} autoFocus={false} onChange={(patch, invalid) => patches.push([patch, invalid])} />);
-    assert.equal(page.host.querySelector('input[type="date"]'), null);
+    assert.ok(page.host.querySelector('input[type="date"]') === null);
     const input = page.host.querySelector<HTMLInputElement>('input[placeholder="dd/mm/aaaa"]')!;
     assert.equal(page.host.querySelector(`label[for="${CSS.escape(input.id)}"]`)?.textContent, "Fecha del comprobante");
     const trigger = page.host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
     await page.act(async () => { trigger.click(); });
     const dialog = page.host.querySelector('[data-testid="date-picker-dialog"]')!;
-    assert.deepEqual([...dialog.querySelectorAll("button")].filter((button) => ["Hoy", "Ayer"].includes(button.textContent ?? "")), [], "a receipt is almost never from today");
+    assert.equal([...dialog.querySelectorAll("button")].filter((button) => ["Hoy", "Ayer"].includes(button.textContent ?? "")).length, 0, "a receipt is almost never from today");
     assert.match(dialog.querySelector('[data-testid="date-picker-upload-year"]')?.textContent ?? "", /Subido en 2026Usar 9 Oct 2026/);
     await page.key(dialog, "Escape");
     await page.act(async () => { input.focus(); });

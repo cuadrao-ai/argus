@@ -149,22 +149,22 @@ test("a new invitee from the link lands on the bell, open on that invitation, wi
   expect(linked.dataset.notice).toBe(mine.id);
   expect(linked.textContent).toContain("Panadería La Espiga");
   expect(linked.textContent).toContain("Administrador · Pendiente de aceptación");
-  expect(document.activeElement).toBe(page.button("Aceptar invitación", linked)!);
+  expect(document.activeElement === page.button("Aceptar invitación", linked)!).toBe(true);
   expect(page.businessLoads).toEqual([]);
   expect(page.host.querySelector("main")!.textContent).toBe("");
   expect(page.host.querySelector("nav")!.textContent).toBe("");
-  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(document.querySelector('[role="alert"]') === null).toBe(true);
 
   await page.press(page.button("Aceptar invitación", linked));
   await page.until(() => page.chosen() !== null, "entering the Business");
   expect(page.server.accepted).toEqual([{ invite: mine.id, space_id: mine.business_id }]);
   expect(page.chosen()).toBe(page.server.spaces[0].grant_id);
   expect(page.pending()).toBeNull();
-  expect(page.panel()).toBeNull();
+  expect(page.panel() === null).toBe(true);
   await page.until(() => page.accessLine() !== null, "the access line");
   expect(page.accessLine()!.textContent).toContain("Ahora tienes acceso a Panadería La Espiga · Administrador");
   expect(page.button("Entendido", page.accessLine()!)).toBeTruthy();
-  expect(page.toast()).toBeNull();
+  expect(page.toast() === null).toBe(true);
 });
 
 test("an existing person from the link gets the bell open on that invitation, and accepting enters that Business", { timeout: 15000 }, async () => {
@@ -179,7 +179,7 @@ test("an existing person from the link gets the bell open on that invitation, an
   expect(page.pending()).toBeNull();
   await page.until(() => page.accessLine() !== null, "the access line");
   expect(page.accessLine()!.textContent).toContain("Ahora tienes acceso a Panadería La Espiga · Lector");
-  expect(page.toast()).toBeNull();
+  expect(page.toast() === null).toBe(true);
 });
 
 test("with no link the dot waits, opening marks it read on the server, and accepting stays put, names the access and offers the way in", { timeout: 15000 }, async () => {
@@ -187,7 +187,7 @@ test("with no link the dot waits, opening marks it read on the server, and accep
   const waiting = invitation(1, "Panadería La Espiga", "editor");
   const page = await open({ spaces: [own], notices: [waiting] });
   await page.until(() => page.chosen() === own.grant_id, "working in the own Business");
-  expect(page.panel()).toBeNull();
+  expect(page.panel() === null).toBe(true);
   expect(page.dot()).toBeTruthy();
   expect(page.dot()!.dataset.arrived).toBeUndefined();
   expect(page.server.read).toEqual([]);
@@ -196,7 +196,7 @@ test("with no link the dot waits, opening marks it read on the server, and accep
   await page.until(() => page.server.read.length === 1, "the server marking it read");
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(page.server.read).toEqual([[waiting.id]]);
-  expect(page.dot()).toBeNull();
+  expect(page.dot() === null).toBe(true);
   expect(page.rows()[0].querySelector('[role="img"]')!.getAttribute("aria-label")).toBe(copy.unread_label);
 
   await page.press(page.button("Aceptar invitación", page.rows()[0]));
@@ -205,7 +205,7 @@ test("with no link the dot waits, opening marks it read on the server, and accep
   expect(page.toast()!.textContent).toContain("Ahora tienes acceso a Panadería La Espiga · Editor");
   expect(page.toast()!.textContent).not.toContain(spanish.business_access.invitation_accepted);
   expect(page.button(copy.go_to_business, page.toast()!)).toBeTruthy();
-  expect(page.accessLine()).toBeNull();
+  expect(page.accessLine() === null).toBe(true);
   expect(page.panel()!.textContent).toContain(copy.empty_all_title);
   await page.press(page.button(copy.go_to_business, page.toast()!));
   await page.until(() => page.chosen() === page.server.spaces[1].grant_id, "going to the Business");
@@ -220,13 +220,13 @@ test("a link to an invitation that is withdrawn or dead says so, once, and nothi
   expect(page.addressNamesAnInvite()).toBe(false);
   await page.press(page.button("Cerrar", page.panel()!) ?? page.panel()!.querySelector<HTMLButtonElement>('[aria-label="Cerrar"]'));
   await page.press(page.bell());
-  expect(page.panel()!.querySelector('[role="status"]')).toBeNull();
+  expect(page.panel()!.querySelector('[role="status"]') === null).toBe(true);
   expect(page.panel()!.textContent).toContain(copy.empty_all_title);
 
   await page.leave();
   const again = await open({ spaces: page.server.spaces, notices: [], reload: true });
   await again.until(() => again.chosen() !== null, "the Business after the reload");
-  expect(again.panel()).toBeNull();
+  expect(again.panel() === null).toBe(true);
   expect(again.pending()).toBeNull();
 });
 
@@ -242,21 +242,21 @@ test("after accepting from the link, a reload leaves the bell closed and the add
   await page.leave();
   const again = await open({ spaces: page.server.spaces, notices: page.server.notices, reload: true });
   await again.until(() => again.chosen() !== null, "the Business after the reload");
-  expect(again.panel()).toBeNull();
+  expect(again.panel() === null).toBe(true);
   expect(again.pending()).toBeNull();
-  expect(document.querySelector('[role="status"]')).toBeNull();
+  expect(document.querySelector('[role="status"]') === null).toBe(true);
 });
 
 test("a list that does not load says so with Reintentar, and the retry shows it", { timeout: 15000 }, async () => {
   const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [invitation(1, "Panadería La Espiga", "admin")], listFails: true });
-  expect(page.dot()).toBeNull();
+  expect(page.dot() === null).toBe(true);
   await page.press(page.bell());
   await page.until(() => page.panel()?.querySelector('[role="alert"]') != null, "the failure line");
   expect(page.panel()!.querySelector('[role="alert"]')!.textContent).toBe("No pudimos cargar tus avisos. Inténtalo de nuevo.");
   page.server.listFails = false;
   await page.press(page.button("Reintentar", page.panel()!));
   await page.until(() => page.rows().length === 1, "the list after the retry");
-  expect(page.panel()!.querySelector('[role="alert"]')).toBeNull();
+  expect(page.panel()!.querySelector('[role="alert"]') === null).toBe(true);
 });
 
 test("an invitation the server refuses to accept keeps its row, says so and turns its button off", { timeout: 15000 }, async () => {
@@ -266,7 +266,7 @@ test("an invitation the server refuses to accept keeps its row, says so and turn
   await page.until(() => page.rows()[0]?.querySelector('[role="alert"]') != null, "the refusal");
   expect(page.rows()[0].querySelector('[role="alert"]')!.textContent).toBe(spanish.business_access.invitation_accept_failed);
   expect(page.button("Aceptar invitación", page.rows()[0])!.disabled).toBe(true);
-  expect(page.toast()).toBeNull();
+  expect(page.toast() === null).toBe(true);
 });
 
 for (const role of ROLES) {
@@ -298,7 +298,7 @@ test("switching Businesses keeps the same bell and the same list", { timeout: 15
 
 test("the dot pops only for a notice that arrives after the first answer", { timeout: 15000 }, async () => {
   const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [] });
-  expect(page.dot()).toBeNull();
+  expect(page.dot() === null).toBe(true);
   page.server.notices = [invitation(3, "Panadería La Espiga", "admin")];
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
   await page.until(() => page.dot() !== null, "the dot");
@@ -327,7 +327,7 @@ test("WhatsApp files waiting are one row with the server's count, in the plural 
   page.server.notices = [heldFiles(1, 1, false)];
   await page.press(page.bell());
   await page.until(() => page.rows()[0]?.textContent?.includes(copy.whatsapp_files.body_one) === true, "the singular");
-  expect(page.rows()[0].querySelector('[role="img"]')).toBeNull();
+  expect(page.rows()[0].querySelector('[role="img"]') === null).toBe(true);
 });
 
 test("the whole row closes the bell and opens Ajustes on Archivos sin negocio", { timeout: 15000 }, async () => {
@@ -336,7 +336,7 @@ test("the whole row closes the bell and opens Ajustes on Archivos sin negocio", 
   await page.until(() => page.rows().length === 1, "the held files row");
   await page.press(page.rows()[0].querySelector("button"));
   expect(page.server.heldOpened).toBe(1);
-  expect(page.panel()).toBeNull();
+  expect(page.panel() === null).toBe(true);
 });
 
 test("the held row sits where the server puts it, newest on top beside an invitation", { timeout: 15000 }, async () => {
@@ -349,7 +349,7 @@ test("the held row sits where the server puts it, newest on top beside an invita
 
 test("the dot pops when files first wait, stays put while only the count changes, and pops again for a later run", { timeout: 15000 }, async () => {
   const page = await open({ spaces: [space(1, "Colmado Doña Rosa")], notices: [] });
-  expect(page.dot()).toBeNull();
+  expect(page.dot() === null).toBe(true);
   page.server.notices = [heldFiles(1, 2)];
   await comeBack();
   await page.until(() => page.dot() !== null, "the dot for the first files");
@@ -359,7 +359,7 @@ test("the dot pops when files first wait, stays put while only the count changes
   page.server.notices = [heldFiles(1, 5)];
   await comeBack();
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(page.dot()).toBe(first);
+  expect(page.dot() === first).toBe(true);
 
   await page.press(page.bell());
   await page.until(() => page.server.read.length === 1, "the server marking the run read");
@@ -368,14 +368,14 @@ test("the dot pops when files first wait, stays put while only the count changes
   page.server.notices = [heldFiles(1, 1, false)];
   await comeBack();
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(page.dot()).toBeNull();
+  expect(page.dot() === null).toBe(true);
 
   page.server.notices = [];
   await comeBack();
   page.server.notices = [heldFiles(2, 1)];
   await comeBack();
   await page.until(() => page.dot() !== null, "the dot for a later run");
-  expect(page.dot()).not.toBe(first);
+  expect(page.dot() !== first).toBe(true);
   expect(page.dot()!.dataset.arrived).toBe("");
 });
 
@@ -388,7 +388,7 @@ test("after a reading the dot comes back in the same visit when the server names
   page.server.notices = [heldFiles(1, 4, false)];
   await comeBack();
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(page.dot()).toBeNull();
+  expect(page.dot() === null).toBe(true);
 
   page.server.notices = [heldFiles(2, 5)];
   await comeBack();

@@ -32,7 +32,7 @@ test("mock reading starts off, persists by business and never writes to the API"
 });
 test("mock reading respects consent and member change restrictions",async()=>{
   const page=await mount();try {
-    await page.render("palma",false);expect(page.toggle()).toBeNull();expect(page.host.textContent).toContain("No disponible");
+    await page.render("palma",false);expect(page.toggle() === null).toBe(true);expect(page.host.textContent).toContain("No disponible");
     await page.render("palma",true,"accountant");expect(page.toggle()?.disabled).toBe(true);
     await act(async()=>page.toggle()!.click());expect(page.toggle()?.getAttribute("aria-checked")).toBe("false");expect(page.networkCalls()).toBe(0);
   }finally{await page.close();}

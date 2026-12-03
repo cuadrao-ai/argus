@@ -134,8 +134,8 @@ test("the expanded calendar shares a range across months and keeps draft dates l
   await page.click(document.querySelector('[data-day="2026-11-03"]'));
   await page.click(page.button("Confirmar período"));
   assert.notEqual(trigger.textContent, original);
-  assert.equal(document.querySelector('[role="dialog"]'), null);
-  assert.equal(document.activeElement, trigger);
+  assert.ok(document.querySelector('[role="dialog"]') === null);
+  assert.ok(document.activeElement === trigger);
 });
 
 
@@ -157,7 +157,7 @@ test("typed dates validate on blur, repair live, and retain the visible month pa
   assert.equal(fields[0].getAttribute("aria-invalid"), null);
   assert.ok(document.querySelector('[data-day="2026-10-28"]'));
   assert.ok(document.querySelector('[data-day="2026-11-03"]'));
-  assert.equal(document.querySelector('input[type="date"]'), null);
+  assert.ok(document.querySelector('input[type="date"]') === null);
 });
 
 test("keyboard cursor selects a range and Shift PageUp moves a year", async () => {
@@ -179,7 +179,7 @@ test("phone uses the full viewport, vertical months, one Hoy in the list and saf
   assert.equal([...document.querySelectorAll("button")].filter((button) => button.textContent === "Hoy").length, 1);
   assert.ok(document.querySelector('[aria-label="Períodos rápidos"] button') && [...document.querySelectorAll('[aria-label="Períodos rápidos"] button')].some((button) => button.textContent === "Hoy"), "the one Hoy is in the list");
   assert.notEqual(document.activeElement?.tagName, "INPUT"); assert.ok(page.button("Confirmar período"));
-  await page.escape(); assert.equal(document.querySelector('[role="dialog"]'), null);
+  await page.escape(); assert.ok(document.querySelector('[role="dialog"]') === null);
 });
 
 
@@ -246,8 +246,8 @@ for (const width of [1440, 390]) for (const clearFrom of ["editor", "chips"]) te
     assert.ok(document.querySelector('button[aria-label="Moneda: USD"]'));
     assert.equal(page.button("Filtros")!.textContent, "Filtros");
     await page.click(page.button("Filtros"));
-    assert.equal(document.querySelector('[data-group="record"]'), null);
-    assert.equal(document.querySelector('input[name="records-currency"]'), null);
+    assert.ok(document.querySelector('[data-group="record"]') === null);
+    assert.ok(document.querySelector('input[name="records-currency"]') === null);
     assert.equal([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(node => node.textContent === "Limpiar filtros")!.disabled, true);
     assert.equal(document.querySelector('[role="dialog"]')!.textContent!.includes("•"), false);
   } finally { for (const [key, value] of Object.entries(env)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
@@ -258,8 +258,8 @@ test("desktop kind lives in tabs and saved views restore its controlled value", 
   Object.assign(process.env, { NODE_ENV: "development", NEXT_PUBLIC_MOCK_AUTH: "true" });
   try {
     const page = await mount("toolbar");
-    assert.equal(document.querySelector('button[aria-label^="Registro:"]'), null);
-    assert.equal(document.querySelector('button[aria-label^="Tipo:"]'), null);
+    assert.ok(document.querySelector('button[aria-label^="Registro:"]') === null);
+    assert.ok(document.querySelector('button[aria-label^="Tipo:"]') === null);
     const type = (field: HTMLInputElement, value: string) => page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value); field.dispatchEvent(new Event("input", { bubbles: true })); });
     const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
     await type(search, "Nube");
@@ -274,11 +274,11 @@ test("desktop kind lives in tabs and saved views restore its controlled value", 
     assert.equal(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent, "Compras");
     await page.click(page.button("Limpiar búsqueda"));
     assert.equal(search.value, ""); assert.equal(document.querySelector('[data-testid="applied-record-kind"]')?.textContent, "gasto");
-    assert.equal(page.button("Limpiar filtros"), undefined);
+    assert.ok(page.button("Limpiar filtros") === undefined);
     assert.equal(document.querySelector('[data-testid="applied-record-kind"]')?.textContent, "gasto");
     await cleanup();
     const phone = await mount("toolbar", 390);
-    assert.equal(phone.host.querySelector('button[aria-label^="Tipo:"]'), null);
+    assert.ok(phone.host.querySelector('button[aria-label^="Tipo:"]') === null);
     assert.ok(phone.button("Filtros"));
   } finally { for (const [key, value] of Object.entries(env)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
 });
@@ -288,9 +288,9 @@ test("phone filters keep one draft across group navigation and discard it on clo
   const page = await mount("filters", 390);
   const trigger = page.button("Filtros")!;
   await page.click(trigger);
-  assert.equal(document.querySelector('[role="tablist"]'), null);
+  assert.ok(document.querySelector('[role="tablist"]') === null);
   await page.click(page.button("Emisor"));
-  assert.equal(document.activeElement, page.button("Todos los filtros"));
+  assert.ok(document.activeElement === page.button("Todos los filtros"));
   const label = (text: string) => [...document.querySelectorAll("label")].find((node) => node.textContent === text)!;
   await page.click(label("Nube Hosting"));
   assert.equal(label("Seleccionar todo").querySelector<HTMLInputElement>("input")!.indeterminate, true);
@@ -300,7 +300,7 @@ test("phone filters keep one draft across group navigation and discard it on clo
   await page.click(page.button("Todos los filtros")); await page.click(document.querySelector('[data-group="counterparty"]'));
   assert.equal(label("Nube Hosting").querySelector<HTMLInputElement>("input")!.checked, true);
   await page.click(page.button("Aplicar"));
-  assert.equal(document.activeElement, trigger);
+  assert.ok(document.activeElement === trigger);
   assert.equal(document.querySelector('[data-testid="applied-record-kind"]')?.textContent, "gasto");
   await page.click(trigger); await page.click(document.querySelector('[data-group="counterparty"]'));
   await page.click(label("Seleccionar todo"));
@@ -319,13 +319,13 @@ for (const width of [1440, 390]) test(`currency selector switches immediately, c
     const page = await mount("toolbar", width, { ...emptyPreviewFilters("USD"), amount: { currency: "USD", min: "200", max: "100" } });
     await page.click(document.querySelector('button[aria-label="Moneda: USD"]'));
     const currencyDialog = document.querySelector('[role="dialog"]')!;
-    assert.equal(currencyDialog.querySelector('input[type="search"]'), null);
+    assert.ok(currencyDialog.querySelector('input[type="search"]') === null);
     assert.deepEqual([...currencyDialog.querySelectorAll("button")].filter(node => ["DOP", "USD", "EUR"].includes(node.textContent!)).map(node => node.textContent), ["DOP", "USD", "EUR"]);
     await page.click(page.button("EUR"));
     assert.deepEqual(JSON.parse(document.querySelector('[data-testid="applied-filters"]')!.textContent!).amount, { currency: "EUR", min: "", max: "" });
     await page.click(page.button("Filtros"));
     await page.click(page.button("Monto"));
-    assert.equal(document.querySelector('input[name="records-currency"]'), null);
+    assert.ok(document.querySelector('input[name="records-currency"]') === null);
     assert.ok([...document.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')].every(field => field.value === "" && field.getAttribute("aria-invalid") !== "true"));
     assert.equal(page.button("Aplicar")!.disabled, false);
   } finally { for (const [key, value] of Object.entries(env)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
@@ -335,11 +335,11 @@ test("the desktop filter trigger toggles and Escape restores focus", async () =>
   const page = await mount("filters");
   const trigger = page.button("Filtros")!;
   await page.click(trigger); assert.ok(document.querySelector('[role="dialog"]'));
-  await page.click(trigger); assert.equal(document.querySelector('[role="dialog"]'), null);
-  assert.equal(document.activeElement, trigger);
+  await page.click(trigger); assert.ok(document.querySelector('[role="dialog"]') === null);
+  assert.ok(document.activeElement === trigger);
   await page.click(trigger); await page.escape();
-  assert.equal(document.querySelector('[role="dialog"]'), null);
-  assert.equal(document.activeElement, trigger);
+  assert.ok(document.querySelector('[role="dialog"]') === null);
+  assert.ok(document.activeElement === trigger);
 });
 
 for (const width of [1440, 390]) test(`purchases offer four groups and the complete expense catalogue at ${width}px`, async () => {

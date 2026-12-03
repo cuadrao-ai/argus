@@ -243,7 +243,7 @@ describe("a recorded purchase with 606 data still missing", () => {
       await page.toggleChoice(name);
     }
     assert.ok(page.facts()?.querySelector('[data-fact="amount"] button[data-row-value]'), "the server enables the accepted Total");
-    assert.equal(page.facts()?.querySelector('[data-fact="category_id"]'), null, "tipo de gasto is the only classification a Business record shows");
+    assert.ok(page.facts()?.querySelector('[data-fact="category_id"]') === null, "tipo de gasto is the only classification a Business record shows");
     assert.equal(page.facts()?.textContent?.includes("Categoría"), false);
 
     const dossier = page.facts();
@@ -257,19 +257,19 @@ describe("a recorded purchase with 606 data still missing", () => {
     await page.wait(() => page.valueOf("category")?.includes("Gastos por trabajos") === true, "the saved Tipo de gasto");
     await page.pick("payment_method", "03");
     await page.wait(() => page.chip() === null, "the empty status after the last missing fact");
-    assert.equal(document.querySelector("[data-record-missing-list]"), null, "the ready response clears the open record reasons");
+    assert.ok(document.querySelector("[data-record-missing-list]") === null, "the ready response clears the open record reasons");
 
     assert.deepEqual(page.writes.map(({ purchase }) => purchase), [{ category: "02" }, { payment_method: "03" }], "only the 606 choices go out");
     assert.equal(page.writes[1].version, page.writes[0].version + 1, "each save stands on the last one");
-    assert.equal(page.facts(), dossier, "the dossier stayed on screen");
-    assert.equal(document.querySelector("[data-report-connected]"), list, "the list stayed on screen");
+    assert.ok(page.facts() === dossier, "the dossier stayed on screen");
+    assert.ok(document.querySelector("[data-report-connected]") === list, "the list stayed on screen");
   });
 
   test("a phone opened from the live report refreshes its full missing list after every save", async () => {
     const page = await mount({ width: 390 });
     const reasons = () => [...document.querySelectorAll("[data-record-missing-list] li")].map((item) => item.textContent);
     await page.openRecord();
-    assert.equal(document.querySelector("[data-report-connected]"), null, "the phone record unmounts Registros");
+    assert.ok(document.querySelector("[data-report-connected]") === null, "the phone record unmounts Registros");
     assert.deepEqual(reasons(), ["Falta el tipo de gasto", "Falta la forma de pago"]);
     const dossier = page.facts();
     const asked = page.queries();
@@ -284,7 +284,7 @@ describe("a recorded purchase with 606 data still missing", () => {
     await page.wait(() => document.querySelector("[data-record-missing-list]") === null, "the phone's ready response clears the reasons");
     assert.deepEqual(page.detailVersions.slice(detailCount), [version + 1, version + 2], "each save returns the refreshed dossier once");
     assert.equal(page.queries(), asked, "neither save issues a Registros query");
-    assert.equal(page.facts(), dossier, "the phone record stays open across both saves");
+    assert.ok(page.facts() === dossier, "the phone record stays open across both saves");
     assert.deepEqual(page.writes.map(({ purchase }) => purchase), [{ category: "02" }, { payment_method: "03" }]);
   });
 
@@ -306,7 +306,7 @@ describe("a recorded purchase that cannot take a change", () => {
     const section = page.section();
     assert.ok(section);
     await page.wait(() => /Gastos por trabajos, suministros y servicios/.test(section.querySelector('[data-fact="category"]')?.textContent ?? ""), "the type's label");
-    assert.equal(section.querySelector("select, button, input"), null);
+    assert.ok(section.querySelector("select, button, input") === null);
     const unanswered = section.querySelector('[data-fact="payment_method"]');
     assert.equal(unanswered?.firstElementChild?.textContent, "Forma de pago");
     assert.equal(unanswered?.querySelector('[data-row-value][data-empty="true"]')?.textContent, "Sin dato");
@@ -315,11 +315,11 @@ describe("a recorded purchase that cannot take a change", () => {
   test("an income and a record with no comprobante have no Reporte 606 card", async () => {
     const income = await mount({ record: "income", serve: (dossier) => Object.assign(dossier, { review_state: "accepted", approval_result: { status: "recorded", activity_id: "70000000-0000-4000-8000-000000000009", reviewed_version: 2, approved_revision: 2, approved_at: "2026-10-10T14:40:00Z", actor: dossier.history[0].actor } }) });
     await income.openDirectly();
-    assert.equal(income.section(), null);
+    assert.ok(income.section() === null);
     await cleanups.pop()!();
     document.body.innerHTML = "";
     const none = await mount({ serve: (dossier) => { dossier.sin_comprobante = true; dossier.declaration_editable = false; } });
     await none.openDirectly();
-    assert.equal(none.section(), null);
+    assert.ok(none.section() === null);
   });
 });

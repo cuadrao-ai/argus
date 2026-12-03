@@ -62,9 +62,9 @@ test(`real browser client and Business boundary settle ${scenario} without a stu
   const assertLogin = () => {
     assert.equal(host.querySelector("h1")?.textContent, "Inicia sesión para continuar");
     assert.equal(login()?.textContent, "Iniciar sesión");
-    assert.equal(login()?.closest("[hidden]"), null, "the login action is not hidden by the startup boundary");
-    assert.equal(host.querySelector('[data-testid="fullscreen-loading"]'), null);
-    assert.equal(host.querySelector("input"), null, "private workspace content is absent");
+    assert.ok(login()?.closest("[hidden]") === null, "the login action is not hidden by the startup boundary");
+    assert.ok(host.querySelector('[data-testid="fullscreen-loading"]') === null);
+    assert.ok(host.querySelector("input") === null, "private workspace content is absent");
   };
   try {
     await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessApp /></I18nextProvider>));
@@ -73,17 +73,17 @@ test(`real browser client and Business boundary settle ${scenario} without a stu
 
     if (scenario === "startup-blip") {
       assert.equal(host.querySelector("h1")?.textContent, "No pudimos comprobar tu sesión");
-      assert.equal(login(), null, "an initial null event with a failed read does not offer login");
+      assert.ok(login() === null, "an initial null event with a failed read does not offer login");
       readError = null;
       storedSession = signedIn;
       await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
       assert.equal(reads, 2);
       assert.ok(host.querySelector("input"), "retry recovers the signed-in workspace without another auth event");
-      assert.equal(login(), null);
+      assert.ok(login() === null);
     } else {
       if (scenario === "signed-in-then-sign-out") {
         assert.ok(host.querySelector("input"), "a stored session opens the workspace at startup");
-        assert.equal(login(), null);
+        assert.ok(login() === null);
         await act(async () => {
           storedSession = null;
           events.push("SIGNED_OUT");

@@ -18,7 +18,7 @@ for (const width of [1440, 390]) test(`Notas and Adjunto open the matching dossi
   for (const [column, detailsCard] of [["note", "note"], ["attachment", "support"]] as const) {
     await page.click(document.querySelector(`[data-record-${column}="draft:${draftId}"]`));
     assert.deepEqual(page.opened.at(-1), { kind: "draft", draftId, list: "transactions", detailsCard });
-    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.ok(document.querySelector('[role="dialog"]') === null);
   }
   assert.equal(page.opened.length, 2);
   assert.equal(page.fixture.calls.some((call) => /current-note|supporting-files|\/source$/.test(call.path)), false);
@@ -57,6 +57,6 @@ test("a reader sees no note or attachment action for a row without those facts",
   const page = await mount({ readOnly: true, edit: (rows) => { rows[2].note = null; } });
   const row = document.querySelector(`[data-record-key="draft:${fixtureId(3)}"]`);
   assert.ok(row);
-  assert.equal(row.querySelector("[data-record-note], [data-record-attachment]"), null);
+  assert.ok(row.querySelector("[data-record-note], [data-record-attachment]") === null);
   assert.equal(page.opened.length, 0);
 });

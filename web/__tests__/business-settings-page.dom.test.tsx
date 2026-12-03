@@ -121,13 +121,13 @@ test("server Viewer permissions keep the approved live profile read only",async(
  try{
   await page.settle(()=>page.host.querySelector('[data-testid="business-profile-preview"]')!==null);
   assert.deepEqual(page.tabs().map(tab=>tab.textContent?.trim()),["Perfil","Recepción"]);
-  assert.equal(page.host.querySelector('button[aria-label="Cambiar imagen"]'),null);
+  assert.ok(page.host.querySelector('button[aria-label="Cambiar imagen"]') === null);
   const contact=[...page.host.querySelectorAll<HTMLButtonElement>("button")].find(button=>button.textContent?.includes("Ubicación y contacto"))!;
   await page.click(contact);
   const address=document.querySelector<HTMLInputElement>('[name="profile-address"]')!;
   assert.equal(address.value,"Calle Sol 8");assert.equal(address.disabled,true);
-  assert.equal(document.querySelector('[data-testid="side-drawer"] button[type="submit"]'),null);
-  assert.equal(document.querySelector('iframe[src*="invoicing"]'),null);
+  assert.ok(document.querySelector('[data-testid="side-drawer"] button[type="submit"]') === null);
+  assert.ok(document.querySelector('iframe[src*="invoicing"]') === null);
   assert.deepEqual(writes,[]);
  }finally{await page.close();globalThis.fetch=previousFetch;if(previousAuth===undefined)delete process.env.NEXT_PUBLIC_MOCK_AUTH;else process.env.NEXT_PUBLIC_MOCK_AUTH=previousAuth;}
 });
@@ -215,9 +215,9 @@ describe("the Negocio page", () => {
       await page.click(retry);
       await page.settle(() => page.host.querySelector('[data-testid="business-profile-preview"]') != null);
       assert.equal(reads, 2);
-      assert.equal(page.host.querySelector('[role="alert"]'), null);
+      assert.ok(page.host.querySelector('[role="alert"]') === null);
       assert.ok(page.host.textContent?.includes("RNC 131245678"), "the approved profile summary uses accepted fiscal facts");
-      assert.equal(page.host.querySelector("input"), null);
+      assert.ok(page.host.querySelector("input") === null);
     } finally {
       await page.close();globalThis.fetch=previousFetch;if(previousAuth===undefined)delete process.env.NEXT_PUBLIC_MOCK_AUTH;else process.env.NEXT_PUBLIC_MOCK_AUTH=previousAuth;
     }
@@ -231,7 +231,7 @@ describe("the Negocio page", () => {
     test("Reception has the inline switch and disclosure, while Profile has neither", async () => {
       const page = await mount("view=business", OWN, withReceiptReading(reading({ enabled: true })));
       try {
-        assert.equal(row(page),null);
+        assert.ok(row(page) === null);
         await page.choose("Recepción");
         await page.settle(() => toggle(page)?.getAttribute("aria-checked") === "true");
         assert.equal(toggle(page)?.getAttribute("aria-checked"),"true");
@@ -257,7 +257,7 @@ describe("the Negocio page", () => {
         await page.settle(() => row(page) != null);
         assert.equal(row(page)?.getAttribute("data-enabled"), "unknown");
         assert.ok(row(page)?.textContent?.includes("No disponible"));
-        assert.equal(toggle(page),null);
+        assert.ok(toggle(page) === null);
       } finally { await page.close(); }
     });
     test("a member without change access sees a disabled switch", async () => {
@@ -276,7 +276,7 @@ describe("the Negocio page", () => {
         assert.ok(page.host.querySelector('[data-testid="email-senders"]'));
         assert.equal(errors.mock.calls.some((call:unknown[])=>String(call[0]).includes("same key")),false);
         assert.equal(page.host.textContent?.includes("Ver correos recibidos"), false);
-        assert.equal(page.host.querySelector('[data-testid="email-history"]'), null);
+        assert.ok(page.host.querySelector('[data-testid="email-history"]') === null);
       }finally{errors.mockRestore();await page.close();}
     });
   });});
@@ -293,7 +293,7 @@ test("a remembered closed membership shows closure rather than removed access", 
     assert.ok(page.host.querySelector('[data-testid="business-closed"]'));
     assert.ok(page.host.textContent?.includes("Colmado Peña está cerrado."));
     assert.equal(page.host.textContent?.includes("Ya no tienes acceso"), false);
-    assert.equal(page.host.querySelector('[data-testid="business-settings"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-settings"]') === null);
     assert.equal(creates, 0);
   } finally { await page.close(); }
 });
@@ -304,7 +304,7 @@ test("an absent remembered membership still shows removed access", async () => {
     const status = page.host.querySelector('[data-testid="removed-member-screen"]');
     assert.equal(status?.querySelector("h1")?.textContent, "Este negocio no está disponible con tu acceso actual.");
     assert.equal(status?.querySelector("button")?.textContent, "Ir a mis negocios");
-    assert.equal(page.host.querySelector('[data-testid="business-closed"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-closed"]') === null);
   } finally { await page.close(); }
 });
 
@@ -321,9 +321,9 @@ test("the pilot hides Transferir and Cerrar until their switch is on", async () 
   const page = await mount("view=business", owner, { mode: "live", spaceDirectory: async () => ({ spaces: [owner], closed_spaces: [] }) });
   try {
     await page.settle(() => page.host.querySelector('[data-testid="business-settings"]') !== null);
-    assert.equal(page.host.querySelector('[data-testid="business-lifecycle-controls"]'), null);
-    assert.equal(page.host.querySelector('a[href*="lifecycle=close"]'), null);
-    assert.equal(page.host.querySelector('a[href*="lifecycle=transfer"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-lifecycle-controls"]') === null);
+    assert.ok(page.host.querySelector('a[href*="lifecycle=close"]') === null);
+    assert.ok(page.host.querySelector('a[href*="lifecycle=transfer"]') === null);
     assert.equal(reads.some(url => url.includes("owned-spaces")), false);
   } finally { await page.close(); globalThis.fetch = previousFetch; if (previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth; }
 });
@@ -340,7 +340,7 @@ test("with the switch on, only the owner finds lifecycle controls in Datos, and 
     assert.ok(page.host.querySelector('a[href*="lifecycle=close"]'));
     assert.ok(page.host.querySelector('a[href*="lifecycle=transfer"]'));
     await page.choose("Acceso");
-    assert.equal(page.host.querySelector('[data-testid="business-lifecycle-controls"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-lifecycle-controls"]') === null);
   } finally { await page.close(); delete process.env[LIFECYCLE_SWITCH]; globalThis.fetch = previousFetch; if (previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth; }
 });
 

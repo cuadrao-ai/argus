@@ -73,7 +73,7 @@ test("a failed check offers retry and announces a busy retry without moving focu
   const page = await mount({ state: "error", onRetry: () => { retries += 1; } });
   try {
     assert.equal(page.host.querySelector("h1")?.textContent, "No pudimos comprobar tu sesión");
-    assert.equal(page.host.querySelector("p, a, img[src='/brand/session-door.png']"), null);
+    assert.ok(page.host.querySelector("p, a, img[src='/brand/session-door.png']") === null);
     const button = page.host.querySelector("button")!;
     assert.equal(button.textContent, "Reintentar");
     await act(async () => { button.focus(); button.click(); });
@@ -85,7 +85,7 @@ test("a failed check offers retry and announces a busy retry without moving focu
     assert.ok(status);
     assert.equal(status.textContent, "Comprobando tu sesión…");
     assert.equal(button.textContent, status.textContent);
-    assert.equal(status.closest('[aria-busy="true"]'), null);
+    assert.ok(status.closest('[aria-busy="true"]') === null);
     await act(async () => button.click());
     assert.equal(retries, 1);
     await page.render({ busy: false });
@@ -93,7 +93,7 @@ test("a failed check offers retry and announces a busy retry without moving focu
     assert.equal(status.textContent, "");
     assert.ok(document.activeElement !== page.host.querySelector("h1"), "a completed retry leaves focus alone");
     await page.render({ state: "missing" });
-    assert.equal(document.activeElement, page.host.querySelector("h1"), "a new recovery state receives focus after the retry button is removed");
+    assert.ok(document.activeElement === page.host.querySelector("h1"), "a new recovery state receives focus after the retry button is removed");
   } finally {
     await page.close();
   }
@@ -110,7 +110,7 @@ test("a changed account exposes a Home action only when it is ready", async () =
   try {
     assert.equal(page.host.querySelector("h1")?.textContent, "The active account changed");
     assert.equal(page.host.querySelector("p")?.textContent, "This workspace closed to keep information from different accounts separate.");
-    assert.equal(page.host.querySelector("a, img[src='/brand/session-door.png']"), null);
+    assert.ok(page.host.querySelector("a, img[src='/brand/session-door.png']") === null);
     const button = page.host.querySelector("button")!;
     assert.equal(button.textContent, "Go to Home");
     assert.equal(button.disabled, true);

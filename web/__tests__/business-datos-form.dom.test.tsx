@@ -101,7 +101,7 @@ describe("Negocio, Datos", () => {
       const alert = form.host.querySelector('[role="alert"]');
       const retry = [...(alert?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Reintentar");
       assert.equal(retry?.textContent, "Reintentar");
-      assert.equal(retry?.parentElement, alert?.querySelector("p")?.parentElement, "the retry sits in the text's column");
+      assert.ok(retry?.parentElement === alert?.querySelector("p")?.parentElement, "the retry sits in the text's column");
       assert.equal(form.field("tax-id-value").value, value);
       await act(async () => retry?.click());
       assert.equal(form.writes.length, 2, "Reintentar sends the save again");
@@ -117,7 +117,7 @@ describe("Negocio, Datos", () => {
       const save = form.host.querySelector<HTMLButtonElement>('button[type="submit"]');
       assert.equal(save?.disabled, true);
       await form.save();
-      assert.equal(form.host.querySelector('[data-testid="form-error-summary"]'), null);
+      assert.ok(form.host.querySelector('[data-testid="form-error-summary"]') === null);
       assert.equal(form.field("business-name").getAttribute("aria-invalid"), null);
       assert.equal(form.note("business-name"), "El negocio necesita un nombre");
       assert.deepEqual(form.writes, []);
@@ -136,7 +136,7 @@ describe("Negocio, Datos", () => {
       assert.equal(offer?.textContent, "Usar «Ferretería Luna de Ejemplo SRL» como nombre");
       await act(async () => offer?.click());
       assert.equal(form.field("business-name").value, "Ferretería Luna de Ejemplo SRL");
-      assert.equal(form.host.querySelector('[data-testid="use-legal-name"]'), null);
+      assert.ok(form.host.querySelector('[data-testid="use-legal-name"]') === null);
       await form.type("business-name", "Ferretería Luna Ejemplo");
       assert.equal(form.field("business-name").value, "Ferretería Luna Ejemplo");
       assert.deepEqual(form.writes, []);
@@ -148,7 +148,7 @@ describe("Negocio, Datos", () => {
   test("with no confirmed razón social there is no name offer", async () => {
     const form = await mount({ name: "Ferretería Luna", tax_id: null });
     try {
-      assert.equal(form.host.querySelector('[data-testid="use-legal-name"]'), null);
+      assert.ok(form.host.querySelector('[data-testid="use-legal-name"]') === null);
     } finally {
       await form.close();
     }

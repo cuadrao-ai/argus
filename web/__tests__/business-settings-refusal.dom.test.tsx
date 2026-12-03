@@ -50,7 +50,7 @@ test.each(["action","refresh"] as const)("access %s refusal removes loaded membe
   await page.click(document.querySelector<HTMLButtonElement>('[data-testid="confirm-dialog-confirm"]'));
   await page.settle(()=>document.querySelector('[role="alert"]')!==null);
   expect(document.body.textContent).not.toContain(member.email);expect(document.body.textContent).not.toContain("pending@example.test");
-  expect(document.querySelector('[role="alertdialog"]')).toBeNull();expect(page.button(messages.workspace_setup_preview.invite)).toBeUndefined();
+  expect(document.querySelector('[role="alertdialog"]') === null).toBe(true);expect(page.button(messages.workspace_setup_preview.invite) === undefined).toBe(true);
  }finally{await page.close();}
 });
 
@@ -87,8 +87,8 @@ test.each(["profile-action","profile-refresh","fiscal-action","fiscal-read"] as 
   }
   await page.settle(()=>document.querySelector('[role="alert"]')!==null);
   expect(document.body.textContent).not.toContain("Private address");expect(document.body.textContent).not.toContain("131245678");expect(document.body.textContent).not.toContain("contact@example.test");
-  expect(page.host.querySelector('[data-testid="business-profile-preview"]')).toBeNull();expect(document.querySelector('[data-testid="side-drawer"]')).toBeNull();
-  expect(document.querySelector('input')).toBeNull();expect(page.button(messages.common.retry)).toBeUndefined();
+  expect(page.host.querySelector('[data-testid="business-profile-preview"]') === null).toBe(true);expect(document.querySelector('[data-testid="side-drawer"]') === null).toBe(true);
+  expect(document.querySelector('input') === null).toBe(true);expect(page.button(messages.common.retry) === undefined).toBe(true);
  }finally{await page.close();}
 });
 
@@ -108,7 +108,7 @@ test.each(["action","refresh"] as const)("an invitation %s refusal clears the pa
  try{
   await page.click(page.button(messages.workspace_setup_preview.batch_title));await page.type('input[type="email"]',"draft@example.test");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
   await page.settle(()=>page.host.textContent?.includes(messages.business.lifecycle.errors.business_unavailable)===true);
-  expect(document.body.textContent).not.toContain(member.email);expect(document.querySelector('input')).toBeNull();expect(document.querySelector('[data-invitation-modal]')).toBeNull();
+  expect(document.body.textContent).not.toContain(member.email);expect(document.querySelector('input') === null).toBe(true);expect(document.querySelector('[data-invitation-modal]') === null).toBe(true);
   expect(page.host.textContent).toContain(messages.auth.business_unavailable.body.replace("{{supportEmail}}",supportEmail));expect(page.host.querySelector('[data-testid="error-reference"]')).not.toBeNull();
  }finally{await page.close();}
 });
@@ -129,7 +129,7 @@ test("profile refusal aborts pending images and clears only that Business appear
   expect(signals.length).toBeGreaterThan(0);
   await page.click(page.button("Location and contact"));await page.type("profile-address","Attempted private edit");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
   await page.settle(()=>businessAppearanceSnapshot(id)===null);
-  expect(signals.every(signal=>signal.aborted)).toBe(true);expect(businessAppearanceSnapshot(other)).toEqual({kind:"avatar",token:"plum",mark:"icon"});expect(document.querySelector('input')).toBeNull();
+  expect(signals.every(signal=>signal.aborted)).toBe(true);expect(businessAppearanceSnapshot(other)).toEqual({kind:"avatar",token:"plum",mark:"icon"});expect(document.querySelector('input') === null).toBe(true);
  }finally{await page.close();}
 });
 

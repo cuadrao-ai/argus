@@ -190,7 +190,7 @@ describe("Inicio when the Business itself does not load", () => {
 
   test("a pending receipt read shows row shapes and no count, never Todo al día", async () => {
     const loading = await mountInicio({ receiptPage: () => new Promise<never>(() => {}) }, (host) => host.querySelector('[data-testid="home-attention-loading"]') !== null);
-    assert.equal(loading.host.querySelector('[data-testid="home-attention-count"]'), null);
+    assert.ok(loading.host.querySelector('[data-testid="home-attention-count"]') === null);
     assert.doesNotMatch(loading.host.querySelector('[data-testid="home-attention"]')?.textContent ?? "", /Todo al día/);
   });
 
@@ -217,7 +217,7 @@ describe("Inicio when the Business itself does not load", () => {
     await view.act(async () => retry.click());
     await view.settle(() => !view.api().records.error);
     assert.ok(reads > before);
-    assert.equal(view.error(), null);
+    assert.ok(view.error() === null);
   });
 
   test("the receipt count's failure shows the server's request id or a generated reference beside Reintentar", async () => {

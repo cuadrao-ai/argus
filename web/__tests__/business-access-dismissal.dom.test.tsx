@@ -68,30 +68,30 @@ test("with invitations off the access line never shows for a client Business and
   try {
     assert.equal(page.api().chosen?.grant_id, "a-one");
     assert.equal(page.api().chosen?.access_seen, false);
-    assert.equal(page.banner(), null);
+    assert.ok(page.banner() === null);
     assert.doesNotMatch(page.text(), /Ahora tienes acceso/);
     await page.render("a", "two"); await page.settle();
-    assert.equal(page.banner(), null);
+    assert.ok(page.banner() === null);
     assert.equal(page.acknowledgements(), 0);
   } finally { await page.close(); }
 });
 test("dismissal survives remount and remains separate for each account and Business", async () => {
   const page = await mount();
   try {
-    assert.ok(page.banner()); await page.dismiss(); assert.equal(page.banner(), null);
-    await page.render("a"); await page.settle(); assert.equal(page.banner(), null);
+    assert.ok(page.banner()); await page.dismiss(); assert.ok(page.banner() === null);
+    await page.render("a"); await page.settle(); assert.ok(page.banner() === null);
     await page.render("a", "two"); await page.settle(); assert.ok(page.banner());
     await page.render("b"); await page.settle(); assert.ok(page.banner());
-    await page.render("a"); await page.settle(); assert.equal(page.banner(), null);
+    await page.render("a"); await page.settle(); assert.ok(page.banner() === null);
   } finally { await page.close(); }
 });
 test("a listing started before dismissal cannot restore the dismissed banner", async () => {
   const page = await mount();
   try {
     const hold = page.delayList(); await page.act(async () => page.api().reload());
-    await page.dismiss(); assert.equal(page.banner(), null);
+    await page.dismiss(); assert.ok(page.banner() === null);
     await page.act(async () => hold.resolve()); await page.settle();
-    assert.equal(page.banner(), null);
+    assert.ok(page.banner() === null);
   } finally { await page.close(); }
 });
 test("a failed acknowledgement does not claim persisted dismissal", async () => {

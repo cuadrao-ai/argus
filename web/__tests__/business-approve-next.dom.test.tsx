@@ -210,7 +210,7 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     try {
       await page.open("rcpt-uno", receiptIds);
       // The last document of a run has one verb, and it still moves on.
-      assert.equal(page.button("Aceptar y siguiente"), null);
+      assert.ok(page.button("Aceptar y siguiente") === null);
       await page.click("Aceptar", () => page.panel().kind === "inbox");
       assert.equal(page.panel().kind, "inbox");
     } finally { await page.act(async () => page.root.unmount()); }
@@ -220,7 +220,7 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     const page = await mount();
     try {
       await page.open("rcpt-uno", null);
-      assert.equal(page.button("Aceptar y siguiente"), null, "nothing says there is a next one");
+      assert.ok(page.button("Aceptar y siguiente") === null, "nothing says there is a next one");
       const accept = page.button("Aceptar");
       assert.ok(accept?.hasAttribute("data-review-primary"), "the one verb is the primary action");
       await page.click("Aceptar", () => page.approvals.length === 1 && page.button("Aceptar") === null);
@@ -341,7 +341,7 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     await page.click("Aceptar y siguiente", () => (page.panel() as { receiptId?: string }).receiptId === "rcpt-tres");
     // The last one waiting has the one verb.
     await page.settle(() => page.heading() === "Tres" && page.button("Aceptar") !== null);
-    assert.equal(page.button("Aceptar y siguiente"), null);
+    assert.ok(page.button("Aceptar y siguiente") === null);
     await page.click("Aceptar", () => page.host.querySelector('[data-testid="receipt-review-done"]') !== null);
     assert.ok(page.host.querySelector('[data-testid="receipt-review-done"]')?.textContent?.includes("No quedan recibos por revisar"));
     assert.ok(document.activeElement?.contains(page.host.querySelector('[data-testid="receipt-review-done"]')), "focus lands on the done state");
@@ -441,8 +441,8 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     const page = await mount({ role: "accountant" });
     await page.open("rcpt-uno");
     await page.settle(() => (page.host.textContent ?? "").includes("Puedes revisar"));
-    assert.equal(page.button("Aceptar y siguiente"), null);
-    assert.equal(page.button("Aceptar"), null);
+    assert.ok(page.button("Aceptar y siguiente") === null);
+    assert.ok(page.button("Aceptar") === null);
     await page.act(async () => page.root.unmount());
   });
 });

@@ -67,7 +67,7 @@ test.each([
   const dialog = () => document.querySelector('[role="dialog"]');
   assert.ok(dialog()?.textContent?.includes("ana@example.test"));
   assert.equal(dialog()?.textContent?.includes("@ana"), false, "no handle");
-  assert.equal(document.querySelector("#argus-profile-language-trigger"), null, "the language lives in Ajustes");
+  assert.ok(document.querySelector("#argus-profile-language-trigger") === null, "the language lives in Ajustes");
   assert.ok(document.querySelector('[data-testid="profile-name-row-profile-name"]'));
   assert.ok(document.querySelector('[data-testid="profile-name-row-profile-preferred-name"]'));
   assert.ok(dialog()?.textContent?.includes(profileCopy.preferred_name_hint));
@@ -86,7 +86,7 @@ test.each([
   const input = () => document.querySelector<HTMLInputElement>(`input#${id}`)!;
   assert.equal(input().getAttribute("aria-describedby"), `${id}-hint`);
   await act(async () => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  assert.equal(input(), null);
+  assert.ok(input() === null);
   assert.ok(dialog(), "Escape cancelled the edit, not Perfil");
   assert.deepEqual(patches, [], "cancel sends no name update");
 
@@ -101,8 +101,8 @@ test.each([
   });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   assert.deepEqual(patches, [{ [key]: value }], "one action saves only its name, exactly once");
-  assert.equal(input(), null, "the row returns to its saved value");
+  assert.ok(input() === null, "the row returns to its saved value");
   assert.ok(row().textContent?.includes(value));
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  assert.equal(dialog(), null, "with no edit open, Escape closes Perfil");
+  assert.ok(dialog() === null, "with no edit open, Escape closes Perfil");
 });

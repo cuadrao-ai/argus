@@ -161,7 +161,7 @@ test("switching Business during real editor save aborts it and never applies a l
   const page = await mount({ holdCreate: true });
   try {
     await page.click("Create invoice"); await page.fill("#invoice-customer-search", "Do not show in next Business"); await page.click("Save draft");
-    await page.act(async () => setChosenGrant(null)); assert.equal(page.signal()?.aborted, true); assert.equal(document.querySelector('[data-testid="invoice-editor"]'), null);
+    await page.act(async () => setChosenGrant(null)); assert.equal(page.signal()?.aborted, true); assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
     await page.act(async () => { page.release(); await Promise.resolve(); });
     assert.ok(!document.body.textContent?.includes("Saved to this Business.")); assert.ok(document.body.textContent?.includes("do not have access"));
   } finally { await page.close(); }
@@ -200,7 +200,7 @@ test("actual parent entry blocks all invoice requests while Business context and
   const page = await mount({ entry: true, selectedGrant: "80000000-0000-4000-8000-000000000008" });
   try {
     assert.equal(page.calls.filter(call => call.path.includes("/business/invoices") || call.path.includes("/business/customers")).length, 0);
-    assert.equal(document.querySelector('[data-testid="invoice-editor"]'), null);
+    assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
     assert.equal([...document.querySelectorAll("button")].some(button => button.textContent?.trim() === "Create invoice"), false);
   } finally { await page.close(); }
 });
@@ -216,7 +216,7 @@ test("actual parent entry uses the server Owner grant and permits incomplete sav
 test("actual entry fails closed when actor or canonical permissions are missing", async () => {
   for (const missing of [{ missingActor: true }, { missingPermissions: true }]) {
     const page = await mount({ entry: true, ...missing });
-    try { assert.equal(page.calls.length, 0); assert.equal(document.querySelector('[data-testid="connected-invoicing-workspace"]'), null); }
+    try { assert.equal(page.calls.length, 0); assert.ok(document.querySelector('[data-testid="connected-invoicing-workspace"]') === null); }
     finally { await page.close(); }
   }
 });
@@ -339,7 +339,7 @@ test("illustrated connected empty state keeps prepare permission and does not ma
   for (const options of [{ holdReads: true }, { readFailure: 503 }, { readFailure: 403 }]) {
     const page = await mount(options);
     try {
-      assert.equal(document.querySelector('img[width="144"]'), null);
+      assert.ok(document.querySelector('img[width="144"]') === null);
       assert.ok(document.querySelector(options.holdReads ? '[role="status"]' : '[role="alert"]'));
     } finally { await page.close(); }
   }
@@ -559,11 +559,11 @@ test("the connected first-use state offers the three setup cards as navigation o
   const page = await mount(); try {
     const cards = document.querySelector('[data-testid="invoice-setup-cards"]'); assert.ok(cards);
     assert.deepEqual([...cards.querySelectorAll("strong")].map(node => node.textContent), ["Business details", "Add a customer", "Prepare your first invoice"]);
-    assert.equal(cards.querySelector("svg[class*='check'], [aria-checked], [role='checkbox']"), null);
+    assert.ok(cards.querySelector("svg[class*='check'], [aria-checked], [role='checkbox']") === null);
     await page.act(async () => cards.querySelectorAll("button")[1].click()); assert.ok(document.querySelector("#customer-name"));
     assert.equal(page.calls.filter(call => call.method !== "GET").length, 0);
   } finally { await page.close(); }
-  const filtered = await mount({ record: savedInvoice() }); try { assert.equal(document.querySelector('[data-testid="invoice-setup-cards"]'), null, "populated list has no setup cards"); } finally { await filtered.close(); }
+  const filtered = await mount({ record: savedInvoice() }); try { assert.ok(document.querySelector('[data-testid="invoice-setup-cards"]') === null, "populated list has no setup cards"); } finally { await filtered.close(); }
   const readOnly = await mount({ noPrepare: true }); try {
     const guarded = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="invoice-setup-cards"] button')].map(node => node.disabled);
     assert.deepEqual(guarded, [false, true, true]);
@@ -593,7 +593,7 @@ test("Scheduled is a visibly unavailable tab with a calendar empty state, no cre
     assert.ok(view.querySelector('img[src*="schedule-calendar"]'), "calendar artwork");
     assert.ok(view.textContent?.includes("Scheduled invoices are not available yet."));
     assert.equal(view.querySelectorAll("button").length, 0, "no create or other action");
-    assert.equal(document.querySelector('input[type="search"]'), null);
+    assert.ok(document.querySelector('input[type="search"]') === null);
     assert.equal(page.calls.length, reads, "no request for a schedules list");
     await page.click("Invoices"); assert.ok(document.querySelector("tbody tr"));
   } finally { await page.close(); }
@@ -667,7 +667,7 @@ for (const editor of ["invoice", "customer"] as const) for (const action of ["Ke
       assert.deepEqual(buttons.map(button => button.textContent?.trim()), ["Keep editing", "Discard changes"]);
       const button = buttons.find(button => button.textContent?.trim() === action); assert.ok(button);
       await page.act(async () => button.click());
-      assert.equal(document.querySelector('[role="alertdialog"]'), null);
+      assert.ok(document.querySelector('[role="alertdialog"]') === null);
       assert.equal(page.creates(), 0);
       assert.equal(page.customerRecords().length, 0);
       if (action === "Keep editing") {
@@ -676,7 +676,7 @@ for (const editor of ["invoice", "customer"] as const) for (const action of ["Ke
         await page.click(editor === "invoice" ? "Save draft" : "Save customer");
         assert.equal(editor === "invoice" ? page.record()?.data.customer_input.name : page.customerRecords()[0]?.data.name, "Draft customer");
       } else {
-        assert.equal(document.querySelector(editor === "invoice" ? '[data-testid="invoice-editor"]' : "#customer-name"), null);
+        assert.ok(document.querySelector(editor === "invoice" ? '[data-testid="invoice-editor"]' : "#customer-name") === null);
       }
     } finally { await page.close(); }
   });
@@ -693,7 +693,7 @@ for (const editor of ["invoice", "customer"] as const) {
         await page.click("Customers"); await page.click("Add customer"); await page.fill("#customer-name", "Phone draft");
       }
       await page.act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')].at(-1)!.click());
-      assert.equal(document.querySelector('[role="alertdialog"]'), null);
+      assert.ok(document.querySelector('[role="alertdialog"]') === null);
       const sheet = [...document.querySelectorAll('[role="dialog"]')].filter(node => !node.closest('[hidden]')).at(-1); assert.ok(sheet);
       assert.ok(sheet.textContent?.includes("Unsaved changes"));
       assert.ok(sheet.textContent?.includes("Discard changes"));

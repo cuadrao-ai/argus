@@ -114,7 +114,7 @@ test("an unexpected sign-out offers login without saying the account changed", a
     await page.act(async () => emit("SIGNED_OUT", null));
     assert.equal(page.title(), "Inicia sesión para continuar");
     assert.ok(page.host.querySelector('a[href="/?auth=login"]'));
-    assert.equal(page.host.querySelector("input"), null);
+    assert.ok(page.host.querySelector("input") === null);
   } finally { await page.close(); }
 });
 
@@ -124,7 +124,7 @@ test("a different signed-in account waits on the account-change screen", async (
     await signIn(page, "owner");
     await page.act(async () => emit("SIGNED_IN", "other"));
     assert.equal(page.title(), "Cambió la cuenta activa");
-    assert.equal(page.host.querySelector("input"), null);
+    assert.ok(page.host.querySelector("input") === null);
   } finally { await page.close(); }
 });
 
