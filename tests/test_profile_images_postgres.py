@@ -27,6 +27,7 @@ from psycopg_pool import ConnectionPool
 from tests import test_financial_accounts_postgres as shared
 from tests.business_cleanup import delete_spaces
 from tests.profile_images.pictures import jpeg_with_gps, png, webp
+from tests.profile_images.test_service import HeldAtCleanup, overlap
 from tests.profile_images_support import logo_address, photo_address
 
 users = shared.users
@@ -163,6 +164,42 @@ def test_rows_are_replaced_in_place_and_go_with_their_user_or_space(pool, users)
     assert store.delete("person", owner) is True
     assert store.delete("person", owner) is False
     assert store.get_many("person", [owner]) == {}
+
+
+@pytest.mark.parametrize("first", ["replace", "remove"])
+def test_two_servers_writing_one_photo_at_once_leave_the_photo_the_row_names(
+    users, first: str
+) -> None:
+    """Each server has its own pool, so only the database makes them take turns."""
+
+    subject = person(users["owner"])
+    objects = HeldAtCleanup()
+    with (
+        ConnectionPool(DSN, min_size=0, max_size=2) as one_pool,
+        ConnectionPool(DSN, min_size=0, max_size=2) as other_pool,
+    ):
+        one = ProfileImages(PostgresProfileImageStore(one_pool), objects)
+        other = ProfileImages(PostgresProfileImageStore(other_pool), objects)
+        try:
+            one.replace(subject, png(120, 120), "image/png")
+
+            overlap(
+                objects,
+                (lambda: one.replace(subject, png(), "image/png"))
+                if first == "replace"
+                else (lambda: one.remove(subject)),
+                lambda: other.replace(subject, webp(64, 64), "image/webp"),
+            )
+
+            shown = other.pictures("person", [subject.id])[subject.id]
+            assert shown is not None
+            assert set(objects.objects) == {subject.address(shown.version)}
+            assert (
+                hashlib.sha256(objects.read(subject.address(shown.version))).hexdigest()
+                == shown.version
+            )
+        finally:
+            other.remove(subject)
 
 
 @pytest.mark.skipif(not LOCAL_STORAGE, reason="Local Supabase Storage required")

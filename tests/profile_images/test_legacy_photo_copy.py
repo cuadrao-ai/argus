@@ -1,6 +1,7 @@
 """Photos stored before each version had its own address are copied to it by
 one pass when the API starts. The pass removes nothing, can run again or stop
-anywhere, and never keeps the API from starting."""
+anywhere, and never keeps the API from starting. A start with too little time
+for every photo copies the oldest it can, so the starts after it finish."""
 
 from __future__ import annotations
 
@@ -8,6 +9,8 @@ import hashlib
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -65,16 +68,34 @@ class _Bucket(InMemoryProfileImageObjects):
 
     def signed_urls(self, paths, expires_in):  # noqa: ANN001, ANN201
         self._ask("signed_urls")
-        return super().signed_urls(paths, expires_in)
+        signed = super().signed_urls(paths, expires_in)
+        if len(signed) < len(paths):
+            # The real bucket answers a batch with a missing object one path
+            # at a time.
+            for _ in paths:
+                self._ask("signed_url")
+        return signed
+
+    def all_stored(self, paths):  # noqa: ANN001, ANN201
+        self._ask("all_stored")
+        return super().all_stored(paths)
 
 
 class _Rows(InMemoryProfileImageStore):
     down = False
 
     def all_rows(self, kind):  # noqa: ANN001, ANN201
+        """Newest first, as no reader of the pass may rely on. Each row was
+        saved a second after the one before it."""
+
         if self.down:
             raise ConnectionError("row store down")
-        return super().all_rows(kind)
+        first = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        aged = {
+            user: replace(row, updated_at=first + timedelta(seconds=age))
+            for age, (user, row) in enumerate(super().all_rows(kind).items())
+        }
+        return dict(reversed(aged.items()))
 
 
 class _Stored:
@@ -166,9 +187,9 @@ def test_a_later_pass_changes_nothing_and_asks_the_bucket_one_question(
         assert stored.images.copy_legacy_photos() == LegacyPhotoCopy(
             copied=0, missing=0, mismatched=0, unreached=0
         )
-        # Which photos are in place, in one call. No folder listed, no photo
-        # downloaded or written.
-        assert stored.objects.asked == ["signed_urls"]
+        # Whether the photos are in place, in one call. No folder listed, no
+        # photo downloaded or written.
+        assert len(stored.objects.asked) == 1
         assert stored.objects.objects == settled
     assert stored.served_to(photos) == photos
 
@@ -261,6 +282,50 @@ def test_only_the_persons_own_next_upload_removes_their_old_object(
     assert {user: stored.objects.objects[old[user]] for user in others} == {
         user: photos[user] for user in others
     }
+
+
+@pytest.fixture
+def many(stored: _Stored, faker) -> dict[str, bytes]:  # noqa: ANN001
+    """More old photos than one start has time for, oldest first."""
+
+    photos = {faker.uuid4(): faker.binary(length=64) for _ in range(130)}
+    for user, photo in photos.items():
+        stored.old_photo(user, photo)
+    return photos
+
+
+def test_starts_that_each_run_out_of_time_copy_the_oldest_photos_until_none_is_left(
+    stored: _Stored, many: dict[str, bytes]
+) -> None:
+    def start() -> LegacyPhotoCopy:
+        """A pass with time to ask the bucket 80 questions."""
+
+        began = len(stored.objects.asked)
+        return stored.images.copy_legacy_photos(
+            lambda: len(stored.objects.asked) - began >= 80
+        )
+
+    served: dict[str, bytes] = {}
+    starts = 0
+    while len(served) < len(many):
+        done = start()
+        starts += 1
+        assert done.copied > 0
+        assert done.copied + done.unreached <= len(many)
+        served = stored.served_to(many)
+        assert len(served) >= done.copied
+        # The photos served so far are the ones stored longest ago.
+        assert list(served) == list(many)[: len(served)]
+    assert starts > 1
+    assert served == many
+    assert "remove" not in stored.objects.asked
+
+    # In place, the photos cost a start far fewer questions than one each.
+    stored.objects.asked.clear()
+    assert stored.images.copy_legacy_photos() == LegacyPhotoCopy(
+        copied=0, missing=0, mismatched=0, unreached=0
+    )
+    assert len(stored.objects.asked) <= len(many) // 10
 
 
 @pytest.fixture

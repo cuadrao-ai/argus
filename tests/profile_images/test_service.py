@@ -1,16 +1,21 @@
 """A person's photo is stored at an address its version names. Write order:
 the object, then the row, then what the row stopped naming, so a failure
-half-way never leaves a row naming nothing."""
+half-way never leaves a row naming nothing. Writers of one subject take turns,
+so neither removes the object the other's row names."""
 
 from __future__ import annotations
 
 import hashlib
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 import pytest
 from argus.domain.profile_images import (
     ProfileImages,
     ProfileImageStorageUnavailable,
+    business,
     person,
 )
 from argus.domain.profile_images.objects import InMemoryProfileImageObjects
@@ -49,6 +54,49 @@ class _RemovalFailsOnce(InMemoryProfileImageObjects):
             self.failed = True
             raise ConnectionError("bucket down")
         super().remove(path)
+
+
+class HeldAtCleanup(InMemoryProfileImageObjects):
+    """Holds the first writer where it is about to list the folder for its
+    cleanup, until the second writer is done or has been kept waiting."""
+
+    KEPT_WAITING_SECONDS = 0.5
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first: int | None = None
+        self.held = threading.Event()
+        self.second_done = threading.Event()
+
+    def files(self, folder: str) -> list[str]:
+        if threading.get_ident() == self.first:
+            self.held.set()
+            self.second_done.wait(self.KEPT_WAITING_SECONDS)
+        return super().files(folder)
+
+
+def overlap(
+    objects: HeldAtCleanup, first: Callable[[], None], second: Callable[[], None]
+) -> None:
+    """Start ``second`` while ``first`` is between its row write and its
+    cleanup, the order in which two servers can serve one person."""
+
+    def run_first() -> None:
+        objects.first = threading.get_ident()
+        first()
+
+    def run_second() -> None:
+        try:
+            second()
+        finally:
+            objects.second_done.set()
+
+    with ThreadPoolExecutor(max_workers=2) as writers:
+        began = writers.submit(run_first)
+        assert objects.held.wait(10)
+        followed = writers.submit(run_second)
+        began.result(timeout=30)
+        followed.result(timeout=30)
 
 
 @pytest.fixture
@@ -192,3 +240,45 @@ def test_removing_or_erasing_a_photo_empties_that_persons_folder_only(
         assert objects.objects == theirs
         forget(person(user))
         assert objects.objects == theirs
+
+
+@pytest.mark.parametrize("first", ["replace", "remove"])
+def test_two_writers_of_one_photo_at_once_leave_the_photo_the_row_names(
+    user: str, first: str
+) -> None:
+    objects = HeldAtCleanup()
+    store = InMemoryProfileImageStore()
+    one, other = ProfileImages(store, objects), ProfileImages(store, objects)
+    one.replace(person(user), png(120, 120), "image/png")
+
+    overlap(
+        objects,
+        (lambda: one.replace(person(user), png(), "image/png"))
+        if first == "replace"
+        else (lambda: one.remove(person(user))),
+        lambda: other.replace(person(user), webp(64, 64), "image/webp"),
+    )
+
+    shown = other.pictures("person", [user])[user]
+    assert sha256(objects.read(stored_at(shown))) == shown.version
+    assert set(objects.objects) == {stored_at(shown)}
+
+
+def test_a_removal_cleaned_up_after_a_later_upload_keeps_that_upload(faker) -> None:  # noqa: ANN001
+    """A Business logo's objects go once the removal's transaction commits,
+    and another server can store a logo before then."""
+
+    logo = business(faker.uuid4())
+    objects = InMemoryProfileImageObjects()
+    images = ProfileImages(InMemoryProfileImageStore(), objects)
+    images.replace(logo, png(), "image/png")
+    after_commit: list[Callable[[], None]] = []
+
+    images.remove(logo, after_commit=after_commit.append)
+    images.replace(logo, webp(64, 64), "image/webp")
+    for cleanup in after_commit:
+        cleanup()
+
+    shown = images.pictures("business", [logo.id])[logo.id]
+    assert shown is not None
+    assert sha256(objects.objects[logo.address(shown.version)]) == shown.version

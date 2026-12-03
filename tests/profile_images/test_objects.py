@@ -57,6 +57,8 @@ def test_storage_and_transport_failures_are_one_retryable_error(error: Exception
         objects.remove("people/x/256.webp")
     with pytest.raises(ProfileImageStorageUnavailable):
         objects.signed_urls(["people/x/256.webp"], 60)
+    with pytest.raises(ProfileImageStorageUnavailable):
+        objects.all_stored(["people/x/256.webp"])
 
 
 def test_a_programming_error_is_not_hidden_as_unavailability() -> None:
@@ -76,8 +78,10 @@ class _OneObjectMissing(_Bucket):
 
     def __init__(self, stored: set[str], single: Exception | None = None) -> None:
         self.stored, self.single = stored, single
+        self.batches = 0
 
     def create_signed_urls(self, paths: list[str], expires_in: int) -> list[dict]:
+        self.batches += 1
         if set(paths) - self.stored:
             TypeAdapter(list[str]).validate_python([None])
         return [
@@ -110,6 +114,17 @@ def test_a_missing_object_gets_no_url_and_costs_no_other_object_its_url(faker) -
         here: f"https://signed.test/{here}",
         also_here: f"https://signed.test/{also_here}",
     }
+
+
+def test_whether_every_object_is_stored_is_one_call_and_never_one_per_object(faker) -> None:  # noqa: ANN001
+    here, also_here, missing = (f"people/{faker.uuid4()}/{faker.sha256()}.webp" for _ in range(3))
+    bucket = _OneObjectMissing({here, also_here}, AssertionError("asked one by one"))
+    objects = _objects_over(bucket)
+    assert objects.all_stored([here, also_here]) is True
+    assert objects.all_stored([here, missing, also_here]) is False
+    assert bucket.batches == 2
+    assert objects.all_stored([]) is True
+    assert bucket.batches == 2
 
 
 def test_a_storage_failure_while_signing_one_by_one_is_still_unavailability(faker) -> None:  # noqa: ANN001
