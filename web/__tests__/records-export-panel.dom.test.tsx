@@ -70,7 +70,7 @@ test("Lo que ves exports the table's request, its columns and every currency, wi
   const [body] = exports(page);
   assert.deepEqual({ mode: body.mode, columns: body.columns, currencies: body.currencies, format: body.format }, { mode: "table", columns: ["counterparty_id", "counterparty", "date", "expense_type", "net_amount", "itbis_amount", "gross_amount", "currency", "stage", "payment_form"], currencies: "all", format: "csv" });
   assert.equal(body.report.filters.q, "proveedor");
-  assert.equal(panel(), null, "the panel closes once the file is saved");
+  assert.ok(panel() === null, "the panel closes once the file is saved");
 });
 
 test("on desktop Exportar is a centered dialog with only the agreed pieces, never the side drawer", async () => {
@@ -80,7 +80,7 @@ test("on desktop Exportar is a centered dialog with only the agreed pieces, neve
   const dialog = document.querySelector('[data-testid="records-export-dialog"]')!;
   assert.equal(dialog.getAttribute("role"), "dialog");
   assert.equal(dialog.getAttribute("aria-modal"), "true");
-  assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
+  assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
   const text = dialog.textContent!;
   for (const gone of ["Qué exportar", "Monedas", "Revisando"]) assert.equal(text.includes(gone), false, gone);
   assert.equal(dialog.querySelectorAll("h3").length, 0, "no section labels");
@@ -95,8 +95,8 @@ test("on desktop Exportar is a centered dialog with only the agreed pieces, neve
 test("on a phone Exportar is the shared bottom sheet", async () => {
   const page = await mount({ width: 390 });
   await open(page);
-  assert.equal(document.querySelector('[data-testid="records-export-dialog"]'), null);
-  assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-export-dialog"]') === null);
+  assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
   assert.ok(document.querySelector('[role="dialog"][data-snap]')?.querySelector('[data-testid="records-export-panel"]'));
 });
 
@@ -162,10 +162,10 @@ test("Formato DGII uses the server pending count and Revisar restores its fiscal
   assert.ok(document.querySelector('[data-testid="records-export-mode-dgii"]')!.contains(notices));
   assert.equal(notices.children.length, 2);
   assert.equal(notices.querySelectorAll(".lucide-circle-minus").length, 2);
-  assert.equal(page.button("Revisar")!.closest("label"), null);
+  assert.ok(page.button("Revisar")!.closest("label") === null);
   assert.equal(document.querySelector('[data-testid="records-export-dgii"]')!.textContent, "La DGII define las columnas. Solo en pesos.");
-  assert.equal(document.querySelector('[data-testid="records-export-currencies"]'), null);
-  assert.equal(document.querySelector('[data-testid="records-export-edit-columns"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-export-currencies"]') === null);
+  assert.ok(document.querySelector('[data-testid="records-export-edit-columns"]') === null);
   await page.click(downloadButton());
   await page.settle(() => page.downloads.length === 1);
   assert.deepEqual(Object.keys(exports(page)[0]).sort(), ["format", "mode", "report"]);
@@ -176,7 +176,7 @@ test("Formato DGII uses the server pending count and Revisar restores its fiscal
   const queries = page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).length;
   await page.click(page.button("Revisar"));
   await page.settle(() => page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).length > queries);
-  assert.equal(panel(), null);
+  assert.ok(panel() === null);
   const last = page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).at(-1)!.body as ReportRequest;
   assert.equal(last.filters.fiscal_data, "missing");
   assert.equal(last.filters.ready, null);
@@ -189,7 +189,7 @@ test("Formato DGII says every record is ready only when the server holds none ba
   await page.settle(() => downloadButton()!.textContent!.trim() === "Exportar 63 registros");
   assert.match(summary()!, /^Octubre de 2026 · todas las compras listas · 63 registros$/);
   assert.doesNotMatch(dialogText(), /no se incluyen?\./);
-  assert.equal(document.querySelector('[data-testid="records-export-notices"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-export-notices"]') === null);
 });
 
 test("before the server counts, the button names no number and cannot start", async () => {
@@ -264,7 +264,7 @@ for (const clearWith of ["chip", "clear"]) test(`Revisar exposes its fiscal scop
   assert.equal(document.querySelectorAll("tbody tr").length, 3, "the three visible fiscal-pending records match the notice");
   assert.match(document.querySelector('[data-testid="records-count"]')!.textContent!, /3/);
   await page.click(page.button("Filtros"));
-  assert.equal(document.querySelector('[data-group="fiscal_data"]'), null, "the DGII-only scope is not offered in the picker");
+  assert.ok(document.querySelector('[data-group="fiscal_data"]') === null, "the DGII-only scope is not offered in the picker");
   await page.click(document.querySelector('[data-group="expense_type"]'));
   const missingType = [...document.querySelectorAll("label")].find((label) => label.textContent?.trim() === "Falta");
   await page.click(missingType);
@@ -277,7 +277,7 @@ for (const clearWith of ["chip", "clear"]) test(`Revisar exposes its fiscal scop
   assert.equal((queries().at(-1)!.body as ReportRequest).filters.fiscal_data, "missing", "the readiness card also keeps the explicit fiscal scope");
   await page.click(clearWith === "chip" ? chips().querySelector('button[aria-label="Quitar filtro Datos fiscales"]') : page.button("Limpiar filtros"));
   await page.settle(() => (queries().at(-1)!.body as ReportRequest).filters.fiscal_data === null);
-  assert.equal(chips().querySelector('button[aria-label="Quitar filtro Datos fiscales"]'), null);
+  assert.ok(chips().querySelector('button[aria-label="Quitar filtro Datos fiscales"]') === null);
   assert.deepEqual((queries().at(-1)!.body as ReportRequest).filters.expense_types, clearWith === "chip" ? ["missing"] : []);
   assert.equal((queries().at(-1)!.body as ReportRequest).filters.ready, clearWith === "chip" ? false : null);
   if (clearWith === "chip") {
@@ -335,7 +335,7 @@ test("a failed file keeps the choices and offers Reintentar with the server's re
   await page.click(page.button("CSV"));
   await page.click(downloadButton());
   await page.settle(() => page.exportJob.snapshot().state.kind === "failed");
-  assert.equal(panel(), null, "the island carries the failure once the panel has closed");
+  assert.ok(panel() === null, "the island carries the failure once the panel has closed");
   await open(page);
   assert.equal(page.button("CSV")!.getAttribute("aria-checked"), "true", "the reopened panel keeps the failed file's choices");
   assert.match(document.querySelector('[role="dialog"] [role="alert"]')!.textContent!, /No pudimos preparar el archivo\. Inténtalo de nuevo\./);
@@ -357,7 +357,7 @@ for (const language of ["es-419", "en"] as const) {
     ];
     await page.click(document.querySelector('[data-testid="records-export"]'));
     await page.settle(() => downloadButton() !== null && !downloadButton()!.disabled);
-    assert.equal(document.querySelector('[data-testid="records-export-notices"]'), null);
+    assert.ok(document.querySelector('[data-testid="records-export-notices"]') === null);
     await page.click(document.querySelector('[data-testid="records-export-mode-dgii"] input'));
     const option = document.querySelector('[data-testid="records-export-mode-dgii"]')!;
     const notice = option.querySelector('[data-testid="records-export-rnc-notice"]')!;
@@ -367,8 +367,8 @@ for (const language of ["es-419", "en"] as const) {
     assert.equal(notices.children.length, 3, "RNC, pending fiscal data, and pending rates share one list");
     assert.equal(notices.querySelectorAll("h3").length, 0);
     assert.ok(notice.querySelector(".lucide-triangle-alert"));
-    assert.equal(toggle.closest("label"), null);
-    assert.equal(toggle.closest("p"), null, "the action has its own column beside the sentence");
+    assert.ok(toggle.closest("label") === null);
+    assert.ok(toggle.closest("p") === null, "the action has its own column beside the sentence");
     for (const link of [toggle, page.button(language === "es-419" ? "Revisar" : "Review")!]) {
       assert.ok(link.classList.contains("inline"));
       assert.ok(link.classList.contains("text-[14px]"));
@@ -445,7 +445,7 @@ test("zero RNC warnings hide the notice in DGII mode", async () => {
   const page = await mount({ edit: fiscalBooks });
   await open(page);
   await page.click(document.querySelector('[data-testid="records-export-mode-dgii"] input'));
-  assert.equal(document.querySelector('[data-testid="records-export-rnc-notice"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-export-rnc-notice"]') === null);
 });
 
 test("sales offer only Lo que ves and keep the table selected", async () => {
@@ -454,8 +454,8 @@ test("sales offer only Lo que ves and keep the table selected", async () => {
   await open(page);
   assert.match(dialogText(), /Exportar ventas/);
   assert.match(dialogText(), /Lo que ves/);
-  assert.equal(document.querySelector('[data-testid="records-export-mode-dgii"]'), null);
-  assert.equal(document.querySelector('[data-testid="records-export-dgii"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-export-mode-dgii"]') === null);
+  assert.ok(document.querySelector('[data-testid="records-export-dgii"]') === null);
   assert.equal(document.querySelector<HTMLInputElement>('[data-testid="records-export-mode-table"] input')!.checked, true);
   await page.click(downloadButton());
   await page.settle(() => page.downloads.length === 1);
@@ -475,7 +475,7 @@ test("the preview owns file choices independently of the tab family", async () =
   try {
     await open(page);
     assert.match(dialogText(), /Exportar compras/);
-    assert.equal(document.querySelector('[data-testid="records-export-mode-dgii"]'), null);
+    assert.ok(document.querySelector('[data-testid="records-export-mode-dgii"]') === null);
     assert.equal(document.querySelector<HTMLInputElement>('[data-testid="records-export-mode-table"] input')!.checked, true);
   } finally { globalThis.fetch = original; }
 });
@@ -505,7 +505,7 @@ test("Registros renders distinct server net, ITBIS and Total columns and its car
   const card = document.querySelector('[data-overview-card="total"]')!;
   assert.match(card.textContent!, /Compras sin ITBIS/);
   assert.equal(card.querySelector(".cuadrao-amount")?.getAttribute("aria-label"), "DOP 80.00");
-  assert.equal(card.querySelector("button"), null);
+  assert.ok(card.querySelector("button") === null);
   await open(page);
   assert.match(dialogText(), /Columnas de tu tabla \(9\)/);
 });

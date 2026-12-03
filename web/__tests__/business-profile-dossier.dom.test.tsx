@@ -55,16 +55,16 @@ test("a saved image must finish loading before editing and its read stops on unm
 
 test("overview opens the shared non-modal right dossier, hides the checklist and restores it on close",async()=>{
   const page=await mount();try{
-    expect(page.host.querySelector("input")).toBeNull();expect(page.host.textContent).toContain("Completa tu perfil");
+    expect(page.host.querySelector("input") === null).toBe(true);expect(page.host.textContent).toContain("Completa tu perfil");
     const opener=page.button("Identidad y datos fiscales");await page.click(page.host.querySelector<HTMLButtonElement>('[data-profile-checklist="name"]')!);
-    expect(document.querySelector('[name="business-name"]')).not.toBeNull();expect(page.host.querySelector("#profile-next-title")).toBeNull();expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector('[name="business-name"]')).not.toBeNull();expect(page.host.querySelector("#profile-next-title") === null).toBe(true);expect(opener.getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelectorAll("#profile-section-dossier")).toHaveLength(1);
     const drawer=document.querySelector('[data-testid="side-drawer"]')!;expect(drawer.getAttribute("role")).toBe("region");expect(drawer.getAttribute("aria-modal")).toBeNull();
-    expect(drawer.querySelector("#profile-section-dossier")).not.toBeNull();expect(page.host.querySelector("#profile-section-dossier")).toBeNull();
+    expect(drawer.querySelector("#profile-section-dossier")).not.toBeNull();expect(page.host.querySelector("#profile-section-dossier") === null).toBe(true);
     expect(pageInset()).toBe("0px");
     await page.click(document.querySelector<HTMLButtonElement>('[aria-label="Cerrar"]')!);
-    expect(page.host.querySelector("#profile-next-title")).not.toBeNull();expect(page.host.querySelector("input")).toBeNull();
-    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement).toBe(page.host.querySelector('[data-profile-checklist="name"]'));
+    expect(page.host.querySelector("#profile-next-title")).not.toBeNull();expect(page.host.querySelector("input") === null).toBe(true);
+    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement === page.host.querySelector('[data-profile-checklist="name"]')).toBe(true);
   }finally{await page.close();}
 });
 
@@ -75,7 +75,7 @@ test("changing sections asks before discarding drafts and summaries use saved co
     await page.click(page.button("Presencia del negocio"));expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
     await page.click(page.button("Seguir editando",document));expect(document.querySelector<HTMLInputElement>('[name="profile-address"]')?.value).toBe("Calle Sol 10");
     await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);expect(page.button("Ubicación y contacto").textContent).toContain("Calle Sol 10");
-    await page.click(page.button("Presencia del negocio"));expect(document.querySelector('[role="alertdialog"]')).toBeNull();expect(document.querySelector('[name="profile-address"]')).toBeNull();expect(document.querySelector('[name="profile-website"]')).not.toBeNull();
+    await page.click(page.button("Presencia del negocio"));expect(document.querySelector('[role="alertdialog"]') === null).toBe(true);expect(document.querySelector('[name="profile-address"]') === null).toBe(true);expect(document.querySelector('[name="profile-website"]')).not.toBeNull();
     await page.type("profile-website","lapalma.do");await page.click(page.button("Identidad y datos fiscales"));await page.click(document.querySelector<HTMLButtonElement>('[data-testid="confirm-dialog-confirm"]')!);
     expect(document.querySelector('[name="business-name"]')).not.toBeNull();expect(page.button("Presencia del negocio").textContent).not.toContain("lapalma.do");
   }finally{await page.close();}
@@ -99,14 +99,14 @@ test("identity marks its required field, never errors on an emptied name, and a 
     const save=()=>document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(name.required).toBe(true);expect(name.getAttribute("aria-required")).toBe("true");expect(name.placeholder).toContain("Ej.");expect(number.required).toBe(false);expect(number.inputMode).toBe("numeric");expect(number.type).toBe("text");expect(number.placeholder).toBe("Ej. 131-23456-7");
     await page.type("business-name","");
-    expect(save().disabled).toBe(true);expect(name.getAttribute("aria-invalid")).toBeNull();expect(document.getElementById(`${name.id}-note`)?.textContent).toBe("El negocio necesita un nombre");expect(document.querySelector('[data-testid="form-error-summary"]')).toBeNull();
+    expect(save().disabled).toBe(true);expect(name.getAttribute("aria-invalid")).toBeNull();expect(document.getElementById(`${name.id}-note`)?.textContent).toBe("El negocio necesita un nombre");expect(document.querySelector('[data-testid="form-error-summary"]') === null).toBe(true);
     await page.type("business-name","La Palma actualizada");expect(save().disabled).toBe(false);expect(document.getElementById(`${name.id}-note`)?.textContent).toBe("");
     await page.type("tax-id-value","123");await page.click(save());expect(number.getAttribute("aria-invalid")).toBe("true");expect(document.querySelector('[name="business-name"]')).not.toBeNull();
     expect(await shownToasts()).toEqual([]);
     await page.type("tax-id-value","");await page.click(save());
-    expect(document.querySelector('[name="business-name"]')).toBeNull();expect(document.querySelector('[data-testid="side-drawer"]')).toBeNull();
+    expect(document.querySelector('[name="business-name"]') === null).toBe(true);expect(document.querySelector('[data-testid="side-drawer"]') === null).toBe(true);
     expect(await shownToasts()).toEqual(["Datos guardados."]);
-    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement).toBe(opener);
+    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement === opener).toBe(true);
   }finally{await page.close();}
 });
 
@@ -116,17 +116,17 @@ test.each([["es-419","Ubicación y contacto","Agrega dirección, correo o teléf
     const trigger=page.button(section);
     expect(trigger.textContent).toContain(emptyHint);expect(trigger.textContent).toContain(open);expect(page.host.textContent).not.toContain(removed);
     await page.click(trigger);
-    expect(document.querySelector('[data-testid="business-profile-card"]')).toBeNull();
-    expect(page.host.querySelector("#profile-next-title")).toBeNull();expect(document.querySelectorAll('[data-testid="side-drawer"]')).toHaveLength(1);
+    expect(document.querySelector('[data-testid="business-profile-card"]') === null).toBe(true);
+    expect(page.host.querySelector("#profile-next-title") === null).toBe(true);expect(document.querySelectorAll('[data-testid="side-drawer"]')).toHaveLength(1);
     await page.click(document.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label]')!);
-    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement).toBe(trigger);expect(page.host.querySelector("#profile-next-title")).not.toBeNull();
+    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement === trigger).toBe(true);expect(page.host.querySelector("#profile-next-title")).not.toBeNull();
   }finally{await page.close();}
 });
 
 test("a row shows the saved value, never the draft discarded after it",async()=>{
   const page=await mount();try{
     await page.click(page.button("Ubicación y contacto"));await page.type("profile-email","saved@example.com");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
-    expect(document.querySelector('[name="profile-email"]')).toBeNull();await page.click(page.button("Ubicación y contacto"));
+    expect(document.querySelector('[name="profile-email"]') === null).toBe(true);await page.click(page.button("Ubicación y contacto"));
     await page.type("profile-email","draft@example.com");await page.click(page.button("Presencia del negocio"));expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
     await page.click(document.querySelector<HTMLButtonElement>('[data-testid="confirm-dialog-confirm"]')!);
     const row=page.button("Ubicación y contacto");expect(row.textContent).toContain("saved@example.com");expect(row.textContent).not.toContain("draft@example.com");expect(row.textContent).not.toContain("Agrega dirección");
@@ -147,15 +147,15 @@ test.each([["es-419","Ubicación y contacto","Guardar cambios"],["en","Location 
     const footer=document.querySelector('[data-footer-slot]')!;
     const save=footer.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     const email=document.querySelector<HTMLInputElement>('[name="profile-email"]')!;
-    expect(save.textContent).toBe(saveLabel);expect(save.form).toBe(email.form);expect(email.form?.contains(save)).toBe(false);expect(save.disabled).toBe(true);
+    expect(save.textContent).toBe(saveLabel);expect(save.form === email.form).toBe(true);expect(email.form?.contains(save)).toBe(false);expect(save.disabled).toBe(true);
     await page.type("profile-email","invalid-email");expect(save.disabled).toBe(false);await page.click(save);await page.saved();
     expect(await shownToasts()).toEqual([]);
-    expect(document.querySelector<HTMLInputElement>('[name="profile-email"]')).toBe(email);expect(email.value).toBe("invalid-email");expect(email.getAttribute("aria-invalid")).toBe("true");expect(document.querySelector('[data-testid="form-error-summary"]')).not.toBeNull();await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement).toBe(email);
+    expect(document.querySelector<HTMLInputElement>('[name="profile-email"]') === email).toBe(true);expect(email.value).toBe("invalid-email");expect(email.getAttribute("aria-invalid")).toBe("true");expect(document.querySelector('[data-testid="form-error-summary"]')).not.toBeNull();await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement === email).toBe(true);
     expect(page.button(section).textContent).not.toContain("invalid-email");
     await page.type("profile-email","team@example.com");await act(async()=>new Promise(resolve=>setTimeout(resolve,340)));await page.click(save);await page.saved();
-    expect(document.querySelector('[name="profile-email"]')).toBeNull();expect(document.querySelector('[data-testid="side-drawer"]')).toBeNull();expect(page.button(section).textContent).toContain("team@example.com");
+    expect(document.querySelector('[name="profile-email"]') === null).toBe(true);expect(document.querySelector('[data-testid="side-drawer"]') === null).toBe(true);expect(page.button(section).textContent).toContain("team@example.com");
     expect(await shownToasts()).toEqual([locale==="en"?"Details saved.":"Datos guardados."]);
-    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement).toBe(page.button(section));
+    await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement === page.button(section)).toBe(true);
   }finally{await page.close();}
 });
 
@@ -172,7 +172,7 @@ test("live Datos shows the server's confirmed legal name and its checklist item,
  const unconfirmed=await mount("es-419",true);
  try{
   expect(unconfirmed.host.textContent).not.toContain("Nombre del navegador");
-  expect(unconfirmed.host.querySelector('[data-profile-checklist="legalName"] [aria-hidden="true"] svg')).toBeNull();
+  expect(unconfirmed.host.querySelector('[data-profile-checklist="legalName"] [aria-hidden="true"] svg') === null).toBe(true);
  }finally{await unconfirmed.close();}
  legalName={value:"Taller Palma de Ejemplo SRL",confirmed_at:"2026-11-09T12:00:00Z"};
  const confirmed=await mount("es-419",true);
@@ -266,7 +266,7 @@ test.each([
     await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
     await page.saved();
     expect(page.patches).toEqual([sent]);
-    expect(document.querySelector('[data-testid="side-drawer"]')).toBeNull();
+    expect(document.querySelector('[data-testid="side-drawer"]') === null).toBe(true);
     expect(page.button(section).textContent).toContain(typed);
     expect(await shownToasts()).toEqual(["Datos guardados."]);
   } finally {await page.close();}
@@ -293,7 +293,7 @@ test("the profile counts only basic saved facts and optional rows do not ask for
   const page = await savedProfilePage();
   try {
     expect(page.host.textContent).toContain("Completa tu perfil");
-    expect(page.host.querySelector('[data-profile-checklist="address"] [aria-hidden="true"] svg')).toBeNull();
+    expect(page.host.querySelector('[data-profile-checklist="address"] [aria-hidden="true"] svg') === null).toBe(true);
     for(const key of ["email", "phone", "website", "description"]) {
       const row = page.host.querySelector(`[data-profile-checklist="${key}"]`)!;
       expect(row.querySelector("svg.lucide-plus")).not.toBeNull();
@@ -301,9 +301,9 @@ test("the profile counts only basic saved facts and optional rows do not ask for
     }
     const help = page.host.querySelector<HTMLButtonElement>('[aria-label="Más sobre RNC o cédula"]');
     expect(help).not.toBeNull();
-    expect(help?.closest('[data-profile-checklist]')).toBeNull();
+    expect(help?.closest('[data-profile-checklist]') === null).toBe(true);
     await page.click(help!);
-    expect(document.querySelector('[data-testid="side-drawer"]')).toBeNull();
+    expect(document.querySelector('[data-testid="side-drawer"]') === null).toBe(true);
   } finally {await page.close();}
 });
 
@@ -325,14 +325,14 @@ test("the last basic fact shows the done moment only after its save, once for th
     await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
     expect(page.host.textContent).not.toContain("Tu perfil está listo");
     await page.saved();
-    expect(document.querySelector('[data-testid="side-drawer"]')).toBeNull();
+    expect(document.querySelector('[data-testid="side-drawer"]') === null).toBe(true);
     expect(page.host.querySelector("#profile-next-title")?.textContent).toBe("Tu perfil está listo");
     expect(page.host.textContent).toContain("Revisa los datos guardados de tu negocio.");
     const announcement = [...page.host.querySelectorAll('[role="status"]')].find(node => node.textContent === "Tu perfil está listo");
     expect(announcement).toBeDefined();
     await page.click(page.button("Presencia del negocio"));
     await page.click(document.querySelector<HTMLButtonElement>('[aria-label="Cerrar"]')!);
-    expect([...page.host.querySelectorAll('[role="status"]')].find(node => node.textContent === "Tu perfil está listo")).toBe(announcement);
+    expect([...page.host.querySelectorAll('[role="status"]')].find(node => node.textContent === "Tu perfil está listo") === announcement).toBe(true);
     for (const address of ["", "Calle Sol 10"]) {
       await page.click(page.button("Ubicación y contacto"));
       await page.type("profile-address", address);
@@ -342,7 +342,7 @@ test("the last basic fact shows the done moment only after its save, once for th
     }
   } finally {await page.close();}
   const reload = await savedProfilePage({address:"Calle Sol 10"});
-  try {expect(reload.host.querySelector("#profile-next-title")).toBeNull();} finally {await reload.close();}
+  try {expect(reload.host.querySelector("#profile-next-title") === null).toBe(true);} finally {await reload.close();}
 });
 
 test("the phone's folded checklist counts only the five basics", async () => {
@@ -411,7 +411,7 @@ test("a fresh complete unlisted profile does not replay completion while its reg
   try {
     expect(page.host.textContent).not.toContain("Tu perfil está listo");
     await page.registrySettled();
-    expect(page.host.querySelector("#profile-next-title")).toBeNull();
+    expect(page.host.querySelector("#profile-next-title") === null).toBe(true);
   } finally {await page.close();}
 });
 
@@ -430,9 +430,9 @@ test("returning from identity rechecks a failed registry lookup before completin
     await act(async () => new Promise(resolve => requestAnimationFrame(resolve)));
     const opener = page.host.querySelector<HTMLButtonElement>('[data-profile-checklist="legalName"]');
     expect(opener).not.toBeNull();
-    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement === opener).toBe(true);
     await page.registrySettled();
-    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement === opener).toBe(true);
     expect(page.host.querySelector("#profile-next-title")?.textContent).toBe("Tu perfil está listo");
   } finally {await page.close();}
 });

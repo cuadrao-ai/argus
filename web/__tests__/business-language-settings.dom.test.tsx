@@ -91,6 +91,6 @@ test("Ajustes > Idioma offers English, saves it on the account and shows it at o
     await act(async () => { await i18n.changeLanguage("en"); });
   }
   assert.ok(button("App language"), "Ajustes stays open and reads in English right after the save");
-  assert.equal(button("Idioma de la app"), undefined);
+  assert.ok(button("Idioma de la app") === undefined);
   assert.equal(window.navigator.language, "en-US");
 });

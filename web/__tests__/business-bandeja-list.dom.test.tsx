@@ -203,7 +203,7 @@ describe("a list that did not load", () => {
     assert.ok([...failureOf(page)!.querySelectorAll("button")].some((button) => button.textContent === "Reintentar"));
     for (const key of ["all", "attention", "listos"] as const) {
       await page.choose(key);
-      assert.equal(page.host.querySelector('[data-testid="reception-empty"]'), null, `${key} claims no empty view`);
+      assert.ok(page.host.querySelector('[data-testid="reception-empty"]') === null, `${key} claims no empty view`);
     }
   });
 
@@ -300,7 +300,7 @@ describe("a list that did not load", () => {
     await page.act(async () => retry.click());
     await page.settle(() => page.host.querySelector('[data-testid="reception-empty"]') !== null, "the true empty state");
     assert.equal(page.host.querySelector('[data-testid="reception-empty"]')?.getAttribute("data-empty-kind"), "first_run");
-    assert.equal(failureOf(page), null);
+    assert.ok(failureOf(page) === null);
     assert.equal(calls.receipts, before.receipts, "the receipts loaded, so the Bandeja does not ask for them again");
     assert.equal(calls.notes, before.notes + 1);
     assert.equal(calls.emails, before.emails + 1);
@@ -330,7 +330,7 @@ test("a notes outage beside a refused email channel retries only the notes", asy
   await page.act(async () => retry()!.click());
   await page.settle(() => calls.notes > before.notes && !page.api().records.notesFailure, "the recovered notes");
   assert.equal(calls.emails, before.emails);
-  assert.equal(retry(), undefined);
+  assert.ok(retry() === undefined);
   assert.match(failureOf(page)!.textContent ?? "", /escríbenos a hola@cuadrao\.ai/);
 });
 
@@ -441,7 +441,7 @@ describe("emails in the Bandeja", () => {
     const page = await mount({ panel: { kind: "inbox" } });
     await inboxReady(page);
     await page.settle(() => emailRows(page).length === 3, "the three email rows");
-    assert.equal(emailRow(page, "Factura Ferretería La Esquina"), undefined, "the ferretería's email is its receipt");
+    assert.ok(emailRow(page, "Factura Ferretería La Esquina") === undefined, "the ferretería's email is its receipt");
     assert.ok(emailRow(page, "Recibo de combustible"), "the email still being read");
   });
 
@@ -472,7 +472,7 @@ describe("emails in the Bandeja", () => {
   test("on a phone an email is the whole page with a way back to the Bandeja", async () => {
     const page = await mount({ width: 390, panel: { kind: "email", emailId: "email-boletin" } });
     await page.settle(() => emailDetail() !== null, "the email detail");
-    assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
+    assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
     assert.equal(page.host.querySelector('[data-testid="email-record"] h2')?.textContent, "Correo de noticias@proveedor.example");
     const back = [...page.host.querySelectorAll<HTMLButtonElement>('[data-testid="email-record"] button')].find((button) => button.textContent === "Bandeja");
     assert.ok(back, "a way back");
@@ -504,11 +504,11 @@ describe("emails in the Bandeja", () => {
     await page.act(async () => retry().click());
     await page.settle(() => dossier().querySelector('[role="alert"]') !== null, "the inline failure");
     assert.equal(dossier().querySelector('[role="alert"]')!.textContent, "No se pudo solicitar el reintento. Los adjuntos guardados no cambian.");
-    assert.equal(document.querySelector('[data-testid="toast"]'), null, "the failure is in the dossier, not in a toast");
+    assert.ok(document.querySelector('[data-testid="toast"]') === null, "the failure is in the dossier, not in a toast");
     assert.ok(retry(), "Reintentar is still there");
     await page.act(async () => retry().click());
     await page.settle(() => attempts === 2, "the second request");
-    assert.equal(dossier().querySelector('[role="alert"]'), null, "asking again clears the failure");
+    assert.ok(dossier().querySelector('[role="alert"]') === null, "asking again clears the failure");
   });
 
   test("a receipt that arrived by email says Llegó por correo · Ver correo, and Ver correo opens that email beside the list", async () => {
@@ -542,7 +542,7 @@ describe("the email history in Negocio", () => {
     const page = await mount({ panel: { kind: "business", tab: "correo" } });
     await page.settle(() => page.host.querySelector('[data-testid="email-copy-address"]') !== null, "the receiving address");
     await page.settle(() => page.host.querySelector('[data-testid="email-senders"]') !== null, "the sender list");
-    assert.equal(page.host.querySelector('[data-testid="email-history"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="email-history"]') === null);
     assert.equal(page.host.textContent?.includes("Ver correos recibidos"), false);
   });
 });

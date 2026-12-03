@@ -165,7 +165,7 @@ describe("switching Business inside one signed-in account", () => {
       assert.equal(page.text("probe-chosen"), target?.name ?? "Ferretería Luna", `switch ${index}`);
       assert.ok(page.reads.length > before, `switch ${index}: the new Business was read`);
       assert.ok(page.text("probe-inbox")?.endsWith(`· ${target?.grant_id ?? "own"}`), `switch ${index}: the rows are the new Business's: ${page.text("probe-inbox")}`);
-      assert.equal(page.host.querySelector('[data-testid="account-changed"]'), null, `switch ${index}: no account-changed screen`);
+      assert.ok(page.host.querySelector('[data-testid="account-changed"]') === null, `switch ${index}: no account-changed screen`);
       assert.equal(page.boundary().expired, false);
       assert.equal(page.cleared(), 0);
       // Typed text in a form that stays mounted is kept: the switch is not a navigation.

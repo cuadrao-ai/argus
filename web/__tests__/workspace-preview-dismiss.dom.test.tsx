@@ -64,7 +64,7 @@ test("a guide press dismisses the outside menu through the overlay registry", as
   document.body.appendChild(menu);
   let dismissed = false;
   registerOverlayLayer({ id: "settings", containerRef: { current: menu }, trapFocus: false,
-    onOutsidePointerDown: (event) => { assert.equal(event.target, frame); dismissed = true; },
+    onOutsidePointerDown: (event) => { assert.ok(event.target === frame); dismissed = true; },
   });
   await send();
   assert.equal(dismissed, true);
@@ -146,5 +146,5 @@ test("email in the guide reuses the Business receiving address", async () => {
   await refresh();
   assert.match(frame.contentDocument!.body.textContent!, /shared@receipts.example.test/);
   assert.equal(frame.contentDocument!.querySelectorAll('[data-testid="email-copy-address"]').length, 1);
-  assert.equal(frame.contentDocument!.querySelector('input'), null);
+  assert.ok(frame.contentDocument!.querySelector('input') === null);
 });

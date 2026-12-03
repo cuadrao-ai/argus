@@ -101,7 +101,7 @@ test("desktop sidebar hides invite until directory is ready",{timeout:10000},asy
  await page.settle(()=>document.querySelector("button[aria-haspopup=menu]")!==null);
  try{
   await page.openMenu();
-  expect(page.button(copy.batch_title)).toBeUndefined();
+  expect(page.button(copy.batch_title) === undefined).toBe(true);
   bag.done=true;
   await page.settle(()=>page.button(copy.batch_title)!==undefined);
  }finally{await page.unmount();}
@@ -112,7 +112,7 @@ test("mobile header follows the same invite readiness rules",{timeout:10000},asy
  const page=await mountSwitcher(mobileShell,()=>available);
  try{
   await page.openMenu();
-  expect(page.button(copy.batch_title)).toBeUndefined();
+  expect(page.button(copy.batch_title) === undefined).toBe(true);
   await page.click(document.querySelector("button[aria-haspopup=menu]"));
   available=true;
   await act(async()=>page.reload());
@@ -145,7 +145,7 @@ test("invite hides as soon as directory reload starts",{timeout:10000},async()=>
   await page.click(document.querySelector("button[aria-haspopup=menu]"));
   await act(async()=>reload());
   await page.openMenu();
-  expect(page.button(copy.batch_title)).toBeUndefined();
+  expect(page.button(copy.batch_title) === undefined).toBe(true);
   hold=false;
   await page.settle(()=>page.button(copy.batch_title)!==undefined);
  }finally{await page.unmount();}
@@ -181,7 +181,7 @@ test("manage permission is required on desktop and mobile",{timeout:10000},async
   const page=await mountSwitcher(shell,()=>true,VIEWER);
   try{
     await page.openMenu();
-    expect(page.button(copy.batch_title)).toBeUndefined();
+    expect(page.button(copy.batch_title) === undefined).toBe(true);
   }finally{await page.unmount();}
  }
 });
@@ -200,7 +200,7 @@ test("capability loss closes the modal on desktop and mobile",{timeout:10000},as
     await page.settle(()=>document.querySelector("[data-invitation-modal]")===null);
     if(shell.isBelowTablet)await page.openMenu();
     else await page.openMenu();
-    expect(page.button(copy.batch_title)).toBeUndefined();
+    expect(page.button(copy.batch_title) === undefined).toBe(true);
   }finally{await page.unmount();}
  }
 });
@@ -246,8 +246,8 @@ test("switching businesses erases the previous draft and does not restore it",{t
 test("live Acceso hides create and resend when capability is false",{timeout:10000},async()=>{
  const page=await mountLiveAcceso(()=>({invitations_available:false}));
  try{
-  expect(page.button(copy.batch_title)).toBeUndefined();
-  expect(page.button(copy.access_resend)).toBeUndefined();
+  expect(page.button(copy.batch_title) === undefined).toBe(true);
+  expect(page.button(copy.access_resend) === undefined).toBe(true);
  }finally{await page.unmount();}
 });
 
@@ -290,8 +290,8 @@ test("live Acceso non-403 failure clears invite affordances",{timeout:10000},asy
 test("live Acceso viewer keeps member admin minus invite surfaces",{timeout:10000},async()=>{
  const page=await mountLiveAcceso(()=>({invitations_available:true}),VIEWER);
  try{
-  expect(page.button(copy.batch_title)).toBeUndefined();
-  expect(page.button(copy.access_resend)).toBeUndefined();
+  expect(page.button(copy.batch_title) === undefined).toBe(true);
+  expect(page.button(copy.access_resend) === undefined).toBe(true);
   expect(page.host.textContent?.includes("pending@example.test")).toBe(true);
  }finally{await page.unmount();}
 });

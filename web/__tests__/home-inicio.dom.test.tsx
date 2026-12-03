@@ -112,7 +112,7 @@ describe("Pendientes", () => {
     const page = await attention({ prepare: false });
     try {
       assert.equal(page.card().querySelectorAll('[data-testid="home-attention-rows"] > li').length, 6);
-      assert.equal(page.card().querySelector('[data-testid="home-attention-verb"]'), null);
+      assert.ok(page.card().querySelector('[data-testid="home-attention-verb"]') === null);
       assert.doesNotMatch(page.card().textContent ?? "", /Resolver|Revisar/);
     } finally { await page.close(); }
   });
@@ -122,7 +122,7 @@ describe("Pendientes", () => {
       const page = await attention(options);
       try {
         assert.ok(page.card().querySelector('[data-testid="home-attention-loading"]'));
-        assert.equal(page.card().querySelector('[data-testid="home-attention-count"]'), null);
+        assert.ok(page.card().querySelector('[data-testid="home-attention-count"]') === null);
         assert.doesNotMatch(page.card().textContent ?? "", /Todo al día|Aquí verás/);
       } finally { await page.close(); }
     }
@@ -132,7 +132,7 @@ describe("Pendientes", () => {
     const page = await attention({ waiting: null });
     try {
       assert.equal(page.card().querySelectorAll('[data-testid="home-attention-rows"] > li').length, 6);
-      assert.equal(page.card().querySelector('[data-testid="home-attention-count"]'), null);
+      assert.ok(page.card().querySelector('[data-testid="home-attention-count"]') === null);
     } finally { await page.close(); }
   });
 
@@ -142,7 +142,7 @@ describe("Pendientes", () => {
       const error = page.card().querySelector('[data-testid="home-attention-error"]')!;
       assert.match(error.textContent ?? "", /No pudimos cargar lo pendiente\./);
       assert.match(error.textContent ?? "", /4b1d/);
-      assert.equal(page.card().querySelector('[data-testid="home-attention-count"]'), null);
+      assert.ok(page.card().querySelector('[data-testid="home-attention-count"]') === null);
       await page.act(async () => [...error.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")!.click());
       assert.equal(page.reloads(), 1);
     } finally { await page.close(); }
@@ -170,8 +170,8 @@ describe("Pendientes", () => {
     try {
       const clear = page.card().querySelector('[data-testid="home-attention-clear"]')!;
       assert.match(clear.textContent ?? "", /Todo al día.*Nada espera tu revisión\./);
-      assert.equal(page.card().querySelector("img"), null, "only the first day gets art");
-      assert.equal(page.card().querySelector("[data-testid='home-attention-clear'] button"), null);
+      assert.ok(page.card().querySelector("img") === null, "only the first day gets art");
+      assert.ok(page.card().querySelector("[data-testid='home-attention-clear'] button") === null);
     } finally { await page.close(); }
   });
 });
@@ -249,8 +249,8 @@ describe("The month card", () => {
     const page = await monthCard(server({ currencies: [dop({ documents_counted: 28, documents_total: 28, documents_in_bandeja: 0 })], not_ready_rows: [], unreviewed_movements_count: 0 }));
     try {
       assert.equal(page.find("home-month-included")?.textContent, "Documentos incluidos: 28 de 28");
-      assert.equal(page.find("home-month-bandeja"), null);
-      assert.equal(page.find("home-month-fiscal"), null);
+      assert.ok(page.find("home-month-bandeja") === null);
+      assert.ok(page.find("home-month-fiscal") === null);
     } finally { await page.close(); }
   });
 
@@ -258,8 +258,8 @@ describe("The month card", () => {
     const page = await monthCard(server(), false);
     try {
       assert.match(page.find("home-month-bandeja")?.textContent ?? "", /^6 en la Bandeja$/);
-      assert.equal(page.find("home-month-fiscal-open"), null);
-      assert.equal(page.find("home-month-bandeja-open"), null);
+      assert.ok(page.find("home-month-fiscal-open") === null);
+      assert.ok(page.find("home-month-bandeja-open") === null);
     } finally { await page.close(); }
   });
 
@@ -269,7 +269,7 @@ describe("The month card", () => {
     try {
       const pill = page.find("month-close-currency")!;
       assert.equal(pill.textContent, "DOP");
-      assert.equal(page.find("month-close-currency-others"), null, "no line naming the other currencies");
+      assert.ok(page.find("month-close-currency-others") === null, "no line naming the other currencies");
       await page.act(async () => pill.click());
       const options = [...document.querySelectorAll('[data-testid="month-close-currency-picker"] [role="option"]')].map((option) => option.textContent);
       assert.deepEqual(options, ["DOP · Peso dominicano28", "USD · Dólar estadounidense3"]);
@@ -279,7 +279,7 @@ describe("The month card", () => {
   test("a single currency has no pill", async () => {
     const page = await monthCard(server());
     try {
-      assert.equal(page.find("month-close-currency"), null);
+      assert.ok(page.find("month-close-currency") === null);
     } finally { await page.close(); }
   });
 
@@ -291,7 +291,7 @@ describe("The month card", () => {
         assert.ok(page.find(id)?.className.includes("text-[#7d8a84]"), `${id} is muted`);
       }
       assert.equal(page.find("home-month-first-day")?.textContent, "Las cifras se llenan cuando aceptes tus primeros documentos.");
-      assert.equal(page.find("home-month-included"), null);
+      assert.ok(page.find("home-month-included") === null);
     } finally { await page.close(); }
   });
 
@@ -303,7 +303,7 @@ describe("The month card", () => {
       assert.match(card.textContent ?? "", /Noviembre 2026/);
       assert.match(card.textContent ?? "", /Ingresos.*Gastos.*Resultado neto.*ITBIS en ventas.*ITBIS en compras/);
       assert.doesNotMatch(card.textContent ?? "", /RD\$|Documentos incluidos/);
-      assert.equal(page.find("month-close-currency"), null, "nothing reserves room for a pill that may not appear");
+      assert.ok(page.find("month-close-currency") === null, "nothing reserves room for a pill that may not appear");
     } finally { await page.close(); }
   });
 });
@@ -396,8 +396,8 @@ describe("the month card's second round (Lucas, 2026-11-09)", () => {
       const page = await monthCard(server({ not_ready_rows: readiness }));
       try {
         assert.equal(page.find("home-month-fiscal-unknown")?.textContent, "Faltan datos: todavía no se puede calcular.");
-        assert.equal(page.find("home-month-fiscal"), null);
-        assert.equal(page.find("home-month-fiscal-open"), null);
+        assert.ok(page.find("home-month-fiscal") === null);
+        assert.ok(page.find("home-month-fiscal-open") === null);
         assert.equal(page.find("home-month-income")?.textContent, "RD$ 268,044");
         assert.equal(page.find("home-month-net")?.textContent, "-RD$ 47,762");
         assert.equal(page.find("home-month-included")?.textContent, "Documentos incluidos: 21 de 28");
@@ -444,7 +444,7 @@ describe("the month card's second round (Lucas, 2026-11-09)", () => {
     } finally { await held.close(); }
     const never = await monthCard(server({ more_than_one_currency: false }));
     try {
-      assert.equal(never.find("month-close-currency"), null);
+      assert.ok(never.find("month-close-currency") === null);
     } finally { await never.close(); }
   });
 });

@@ -24,7 +24,7 @@ describe("approving sends only the suggestions on screen", () => {
   test("while the tax fields load, no list opens and the approval saves no suggestion", async () => {
     const page = await approveWith(() => () => new Promise(() => undefined));
     try {
-      assert.equal(page.host.querySelector('[data-fact="category"] button'), null, "no list is offered yet");
+      assert.ok(page.host.querySelector('[data-fact="category"] button') === null, "no list is offered yet");
       await page.approve();
       assert.deepEqual(page.sent, [undefined]);
     } finally { await page.close(); }

@@ -91,8 +91,8 @@ describe("Inicio ?monthClose= review hold", () => {
         assert.ok(page.urls.some((url) => url.includes("/business/open-items")), `${hold}: the live open items were read`);
         assert.ok(page.read("home-month"), `${hold}: live Inicio is shown`);
         assert.equal(page.read("home-month-body")?.getAttribute("data-state"), "ready", `${hold}: no held state`);
-        assert.equal(page.read("month-close-loading"), null, `${hold}: no held loading`);
-        assert.equal(page.read("month-close-empty"), null, `${hold}: no invented empty month`);
+        assert.ok(page.read("month-close-loading") === null, `${hold}: no held loading`);
+        assert.ok(page.read("month-close-empty") === null, `${hold}: no invented empty month`);
       } finally {
         await page.close();
       }

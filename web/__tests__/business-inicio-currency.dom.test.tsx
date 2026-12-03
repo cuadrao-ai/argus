@@ -73,7 +73,7 @@ describe("Inicio figures in every currency the month holds", () => {
     assert.match(view.text("home-month-expenses"), /US\$ 24(?![.\d])/);
     assert.match(view.text("home-month-net"), /US\$ 1,176(?![.\d])/);
     assert.match(view.text("home-month-itbis-sales"), /US\$ 216(?![.\d])/);
-    assert.equal(view.host.querySelector('[data-testid="month-close-currency"]'), null, "one currency needs no menu");
+    assert.ok(view.host.querySelector('[data-testid="month-close-currency"]') === null, "one currency needs no menu");
     assert.doesNotMatch(view.host.textContent ?? "", /RD\$/);
     await view.unmount();
   });
@@ -85,13 +85,13 @@ describe("Inicio figures in every currency the month holds", () => {
     assert.ok(button instanceof HTMLButtonElement);
     assert.equal(button.getAttribute("aria-haspopup"), "listbox");
     assert.equal(button.getAttribute("aria-label"), "Moneda: DOP");
-    assert.equal(view.host.querySelector('[data-testid="month-close-currency-others"]'), null, "no line names the other currencies");
+    assert.ok(view.host.querySelector('[data-testid="month-close-currency-others"]') === null, "no line names the other currencies");
     await view.act(async () => button.click());
     const options = [...document.querySelectorAll('[data-testid="month-close-currency-picker"] [role="option"]')];
     assert.deepEqual(options.map((option) => option.getAttribute("data-currency")), ["DOP", "USD"]);
     assert.equal(options[0]?.getAttribute("aria-selected"), "true");
     await view.act(async () => (options[1] as HTMLElement).click());
-    assert.equal(document.querySelector('[data-testid="month-close-currency-picker"]'), null, "the menu closes on a choice");
+    assert.ok(document.querySelector('[data-testid="month-close-currency-picker"]') === null, "the menu closes on a choice");
     assert.match(view.text("home-month-income"), /US\$ 1,200(?![.\d])/);
     assert.match(view.text("home-month-expenses"), /US\$ 24(?![.\d])/);
     assert.match(view.text("home-month-net"), /US\$ 1,176(?![.\d])/);
@@ -161,7 +161,7 @@ describe("a document with no counterparty", () => {
       }), { scopeKey: `nameless-${language}`, language });
       assert.match(view.host.querySelector('[data-document-id="sale"]')?.textContent ?? "", new RegExp(invoice));
       assert.match(view.host.querySelector('[data-document-id="cost"]')?.textContent ?? "", new RegExp(expense));
-      assert.equal(view.host.querySelector('[data-testid="month-close-mark-cobrado"]'), null);
+      assert.ok(view.host.querySelector('[data-testid="month-close-mark-cobrado"]') === null);
       await view.unmount();
     });
   }

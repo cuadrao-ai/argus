@@ -26,7 +26,7 @@ test("Registros reads itself again when the change check brings something new: t
     await new Promise((resolve) => setTimeout(resolve, 30));
     return { ...answer, items: [{ ...answer.items[0], row_id: newcomer }, ...answer.items.slice(0, -1)] };
   } });
-  for (const width of [1440, 390]) assert.equal(document.querySelector('[data-testid="records-refresh"]'), null, `no refresh control at ${width}`);
+  for (const width of [1440, 390]) assert.ok(document.querySelector('[data-testid="records-refresh"]') === null, `no refresh control at ${width}`);
   const before = drawnRows();
   const queries = () => page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).length;
   const asked = queries();
@@ -39,7 +39,7 @@ test("Registros reads itself again when the change check brings something new: t
   assert.deepEqual(arrivedKeys(), [newcomer]);
   assert.equal(document.querySelector("tbody tr[data-record-key]")?.getAttribute("data-record-key"), newcomer);
   assert.equal(queries() - asked, 1);
-  assert.equal(document.activeElement, held, "the row that had focus keeps it");
+  assert.ok(document.activeElement === held, "the row that had focus keeps it");
   await page.rerender();
   assert.equal(queries() - asked, 1, "nothing asks again until the next change");
 });
@@ -95,7 +95,7 @@ test("a failed re-read keeps the rows shown and stays quiet", async () => {
     await page.rerender();
   } finally { globalThis.fetch = live; }
   assert.equal(drawnRows(), before);
-  assert.equal(document.querySelector('[role="alert"]'), null);
+  assert.ok(document.querySelector('[role="alert"]') === null);
 });
 
 test("a failed read of Registros still offers Reintentar", async () => {

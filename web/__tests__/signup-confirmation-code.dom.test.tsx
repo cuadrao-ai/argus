@@ -89,9 +89,9 @@ describe("signup confirmation code", () => {
       "[data-testid='auth-confirmation-code']",
     ) as HTMLInputElement | null;
     expect(heading?.textContent).toBe("Revisa tu correo");
-    expect(document.activeElement).toBe(heading);
+    expect(document.activeElement === heading).toBe(true);
     expect(code).not.toBeNull();
-    expect(document.activeElement).not.toBe(code);
+    expect(document.activeElement !== code).toBe(true);
     expect(code?.getAttribute("autocomplete")).toBe("one-time-code");
     expect(code?.getAttribute("inputmode")).toBe("numeric");
     expect(code?.type).toBe("text");
@@ -146,7 +146,7 @@ describe("signup confirmation code", () => {
     expect(page.host.textContent).not.toContain("Token has expired");
     expect(finished).toBe(0);
     expect(code.value).toBe("");
-    expect(document.activeElement).toBe(code);
+    expect(document.activeElement === code).toBe(true);
     expect(page.host.querySelector("[data-testid='auth-check-email']")).not.toBeNull();
     await act(async () => {
       page.root.unmount();
@@ -311,7 +311,7 @@ test("a stale verification cannot continue after an auth mode switch", async () 
   await page.renderMode("login");
   await act(async () => { finish(); });
   expect(continued).toBe(0);
-  expect(page.host.querySelector("[data-testid='auth-check-email']")).toBeNull();
+  expect(page.host.querySelector("[data-testid='auth-check-email']") === null).toBe(true);
   await act(async () => { page.root.unmount(); });
 });
 
@@ -385,7 +385,7 @@ test("the check-email step offers sign-in and password recovery", async () => {
   });
   expect(modes).toEqual(["login"]);
   await page.renderMode("login");
-  expect(page.host.querySelector("[data-testid='auth-check-email']")).toBeNull();
+  expect(page.host.querySelector("[data-testid='auth-check-email']") === null).toBe(true);
   expect((page.host.querySelector('input[type="email"]') as HTMLInputElement).value).toBe("ada@example.com");
   await act(async () => {
     page.root.unmount();
@@ -468,11 +468,11 @@ describe("an exit chosen while a code operation is pending wins over its late re
         await act(async () => { settle.resolve(); });
         expect(finished).toBe(0);
         expectNoLateResult(page.host);
-        expect(document.activeElement).not.toBe(code);
+        expect(document.activeElement !== code).toBe(true);
 
         await page.renderMode("login");
-        expect(page.host.querySelector("[data-testid='auth-check-email']")).toBeNull();
-        expect(page.host.querySelector("[role='alert']")).toBeNull();
+        expect(page.host.querySelector("[data-testid='auth-check-email']") === null).toBe(true);
+        expect(page.host.querySelector("[role='alert']") === null).toBe(true);
         expect(page.host.querySelector("h2")?.textContent).toBe(es419.auth.login.title);
         expect((page.host.querySelector('input[type="email"]') as HTMLInputElement).value).toBe("ada@example.com");
         expect(finished).toBe(0);
@@ -501,7 +501,7 @@ describe("an exit chosen while a code operation is pending wins over its late re
         await act(async () => { settle.resolve(); });
         expect(finished).toBe(0);
         expectNoLateResult(page.host);
-        expect(document.activeElement).not.toBe(code);
+        expect(document.activeElement !== code).toBe(true);
       } finally {
         page.host.removeEventListener("click", keepPage);
         armed.restore();

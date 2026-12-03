@@ -115,8 +115,8 @@ describe("a link to a receipt the server no longer has", () => {
       await page.settle(() => page.api().panel.kind === "inbox", "the dead panel closed onto its list");
       await page.settle(() => Boolean(page.host.querySelector('[data-testid="reception-preview"]')), "the Bandeja shows");
       await page.quiet();
-      assert.equal(page.host.querySelector('[data-testid="receipt-load-error"]'), null, "no dead panel");
-      assert.equal(document.querySelector('[data-testid="side-drawer"]'), null, "no record tray");
+      assert.ok(page.host.querySelector('[data-testid="receipt-load-error"]') === null, "no dead panel");
+      assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("receipt"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["Ese recibo ya no está"], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);
@@ -183,8 +183,8 @@ describe("a link to an expense the server no longer has", () => {
       await page.settle(() => page.api().panel.kind === "transactions", "the dead panel closed onto Registros");
       await page.settle(() => Boolean(page.host.querySelector('[data-testid="transacciones"]')), "Registros shows");
       await page.quiet();
-      assert.equal(document.querySelector('[data-testid="business-record-review"]'), null, "no dead panel");
-      assert.equal(document.querySelector('[data-testid="side-drawer"]'), null, "no record tray");
+      assert.ok(document.querySelector('[data-testid="business-record-review"]') === null, "no dead panel");
+      assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("expense"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["Ese gasto ya no está"], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);
@@ -224,8 +224,8 @@ describe("a link to a draft the server no longer has", () => {
       await page.settle(() => page.api().panel.kind === "inbox", "the dead panel closed onto its list");
       await page.settle(() => Boolean(page.host.querySelector('[data-testid="reception-preview"]')), "the Bandeja shows");
       await page.quiet();
-      assert.equal(document.querySelector('[data-testid="receipt-load-error"]'), null, "no dead panel");
-      assert.equal(document.querySelector('[data-testid="side-drawer"]'), null, "no record tray");
+      assert.ok(document.querySelector('[data-testid="receipt-load-error"]') === null, "no dead panel");
+      assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("draft"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["Ese recibo ya no está"], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);
@@ -274,8 +274,8 @@ describe("a link to an email the server no longer has", () => {
       await page.settle(() => page.api().panel.kind === "inbox", "the dead panel closed onto the Bandeja");
       await page.settle(() => Boolean(page.host.querySelector('[data-testid="reception-preview"]')), "the Bandeja shows");
       await page.quiet();
-      assert.equal(document.querySelector('[data-testid="email-record"]'), null, "no stuck email panel");
-      assert.equal(document.querySelector('[data-testid="side-drawer"]'), null, "no record tray");
+      assert.ok(document.querySelector('[data-testid="email-record"]') === null, "no stuck email panel");
+      assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
       assert.equal(new URLSearchParams(window.location.search).get("email"), null, window.location.search);
       assert.deepEqual([...page.toasts.values()], ["No encontramos este correo."], "one notice");
       assert.equal(document.querySelectorAll('[data-testid="toast-viewport"] > *').length, 1);

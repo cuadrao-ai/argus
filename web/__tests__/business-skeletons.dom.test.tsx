@@ -117,7 +117,7 @@ describe("business skeletons", () => {
     await view.rerender(<Settle pending={false} layout="rows">Listo</Settle>);
     expect(view.host.textContent).toContain("Listo");
     await view.rerender(<Settle pending layout="rows" />);
-    expect(view.host.querySelector("[data-testid=business-loading]")).toBeNull();
+    expect(view.host.querySelector("[data-testid=business-loading]") === null).toBe(true);
     expect(view.host.textContent ?? "").not.toContain("Cargando");
     await view.close();
   });

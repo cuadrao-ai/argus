@@ -24,14 +24,14 @@ test("going offline docks the banner, and coming back removes it", async () => {
   const root = createRoot(host);
   try {
     await act(async () => root.render(<Shell />));
-    assert.equal(host.querySelector('[data-testid="connection-banner"]'), null);
+    assert.ok(host.querySelector('[data-testid="connection-banner"]') === null);
     online = false;
     await act(async () => { window.dispatchEvent(new Event("offline")); });
     const banner = host.querySelector('[data-testid="connection-banner"]');
     assert.equal(banner?.getAttribute("role"), "status");
     online = true;
     await act(async () => { window.dispatchEvent(new Event("online")); });
-    assert.equal(host.querySelector('[data-testid="connection-banner"]'), null);
+    assert.ok(host.querySelector('[data-testid="connection-banner"]') === null);
   } finally {
     await act(async () => root.unmount());
     host.remove();

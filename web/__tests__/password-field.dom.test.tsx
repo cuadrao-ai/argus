@@ -133,7 +133,7 @@ describe("the password field coaches a new password", () => {
   test("a current password has the eye but no meter and no generator rules", async () => {
     const field = await mount("current-password");
     try {
-      assert.equal(field.coach(), null);
+      assert.ok(field.coach() === null);
       assert.equal(field.input.getAttribute("passwordrules"), null);
       assert.ok(field.host.querySelector('button[aria-controls="pw"]'));
     } finally {

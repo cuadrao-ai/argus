@@ -142,7 +142,7 @@ test("without a consent provider, model actions stay blocked and manual recordin
   const labels = [...host.querySelectorAll("button")].map((button) => button.textContent);
   assert.equal(labels.includes("Add"), true);
   assert.equal(labels.includes("What did I spend this month?"), false);
-  assert.equal(host.querySelector('[data-testid="receipt-reading-notice"]'), null);
+  assert.ok(host.querySelector('[data-testid="receipt-reading-notice"]') === null);
   assert.equal(calls.enable, 0);
   assert.equal(host.textContent?.includes("Ferretería"), true);
 

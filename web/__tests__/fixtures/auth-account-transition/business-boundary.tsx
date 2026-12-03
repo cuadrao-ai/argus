@@ -121,7 +121,7 @@ async function mount() {
 test("an unresolved initial null event waits for the actual read and a settled null offers sign-in", async () => {
   const page = await mount();
   try {
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     await page.emit("INITIAL_SESSION", null);
     assert.equal(page.title(), undefined);
     await page.resolve(0, null);
@@ -130,7 +130,7 @@ test("an unresolved initial null event waits for the actual read and a settled n
     await page.emit("SIGNED_OUT", null);
     await page.emit("INITIAL_SESSION", "old");
     assert.equal(page.title(), "Sign in to continue");
-    assert.equal(page.input(), null, "a late initial event cannot restore a signed-out owner");
+    assert.ok(page.input() === null, "a late initial event cannot restore a signed-out owner");
   } finally { await page.unmount(); }
 });
 
@@ -147,23 +147,23 @@ test("a wake check failure retires the workspace and offers a real retry", async
     assert.equal(listeners.size, 1, "the parent and its chat boundary share one observer");
     await page.focus();
     assert.equal(checks.length, 2, "waking the Business workspace checks the session");
-    assert.equal(page.input(), oldInput);
-    assert.equal(document.activeElement, oldInput);
+    assert.ok(page.input() === oldInput);
+    assert.ok(document.activeElement === oldInput);
     await page.resolve(1, "old");
     await page.emit("TOKEN_REFRESHED", "old");
-    assert.equal(page.input(), oldInput);
+    assert.ok(page.input() === oldInput);
     assert.equal(oldInput.value, "Old private draft");
     assert.equal(retirements, 0);
     assert.doesNotThrow(() => requireBrowserAuthGeneration(oldGeneration));
     await page.focus();
     await page.act(async () => checks[2].resolve({ data: { session: null }, error: new Error("offline") }));
-    assert.equal(page.input(), null, "an unverifiable session retires the private workspace");
+    assert.ok(page.input() === null, "an unverifiable session retires the private workspace");
     assert.equal(page.title(), "We couldn’t check your session");
     assert.equal(oldSignal.aborted, true);
     assert.deepEqual(requestScopes, [null]);
     assert.equal(retirements, 1);
     assert.throws(() => requireBrowserAuthGeneration(oldGeneration), /Browser session changed/);
-    assert.equal(page.host.querySelector('a[href="/?auth=login"]'), null);
+    assert.ok(page.host.querySelector('a[href="/?auth=login"]') === null);
     const retry = page.button();
     assert.equal(retry.textContent, "Retry");
     await page.act(async () => { retry.click(); retry.click(); window.dispatchEvent(new Event("focus")); });
@@ -176,7 +176,7 @@ test("a wake check failure retires the workspace and offers a real retry", async
     await page.resolve(4, "old");
     const freshInput = page.input()!;
     assert.ok(freshInput);
-    assert.notEqual(freshInput, oldInput);
+    assert.ok(freshInput !== oldInput);
     assert.equal(freshInput.value, "");
     assert.equal(retirements, 1);
     assert.deepEqual(directories.map(read => read.owner), ["old", "old"]);
@@ -209,12 +209,12 @@ test("the signed-out notification from a failed wake read does not replace its e
     await page.focus();
     document.title = "Old private workspace";
     await page.emit("SIGNED_OUT", null);
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     assert.equal(document.title, "Cuadrao");
-    assert.equal(page.host.querySelector('a[href="/?auth=login"]'), null);
+    assert.ok(page.host.querySelector('a[href="/?auth=login"]') === null);
     await page.act(async () => checks[1].resolve({ data: { session: null }, error: new Error("refresh rejected") }));
     assert.equal(page.title(), "We couldn’t check your session");
-    assert.equal(page.host.querySelector('a[href="/?auth=login"]'), null);
+    assert.ok(page.host.querySelector('a[href="/?auth=login"]') === null);
   } finally { await page.unmount(); }
 });
 
@@ -232,7 +232,7 @@ test("a different owner retires the old workspace; only verified admission opens
     await page.focus();
     deferDirectory = Promise.withResolvers<Directory>();
     await page.emit("SIGNED_IN", "new");
-    assert.equal(page.input(), null, "B is not mounted automatically");
+    assert.ok(page.input() === null, "B is not mounted automatically");
     assert.equal(page.title(), "The active account changed");
     assert.equal(page.button().disabled, true);
     assert.equal(oldSignal.aborted, true);
@@ -245,17 +245,17 @@ test("a different owner retires the old workspace; only verified admission opens
     await page.resolve(0, "old");
     await page.act(async () => checks[1].reject(new Error("stale focus check")));
     assert.equal(page.title(), "The active account changed");
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     await page.act(async () => deferDirectory?.resolve({ spaces: [], closed_spaces: [] }));
     deferDirectory = undefined;
     assert.equal(page.button().disabled, false);
     await page.focus();
     await page.resolve(2, "new");
-    assert.equal(page.input(), null, "later rechecks never auto-mount B");
+    assert.ok(page.input() === null, "later rechecks never auto-mount B");
     await page.act(async () => page.button().click());
     assert.deepEqual(directories.map(read => read.owner), ["old", "new", "new"]);
     assert.deepEqual(navigations, ["/biz"]);
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
   } finally {
     window.location.replace = replace;
     await page.unmount();
@@ -269,17 +269,17 @@ test("denied Business access has a usable retry and cannot admit either account"
     lifecycleMode = "denied";
     await page.emit("SIGNED_IN", "new");
     assert.equal(page.title(), "We couldn’t check your session");
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     await page.act(async () => page.button().click());
     await page.resolve(1, "new");
     assert.equal(page.title(), "We couldn’t check your session");
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     lifecycleMode = "open";
     await page.act(async () => page.button().click());
     await page.resolve(2, "new");
     assert.equal(page.title(), "The active account changed");
     assert.equal(page.button().disabled, false);
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
   } finally { await page.unmount(); }
 });
 
@@ -291,10 +291,10 @@ test("a failed destination identity check stays actionable after its signed-out 
     await page.emit("SIGNED_IN", "new");
     assert.equal(page.button().disabled, true);
     await page.emit("SIGNED_OUT", null);
-    assert.equal(page.host.querySelector('a[href="/?auth=login"]'), null);
+    assert.ok(page.host.querySelector('a[href="/?auth=login"]') === null);
     await page.act(async () => deferUser?.resolve({ data: { user: null }, error: new Error("could not verify") }));
     assert.equal(page.title(), "We couldn’t check your session");
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     assert.deepEqual(directories.map(read => read.owner), ["old"]);
   } finally { await page.unmount(); }
 });
@@ -308,7 +308,7 @@ test("sign-out supersedes a stale retry and cancels unmount work", async () => {
   await page.emit("SIGNED_OUT", null);
   await page.resolve(2, "old");
   assert.equal(page.title(), "Sign in to continue");
-  assert.equal(page.input(), null);
+  assert.ok(page.input() === null);
   await page.focus();
   await page.unmount();
   assert.equal(listeners.size, 0);
@@ -322,11 +322,11 @@ test("a late old directory response cannot publish after sign-out", async () => 
   try {
     deferDirectory = Promise.withResolvers<Directory>();
     await page.emit("SIGNED_IN", "old");
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     await page.emit("SIGNED_OUT", null);
     assert.equal(directories[0].signal.aborted, true);
     await page.act(async () => deferDirectory?.resolve({ spaces: [{ role: "owner" }], closed_spaces: [] }));
-    assert.equal(page.input(), null);
+    assert.ok(page.input() === null);
     assert.equal(page.title(), "Sign in to continue");
   } finally { await page.unmount(); }
 });
@@ -363,7 +363,7 @@ test("a closed-only owner with an outdated consent sees the closed Business, nev
   try {
     await page.render("outdated-consent");
     assert.ok(page.input(), "the closed Business shows inside the shell");
-    assert.equal(page.host.querySelector('[data-testid="business-consent-screen"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-consent-screen"]') === null);
     assert.deepEqual(calls, { accept: 0, start: 0 });
   } finally { await page.unmount(); Object.assign(liveBusinessDataSource, original); setChosenGrant(null); }
 });

@@ -136,7 +136,7 @@ test("Agregar hands the queue the Business it is open in, lists only that Busine
   await until(() => queue.snapshot()[0]?.status === "failed");
   assert.ok(button("Reintentar recibo.txt"), "A's upload shows while A is open");
   await act(async () => { setChosenGrant(B); });
-  assert.equal(button("Reintentar recibo.txt"), undefined, "A's upload is not listed in B");
+  assert.ok(button("Reintentar recibo.txt") === undefined, "A's upload is not listed in B");
   await act(async () => { setChosenGrant(A); });
   await act(async () => { button("Reintentar recibo.txt")!.click(); });
   await until(() => queue.snapshot()[0]?.status === "saved");

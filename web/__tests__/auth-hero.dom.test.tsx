@@ -115,7 +115,7 @@ test.each(copy)("%s %s keeps complete hero accessible and form title static", as
   expect(heading.querySelector(".sr-only")?.textContent).toBe(hero);
   expect(heading.querySelector('[aria-hidden="true"]')?.textContent?.replaceAll("\n", " ")).toBe(hero);
   expect(heading.querySelectorAll(".invisible").length).toBe(hero.length);
-  expect(heading.querySelector("[aria-live], [role=status]")).toBeNull();
+  expect(heading.querySelector("[aria-live], [role=status]") === null).toBe(true);
   expect(host.querySelectorAll("h2")[1]?.textContent).toBe(title);
   expect(host.querySelector("input")?.disabled).toBe(false);
   await tick(2);

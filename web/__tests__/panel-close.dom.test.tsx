@@ -104,8 +104,8 @@ describe("a dossier beside its list on a desktop", () => {
     const page = await mount({ modal: false });
     await page.open();
     await page.press(page.get("page-text"));
-    assert.equal(page.panel(), null, "the dossier closed");
-    assert.equal(document.activeElement, page.get("opener"), "focus is back on the row");
+    assert.ok(page.panel() === null, "the dossier closed");
+    assert.ok(document.activeElement === page.get("opener"), "focus is back on the row");
   });
 
   test("a click on a control beside it leaves it open: the control does its own job", async () => {
@@ -128,11 +128,11 @@ describe("a dossier beside its list on a desktop", () => {
     const page = await mount({ modal: false });
     await page.open();
     await page.key(page.get("panel-text"));
-    assert.equal(page.panel(), null, "Escape inside closes it");
-    assert.equal(document.activeElement, page.get("opener"));
+    assert.ok(page.panel() === null, "Escape inside closes it");
+    assert.ok(document.activeElement === page.get("opener"));
     await page.open();
     await page.key(page.get("page-control"));
-    assert.equal(page.panel(), null, "Escape beside it closes it too");
+    assert.ok(page.panel() === null, "Escape beside it closes it too");
   });
 
   test("an Escape something nearer claims stays with it, and the dossier stays open", async () => {
@@ -162,8 +162,8 @@ describe("a dossier beside its list on a desktop", () => {
     const page = await mount({ modal: false });
     await page.open();
     await page.act(async () => page.closeButton().click());
-    assert.equal(page.panel(), null);
-    assert.equal(document.activeElement, page.get("opener"));
+    assert.ok(page.panel() === null);
+    assert.ok(document.activeElement === page.get("opener"));
   });
 
   test("with an unsaved edit, every way out asks the owner, and the dossier and the edit stay", async () => {
@@ -245,12 +245,12 @@ describe("a modal side panel on a desktop", () => {
     await page.open();
     const beside = page.panel()!.previousElementSibling!;
     await page.press(beside);
-    assert.equal(page.panel(), null, "a click beside it closes it");
-    assert.equal(document.activeElement, page.get("opener"));
+    assert.ok(page.panel() === null, "a click beside it closes it");
+    assert.ok(document.activeElement === page.get("opener"));
     await page.open();
     await page.key(page.get("panel-text"));
-    assert.equal(page.panel(), null, "Escape closes it");
-    assert.equal(document.activeElement, page.get("opener"));
+    assert.ok(page.panel() === null, "Escape closes it");
+    assert.ok(document.activeElement === page.get("opener"));
     await page.open();
     await page.type("Otro nombre");
     await page.press(page.panel()!.previousElementSibling!);
@@ -267,10 +267,10 @@ describe("a dossier on a phone", () => {
     await page.press(page.get("page-text"));
     assert.ok(page.panel(), "there is no outside to click");
     await page.act(async () => page.closeButton().click());
-    assert.equal(page.panel(), null, "the X closes it");
+    assert.ok(page.panel() === null, "the X closes it");
     await page.open();
     await page.act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); });
-    assert.equal(page.panel(), null, "system back closes it");
+    assert.ok(page.panel() === null, "system back closes it");
   });
 
   test("with an unsaved edit, the X asks the owner first", async () => {

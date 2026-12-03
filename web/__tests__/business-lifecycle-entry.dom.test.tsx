@@ -106,7 +106,7 @@ test("close export uses only server windows for the selected Business and resume
     await act(async () => button("Descargar de nuevo").click());
     assert.deepEqual(saved.slice(2), ["business-export-2025-01-01-2025-12-31.zip"]);
     assert.equal(view.calls.filter(call => call.path.endsWith("/business/exports")).length, 3);
-    assert.equal(document.querySelector('[data-testid="toast"]'), null);
+    assert.ok(document.querySelector('[data-testid="toast"]') === null);
     const downloaded = () => [...document.querySelectorAll('[data-testid="business-close-period"]')].map(row => row.getAttribute("data-status"));
     assert.deepEqual(downloaded(), ["downloaded", "downloaded"]);
     await act(async () => button("Continuar").click());

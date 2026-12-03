@@ -42,8 +42,8 @@ async function mount(width: number) {
   const oneDialog = () => {
     const dialogs = document.querySelectorAll('[role="dialog"]');
     assert.equal(dialogs.length, 1, "one dialog");
-    assert.equal(document.querySelector('[role="alertdialog"]'), null, "no second confirm");
-    assert.equal(document.querySelector('[data-testid="side-drawer"]'), null, "no side panel");
+    assert.ok(document.querySelector('[role="alertdialog"]') === null, "no second confirm");
+    assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no side panel");
     assert.equal(Boolean(document.querySelector('[data-testid="business-close-dialog"]')), width >= 1024, "the close dialog on desktop, the sheet on a phone");
     return dialogs[0];
   };
@@ -167,13 +167,13 @@ test("no members says so with no picker; no eligible member lists each reason an
   try {
     await view.render({ kind: "request", businessName: "Taller Luna", members: [], onRequest: () => { view.calls.push("request"); } });
     assert.ok(view.oneDialog().textContent?.includes("Para transferir el negocio, primero invita a un miembro."));
-    assert.equal(document.querySelector("input"), null);
+    assert.ok(document.querySelector("input") === null);
     assert.deepEqual(view.buttons(), []);
     await view.render({ kind: "request", businessName: "Taller Luna", members: [sol], onRequest: () => { view.calls.push("request"); } });
     const dialog = view.oneDialog();
     assert.ok(dialog.textContent?.includes("Ningún miembro puede recibir el negocio ahora. Revisa el motivo junto a cada persona."));
     assert.ok(dialog.textContent?.includes("Primero cambia su acceso a Administrador."));
-    assert.equal(document.querySelector('input:not([type="radio"])'), null);
+    assert.ok(document.querySelector('input:not([type="radio"])') === null);
     assert.deepEqual(view.buttons(), []);
   } finally { await view.close(); }
 });

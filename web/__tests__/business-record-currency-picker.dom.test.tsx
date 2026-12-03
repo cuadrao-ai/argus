@@ -29,9 +29,9 @@ describe("the currency picker in the Montos heading", () => {
       assert.deepEqual(page.options().map((option) => option.dataset.value), ["DOP", "USD", "EUR"]);
       assert.deepEqual(page.options().map((option) => option.textContent), ["DOP · Peso dominicano", "USD · Dólar estadounidense", "EUR · Euro"]);
       assert.deepEqual(page.options().map((option) => option.getAttribute("aria-selected")), ["false", "false", "true"]);
-      assert.equal(document.activeElement, page.options()[2], "the list takes the focus on the record's own");
+      assert.ok(document.activeElement === page.options()[2], "the list takes the focus on the record's own");
       assert.deepEqual(rows(), before, "no row is added under the heading");
-      assert.equal(page.montos().querySelector('select, [data-row-open], button[aria-label^="Guardar"], button[aria-label^="Cancelar"]'), null);
+      assert.ok(page.montos().querySelector('select, [data-row-open], button[aria-label^="Guardar"], button[aria-label^="Cancelar"]') === null);
       await page.press();
       assert.equal(page.options().length, 0, "a second press closes it");
       assert.equal(page.writes.length, 0, "looking saves nothing");
@@ -51,7 +51,7 @@ describe("the currency picker in the Montos heading", () => {
       await page.wait(() => page.picker().textContent === "USD" && !page.picker().hasAttribute("aria-busy"));
       assert.deepEqual(page.writes.map(({ kind, body }) => ({ kind, body })), [{ kind: "facts", body: { currency: { state: "known", value: "USD" } } }]);
       assert.equal(page.options().length, 0, "the list closed");
-      assert.equal(document.activeElement, page.picker());
+      assert.ok(document.activeElement === page.picker());
       assert.doesNotMatch(page.montos().textContent ?? "", /Guardado/);
     } finally { await page.close(); }
   });

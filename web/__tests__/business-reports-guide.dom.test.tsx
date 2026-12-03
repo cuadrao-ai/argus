@@ -46,10 +46,10 @@ test("Registros shows its own guide on both tabs, hides it at once on dismiss an
   await page.settle(() => page.button("Ventas")?.getAttribute("aria-selected") === "true");
   assert.ok(guide());
   await page.click(page.button("Ocultar guía"));
-  assert.equal(guide(), null, "the guide leaves at once");
+  assert.ok(guide() === null, "the guide leaves at once");
   await act(async () => confirm());
   await pause(50);
-  assert.equal(guide(), null);
+  assert.ok(guide() === null);
   assert.deepEqual(page.guideRequests, ["POST /business/guide-cards/registros-intro/dismiss"]);
   assert.deepEqual([...page.dismissedGuides].sort(), ["bandeja-intro", "registros-intro"]);
 });
@@ -64,8 +64,8 @@ test("a dismissal the server refused brings the guide back with its retry", asyn
   assert.ok(guide()!.querySelector('[title="guide-server-123"]'));
   refuse = false;
   await page.click(page.button("Reintentar"));
-  assert.equal(guide(), null);
+  assert.ok(guide() === null);
   await pause(50);
-  assert.equal(guide(), null);
+  assert.ok(guide() === null);
   assert.deepEqual(page.guideRequests, ["POST /business/guide-cards/registros-intro/dismiss", "POST /business/guide-cards/registros-intro/dismiss"]);
 });

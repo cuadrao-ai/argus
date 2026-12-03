@@ -82,7 +82,7 @@ test("two invitations from the email link: only the linked one is Principal, and
   const page = await bell([invitation(1, "Panadería La Espiga"), linked], linked.id);
   expect(page.level(page.button("Ferretería El Progreso"))).toBe("Principal");
   expect(page.level(page.button("Panadería La Espiga"))).toBe("Secundario");
-  expect(document.activeElement).toBe(page.button("Ferretería El Progreso"));
+  expect(document.activeElement === page.button("Ferretería El Progreso")).toBe(true);
 });
 
 test("accepting keeps the button focused and at full strength: busy and aria-disabled, never disabled, and a second press sends nothing", async () => {
@@ -94,7 +94,7 @@ test("accepting keeps the button focused and at full strength: busy and aria-dis
   expect(button.getAttribute("aria-busy")).toBe("true");
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(button.disabled).toBe(false);
-  expect(document.activeElement).toBe(button);
+  expect(document.activeElement === button).toBe(true);
   expect(button.querySelector("svg.animate-spin")).toBeTruthy();
   expect(button.textContent).toBe(ACCEPT);
   expect(page.level(button)).toBe("Secundario");

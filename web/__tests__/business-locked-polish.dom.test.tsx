@@ -119,8 +119,8 @@ describe("§1.8 line 100: the Business is named by its name, and Argus is not na
     const page = await mount(() => <BusinessOverviewPanel />, ownSpace("Colmado Lucía"));
     await page.settle(() => page.business().spaces !== null && page.host.querySelector('[data-testid="home-month-body"][data-state="ready"]') !== null);
     assert.equal(overviewTitle(page), null, "the desktop greeting belongs to the top bar");
-    assert.equal(page.host.querySelector('[data-testid="home-heading"]'), null);
-    assert.equal(page.host.querySelector('[data-testid="inicio-greeting-row"]'), null, "the old greeting row is gone");
+    assert.ok(page.host.querySelector('[data-testid="home-heading"]') === null);
+    assert.ok(page.host.querySelector('[data-testid="inicio-greeting-row"]') === null, "the old greeting row is gone");
     const head = page.host.querySelector('[data-testid="home-month-band"]');
     assert.ok(head?.querySelector('[data-testid="month-close-switcher"]'), "the month heads its own card");
     const cards = page.host.querySelector('[data-testid="home-month-body"]')!;
@@ -172,8 +172,8 @@ describe("§1.8 line 101: dates read 1 Oct 2026 and the period label follows the
     const page = await mount(() => <BusinessOverviewPanel />);
     const needs = () => page.host.querySelector('[data-testid="home-attention"]');
     await page.settle(() => page.host.querySelector('[data-testid="home-month"]') !== null && (needs()?.querySelectorAll("li button").length ?? 0) > 0);
-    assert.equal(page.host.querySelector('[data-testid="overview-real-expenses"]'), null);
-    assert.equal(page.host.querySelector('[data-testid="inicio-por-revisar"]'), null, "the old card is gone");
+    assert.ok(page.host.querySelector('[data-testid="overview-real-expenses"]') === null);
+    assert.ok(page.host.querySelector('[data-testid="inicio-por-revisar"]') === null, "the old card is gone");
     const action = needs();
     const cards = page.host.querySelector('[data-testid="home-month"]');
     assert.ok(action && cards && (action.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
@@ -243,7 +243,7 @@ describe("§1.8 line 102: Crear, sidebar labels, empty states, headings and Span
         await page.settle(() => page.host.querySelector('[data-testid="closed-rail-mark"] svg.lucide-briefcase-business') !== null);
         assert.ok(page.host.querySelector('[data-testid="closed-rail-mark"] svg.lucide-briefcase-business'), "the closed rail shows the default business mark");
         assert.equal(accountInHeader, true, "a desktop Business puts the account at the top right");
-        assert.deepEqual([...page.host.querySelectorAll("footer button")], [], "the foot has no row");
+        assert.equal(page.host.querySelectorAll("footer button").length, 0, "the foot has no row");
         const brand = page.host.querySelector('footer [data-testid="sidebar-brand"]');
         assert.ok(brand?.querySelector('img[src*="cuadrao-mark"]'), "the Cuadrao mark sits at the foot");
         assert.equal(brand?.querySelector('span[aria-hidden="true"]') !== null, sidebarCollapsed, "the word fades out (and leaves the reading order) on a closed rail");
@@ -268,7 +268,7 @@ describe("§1.8 line 102: Crear, sidebar labels, empty states, headings and Span
     assert.ok(tabs);
     const names = [...tabs.querySelectorAll("button")].map((button) => button.textContent?.trim());
     assert.deepEqual(names, ["Inicio", "Bandeja", "Registros"]);
-    assert.equal(page.host.querySelector('[data-testid="chat-shell-menu-trigger"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="chat-shell-menu-trigger"]') === null);
     await page.close();
   });
 

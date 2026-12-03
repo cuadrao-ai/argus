@@ -20,11 +20,11 @@ test("amount edit and cancel keep the number box and the two action slots", asyn
     const field = page.row("amount").querySelector<HTMLElement>("[data-row-open]")!;
     const input = field.querySelector<HTMLInputElement>('[data-testid="dossier-review-amount"]')!;
     assert.ok(input.classList.contains("text-right"));
-    assert.equal(field.querySelector("select"), null, "the currency stays in the heading");
+    assert.ok(field.querySelector("select") === null, "the currency stays in the heading");
     assert.equal(field.textContent?.includes("RD$"), false, "the number carries no symbol");
     assert.deepEqual([...field.nextElementSibling!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")), ["Guardar · Total", "Cancelar · Total"]);
     await page.dismiss("amount");
-    assert.equal(page.row("amount").querySelector("[data-row-open]"), null);
+    assert.ok(page.row("amount").querySelector("[data-row-open]") === null);
     assert.ok(value());
   } finally { await page.close(); }
 });
@@ -43,7 +43,7 @@ test("the difference follows the current server preview while typing and drops c
     assert.deepEqual(requests[0].input, { amount: { state: "known", value: "1201" } });
     await page.act(async () => requests[0].resolve({ net_amount: { amount: "1000", source: "read" }, mismatch: { code: "amounts_mismatch", difference: "7.89" } }));
     assert.equal(totalWarning(page), "Diferencia 7.89");
-    assert.equal(page.host.querySelector('[data-testid="receipt-facts-montos"] > div[aria-busy="true"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="receipt-facts-montos"] > div[aria-busy="true"]') === null);
     assert.equal(page.writes.length, 0);
     await fill(page, '[data-testid="dossier-review-amount"]', "1202");
     await page.wait(() => requests.length === 2);

@@ -52,13 +52,13 @@ test("held photo thumbnails load on visibility or first open, then restore focus
       const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Recibo original"]')!;
       assert.ok(dialog?.querySelector('[data-fit="fit-page"]'));
       const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Salir de pantalla completa"]')!;
-      assert.equal(document.activeElement, close);
+      assert.ok(document.activeElement === close);
       await act(async () => {
         if (exit === "button") close.click();
         else close.dispatchEvent(new KeyboardEvent("keydown", { key: exit, bubbles: true, cancelable: true }));
       });
-      assert.equal(document.querySelector('[role="dialog"]'), null);
-      assert.equal(document.activeElement, thumb);
+      assert.ok(document.querySelector('[role="dialog"]') === null);
+      assert.ok(document.activeElement === thumb);
     }
     assert.deepEqual(requests, ["/api/v1/whatsapp/held-files/visible/preview", previewUrl]);
   } finally {

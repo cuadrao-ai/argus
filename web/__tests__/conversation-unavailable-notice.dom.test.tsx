@@ -45,7 +45,7 @@ describe("the not-available notice in the Business app", () => {
     assert.equal(link?.textContent, "Ir a Cuadrao Business");
     await shown.act(async () => shown.root.unmount());
     const hidden = await mount("view=inbox");
-    assert.equal(hidden.host.querySelector('[data-testid="conversation-unavailable"]'), null);
+    assert.ok(hidden.host.querySelector('[data-testid="conversation-unavailable"]') === null);
     await hidden.act(async () => hidden.root.unmount());
   });
 });

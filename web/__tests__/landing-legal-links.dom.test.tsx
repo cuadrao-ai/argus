@@ -85,7 +85,7 @@ describe("the signed-out front door legal links", () => {
     test(`${name}: no /terms or /privacy link, only the Cuadrao pages`, async () => {
       const page = await mountFrontDoor(query);
       assert.ok(page.host.querySelector("[data-auth-brand]"), "the front door rendered");
-      assert.equal(page.host.querySelector('a[href="/terms"], a[href="/privacy"]'), null);
+      assert.ok(page.host.querySelector('a[href="/terms"], a[href="/privacy"]') === null);
       for (const link of page.host.querySelectorAll("a[href^='http']")) {
         assert.ok([PUBLISHED_TERMS, PUBLISHED_PRIVACY].includes(link.getAttribute("href")!), link.getAttribute("href")!);
       }

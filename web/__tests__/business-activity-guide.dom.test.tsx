@@ -133,14 +133,14 @@ for (const language of ["es-419", "en"] as const) test(`Actividad shows its thre
       LOCKED[language].points,
     );
     await page.dismiss();
-    assert.equal(page.guide(), null, "the guide leaves at once");
+    assert.ok(page.guide() === null, "the guide leaves at once");
     await page.settle(() => guideRequests.length === 1);
     assert.deepEqual(guideRequests, ["POST /business/guide-cards/actividad-intro/dismiss"]);
   } finally { await page.close(); }
   const again = await mount("view=activity", language);
   try {
     await again.settle(() => again.host.querySelector('[data-testid="business-activity-draft"]') !== null);
-    assert.equal(again.guide(), null, "a dismissed guide stays hidden for the person");
+    assert.ok(again.guide() === null, "a dismissed guide stays hidden for the person");
     assert.equal(guideRequests.length, 1, "and is not read again");
   } finally { await again.close(); }
 });

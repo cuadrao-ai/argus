@@ -96,13 +96,13 @@ test("a lost grant leaves the file and removes that Business from the next picke
   expect(document.querySelector('[role="alert"]')?.textContent).toBe(spanish.workspace_setup_preview.upload_denied);
   expect(button("Asignar").disabled).toBe(true);
   await click(document.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!);
-  expect(option(businesses[1].name)).toBeUndefined();
+  expect(option(businesses[1].name) === undefined).toBe(true);
   expect(option(businesses[2].name)).toBeDefined();
 });
 
 test("reading prevents assignment, while tomorrow and failed reads can go to the single Business", async () => {
   await open([held("no_match", true), held("held_read_cap"), held("read_failed")], [businesses[0]]);
-  expect(document.querySelector('[aria-haspopup="listbox"]')).toBeNull();
+  expect(document.querySelector('[aria-haspopup="listbox"]') === null).toBe(true);
   expect(document.body.textContent).toContain("Leyendo…");
   expect(document.body.textContent).toContain(spanish.business.file_read.held_day);
   expect(document.body.textContent).toContain(spanish.business.bandeja.label.cant_read);
@@ -113,7 +113,7 @@ test("without an eligible Business files stay visible with the setup notice", as
   await open([held("no_eligible_business")], []);
   expect(document.body.textContent).toContain("Sin leer");
   expect(document.body.textContent).toContain(spanish.settings.whatsapp.setup_title);
-  expect(button("Asignar")).toBeUndefined();
+  expect(button("Asignar") === undefined).toBe(true);
 });
 
 test("desktop picker moves focus with arrows and Escape restores its trigger", async () => {
@@ -122,12 +122,12 @@ test("desktop picker moves focus with arrows and Escape restores its trigger", a
   trigger.focus();
   await click(trigger);
   const first = option(businesses[0].name);
-  expect(document.activeElement).toBe(first);
+  expect(document.activeElement === first).toBe(true);
   await act(async () => first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-  expect(document.activeElement).toBe(option(businesses[1].name));
+  expect(document.activeElement === option(businesses[1].name)).toBe(true);
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  expect(document.querySelector('[role="listbox"]')).toBeNull();
-  expect(document.activeElement).toBe(trigger);
+  expect(document.querySelector('[role="listbox"]') === null).toBe(true);
+  expect(document.activeElement === trigger).toBe(true);
 });
 
 test("the phone opens a content-fit sheet and choosing moves focus to Assign", async () => {
@@ -141,8 +141,8 @@ test("the phone opens a content-fit sheet and choosing moves focus to Assign", a
     expect(sheet?.getAttribute("data-snap")).toBe("fit");
     await click(option(businesses[2].name));
     await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(button("Asignar"));
+    expect(document.querySelector('[role="dialog"]') === null).toBe(true);
+    expect(document.activeElement === button("Asignar")).toBe(true);
     expect(trigger.textContent).toBe(businesses[2].name);
   } finally {
     window.innerWidth = originalWidth;
@@ -156,7 +156,7 @@ test("a read starting after selection refuses assignment and keeps the file visi
   await act(async () => pending.resolve(Response.json({ code: "document_busy" }, { status: 409 })));
   expect(button("Asignar").disabled).toBe(true);
   expect(document.body.textContent).toContain("Leyendo…");
-  expect(document.querySelector('[data-testid="toast"]')).toBeNull();
+  expect(document.querySelector('[data-testid="toast"]') === null).toBe(true);
 });
 
 test("one adoption reconciles all held rows the server assigned together", async () => {
@@ -194,7 +194,7 @@ test("refusal of the sole Business requires a new choice even if exactly one rep
   const trigger = document.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!;
   expect(trigger.textContent).toBe(businesses[0].name);
   await click(trigger);
-  expect(option(businesses[0].name)).toBeUndefined();
+  expect(option(businesses[0].name) === undefined).toBe(true);
   await click(option(businesses[1].name));
   expect(button("Asignar").disabled).toBe(false);
   expect(submitted).toEqual([{ business_id: businesses[0].space_id }]);

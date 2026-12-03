@@ -84,19 +84,19 @@ test("Nota opens the editor from its entry, counts characters, cancels with Esca
   try {
     await page.details({ dossier, detailsCard: "note", onSaveNote });
     assert.equal(page.field()?.value, "Nota anterior");
-    assert.equal(document.activeElement, page.field());
-    assert.equal(page.host.querySelector('[data-testid="dossier-note"] [data-landing], [data-testid="dossier-note"][data-landing]'), null, "the text box's own focus edge is the one highlight");
+    assert.ok(document.activeElement === page.field());
+    assert.ok(page.host.querySelector('[data-testid="dossier-note"] [data-landing], [data-testid="dossier-note"][data-landing]') === null, "the text box's own focus edge is the one highlight");
     await page.type("🧰 nuevo");
     assert.match(page.host.textContent ?? "", /7 \/ 500/);
     await page.key("Escape");
-    assert.equal(page.field(), null);
+    assert.ok(page.field() === null);
     assert.deepEqual(saved, []);
     await page.click(page.button("Editar nota"));
     assert.equal(page.field()?.value, "Nota anterior");
     await page.type("  Confirmada  ");
     await page.key("Enter", { ctrlKey: true });
     assert.deepEqual(saved, ["  Confirmada  "]);
-    assert.equal(page.field(), null);
+    assert.ok(page.field() === null);
     assert.match(page.host.textContent ?? "", /Nota anterior/);
     const changed = revision(dossier, 8, { before_current_note: "Nota anterior", after_current_note: "Confirmada", actor: { ...dossier.history[0].actor, shown_as: "name", display_name: "Lía Pérez" } });
     await page.details({ dossier: { ...dossier, current_note: "Confirmada", history: [changed, ...dossier.history] }, detailsCard: "note", onSaveNote });
@@ -118,7 +118,7 @@ test("A 500 keeps the note draft available to retry and leaves persisted text un
     assert.equal(page.field()?.value, "🧰".repeat(500));
     assert.match(page.host.querySelector('[role="alert"]')?.textContent ?? "", /guardar la nota/i);
     await page.click(page.button("Cancelar"));
-    assert.equal(page.field(), null);
+    assert.ok(page.field() === null);
     assert.match(page.host.textContent ?? "", /Guardada/);
   } finally { await page.close(); }
 });
@@ -147,16 +147,16 @@ test("Detalles follows server note, add, remove and restore permissions", async 
   try {
     await page.details({ dossier, detailsCard: "note", onSaveNote: async () => {}, onAppend: async () => {}, viewableFiles: [a, b], onViewFile: (id) => { changes.push(`view-${id}`); }, onUnlink: async (id) => { changes.push(`unlink-${id}`); } });
     assert.match(page.host.textContent ?? "", /Sin nota\./);
-    assert.equal(page.field(), null);
-    assert.equal(page.button("Editar nota"), undefined);
-    assert.equal(page.button("Agregar archivo"), undefined);
+    assert.ok(page.field() === null);
+    assert.ok(page.button("Editar nota") === undefined);
+    assert.ok(page.button("Agregar archivo") === undefined);
     assert.doesNotMatch(page.host.textContent ?? "", /quitado\.pdf/);
-    assert.equal(page.button("Quitar b.pdf"), undefined);
+    assert.ok(page.button("Quitar b.pdf") === undefined);
     await page.click(page.button("Ver b.pdf"));
     await page.click(page.button("Quitar a.pdf"));
     assert.deepEqual(changes, ["view-b", "unlink-a"]);
     await page.details({ dossier, onUnlink: async () => {} });
-    assert.equal(page.button("Ver b.pdf"), undefined);
+    assert.ok(page.button("Ver b.pdf") === undefined);
   } finally { await page.close(); }
 });
 
@@ -194,9 +194,9 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
     assert.equal(time()?.textContent, "Se borra en 3 días");
     assert.equal(time()?.getAttribute("datetime"), file.purge_at);
     assert.ok(page.button("Agregar archivo"), "a removed file does not fill the linked-file cap");
-    assert.equal(page.button("Ver evidencia.pdf"), undefined);
-    assert.equal(page.button("Quitar evidencia.pdf"), undefined);
-    assert.equal(card()?.querySelector("a[download]"), null);
+    assert.ok(page.button("Ver evidencia.pdf") === undefined);
+    assert.ok(page.button("Quitar evidencia.pdf") === undefined);
+    assert.ok(card()?.querySelector("a[download]") === null);
     const restore = page.button("Restaurar evidencia.pdf");
     assert.ok(restore);
     assert.ok(restore.querySelector("svg.lucide-unlink"));
@@ -204,7 +204,7 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
     await page.click(restore);
     assert.deepEqual(restored, [file.source_id]);
     await showFiles([supporting("evidencia", { unlink_available: true })], [file.source_id]);
-    assert.equal(time(), null);
+    assert.ok(time() === null);
     assert.ok(page.button("Ver evidencia.pdf"));
     assert.ok(document.activeElement === page.button("Quitar evidencia.pdf"), "keyboard focus stays on the file action");
     await showFiles([{ ...file, purge_at: later(5) }]);
@@ -223,11 +223,11 @@ test("Archivos de respaldo shows the server's current restore offer and deadline
     assert.doesNotMatch(card()?.textContent ?? "", /evidencia\.pdf/);
     await showFiles([{ ...file, purge_at: later(6), restore_available: false }]);
     assert.doesNotMatch(card()?.textContent ?? "", /evidencia\.pdf/);
-    assert.equal(page.button("Restaurar evidencia.pdf"), undefined);
+    assert.ok(page.button("Restaurar evidencia.pdf") === undefined);
     await showFiles([{ ...file, purge_at: later(6) }]);
     await showFiles([]);
     assert.doesNotMatch(card()?.textContent ?? "", /evidencia\.pdf/);
-    assert.equal(time(), null);
+    assert.ok(time() === null);
   } finally {
     pinTestClock();
     Object.assign(browserWindow, { setTimeout, clearTimeout });
@@ -244,10 +244,10 @@ test("Agregar archivo passes the selected file and the server's cap hides the ch
     await page.details({ dossier, detailsCard: "support", onAppend });
     const add = page.button("Agregar archivo");
     assert.ok(add);
-    assert.equal(document.activeElement, add);
+    assert.ok(document.activeElement === add);
     const card = page.host.querySelector<HTMLElement>('[data-testid="dossier-supporting"]');
     assert.equal(card?.getAttribute("data-landing"), "true", "the card's own edge is the highlight");
-    assert.equal(card?.querySelector("[data-landing]"), null, "no second box inside it");
+    assert.ok(card?.querySelector("[data-landing]") === null, "no second box inside it");
     assert.match(page.host.textContent ?? "", /Sin archivos de respaldo\./);
     const input = page.host.querySelector('input[type="file"]');
     assert.ok(input);
@@ -256,8 +256,8 @@ test("Agregar archivo passes the selected file and the server's cap hides the ch
     await page.act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     assert.deepEqual(files, [file]);
     await page.details({ dossier: { ...dossier, supporting_limit_reached: true, supporting_append_available: false }, onAppend });
-    assert.equal(page.button("Agregar archivo"), undefined);
-    assert.equal(page.host.querySelector('input[type="file"]'), null);
+    assert.ok(page.button("Agregar archivo") === undefined);
+    assert.ok(page.host.querySelector('input[type="file"]') === null);
     assert.match(page.host.textContent ?? "", /Hasta 3 archivos\. Quita uno para agregar otro\./);
   } finally { await page.close(); }
 });
@@ -282,7 +282,7 @@ test("Retry after an uncertain append uses the same selected File", async () => 
     assert.equal(sent.length, 2);
     assert.strictEqual(sent[0], file);
     assert.strictEqual(sent[1], sent[0]);
-    assert.equal(page.host.querySelector('[role="alert"]'), null);
+    assert.ok(page.host.querySelector('[role="alert"]') === null);
   } finally { await page.close(); }
 });
 

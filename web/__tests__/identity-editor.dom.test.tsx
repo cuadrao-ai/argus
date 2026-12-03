@@ -257,14 +257,14 @@ test("an explicit default identity overrides the prior avatar and stays selected
 test("one screen shows every choice with one selected and save off until a change", async () => {
   const page = await mount({ kind: "default" }, () => {});
   try {
-    assert.equal(page.host.querySelector('[role="tablist"], [role="tab"]'), null);
+    assert.ok(page.host.querySelector('[role="tablist"], [role="tab"]') === null);
     assert.ok(page.host.querySelector('[role="radiogroup"][aria-label="Cambiar imagen"]'));
     assert.ok(page.button("Elegir imagen"));
     assert.deepEqual(page.checked(), ["Ícono predeterminado"]);
     assert.equal(page.host.querySelectorAll('input[type="radio"]').length, 4);
     assert.doesNotMatch(page.host.textContent ?? "", /10 MB/);
     assert.equal(page.button("Guardar imagen").disabled, true);
-    assert.equal(page.button("Quitar imagen"), undefined);
+    assert.ok(page.button("Quitar imagen") === undefined);
   } finally {
     await page.act(async () => page.root.unmount());
     page.host.remove();
@@ -398,12 +398,12 @@ test("the selected filled tile shows its replace icon where there is no hover", 
   const stub = stubImageDecoder(400, 200);
   const cue = () => page.uploadTile().querySelector("span.absolute");
   try {
-    assert.equal(cue(), null);
+    assert.ok(cue() === null);
     await pick(page, logo());
     assert.ok(cue(), "the icon is on the tile");
     assert.equal(cue()?.classList.contains("opacity-0"), false, "only a device with hover may hide it");
     await page.act(async () => page.radio("Ícono predeterminado").click());
-    assert.equal(cue(), null, "a tap on an unselected tile selects, it does not replace");
+    assert.ok(cue() === null, "a tap on an unselected tile selects, it does not replace");
   } finally {
     stub.restore();
     await page.act(async () => page.root.unmount());
@@ -571,8 +571,8 @@ test("a new file uploads once, saves the centered crop, reopens filled, and Quit
     await settle(page);
     assert.deepEqual(server.state.patches.at(-1), { kind: "default" });
     assert.deepEqual(page.checked(), ["Ícono predeterminado"]);
-    assert.equal(page.uploadTile().querySelector("img"), null);
-    assert.equal(page.button("Quitar imagen"), undefined);
+    assert.ok(page.uploadTile().querySelector("img") === null);
+    assert.ok(page.button("Quitar imagen") === undefined);
     assert.equal(server.state.uploads, 1);
   });
 });

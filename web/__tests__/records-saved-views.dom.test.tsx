@@ -92,11 +92,11 @@ test("each row keeps rename and delete reachable: shown on hover, focus within, 
   for (const name of ["Mi vista", "Otra vista"]) {
     const rename = inMenu(`Renombrar ${name}`)!, remove = inMenu(`Eliminar ${name}`)!;
     assert.ok(rename && remove, `${name} has both actions, named for the view`);
-    assert.equal(rename.closest("li"), row(name)); assert.equal(remove.closest("li"), row(name));
-    assert.equal(rename.parentElement!.closest("[inert], [hidden], [aria-hidden='true']"), null, "assistive tech always reaches them");
+    assert.ok(rename.closest("li") === row(name)); assert.ok(remove.closest("li") === row(name));
+    assert.ok(rename.parentElement!.closest("[inert], [hidden], [aria-hidden='true']") === null, "assistive tech always reaches them");
     assert.ok(rename.parentElement!.classList.contains("rowActions"));
     await act(async () => rename.focus());
-    assert.equal(document.activeElement, rename);
+    assert.ok(document.activeElement === rename);
   }
   const rules = readFileSync(join(import.meta.dir, "../components/sidebar/pointerAffordances.module.css"), "utf8").replace(/\s+/g, " ");
   const fine = rules.slice(rules.indexOf("(hover: hover) and (pointer: fine)"), rules.indexOf("(any-pointer: coarse)"));
@@ -116,21 +116,21 @@ test("rename happens in the row: Enter saves the name only, Escape cancels to th
   await page.click(inMenu("Renombrar Mi vista"));
   let field = nameField()!;
   assert.equal(field.value, "Mi vista");
-  assert.equal(field.closest("li"), row("Guardar nombre"), "the field replaces the row");
+  assert.ok(field.closest("li") === row("Guardar nombre"), "the field replaces the row");
   assert.equal(inMenu("Guardar como vista nueva")!.disabled, true, "the footer waits while a row is renamed");
 
   await page.type(field, "otra VISTA");
   const alert = menu()!.querySelector('[role="alert"]');
   assert.equal(alert?.textContent, "Ya tienes una vista con este nombre.");
-  assert.equal(alert!.closest("li"), field.closest("li"), "the error sits under the row being renamed");
+  assert.ok(alert!.closest("li") === field.closest("li"), "the error sits under the row being renamed");
   assert.equal(inMenu("Guardar nombre")!.disabled, true);
   await pressEnter(field);
   assert.equal(viewWrites(page, "PATCH").length, 0);
 
   await pressEscape(field);
   assert.ok(menu(), "Escape cancels the rename, not the menu");
-  assert.equal(nameField(), null);
-  assert.equal(document.activeElement, inMenu("Mi vista"));
+  assert.ok(nameField() === null);
+  assert.ok(document.activeElement === inMenu("Mi vista"));
   assert.equal(viewWrites(page, "PATCH").length, 0);
 
   await page.click(inMenu("Renombrar Mi vista"));
@@ -141,8 +141,8 @@ test("rename happens in the row: Enter saves the name only, Escape cancels to th
   const [write] = viewWrites(page, "PATCH");
   assert.deepEqual(write.body, { name: "Mi vista nueva", recipe: saved.recipe, expected_version: 1 }, "rename keeps the saved recipe, not the search typed since");
   assert.ok(menu());
-  assert.equal(nameField(), null);
-  assert.equal(document.activeElement, inMenu("Mi vista nueva"));
+  assert.ok(nameField() === null);
+  assert.ok(document.activeElement === inMenu("Mi vista nueva"));
 });
 
 test("delete asks nothing, and Deshacer recreates the view with its name and recipe", async () => {
@@ -154,7 +154,7 @@ test("delete asks nothing, and Deshacer recreates the view with its name and rec
   await page.click(inMenu("Eliminar Mi vista"));
   await page.settle(() => page.fixture.views.length === 0);
   assert.equal(viewWrites(page, "DELETE").length, 1);
-  assert.equal(row("Mi vista"), null);
+  assert.ok(row("Mi vista") === null);
   const toast = document.querySelector('[data-testid="toast-viewport"] [role="status"]');
   assert.match(toast?.textContent ?? "", /Se eliminó «Mi vista»/);
   const undo = [...toast!.querySelectorAll("button")].find((button) => button.textContent === "Deshacer");
@@ -287,7 +287,7 @@ test("Deshacer applies the restored view itself, not another view that took its 
   assert.equal(named.length, 2, "two views share the name");
   assert.deepEqual(named.map((button) => button.getAttribute("aria-current")), [null, "true"], "the restored view, last in the list, is the applied one");
   assert.equal(menu()!.textContent!.includes("Con cambios"), false, "the table shows the restored view's recipe");
-  assert.equal(inMenu("Guardar cambios en «Mi vista»"), undefined, "nothing offers to overwrite the renamed view");
+  assert.ok(inMenu("Guardar cambios en «Mi vista»") === undefined, "nothing offers to overwrite the renamed view");
   assert.equal(restored.name, "Mi vista");
 });
 
@@ -383,7 +383,7 @@ test("a rename confirmed by Reintentar closes the name field and returns focus t
   await rename(page, "Mi vista", "Nuevo nombre");
   await retryUnconfirmed(page);
   await page.settle(() => page.fixture.views[0].name === "Nuevo nombre" && nameField() === null);
-  assert.equal(document.activeElement, inMenu("Nuevo nombre"));
+  assert.ok(document.activeElement === inMenu("Nuevo nombre"));
 });
 
 test("Guardar cambios confirmed by Reintentar closes the menu", async () => {
@@ -404,8 +404,8 @@ test("Con cambios shows only while the current recipe differs from the applied v
   await openMenu(page);
   assert.equal(row("Mi vista")!.textContent!.includes("Con cambios"), false);
   assert.ok(inMenu("Guardar vista actual"));
-  assert.equal(inMenu("Guardar cambios en «Mi vista»"), undefined);
-  assert.equal(inMenu("Guardar como vista nueva"), undefined);
+  assert.ok(inMenu("Guardar cambios en «Mi vista»") === undefined);
+  assert.ok(inMenu("Guardar como vista nueva") === undefined);
   await closeMenu(page);
 
   await search(page, "pena");
@@ -413,7 +413,7 @@ test("Con cambios shows only while the current recipe differs from the applied v
   assert.ok(row("Mi vista")!.textContent!.includes("Con cambios"));
   assert.ok(inMenu("Guardar cambios en «Mi vista»"));
   assert.ok(inMenu("Guardar como vista nueva"));
-  assert.equal(inMenu("Guardar vista actual"), undefined);
+  assert.ok(inMenu("Guardar vista actual") === undefined);
   await closeMenu(page);
 
   await search(page, "");

@@ -82,14 +82,14 @@ test("one deleted match starts collapsed, has no saved count and nothing to revi
   assert.ok(page.group());
   assert.equal(page.group()?.querySelector("button")?.getAttribute("aria-expanded"), "false");
   assert.match(page.group()?.textContent ?? "", /1 eliminado antes/);
-  assert.equal(document.querySelector('[data-testid="receipt-upload-row"]'), null);
+  assert.ok(document.querySelector('[data-testid="receipt-upload-row"]') === null);
   assert.equal(document.querySelector<HTMLButtonElement>('[data-testid="receipt-intake-review"]')?.disabled, true, "nothing saved, nothing to review");
   assert.equal(document.querySelector('[data-testid="receipt-upload-summary"]')?.textContent?.includes("guardado"), false);
   await page.expand();
   const row = page.group()?.querySelector('[data-testid="receipt-upload-row"]');
   assert.match(row?.textContent ?? "", /receipt-0.txt/);
   assert.match(row?.textContent ?? "", /Eliminado antes/);
-  assert.equal(page.group()?.querySelector(".lucide-circle-check"), null);
+  assert.ok(page.group()?.querySelector(".lucide-circle-check") === null);
   assert.ok(page.button("Restaurar", row!));
 });
 
@@ -108,7 +108,7 @@ test("one saved and one deleted match each have their own collapsed group", asyn
   assert.ok(saved);
   assert.match(saved.textContent ?? "", /1 guardado/);
   assert.equal(saved.querySelector("button")?.getAttribute("aria-expanded"), "false");
-  assert.equal(document.querySelector('[data-testid="receipt-upload-row"]'), null);
+  assert.ok(document.querySelector('[data-testid="receipt-upload-row"]') === null);
 });
 
 test("restore all rereads each server receipt and moves restored matches into saved", async () => {
@@ -116,7 +116,7 @@ test("restore all rereads each server receipt and moves restored matches into sa
   await page.click(page.button("Restaurar todos"));
   assert.deepEqual(page.calls.map(call => call.id), ["receipt-0", "receipt-1"]);
   assert.deepEqual(page.reads, ["receipt-0", "receipt-1"]);
-  assert.equal(page.group(), null);
+  assert.ok(page.group() === null);
   assert.match(document.querySelector('[data-testid="receipt-upload-saved-fold"]')?.textContent ?? "", /2 guardados/);
   assert.equal(document.querySelectorAll('[data-testid="toast"]').length, 1);
   await page.click(page.button("Ver"));
@@ -137,7 +137,7 @@ test("the reread owns the group even when a restore response says success", asyn
   await page.click(page.button("Restaurar todos"));
   assert.ok(page.group());
   assert.equal(document.querySelector<HTMLButtonElement>('[data-testid="receipt-intake-review"]')?.disabled, true, "nothing saved, nothing to review");
-  assert.equal(document.querySelector('[data-testid="toast"]'), null);
+  assert.ok(document.querySelector('[data-testid="toast"]') === null);
   await page.click(page.button("Restaurar todos"));
   assert.equal(page.calls[0]?.key, page.calls[1]?.key);
 });
@@ -152,7 +152,7 @@ test("a partial bulk failure retains its row and retries with the same key", asy
   await page.click(page.button("Restaurar", page.group()!));
   assert.deepEqual(page.calls.map(call => call.id), ["receipt-0", "receipt-1", "receipt-0"]);
   assert.equal(page.calls[0]?.key, page.calls[2]?.key);
-  assert.equal(page.group(), null);
+  assert.ok(page.group() === null);
 });
 
 test("a failed reread retains the deleted match and request key until retry confirms the server state", async () => {
@@ -162,15 +162,15 @@ test("a failed reread retains the deleted match and request key until retry conf
   assert.equal(document.querySelector<HTMLButtonElement>('[data-testid="receipt-intake-review"]')?.disabled, true, "nothing saved, nothing to review");
   await page.click(page.button("Restaurar todos"));
   assert.equal(page.calls[0]?.key, page.calls[1]?.key);
-  assert.equal(page.group(), null);
+  assert.ok(page.group() === null);
 });
 
 test("restore controls follow approve and the server's restore_available", async () => {
   for (const options of [{ approve: false }, { available: false }]) {
     const page = await mount(options);
-    assert.equal(page.button("Restaurar todos"), undefined);
+    assert.ok(page.button("Restaurar todos") === undefined);
     await page.expand();
-    assert.equal(page.button("Restaurar", page.group()!), undefined);
+    assert.ok(page.button("Restaurar", page.group()!) === undefined);
     await cleanups.pop()!();
     document.body.innerHTML = "";
   }

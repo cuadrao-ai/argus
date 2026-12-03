@@ -84,7 +84,7 @@ const offlineError = () => new TypeError("Failed to fetch");
 test("a healthy list re-reads only when the check reports a change", async () => {
   const page = await mount();
   await page.start();
-  assert.equal(page.alert(), null);
+  assert.ok(page.alert() === null);
   assert.equal(page.allReads(), 1, "one full read on arrival");
   await page.tick();
   await page.tick();
@@ -103,7 +103,7 @@ test("after a failed full read, the next poll tick asks again even when the cont
   const failedReads = page.allReads();
   page.healRead();
   await page.tick();
-  assert.equal(page.alert(), null, "the unchanged tick recovered the list");
+  assert.ok(page.alert() === null, "the unchanged tick recovered the list");
   assert.equal(page.titles().length, 1);
   assert.equal(page.allReads(), failedReads + 1);
   await page.tick();
@@ -121,7 +121,7 @@ test("after a failed full read, a check that finds nothing new still asks again,
   assert.ok(page.alert());
   page.healRead();
   await page.unchanged();
-  assert.equal(page.alert(), null, "the check with nothing new recovered the list");
+  assert.ok(page.alert() === null, "the check with nothing new recovered the list");
   assert.equal(page.titles().length, 1);
   assert.equal(page.allReads(), failedReads + 2);
   await page.unchanged();
@@ -136,7 +136,7 @@ test("after a failed full read, the connection returning asks again without wait
   page.healRead();
   await page.act(async () => { window.dispatchEvent(new Event("online")); });
   await page.wait();
-  assert.equal(page.alert(), null);
+  assert.ok(page.alert() === null);
   assert.equal(page.titles().length, 1);
 });
 
@@ -149,7 +149,7 @@ test("a server failure offers Reintentar and recovers on retry", async () => {
   retryable.healRead();
   await retryable.act(async () => retry.click());
   await retryable.wait();
-  assert.equal(retryable.alert(), null);
+  assert.ok(retryable.alert() === null);
   assert.equal(retryable.titles().length, 1);
 });
 
@@ -167,7 +167,7 @@ for (const language of ["es-419", "en"] as const) test(`a new arrival lands at t
   assert.match(page.titles()[0], /Recibo dos/);
   assert.equal(arrivedTitles(page).length, 1);
   assert.match(arrivedTitles(page)[0], /Recibo dos/);
-  assert.equal(page.host.querySelector('[role="status"]'), null, "no bar announces it");
+  assert.ok(page.host.querySelector('[role="status"]') === null, "no bar announces it");
   assert.equal([...page.host.querySelectorAll("button")].some(button => /Actualizar lista|Update list/.test(button.textContent ?? "")), false);
 });
 
@@ -279,7 +279,7 @@ test("with the columns reordered and some hidden, a new row still lands at the t
   await page.tick(["a", "b", "c", "d"].map((id, index) => later(page, id, -index)));
   const first = () => page.host.querySelector<HTMLElement>('[data-testid="reception-row"]')!;
   const cells = (row: HTMLElement) => [...row.children].map(cell => cell.querySelector("time") || cell.matches("time") ? "arrival" : cell.getAttribute("data-testid") ?? cell.className);
-  assert.equal(first().querySelector('[data-testid="reception-channel"]'), null, "Canal is hidden");
+  assert.ok(first().querySelector('[data-testid="reception-channel"]') === null, "Canal is hidden");
   assert.ok(cells(first()).indexOf("arrival") < cells(first()).indexOf("reception-amount"), "Llegada comes before Monto, as the layout says");
   await page.tick([...page.receipts(), later(page, "nuevo", 5)]);
   assert.match(page.titles()[0], /Recibo nuevo/, "the new row is first");

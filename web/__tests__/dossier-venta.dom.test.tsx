@@ -66,7 +66,7 @@ describe("the Venta switch in Más", () => {
       assert.equal(sale.className, personal.className, "the same menu row");
       assert.deepEqual([...sale.querySelectorAll("span > span.block")].map((item) => item.textContent), ["Venta", "Pásalo al Reporte 607."]);
       assert.ok(personal.compareDocumentPosition(sale) & Node.DOCUMENT_POSITION_FOLLOWING, "under Personal");
-      assert.equal(page.host.querySelector('[data-fact="document_type"]'), null, "a clean record has no Tipo row");
+      assert.ok(page.host.querySelector('[data-fact="document_type"]') === null, "a clean record has no Tipo row");
     } finally { await page.close(); }
   });
 
@@ -102,7 +102,7 @@ describe("the Venta switch in Más", () => {
   test("it is absent when the server does not allow the change", async () => {
     const page = await venta((dossier) => { dossier.document_type_editable = false; });
     try {
-      assert.equal(page.toggle(), null);
+      assert.ok(page.toggle() === null);
       assert.ok(page.host.querySelector('[data-testid="receipt-mark-personal"]'), "Personal stays");
     } finally { await page.close(); }
   });
@@ -155,9 +155,9 @@ describe("a sale's General", () => {
       assert.deepEqual(rowLabels(page.card()!), ["Tipo de ingreso", "Forma de pago"]);
       const general = page.host.querySelector('[data-tab-panel="general"]')!;
       assert.doesNotMatch(general.textContent ?? "", /Tipo de gasto/);
-      assert.equal(general.querySelector('[data-fact="category"]'), null);
-      assert.equal(general.querySelector('[data-fact="payment_method"]'), null);
-      assert.equal(general.querySelector('[data-fact="document_type"]'), null);
+      assert.ok(general.querySelector('[data-fact="category"]') === null);
+      assert.ok(general.querySelector('[data-fact="payment_method"]') === null);
+      assert.ok(general.querySelector('[data-fact="document_type"]') === null);
     } finally { await page.close(); }
   });
 
@@ -225,8 +225,8 @@ describe("a sale's General", () => {
   test("a sale nobody may edit shows both answers as text, with no list", async () => {
     const page = await venta((dossier) => { if (dossier.document_type === "venta") { dossier.payment_split_editable = false; dossier.sale_payment = { form: "card", options: dossier.sale_payment?.options ?? [] }; } }, "venta");
     try {
-      assert.equal(page.row("sale_payment").querySelector('button[aria-haspopup="listbox"]'), null);
-      assert.equal(page.row("income_type").querySelector('button[aria-haspopup="listbox"]'), null);
+      assert.ok(page.row("sale_payment").querySelector('button[aria-haspopup="listbox"]') === null);
+      assert.ok(page.row("income_type").querySelector('button[aria-haspopup="listbox"]') === null);
       assert.equal(page.row("sale_payment").querySelector("[data-row-value]")?.textContent, "Tarjeta de débito o crédito");
     } finally { await page.close(); }
   });

@@ -109,5 +109,5 @@ test("the bell stays absent until the directory answers, then follows refreshed 
   assert.ok(page.bell());
   await page.reload(false);
   assert.equal(page.bell() !== null, false);
-  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.ok(document.querySelector('[role="dialog"]') === null);
 });
