@@ -37,14 +37,6 @@
           }
         },
         {
-          "name": "CUADRAO_CHECKPOINTER_MODE",
-          "kind": "plain",
-          "keep_current": true,
-          "production": {
-            "value": "postgres"
-          }
-        },
-        {
           "name": "CUADRAO_MOCK_AUTH",
           "kind": "plain",
           "keep_current": true,
@@ -892,6 +884,9 @@
       "remove": [
         {
           "name": "CUADRAO_BUSINESS_PILOT_ENABLED"
+        },
+        {
+          "name": "CUADRAO_CHECKPOINTER_MODE"
         },
         {
           "name": "SUPABASE_JWT_SECRET"

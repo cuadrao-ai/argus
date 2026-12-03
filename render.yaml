@@ -20,8 +20,6 @@ services:
         value: supabase
       - key: CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS
         value: "180"
-      - key: CUADRAO_CHECKPOINTER_MODE
-        value: postgres
       - key: CUADRAO_MOCK_AUTH
         value: "false"
       - key: CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED
@@ -305,8 +303,6 @@ services:
       - key: CUADRAO_ANALYTICS_DELETION_ENABLED
         sync: false
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
-        sync: false
-      - key: CUADRAO_CHECKPOINTER_MODE
         sync: false
       - key: CUADRAO_MOCK_AUTH
         sync: false

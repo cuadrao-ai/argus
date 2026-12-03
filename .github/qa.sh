@@ -3,7 +3,7 @@
 # Usage: .github/qa.sh
 #
 # This script is authoritative for backend QA runtime flags. It intentionally
-# uses real Supabase persistence, strict failures, Postgres checkpoints, and the
+# uses real Supabase persistence, strict failures, and the
 # live provider catalog so manual QA catches provider-resolution issues.
 
 set -eo pipefail
@@ -21,13 +21,12 @@ argus_require_qa_env
 argus_export_qa_mode
 # SUPABASE_POSTGRES_DIRECT_URL and SUPABASE_POSTGRES_TRANSACTION_POOLER_URL may
 # be present in .env for migrations or future serverless-style clients. QA uses
-# session pooling for the persistent local backend/checkpointer runtime.
+# session pooling for the persistent local backend.
 
 echo "🟢 QA Mode activated:"
 echo "   - Persistence: Supabase (durable)"
 echo "   - Market Data: Live provider catalog (production-like asset resolution)"
 echo "   - Fallback: Strict (errors exposed for debugging)"
-echo "   - Runtime checkpoints: Postgres"
 echo "   - Database URL: Session Pooler -> internal DATABASE_URL"
 echo "   - Receipt reads: python -m workflows.document_worker (the only reader)"
 echo ""

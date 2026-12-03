@@ -2107,10 +2107,8 @@
       "filtered_title": "Nothing matches these filters",
       "filters": {
         "all": "All dates",
-        "clear_group": "Clear",
         "person": "Person",
         "remove": "Remove filter:",
-        "title": "Filters",
         "week": "Last 7 days"
       },
       "first_run_body": "When someone uploads, reviews or accepts something in this business, you will see it here.",
@@ -4051,7 +4049,6 @@
       "arrival_date": "Arrival date",
       "attention": "To resolve",
       "clear": "Clear filters",
-      "clear_group": "Clear",
       "clear_selection": "Clear selection",
       "document": "Content",
       "document_range_one": "{{from}}–{{to}} of {{count}} item",
