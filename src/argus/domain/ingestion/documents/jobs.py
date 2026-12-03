@@ -322,14 +322,15 @@ class PreparationJobs:
                 job=job.model_copy(update={"retry": False}),
                 draft=settled,
             )
-        if ended and settled is not None:
+        if ended:
             asked = (job.asked_at if job else None) or draft.created_at
             log_ready(
                 connection_id,
                 ReadTimes(asked, job.dispatched_at if job else None),
                 now,
                 attempt=job.attempt if job else 0,
-                code=code,
+                # A read retried after a failure still shows that failure.
+                code=(settled or draft).error_code or code,
             )
         return ended
 
@@ -455,26 +456,15 @@ async def run_attempt(
             await asyncio.to_thread(
                 _take_again, service, user_id, connection_id, attempt_id, requeue
             )
-            return error.code
-        if not error.retryable:
-            return error.code
-        job = service.store.job(user_id=user_id, connection_id=connection_id)
-        if (
-            job is not None
-            and job.attempt_id == attempt_id
-            and job.provider_call_started_at is None
+        elif not (
+            error.retryable and _retry_later(service, user_id, connection_id, attempt_id)
         ):
-            service.store.advance(
-                user_id=user_id,
-                connection_id=connection_id,
-                now=service.hub.clock(),
-                expected_attempt_id=attempt_id,
-                job=job.model_copy(update={"retry": True}),
-            )
+            _ended(error)
         return error.code
     except Exception as error:
         from argus.domain.business.authority import ActionError
 
+        _ended(error)
         if not isinstance(error, ActionError):
             capture_exception(
                 error, job="document_preparation", actor_hash=actor_hash_for_user(user_id)
@@ -485,6 +475,33 @@ async def run_attempt(
             failure_mode=type(error).__name__,
         )
         return "document_extraction_failed"
+
+
+def _retry_later(
+    service: DocumentsService, user_id: str, connection_id: str, attempt_id: str
+) -> bool:
+    """Leave a read whose take failed before the provider was reached for
+    the sweep to take again. False when the read ends here instead."""
+    job = service.store.job(user_id=user_id, connection_id=connection_id)
+    return (
+        job is not None
+        and job.attempt_id == attempt_id
+        and job.provider_call_started_at is None
+        and service.store.advance(
+            user_id=user_id,
+            connection_id=connection_id,
+            now=service.hub.clock(),
+            expected_attempt_id=attempt_id,
+            job=job.model_copy(update={"retry": True}),
+        )
+    )
+
+
+def _ended(error: BaseException) -> None:
+    """Log the ready line of a read its take settled and nothing takes again."""
+    ready = getattr(error, "ready", None)
+    if ready is not None:
+        ready()
 
 
 def _take_again(

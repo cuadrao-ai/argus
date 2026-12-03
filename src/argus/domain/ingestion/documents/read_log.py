@@ -3,7 +3,7 @@ read: how its last provider call finished, what its calls cost and how long
 they took. A take that failed and a take that read the document log the same
 fields, so no cost is logged without its document. A read the queue takes
 again logs one line for each take, each with its own calls. Then one line when
-the read ends and the person sees its result: where the time went since the
+the read can no longer continue on its own: where the time went since the
 read was asked for."""
 
 from __future__ import annotations

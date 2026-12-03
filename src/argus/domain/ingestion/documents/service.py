@@ -864,7 +864,7 @@ class DocumentsService:
         finishing_held = False
         sent_at = answered_at = read_ms = None
 
-        def ready(code: str | None = None) -> None:
+        def ready(code: str | None = None, at: datetime | None = None) -> None:
             # Only the worker's take has a job: it alone logs where the read's time went.
             if job is not None:
                 log_ready(
@@ -875,7 +875,7 @@ class DocumentsService:
                         sent_at,
                         answered_at,
                     ),
-                    self.hub.clock(),
+                    at or self.hub.clock(),
                     attempt=job.attempt,
                     code=code,
                 )
@@ -1114,7 +1114,10 @@ class DocumentsService:
                         metadata=metadata,
                         duration_ms=read_ms,
                     )
-                    ready(code)
+                    if code not in READ_BUDGET_REFUSALS:
+                        # Logged by ``run_attempt`` unless the sweep takes the
+                        # read again. A refused read waits for ``ReadResume``.
+                        error.ready = partial(ready, code, self.hub.clock())
             except (ConnectionNotFound, DocumentServiceError):
                 pass
             business_id = space_id(scope)

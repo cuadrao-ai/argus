@@ -692,8 +692,10 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   `document_saved` line after its request line, with the same time split and
   the document id: `duplicate=True` when the bytes were already saved (no new
   read starts), and `queued=True` when a read waits. The worker logs one
-  `document_ready` line when a read ends for the person: `outcome=read`, or
-  `outcome=failed` with its `code`, the sweep's ends included. It carries the
+  `document_ready` line when a read can no longer continue on its own:
+  `outcome=read`, or `outcome=failed` with its `code`, the sweep's ends
+  included. A take the queue or the sweep takes again, and a read the budget
+  refused (`ReadResume` starts it again), log none yet. It carries the
   `attempt` and four gaps in ms that add up to `saved_to_ready`:
   `saved_to_pulled` (the queue, retry waits included),
   `pulled_to_provider_start` (download and file preparation), `provider_ms`
