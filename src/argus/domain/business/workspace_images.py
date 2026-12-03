@@ -14,6 +14,7 @@ from argus.domain.profile_images.images import (
     OUTPUT_MEDIA_TYPE,
     Crop,
     InvalidImage,
+    converted,
     crop_square,
     decode_upload,
     encode_webp,
@@ -82,16 +83,22 @@ def _webp(image: Image.Image) -> bytes:
 
 
 def normalized_source(content: bytes, media_type: str) -> tuple[bytes, int, int]:
-    image = decode_upload(content, media_type)
-    image.thumbnail((SOURCE_EDGE, SOURCE_EDGE), Image.Resampling.LANCZOS)
-    return _webp(image), image.width, image.height
+    def convert() -> tuple[bytes, int, int]:
+        image = decode_upload(content, media_type)
+        image.thumbnail((SOURCE_EDGE, SOURCE_EDGE), Image.Resampling.LANCZOS)
+        return _webp(image), image.width, image.height
+
+    return converted(convert)
 
 
 def render(objects: ProfileImageObjects, asset: WorkspaceAsset, crop: Crop) -> None:
     content = objects.read(asset.source_path)
     if hashlib.sha256(content).hexdigest() != asset.sha256:
         raise InvalidImage("source_changed")
-    with Image.open(io.BytesIO(content), formats=["WEBP"]) as source:
-        source.load()
-        image = crop_square(source, crop, RENDER_EDGE)
-    objects.put(asset.render_path(crop), _webp(image), OUTPUT_MEDIA_TYPE)
+
+    def convert() -> bytes:
+        with Image.open(io.BytesIO(content), formats=["WEBP"]) as source:
+            source.load()
+            return _webp(crop_square(source, crop, RENDER_EDGE))
+
+    objects.put(asset.render_path(crop), converted(convert), OUTPUT_MEDIA_TYPE)

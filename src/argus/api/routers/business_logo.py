@@ -22,7 +22,7 @@ from argus.api.profile_images import (
     image_dimension_description,
     image_max_mib,
     image_problem,
-    read_image_upload,
+    image_upload,
     require_profile_images,
     storage_problem,
 )
@@ -84,14 +84,6 @@ def _payload(
     return space_payload(space, connection=connection)
 
 
-async def _read_logo_upload(request: Request) -> tuple[str, bytes] | HTTPException:
-    try:
-        return await read_image_upload(request)
-    except HTTPException as error:
-        # Keep permission and service-availability errors ahead of upload errors.
-        return error
-
-
 @router.put(
     "/logo", response_model=BusinessSpaceInfo, responses=_RESPONSES,
     description=f"Replace the Business logo with raw JPEG, PNG, WebP or HEIF bytes (at most {image_max_mib()}). "
@@ -101,7 +93,7 @@ def put_logo(
     request: Request,
     # Dependencies resolve in declaration order: finish the bounded body read
     # before the management guard acquires the shared connection and grant lock.
-    upload: Annotated[tuple[str, bytes] | HTTPException, Depends(_read_logo_upload)],
+    upload: Annotated[tuple[str, bytes] | HTTPException, Depends(image_upload)],
     context: Annotated[
         BusinessContext, Depends(require_business_management, scope="function")
     ],

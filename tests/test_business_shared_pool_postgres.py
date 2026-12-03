@@ -326,6 +326,7 @@ def test_async_logo_uploads_keep_distinct_borrowed_connections(management, monke
     import asyncio
     from io import BytesIO
 
+    from argus.api import profile_images
     from PIL import Image
 
     _, request, context = management
@@ -338,11 +339,11 @@ def test_async_logo_uploads_keep_distinct_borrowed_connections(management, monke
         async def read_upload(_request):
             return "image/png", image.getvalue()
 
-        monkeypatch.setattr(business_logo, "read_image_upload", read_upload)
+        monkeypatch.setattr(profile_images, "read_image_upload", read_upload)
 
         async def run():
             nonlocal arrivals
-            upload = await business_logo._read_logo_upload(request)
+            upload = await profile_images.image_upload(request)
             with contextmanager(require_business_management)(request, context) as guarded:
                 arrivals += 1
                 if arrivals == 2:
