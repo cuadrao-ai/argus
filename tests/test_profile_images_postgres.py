@@ -25,7 +25,8 @@ from psycopg_pool import ConnectionPool
 
 from tests import test_financial_accounts_postgres as shared
 from tests.business_cleanup import delete_spaces
-from tests.profile_images.pictures import jpeg_with_gps, png
+from tests.profile_images.pictures import jpeg_with_gps, png, webp
+from tests.profile_images_support import logo_address, photo_address
 
 users = shared.users
 DSN = shared.DSN
@@ -135,6 +136,9 @@ def test_rows_are_replaced_in_place_and_go_with_their_user_or_space(pool, users)
     assert second.sha256 == "b" * 64 and second.updated_at >= first.updated_at
     store.save("business", space.id, "c" * 64)
     assert store.get_many("person", [owner, users["other"]]) == {owner: second}
+    assert store.all_rows("person")[owner] == second
+    assert users["other"] not in store.all_rows("person")
+    assert store.all_rows("business")[space.id].sha256 == "c" * 64
     assert set(store.get_many("business", [space.id])) == {space.id}
     assert store.get_many("person", []) == {}
 
@@ -176,16 +180,21 @@ def test_a_picture_round_trips_through_the_bucket_and_its_signed_url(pool, users
         assert served.status_code == 200, served.text
         assert served.headers["content-type"].startswith("image/webp")
         assert served.content[:4] == b"RIFF" and served.content[8:12] == b"WEBP"
-        sha = hashlib.sha256(served.content).hexdigest()
-        assert url.endswith(f"v={sha[:12]}")
+        first = subject.address(hashlib.sha256(served.content).hexdigest())
         with psycopg.connect(DSN) as db:
-            assert stored_paths(db, f"people/{owner}/") == [subject.path]
+            assert stored_paths(db, f"people/{owner}/") == [first]
 
         images.replace(subject, png(), "image/png")
         replaced = images.url(subject)
         assert replaced is not None and replaced != url
         again = httpx.get(replaced, timeout=10)
         assert again.status_code == 200 and again.content != served.content
+        # The replaced photo has an address of its own, and the old one is gone.
+        second = subject.address(hashlib.sha256(again.content).hexdigest())
+        with psycopg.connect(DSN) as db:
+            assert stored_paths(db, f"people/{owner}/") == [second]
+        assert second != first
+        assert httpx.get(url, timeout=10).status_code in (400, 404)
 
         gateway = local_supabase_gateway()
         saved = gateway.update_user(owner, {"appearance_kind": "color", "avatar_theme": "plum"})
@@ -211,6 +220,52 @@ def test_a_picture_round_trips_through_the_bucket_and_its_signed_url(pool, users
 
 
 @pytest.mark.skipif(not LOCAL_STORAGE, reason="Local Supabase Storage required")
+def test_an_old_photo_moves_to_its_versioned_address_and_no_reader_fails_meanwhile(
+    pool, users
+) -> None:
+    store, objects = PostgresProfileImageStore(pool), _objects()
+    images = ProfileImages(store, objects, url_ttl_seconds=120)
+    mine, theirs = person(users["owner"]), person(users["other"])
+    old_address = f"people/{theirs.id}/256.webp"
+    old_photo = webp()
+    version = hashlib.sha256(old_photo).hexdigest()
+
+    def photos() -> dict[str, bytes | None]:
+        """What a reader of both people downloads now."""
+        shown = images.pictures("person", [mine.id, theirs.id])
+        return {
+            user: httpx.get(picture.url, timeout=10).content if picture else None
+            for user, picture in shown.items()
+        }
+
+    try:
+        images.replace(mine, png(), "image/png")
+        uploaded = photos()[mine.id]
+        objects.put(old_address, old_photo, "image/webp")
+        store.save("person", theirs.id, version)
+        # One address in the batch has no object yet: that person has no
+        # photo, and the other still has theirs.
+        assert photos() == {mine.id: uploaded, theirs.id: None}
+
+        assert images.backfill_photo_addresses().copied >= 1
+        assert photos() == {mine.id: uploaded, theirs.id: old_photo}
+        with psycopg.connect(DSN) as db:
+            assert stored_paths(db, f"people/{theirs.id}/") == sorted(
+                [old_address, theirs.address(version)]
+            )
+
+        assert images.backfill_photo_addresses().cleared >= 1
+        images.backfill_photo_addresses()
+        assert photos() == {mine.id: uploaded, theirs.id: old_photo}
+        with psycopg.connect(DSN) as db:
+            assert stored_paths(db, f"people/{theirs.id}/") == [theirs.address(version)]
+            assert stored_paths(db, f"people/{mine.id}/") == [photo_address(db, mine.id)]
+    finally:
+        for subject in (mine, theirs):
+            images.remove(subject)
+
+
+@pytest.mark.skipif(not LOCAL_STORAGE, reason="Local Supabase Storage required")
 def test_erase_removes_the_object_and_leaves_other_subjects(pool, users) -> None:
     images = ProfileImages(PostgresProfileImageStore(pool), _objects())
     space, _ = PostgresSpaceStore(pool).create(users["owner"], "Colmado")
@@ -222,8 +277,8 @@ def test_erase_removes_the_object_and_leaves_other_subjects(pool, users) -> None
         images.erase(mine)
         images.erase(business(str(uuid4())))
         with psycopg.connect(DSN) as db:
-            assert stored_paths(db, "people/") == [theirs.path]
-            assert stored_paths(db, "business/") == [logo.path]
+            assert stored_paths(db, "people/") == [photo_address(db, theirs.id)]
+            assert stored_paths(db, "business/") == [logo_address(logo.id)]
         images.erase(logo)
         with psycopg.connect(DSN) as db:
             assert stored_paths(db, "business/") == []

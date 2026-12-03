@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
@@ -13,12 +12,6 @@ const realFetch = globalThis.fetch;
 let asked: string[] = [];
 let storageUp = true;
 let visit = 0;
-/** The photo the bucket holds now, at its one address. */
-let stored = "a";
-
-const bytes = (photo: string) => new TextEncoder().encode(`photo ${photo}`);
-/** The `photo_version` the server publishes for a photo: the SHA-256 of its bytes. */
-const photo = (name: string) => ({ name: createHash("sha256").update(bytes(name)).digest("hex"), proof: "content-hash" as const });
 
 /** What the browser keeps between page loads: enough of Cache Storage for one origin. */
 function browserCaches() {
@@ -59,12 +52,11 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 beforeEach(() => {
   asked = [];
   storageUp = true;
-  stored = "a";
   (globalThis as { caches?: unknown }).caches = browserCaches();
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     asked.push(String(input));
     if (!storageUp) return new Response("expired", { status: 400 });
-    return new Response(new Blob([bytes(stored)], { type: "image/png" }), { status: 200 });
+    return new Response(new Blob([new Uint8Array([137, 80, 78, 71, asked.length])], { type: "image/png" }), { status: 200 });
   }) as typeof fetch;
 });
 afterEach(() => {
@@ -73,55 +65,51 @@ afterEach(() => {
 });
 
 test("a picture whose version the browser already holds is shown with no request, even after its signed URL expired", async () => {
-  const first = await (await openPage()).identityPictureData(signed("one"), photo("a"));
+  const first = await (await openPage()).identityPictureData(signed("one"), "version-a");
   assert.deepEqual(asked, [signed("one")]);
   assert.match(first, /^data:image\/png/);
 
   storageUp = false;
-  const reloaded = await (await openPage()).identityPictureData(signed("two"), photo("a"));
+  const reloaded = await (await openPage()).identityPictureData(signed("two"), "version-a");
   assert.equal(reloaded, first);
   assert.deepEqual(asked, [signed("one")]);
 });
 
 test("a new version downloads once, then it is the held one", async () => {
-  await (await openPage()).identityPictureData(signed("one"), photo("a"));
-  stored = "b";
-  const replaced = await (await openPage()).identityPictureData(signed("two"), photo("b"));
+  await (await openPage()).identityPictureData(signed("one"), "version-a");
+  const replaced = await (await openPage()).identityPictureData(signed("two"), "version-b");
   assert.deepEqual(asked, [signed("one"), signed("two")]);
-  assert.equal(await (await openPage()).identityPictureData(signed("three"), photo("b")), replaced);
+  assert.equal(await (await openPage()).identityPictureData(signed("three"), "version-b"), replaced);
   assert.equal(asked.length, 2);
 });
 
 test("many rows asking for one version at once share one download", async () => {
   const page = await openPage();
-  const shown = await Promise.all(["one", "two", "three"].map(token => page.identityPictureData(signed(token), photo("a"))));
+  const shown = await Promise.all(["one", "two", "three"].map(token => page.identityPictureData(signed(token), "version-a")));
   assert.equal(asked.length, 1);
   assert.equal(new Set(shown).size, 1);
 });
 
 test("the browser keeps a bounded number of pictures and drops the oldest", async () => {
   const page = await openPage();
-  for (let index = 0; index < page.IDENTITY_PICTURE_LIMIT + 3; index += 1) {
-    stored = `${index}`;
-    await page.identityPictureData(signed(`t${index}`), photo(stored));
-  }
+  for (let index = 0; index < page.IDENTITY_PICTURE_LIMIT + 3; index += 1) await page.identityPictureData(signed(`t${index}`), `version-${index}`);
   assert.equal(await keptEntries(), page.IDENTITY_PICTURE_LIMIT);
   asked = [];
   const again = await openPage();
-  await again.identityPictureData(signed("late"), photo(`${page.IDENTITY_PICTURE_LIMIT + 2}`));
+  await again.identityPictureData(signed("late"), `version-${page.IDENTITY_PICTURE_LIMIT + 2}`);
   assert.deepEqual(asked, []);
-  await again.identityPictureData(signed("early"), photo("0"));
+  await again.identityPictureData(signed("early"), "version-0");
   assert.deepEqual(asked, [signed("early")]);
 });
 
 test("signing out empties the held pictures", async () => {
   const page = await openPage();
-  await page.identityPictureData(signed("one"), photo("a"));
+  await page.identityPictureData(signed("one"), "version-a");
   assert.equal(await keptEntries(), 1);
   page.invalidateBrowserAuth();
   await settled();
   assert.equal(await keptEntries(), 0);
-  await (await openPage()).identityPictureData(signed("two"), photo("a"));
+  await (await openPage()).identityPictureData(signed("two"), "version-a");
   assert.deepEqual(asked, [signed("one"), signed("two")]);
 });
 
@@ -129,7 +117,7 @@ test("a session that ends for a signed-in person empties the held pictures; a pa
   const page = await openPage();
   page.observeBrowserAuth(null);
   page.observeBrowserAuth("person-1");
-  await page.identityPictureData(signed("one"), photo("a"));
+  await page.identityPictureData(signed("one"), "version-a");
   const reloaded = await openPage();
   reloaded.observeBrowserAuth(null);
   reloaded.observeBrowserAuth("person-1");
@@ -144,9 +132,9 @@ test("a download that ends after sign-out is not kept for the next person", asyn
   const page = await openPage();
   let release = () => {};
   globalThis.fetch = (() => new Promise<Response>(resolve => {
-    release = () => resolve(new Response(new Blob([bytes("a")], { type: "image/png" }), { status: 200 }));
+    release = () => resolve(new Response(new Blob([new Uint8Array([1])], { type: "image/png" }), { status: 200 }));
   })) as typeof fetch;
-  const pending = page.identityPictureData(signed("one"), photo("a"));
+  const pending = page.identityPictureData(signed("one"), "version-a");
   await settled();
   page.invalidateBrowserAuth();
   await settled();
@@ -158,57 +146,19 @@ test("a download that ends after sign-out is not kept for the next person", asyn
 test("a browser with no picture storage still downloads and shows the picture", async () => {
   delete (globalThis as { caches?: unknown }).caches;
   const page = await openPage();
-  assert.match(await page.identityPictureData(signed("one"), photo("a")), /^data:image\/png/);
+  assert.match(await page.identityPictureData(signed("one"), "version-a"), /^data:image\/png/);
   (globalThis as { caches?: unknown }).caches = { open: async () => { throw new Error("denied"); }, delete: async () => { throw new Error("denied"); } };
-  assert.match(await (await openPage()).identityPictureData(signed("two"), photo("a")), /^data:image\/png/);
+  assert.match(await (await openPage()).identityPictureData(signed("two"), "version-a"), /^data:image\/png/);
   assert.equal(asked.length, 2);
 });
 
 test("a picture that cannot be downloaded is not kept, and the next ask tries again", async () => {
   storageUp = false;
   const page = await openPage();
-  await assert.rejects(page.identityPictureData(signed("one"), photo("a")));
+  await assert.rejects(page.identityPictureData(signed("one"), "version-a"));
   assert.equal(await keptEntries(), 0);
   storageUp = true;
-  assert.match(await page.identityPictureData(signed("two"), photo("a")), /^data:image\/png/);
-});
-
-test("a download that is a newer photo than the version asked for is shown and never held", async () => {
-  stored = "b";
-  const page = await openPage();
-  const shown = await page.identityPictureData(signed("one"), photo("a"));
-  assert.match(shown, /^data:image\/png/);
-  assert.equal(await keptEntries(), 0);
-
-  stored = "a";
-  const samePage = await page.identityPictureData(signed("two"), photo("a"));
-  assert.notEqual(samePage, shown);
-  assert.deepEqual(asked, [signed("one"), signed("two")]);
-  assert.equal(await (await openPage()).identityPictureData(signed("three"), photo("a")), samePage);
-  assert.equal(asked.length, 2);
-});
-
-test("rows that share a download of the wrong photo all show it, and the next ask downloads again", async () => {
-  stored = "b";
-  const page = await openPage();
-  const shown = await Promise.all(["one", "two"].map(token => page.identityPictureData(signed(token), photo("a"))));
-  assert.equal(asked.length, 1);
-  assert.equal(new Set(shown).size, 1);
-  await page.identityPictureData(signed("three"), photo("a"));
-  assert.equal(asked.length, 2);
-  assert.equal(await keptEntries(), 0);
-});
-
-test("a browser that cannot hash holds no photo it could not check", async () => {
-  const digest = crypto.subtle.digest;
-  crypto.subtle.digest = (async () => { throw new Error("no hashing"); }) as typeof digest;
-  try {
-    const page = await openPage();
-    assert.match(await page.identityPictureData(signed("one"), photo("a")), /^data:image\/png/);
-    await page.identityPictureData(signed("two"), photo("a"));
-    assert.equal(asked.length, 2);
-    assert.equal(await keptEntries(), 0);
-  } finally { crypto.subtle.digest = digest; }
+  assert.match(await page.identityPictureData(signed("two"), "version-a"), /^data:image\/png/);
 });
 
 async function render(node: React.ReactNode) {
@@ -228,24 +178,38 @@ async function render(node: React.ReactNode) {
 }
 
 test("an avatar keeps its photo with no request when a fresh response signs the same version again, and downloads a replaced one once", async () => {
-  const view = await render(<Avatar name="Ana Luna" src={signed("one")} version={photo("a").name} testId="photo" />);
+  const view = await render(<Avatar name="Ana Luna" src={signed("one")} version="avatar-a" testId="photo" />);
   const shown = () => view.host.querySelector<HTMLElement>('[data-testid="photo"]')?.getAttribute("src") ?? null;
   try {
     const first = shown();
     assert.match(first ?? "", /^data:image\/png/);
-    await view.rerender(<Avatar name="Ana Luna" src={signed("two")} version={photo("a").name} testId="photo" />);
+    await view.rerender(<Avatar name="Ana Luna" src={signed("two")} version="avatar-a" testId="photo" />);
     assert.equal(shown(), first);
     assert.deepEqual(asked, [signed("one")]);
-    stored = "b";
-    await view.rerender(<Avatar name="Ana Luna" src={signed("three")} version={photo("b").name} testId="photo" />);
+    await view.rerender(<Avatar name="Ana Luna" src={signed("three")} version="avatar-b" testId="photo" />);
     assert.notEqual(shown(), first);
     assert.deepEqual(asked, [signed("one"), signed("three")]);
   } finally { await view.close(); }
 });
 
+test("a photo version names one stored picture for good, so the browser holds its download without hashing it", async () => {
+  const digest = crypto.subtle.digest;
+  crypto.subtle.digest = (async () => { throw new Error("hashed"); }) as typeof digest;
+  const view = await render(<Avatar name="Ana Luna" src={signed("one")} version="photo-held" testId="photo" />);
+  try {
+    assert.equal(await keptEntries(), 1);
+    await view.rerender(<Avatar name="Ana Luna" src={signed("two")} version="photo-held" testId="photo" />);
+    assert.match(view.host.querySelector<HTMLElement>('[data-testid="photo"]')?.getAttribute("src") ?? "", /^data:image\/png/);
+    assert.deepEqual(asked, [signed("one")]);
+  } finally {
+    crypto.subtle.digest = digest;
+    await view.close();
+  }
+});
+
 test("an avatar whose photo cannot be downloaded shows the initials", async () => {
   storageUp = false;
-  const view = await render(<Avatar name="Ana Luna" src={signed("one")} version={photo("down").name} testId="photo" />);
+  const view = await render(<Avatar name="Ana Luna" src={signed("one")} version="avatar-down" testId="photo" />);
   try {
     const mark = view.host.querySelector<HTMLElement>('[data-testid="photo"]')!;
     assert.equal(mark.tagName, "SPAN");
@@ -269,7 +233,6 @@ test("a Business mark is downloaded once per version, however often its profile 
   await publishBusinessAppearance(read(2, "two", "mark-a"));
   assert.equal(shown(), first);
   assert.deepEqual(asked, [signed("one")]);
-  stored = "b";
   await publishBusinessAppearance(read(3, "three", "mark-b"));
   assert.notEqual(shown(), first);
   assert.deepEqual(asked, [signed("one"), signed("three")]);

@@ -3873,11 +3873,18 @@ bucket (`image/webp` only, 1 MiB) and two server-only tables with RLS and no
 client grant: `profile_photos (user_id primary key → auth.users on delete
 cascade, sha256, updated_at)` and `business_logos (space_id primary key →
 spaces on delete cascade, sha256, updated_at)`. A row means the subject has a
-picture; the picture is the object at `people/{user_id}/256.webp` or
-`business/{space_id}/256.webp`, a path the server derives from the key, so the
-row stores no path. The server re-encodes every upload to one 256 px WebP
-square rebuilt from pixels, so no EXIF, GPS, ICC or XMP data is stored, and
-`sha256` is that object's digest; it versions the signed URL. Only the service
+picture; the picture is the object at `people/{user_id}/{sha256}.webp` or
+`business/{space_id}/256.webp`, an address the server derives from the row in
+one place (`Subject.address`), so the row stores no path. The server re-encodes
+every upload to one 256 px WebP square rebuilt from pixels, so no EXIF, GPS,
+ICC or XMP data is stored, and `sha256` is that object's digest. For a person
+it is the published `photo_version` and names the address, so a stored address
+never changes content: a replace writes the new object, updates the row, then
+removes every other object in `people/{user_id}/`. A failure in between leaves
+an object no row names, which the next write removes, never a row that names
+nothing; a reader gets no URL for a row whose object is missing. The Business
+logo keeps one address, replaced in place, and `sha256` versions its signed
+URL. Only the service
 role reads the rows or the bucket; readers get a signed URL (about an hour)
 from the API, which answers the visibility rule: a person's photo to that
 person, and to a Business owner whose access list names them once the person
@@ -3891,6 +3898,14 @@ custodian by then, so its logo stays with it. The day-30 purge erases
 `business/{space_id}/` before it deletes the space row, retries a failed erase
 with the graph intact, and holds while a logo row exists without picture
 storage.
+
+`20261203041942_profile_photo_versioned_address.sql` changes only the
+`profile_photos` table comment to name the versioned address. Photos stored at
+the earlier fixed address `people/{user_id}/256.webp` are moved by
+`ProfileImages.backfill_photo_addresses`, which is safe to repeat and to stop:
+a pass copies each photo to the address its row names, checks that the copy
+hashes to the row, and keeps the original for a server that still reads it.
+Only a pass that finds nothing left to copy removes the originals.
 
 `20261201235550_person_appearance_kind.sql` adds server-managed
 `profiles.appearance_kind` (`color` or `photo`) to the existing profile row,

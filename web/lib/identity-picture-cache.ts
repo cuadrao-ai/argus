@@ -2,22 +2,15 @@ import { downloadIdentityImage, imageDataUrl } from "./identity-image-data";
 
 /**
  * The avatars and Business marks this browser already downloaded, kept across
- * page loads under the version the server published for each. The signed URL
- * is only where to download a version that is not here yet.
+ * page loads under the version the server published for each. The server never
+ * stores another picture under a version, so a held one is always right. The
+ * signed URL is only where to download a version that is not here yet.
  */
 const STORE = "identity-pictures";
 export const IDENTITY_PICTURE_LIMIT = 200;
 const SHARED_LIMIT = 64;
 const shared = new Map<string, Promise<string>>();
 let signOuts = 0;
-
-/**
- * Why a download may be held under `name`: the bytes hash to it (SHA-256, a
- * person's `photo_version`), or the server never stores another picture at
- * the address that names it (a Business `rendered_version`).
- */
-export type PictureVersion = { name: string; proof: "content-hash" | "immutable-address" };
-type Loaded = { data: string; holdable: boolean };
 
 const entry = (version: string) => `/identity-pictures/${encodeURIComponent(version)}`;
 
@@ -40,45 +33,30 @@ async function keep(store: Cache, version: string, picture: Blob): Promise<void>
   }
 }
 
-/** A photo's address is overwritten in place, so a download can be a newer photo than the version asked for. */
-async function hashesTo(name: string, picture: Blob): Promise<boolean> {
-  try {
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await picture.arrayBuffer()));
-    return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") === name;
-  } catch {
-    return false;
-  }
-}
-
-async function load(url: string, version: PictureVersion | null, signal?: AbortSignal): Promise<Loaded> {
-  if (!version) return { data: await imageDataUrl(await downloadIdentityImage(url, signal)), holdable: true };
+async function load(url: string, version: string | null, signal?: AbortSignal): Promise<string> {
+  if (!version) return imageDataUrl(await downloadIdentityImage(url, signal));
   const session = signOuts;
   const store = await kept();
-  const held = await store?.match(entry(version.name)).catch(() => undefined);
-  if (held) return { data: await imageDataUrl(await held.blob()), holdable: true };
+  const held = await store?.match(entry(version)).catch(() => undefined);
+  if (held) return imageDataUrl(await held.blob());
   const picture = await downloadIdentityImage(url, signal);
-  const holdable = version.proof === "immutable-address" || await hashesTo(version.name, picture);
-  if (holdable && store && session === signOuts) await keep(store, version.name, picture);
-  return { data: await imageDataUrl(picture), holdable };
+  if (store && session === signOuts) await keep(store, version, picture);
+  return imageDataUrl(picture);
 }
 
 /**
  * The picture as inline data. A version this browser holds answers with no
- * request. A download that is not the version asked for is shown and never
- * held, here or in storage. A response from a server that publishes no
- * version is downloaded each page load, as before. A caller that may stop
- * waiting passes `signal` and gets a download of its own, so its abort ends
- * no one else's.
+ * request. A response from a server that publishes no version is downloaded
+ * each page load, as before. A caller that may stop waiting passes `signal`
+ * and gets a download of its own, so its abort ends no one else's.
  */
-export function identityPictureData(url: string, version?: PictureVersion | null, signal?: AbortSignal): Promise<string> {
-  if (signal) return load(url, version ?? null, signal).then(loaded => loaded.data);
-  const key = version?.name ?? url;
+export function identityPictureData(url: string, version?: string | null, signal?: AbortSignal): Promise<string> {
+  if (signal) return load(url, version ?? null, signal);
+  const key = version ?? url;
   const known = shared.get(key);
   if (known) return known;
-  const loaded = load(url, version ?? null);
-  const loading = loaded.then(({ data }) => data);
-  const forget = () => { if (shared.get(key) === loading) shared.delete(key); };
-  loaded.then(({ holdable }) => { if (!holdable) forget(); }, forget);
+  const loading = load(url, version ?? null);
+  loading.catch(() => { if (shared.get(key) === loading) shared.delete(key); });
   shared.set(key, loading);
   if (shared.size > SHARED_LIMIT) shared.delete(shared.keys().next().value!);
   return loading;

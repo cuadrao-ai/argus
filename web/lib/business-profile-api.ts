@@ -117,7 +117,7 @@ export async function publishBusinessAppearance(value: BusinessProfile,signal?:A
   if(value.appearance.kind==="image"&&value.image?.rendered_url){
     appearanceStates.set(target,"loading");for(const listener of listeners)listener();
     try{
-      const rendered=await identityPictureData(value.image.rendered_url,value.image.rendered_version?{name:value.image.rendered_version,proof:"immutable-address"}:null,signal);
+      const rendered=await identityPictureData(value.image.rendered_url,value.image.rendered_version,signal);
       signal?.throwIfAborted();requireBrowserAuthGeneration(generation);
       if(appearanceRevisions.get(target)!==value.revision)return;
       renderedImages.set(`${generation}:${value.image.asset_id}`,rendered);

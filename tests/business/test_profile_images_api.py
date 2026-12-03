@@ -391,14 +391,16 @@ def test_erasing_a_subject_removes_only_its_object(biz: TestClient, identities) 
     _put(biz, PHOTO, png(), "image/png", **_bearer(BOB))
     stored = profile_images()
     assert stored is not None
-    objects = stored._objects.objects
-    alice_path, bob_path = (person(identities[t]["id"]).path for t in (ALICE, BOB))
-    assert set(objects) == {alice_path, bob_path}
-    stored.erase(person(identities[ALICE]["id"]))
-    stored.erase(person(identities[ALICE]["id"]))
-    assert set(objects) == {bob_path}
+    objects = stored.objects
+    alice_photo, bob_photo = (person(identities[t]["id"]) for t in (ALICE, BOB))
+    assert len(objects.files(alice_photo.folder)) == 1
+    bobs = objects.files(bob_photo.folder)
+    assert len(bobs) == 1
+    stored.erase(alice_photo)
+    stored.erase(alice_photo)
+    assert set(objects.objects) == set(bobs)
     stored.erase(business(str(uuid4())))
-    assert set(objects) == {bob_path}
+    assert set(objects.objects) == set(bobs)
 
 
 def test_one_business_image_request_commits_the_crop(biz: TestClient, alice: Owner) -> None:

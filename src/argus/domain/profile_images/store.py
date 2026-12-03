@@ -31,6 +31,10 @@ class ProfileImageStore(Protocol):
 
     def get_many(self, kind: Kind, ids: Sequence[str]) -> dict[str, StoredImage]: ...
 
+    def all_rows(self, kind: Kind) -> dict[str, StoredImage]:
+        """Every subject of this kind that has a picture."""
+        ...
+
     def save(self, kind: Kind, subject_id: str, sha256: str) -> StoredImage:
         """The subject's row, inserted or replaced."""
         ...
@@ -62,6 +66,14 @@ class PostgresProfileImageStore:
                 f"select {key}::text, sha256, updated_at from {table}"
                 f" where {key} = any(%s::uuid[])",
                 (list(ids),),
+            ).fetchall()
+        return {row[0]: StoredImage(row[1], row[2]) for row in rows}
+
+    def all_rows(self, kind: Kind) -> dict[str, StoredImage]:
+        table, key = TABLES[kind]
+        with self._pool.connection() as connection:
+            rows = connection.execute(
+                f"select {key}::text, sha256, updated_at from {table}"
             ).fetchall()
         return {row[0]: StoredImage(row[1], row[2]) for row in rows}
 
@@ -114,6 +126,14 @@ class InMemoryProfileImageStore:
                 subject_id: self._rows[(kind, subject_id)]
                 for subject_id in ids
                 if (kind, subject_id) in self._rows
+            }
+
+    def all_rows(self, kind: Kind) -> dict[str, StoredImage]:
+        with self._lock:
+            return {
+                subject_id: row
+                for (row_kind, subject_id), row in self._rows.items()
+                if row_kind == kind
             }
 
     def save(self, kind: Kind, subject_id: str, sha256: str) -> StoredImage:

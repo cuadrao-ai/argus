@@ -1,7 +1,7 @@
 """Profile pictures in the private ``profile-images`` Storage bucket.
 
 Only the service role reaches the bucket. A reader gets a signed URL that
-expires; a writer replaces the object in place.
+expires. The service decides each object's address; this is only the bucket.
 """
 
 from __future__ import annotations
@@ -13,9 +13,11 @@ from typing import Any, Protocol
 from uuid import UUID
 
 import httpx
+from pydantic import ValidationError
 from storage3.exceptions import StorageApiError
 
 PROFILE_IMAGE_BUCKET = "profile-images"
+_PAGE = 100
 
 
 class ProfileImageStorageUnavailable(RuntimeError):
@@ -31,12 +33,17 @@ class ProfileImageObjects(Protocol):
         """Create or replace the object."""
         ...
 
+    def files(self, folder: str) -> list[str]:
+        """The path of every object directly in ``folder``, which ends in ``/``."""
+        ...
+
     def remove(self, path: str) -> None:
         """Remove the object; nothing there is not an error."""
         ...
 
     def signed_urls(self, paths: Sequence[str], expires_in: int) -> dict[str, str]:
-        """A URL per path that serves the object for ``expires_in`` seconds."""
+        """A URL that serves the object for ``expires_in`` seconds, per path
+        that has an object. A path with none is left out."""
         ...
 
 
@@ -48,6 +55,14 @@ class InMemoryProfileImageObjects:
     def put(self, path: str, content: bytes, media_type: str) -> None:
         with self._lock:
             self.objects[path] = content
+
+    def files(self, folder: str) -> list[str]:
+        with self._lock:
+            return sorted(
+                path
+                for path in self.objects
+                if path.startswith(folder) and "/" not in path[len(folder) :]
+            )
 
     def remove(self, path: str) -> None:
         with self._lock:
@@ -68,10 +83,12 @@ class InMemoryProfileImageObjects:
                     del self.objects[path]
 
     def signed_urls(self, paths: Sequence[str], expires_in: int) -> dict[str, str]:
-        return {
-            path: f"memory://{PROFILE_IMAGE_BUCKET}/{path}?expires_in={expires_in}"
-            for path in paths
-        }
+        with self._lock:
+            return {
+                path: f"memory://{PROFILE_IMAGE_BUCKET}/{path}?expires_in={expires_in}"
+                for path in paths
+                if path in self.objects
+            }
 
 
 class SupabaseProfileImageObjects:
@@ -85,6 +102,20 @@ class SupabaseProfileImageObjects:
             self._bucket.upload(
                 path, content, {"content-type": media_type, "upsert": "true"}
             )
+
+    def files(self, folder: str) -> list[str]:
+        found: list[str] = []
+        offset = 0
+        with _unavailable():
+            while True:
+                rows = self._bucket.list(
+                    folder.rstrip("/"), {"limit": _PAGE, "offset": offset}
+                )
+                # A folder inside this one is listed with no id.
+                found.extend(folder + row["name"] for row in rows if row.get("id"))
+                if len(rows) < _PAGE:
+                    return found
+                offset += len(rows)
 
     def remove(self, path: str) -> None:
         with _unavailable():
@@ -116,12 +147,29 @@ class SupabaseProfileImageObjects:
         if not paths:
             return {}
         with _unavailable():
-            signed = self._bucket.create_signed_urls(list(paths), expires_in)
+            try:
+                signed = self._bucket.create_signed_urls(list(paths), expires_in)
+            except ValidationError:
+                # The client cannot read an answer that reports a missing
+                # object, and fails the whole batch. Ask again path by path.
+                return {
+                    path: url
+                    for path in paths
+                    if (url := self._signed_url(path, expires_in)) is not None
+                }
         return {
             entry["path"]: entry["signedURL"]
             for entry in signed
             if entry["error"] is None
         }
+
+    def _signed_url(self, path: str, expires_in: int) -> str | None:
+        try:
+            return self._bucket.create_signed_url(path, expires_in)["signedURL"]
+        except StorageApiError as error:
+            if str(error.status) == "404":
+                return None
+            raise
 
 
 def _identity_prefix(space_id: str) -> str:
