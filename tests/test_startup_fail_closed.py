@@ -38,9 +38,6 @@ def startup(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FastAPI, Mock, li
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "memory")
-    monkeypatch.setattr(api_state, "CHECKPOINTER_MODE", "memory")
-    checkpointer = Mock()
-    monkeypatch.setattr(api_state, "build_agent_runtime_checkpointer", checkpointer)
     for module, stem in (
         ("personalization_memory", "personalization_memory"),
         ("financial_accounts", "financial_accounts"),
@@ -50,12 +47,14 @@ def startup(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FastAPI, Mock, li
     ):
         for prefix in ("start", "stop"):
             monkeypatch.setattr(f"argus.api.{module}.{prefix}_{stem}", Mock())
+    first_resource = Mock()
+    monkeypatch.setattr("argus.api.financial_accounts.start_financial_accounts", first_resource)
     monkeypatch.setattr("argus.api.email_intake.start_email_intake", Mock())
     monkeypatch.setattr("argus.api.email_intake.stop_email_intake", AsyncMock())
     records: list[str] = []
     sink = logger.add(lambda message: records.append(message.record["message"]))
     try:
-        yield FastAPI(lifespan=app_setup.lifespan), checkpointer, records
+        yield FastAPI(lifespan=app_setup.lifespan), first_resource, records
     finally:
         logger.remove(sink)
 
@@ -66,13 +65,13 @@ def startup(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FastAPI, Mock, li
 def test_hosted_flags_refuse_startup_before_resources(
     startup, monkeypatch: pytest.MonkeyPatch, flag: str, env_name: str, environment: str
 ) -> None:
-    app, checkpointer, records = startup
+    app, first_resource, records = startup
     monkeypatch.setenv(env_name, environment)
     monkeypatch.setenv(flag, " TrUe ")
     with pytest.raises(RuntimeError, match=flag):
         with TestClient(app):
             pass
-    checkpointer.assert_not_called()
+    first_resource.assert_not_called()
     assert any("startup_config_refused" in line and flag in line for line in records)
 
 
@@ -81,14 +80,14 @@ def test_hosted_flags_refuse_startup_before_resources(
 def test_flags_require_an_explicit_local_environment(
     startup, monkeypatch: pytest.MonkeyPatch, environment: str | None, flag: str
 ) -> None:
-    app, checkpointer, _ = startup
+    app, first_resource, _ = startup
     if environment is not None:
         monkeypatch.setenv("APP_ENV", environment)
     monkeypatch.setenv(flag, "true")
     with pytest.raises(RuntimeError, match=flag):
         with TestClient(app):
             pass
-    checkpointer.assert_not_called()
+    first_resource.assert_not_called()
 
 
 @pytest.mark.parametrize("environment", LOCAL_ENVS)
@@ -96,12 +95,12 @@ def test_flags_require_an_explicit_local_environment(
 def test_local_flags_preserve_startup(
     startup, monkeypatch: pytest.MonkeyPatch, environment: str, flag: str
 ) -> None:
-    app, checkpointer, records = startup
+    app, first_resource, records = startup
     monkeypatch.setenv("APP_ENV", environment)
     monkeypatch.setenv(flag, "true")
     with TestClient(app):
         pass
-    checkpointer.assert_called_once()
+    first_resource.assert_called_once()
     assert not any("startup_config_refused" in line for line in records)
 
 
@@ -117,25 +116,25 @@ def test_hosted_markers_override_a_local_label(
     value: str,
     local_environment: str,
 ) -> None:
-    app, checkpointer, _ = startup
+    app, first_resource, _ = startup
     monkeypatch.setenv("APP_ENV", local_environment)
     monkeypatch.setenv(name, value)
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "true")
     with pytest.raises(RuntimeError, match="CUADRAO_MOCK_AUTH"):
         with TestClient(app):
             pass
-    checkpointer.assert_not_called()
+    first_resource.assert_not_called()
 
 
 def test_hosted_startup_without_bypasses_succeeds(startup, monkeypatch) -> None:
-    app, checkpointer, _ = startup
+    app, first_resource, _ = startup
     monkeypatch.setenv("APP_ENV", "staging")
     monkeypatch.setenv(STG, "synthetic-staging")
     for flag in FLAGS:
         monkeypatch.setenv(flag, "false")
     with TestClient(app):
         pass
-    checkpointer.assert_called_once()
+    first_resource.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -148,14 +147,14 @@ def test_hosted_startup_without_bypasses_succeeds(startup, monkeypatch) -> None:
 def test_staging_api_refuses_to_start_with_another_environment_key(
     startup, monkeypatch: pytest.MonkeyPatch, present: dict[str, str], named: str
 ) -> None:
-    app, checkpointer, records = startup
+    app, first_resource, records = startup
     monkeypatch.setenv("APP_ENV", "staging")
     for name, value in present.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(RuntimeError, match=named):
         with TestClient(app):
             pass
-    checkpointer.assert_not_called()
+    first_resource.assert_not_called()
     assert any("startup_config_refused" in line for line in records)
     assert not any("synthetic" in line for line in records)
 
@@ -214,7 +213,6 @@ def _startup_process(config: dict[str, str]) -> subprocess.CompletedProcess[str]
         "PYTHONPATH": os.pathsep.join(sys.path),
         "APP_ENV": "staging",
         "CUADRAO_PERSISTENCE_MODE": "memory",
-        "CUADRAO_CHECKPOINTER_MODE": "memory",
         **config,
     }
     return subprocess.run(
