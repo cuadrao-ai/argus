@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 import pytest
@@ -18,6 +19,7 @@ from argus.domain.profile_images import (
     business,
     person,
 )
+from argus.domain.profile_images.images import CENTERED_FILL, square_webp
 from argus.domain.profile_images.objects import InMemoryProfileImageObjects
 from argus.domain.profile_images.service import Picture
 from argus.domain.profile_images.store import InMemoryProfileImageStore
@@ -73,6 +75,21 @@ class HeldAtCleanup(InMemoryProfileImageObjects):
             self.held.set()
             self.second_done.wait(self.KEPT_WAITING_SECONDS)
         return super().files(folder)
+
+
+class _NextWriterWaiting(InMemoryProfileImageStore):
+    """Runs ``next_writer`` the moment the lock is first let go, as a writer
+    on another server that was waiting for it would."""
+
+    next_writer: Callable[[], None] | None = None
+
+    @contextmanager
+    def locked(self, kind, subject_id) -> Iterator[InMemoryProfileImageStore]:  # noqa: ANN001
+        with super().locked(kind, subject_id) as rows:
+            yield rows
+        if self.next_writer is not None:
+            waiting, self.next_writer = self.next_writer, None
+            waiting()
 
 
 def overlap(
@@ -261,6 +278,21 @@ def test_two_writers_of_one_photo_at_once_leave_the_photo_the_row_names(
 
     shown = other.pictures("person", [user])[user]
     assert sha256(objects.read(stored_at(shown))) == shown.version
+    assert set(objects.objects) == {stored_at(shown)}
+
+
+def test_a_writer_let_in_before_the_first_one_cleans_up_keeps_its_photo(user: str) -> None:
+    objects = InMemoryProfileImageObjects()
+    store = _NextWriterWaiting()
+    images = ProfileImages(store, objects)
+    images.replace(person(user), png(120, 120), "image/png")
+    store.next_writer = lambda: images.replace(person(user), webp(64, 64), "image/webp")
+
+    images.replace(person(user), png(), "image/png")
+
+    shown = images.pictures("person", [user])[user]
+    assert sha256(objects.read(stored_at(shown))) == shown.version
+    assert shown.version == sha256(square_webp(webp(64, 64), "image/webp", CENTERED_FILL))
     assert set(objects.objects) == {stored_at(shown)}
 
 

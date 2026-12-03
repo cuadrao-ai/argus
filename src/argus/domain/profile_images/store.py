@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal, Protocol
 
 from psycopg_pool import ConnectionPool
 
+from argus.domain.postgres_connection import BorrowedConnection
 from argus.domain.profile_images.appearance import PersonChoice
 
 Kind = Literal["person", "business"]
@@ -40,6 +42,14 @@ class ProfileImageStore(Protocol):
         ...
 
     def delete(self, kind: Kind, subject_id: str) -> bool: ...
+
+    def locked(
+        self, kind: Kind, subject_id: str
+    ) -> AbstractContextManager[ProfileImageStore]:
+        """A store that this block alone holds the subject through, on every
+        server. What the block writes through it commits together when the
+        block ends, and then the next holder goes on."""
+        ...
 
 
 class PostgresProfileImageStore:
@@ -107,6 +117,17 @@ class PostgresProfileImageStore:
                 )
         return row is not None
 
+    @contextmanager
+    def locked(self, kind: Kind, subject_id: str) -> Iterator[ProfileImageStore]:
+        # Inside a caller's transaction this is a savepoint, and the lock
+        # stays until that transaction ends.
+        with self._pool.connection() as connection, connection.transaction():
+            connection.execute(
+                "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"profile_image:{kind}:{subject_id}",),
+            )
+            yield PostgresProfileImageStore(BorrowedConnection(connection))
+
 
 class InMemoryProfileImageStore:
     def __init__(
@@ -116,6 +137,7 @@ class InMemoryProfileImageStore:
         self._read_choices = read_choices
         self._rows: dict[tuple[Kind, str], StoredImage] = {}
         self._lock = threading.Lock()
+        self._writing = threading.RLock()
 
     def person_choices(self, ids: Sequence[str]) -> dict[str, PersonChoice]:
         return self._read_choices(ids) if self._read_choices is not None else {}
@@ -145,3 +167,9 @@ class InMemoryProfileImageStore:
     def delete(self, kind: Kind, subject_id: str) -> bool:
         with self._lock:
             return self._rows.pop((kind, subject_id), None) is not None
+
+    @contextmanager
+    def locked(self, kind: Kind, subject_id: str) -> Iterator[ProfileImageStore]:
+        # One process holds every row, so one lock in it is every server's.
+        with self._writing:
+            yield self

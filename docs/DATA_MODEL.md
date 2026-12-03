@@ -3880,9 +3880,15 @@ every upload to one 256 px WebP square rebuilt from pixels, so no EXIF, GPS,
 ICC or XMP data is stored, and `sha256` is that object's digest. For a person
 it is the published `photo_version` and names the address, so a stored address
 never changes content: a replace writes the new object, updates the row, then
-removes every other object in `people/{user_id}/`. A failure in between leaves
-an object no row names, which the next write removes, never a row that names
-nothing; a reader gets no URL for a row whose object is missing. The Business
+removes every object in `people/{user_id}/` that the row does not name. A
+failure in between leaves an object no row names, which the next write
+removes, never a row that names nothing; a reader gets no URL for a row whose
+object is missing. Writers of one subject take turns on every server
+(`ProfileImageStore.locked`, a transaction-scoped Postgres advisory lock keyed
+by kind and id). A replace holds the lock from before it writes its object
+until its row is committed. A cleanup, after a replace or a remove, holds it
+while it reads the committed row and removes the other objects, so it never
+removes the object another server's row names. The Business
 logo keeps one address, replaced in place, and `sha256` versions its signed
 URL. Only the service
 role reads the rows or the bucket; readers get a signed URL (about an hour)

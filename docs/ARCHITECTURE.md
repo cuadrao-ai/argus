@@ -1491,12 +1491,21 @@ The API makes the copies when it starts. `start_profile_images` in
 `ProfileImages.copy_legacy_photos` before the API serves a request. No deploy
 command and no Render setting is involved.
 
-- The pass reads every `profile_photos` row and asks the bucket, in one call,
-  which versioned addresses have an object. Once every photo is in place, that
-  is all a start costs.
-- For each row with no object at its versioned address, the pass lists the
-  person's folder. When `256.webp` is there and hashes to the row, the pass
-  copies it to the versioned address.
+- The pass reads every `profile_photos` row and takes the rows oldest first,
+  50 at a time (`LEGACY_PHOTO_BATCH`). The photos at `256.webp` are the oldest
+  rows, so the pass reaches them first.
+- For each batch the pass asks the bucket, in one call, whether every
+  versioned address has an object (`ProfileImageObjects.all_stored`). A batch
+  that is in place costs that one call.
+- For a batch that is not in place, the pass lists each person's folder. When
+  the versioned address is not there and `256.webp` is there and hashes to the
+  row, the pass copies it. The pass finishes a batch before it asks about the
+  next one.
+- A start that runs out of time keeps every copy it made. The next start gets
+  past each finished batch in one call and goes on from the first unfinished
+  one, so repeated starts copy every photo. A start copies at least one photo
+  when its time covers one call for each finished batch and the folder lists
+  of one batch.
 - The pass removes nothing. The `256.webp` objects stay, so an earlier API
   version still finds every photo it stored.
 - A row with no object at either address, or with a `256.webp` that is another

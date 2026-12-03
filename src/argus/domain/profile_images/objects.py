@@ -18,6 +18,8 @@ from storage3.exceptions import StorageApiError
 
 PROFILE_IMAGE_BUCKET = "profile-images"
 _PAGE = 100
+#: How long the URLs made only to learn that objects exist would work.
+_PROBE_SECONDS = 60
 
 
 class ProfileImageStorageUnavailable(RuntimeError):
@@ -44,6 +46,10 @@ class ProfileImageObjects(Protocol):
     def signed_urls(self, paths: Sequence[str], expires_in: int) -> dict[str, str]:
         """A URL that serves the object for ``expires_in`` seconds, per path
         that has an object. A path with none is left out."""
+        ...
+
+    def all_stored(self, paths: Sequence[str]) -> bool:
+        """Whether every path has an object, in one call however many paths."""
         ...
 
 
@@ -89,6 +95,10 @@ class InMemoryProfileImageObjects:
                 for path in paths
                 if path in self.objects
             }
+
+    def all_stored(self, paths: Sequence[str]) -> bool:
+        with self._lock:
+            return all(path in self.objects for path in paths)
 
 
 class SupabaseProfileImageObjects:
@@ -147,11 +157,8 @@ class SupabaseProfileImageObjects:
         if not paths:
             return {}
         with _unavailable():
-            try:
-                signed = self._bucket.create_signed_urls(list(paths), expires_in)
-            except ValidationError:
-                # The client cannot read an answer that reports a missing
-                # object, and fails the whole batch. Ask again path by path.
+            signed = self._signed_batch(paths, expires_in)
+            if signed is None:
                 return {
                     path: url
                     for path in paths
@@ -162,6 +169,24 @@ class SupabaseProfileImageObjects:
             for entry in signed
             if entry["error"] is None
         }
+
+    def all_stored(self, paths: Sequence[str]) -> bool:
+        if not paths:
+            return True
+        with _unavailable():
+            signed = self._signed_batch(paths, _PROBE_SECONDS)
+        return signed is not None and all(entry["error"] is None for entry in signed)
+
+    def _signed_batch(
+        self, paths: Sequence[str], expires_in: int
+    ) -> list[dict[str, Any]] | None:
+        """The bucket's answer for the whole batch in one call, or None when
+        it reports a missing object: the client cannot read that answer."""
+
+        try:
+            return self._bucket.create_signed_urls(list(paths), expires_in)
+        except ValidationError:
+            return None
 
     def _signed_url(self, path: str, expires_in: int) -> str | None:
         try:

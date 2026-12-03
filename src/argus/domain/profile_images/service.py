@@ -32,6 +32,8 @@ from argus.domain.profile_images.objects import (
 from argus.domain.profile_images.store import Kind, ProfileImageStore, StoredImage
 
 URL_TTL_SECONDS = 3600
+#: How many photos ``copy_legacy_photos`` asks the bucket about in one call.
+LEGACY_PHOTO_BATCH = 50
 _FOLDERS: dict[Kind, str] = {"person": "people", "business": "business"}
 
 
@@ -55,7 +57,7 @@ class LegacyPhotoCopy:
     missing: int
     #: Rows whose object at the earlier address is another photo.
     mismatched: int
-    #: Rows the pass was stopped before it looked at.
+    #: Rows the pass was stopped before it looked at, each alone or in its batch.
     unreached: int
 
 
@@ -102,13 +104,19 @@ class ProfileImages:
         objects: ProfileImageObjects,
         *,
         url_ttl_seconds: int = URL_TTL_SECONDS,
+        committed: ProfileImageStore | None = None,
     ) -> None:
         self._store = store
+        #: Opens its own transactions, so it reads what is committed. It is
+        #: ``store`` unless ``store`` was lent a caller's transaction.
+        self._committed = committed or store
         self._objects = objects
         self._ttl = url_ttl_seconds
 
     def with_store(self, store: ProfileImageStore) -> ProfileImages:
-        return ProfileImages(store, self._objects, url_ttl_seconds=self._ttl)
+        return ProfileImages(
+            store, self._objects, url_ttl_seconds=self._ttl, committed=self._committed
+        )
 
     @property
     def objects(self) -> ProfileImageObjects:
@@ -159,13 +167,13 @@ class ProfileImages:
 
         stored = square_webp(content, media_type, crop)
         sha256 = _sha256(stored)
-        address = subject.address(sha256)
         # The object, then the row, then what the row stopped naming. A
         # failure in between leaves an object nobody is told about, never a
         # row pointing at nothing, and the next write removes it.
-        self._objects.put(address, stored, OUTPUT_MEDIA_TYPE)
-        self._store.save(subject.kind, subject.id, sha256)
-        self._keep_only(subject, address)
+        with self._store.locked(subject.kind, subject.id) as rows:
+            self._objects.put(subject.address(sha256), stored, OUTPUT_MEDIA_TYPE)
+            rows.save(subject.kind, subject.id, sha256)
+        self._sweep(subject, self._store)
 
     def remove(
         self,
@@ -177,14 +185,15 @@ class ProfileImages:
 
         self._store.delete(subject.kind, subject.id)
         if after_commit is None:
-            self._keep_only(subject, None)
+            self._sweep(subject, self._store)
         else:
-            after_commit(lambda: self._keep_only(subject, None))
+            after_commit(lambda: self._sweep(subject, self._committed))
 
     def erase(self, subject: Subject) -> None:
         """The folder alone: the row goes with its auth user or its space."""
 
-        self._keep_only(subject, None)
+        for path in self._objects.files(subject.folder):
+            self._objects.remove(path)
         if subject.kind == "business":
             self._objects.remove_identity(subject.id)
 
@@ -196,24 +205,33 @@ class ProfileImages:
 
         The pass removes nothing: a server from before versioned addresses
         still reads the original. It is safe to repeat and to stop at any
-        point. Once every photo is in place it costs one read of the rows and
-        one call to the bucket. A row with nothing to copy is counted and
-        skipped. The log line carries counts and no person.
+        point. A row with nothing to copy is counted and skipped. The log
+        line carries counts and no person.
+
+        The rows go oldest first, ``LEGACY_PHOTO_BATCH`` at a time, and a
+        batch is copied before the next is asked about. The photos at the
+        earlier address are the oldest, so a pass that runs out of time has
+        spent it on them, and the next pass gets past each finished batch in
+        one call.
         """
 
         rows = self._store.all_rows("person")
-        addresses = {
-            user_id: person(user_id).address(row.sha256)
-            for user_id, row in rows.items()
-        }
-        in_place = self._objects.signed_urls(list(addresses.values()), self._ttl)
-        outcomes: Counter[str] = Counter(
-            "unreached"
-            if stopped()
-            else self._copy_legacy_photo(person(user_id), rows[user_id].sha256)
-            for user_id, address in addresses.items()
-            if address not in in_place
-        )
+        oldest_first = sorted(rows, key=lambda user_id: (rows[user_id].updated_at, user_id))
+        outcomes: Counter[str] = Counter()
+        for start in range(0, len(oldest_first), LEGACY_PHOTO_BATCH):
+            batch = [
+                (person(user_id), rows[user_id].sha256)
+                for user_id in oldest_first[start : start + LEGACY_PHOTO_BATCH]
+            ]
+            if stopped():
+                outcomes["unreached"] += len(batch)
+            elif not self._objects.all_stored(
+                [subject.address(sha256) for subject, sha256 in batch]
+            ):
+                outcomes.update(
+                    "unreached" if stopped() else self._copy_legacy_photo(subject, sha256)
+                    for subject, sha256 in batch
+                )
         done = LegacyPhotoCopy(
             outcomes["copied"],
             outcomes["missing"],
@@ -232,9 +250,12 @@ class ProfileImages:
 
     def _copy_legacy_photo(
         self, subject: Subject, sha256: str
-    ) -> Literal["copied", "missing", "mismatched"]:
+    ) -> Literal["in_place", "copied", "missing", "mismatched"]:
+        stored = self._objects.files(subject.folder)
+        if subject.address(sha256) in stored:
+            return "in_place"
         legacy = _legacy_photo_address(subject)
-        if legacy not in self._objects.files(subject.folder):
+        if legacy not in stored:
             return "missing"
         content = self._objects.read(legacy)
         if _sha256(content) != sha256:
@@ -242,12 +263,20 @@ class ProfileImages:
         self._objects.put(subject.address(sha256), content, OUTPUT_MEDIA_TYPE)
         return "copied"
 
-    def _keep_only(self, subject: Subject, address: str | None) -> None:
-        """Remove every object in the subject's folder but the one at ``address``."""
+    def _sweep(self, subject: Subject, store: ProfileImageStore) -> None:
+        """Remove every object in the subject's folder that its row does not name.
 
-        for path in self._objects.files(subject.folder):
-            if path != address:
-                self._objects.remove(path)
+        ``replace`` holds the same lock from before it writes its object until
+        its row names it. So while this holds the lock, no object in the
+        folder is one a row is about to name.
+        """
+
+        with store.locked(subject.kind, subject.id) as rows:
+            row = rows.get_many(subject.kind, [subject.id]).get(subject.id)
+            named = subject.address(row.sha256) if row is not None else None
+            for path in self._objects.files(subject.folder):
+                if path != named:
+                    self._objects.remove(path)
 
 
 def photo_fields(picture: Picture | None) -> PersonPhoto:
