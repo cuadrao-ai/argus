@@ -5,12 +5,12 @@ import { ChevronDown, Ellipsis, Info, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SwitchIndicator, useOptimisticToggle } from "@/components/ui/Switch";
 import { secondaryButtonClass } from "./business-ui";
-import { FOCUS_RING } from "./foundation/presentation";
+import { FOCUS_RING, dangerHoverLook } from "./foundation/presentation";
 import { usePopover } from "./dossier/DossierParts";
 
 const MENU_ROW = `flex min-h-11 w-full items-center gap-3 rounded-item px-3 py-2 text-left text-[14px] leading-5 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 const MENU_ROW_NEUTRAL = "text-[#172b26] hover:bg-black/5 dark:text-white dark:hover:bg-white/5";
-const MENU_ROW_DANGER = "text-[#9e2f39] hover:bg-[#f6dfe0]/50 dark:text-[#ec9aa0] dark:hover:bg-[#ec9aa0]/10";
+const MENU_ROW_DANGER = `text-[#9e2f39] dark:text-[#ec9aa0] ${dangerHoverLook}`;
 const MENU_ICON = "shrink-0 text-[#56635e] dark:text-white/70";
 
 /** One action in Más: its icon, its label, 44px high. Danger is the red one, kept last. */
