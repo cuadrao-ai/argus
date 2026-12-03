@@ -46,7 +46,7 @@ test("the form holds no email, website or phone rule: without a server answer it
  const form=await mount();try{
   await form.type("email","invalid");await form.blur("email");await form.type("website","javascript:alert(1)");await form.blur("website");await form.type("phone","abc 12");await form.blur("phone");
   for(const name of ["email","website","phone"])expect(form.field(name).getAttribute("aria-invalid")).toBeNull();
-  await form.save();expect(form.host.querySelector('[data-testid="form-error-summary"]')).toBeNull();
+  await form.save();expect(form.host.querySelector('[data-testid="form-error-summary"]') === null).toBe(true);
   expect(form.writes).toEqual([normalizeBusinessProvidedDetails({email:"invalid",website:"javascript:alert(1)",phone:"abc 12"})]);
  }finally{await form.close();}
 });
@@ -136,7 +136,7 @@ test("a refused save shows the server's error under each field, lists them, focu
   expect(form.writes).toHaveLength(0);expect(form.closed()).toBe(0);
   expect(form.note("email")).toBe("Escribe un correo electrónico válido.");expect(form.note("phone")).toBe("Escribe los 10 dígitos de tu número, incluido el código de área.");
   const summary=form.host.querySelector('[data-testid="form-error-summary"]')!;expect([...summary.querySelectorAll("a")].map(link=>link.textContent)).toEqual(["Correo del negocio","Teléfono o WhatsApp"]);
-  await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement).toBe(form.field("email"));expect(form.field("address").value).toBe("Calle Sol 10");
+  await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));expect(document.activeElement === form.field("email")).toBe(true);expect(form.field("address").value).toBe("Calle Sol 10");
   await form.type("email","hola@ejemplo.com");await form.type("phone","809-555-0142");await settle(340);await form.save();
   expect(form.writes).toHaveLength(1);expect(form.closed()).toBe(1);
  }finally{await form.close();}
@@ -199,7 +199,7 @@ test.each([
   await form.type("website","example.com");expect(form.note("website")).toBe("");await form.blur("website");expect(form.note("website")).toBe(websiteMessage);
   await form.type("phone","809 555 0142");await form.blur("phone");expect(form.note("phone")).toBe(i18nText(locale,"profile_format_phone_placeholder"));
   await form.type("website","");expect(form.note("website")).toBe("");expect(form.field("website").getAttribute("aria-invalid")).toBeNull();
-  await form.type("address","Calle Sol 10");await form.blur("address");expect(document.getElementById(`${form.field("address").id}-note`)).toBeNull();
+  await form.type("address","Calle Sol 10");await form.blur("address");expect(document.getElementById(`${form.field("address").id}-note`) === null).toBe(true);
  }finally{await form.close();}
 });
 

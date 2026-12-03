@@ -92,7 +92,7 @@ describe("a receipt saved without a read never looks stuck", () => {
     await read.act(async () => { row2.click(); });
     await read.act(async () => { await Promise.resolve(); await Promise.resolve(); });
     assert.ok(document.body.querySelector('[data-testid="email-detail"]'), "the email opened");
-    assert.equal(document.body.querySelector('[data-testid="email-part-saved-unread"]'), null);
+    assert.ok(document.body.querySelector('[data-testid="email-part-saved-unread"]') === null);
     await read.act(async () => read.root.unmount());
   });
 });

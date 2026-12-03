@@ -58,7 +58,7 @@ test("Facturación: a click on another invoice's cell swaps the dossier, and a c
     assert.ok(page.tray()?.textContent?.includes("Colmado Aurora"), "a click on another row's date cell swaps the dossier");
     assert.equal(page.row("M-002").dataset.selected, "true");
     await page.press(document.querySelector('[data-testid="invoice-results-summary"]')!);
-    assert.equal(page.tray(), null, "a click on the page beside it closes it");
+    assert.ok(page.tray() === null, "a click on the page beside it closes it");
   } finally {
     await page.unmount();
   }
@@ -69,7 +69,7 @@ test("Facturación: a focused invoice row opens its dossier on Enter", async () 
   try {
     const row = page.row("M-003");
     row.focus();
-    assert.equal(document.activeElement, row, "the row takes focus");
+    assert.ok(document.activeElement === row, "the row takes focus");
     await page.key(row, "Enter");
     assert.ok(page.tray()?.textContent?.includes("Estudio Palma"), "Enter opens the row's dossier");
   } finally {

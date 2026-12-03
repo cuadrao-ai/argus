@@ -100,7 +100,7 @@ function assertShellChrome(page: Mounted) {
   assert.equal(workspace.sidebarNav(page.shell), null, "no Inicio, Bandeja, Registros or Actividad in the rail");
   assert.equal(workspace.bottomNavigation?.(page.shell) ?? null, null, "no phone tabs");
   assert.deepEqual(workspace.keyboardShortcuts, [], "no shortcut opens Buscar or a screen");
-  assert.equal(page.host.querySelector('[data-testid="stable-search"]'), null, "no Buscar in the bar");
+  assert.ok(page.host.querySelector('[data-testid="stable-search"]') === null, "no Buscar in the bar");
   assert.equal([...page.host.querySelectorAll('[data-testid="bar"] button')].some((button) => button.getAttribute("aria-label") === spanish.common.search), false, "no phone search");
   assert.ok(page.host.querySelector('[data-testid="amounts-toggle"]'), "the eye stays");
   assert.ok(page.host.querySelector('[data-testid="business-notifications-trigger"]'), "the bell stays");
@@ -119,10 +119,10 @@ test("an owner in the window sees the deadline, what happens after it, and Reabr
     assert.equal(page.reopenButton()?.textContent, lifecycle.reopen.action);
     assert.equal(page.reopenButton()?.className.split(" ").includes("w-full"), false, "the button keeps its own width on a desktop");
     assert.equal(page.host.querySelector('[data-testid="bar"] h1')?.textContent, space.name, "the bar's heading is the Business name");
-    assert.equal(view.querySelector("h1"), null, "the desktop panel adds no second heading");
+    assert.ok(view.querySelector("h1") === null, "the desktop panel adds no second heading");
     assert.equal(page.host.textContent?.includes(spanish.business.overview.title), false, "no Mi negocio heading");
     assert.equal(page.host.querySelector('[data-testid="business-current-name"]')?.textContent, space.name, "the switcher names the closed Business");
-    assert.equal(view.querySelector("article"), null, "no card");
+    assert.ok(view.querySelector("article") === null, "no card");
     assertShellChrome(page);
   } finally { await page.close(); }
 });
@@ -175,8 +175,8 @@ test("past its deadline the owner reads that the window ended, with no button", 
   const page = await mount({ closed: [held({ reopen_until: new Date(Date.now() - DAY).toISOString() })] });
   try {
     assert.equal(page.text('[data-testid="business-closed-lead"]'), lifecycle.errors.reopen_expired);
-    assert.equal(page.host.querySelector('[data-testid="business-closed-sub"]'), null);
-    assert.equal(page.reopenButton(), null);
+    assert.ok(page.host.querySelector('[data-testid="business-closed-sub"]') === null);
+    assert.ok(page.reopenButton() === null);
   } finally { await page.close(); }
 });
 
@@ -186,7 +186,7 @@ test("a reopen the server refuses as expired turns into the expired state", asyn
     await page.click(page.reopenButton()!);
     await page.settle(() => page.reopenButton() === null);
     assert.equal(page.text('[data-testid="business-closed-lead"]'), lifecycle.errors.reopen_expired);
-    assert.equal(page.host.querySelector('[data-testid="business-closed"] [role="alert"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-closed"] [role="alert"]') === null);
   } finally { await page.close(); }
 });
 
@@ -196,7 +196,7 @@ test("a member reads who to ask, with no button; the switcher is the way out", a
   try {
     assert.ok(page.view());
     assert.equal(page.text('[data-testid="business-closed-lead"]'), lifecycle.member_closed.replace("{{businessName}}", space.name!));
-    assert.equal(page.reopenButton(), null);
+    assert.ok(page.reopenButton() === null);
     assert.equal(page.host.querySelector('[data-testid="business-switcher"]')?.getAttribute("data-switchable"), "true");
     assertShellChrome(page);
   } finally { await page.close(); }
@@ -207,10 +207,10 @@ test("an open Business shows no closed notice, and choosing a Cerrados row opens
   const page = await mount({ spaces: [OPEN], closed: [space] });
   try {
     await page.settle(() => page.host.querySelector('[data-testid="business-current-name"]')?.textContent === OPEN.name);
-    assert.equal(page.view(), null);
-    assert.equal(page.host.querySelector('[data-testid="business-closed-owner-banner"]'), null);
+    assert.ok(page.view() === null);
+    assert.ok(page.host.querySelector('[data-testid="business-closed-owner-banner"]') === null);
     await page.click(page.host.querySelector('[data-testid="business-switcher"] button[aria-haspopup="menu"]')!);
-    assert.equal(document.querySelector('a[href*="lifecycle=manage"]'), null, "no link leaves the shell");
+    assert.ok(document.querySelector('a[href*="lifecycle=manage"]') === null, "no link leaves the shell");
     const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent?.includes(space.name!));
     assert.ok(row);
     assert.ok(row.textContent?.includes(deadline(space)));

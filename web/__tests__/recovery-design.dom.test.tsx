@@ -51,7 +51,7 @@ for (const language of ["es-419", "en"]) {
       await page.submit();
       assert.equal(calls, 1);
       assert.ok(page.host.textContent?.includes("design@example.test"));
-      assert.equal(page.host.querySelector("form"), null);
+      assert.ok(page.host.querySelector("form") === null);
       assert.ok(page.host.querySelector('button[disabled]'));
       assert.equal(document.activeElement?.tagName, "H1");
       assert.equal(page.host.querySelector('[role="status"]')?.textContent,
@@ -109,7 +109,7 @@ test("only the eye reveals the password and a failed reset retains the value", a
     assert.equal(input.value, "Synthetic phrase 2026");
     assert.ok(page.host.querySelector('[role="alert"]'));
     await page.type("A revised synthetic phrase 2026");
-    assert.equal(page.host.querySelector('[role="alert"]'), null, "editing clears stale save failure");
+    assert.ok(page.host.querySelector('[role="alert"]') === null, "editing clears stale save failure");
   } finally { await page.close(); }
 });
 
@@ -119,7 +119,7 @@ test("expired links offer a new link without exposing a password form", async ()
   const complete = { currentSessionPreserved: false, freshLoginRequired: true, revocation: "complete", cookieSync: "cleared" } as const;
   const page = await mount(<RecoveryReset actions={() => ({ hasRecoverySession: async () => false, exchangeRecoveryCode: async () => {}, resetRecoveredPassword: async () => complete, changePassword: async () => complete, signOutThisBrowser: async () => complete, signOutOtherSessions: async () => complete, signOutAllSessions: async () => complete, retryCookieCleanup: async () => "cleared" })} />);
   try {
-    assert.equal(page.host.querySelector("form"), null);
+    assert.ok(page.host.querySelector("form") === null);
     assert.ok(page.host.querySelector('a[href="/auth/forgot-password"]'));
     assert.ok(page.host.querySelector('[role="alert"]'));
   } finally { await page.close(); }

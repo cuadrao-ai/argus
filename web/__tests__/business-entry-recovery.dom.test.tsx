@@ -67,12 +67,12 @@ for (const failure of ["returned", "thrown"] as const) {
       try {
         const copy = lng === "en" ? english : spanish;
         assert.equal(page.host.querySelector("h1")?.textContent, copy.auth.session_recovery.error_title);
-        assert.equal(page.host.querySelector("a, [data-private-workspace]"), null);
+        assert.ok(page.host.querySelector("a, [data-private-workspace]") === null);
         assert.equal(checks, 1);
         refresh = () => { void entry(); };
         await act(async () => page.host.querySelector<HTMLButtonElement>("button")!.click());
         assert.equal(checks, 2);
-        assert.equal(page.host.querySelector("a, [data-private-workspace]"), null);
+        assert.ok(page.host.querySelector("a, [data-private-workspace]") === null);
       } finally { await page.close(); }
     });
   }
@@ -94,7 +94,7 @@ test("authenticated entry admits the workspace after the server check", async ()
   const page = await mount(await entry());
   try {
     assert.ok(page.host.querySelector("[data-private-workspace]"));
-    assert.equal(page.host.querySelector('[data-testid="session-recovery-screen"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="session-recovery-screen"]') === null);
     assert.equal(checks, 1);
   } finally { await page.close(); }
 });
@@ -140,7 +140,7 @@ for (const outcome of ["missing", "authenticated"] as const) {
       refresh = () => { retry = entry({ receipt: "receipt_1" }); };
       await act(async () => page.host.querySelector<HTMLButtonElement>("button")!.click());
       assert.equal(checks, 2);
-      assert.equal(page.host.querySelector("a, [data-private-workspace]"), null);
+      assert.ok(page.host.querySelector("a, [data-private-workspace]") === null);
       assert.ok(retry);
       if (outcome === "missing") {
         const rejected = assert.rejects(retry, (error: unknown) => {

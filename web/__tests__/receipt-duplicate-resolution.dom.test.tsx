@@ -173,8 +173,8 @@ test("the header lists Parece repetido once among the other problems, and only i
     assert.match(shown[0].text, /^Parece repetido/);
     assert.equal(repeats(ui.host), 1);
     assert.doesNotMatch(ui.host.textContent ?? "", /Parece un recibo/);
-    assert.equal(ui.button("Son compras distintas"), undefined);
-    assert.equal(ui.button("Eliminar este duplicado"), undefined);
+    assert.ok(ui.button("Son compras distintas") === undefined);
+    assert.ok(ui.button("Eliminar este duplicado") === undefined);
     assert.equal(ui.requests.length, 0);
   } finally { await ui.cleanup(); }
 });
@@ -188,7 +188,7 @@ test("alone, the duplicate is the reason beside the pill, and it opens Comparar"
       const reason = ui.host.querySelector<HTMLElement>('[data-testid="dossier-reason"]');
       assert.equal(reason?.textContent, "Parece repetido");
       assert.equal(reason?.dataset.compare, "draft-original");
-      assert.equal(ui.host.querySelector('[data-testid="dossier-problems"]'), null);
+      assert.ok(ui.host.querySelector('[data-testid="dossier-problems"]') === null);
       assert.equal(repeats(ui.host), 1);
       await ui.compare();
       assert.ok(ui.view());
@@ -220,14 +220,14 @@ test("Comparar opens General, shows only General and Detalles, and switches the 
     await ui.compare();
     const tabs = Array.from(ui.host.querySelectorAll('[role="tab"]'));
     assert.deepEqual(tabs.map((tab) => tab.textContent), ["General", "Detalles"]);
-    assert.equal(ui.host.querySelector('[data-testid="review-form"]'), null);
+    assert.ok(ui.host.querySelector('[data-testid="review-form"]') === null);
     assert.equal(ui.host.querySelectorAll('[data-testid="receipt-original-source"]').length, 1);
     assert.deepEqual(ui.fetchedSources, ["file-new"]);
     assert.equal(document.activeElement?.getAttribute("data-testid"), "duplicate-compare-title");
     // The app's one segmented control: a radio group of buttons over its travelling thumb.
     const sides = ui.host.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Documento a ver"]');
     assert.ok(sides?.querySelector("[data-segment-thumb]"));
-    assert.equal(ui.host.querySelector('fieldset, input[type="radio"]'), null, "no second switch of its own");
+    assert.ok(ui.host.querySelector('fieldset, input[type="radio"]') === null, "no second switch of its own");
     const radio = (value: string) => sides.querySelector<HTMLButtonElement>(`button[role="radio"][data-segment="${value}"]`);
     assert.deepEqual([...sides.querySelectorAll('[role="radio"]')].map((item) => item.textContent), ["Este", "Guardado antes"]);
     assert.equal(radio("document")?.getAttribute("aria-checked"), "true");
@@ -338,7 +338,7 @@ test("General compares the five facts and leaves Archivo to Detalles", async () 
   const ui = await mount("success", { differences: ["file"] });
   try {
     await ui.compare();
-    assert.equal(ui.row("file"), null);
+    assert.ok(ui.row("file") === null);
     assert.doesNotMatch(ui.view()?.querySelector("table")?.textContent ?? "", /Archivo/);
     assert.equal(ui.view()?.querySelectorAll('[data-compare-marker="different"]').length, 0);
   } finally { await ui.cleanup(); }
@@ -402,7 +402,7 @@ test("someone who is not the owner gets no Eliminar, because the server does not
   const ui = await mount("success", { decisions: ["different_purchase"], recommendation: "same_purchase" });
   try {
     await ui.compare();
-    assert.equal(ui.button("Eliminar este duplicado"), undefined);
+    assert.ok(ui.button("Eliminar este duplicado") === undefined);
   } finally { await ui.cleanup(); }
 });
 
@@ -412,9 +412,9 @@ test("Volver returns to the review with focus back on Parece repetido", async ()
     await ui.compare();
     await ui.act(async () => { ui.button("Volver")?.click(); });
     await ui.flush();
-    assert.equal(ui.view(), null);
+    assert.ok(ui.view() === null);
     assert.ok(ui.host.querySelector('[data-testid="review-form"]'));
-    assert.equal(document.activeElement, await ui.entry(), "focus is on the reason that opened Comparar");
+    assert.ok(document.activeElement === (await ui.entry()), "focus is on the reason that opened Comparar");
     assert.equal(ui.requests.length, 0);
   } finally { await ui.cleanup(); }
 });
@@ -444,7 +444,7 @@ test("Son compras distintas sends different_purchase and the server's answer clo
     await ui.act(async () => { ui.button("Son compras distintas")?.click(); });
     await ui.flush();
     assert.deepEqual(sent(ui), { version: 7, other_draft_id: "draft-original", other_version: 3, decision: "different_purchase" });
-    assert.equal(ui.view(), null);
+    assert.ok(ui.view() === null);
     assert.equal(repeats(ui.host), 0);
     assert.deepEqual((await ui.problems()).map((item) => item.text), ["Tiene algo pendiente"], "the problem left stays in the header");
     assert.ok(ui.host.querySelector('[data-testid="review-form"]'));
@@ -486,8 +486,8 @@ for (const mode of ["error", "stale"] as const) {
 test("an accepted record has no status line, so nothing about a duplicate and no Comparar", async () => {
   const ui = await mount("success", { closed: true });
   try {
-    assert.equal(ui.status(), null);
-    assert.equal(await ui.entry(), null);
+    assert.ok(ui.status() === null);
+    assert.ok((await ui.entry()) === null);
     assert.equal(repeats(ui.host), 0);
   } finally { await ui.cleanup(); }
 });
@@ -497,10 +497,10 @@ test("with no candidate listed the server's gap still says Parece repetido, with
   try {
     const reason = ui.host.querySelector<HTMLElement>('[data-testid="dossier-reason"]');
     assert.equal(reason?.textContent, "Parece repetido");
-    assert.equal(await ui.entry(), null, "no Comparar");
+    assert.ok((await ui.entry()) === null, "no Comparar");
     await ui.act(async () => { reason?.click(); });
     await ui.flush();
-    assert.equal(ui.view(), null);
+    assert.ok(ui.view() === null);
     assert.doesNotMatch(ui.host.textContent ?? "", /Parece un recibo/);
   } finally { await ui.cleanup(); }
 });
@@ -509,7 +509,7 @@ test("no duplicate gap: nothing about a duplicate, even with a candidate listed"
   const ui = await mount("success", { blockers: [{ code: "fact_required", field: "funding" }], gaps: ["blocked"] });
   try {
     assert.deepEqual((await ui.problems()).map((item) => item.text), ["Tiene algo pendiente"]);
-    assert.equal(await ui.entry(), null);
+    assert.ok((await ui.entry()) === null);
     assert.equal(repeats(ui.host), 0);
   } finally { await ui.cleanup(); }
 });
@@ -585,7 +585,7 @@ test("in the review panel the one Parece repetido sits in the header's problem l
     assert.equal(repeats(host), 1, "one Parece repetido on the whole panel");
     assert.equal(repeats(status), 1, "and it is in the header");
     assert.doesNotMatch(host.textContent ?? "", /Parece un recibo/);
-    assert.equal(host.querySelector('[data-testid="receipt-duplicate-resolution"]'), null, "no second box lower down");
+    assert.ok(host.querySelector('[data-testid="receipt-duplicate-resolution"]') === null, "no second box lower down");
     assert.equal(options[0].dataset.compare, "draft-original");
     await act(async () => { options[0].click(); });
     await settle();
@@ -658,7 +658,7 @@ for (const outcome of ["settled", "failed"] as const) {
       await act(async () => button("Aceptar")?.click());
       const list = host.querySelector('[data-testid="dossier-problem-list"]');
       assert.equal(list?.querySelector("h2")?.textContent, "Corrige 1 dato antes de aceptar");
-      assert.equal(button("Aceptar de todos modos"), undefined);
+      assert.ok(button("Aceptar de todos modos") === undefined);
       const reason = list?.querySelector<HTMLElement>('[role="option"]');
       assert.equal(reason?.dataset.compare, "draft-original");
       await act(async () => { reason?.click(); });
@@ -667,13 +667,13 @@ for (const outcome of ["settled", "failed"] as const) {
       await settle();
       const toasts = () => host.querySelector('[data-testid="toasts"]')?.textContent;
       if (outcome === "settled") {
-        assert.equal(host.querySelector('[data-testid="duplicate-compare"]'), null, "the compare view closed");
+        assert.ok(host.querySelector('[data-testid="duplicate-compare"]') === null, "the compare view closed");
         assert.equal(repeats(host), 0, "Parece repetido is gone");
         assert.equal(host.querySelector('[data-testid="status-pill"]')?.textContent, "Listo para aceptar");
         assert.equal(toasts(), "Marcado como compras distintas.");
         const approve = button("Aceptar");
         assert.ok(approve && !approve.disabled, "Aceptar is ready");
-        assert.equal(document.activeElement, approve, "focus is on the review's main action");
+        assert.ok(document.activeElement === approve, "focus is on the review's main action");
         assert.equal(decisions.length, 1);
       } else {
         assert.ok(host.querySelector('[data-testid="duplicate-compare"]'), "the compare view stays");
@@ -746,7 +746,7 @@ test("in the review panel, while a row holds an unsaved edit Parece repetido doe
     });
     await act(async () => { host.querySelector<HTMLElement>('[data-testid="dossier-reason"]')?.click(); });
     await settle();
-    assert.equal(host.querySelector('[data-testid="duplicate-compare"]'), null, "Comparar waits for the edit");
+    assert.ok(host.querySelector('[data-testid="duplicate-compare"]') === null, "Comparar waits for the edit");
     assert.equal(host.querySelector<HTMLInputElement>('[data-testid="edit-counterparty"] input')?.value, "Otro nombre", "and the edit stays");
   } finally {
     await act(async () => { root.unmount(); });

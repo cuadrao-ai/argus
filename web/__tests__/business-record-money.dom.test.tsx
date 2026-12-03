@@ -139,10 +139,10 @@ describe("the original purchase picker in the tax details", () => {
       assert.equal(view.host.querySelectorAll('[role="alert"]').length, 1, "one message, beside the purchase");
       assert.equal(rows()[1].querySelector<HTMLInputElement>('input[type="radio"]')?.disabled, false);
       await pick(1);
-      assert.equal(view.host.querySelector('[data-testid="refund-candidate-refused"]'), null);
+      assert.ok(view.host.querySelector('[data-testid="refund-candidate-refused"]') === null);
       await save();
       assert.deepEqual(sent.map((body) => (body.dgii as { declaration: { purchase_activity_id: string } }).declaration.purchase_activity_id), ["act-1", "act-2"]);
-      assert.equal(view.host.querySelector('[role="alert"]'), null);
+      assert.ok(view.host.querySelector('[role="alert"]') === null);
     } finally { await view.dispose(); }
   });
 });

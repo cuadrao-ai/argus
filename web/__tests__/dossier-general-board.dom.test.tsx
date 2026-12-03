@@ -40,8 +40,8 @@ describe("Compra or Venta on the General tab", () => {
   test("a clean purchase has no Tipo row", async () => {
     const page = await setup();
     try {
-      assert.equal(page.host.querySelector('[data-fact="document_type"]'), null);
-      assert.equal(page.host.querySelector('[data-fact="kind"]'), null);
+      assert.ok(page.host.querySelector('[data-fact="document_type"]') === null);
+      assert.ok(page.host.querySelector('[data-fact="kind"]') === null);
     } finally { await page.close(); }
   });
 
@@ -57,7 +57,7 @@ describe("Compra or Venta on the General tab", () => {
   test("a clean sale has no Tipo row either: the Venta switch of Más says it", async () => {
     const page = await setup("fiscal", (dossier) => { dossier.document_type = "venta"; });
     try {
-      assert.equal(page.host.querySelector('[data-fact="document_type"]'), null);
+      assert.ok(page.host.querySelector('[data-fact="document_type"]') === null);
       assert.equal(page.host.querySelector('[data-testid="receipt-mark-sale"]')?.getAttribute("aria-checked"), "true");
     } finally { await page.close(); }
   });
@@ -88,7 +88,7 @@ describe("a row edited in place", () => {
       assert.equal(row.querySelector("[data-row-value]")?.textContent, "Ferretería Norte");
       assert.deepEqual(slots(row), ["SPAN", "SPAN", "BUTTON", "SPAN"], "no line under the row");
       assert.deepEqual([...row.children[3].querySelectorAll("button")].map((item) => item.getAttribute("aria-label")), ["Editar detalles · Emisor"], "the pencil is back at once, alone");
-      assert.equal(page.host.querySelector('[data-testid="row-saved"], [data-fact] [role="status"]'), null, "no saved mark");
+      assert.ok(page.host.querySelector('[data-testid="row-saved"], [data-fact] [role="status"]') === null, "no saved mark");
       assert.ok(!page.host.textContent?.includes("Guardado"));
     } finally { await page.close(); }
   });
@@ -113,14 +113,14 @@ describe("a choice row's list", () => {
     try {
       const options = await openList(page, "payment_method");
       const key = (name: string) => page.act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
-      assert.equal(document.activeElement, options[2], "the list opens on the value shown");
+      assert.ok(document.activeElement === options[2], "the list opens on the value shown");
       await key("ArrowDown");
-      assert.equal(document.activeElement, options[3]);
+      assert.ok(document.activeElement === options[3]);
       await key("Home");
-      assert.equal(document.activeElement, options[0]);
+      assert.ok(document.activeElement === options[0]);
       await key("Escape");
-      assert.equal(page.row("payment_method").querySelector('[role="listbox"]'), null);
-      assert.equal(document.activeElement, page.row("payment_method").querySelector('button[aria-haspopup="listbox"]'));
+      assert.ok(page.row("payment_method").querySelector('[role="listbox"]') === null);
+      assert.ok(document.activeElement === page.row("payment_method").querySelector('button[aria-haspopup="listbox"]'));
       assert.equal(page.writes.length, 0);
       assert.ok(button(page.host, "Aceptar"), "the dossier stays open");
     } finally { await page.close(); }
@@ -131,14 +131,14 @@ describe("a choice row's list", () => {
     try {
       await openList(page, "category");
       await page.act(async () => { page.row("counterparty").dispatchEvent(new Event("pointerdown", { bubbles: true })); });
-      assert.equal(page.row("category").querySelector('[role="listbox"]'), null);
+      assert.ok(page.row("category").querySelector('[role="listbox"]') === null);
     } finally { await page.close(); }
   });
 
   test("a record whose 606 answers the server closes shows them as text, with no list", async () => {
     const page = await setup("fiscal", (dossier) => { dossier.declaration_editable = false; dossier.dgii = { form: "606", category: "02", payment_method: "01" }; });
     try {
-      for (const choice of ["category", "payment_method"]) assert.equal(page.row(choice).querySelector("button, select"), null, choice);
+      for (const choice of ["category", "payment_method"]) assert.ok(page.row(choice).querySelector("button, select") === null, choice);
       assert.match(page.row("category").textContent ?? "", /Gastos por trabajos/);
     } finally { await page.close(); }
   });

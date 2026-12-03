@@ -60,20 +60,20 @@ test("Ajustes is one window: sections change in place, Escape closes it, and foc
   assert.equal(dialogs().length, 1, "a section never stacks a second surface");
   assert.equal(button("Idioma de la app")!.getAttribute("aria-current"), "page");
   assert.equal(button("Apariencia")!.getAttribute("aria-current"), null);
-  assert.equal(document.querySelector('[data-testid="settings-pane-appearance"]'), null);
+  assert.ok(document.querySelector('[data-testid="settings-pane-appearance"]') === null);
   assert.ok(document.querySelector('[data-testid="settings-pane-language"]'));
   assert.equal(document.body.querySelectorAll("h3")[0]?.textContent, "Idioma de la app", "the pane is titled for its section");
 
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-  assert.equal(document.querySelector('[data-testid="settings-window"]'), null);
-  assert.equal(document.activeElement, anchor);
+  assert.ok(document.querySelector('[data-testid="settings-window"]') === null);
+  assert.ok(document.activeElement === anchor);
 });
 
 test("Comentarios opens the form straight away, its type picked inside it", async () => {
   const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
   const opened: string[] = [];
   const { act } = await mount((opener) => <ProfileMenu isOpen onClose={() => {}} onLogout={() => {}} onFeedback={(type) => opened.push(type)} anchorRef={{ current: opener }} />);
-  assert.equal(button("Reportar un error"), undefined, "the menu has no feedback submenu");
+  assert.ok(button("Reportar un error") === undefined, "the menu has no feedback submenu");
   await act(async () => button("Comentarios")!.click());
   assert.deepEqual(opened, ["general"]);
 });
@@ -107,7 +107,7 @@ test("the bell's held files open Ajustes on WhatsApp, straight on Archivos sin n
     return <ProfileMenu isOpen={false} heldFilesRequest={request} onClose={() => {}} onLogout={() => {}} anchorRef={{ current: opener }} />;
   }
   const { act } = await mount((opener) => <FromTheBell opener={opener} />);
-  assert.equal(document.querySelector('[data-testid="settings-window"]'), null, "nothing opens before the bell asks");
+  assert.ok(document.querySelector('[data-testid="settings-window"]') === null, "nothing opens before the bell asks");
 
   await act(async () => ask());
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
@@ -181,7 +181,7 @@ test("opened from the bell, Ajustes stops listing WhatsApp once its link check f
   await act(async () => ask());
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   assert.equal(dialogs().length, 1);
-  assert.equal(button("WhatsApp"), undefined, "the link check answered, and it lists no WhatsApp");
+  assert.ok(button("WhatsApp") === undefined, "the link check answered, and it lists no WhatsApp");
   assert.equal(button("Apariencia")!.getAttribute("aria-current"), "page");
 });
 

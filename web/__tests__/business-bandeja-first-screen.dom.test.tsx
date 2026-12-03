@@ -122,16 +122,16 @@ test("the Bandeja shows the reading notice and its button only while reading is 
   const on = await mountInbox(withReceiptReading(reading(true)));
   try {
     await on.settle(() => on.host.querySelector('[data-testid="reception-row"]') !== null);
-    assert.equal(on.host.querySelector('[data-testid="receipt-reading-notice"]'), null);
-    assert.equal(on.host.querySelector('[data-testid="receipt-reading-turn-on"]'), null);
-    assert.equal(on.host.querySelector('[role="switch"]'), null);
+    assert.ok(on.host.querySelector('[data-testid="receipt-reading-notice"]') === null);
+    assert.ok(on.host.querySelector('[data-testid="receipt-reading-turn-on"]') === null);
+    assert.ok(on.host.querySelector('[role="switch"]') === null);
   } finally { await on.close(); }
 
   const off = await mountInbox(withReceiptReading(reading(false)));
   try {
     await off.settle(() => off.host.querySelector('[data-testid="receipt-reading-notice"]') !== null);
     assert.ok(off.host.querySelector('[data-testid="receipt-reading-notice"] [data-testid="receipt-reading-turn-on"]'));
-    assert.equal(off.host.querySelector('[role="switch"]'), null);
+    assert.ok(off.host.querySelector('[role="switch"]') === null);
   } finally { await off.close(); }
 });
 
@@ -151,8 +151,8 @@ test("reading off is one compact notice under the views: its button turns readin
     assert.equal(off.host.textContent?.includes("Permiso de prueba"), false, "no consent paragraph stays on the page");
     const toggle = notice.querySelector<HTMLButtonElement>('[data-testid="receipt-reading-turn-on"]')!;
     assert.equal(toggle.textContent, "Activar lectura de documentos");
-    assert.equal(toggle.previousElementSibling, notice.querySelector("span"), "the button sits right beside the text");
-    assert.deepEqual([...notice.querySelectorAll("button")], [toggle], "the button is the notice's only control");
+    assert.ok(toggle.previousElementSibling === notice.querySelector("span"), "the button sits right beside the text");
+    assert.ok(notice.querySelectorAll("button").length === 1 && notice.querySelector("button") === toggle, "the button is the notice's only control");
     await off.act(async () => toggle.click());
     const consent = document.querySelector('[role="alertdialog"]')!;
     assert.equal(consent.querySelector("p")?.textContent, "Permiso de prueba");
@@ -193,11 +193,11 @@ test("a workspace refresh that lands while the turn-on is saving cannot undo the
     hold = new Promise<void>((resolve) => { releaseRefresh = resolve; });
     await page.act(async () => { answerSave(); await Promise.resolve(); });
     await page.act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-    assert.equal(notice(), null, "the saved setting shows while the workspace that follows the save is still loading");
+    assert.ok(notice() === null, "the saved setting shows while the workspace that follows the save is still loading");
     const saving = workspaceAnswers;
     await page.act(async () => { releaseRefresh(); });
     await page.settle(() => workspaceAnswers > saving);
-    assert.equal(notice(), null, "the workspace that follows the save agrees");
+    assert.ok(notice() === null, "the workspace that follows the save agrees");
     hold = null;
     enabled = false;
     const later = workspaceAnswers;
@@ -211,7 +211,7 @@ test("a reading setting that did not load claims nothing", async () => {
   const unknown = await mountInbox(withReceiptReading(null));
   try {
     await unknown.settle(() => unknown.host.querySelector('[role="tablist"]') !== null);
-    assert.equal(unknown.host.querySelector('[data-testid="receipt-reading-notice"]'), null);
+    assert.ok(unknown.host.querySelector('[data-testid="receipt-reading-notice"]') === null);
     assert.equal(unknown.host.textContent?.includes("sin leer"), false);
   } finally { await unknown.close(); }
 });
@@ -223,7 +223,7 @@ test("Bandeja shows one Agregar, no subhead or page duplicate, and Reception's v
     assert.equal([...page.host.querySelectorAll("p")].some((node) => ownText(node).includes(PHRASE)), false, "the counts live on the views, not in a subhead");
     const views = [...page.host.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]')];
     assert.deepEqual(views.map((view) => view.id), ["reception-tab-all", "reception-tab-attention", "reception-tab-listos", "reception-tab-eliminados"]);
-    assert.equal(document.querySelector('[data-testid="email-address"]'), null, "the receiving address lives in Negocio");
+    assert.ok(document.querySelector('[data-testid="email-address"]') === null, "the receiving address lives in Negocio");
     assert.equal(page.host.querySelectorAll('[data-testid="top-bar"] [data-testid="add-menu-header"] [data-testid="business-primary-upload"]').length, 1, "the top bar owns Agregar");
     assert.equal(page.host.querySelectorAll('[data-testid="reception-add"] [data-testid="business-primary-upload"]').length, 0, "the toolbar does not repeat it");
     assert.equal(page.host.querySelectorAll('[data-testid="business-primary-upload"]').length, 1, "Agregar is not duplicated");
@@ -291,9 +291,9 @@ test("Entendido hides the access line after a reload, and only for that person a
     assert.equal(banner()?.querySelector("button")?.textContent, "Entendido");
     await act(async () => { banner()?.querySelector("button")?.click(); });
     await act(async () => { await new Promise((done) => setTimeout(done, 300)); });
-    assert.equal(banner(), null);
+    assert.ok(banner() === null);
     await render("a", "one");
-    assert.equal(banner(), null);
+    assert.ok(banner() === null);
     await render("a", "two");
     assert.equal(banner()?.textContent?.includes("Ahora tienes acceso a Taller Brito"), true);
     await render("b", "one");

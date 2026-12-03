@@ -14,7 +14,7 @@ async function openSample(receiptId: string) {
 test("the sample's Datos fiscales shows a purchase's linked rows filled, and Montos says the Total adds up", async () => {
   const { page, fiscal, linked } = await openSample("rcpt-listo-imprenta");
   assert.deepEqual(linked, ["id_type", "paid_on", "services_amount", "itbis"]);
-  assert.equal(fiscal.querySelector("[data-restore-inherited]"), null, "nothing is held apart");
+  assert.ok(fiscal.querySelector("[data-restore-inherited]") === null, "nothing is held apart");
   assert.match(fiscal.querySelector('[data-field="services_amount"]')?.textContent ?? "", /4,000\.00/);
   assert.match(page.host.querySelector('[data-fact="amount"]')?.textContent ?? "", /4,720\.00/);
   assert.ok(page.host.querySelector('[data-fact="amount"] [data-status="ok"]'), "the Total check");

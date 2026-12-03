@@ -42,7 +42,7 @@ for (const documentType of ["recibo", "venta"] as const) {
     const amounts = montos(host);
     assert.deepEqual([...amounts.querySelectorAll("li[data-fact]")].map((row) => row.getAttribute("data-fact")), ["net_amount", "itbis", "legal_tip", "amount"]);
     assert.equal(amounts.querySelector('[data-testid="montos-currency"]')?.textContent, "DOP", "the currency is the heading's picker, as its ISO code");
-    assert.equal(host.querySelector('[data-testid="receipt-facts-comprobante"] [data-fact="itbis"]'), null);
+    assert.ok(host.querySelector('[data-testid="receipt-facts-comprobante"] [data-fact="itbis"]') === null);
     const formula = amounts.querySelector('[data-testid="row-status-net_amount"]')!;
     assert.equal(formula.getAttribute("aria-label"), "Calculado: Total − ITBIS − propina");
     assert.equal(formula.textContent, "ƒ", "a calculated subtotal says so in its status slot");
@@ -53,10 +53,10 @@ test("only a calculated subtotal gets the formula mark; no tip has the shorter f
   const base = await dossier(); base.facts.legal_tip = { state: "unknown", value: null, origin: null, verified: false, source_ids: [] };
   let host = await mount(<ReceiptRecordFacts dossier={base} accounts={[]} />);
   assert.equal(host.querySelector('[data-testid="row-status-net_amount"]')?.getAttribute("aria-label"), "Calculado: Total − ITBIS");
-  assert.equal(host.querySelector('[data-fact="legal_tip"]'), null);
+  assert.ok(host.querySelector('[data-fact="legal_tip"]') === null);
   await cleanup();
   host = await mount(<ReceiptRecordFacts dossier={{ ...base, net_amount: { amount: "1000.00", source: "read" } }} accounts={[]} />);
-  assert.equal(host.querySelector('[data-testid="row-status-net_amount"]'), null);
+  assert.ok(host.querySelector('[data-testid="row-status-net_amount"]') === null);
 });
 for (const language of ["es-419", "en"]) test(`${language} puts the warning on Total, and the server's difference is its words`, async () => {
   const base = await dossier(); base.amounts_check = { state: "difference", difference: "1.23" };
@@ -99,7 +99,7 @@ test("Total has no check the server did not make: unchecked, no state sent, or a
     ["a preview speaks of an unsaved edit", { ...base, amounts_check: { state: "adds_up" } }, preview],
   ] as const) {
     const host = await mount(<ReceiptRecordFacts dossier={record as BusinessDossier} accounts={[]} review={review} />);
-    assert.equal(host.querySelector('[data-testid="row-status-amount"]'), null, why);
+    assert.ok(host.querySelector('[data-testid="row-status-amount"]') === null, why);
     await cleanup();
   }
 });
@@ -112,7 +112,7 @@ test("the Total's check is the server's state alone: no amount on the page and n
   assert.equal(host.querySelector('[data-testid="row-status-amount"]')?.getAttribute("data-status"), "ok");
   await cleanup();
   host = await mount(<ReceiptRecordFacts dossier={{ ...base, review_flags: [...mismatch], amounts_check: { state: "unchecked" } } as BusinessDossier} accounts={[]} />);
-  assert.equal(host.querySelector('[data-testid="row-status-amount"]'), null);
+  assert.ok(host.querySelector('[data-testid="row-status-amount"]') === null);
   await cleanup();
   host = await mount(<ReceiptRecordFacts dossier={{ ...bare, review_flags: [], amounts_check: { state: "difference", difference: "4.50" } } as BusinessDossier} accounts={[]} />);
   assert.equal(host.querySelector('[data-testid="row-status-amount"]')?.getAttribute("aria-label"), "Diferencia 4.50");
@@ -153,12 +153,12 @@ for (const amount of ["181.00", "200.00"]) test(`Fiscal explicitly overriding IT
   const host = await mount(<FiscalDeclarationEditor dossier={base} fields={fields} disabled={false} reviewFiscal={async (_, __, input) => { writes.push(input); return base; }} onChanged={noop} onBusy={noop} onDirty={noop} />);
   assert.equal(sourceLabel(host, "goods_amount"), "Sale del subtotal");
   assert.ok(host.querySelector('[data-inherited="paid_on"]'));
-  assert.equal(host.querySelector('[data-inherited="modified_ncf"]'), null);
+  assert.ok(host.querySelector('[data-inherited="modified_ncf"]') === null);
   await open(host, "itbis");
   const input = host.querySelector<HTMLInputElement>('input[data-testid="fiscal-declaration-itbis"]')!;
   assert.ok(input);
   await act(async () => { input.setSelectionRange(0, input.value.length); input.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: amount, bubbles: true, cancelable: true })); });
-  assert.equal(host.querySelector('[data-inherited="itbis"]'), null);
+  assert.ok(host.querySelector('[data-inherited="itbis"]') === null);
   assert.ok(host.querySelector('[data-restore-inherited="itbis"]'));
   await save(host, "itbis");
   assert.equal(writes.length, 1);
@@ -252,7 +252,7 @@ test("Restaurar on an unsaved edit shows the server's linked value and preserves
   await act(async () => view.restore("paid_on")!.click());
   assert.equal(view.read("paid_on"), "15 Nov 2026");
   assert.ok(view.linked("paid_on"));
-  assert.equal(view.restore("paid_on"), null);
+  assert.ok(view.restore("paid_on") === null);
   assert.equal(view.read("modified_ncf"), "E310000000099");
 
   assert.equal(view.writes.length, 1);
@@ -282,9 +282,9 @@ test("the edited row can restore until its save is in flight", async () => {
   await view.open("paid_on");
   await type(view.date, "18/11/2026");
   assert.equal(view.restore("paid_on")!.disabled, false, "an unsaved edit and its preview do not disable its restore");
-  assert.equal(view.restore("goods_amount"), null, "restore cannot switch away from the open row");
+  assert.ok(view.restore("goods_amount") === null, "restore cannot switch away from the open row");
   await view.save("paid_on");
-  assert.equal(view.restore("paid_on"), null, "restore is unavailable while the save is in flight");
+  assert.ok(view.restore("paid_on") === null, "restore is unavailable while the save is in flight");
   assert.equal(view.date.disabled, true);
   assert.equal(control(view.host, "paid_on", 'button[aria-label^="Cancelar ·"]').disabled, true);
   await act(async () => release());
@@ -317,7 +317,7 @@ test("typing one side holds apart every field the server pairs with it, also aft
   await view.open("services_amount");
   await view.enter("services_amount", "600");
   assert.ok(view.restore("services_amount"));
-  assert.equal(view.linked("goods_amount"), null, "goods is held apart with services");
+  assert.ok(view.linked("goods_amount") === null, "goods is held apart with services");
   assert.equal(view.read("goods_amount"), "1,000.00", "and keeps the value it showed");
   await view.save("services_amount");
   assert.deepEqual(view.writes[1].montos?.override_inherited?.toSorted(), ["goods_amount", "services_amount"]);
@@ -337,9 +337,9 @@ test("Restaurar to an empty date source clears invalid typed text and leaves no 
   await type(view.date, "99/99/2026");
   assert.equal(view.date.value, "99/99/2026");
   await act(async () => view.restore("paid_on")!.click());
-  assert.equal(view.date, null);
+  assert.ok(view.date === null);
   assert.equal(view.writes.length, 1);
-  assert.equal(view.host.querySelector('[role="alert"]'), null);
+  assert.ok(view.host.querySelector('[role="alert"]') === null);
   assert.equal(view.writes[0].declaration.paid_on, null);
   assert.deepEqual(view.writes[0].montos, { restore_inherited: ["paid_on"] });
 });
@@ -352,7 +352,7 @@ test("cancelling a row clears text that never became a value, and the tab offers
   base.facts.kind = { state: "unknown", value: null, origin: null, verified: false, source_ids: [] };
   const both: DgiiFields = { "606": [{ name: "paid_on", label: "", kind: "date", options: [] }], "607": [{ name: "paid_on", label: "", kind: "date", options: [] }] };
   const host = await mount(<FiscalDeclarationEditor dossier={base} fields={both} disabled={false} reviewFiscal={async () => base} onChanged={noop} onBusy={noop} onDirty={noop} />);
-  assert.equal(host.querySelector('[data-fact="form"]'), null);
+  assert.ok(host.querySelector('[data-fact="form"]') === null);
   await open(host, "paid_on");
   await type(host.querySelector<HTMLInputElement>("#fiscal-declaration-paid_on")!, "99/99/2026");
   await cancel(host, "paid_on");
@@ -368,7 +368,7 @@ test("Montos has no provenance words or tax warning text, and edited net has no 
   base.review_flags = [{ code: "itbis_high", field: "itbis", confirm: false }];
   const host = await mount(<ReceiptRecordFacts dossier={{ ...base, net_amount: { amount: "1000.00", source: "edited" } }} accounts={[]} />);
   const block = host.querySelector('[data-testid="receipt-facts-montos"]')!;
-  assert.equal(block.querySelector("[data-origin], [data-doubtful], [data-testid=itbis-high], [data-testid=amount-calculated]"), null);
+  assert.ok(block.querySelector("[data-origin], [data-doubtful], [data-testid=itbis-high], [data-testid=amount-calculated]") === null);
   assert.doesNotMatch(block.textContent!, /revisor|revisar/);
 });
 
@@ -414,9 +414,9 @@ test("a linked field shows its link icon only while it holds a value", async () 
   const host = await mount(<FiscalDeclarationEditor dossier={linked} fields={montos} disabled={false} reviewFiscal={async () => linked} onChanged={noop} onBusy={noop} onDirty={noop} />);
   assert.ok(host.querySelector('[data-inherited="goods_amount"]'));
   assert.ok(row(host, "services_amount"));
-  assert.equal(host.querySelector('[data-inherited="services_amount"]'), null);
-  assert.equal(host.querySelector('[data-restore-inherited="services_amount"]'), null);
-  assert.equal(host.querySelector('[data-fact="legal_tip"]'), null, "Montos owns a purchase's tip");
+  assert.ok(host.querySelector('[data-inherited="services_amount"]') === null);
+  assert.ok(host.querySelector('[data-restore-inherited="services_amount"]') === null);
+  assert.ok(host.querySelector('[data-fact="legal_tip"]') === null, "Montos owns a purchase's tip");
 });
 
 for (const currency of ["DOP", "USD", "EUR", null]) test(`Montos names ${currency ?? "missing currency"} once and rows contain only numbers`, async () => {

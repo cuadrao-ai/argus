@@ -109,7 +109,7 @@ test("clear: the server's yes shows the one-line note beside an enabled Eliminar
   assert.ok(text().includes(spanish.settings.profile.delete_account_note));
   const remove = button(spanish.settings.profile.delete_account);
   assert.ok(remove && !remove.disabled);
-  assert.equal(document.querySelector('[data-testid="account-deletion-pending"]'), null);
+  assert.ok(document.querySelector('[data-testid="account-deletion-pending"]') === null);
   assert.equal(text().includes("Zona de peligro"), false);
   const security = document.querySelector<HTMLAnchorElement>('a[href="/account/security"]');
   assert.ok(security?.textContent?.includes(spanish.settings.data.security), "the whole Seguridad row is the link");
@@ -126,7 +126,7 @@ for (const count of [1, 3, 8]) {
     assert.equal(text().includes(spanish.settings.profile.delete_account_note), false);
     assert.equal(ownedRows().length, Math.min(count, 3));
     assert.equal(Boolean(button(`Ver los ${count} negocios`)), count > 3);
-    assert.equal(button(copy.request_support), undefined, "transfer and close exist, so no support request");
+    assert.ok(button(copy.request_support) === undefined, "transfer and close exist, so no support request");
   });
 }
 
@@ -167,28 +167,28 @@ test("lifecycle off: Solicitar eliminación files the support request and says s
   await settle(act);
   assert.deepEqual(calls.filter((call) => call.path.endsWith("/account/deletion/request")).map((call) => call.method), ["POST"]);
   assert.equal(calls.some((call) => call.path.endsWith("/account/delete")), false, "nothing is deleted");
-  assert.equal(button(copy.request_support), undefined);
+  assert.ok(button(copy.request_support) === undefined);
   assert.ok(text().includes(copy.requested));
 });
 
 test("confirmation: in the pane, Cancelar has focus, and both buttons share one size", async () => {
   const act = await openCuenta();
   await act(async () => button(spanish.settings.profile.delete_account)!.click());
-  assert.equal(document.querySelector('[role="dialog"][aria-modal="true"] [role="dialog"]'), null, "no alert over the window");
+  assert.ok(document.querySelector('[role="dialog"][aria-modal="true"] [role="dialog"]') === null, "no alert over the window");
   assert.ok(text().includes(copy.body));
   assert.ok(text().includes(copy.signs_out_now));
   assert.ok(text().includes(copy.finishes_later));
   assert.equal(text().includes("correo"), false, "no email promise");
-  assert.equal(document.querySelector("input"), null, "no typed confirmation");
+  assert.ok(document.querySelector("input") === null, "no typed confirmation");
   const cancel = button(spanish.common.cancel)!;
-  assert.equal(document.activeElement, cancel);
+  assert.ok(document.activeElement === cancel);
   const pair = cancel.parentElement!;
   assert.match(pair.className, /grid-cols-2/);
   assert.equal(pair.children.length, 2);
   assert.ok(document.querySelector('[data-testid="settings-window-back"]'), "the header has the arrow back");
   await act(async () => cancel.click());
   assert.ok(text().includes(spanish.settings.profile.delete_account_note), "Cancelar returns to Cuenta");
-  assert.equal(document.activeElement, button(spanish.settings.profile.delete_account));
+  assert.ok(document.activeElement === button(spanish.settings.profile.delete_account));
 });
 
 test("confirming runs the existing deletion and keeps its in-progress answer", async () => {
@@ -200,8 +200,8 @@ test("confirming runs the existing deletion and keeps its in-progress answer", a
   assert.deepEqual(calls.filter((call) => call.path.endsWith("/account/delete")).map((call) => call.method), ["POST"]);
   assert.equal(deleted, 1, "the session ends on the result");
   assert.ok(text().includes(copy.in_progress));
-  assert.equal(document.querySelector('[data-testid="settings-window-back"]'), null, "nothing to go back to");
-  assert.equal(button(spanish.common.cancel), undefined);
+  assert.ok(document.querySelector('[data-testid="settings-window-back"]') === null, "nothing to go back to");
+  assert.ok(button(spanish.common.cancel) === undefined);
 });
 
 test("Ajustes lists one Cuenta section; Cerrar sesión signs out and closing after a deletion only cleans up", async () => {
@@ -212,8 +212,8 @@ test("Ajustes lists one Cuenta section; Cerrar sesión signs out and closing aft
   const act = await mount(<ProfileMenu isOpen onClose={() => {}} onLogout={(options) => logouts.push(options)} anchorRef={{ current: anchor }} />);
   await act(async () => button("Ajustes")!.click());
   await settle(act);
-  assert.equal(document.querySelector('[data-testid="settings-nav-security"]'), null);
-  assert.equal(document.querySelector('[data-testid="settings-nav-delete-account"]'), null);
+  assert.ok(document.querySelector('[data-testid="settings-nav-security"]') === null);
+  assert.ok(document.querySelector('[data-testid="settings-nav-delete-account"]') === null);
   assert.equal(calls.filter((call) => call.path.endsWith("/account/deletion")).length, 0, "nothing is read before Cuenta opens");
   await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="settings-nav-account"]')!.click());
   await settle(act);
@@ -239,7 +239,7 @@ test("Cerrar sesión in Cuenta is the existing sign-out", async () => {
   assert.ok(text().includes("Ana Morel") && text().includes("ana@example.test"));
   await act(async () => button(spanish.settings.logout)!.click());
   assert.deepEqual(logouts, [undefined]);
-  assert.equal(document.querySelector('[data-testid="settings-window"]'), null, "Ajustes closes as it signs out");
+  assert.ok(document.querySelector('[data-testid="settings-window"]') === null, "Ajustes closes as it signs out");
 });
 
 test("a check that could not run shows its reference and Reintentar, never Eliminar cuenta", async () => {
@@ -300,7 +300,7 @@ for (const width of [390, 800, 1280]) {
 
         const pane = () => document.querySelector<HTMLElement>('[data-testid="settings-pane-account"]');
         const surface = pane()!.closest<HTMLElement>('[role="dialog"]')!;
-        assert.equal(surface.querySelector('[data-testid="settings-window-back"]'), null, "no arrow back into Ajustes");
+        assert.ok(surface.querySelector('[data-testid="settings-window-back"]') === null, "no arrow back into Ajustes");
         for (const row of document.querySelectorAll<HTMLButtonElement>("[data-settings-row]")) await act(async () => row.click());
         assert.ok(pane() && text().includes(expected.copy), "no section row replaces the answer");
 
@@ -309,7 +309,7 @@ for (const width of [390, 800, 1280]) {
           else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         });
         assert.deepEqual(logouts, expected.closed, "the window's cleanup, once, with no second sign-out");
-        if (outcome === "requested") assert.equal(document.querySelector('[data-testid="settings-window"]'), null, "Ajustes closes");
+        if (outcome === "requested") assert.ok(document.querySelector('[data-testid="settings-window"]') === null, "Ajustes closes");
         else assert.ok(pane() && text().includes(expected.copy), "never back to the Ajustes list");
       });
     }

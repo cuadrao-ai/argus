@@ -265,10 +265,10 @@ test("keyboard full window returns to the same well or toolbar control", async (
   try {
     await env.key("f");
     await env.key("Escape");
-    assert.equal(document.activeElement, env.well());
+    assert.ok(document.activeElement === env.well());
     await env.key("f", env.button("Girar a la derecha"));
     await env.key("Escape");
-    assert.equal(document.activeElement, env.button("Girar a la derecha"));
+    assert.ok(document.activeElement === env.button("Girar a la derecha"));
   } finally { await env.cleanup(); }
 });
 
@@ -282,14 +282,14 @@ test("full window overlay traps focus, shows a real toolbar tooltip, and restore
     assert.equal(document.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
     const original = dialog.querySelector<HTMLAnchorElement>('a[aria-label="Abrir original"]')!;
     await env.act(async () => { original.focus(); original.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
-    assert.equal(document.activeElement, env.well());
+    assert.ok(document.activeElement === env.well());
     await env.act(async () => { env.button("Girar a la derecha").dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 350)); });
     const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]');
     assert.ok(tooltip?.textContent?.includes("Girar a la derecha (R)"));
     assert.equal(tooltip?.style.visibility, "visible");
     assert.equal(tooltip?.style.zIndex, "9999");
     await env.key("Escape");
-    assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.equal(document.activeElement, env.button("Pantalla completa"));
+    assert.ok(document.querySelector('[role="dialog"]') === null);
+    assert.ok(document.activeElement === env.button("Pantalla completa"));
   } finally { await env.cleanup(); }
 });

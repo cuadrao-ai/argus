@@ -37,11 +37,11 @@ describe("the Overview's two totals", () => {
     const overview: BusinessOverview = { from: "2026-10-01", to: "2026-10-31", today: "2026-10-13", totals: [{ currency: "DOP", amount: "5000.00", count: 3 }], fiscal_totals: [{ currency: "DOP", amount: "3500.00", count: 2 }], without_fiscal_totals: [{ currency: "DOP", amount: "1500.00", count: 1 }], last_received_at: null, last_confirmed_at: null, outside_period_count: 0, outside_period_latest_on: null };
     const value = { source: { mode: "fixture" }, records: { overview, inbox: [], notes: [], workspace: null, error: false, notesError: false, notesTruncated: false }, panel: { kind: "overview" }, period: { key: "this_month", from: "2026-10-01", to: null }, setPeriod: () => undefined, openPanel: () => undefined, actions: { starterEntries: [], create: [] }, chosen: null } as unknown as BusinessContextValue;
     await env.act(async () => { env.root.render(<env.I18nextProvider i18n={env.i18n}><BusinessContext.Provider value={value}><BusinessOverviewPanel /></BusinessContext.Provider></env.I18nextProvider>); });
-    assert.equal(env.host.querySelector('[data-testid="overview-real-expenses"]'), null);
-    assert.equal(env.host.querySelector('[data-testid="overview-fiscal-expenses"]'), null);
+    assert.ok(env.host.querySelector('[data-testid="overview-real-expenses"]') === null);
+    assert.ok(env.host.querySelector('[data-testid="overview-fiscal-expenses"]') === null);
     assert.ok(env.host.querySelector('section[aria-labelledby="business-overview-title"]'), "the Inicio region renders");
-    assert.equal(env.host.querySelector('[data-testid="inicio-por-revisar"]'), null, "the old review card is gone");
-    assert.equal(env.host.querySelector('[data-testid="month-close-task-review"]'), null, "nothing to review adds no checklist line");
+    assert.ok(env.host.querySelector('[data-testid="inicio-por-revisar"]') === null, "the old review card is gone");
+    assert.ok(env.host.querySelector('[data-testid="month-close-task-review"]') === null, "nothing to review adds no checklist line");
     assert.equal(/Revisa 0 |0 por revisar/.test(env.host.textContent ?? ""), false);
     await env.act(async () => env.root.unmount());
   });
@@ -119,7 +119,7 @@ describe("the receipt page's marks card", () => {
   for (const answer of [null, true, false]) {
     test(`a personal sale with an NCF has no 606 block with answer ${answer}`, async () => {
       const page = await mountCard(dossier({ document_type: "venta", fiscal_question_applies: false, fiscal_inclusion_available: true }, true, true, answer), "accountant");
-      assert.equal(page.host.querySelector('[data-testid="receipt-606"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="receipt-606"]') === null);
       assert.equal(page.toggle().getAttribute("aria-checked"), "true");
       await page.act(async () => page.root.unmount());
     });
@@ -130,7 +130,7 @@ describe("the receipt page's marks card", () => {
     assert.equal(page.toggle().getAttribute("role"), "switch");
     assert.equal(page.toggle().getAttribute("aria-label"), "Personal");
     assert.equal(page.toggle().getAttribute("aria-checked"), "false");
-    assert.equal(page.host.querySelector('[data-testid="receipt-606"]'), null, "nothing to decide without a fiscal number");
+    assert.ok(page.host.querySelector('[data-testid="receipt-606"]') === null, "nothing to decide without a fiscal number");
     await page.act(async () => { page.toggle().click(); });
     await page.settle();
     assert.deepEqual(page.calls, ["mark:true:3"]);
@@ -139,8 +139,8 @@ describe("the receipt page's marks card", () => {
     await page.act(async () => page.root.unmount());
     const pending = await mountCard(dossier({}, true, true, null), "owner");
     assert.equal(pending.host.querySelector('[data-testid="receipt-606-state"]')?.textContent, "Pendiente del contador");
-    assert.equal(pending.host.querySelector('[data-testid="personal-marked-dot"]'), null, "the owner's own mark");
-    assert.equal(pending.host.querySelector('[data-testid="receipt-606-yes"]'), null, "the owner never answers");
+    assert.ok(pending.host.querySelector('[data-testid="personal-marked-dot"]') === null, "the owner's own mark");
+    assert.ok(pending.host.querySelector('[data-testid="receipt-606-yes"]') === null, "the owner never answers");
     assert.equal(pending.toggle().getAttribute("aria-checked"), "true");
     await pending.act(async () => { pending.toggle().click(); });
     await pending.settle();
@@ -223,7 +223,7 @@ describe("the receipt page's marks card", () => {
   test("an accepted record gives a prepare-only person no Personal control, on the card or in Más", async () => {
     const accepted = dossier({ facts_editable: false }, false, true, null, "accountant");
     const card = await mountCard(accepted, "accountant");
-    assert.equal(card.host.querySelector('[data-testid="receipt-mark-personal"]'), null);
+    assert.ok(card.host.querySelector('[data-testid="receipt-mark-personal"]') === null);
     await card.act(async () => card.root.unmount());
     const menu = await mountCard(accepted, "accountant", { bare: true });
     assert.equal(menu.host.querySelector<HTMLButtonElement>('[data-testid="receipt-mark-personal"]')?.disabled, true);
@@ -232,8 +232,8 @@ describe("the receipt page's marks card", () => {
 
   test("a read-only grant has no control", async () => {
     const page = await mountCard(dossier({ capabilities: ["read"], facts_editable: false } as Partial<BusinessDossier>, true, true, null, "accountant"), "accountant");
-    assert.equal(page.host.querySelector('[data-testid="receipt-mark-personal"]'), null);
-    assert.equal(page.host.querySelector('[data-testid="receipt-606-yes"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="receipt-mark-personal"]') === null);
+    assert.ok(page.host.querySelector('[data-testid="receipt-606-yes"]') === null);
     await page.act(async () => page.root.unmount());
   });
 
@@ -253,20 +253,20 @@ describe("the receipt page's marks card", () => {
     await page.act(async () => page.root.unmount());
     const answered = await mountCard(dossier({}, true, true, false), "accountant");
     assert.equal(answered.host.querySelector('[data-testid="receipt-606-state"]')?.textContent, "Fuera del 606 por Lía");
-    assert.equal(answered.host.querySelector('[data-testid="receipt-606-yes"]'), null);
+    assert.ok(answered.host.querySelector('[data-testid="receipt-606-yes"]') === null);
     await answered.act(async () => answered.root.unmount());
     const notPersonal = await mountCard(dossier({}, false, true, null), "accountant");
-    assert.equal(notPersonal.host.querySelector('[data-testid="receipt-606"]'), null);
+    assert.ok(notPersonal.host.querySelector('[data-testid="receipt-606"]') === null);
     await notPersonal.act(async () => notPersonal.root.unmount());
   });
 
   test("the 606 question shows only when the server says the caller may answer it, whatever the role reads like", async () => {
     const refused = await mountCard(dossier({ fiscal_inclusion_available: false }, true, true, null), "accountant");
-    assert.equal(refused.host.querySelector('[data-testid="receipt-606-yes"]'), null, "a prepare-holder the server does not let answer gets no buttons");
+    assert.ok(refused.host.querySelector('[data-testid="receipt-606-yes"]') === null, "a prepare-holder the server does not let answer gets no buttons");
     assert.equal(refused.host.querySelector('[data-testid="receipt-606-state"]')?.textContent, "Pendiente del contador");
     await refused.act(async () => refused.root.unmount());
     const older = await mountCard(dossier({}, true, true, null), "accountant");
-    assert.equal(older.host.querySelector('[data-testid="receipt-606-yes"]'), null, "a server that sends no flag answers no");
+    assert.ok(older.host.querySelector('[data-testid="receipt-606-yes"]') === null, "a server that sends no flag answers no");
     await older.act(async () => older.root.unmount());
   });
 
@@ -282,8 +282,8 @@ describe("the receipt page's marks card", () => {
       assert.ok(personal.className.includes("min-h-11"));
       assert.equal(personal.firstElementChild?.tagName.toLowerCase(), "svg");
       assert.equal(personal.lastElementChild?.getAttribute("data-switch-indicator"), "off", "the switch sits on the right");
-      assert.equal(personal.querySelector('[role="switch"], button'), null, "the row is the one control");
-      assert.equal(page.host.querySelector('[data-testid="record-marks"]'), null, "rows only, no chips");
+      assert.ok(personal.querySelector('[role="switch"], button') === null, "the row is the one control");
+      assert.ok(page.host.querySelector('[data-testid="record-marks"]') === null, "rows only, no chips");
       await page.act(async () => { (personal.querySelector("span span") as HTMLElement).click(); });
       await page.settle();
       assert.deepEqual(page.calls, ["mark:true:3"]);
@@ -298,10 +298,10 @@ describe("the receipt page's marks card", () => {
 
     test("Incluir en el 606 shows only under Personal on, when the question applies; null and false show off, true shows on, with no other words", async () => {
       const off = await mountCard(dossier({ fiscal_inclusion_available: true }, false, true), "accountant", { bare: true });
-      assert.equal(row606(off.host), null, "Personal off: no 606 row");
+      assert.ok(row606(off.host) === null, "Personal off: no 606 row");
       await off.act(async () => off.root.unmount());
       const sale = await mountCard(dossier({ document_type: "venta", fiscal_question_applies: false, fiscal_inclusion_available: true }, true, true, null), "accountant", { bare: true });
-      assert.equal(row606(sale.host), null, "the question does not apply: no 606 row");
+      assert.ok(row606(sale.host) === null, "the question does not apply: no 606 row");
       await sale.act(async () => sale.root.unmount());
       for (const [answer, shown] of [[null, "false"], [false, "false"], [true, "true"]] as const) {
         const page = await mountCard(dossier({ fiscal_inclusion_available: true }, true, true, answer), "accountant", { bare: true });
@@ -310,7 +310,7 @@ describe("the receipt page's marks card", () => {
         assert.equal(row.getAttribute("role"), "menuitemcheckbox");
         assert.equal(row.getAttribute("aria-checked"), shown, `answer ${answer}`);
         assert.equal(row.textContent, "Incluir en el 606");
-        assert.equal(row.previousElementSibling, page.toggle(), "right under Personal");
+        assert.ok(row.previousElementSibling === page.toggle(), "right under Personal");
         assert.ok(row.className.includes("min-h-11") && row.firstElementChild?.tagName.toLowerCase() === "svg");
         assert.ok(!/Pendiente del contador|Esperando al contable|Sin responder|¿/.test(page.host.textContent ?? ""), page.host.textContent ?? "");
         await page.act(async () => page.root.unmount());
@@ -393,8 +393,8 @@ describe("the review page's fiscal details", () => {
       const row = section.querySelector('[data-fact="fiscal_number"]')!;
       assert.equal(row.firstElementChild?.textContent, "NCF");
       assert.equal(row.querySelector("[data-row-value]")?.textContent, "Sin comprobante fiscal");
-      assert.equal(section.querySelector('[data-fact="ncf"]'), null);
-      assert.equal(section.querySelector('[data-fact="ecf"]'), null);
+      assert.ok(section.querySelector('[data-fact="ncf"]') === null);
+      assert.ok(section.querySelector('[data-fact="ecf"]') === null);
       assert.ok(!/No registrado|Sin registrar|Not recorded/.test(section.textContent ?? ""));
       await env.act(async () => env.root.unmount());
     }
@@ -405,7 +405,7 @@ describe("the review page's fiscal details", () => {
     assert.equal(english.host.querySelector('[data-fact="fiscal_number"] [data-row-value]')?.textContent, "No fiscal receipt number");
     await english.act(async () => english.root.unmount());
     const withNcf = await facts({ rnc: unknown, ncf: { state: "known", value: "B0100000001", origin: "extracted", verified: false, source_ids: ["s"] }, ecf: unknown, itbis: unknown });
-    assert.equal(withNcf.host.querySelector('[data-fact="ncf"]'), null);
+    assert.ok(withNcf.host.querySelector('[data-fact="ncf"]') === null);
     assert.equal(withNcf.host.querySelector('[data-fact="fiscal_number"] [data-row-value]')?.textContent, "B0100000001");
     // A number the read suggested says so in the row's status slot.
     assert.equal(withNcf.host.querySelector('[data-testid="row-status-fiscal_number"]')?.getAttribute("data-status"), "reading");
@@ -427,7 +427,7 @@ describe("one owner for the marks", () => {
       const server = { personal: item.personal, personal_marked_by: item.by ? { display_name: item.by, email: null, shown_as: "name" } : null, fiscal_value: "ncf" as const, include_606: null };
       const env = await setup();
       await env.act(async () => { env.root.render(<env.I18nextProvider i18n={env.i18n}><BusinessContext.Provider value={owner}><ReceiptMarksCard dossier={{ draft_id: "d-1", version: 3, capabilities: ["read", "prepare"], history: [], facts: { business_share: { state: "unknown", value: null, origin: null, verified: false, source_ids: [] }, fiscal: null }, ...server } as unknown as BusinessDossier} onChanged={() => undefined} /></BusinessContext.Provider></env.I18nextProvider>); });
-      assert.equal(env.host.querySelector("[data-mark]"), null, item.name);
+      assert.ok(env.host.querySelector("[data-mark]") === null, item.name);
       assert.equal(env.host.textContent?.includes("Marcado por"), false, `${item.name}: no Marcado por`);
       await env.act(async () => env.root.unmount());
     }
@@ -462,7 +462,7 @@ describe("the server states what the browser used to guess", () => {
     // A read that creates the record leaves the 606 open: no 606 row, never "Sin registrar".
     const created = { ...revision, version: 1, before: null, after: { ...base, fiscal: fiscal(unknown) } };
     await env.act(async () => { env.root.render(<env.I18nextProvider i18n={env.i18n}><ReceiptHistory history={[created] as never} accounts={[]} /></env.I18nextProvider>); });
-    assert.equal(env.host.querySelector('[data-testid="history-606"]'), null);
+    assert.ok(env.host.querySelector('[data-testid="history-606"]') === null);
     assert.ok(!(env.host.textContent ?? "").includes("Incluir en 606"));
     await env.act(async () => env.root.unmount());
   });

@@ -165,7 +165,7 @@ test("when the server says the Business needs a name, the form shows the same li
  const sent=serve({send:()=>Response.json({code:"business_name_required"},{status:409})});
  const page=await mountForm();
  try{
-  expect(document.querySelector('form [role="alert"]')).toBeNull();
+  expect(document.querySelector('form [role="alert"]') === null).toBe(true);
   await page.typeEmail(0,"persona@example.test");await page.submit();
   await page.settle(()=>document.querySelector('form [role="alert"]')!==null);
   expect([...document.querySelectorAll('form [role="alert"]')].map(item=>item.textContent)).toEqual([copy.name_required]);
@@ -190,7 +190,7 @@ test("a failed send keeps the draft, shows its reference and retries the same co
   await page.submit();
   await page.settle(()=>page.button(copy.batch_done)!==undefined);
   expect(sent[1]![0]!.command_key).toBe(sent[0]![0]!.command_key);
-  expect(document.querySelector('form [role="alert"]')).toBeNull();
+  expect(document.querySelector('form [role="alert"]') === null).toBe(true);
  }finally{await page.unmount();}
 });
 
@@ -214,7 +214,7 @@ for(const language of ["en","es-419"] as const){
    expect(page.sendButton().disabled).toBe(true);
    expect(page.sendButton().textContent).toBe(translations.workspace_setup_preview.batch_retry);
    expect(page.emails().every(field=>field.disabled)).toBe(true);
-   expect(document.querySelector('[data-recipient-email][aria-invalid="true"]')).toBeNull();
+   expect(document.querySelector('[data-recipient-email][aria-invalid="true"]') === null).toBe(true);
    expect(document.body.textContent).toContain(translations.workspace_setup_preview.batch_unavailable);
    expect(document.body.textContent).not.toContain(translations.workspace_setup_preview.batch_send_error);
    expect(document.body.textContent).not.toContain("Untranslated server detail");
@@ -384,7 +384,7 @@ test.each(["revoked","expired"])("a %s replay is a row error, never a sent invit
   await page.typeEmail(0,"replay@example.test");await page.submit();
   await page.settle(()=>document.querySelector('li [role="alert"]')!==null);
   expect(document.body.textContent).not.toContain(copy.batch_sent_pending);
-  expect(page.button(copy.batch_done)).toBeUndefined();
+  expect(page.button(copy.batch_done) === undefined).toBe(true);
  }finally{await page.unmount();}
 });
 
@@ -429,7 +429,7 @@ test.each(["Business invitation", "design-workspace invitation"])("%s fits its c
       assertDialogSheetFit();
       if (surface === "Business invitation") {
         const submit = document.querySelector<HTMLButtonElement>('.argus-sheet-footer button[type="submit"]');
-        expect(submit?.form).toBe(document.querySelector("form"));
+        expect(submit?.form === document.querySelector("form")).toBe(true);
       }
     } finally { await page.unmount(); }
   } finally { viewport.setViewport({ width: 1280, height: 900 }); }
@@ -444,7 +444,7 @@ test.each([1440,390])("the add action stays left-aligned directly below the last
    const add=page.button(copy.batch_add_short)!;
    const list=document.querySelector("form ul")!;
    expect(list.children).toHaveLength(count);
-   expect(list.nextElementSibling).toBe(add.parentElement);
+   expect(list.nextElementSibling === add.parentElement).toBe(true);
    expect(add.parentElement?.className).toBe("flex justify-start");
    expect(add.classList.contains("-ml-1")).toBe(true);
    expect(add.classList.contains("justify-self-end")).toBe(false);
@@ -475,10 +475,10 @@ test("dismissing send results refreshes the open Acceso list, whichever door ope
  const page=await render(close=><BusinessContext.Provider value={context}><Access/><Form onClose={close}/></BusinessContext.Provider>);
  try{
   await page.settle(()=>page.host.textContent?.includes("miembro@example.test")===true);
-  expect(page.host.querySelector("details")).toBeNull();
+  expect(page.host.querySelector("details") === null).toBe(true);
   await page.typeEmail(0,"nueva@example.test");await page.submit();
   expect(document.body.textContent).toContain(copy.batch_sent_pending);
-  expect(page.host.querySelector("details")).toBeNull();
+  expect(page.host.querySelector("details") === null).toBe(true);
   await page.click(page.button(copy.batch_done));
   await page.settle(()=>page.host.querySelector("details")!==null);
   expect(page.host.querySelector("details")?.textContent).toContain("nueva@example.test");
@@ -526,19 +526,19 @@ test("the live Business menu opens the dialog and stays on the current screen",a
 test("the menu offers no invitation without the manage permission",async()=>{
  serve();
  const page=await mountWorkspace(["read"],true);
- try{expect(page.button(copy.batch_title)).toBeUndefined();}finally{await page.unmount();}
+ try{expect(page.button(copy.batch_title) === undefined).toBe(true);}finally{await page.unmount();}
 });
 
 test("the menu offers no invitation when capability is false",async()=>{
  serve();
  const page=await mountWorkspace(OWNER,false);
- try{expect(page.button(copy.batch_title)).toBeUndefined();}finally{await page.unmount();}
+ try{expect(page.button(copy.batch_title) === undefined).toBe(true);}finally{await page.unmount();}
 });
 
 test("the menu offers no invitation while capability is loading",async()=>{
  serve();
  const page=await mountWorkspace(OWNER,false);
- try{expect(page.button(copy.batch_title)).toBeUndefined();}finally{await page.unmount();}
+ try{expect(page.button(copy.batch_title) === undefined).toBe(true);}finally{await page.unmount();}
 });
 
 test("manage and capability true enables the invitation menu entry",async()=>{

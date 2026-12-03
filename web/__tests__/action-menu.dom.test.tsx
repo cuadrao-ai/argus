@@ -31,9 +31,9 @@ test("items that arrive while the menu is open keep focus on the item it was on,
     const focused = document.activeElement;
     assert.equal(focused?.textContent, "Ver correos");
     await act(async () => root.render(<Menu actions={[exportAll, emails]} />));
-    assert.equal(document.activeElement, focused, "the same item keeps focus");
+    assert.ok(document.activeElement === focused, "the same item keeps focus");
     await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    assert.equal(host.querySelector('[role="menu"]'), null);
+    assert.ok(host.querySelector('[role="menu"]') === null);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -50,10 +50,10 @@ test("a menu left with no item closes and stays closed when an item returns", as
     await act(async () => trigger.click());
     assert.ok(document.querySelector('[role="menu"]'));
     await act(async () => root.render(<Menu actions={[]} />));
-    assert.equal(document.querySelector('[role="menu"]'), null);
-    assert.equal(document.activeElement, trigger, "focus returns to the trigger");
+    assert.ok(document.querySelector('[role="menu"]') === null);
+    assert.ok(document.activeElement === trigger, "focus returns to the trigger");
     await act(async () => root.render(<Menu actions={[exportAll]} />));
-    assert.equal(document.querySelector('[role="menu"]'), null, "no orphan menu reopens");
+    assert.ok(document.querySelector('[role="menu"]') === null, "no orphan menu reopens");
   } finally {
     await act(async () => root.unmount());
     host.remove();

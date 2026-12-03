@@ -85,27 +85,27 @@ for (const width of [1440, 390]) for (const role of ["owner", "accountant"] as c
   const upload = uploads[0] ?? null;
   if (upload) assert.ok(upload.closest(width < 768 ? '[data-testid="reception-add"]' : '[data-testid="top-bar"] [data-testid="add-menu-header"]'), width < 768 ? "a phone keeps Agregar in the toolbar" : "a wide screen keeps Agregar in the top bar");
   const review = page.host.querySelector<HTMLButtonElement>('[data-testid="business-primary-review"]');
-  if (role === "owner") { assert.ok(upload); assert.equal(review, null); await page.click(upload); assert.equal(page.uploads(), 1); }
-  else { assert.equal(upload, null); assert.ok(review); assert.equal(review.textContent, "Revisar recibos"); await page.click(review); assert.deepEqual(page.opened, [{ kind: "receipt", receiptId: "listo-dos", list: "inbox", reviewList }]); }
+  if (role === "owner") { assert.ok(upload); assert.ok(review === null); await page.click(upload); assert.equal(page.uploads(), 1); }
+  else { assert.ok(upload === null); assert.ok(review); assert.equal(review.textContent, "Revisar recibos"); await page.click(review); assert.deepEqual(page.opened, [{ kind: "receipt", receiptId: "listo-dos", list: "inbox", reviewList }]); }
 });
 
 test("a read-only owner sees no Add capability in the live Bandeja", async () => {
   const page = await mount({ prepare: false });
-  assert.equal(page.host.querySelector('[data-testid="business-primary-upload"]'), null);
-  assert.equal(page.host.querySelector('[data-testid="business-primary-review"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="business-primary-upload"]') === null);
+  assert.ok(page.host.querySelector('[data-testid="business-primary-review"]') === null);
 });
 
 for (const [who, options] of [["an accountant", { role: "accountant" as const }], ["an owner who cannot add", { prepare: false }], ["a viewer", { role: "accountant" as const, prepare: false, permissions: ["read"] as GrantedSpace["permissions"] }]] as const) test(`${who} gets no menu in the Bandeja, and Exportar is not here`, async () => {
   const page = await mount(options);
-  assert.equal(page.host.querySelector('[data-testid="reception-add"]'), null);
-  assert.equal(page.host.querySelector('[data-testid="business-primary-upload"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="reception-add"]') === null);
+  assert.ok(page.host.querySelector('[data-testid="business-primary-upload"]') === null);
   assert.equal(page.host.textContent?.includes("Exportar registros"), false);
   assert.equal(page.host.textContent?.includes("Más acciones"), false);
 });
 
 test("the owner keeps Agregar and the forwarding address, on the top bar or on a phone, and the Bandeja has no Más acciones", async () => {
   const page = await mount({ bar: true });
-  assert.equal(page.host.querySelector('[data-testid="reception-add"]'), null, "the toolbar does not repeat Agregar");
+  assert.ok(page.host.querySelector('[data-testid="reception-add"]') === null, "the toolbar does not repeat Agregar");
   const bar = page.host.querySelector('[data-testid="top-bar"] [data-testid="add-menu-header"]');
   assert.ok(bar?.querySelector('[data-testid="business-primary-upload"]'), "the top bar holds Agregar");
   await cleanup(); cleanup = async () => {};
@@ -165,7 +165,7 @@ test("every row sits on the tab its server group names, so each tab shows as man
   }
   assert.ok(page.row("Nota en aceptación"), "the note being approved is on Listos");
   await page.click(page.tab("attention"));
-  assert.equal(page.row("Nota en aceptación"), undefined, "and not on Por resolver");
+  assert.ok(page.row("Nota en aceptación") === undefined, "and not on Por resolver");
   assert.ok(page.row("Nota admitida"));
   const emails = () => rows(page).filter(row => row.getAttribute("data-kind") === "email").map(row => row.textContent?.includes("Boletín semanal") ? "boletin" : "other");
   assert.deepEqual(emails(), ["boletin"], "the email that brought nothing needs attention; the one being read does not");
@@ -198,7 +198,7 @@ test("an open row keeps the server's unseen dot until the server says it was see
   await page.remount();
   await page.settle(() => page.row("Recibo admitido")?.getAttribute("data-unseen") === "false");
   assert.equal(page.row("Recibo admitido")!.getAttribute("aria-current"), "true");
-  assert.equal(page.row("Recibo admitido")!.querySelector('[class*="unseenDot"]'), null);
+  assert.ok(page.row("Recibo admitido")!.querySelector('[class*="unseenDot"]') === null);
 });
 
 test("a receipt still being read never carries the dot, and each channel keeps its own word", async () => {
@@ -313,7 +313,7 @@ test("the pill is the server's label and nothing the web works out from the row"
   const page = await mount({ tweak: receipts => receipts.map(receipt => receipt.id === "problem-receipt" ? { ...receipt, bandeja_group: { ...receipt.bandeja_group!, label: "ready" as const } } : receipt.id === "review-receipt" ? { ...receipt, bandeja_group: { ...receipt.bandeja_group!, label: null } } : receipt) });
   assert.equal(pill(page.row("Recibo con problema"))?.textContent, "Listo para aceptar");
   assert.ok(page.row("Recibo admitido"));
-  assert.equal(pill(page.row("Recibo admitido")), null);
+  assert.ok(pill(page.row("Recibo admitido")) === null);
 });
 
 test("Por resolver holds the rows that could not be read or need attention, under Estado with the label alone", async () => {
@@ -349,7 +349,7 @@ test("no row on any tab shows a reason", async () => {
   for (const view of ["all", "attention", "listos"] as const) {
     await page.click(page.tab(view));
     assert.ok(rows(page).length > 0);
-    assert.equal(page.host.querySelector('[data-testid="reception-reason"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="reception-reason"]') === null);
     for (const row of rows(page)) {
       const cell = stateCell(row);
       if (cell !== null) assert.ok(labels.has(cell), `${view}: ${cell}`);
@@ -452,15 +452,15 @@ test("the page box takes the Listos rows", async () => {
   assert.deepEqual(["uno", "dos", "tres"].map(name => box(page, `Listo ${name}`)?.checked), [true, true, true]);
   assert.equal(page.host.querySelector('[role="region"]')?.textContent?.includes("3 seleccionados"), true);
   await page.click(header(page));
-  assert.equal(approveSelected(page), null, "taking the page box off clears the page");
+  assert.ok(approveSelected(page) === null, "taking the page box off clears the page");
 });
 
 for (const [who, options] of [["an accountant", { role: "accountant" as const }], ["a viewer", { prepare: false }]] as const) test(`${who} sees no selection and no Aceptar todos, on the server's word`, async () => {
   const page = await mount(options);
-  assert.equal(page.host.querySelector('input[type="checkbox"]'), null);
+  assert.ok(page.host.querySelector('input[type="checkbox"]') === null);
   await page.click(page.tab("listos"));
-  assert.equal(page.host.querySelector('input[type="checkbox"]'), null);
-  assert.equal(page.host.querySelector('[data-testid="reception-approve-all"]'), null);
+  assert.ok(page.host.querySelector('input[type="checkbox"]') === null);
+  assert.ok(page.host.querySelector('[data-testid="reception-approve-all"]') === null);
   assert.ok(page.row("Listo uno"), "the row itself still shows");
 });
 
@@ -481,7 +481,7 @@ test("nothing is approved until the owner confirms the count", async () => {
   await page.settle(() => calls.length === 1 && page.reloads() > 0);
   assert.deepEqual(calls[0].items, [{ draft_id: "draft-tres", version: 3 }, { draft_id: "draft-uno", version: 1 }]);
   assert.ok(calls[0].key);
-  assert.equal(page.host.querySelector('[data-testid="reception-approval-failure"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="reception-approval-failure"]') === null);
 });
 
 test("a second press of the confirm sends nothing more", async () => {
@@ -499,7 +499,7 @@ test("a second press of the confirm sends nothing more", async () => {
 test("Aceptar todos sits on Listos and takes every Listos row in view, past the page", async () => {
   const { calls, approveListos } = answering();
   const page = await mount({ approveListos });
-  assert.equal(page.host.querySelector('[data-testid="reception-approve-all"]'), null, "not on Todos");
+  assert.ok(page.host.querySelector('[data-testid="reception-approve-all"]') === null, "not on Todos");
   await page.click(page.tab("listos"));
   await page.click(page.host.querySelector<HTMLButtonElement>('[data-testid="reception-approve-all"]'));
   assert.match(document.querySelector('[role="alertdialog"]')?.textContent ?? "", /¿Aceptar 3 recibos\?/);
@@ -569,9 +569,9 @@ test("the keyboard reaches the tabs by arrow and a Listos box by Tab order", asy
   page.tab("all")?.focus();
   await page.act(async () => { tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
   assert.equal(page.tab("eliminados")?.getAttribute("aria-selected"), "true");
-  assert.equal(document.activeElement, page.tab("eliminados"));
+  assert.ok(document.activeElement === page.tab("eliminados"));
   await page.act(async () => { tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
-  assert.equal(document.activeElement, page.tab("listos"));
+  assert.ok(document.activeElement === page.tab("listos"));
   assert.ok(box(page, "Listo uno")?.tabIndex !== -1);
 });
 
@@ -606,7 +606,7 @@ test("Bandeja's column menu is the Registros menu: Contenido and the action hold
     assert.equal(columnBox(key!)?.disabled, false, `${key} can hide`);
     assert.equal(setting(key!)?.querySelectorAll("button").length, 3, `${key} moves up, down and by its handle`);
   }
-  assert.equal(document.querySelector('[role="dialog"] svg.lucide-lock-keyhole'), null);
+  assert.ok(document.querySelector('[role="dialog"] svg.lucide-lock-keyhole') === null);
   for (const fixed of ["Contenido", "Siguiente acción"]) assert.equal(document.querySelector('[role="dialog"]')?.textContent?.includes(fixed), false, `${fixed} is not in the menu`);
   assert.deepEqual(headings(page), DEFAULT_HEADINGS);
   assert.match(cells(page)[0], /identity/, "Contenido is the row's first cell");
@@ -707,7 +707,7 @@ test("on a phone the original covers the page: a tap on its header opens nothing
   assert.deepEqual(page.opened, [], "the row under the sheet did not open");
   assert.ok(sheet(), "the sheet stays open");
   await page.act(async () => sheet()!.querySelector<HTMLButtonElement>('button[aria-label="Cerrar"]')!.click());
-  assert.equal(sheet(), null);
+  assert.ok(sheet() === null);
   assert.deepEqual(page.opened, [], "closing opens nothing either");
 });
 
@@ -736,7 +736,7 @@ for (const width of [1440, 390]) test(`Eliminados at ${width}px keeps search and
   assert.equal(page.host.textContent?.split("No cuentan en ningún total.").length, 2, "the help shows once");
   await page.click(page.tab("all"));
   for (const [name, find] of Object.entries(LIST_CONTROLS)) assert.ok(find(page), `back on Todos, ${name} returns`);
-  assert.equal(page.host.querySelector('[data-testid="deleted-list-help"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="deleted-list-help"]') === null);
 });
 
 test("a filter set on Todos does not narrow Eliminados, where only search applies", async () => {

@@ -27,7 +27,7 @@ describe("the review's document date fixes a misread year in one click", () => {
       await page.act(async () => button(note!, "Usar 9 Oct 2026").click());
       assert.equal(page.writes.length, 0, "the button fills the field; the check saves");
       await page.act(async () => field.querySelector<HTMLButtonElement>(CALENDAR)!.click());
-      assert.equal(field.querySelector(NOTE), null, "the date in the field is the person's now");
+      assert.ok(field.querySelector(NOTE) === null, "the date in the field is the person's now");
       await page.check("occurred_on");
       await page.wait(() => page.writes.length === 1);
       assert.deepEqual(page.writes[0].body, { occurred_on: { state: "known", value: "2026-10-09" } });
@@ -41,7 +41,7 @@ describe("the review's document date fixes a misread year in one click", () => {
       const field = page.row("occurred_on");
       await page.act(async () => field.querySelector<HTMLButtonElement>(CALENDAR)!.click());
       assert.ok(field.querySelector('[data-testid="date-picker-dialog"]'), "the calendar is open");
-      assert.equal(field.querySelector(NOTE), null, "the browser compares no years");
+      assert.ok(field.querySelector(NOTE) === null, "the browser compares no years");
     } finally { await page.close(); }
   });
 });

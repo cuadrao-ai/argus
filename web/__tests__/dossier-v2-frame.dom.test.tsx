@@ -285,7 +285,7 @@ describe("the v2 dossier frame", () => {
       assert.deepEqual(page.tabs(), ["General", "Datos fiscales", "Detalles", "Historial"]);
       const source = page.all('[data-testid="receipt-review-source"]');
       assert.equal(source.length, 1);
-      assert.equal(source[0].closest('[role="tabpanel"]'), null, "the document sits beside the tabs");
+      assert.ok(source[0].closest('[role="tabpanel"]') === null, "the document sits beside the tabs");
       assert.equal(page.all('[data-testid="business-record-review"]')[0].getAttribute("data-size"), "regular");
       const size = page.all<HTMLButtonElement>('[data-testid="dossier-size"]')[0];
       assert.equal(size.getAttribute("aria-label"), "Reducir");
@@ -421,7 +421,7 @@ describe("the dossier's status is the server's", () => {
       assert.equal(open.textContent, "3 por resolver");
       await page.click(open);
       const items = page.all<HTMLButtonElement>('[data-testid="dossier-problem-list"] [role="option"]');
-      assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+      assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
       assert.deepEqual(items.map((item) => item.getAttribute("data-reason")), gaps);
       assert.deepEqual(items.map((item) => item.textContent), ["Falta el RNCComprobante · RNC", "Revisa el NCFComprobante · NCF", "Falta el ITBISMontos · ITBIS"]);
       await page.click(items[2]);
@@ -483,8 +483,8 @@ describe("accepting a record that is not Listos", () => {
         assert.ok(list.textContent?.includes(`Total US$ 125.00 · ${label} US$ 128.00 · Diferencia -US$ 3.00`));
         assert.equal(page.all('[data-testid="dossier-reason"]')[0]?.textContent, "Los montos no cuadran");
         assert.ok(list.closest(".dark"));
-        assert.equal(document.activeElement, list.querySelector('[role="option"]'));
-        assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+        assert.ok(document.activeElement === list.querySelector('[role="option"]'));
+        assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
         assert.deepEqual(page.sent, []);
       } finally { await page.close(); }
     });
@@ -534,7 +534,7 @@ describe("accepting a record that is not Listos", () => {
         const list = page.all('[data-testid="dossier-problem-list"]')[0];
         assert.equal(list.querySelector("h2")?.textContent, "Corrige 1 dato antes de aceptar");
         assert.equal(list.querySelector('[role="option"]')?.getAttribute("data-reason"), gap);
-        assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+        assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
         assert.deepEqual(page.sent, []);
       } finally { await page.close(); }
     });
@@ -565,8 +565,8 @@ describe("what an action answered shows on every tab", () => {
   /** The notice as a person on the open tab sees it: on screen, and in no tab's panel. */
   const shown = (node: Element | null | undefined, tab: string) => {
     assert.ok(node, `${tab}: the notice is on the page`);
-    assert.equal(node.closest("[hidden]"), null, `${tab}: nothing hides it`);
-    assert.equal(node.closest('[role="tabpanel"]'), null, `${tab}: it belongs to no tab`);
+    assert.ok(node.closest("[hidden]") === null, `${tab}: nothing hides it`);
+    assert.ok(node.closest('[role="tabpanel"]') === null, `${tab}: it belongs to no tab`);
   };
   const notices = (page: Awaited<ReturnType<typeof mount>>) => page.all<HTMLElement>('[data-testid="dossier-notices"]')[0];
 
@@ -636,7 +636,7 @@ describe("the RNC row says what the DGII register says", () => {
   test("with no answer from the register the slot stays empty", async () => {
     const page = await mount({ dossier: await fiscalDossier({ rnc_registry_status: null }) });
     try {
-      assert.equal(page.panelOf("general")?.querySelector('[data-testid="row-status-rnc"]'), null);
+      assert.ok(page.panelOf("general")?.querySelector('[data-testid="row-status-rnc"]') === null);
     } finally { await page.close(); }
   });
 });

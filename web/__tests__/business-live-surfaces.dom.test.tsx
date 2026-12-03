@@ -207,8 +207,8 @@ describe("an Actividad row opens what it is about", () => {
       await page.settle(() => notices().length > 0);
       assert.equal(notices().length, 1, "one notice");
       assert.ok(notices()[0].includes("Ese recibo ya no está"), notices()[0]);
-      assert.equal(document.querySelector('[data-testid="receipt-load-error"]'), null, "no dead panel");
-      assert.equal(document.querySelector('[data-testid="side-drawer"]'), null, "no record tray");
+      assert.ok(document.querySelector('[data-testid="receipt-load-error"]') === null, "no dead panel");
+      assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
     } finally { clearToasts(); await page.close(); }
   });
 });
@@ -300,7 +300,7 @@ describe("Inicio on a live Business", () => {
         const line = spanish.business.lifecycle.errors.business_unavailable;
         await page.settle(() => page.host.textContent?.includes(line) === true);
         assert.equal(page.host.querySelector('[role="alert"]')?.textContent, line);
-        assert.equal(page.host.querySelector('[data-testid="home-overview"]'), null);
+        assert.ok(page.host.querySelector('[data-testid="home-overview"]') === null);
         assert.doesNotMatch(page.host.textContent ?? "", /Reintentar/);
       } finally { await page.close(); }
     } finally {
@@ -360,7 +360,7 @@ describe("Inicio on a live Business", () => {
       await page.click(retry);
       await page.settle(() => page.host.querySelector('[data-testid="home-attention-count"]') !== null);
       assert.equal(page.host.querySelector('[data-testid="home-attention-count"]')?.textContent, page.host.querySelector('[data-testid="business-inbox-count"]')?.textContent ?? "3", "the sidebar's one count");
-      assert.equal(page.host.querySelector('[data-testid="server-error-screen"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="server-error-screen"]') === null);
     } finally { await page.close(); }
   });
 
@@ -369,7 +369,7 @@ describe("Inicio on a live Business", () => {
     try {
       await page.settle(() => (card(page)?.querySelectorAll("li[data-kind]").length ?? 0) > 0);
       assert.ok((card(page)?.querySelectorAll("li[data-kind]").length ?? 0) > 0, "the rows the server sent");
-      assert.equal(card(page)?.querySelector('[data-testid="home-attention-count"]'), null, "no count it could not read");
+      assert.ok(card(page)?.querySelector('[data-testid="home-attention-count"]') === null, "no count it could not read");
     } finally { await page.close(); }
   });
 
@@ -387,7 +387,7 @@ describe("Inicio on a live Business", () => {
     try {
       await page.settle(() => card(page)?.textContent?.includes("Todo al día") === true);
       assert.ok(card(page)?.textContent?.includes("Todo al día"));
-      assert.equal(page.host.querySelector('[data-testid="home-attention-count"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="home-attention-count"]') === null);
     } finally { await page.close(); }
   });
 

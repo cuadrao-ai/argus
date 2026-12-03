@@ -23,15 +23,15 @@ test.each([["es-419","Correo del negocio"],["en","Business email"]])("%s card sh
   const card=await mount(locale);try{
     expect(card.host.querySelector("h3")?.textContent).toBe("La Palma");expect(card.host.textContent).toContain("Panadería artesanal");expect(card.host.textContent).toContain(emailLabel);
     expect([...card.host.querySelectorAll("dd")].map(item=>item.textContent)).toEqual(["Calle Sol 10\nSantiago de los Caballeros, Santiago","hello@example.com","809 555 0100","https://example.com"]);
-    expect(card.host.querySelector("form,input,button,a")).toBeNull();expect(card.host.textContent).not.toContain("RNC");
+    expect(card.host.querySelector("form,input,button,a") === null).toBe(true);expect(card.host.textContent).not.toContain("RNC");
   }finally{await card.close();}
 });
 
 test("a saved logo falls back on failure and a new source can load",async()=>{
   const card=await mount();try{
     await card.render("https://example.test/business-logo.png");const image=card.host.querySelector("img")!;expect(image.getAttribute("src")).toBe("https://example.test/business-logo.png");
-    await act(async()=>image.dispatchEvent(new Event("error")));expect(card.host.querySelector("img")).toBeNull();expect(card.host.querySelector("svg")).not.toBeNull();
+    await act(async()=>image.dispatchEvent(new Event("error")));expect(card.host.querySelector("img") === null).toBe(true);expect(card.host.querySelector("svg")).not.toBeNull();
     await card.render("https://example.test/new-logo.png");expect(card.host.querySelector("img")?.getAttribute("src")).toBe("https://example.test/new-logo.png");
-    await card.render("javascript:alert(1)");expect(card.host.querySelector("img")).toBeNull();
+    await card.render("javascript:alert(1)");expect(card.host.querySelector("img") === null).toBe(true);
   }finally{await card.close();}
 });

@@ -122,12 +122,12 @@ async function workspace(withBandeja = false) {
 
 test("closing the panel keeps the uploads going behind an island, leaving asks first, the connection coming back retries by itself, and review opens the batch", async () => {
   const page = await workspace();
-  assert.equal(page.island(), null, "no island with nothing uploaded");
+  assert.ok(page.island() === null, "no island with nothing uploaded");
   assert.equal(page.leavingAsks(), false);
   await page.choose("a.jpg", "b.jpg");
-  assert.equal(page.island(), null, "the open panel is the status");
+  assert.ok(page.island() === null, "the open panel is the status");
   await page.close();
-  assert.equal(page.dialog(), undefined);
+  assert.ok(page.dialog() === undefined);
   assert.equal(page.island()?.textContent, "1 de 2");
   assert.equal(page.island()?.dataset.state, "uploading");
   assert.equal(page.leavingAsks(), true, "leaving would lose the files still to send");
@@ -151,12 +151,12 @@ test("closing the panel keeps the uploads going behind an island, leaving asks f
 
   await page.click(page.island());
   await page.until(() => Boolean(page.dialog()), "the island opens the panel again");
-  assert.equal(page.island(), null);
+  assert.ok(page.island() === null);
   assert.match(page.dialog()?.textContent ?? "", /2 guardados/);
   await page.click(page.dialog()!.querySelector<HTMLButtonElement>('[data-testid="receipt-intake-review"]'));
   assert.deepEqual(page.state.panel, { kind: "receipt", receiptId: "receipt-a", list: "inbox", reviewList: { scope: "batch", receiptIds: ["receipt-a", "receipt-b"] } }, "the dossier opens on 1 of this batch");
-  assert.equal(page.dialog(), undefined);
-  assert.equal(page.island(), null, "the reviewed list is cleared");
+  assert.ok(page.dialog() === undefined);
+  assert.ok(page.island() === null, "the reviewed list is cleared");
   await page.unmount();
 });
 
@@ -236,7 +236,7 @@ test("the header shows 3 de 7 beside Buscar without changing Agregar, then hides
   await page.act(async () => { jest.advanceTimersByTime(1999); });
   assert.ok(page.island());
   await page.act(async () => { jest.advanceTimersByTime(1); });
-  assert.equal(page.island(), null, "the folding pill is no longer an action");
+  assert.ok(page.island() === null, "the folding pill is no longer an action");
 });
 
 test("a failed file stays in red, opens at its retry control, and survives panel close until removed", async () => {
@@ -251,16 +251,16 @@ test("a failed file stays in red, opens at its retry control, and survives panel
   assert.match(page.island()?.className ?? "", /bg-\[#f6dfe0\]/);
   assert.match(page.island()?.className ?? "", /dark:text-\[#ec9aa0\]/);
   await page.click(page.island());
-  assert.equal(page.island(), null);
+  assert.ok(page.island() === null);
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Reintentar fallo.jpg");
   await page.close();
   assert.equal(page.island()?.textContent, "1 sin subir");
   assert.equal(document.activeElement?.getAttribute("data-testid"), "receipt-upload-island", "keyboard focus returns to the outstanding file");
   await page.click(page.island());
-  assert.equal(page.dialog()?.querySelector('[data-testid="receipt-upload-saved-fold"]'), null);
+  assert.ok(page.dialog()?.querySelector('[data-testid="receipt-upload-saved-fold"]') === null);
   await page.click(page.dialog()?.querySelector<HTMLButtonElement>('[data-status="failed"] button:last-child[aria-label^="Quitar"]'));
   await page.close();
-  assert.equal(page.island(), null);
+  assert.ok(page.island() === null);
 });
 
 test("a collapsed record displaces the island only as far as its edge, and expansion conceals it until closed", async () => {
@@ -272,7 +272,7 @@ test("a collapsed record displaces the island only as far as its edge, and expan
   await page.act(async () => page.state.business!.openPanel({ kind: "receipt", receiptId: "receipt-a", list: "inbox" }));
   const size = () => document.querySelector<HTMLButtonElement>('[data-testid="dossier-size"]');
   await page.until(() => Boolean(size()), "the real dossier is open");
-  assert.equal(page.island(), null, "the expanded drawer covers the bar");
+  assert.ok(page.island() === null, "the expanded drawer covers the bar");
   await page.act(async () => page.attempts[0].finish(page.receipt("a")));
   assert.equal(live(), "Subiendo 1 de 2", "covering the island leaves the start announcement in place");
   const search = document.querySelector<HTMLElement>('[data-testid="stable-search"]')!;
@@ -285,7 +285,7 @@ test("a collapsed record displaces the island only as far as its edge, and expan
   const anchor = document.querySelector<HTMLElement>('[data-upload-anchor]')!;
   assert.equal(anchor.style.getPropertyValue("--record-shift"), "104px", "900 - 8 - 104 = 788, 12px from the record");
   await page.click(size());
-  assert.equal(page.island(), null);
+  assert.ok(page.island() === null);
   await page.click(drawer.querySelector<HTMLButtonElement>('button[aria-label="Cerrar"]'));
   assert.equal(page.island()?.textContent, "2 de 2");
   assert.equal(live(), "Subiendo 1 de 2");
@@ -362,10 +362,10 @@ test("an expired success stays silent when the phone or desktop header remounts"
   await page.act(async () => page.attempts[0].finish(page.receipt("a")));
   assert.equal(page.island()?.textContent, "1 subido");
   await page.act(async () => { jest.advanceTimersByTime(2100); });
-  assert.equal(page.island(), null);
+  assert.ok(page.island() === null);
   for (const phone of [true, false]) {
     await page.act(async () => page.state.resize!(phone));
-    assert.equal(page.island(), null, "resizing cannot restart the saved timer");
+    assert.ok(page.island() === null, "resizing cannot restart the saved timer");
     assert.equal(document.querySelector("[data-upload-announcement]")?.textContent, "");
   }
 });

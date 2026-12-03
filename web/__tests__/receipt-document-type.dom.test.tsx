@@ -60,7 +60,7 @@ test("the Compra picker on an open draft keeps its edit control, with no line un
     assert.equal(row.firstElementChild?.textContent, "Tipo");
     assert.equal(row.querySelector("button[data-row-value]")?.textContent, "Compra");
     assert.ok(row.querySelector('button[aria-label="Editar detalles · Tipo"]'));
-    assert.equal(row.querySelector("p"), null);
+    assert.ok(row.querySelector("p") === null);
   } finally { await view.close(); }
 });
 
@@ -68,7 +68,7 @@ test("a record the server marks fixed shows its type as text, with no control", 
   const source = fixtures();
   const view = await mount({ ...await source.dossier(dossierFixtureIds.ready), document_type: "venta" as const, document_type_editable: false });
   try {
-    assert.equal(view.host.querySelector("button, select"), null);
+    assert.ok(view.host.querySelector("button, select") === null);
     assert.match(view.host.textContent ?? "", /Venta/);
   } finally { await view.close(); }
 });

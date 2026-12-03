@@ -48,7 +48,7 @@ test("a new owner gets no automatic name prompt: the setup guide holds the first
   try {
     await view.render("owner-space");
     await view.render("other-owner-space");
-    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.ok(document.querySelector('[role="dialog"]') === null);
     assert.doesNotMatch(document.body.textContent ?? "", /¿Cómo se llama tu negocio/);
     assert.deepEqual(requested, [], "nothing is asked of the server until a step needs the name");
   } finally { await view.close(); }
@@ -63,7 +63,7 @@ test("switching Business cancels a required continuation and removes its dialog"
     assert.ok(document.querySelector('[role="dialog"]'));
     await view.render("client-space", "accountant");
     assert.equal(await ready!, false);
-    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.ok(document.querySelector('[role="dialog"]') === null);
     assert.equal(await view.naming().requireName(), true);
   } finally { await view.close(); }
 });
@@ -78,7 +78,7 @@ test("an old required-name read cannot open a dialog after switching Business", 
     await view.render("other-owner-space");
     await act(async () => read.resolve(Response.json(state("owner-space"))));
     assert.equal(await ready!, false);
-    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.ok(document.querySelector('[role="dialog"]') === null);
   } finally { await view.close(); }
 });
 
@@ -100,9 +100,9 @@ for (const role of ["owner", "accountant"] as const) {
       await view.render("settings-space", role);
       const button = (text: string) => [...document.querySelectorAll("button")].find(item => item.textContent?.trim() === text);
       await act(async () => { button("Ajustes")!.click(); });
-      assert.equal(button("País y moneda"), undefined);
+      assert.ok(button("País y moneda") === undefined);
       assert.ok([...document.querySelectorAll("button")].some(item => item.textContent?.includes(spanish.settings.app.language)), "Ajustes opened");
-      assert.equal(button("¿Cómo se llama tu negocio?"), undefined, "the name lives in Negocio > Datos");
+      assert.ok(button("¿Cómo se llama tu negocio?") === undefined, "the name lives in Negocio > Datos");
     } finally {
       await view.close();
       (await import("@/components/layout/overlayStack")).resetOverlayStack();

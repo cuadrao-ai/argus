@@ -64,7 +64,7 @@ test("actual BusinessApp owner boundary rejects delayed prior-owner dismissal an
     await act(async () => { (banner()!.querySelector("button") as HTMLButtonElement).click(); });
     holdListing = true; await act(async () => api.reload());
     await act(async () => { owner = "owner-b"; for (const listener of listeners) listener("SIGNED_IN", { user: { id: owner } }); });
-    assert.equal(banner(), null, "the previous owner's view is gone before B can enter");
+    assert.ok(banner() === null, "the previous owner's view is gone before B can enter");
     assert.equal(navigation, null);
     const home = host.querySelector<HTMLButtonElement>('[data-testid="session-recovery-screen"] button')!;
     assert.equal(home.disabled, false);

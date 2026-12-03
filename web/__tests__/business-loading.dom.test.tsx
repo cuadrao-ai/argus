@@ -35,18 +35,18 @@ describe("Business loading presentation", () => {
     const view = await mount(<InitialConversationRetrievalState business />);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
     expect(view.host.textContent).toBe("");
-    expect(view.host.querySelector('[role="status"]')).toBeNull();
-    expect(view.host.querySelector("img")).toBeNull();
+    expect(view.host.querySelector('[role="status"]') === null).toBe(true);
+    expect(view.host.querySelector("img") === null).toBe(true);
     await view.close();
     await new Promise((resolve) => setTimeout(resolve, 230));
-    expect(document.querySelector('[data-testid="fullscreen-loading"]')).toBeNull();
+    expect(document.querySelector('[data-testid="fullscreen-loading"]') === null).toBe(true);
   });
 
   test("a slow full-page load shows the logo and one hidden Spanish announcement", async () => {
     const view = await mount(<InitialConversationRetrievalState business />);
     expect(view.host.textContent).toBe("");
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)); });
-    expect(view.host.querySelector("p")).toBeNull();
+    expect(view.host.querySelector("p") === null).toBe(true);
     const status = view.host.querySelector('[role="status"]');
     expect(status?.textContent).toBe("Cargando...");
     expect(status?.getAttribute("aria-live")).toBe("polite");
@@ -120,23 +120,23 @@ describe("shared full-page loading boundary", () => {
   test("Strict Mode preserves a loader across a same-commit handoff and resets after ready", async () => {
     const view = await mount(episode(true));
     try {
-      expect(loader(view.host)).toBeNull();
+      expect(loader(view.host) === null).toBe(true);
       await wait(320);
       const first = loader(view.host);
       expect(first).not.toBeNull();
       await view.render(episode(true, "second"));
-      expect(loader(view.host)).toBe(first);
+      expect(loader(view.host) === first).toBe(true);
       expect(view.host.querySelectorAll('[role="status"]').length).toBe(1);
       await view.render(episode(false));
-      expect(loader(view.host)).toBeNull();
-      expect(view.host.querySelector("main")?.closest("[hidden]")).toBeNull();
+      expect(loader(view.host) === null).toBe(true);
+      expect(view.host.querySelector("main")?.closest("[hidden]") === null).toBe(true);
       await view.render(episode(true, "third"));
-      expect(loader(view.host)).toBeNull();
+      expect(loader(view.host) === null).toBe(true);
       await wait(100);
-      expect(loader(view.host)).toBeNull();
+      expect(loader(view.host) === null).toBe(true);
       await wait(220);
       expect(loader(view.host)).not.toBeNull();
-      expect(loader(view.host)).not.toBe(first);
+      expect(loader(view.host) !== first).toBe(true);
     } finally { await view.close(); }
   });
 
@@ -148,9 +148,9 @@ describe("shared full-page loading boundary", () => {
       expect(first).not.toBeNull();
       expect(view.host.querySelectorAll('[role="status"]').length).toBe(1);
       await view.render(<FullscreenLoadingBoundary><FullscreenLoading key="second" /></FullscreenLoadingBoundary>);
-      expect(loader(view.host)).toBe(first);
+      expect(loader(view.host) === first).toBe(true);
       await view.render(<FullscreenLoadingBoundary><main>Inicio</main></FullscreenLoadingBoundary>);
-      expect(loader(view.host)).toBeNull();
+      expect(loader(view.host) === null).toBe(true);
     } finally { await view.close(); }
   });
 
@@ -159,12 +159,12 @@ describe("shared full-page loading boundary", () => {
     await wait(100);
     await view.close();
     await wait(220);
-    expect(document.querySelector('[data-testid="fullscreen-loading"]')).toBeNull();
+    expect(document.querySelector('[data-testid="fullscreen-loading"]') === null).toBe(true);
     const next = await mount(episode(true));
     try {
-      expect(loader(next.host)).toBeNull();
+      expect(loader(next.host) === null).toBe(true);
       await wait(100);
-      expect(loader(next.host)).toBeNull();
+      expect(loader(next.host) === null).toBe(true);
       await wait(220);
       expect(loader(next.host)).not.toBeNull();
     } finally { await next.close(); }

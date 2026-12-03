@@ -47,8 +47,8 @@ async function openIn(mode: Mode, count: number, options: Options = {}) {
 for (const mode of ["table", "dgii"] as const) {
   test(`with nothing in the Bandeja the ${mode} export says nothing about it`, async () => {
     await openIn(mode, 0, { edit: cleanBooks });
-    assert.equal(bandeja(), null);
-    assert.equal(notices(), null, "no other notice here, so no list");
+    assert.ok(bandeja() === null);
+    assert.ok(notices() === null, "no other notice here, so no list");
     assert.doesNotMatch(panel()!.textContent!, /Bandeja/);
   });
 
@@ -85,12 +85,12 @@ test("the line moves with the chosen option and is always last, after the three 
     "2 compras en USD necesitan tasa y no se incluyen.",
     "3 comprobantes de este período siguen en la Bandeja.",
   ]);
-  assert.equal(list.lastElementChild, bandeja());
+  assert.ok(list.lastElementChild === bandeja());
   assert.deepEqual([...list.children].map((item) => action(item)?.textContent ?? null), ["Ver proveedores", "Revisar", null, "Ver en Bandeja"], "each action has its own column; the rate notice has none");
   for (const item of list.children) {
     const column = action(item);
     if (!column) continue;
-    assert.equal(column.parentElement, item, "the action is a column of the notice, not part of its sentence");
+    assert.ok(column.parentElement === item, "the action is a column of the notice, not part of its sentence");
     assert.equal(column.previousElementSibling!.contains(column), false);
     for (const name of ["min-w-[112px]", "ml-4", "shrink-0", "text-right"]) assert.ok(column.classList.contains(name), name);
   }
@@ -100,7 +100,7 @@ test("the line moves with the chosen option and is always last, after the three 
 test("Ver en Bandeja closes the dialog and opens the Bandeja", async () => {
   const page = await openIn("dgii", 3);
   await page.click(page.button("Ver en Bandeja"));
-  assert.equal(panel(), null);
+  assert.ok(panel() === null);
   assert.deepEqual(page.opened, [{ kind: "inbox" }]);
 });
 
@@ -112,15 +112,15 @@ test("a person who cannot prepare sees the count with no link", async () => {
   await page.click(document.querySelector('[data-testid="records-export"]'));
   await page.settle(() => downloadButton() !== null && !downloadButton()!.disabled);
   assert.equal(bandeja()!.querySelector("p")!.textContent, SENTENCES["es-419"][12].replace("12", "3"));
-  assert.equal(action(bandeja()), null);
-  assert.equal(page.button("Ver en Bandeja"), undefined);
+  assert.ok(action(bandeja()) === null);
+  assert.ok(page.button("Ver en Bandeja") === undefined);
 });
 
 test("the sales export shows the same line inside the chosen option", async () => {
   const initial = reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"], currencies: ["DOP"] } });
   const page = await openIn("table", 2, { initial });
   assert.ok(card("table").contains(bandeja()));
-  assert.equal(document.querySelector('[data-testid="records-export-mode-dgii"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-export-mode-dgii"]') === null);
   assert.equal(notices()!.children.length, 1);
   assert.ok(page.button("Ver en Bandeja"));
 });

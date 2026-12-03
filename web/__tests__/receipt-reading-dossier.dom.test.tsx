@@ -17,9 +17,9 @@ test("the dossier of a document saved unread shows the reading notice and its bu
   try {
     await off.wait(() => row(off.host) !== null);
     assert.match(row(off.host)!.textContent ?? "", /^La lectura automática está apagada\.Tú siempre revisas y aceptas\.Activar lectura de documentos$/);
-    assert.equal(off.host.querySelector('[role="switch"]'), null, "no switch");
+    assert.ok(off.host.querySelector('[role="switch"]') === null, "no switch");
     const turnOn = row(off.host)!.querySelector<HTMLButtonElement>('[data-testid="receipt-reading-turn-on"]')!;
-    assert.deepEqual([...row(off.host)!.querySelectorAll("button")], [turnOn], "the button is the notice's only control");
+    assert.ok(row(off.host)!.querySelectorAll("button").length === 1 && row(off.host)!.querySelector("button") === turnOn, "the button is the notice's only control");
     await off.act(async () => turnOn.click());
     const consent = document.querySelector('[role="alertdialog"]')!;
     assert.equal(consent.querySelector("p")?.textContent, "Permiso de prueba");
@@ -30,8 +30,8 @@ test("the dossier of a document saved unread shows the reading notice and its bu
 
   const on = await openSaved(true);
   try {
-    assert.equal(row(on.host), null);
-    assert.equal(on.host.querySelector('[role="switch"]'), null);
-    assert.equal(on.host.querySelector('[data-testid="receipt-reading-turn-on"]'), null);
+    assert.ok(row(on.host) === null);
+    assert.ok(on.host.querySelector('[role="switch"]') === null);
+    assert.ok(on.host.querySelector('[data-testid="receipt-reading-turn-on"]') === null);
   } finally { await on.act(async () => on.root.unmount()); }
 });

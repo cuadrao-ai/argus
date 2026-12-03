@@ -179,7 +179,7 @@ describe("pull to refresh elsewhere", () => {
       expect(last.defaultPrevented).toBe(false);
       expect(screen.phase()).toBe("idle");
       expect(calls).toBe(0);
-      expect(screen.host.querySelector('[data-testid="pull-indicator"]')).toBeNull();
+      expect(screen.host.querySelector('[data-testid="pull-indicator"]') === null).toBe(true);
       expect(screen.host.querySelector('[data-testid="row"]')?.textContent).toBe("Fila");
     });
   }

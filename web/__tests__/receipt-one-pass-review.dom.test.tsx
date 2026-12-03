@@ -55,7 +55,7 @@ describe("a receipt with no currency", () => {
       assert.ok(page.options().every((option) => option.getAttribute("aria-selected") === "false"), "none is chosen for the person");
       assert.equal(page.writes.length, 0, "opening saves nothing");
       await page.act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-      assert.equal(page.list(), null, "Escape closes the list");
+      assert.ok(page.list() === null, "Escape closes the list");
       assert.equal(page.writes.length, 0, "Escape drops it");
       await page.openList();
       await page.act(async () => page.options().find((option) => option.dataset.value === "DOP")!.click());
@@ -63,7 +63,7 @@ describe("a receipt with no currency", () => {
       assert.deepEqual(page.writes.map(({ body }) => body), [{ currency: { state: "known", value: "DOP" } }]);
       assert.equal(page.picker().getAttribute("aria-label"), "Moneda: DOP");
       assert.equal(page.picker().getAttribute("data-missing"), null);
-      assert.equal(page.row("currency"), null, "the card never grows a Moneda row");
+      assert.ok(page.row("currency") === null, "the card never grows a Moneda row");
     } finally { await page.close(); }
   });
 
@@ -79,10 +79,10 @@ describe("a receipt with no currency", () => {
     const page = await noCurrency();
     try {
       await pressReason(page, "Falta la moneda");
-      assert.equal(document.activeElement, page.picker());
+      assert.ok(document.activeElement === page.picker());
       await page.act(async () => page.picker().blur());
       await pressReason(page, "Falta la moneda");
-      assert.equal(document.activeElement, page.picker());
+      assert.ok(document.activeElement === page.picker());
       assert.equal(page.writes.length, 0);
     } finally { await page.close(); }
   });
@@ -99,7 +99,7 @@ describe("a receipt with no currency", () => {
     try {
       await pressReason(page, "Falta el total");
       assert.ok(page.row("amount").getAttribute("data-flash"));
-      assert.equal(document.activeElement, page.row("amount").querySelector("button[data-row-value]"));
+      assert.ok(document.activeElement === page.row("amount").querySelector("button[data-row-value]"));
       assert.equal(page.writes.length, 0);
     } finally { await page.close(); }
   });
@@ -108,9 +108,9 @@ describe("a receipt with no currency", () => {
     const page = await noCurrency(undefined, (dossier) => { dossier.capabilities = ["read"]; dossier.facts_editable = false; dossier.editable_fields = []; });
     try {
       await pressReason(page, "Falta la moneda");
-      assert.equal(page.host.querySelector("[data-row-open]"), null);
+      assert.ok(page.host.querySelector("[data-row-open]") === null);
       assert.equal(page.picker().disabled, true);
-      assert.equal(page.host.querySelector('[data-testid="edit-amount"], [data-testid="edit-currency"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="edit-amount"], [data-testid="edit-currency"]') === null);
     } finally { await page.close(); }
   });
 
@@ -137,7 +137,7 @@ describe("a receipt with no currency", () => {
     try {
       await pressReason(page, "Falta la fecha");
       assert.ok(page.row("occurred_on").getAttribute("data-flash"));
-      assert.equal(document.activeElement, page.row("occurred_on").querySelector("button[data-row-value]"));
+      assert.ok(document.activeElement === page.row("occurred_on").querySelector("button[data-row-value]"));
     } finally { await page.close(); }
     const unpaid = await setup("fiscalBlocked", (dossier) => {
       dossier.facts.funding = unknownFact;
@@ -147,7 +147,7 @@ describe("a receipt with no currency", () => {
     try {
       await pressReason(unpaid, "Tiene algo pendiente");
       assert.ok(unpaid.row("funding").getAttribute("data-flash"));
-      assert.equal(document.activeElement, unpaid.row("funding").querySelector("button[data-row-value]"));
+      assert.ok(document.activeElement === unpaid.row("funding").querySelector("button[data-row-value]"));
     } finally { await unpaid.close(); }
   });
 });
@@ -160,9 +160,9 @@ describe("the receipt dossier on an open draft", () => {
       for (const gone of ["Confirmar", "Actividad", "Parte del negocio", "Categoría", "Cómo se pagó", "Consultar registro actual", "por revisar"]) assert.ok(!page.host.querySelector('[data-testid="business-record-review"]')?.textContent?.includes(gone), gone);
       assert.ok(page.host.querySelector('[data-testid="receipt-more"] [data-testid="receipt-mark-personal"]'), "Personal stays in Más");
       assert.ok(button(page.host, "Aceptar"), "nothing blocks this record");
-      assert.equal(page.host.querySelector('[data-testid="approve-reason"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="approve-reason"]') === null);
       assert.equal(page.host.querySelector('[data-testid="status-pill"]')?.getAttribute("data-label"), "ready");
-      assert.equal(page.host.querySelector('[data-testid="dossier-reason"], [data-testid="dossier-problems"]'), null, "no gap, no reason");
+      assert.ok(page.host.querySelector('[data-testid="dossier-reason"], [data-testid="dossier-problems"]') === null, "no gap, no reason");
       assert.ok(page.host.querySelector('[data-testid="fiscal-declaration"]')?.closest<HTMLElement>('[data-tab-panel="fiscal"]')?.hidden, "the rest of the 606 waits in Datos fiscales");
       await page.act(async () => { await page.i18n.changeLanguage("en"); });
       assert.ok(button(page.host, "Accept expense"));
@@ -213,7 +213,7 @@ describe("the receipt dossier on an open draft", () => {
     try {
       assert.equal(page.host.querySelector('[data-testid="status-pill"]')?.getAttribute("data-label"), "needs_attention");
       assert.equal(page.host.querySelector('[data-testid="dossier-reason"]')?.textContent, "Falta la fecha");
-      assert.equal(page.host.querySelector('[data-testid="approve-reason"]'), null, "the status line says it, so the footer does not");
+      assert.ok(page.host.querySelector('[data-testid="approve-reason"]') === null, "the status line says it, so the footer does not");
       assert.equal(page.host.querySelector('[data-testid="business-record-review"]')?.textContent?.includes("Agrega la fecha para aceptar"), false, "nor does a line under the row");
       const status = page.row("occurred_on").querySelector('[data-testid="row-status-occurred_on"]');
       assert.equal(status?.getAttribute("data-status"), "warn", "the row keeps its mark");
@@ -237,7 +237,7 @@ describe("the receipt dossier on an open draft", () => {
     const page = await setup();
     try {
       await page.openRow("itbis");
-      assert.equal(document.activeElement, page.host.querySelector('[data-testid="dossier-review-itbis"]'));
+      assert.ok(document.activeElement === page.host.querySelector('[data-testid="dossier-review-itbis"]'));
       await fill(page, '[data-testid="dossier-review-itbis"]', "500.00");
       await page.check("itbis");
       await page.wait(() => landed(page.row("itbis")));
@@ -247,7 +247,7 @@ describe("the receipt dossier on an open draft", () => {
       assert.equal(declaration.form, "606");
       assert.equal(declaration.category, null);
       assert.ok(page.row("itbis").textContent?.includes("500.00"));
-      assert.equal(page.host.querySelector('[data-testid="dossier-review-itbis"]'), null, "the row closes once it is saved");
+      assert.ok(page.host.querySelector('[data-testid="dossier-review-itbis"]') === null, "the row closes once it is saved");
       assert.equal(page.approvals(), 0);
     } finally { await page.close(); }
   });
@@ -257,10 +257,10 @@ describe("the receipt dossier on an open draft", () => {
     try {
       await page.openRow("counterparty");
       await page.check("counterparty");
-      assert.equal(page.host.querySelector('[data-testid="edit-counterparty"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="edit-counterparty"]') === null);
       await page.openRow("amount");
       await fill(page, '[data-testid="dossier-review-amount"]', "3600");
-      assert.equal(page.row("amount").querySelector("select"), null);
+      assert.ok(page.row("amount").querySelector("select") === null);
       await page.check("amount");
       await page.wait(() => landed(page.row("amount")));
       assert.deepEqual(page.writes.map(({ body }) => body), [{ amount: { state: "known", value: "3600" } }]);
@@ -272,8 +272,8 @@ describe("the receipt dossier on an open draft", () => {
     const page = await setup();
     try {
       for (const choice of ["category", "payment_method"]) {
-        assert.equal(page.row(choice).querySelector("select, input"), null, "never a native select");
-        assert.equal(page.row(choice).querySelector('[role="listbox"]'), null, "the codes stay closed until asked");
+        assert.ok(page.row(choice).querySelector("select, input") === null, "never a native select");
+        assert.ok(page.row(choice).querySelector('[role="listbox"]') === null, "the codes stay closed until asked");
       }
       const labels = async (name: string) => (await openList(page, name)).map((option) => option.textContent);
       assert.equal((await labels("category")).length, 11, "José's 11");
@@ -283,7 +283,7 @@ describe("the receipt dossier on an open draft", () => {
       assert.equal((await labels("payment_method"))[2], "Tarjeta crédito/débito");
       assert.equal(button(page.host, "Aceptar").disabled, false, "suggested choices do not block");
       await pick(page, "category", "05");
-      assert.equal(page.row("category").querySelector('[role="listbox"], button[aria-label^="Guardar"], button[aria-label^="Cancelar"]'), null, "the list closes and there is no check or X");
+      assert.ok(page.row("category").querySelector('[role="listbox"], button[aria-label^="Guardar"], button[aria-label^="Cancelar"]') === null, "the list closes and there is no check or X");
       await page.wait(() => landed(page.row("category")));
       assert.deepEqual(page.writes.map(({ kind, body }) => [kind, body]), [["purchase", { category: "05" }]]);
       await pick(page, "payment_method", "01");
@@ -339,7 +339,7 @@ describe("the receipt dossier on an open draft", () => {
       await pick(page, "payment_method", "01");
       await page.wait(() => landed(page.row("payment_method")));
       assert.match(page.row("payment_method").querySelector("[data-row-value]")?.textContent ?? "", /Efectivo/);
-      assert.equal(sourceIcon(page.row("payment_method")), null);
+      assert.ok(sourceIcon(page.row("payment_method")) === null);
       assert.ok(sourceIcon(page.row("category")), "the other suggestion keeps its icon");
     } finally { await page.close(); }
   });
@@ -351,7 +351,7 @@ describe("the receipt dossier on an open draft", () => {
         assert.equal(page.row(choice).querySelector("[data-row-value]")?.textContent, "Sin dato");
         assert.equal((await openList(page, choice)).some((option) => option.getAttribute("aria-selected") === "true"), false, "no option is the answer yet");
         await page.act(async () => page.row(choice).querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!.click());
-        assert.equal(sourceIcon(page.row(choice)), null);
+        assert.ok(sourceIcon(page.row(choice)) === null);
       }
       assert.equal(button(page.host, "Aceptar").disabled, false);
     } finally { await page.close(); }
@@ -364,7 +364,7 @@ describe("the receipt dossier on an open draft", () => {
     });
     try {
       assert.equal(page.row("category").querySelector("[data-row-value]")?.textContent, "Sin dato");
-      assert.equal(sourceIcon(page.row("category")), null);
+      assert.ok(sourceIcon(page.row("category")) === null);
     } finally { await page.close(); }
   });
 
@@ -376,7 +376,7 @@ describe("the receipt dossier on an open draft", () => {
     try {
       assert.match(page.row("category").querySelector("[data-row-value]")?.textContent ?? "", /Gastos por trabajos/);
       assert.equal(sourceIcon(page.row("category"))?.getAttribute("aria-label"), "Última vez");
-      assert.equal(sourceIcon(page.row("payment_method")), null);
+      assert.ok(sourceIcon(page.row("payment_method")) === null);
     } finally { await page.close(); }
   });
 
@@ -424,7 +424,7 @@ describe("the receipt dossier on an open draft", () => {
       await page.act(async () => answerFirst());
       await page.wait(() => !page.host.querySelector('[data-testid="edit-counterparty"]'));
       frames.splice(0).forEach((run) => run(0));
-      assert.equal(document.activeElement, typing, "the next key still lands in the row being typed in");
+      assert.ok(document.activeElement === typing, "the next key still lands in the row being typed in");
       assert.equal(typing?.value, "e310000000777");
     } finally {
       globalThis.requestAnimationFrame = nextFrame;
@@ -447,7 +447,7 @@ describe("the receipt dossier on an open draft", () => {
       assert.equal(page.host.querySelector<HTMLInputElement>('[data-testid="dossier-review-itbis"]')?.value, "1.00");
       assert.equal(button(page.host, "Aceptar").disabled, true, "nothing is approved while the row shows a value the record does not hold");
       await page.dismiss("itbis");
-      assert.equal(page.host.querySelector('[data-testid="row-save-failed"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="row-save-failed"]') === null);
       assert.equal(button(page.host, "Aceptar").disabled, false);
       assert.ok(page.row("itbis").textContent?.includes("526.27"));
       await pick(page, "category", "05");
@@ -558,7 +558,7 @@ describe("the receipt dossier on an open draft", () => {
       await page.press('[data-testid="edit-counterparty"] input', "Enter");
       await page.wait(() => landed(page.row("counterparty")));
       assert.equal(page.writes.length, 1);
-      assert.equal(page.host.querySelector('[data-row-open]'), null);
+      assert.ok(page.host.querySelector('[data-row-open]') === null);
       assert.ok(page.row("counterparty").textContent?.includes("Ferretería Norte"));
     } finally { await page.close(); }
   });
@@ -568,13 +568,13 @@ describe("the receipt dossier on an open draft", () => {
     try {
       for (const leave of [() => page.dismiss("counterparty"), () => page.press('[data-testid="edit-counterparty"] input', "Escape")]) {
         await page.openRow("counterparty");
-        assert.equal(document.activeElement, page.host.querySelector('[data-testid="edit-counterparty"] input'));
+        assert.ok(document.activeElement === page.host.querySelector('[data-testid="edit-counterparty"] input'));
         await fill(page, '[data-testid="edit-counterparty"] input', "Otro nombre");
         await leave();
         await page.act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)); });
-        assert.equal(page.host.querySelector('[data-row-open]'), null);
+        assert.ok(page.host.querySelector('[data-row-open]') === null);
         assert.ok(page.row("counterparty").textContent?.includes("Ferretería La Esquina"));
-        assert.equal(document.activeElement, page.row("counterparty").querySelector("button"));
+        assert.ok(document.activeElement === page.row("counterparty").querySelector("button"));
       }
       assert.equal(page.writes.length, 0);
     } finally { await page.close(); }
@@ -590,7 +590,7 @@ describe("the receipt dossier on an open draft", () => {
       assert.equal(page.host.querySelector('[data-testid="approve-reason"]')?.textContent, "Guarda o cancela ITBIS para aceptar.");
       await page.dismiss("itbis");
       assert.equal(button(page.host, "Aceptar").disabled, false);
-      assert.equal(page.host.querySelector('[data-testid="approve-reason"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="approve-reason"]') === null);
     } finally { await page.close(); }
   });
 
@@ -600,7 +600,7 @@ describe("the receipt dossier on an open draft", () => {
     try {
       await page.openRow("counterparty");
       await page.act(async () => page.api().openPanel({ kind: "inbox" }));
-      assert.equal(dialog(), null, "an open row with nothing typed loses nothing");
+      assert.ok(dialog() === null, "an open row with nothing typed loses nothing");
       await page.wait(() => !page.host.querySelector('[data-testid="business-record-review"]'));
     } finally { await page.close(); }
     const held = await setup();
@@ -613,7 +613,7 @@ describe("the receipt dossier on an open draft", () => {
       await held.act(async () => held.api().openPanel({ kind: "inbox" }));
       assert.ok(dialog()?.textContent?.includes("¿Descartar los cambios?"));
       await held.act(async () => button(dialog()!, "Seguir editando").click());
-      assert.equal(dialog(), null);
+      assert.ok(dialog() === null);
       assert.equal(held.host.querySelector<HTMLInputElement>('[data-testid="edit-counterparty"] input')?.value, "Otro nombre", "the typed value stays");
       await held.act(async () => held.api().chooseBusiness("another-grant"));
       assert.ok(dialog(), "switching Business warns too");
@@ -629,7 +629,7 @@ describe("the receipt dossier on an open draft", () => {
     const typed: { version: number; documentType: string }[] = [];
     const page = await setup("fiscal", kindAsked, (fixture) => ({ setDocumentType: async (draft, version, documentType, key) => { typed.push({ version, documentType }); return stillAsked(await fixture.setDocumentType(draft, version, documentType, key)); } }));
     try {
-      assert.equal(page.host.querySelector('[role="radiogroup"], [data-segment]'), null);
+      assert.ok(page.host.querySelector('[role="radiogroup"], [data-segment]') === null);
       assert.match(page.row("document_type").textContent ?? "", /Tipo\s*Compra/);
       assert.equal(page.row("counterparty").firstElementChild?.textContent, "Emisor");
       await page.openRow("document_type");
@@ -638,7 +638,7 @@ describe("the receipt dossier on an open draft", () => {
       await fill(page, '[data-fact="document_type"] select', "venta", HTMLSelectElement);
       assert.equal(typed.length, 0, "picking saves nothing");
       await page.dismiss("document_type");
-      assert.equal(page.row("document_type").querySelector("select"), null);
+      assert.ok(page.row("document_type").querySelector("select") === null);
       assert.match(page.row("document_type").textContent ?? "", /Compra/);
       assert.equal(typed.length, 0, "the X sends nothing");
 
@@ -660,7 +660,7 @@ describe("the receipt dossier on an open draft", () => {
     try {
       await page.openRow("document_type");
       await page.check("document_type");
-      assert.equal(page.row("document_type").querySelector("select"), null);
+      assert.ok(page.row("document_type").querySelector("select") === null);
       assert.equal(typed.length, 0);
       await page.openRow("document_type");
       await fill(page, '[data-fact="document_type"] select', "venta", HTMLSelectElement);
@@ -677,21 +677,21 @@ describe("the receipt dossier on an open draft", () => {
       try {
         await page.openRow("document_type");
         await page.check("document_type");
-        assert.equal(dialog(), null, "an unchanged Tipo clears nothing, so it warns nobody");
+        assert.ok(dialog() === null, "an unchanged Tipo clears nothing, so it warns nobody");
         await page.openRow("document_type");
         await fill(page, '[data-fact="document_type"] select', "venta", HTMLSelectElement);
         await page.check("document_type");
         assert.ok(dialog()?.textContent?.includes(warning), "the warning comes before the save");
         assert.deepEqual(typed, []);
         await page.act(async () => button(dialog()!, "Cancelar").click());
-        assert.equal(dialog(), null);
+        assert.ok(dialog() === null);
         assert.deepEqual(typed, [], "cancelling sends nothing");
         assert.equal(page.row("document_type").querySelector("select")?.value, "venta", "the choice stays in the open row");
         await page.check("document_type");
         await page.act(async () => button(dialog()!, "Guardar").click());
         await page.wait(() => /Venta/.test(page.row("document_type").textContent ?? ""));
         assert.deepEqual(typed, ["venta"]);
-        assert.equal(dialog(), null);
+        assert.ok(dialog() === null);
       } finally { await page.close(); }
     }
   });
@@ -704,7 +704,7 @@ describe("the receipt dossier on an open draft", () => {
       await fill(page, '[data-fact="document_type"] select', "venta", HTMLSelectElement);
       await page.check("document_type");
       await page.wait(() => /Venta/.test(page.row("document_type").textContent ?? ""));
-      assert.equal(document.querySelector('[role="alertdialog"]'), null);
+      assert.ok(document.querySelector('[role="alertdialog"]') === null);
       assert.deepEqual(typed, ["venta"]);
     } finally { await page.close(); }
   });
@@ -720,7 +720,7 @@ describe("the receipt dossier on an open draft", () => {
       assert.equal(reason()?.textContent, "Un cambio no se guardó. Guárdalo de nuevo para aceptar.");
       assert.equal(button(page.host, "Aceptar").getAttribute("aria-describedby"), reason()?.id, "the button names its reason");
       await page.act(async () => button(page.row("category"), "Cancelar").click());
-      assert.equal(reason(), null);
+      assert.ok(reason() === null);
       assert.equal(button(page.host, "Aceptar").disabled, false);
     } finally { await page.close(); }
   });
@@ -749,7 +749,7 @@ describe("the receipt dossier on an open draft", () => {
       const before = refetches;
       await page.act(async () => row("itbis").querySelector<HTMLButtonElement>('button[aria-label^="Guardar · "]')!.click());
       await page.wait(() => refetches > before && Boolean(notice() || page.host.querySelector('[data-testid="receipt-load-error"]')));
-      assert.equal(page.host.querySelector('[data-testid="receipt-load-error"]'), null, "the error card does not replace the dossier");
+      assert.ok(page.host.querySelector('[data-testid="receipt-load-error"]') === null, "the error card does not replace the dossier");
       assert.ok(page.host.querySelector('[data-testid="receipt-current-facts"]'));
       assert.equal(page.host.querySelector<HTMLInputElement>(typed)?.value, "Suplidora sin guardar");
       assert.equal(notice()?.getAttribute("role"), "alert");
@@ -766,7 +766,7 @@ describe("the receipt dossier on an open draft", () => {
     const page = await mount(() => ({ receipt: async () => { throw Object.assign(new Error("down"), { status: 500 }); } }));
     try {
       await page.open({ kind: "receipt", receiptId: "rcpt-listo-suplidora" }, () => Boolean(page.host.querySelector('[data-testid="receipt-load-error"]')));
-      assert.equal(page.host.querySelector('[data-testid="receipt-refetch-failed"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="receipt-refetch-failed"]') === null);
     } finally { await page.act(async () => page.root.unmount()); }
   });
 
@@ -781,7 +781,7 @@ describe("the receipt dossier on an open draft", () => {
       assert.match(page.row("document_type").textContent ?? "", /Ref\./);
       assert.equal(page.row("document_type").getAttribute("data-type"), "recibo");
       await page.dismiss("document_type");
-      assert.equal(page.row("document_type").querySelector('[data-testid="row-save-failed"]'), null);
+      assert.ok(page.row("document_type").querySelector('[data-testid="row-save-failed"]') === null);
     } finally { await page.close(); }
   });
 
@@ -825,10 +825,10 @@ describe("the receipt dossier on an open draft", () => {
       await page.act(async () => page.host.querySelector<HTMLButtonElement>('[data-testid="mark-no-receipt"]')!.click());
       await page.wait(() => /Sin recibo/.test(page.row("fiscal_number").textContent ?? ""));
       assert.equal(page.row("rnc").querySelector("[data-row-value]")?.textContent, "Sin dato");
-      assert.equal(page.row("rnc").querySelector('[data-testid="row-status-rnc"]'), null, "nothing asks for the RNC");
-      assert.equal(page.host.querySelector('[data-testid="dossier-reason"], [data-testid="dossier-problems"]'), null);
+      assert.ok(page.row("rnc").querySelector('[data-testid="row-status-rnc"]') === null, "nothing asks for the RNC");
+      assert.ok(page.host.querySelector('[data-testid="dossier-reason"], [data-testid="dossier-problems"]') === null);
       await page.act(async () => button(page.host, "Aceptar").click());
-      assert.equal(document.querySelector('[role="alertdialog"]'), null);
+      assert.ok(document.querySelector('[role="alertdialog"]') === null);
       assert.equal(page.approvals(), 1);
     } finally { await page.close(); }
   });
@@ -841,7 +841,7 @@ describe("the receipt dossier on an open draft", () => {
         assert.ok(choices(page));
         await page.act(async () => page.host.querySelector<HTMLButtonElement>('[data-testid="mark-no-receipt"]')!.click());
         await page.wait(() => /Sin recibo/.test(page.row("fiscal_number").textContent ?? ""));
-        assert.equal(choices(page), null);
+        assert.ok(choices(page) === null);
       } finally { await page.close(); }
     }
   });
@@ -849,7 +849,7 @@ describe("the receipt dossier on an open draft", () => {
   test("a record with a fiscal number offers no Sin recibo mark", async () => {
     const page = await setup();
     try {
-      assert.equal(page.host.querySelector('[data-testid="mark-no-receipt"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="mark-no-receipt"]') === null);
     } finally { await page.close(); }
   });
 
@@ -915,7 +915,7 @@ describe("the receipt dossier on an open draft", () => {
 
   test("the total warning follows the server's Montos check and carries only its difference", async () => {
     const quiet = await setup("totalsOff", (dossier) => { dossier.amounts_check = { state: "unchecked" }; });
-    try { assert.equal(quiet.host.querySelector('[data-testid="row-status-amount"]'), null); } finally { await quiet.close(); }
+    try { assert.ok(quiet.host.querySelector('[data-testid="row-status-amount"]') === null); } finally { await quiet.close(); }
     const page = await setup("totalsOff", (dossier) => { dossier.amounts_check = { state: "difference", difference: "1.00" }; });
     try {
       const status = page.row("amount").querySelector('[data-testid="row-status-amount"]');
@@ -932,9 +932,9 @@ describe("the receipt dossier on an open draft", () => {
       assert.ok(issue);
       await page.act(async () => issue.click());
       await page.wait(() => Boolean(page.row("fiscal_number").getAttribute("data-flash")));
-      assert.equal(page.host.querySelector('[data-testid="dossier-problem-list"]'), null);
-      assert.equal(document.activeElement, page.row("fiscal_number").querySelector("button[data-row-value]"));
-      assert.equal(page.host.querySelector('[data-testid="edit-fiscal_number"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="dossier-problem-list"]') === null);
+      assert.ok(document.activeElement === page.row("fiscal_number").querySelector("button[data-row-value]"));
+      assert.ok(page.host.querySelector('[data-testid="edit-fiscal_number"]') === null);
       assert.equal(page.approvals(), 0);
     } finally { await page.close(); }
   });
@@ -947,9 +947,9 @@ describe("the receipt dossier on an open draft", () => {
         // The footer keeps Más; it offers no approval.
         assert.ok(![...page.host.querySelectorAll('[data-testid="receipt-review-footer"] button')].some((item) => item.textContent?.startsWith("Aceptar")));
         if (capabilities.length === 1) {
-          assert.equal(page.host.querySelector('[data-fact="amount"] button'), null);
-          assert.equal(page.host.querySelector('[data-fact="itbis"] button'), null);
-          assert.equal(page.host.querySelector('[data-fact="category"]'), null, "no declaration to read and none to write");
+          assert.ok(page.host.querySelector('[data-fact="amount"] button') === null);
+          assert.ok(page.host.querySelector('[data-fact="itbis"] button') === null);
+          assert.ok(page.host.querySelector('[data-fact="category"]') === null, "no declaration to read and none to write");
         }
         assert.equal(page.approvals(), 0);
       } finally { await page.close(); }

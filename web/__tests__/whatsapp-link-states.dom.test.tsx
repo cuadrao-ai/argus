@@ -138,8 +138,8 @@ test("expired retires the old message and offers a fresh code once the final rea
   for (const line of ["El código venció", "Cada código sirve 10 minutos. Pide otro y envíalo desde tu WhatsApp.", "Este mensaje ya no sirve.", message, "Cancelar"]) {
     expect(host.textContent).toContain(line);
   }
-  expect(host.querySelector('[aria-label="Copiar código"]')).toBeNull();
-  expect(host.querySelector('a[href^="https://wa.me"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Copiar código"]') === null).toBe(true);
+  expect(host.querySelector('a[href^="https://wa.me"]') === null).toBe(true);
   await click("Obtener otro código");
   expect(issued).toHaveLength(2);
 });
@@ -175,7 +175,7 @@ test("linked settings preserve the held count after the last eligible business i
 
 test("an empty held queue hides the settings row", async () => {
   const { host } = await open({ linked: true, heldCount: 0 });
-  expect(host.querySelector('[aria-label="Archivos sin negocio"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Archivos sin negocio"]') === null).toBe(true);
 });
 
 test("back from an emptied queue keeps focus in WhatsApp while its status refreshes", async () => {
@@ -186,7 +186,7 @@ test("back from an emptied queue keeps focus in WhatsApp while its status refres
   requests.nextRead = pending.promise;
   await click(spanish.common.back);
   await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-  expect(host.querySelector('button[aria-label="Archivos sin negocio"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Archivos sin negocio"]') === null).toBe(true);
   const focused = document.activeElement;
   expect(host.contains(focused)).toBe(true);
   await act(async () => {
@@ -203,7 +203,7 @@ test("the live status poll sees redemption and stops; unlink requires confirmati
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1050)); });
   expect(requests.reads).toBe(2);
   expect(host.textContent).toContain("Número que termina en 4821");
-  expect(host.querySelector('a[href="/biz?view=inbox"]')).toBeNull();
+  expect(host.querySelector('a[href="/biz?view=inbox"]') === null).toBe(true);
   expect(host.textContent).not.toContain("Esperando tu mensaje…");
   await click("Desvincular número");
   expect(requests.deletes).toBe(0);
@@ -268,8 +268,8 @@ test("a missing receiving number still allows copying the message", async () => 
   await click("Vincular mi WhatsApp");
   expect(host.textContent).toContain(spanish.settings.whatsapp.send_steps);
   expect(host.textContent).toContain(message);
-  expect(host.querySelector("img")).toBeNull();
-  expect(host.querySelector("a")).toBeNull();
+  expect(host.querySelector("img") === null).toBe(true);
+  expect(host.querySelector("a") === null).toBe(true);
   expect(host.querySelector('[aria-label="Copiar código"]')).toBeTruthy();
 });
 
@@ -316,7 +316,7 @@ test("successful unlink clears the number before refresh and closes quietly when
   expect(host.textContent).not.toContain("Desvincular número");
   await act(async () => { pending.resolve(Response.json({ code: "whatsapp_unavailable" }, { status: 404 })); });
   expect(requests.closes).toBe(1);
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('[role="alert"]') === null).toBe(true);
 });
 
 test.each([
@@ -364,7 +364,7 @@ test.each([true, false])("held files survive unlink with setup blocked = %s", as
   ]);
   await click("Cancelar");
   expect(requests.deletes).toBe(0);
-  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(document.querySelector('[role="alertdialog"]') === null).toBe(true);
   await click("Desvincular número");
   await click("Desvincular");
   expect(requests.deletes).toBe(1);
@@ -403,5 +403,5 @@ test("a failed unlink stays in the dialog and retries once", async () => {
   requests.nextDelete = null;
   await click("Desvincular");
   expect(requests.deletes).toBe(2);
-  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(document.querySelector('[role="alertdialog"]') === null).toBe(true);
 });
