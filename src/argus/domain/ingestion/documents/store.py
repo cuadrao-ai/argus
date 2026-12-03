@@ -15,6 +15,7 @@ from argus.domain.ingestion.connections import (
     ConnectionNotFound,
     InMemoryConnectionRepository,
 )
+from argus.domain.ingestion.documents.config import call_lease
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     ExtractionBatch,
@@ -566,7 +567,7 @@ class InMemoryDocumentStore:
                 return False
             row = self.connections._rows[connection_id]
             self.connections._rows[connection_id] = replace(
-                row, lease_until=now + DEFAULT_LEASE
+                row, lease_until=now + call_lease()
             )
             self._jobs[key] = job.model_copy(
                 update={

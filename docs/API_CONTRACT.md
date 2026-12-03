@@ -7716,9 +7716,10 @@ no longer exist. Design: `docs/specs/lanes/cuadrao-document-preparation-jobs.md`
 `/prepare` or `/resume` of a saved preparation returns the draft to `queued`
 until a puller replays it. A stopping worker (SIGTERM on a deploy or a restart)
 takes no new read, waits for a sweep already running, and gives reads in flight
-`CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: two provider calls at their
-90 s timeout, the second being the retry after a timeout, plus local work) to
-finish. A read still running then is cancelled, which releases its lease, so
+`CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: one provider call at its
+180 s timeout, plus local work) to finish. The host's 300 s shutdown limit
+cannot hold a second call, so the drain does not cover the retry after a
+timeout. A read still running then is cancelled, which releases its lease, so
 the next boot's first sweep reruns it. An attempt recorded while a puller stops
 waits on its row for the next puller. The worker's shutdown delay must cover
 the read drain and the 5 s cancel wait: 215 s at the defaults, and the host
@@ -8194,7 +8195,7 @@ One server module, `bandeja_group`, puts each Bandeja row in one group and gives
 | `label` | The row |
 | --- | --- |
 | `reading` | `group` is `reading`: a read that runs or will run, a read the read limit holds, or an email whose `standing` is `reading` |
-| `cant_read` | `group` is `attention` and `reason` is `unreadable`, `ai_unavailable`, `interrupted`, `outcome_unknown`, `source_unavailable`, `read_deadline_passed` or `not_a_receipt` |
+| `cant_read` | `group` is `attention` and `reason` is `unreadable`, `ai_unavailable`, `interrupted`, `outcome_unknown`, `source_unavailable`, `read_deadline_passed`, `answer_cut_off` or `not_a_receipt` |
 | `needs_attention` | every other `attention` row, an open note and an email whose `standing` is `no_receipt` included |
 | `ready` | `group` is `listo`, a receipt or a note being approved included |
 | `accepted` | a `confirmed` receipt, or a note whose draft is `accepted` |
@@ -10825,7 +10826,12 @@ accept path recorded.
   from the upload, or from the owner's own ask, with the reading service
   unavailable; `error_code` is `document_read_deadline_passed`, the receipt
   did not fail, `preparable` is true, and this reason never counts against
-  the owner's own retries) or `other`. `error_code` stays the precise cause.
+  the owner's own retries), `answer_cut_off` (the reader's answer ended before
+  it was whole, for example at its output limit; `error_code` is
+  `document_answer_cut_off`, `preparable` is false because the same file is cut
+  off again, and nothing reads it again automatically; when the file carries a
+  DGII QR the read is not a failure: it becomes a draft with what the QR
+  states and `check_details` as its reason) or `other`. `error_code` stays the precise cause.
   Nothing is retried automatically because of it, except the read budget's
   resume above.
 - The Business read budget counts every provider read a Business starts,

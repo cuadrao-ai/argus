@@ -24,7 +24,7 @@ from argus.domain.ingestion.documents.config import (
     RETRY_MAX_WAIT_SECONDS,
 )
 from argus.domain.ingestion.documents.models import PreparationJob
-from argus.llm.openrouter_transport import timed_out
+from argus.llm.openrouter_transport import IncompleteAnswer, timed_out
 
 # transient: the provider may answer next time (a timeout, an interrupted
 # connection, a 5xx, a 429). paused: the breaker held the read back before it
@@ -33,6 +33,10 @@ from argus.llm.openrouter_transport import timed_out
 FailureKind = Literal["transient", "paused", "config", "permanent"]
 
 READS_PAUSED = "document_reads_paused"
+# The reader's answer ended before it was whole: its finish reason was not
+# "stop" ("length" is the output cap). The same file gets the same answer, so
+# this read repeats: see ``repeats``.
+ANSWER_CUT_OFF = "document_answer_cut_off"
 # The reason of a read that waited past its deadline with the service
 # unavailable. The receipt itself did not fail, so this code must never count
 # against the person's own "Leer de nuevo".
@@ -79,11 +83,26 @@ def _retry_after(response: object) -> float | None:
     return max(seconds, 0.0) if seconds == seconds else None
 
 
+def provider_failure_code(error: BaseException) -> str:
+    """The code a read ends on when its provider call raised ``error``."""
+    if isinstance(error, IncompleteAnswer):
+        return ANSWER_CUT_OFF
+    return "extraction_provider_failed"
+
+
+def repeats(code: str | None) -> bool:
+    """Whether a read that ended on ``code`` ends the same way every time the
+    same file is read. Nothing reads such a file again: no take of the queue,
+    and no "Leer de nuevo" of a person. What its DGII QR stated is kept as the
+    draft, since no later read will decode it."""
+    return code == ANSWER_CUT_OFF
+
+
 def classify(error: BaseException) -> ReadFailure:
     """The kind of a failed read. An error that already carries its kind keeps
     it. A coded refusal of ours is permanent unless it names our own setup. A
     raw provider error is transient only when the provider may answer next
-    time; an answer that came back wrong is never read again."""
+    time; an answer that came back wrong or cut off is never read again."""
 
     carried = getattr(error, "read_failure", None)
     if isinstance(carried, ReadFailure):

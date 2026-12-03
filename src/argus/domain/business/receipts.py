@@ -16,7 +16,11 @@ from argus.domain.business.bandeja_group import Attention, bandeja_label
 from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.contracts.dossier import RecordOrigin
 from argus.domain.business.contracts.facts import BusinessResolution, Known
-from argus.domain.ingestion.documents.failures import READ_DEADLINE_PASSED
+from argus.domain.ingestion.documents.failures import (
+    ANSWER_CUT_OFF,
+    READ_DEADLINE_PASSED,
+    repeats,
+)
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.documents.service import entered_by_owner
 from argus.domain.ingestion.receipt_review import (
@@ -96,6 +100,9 @@ _UNREAD_ATTENTION: Mapping[str, Attention] = {
     # The read waited past its deadline with the service unavailable: not a
     # failure of the receipt, and the owner may ask for the read again.
     READ_DEADLINE_PASSED: "read_deadline_passed",
+    # The reader's answer ended before it was whole. It is not the service
+    # being unavailable, and the owner is offered no other read of the file.
+    ANSWER_CUT_OFF: "answer_cut_off",
 }
 # A read the model answered that still cannot become a record.
 READ_REFUSAL_ATTENTION: Mapping[str, Attention] = {
@@ -210,6 +217,7 @@ class Receipt:
             and not self.read_pending
             and self.refusal is None
             and _UNREAD_ATTENTION.get(self.draft.error_code or "") not in _NO_RETRY
+            and not repeats(self.draft.error_code)
         )
 
     @property

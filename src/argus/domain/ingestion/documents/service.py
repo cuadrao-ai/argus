@@ -7,7 +7,7 @@ import hashlib
 import time
 import unicodedata
 import uuid
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
@@ -58,6 +58,7 @@ from argus.domain.ingestion.documents.objects import (
     connection_prefix,
 )
 from argus.domain.ingestion.documents.preparation import PreparedDocument, validate_source
+from argus.domain.ingestion.documents.read_log import log_read
 from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
 from argus.domain.ingestion.documents.storage_text import clean_extracted_text
 from argus.domain.ingestion.documents.store import (
@@ -948,9 +949,22 @@ class DocumentsService:
                     )
                 except Exception as error:
                     await ended(provider_answered(error))
-                    raise
-                await ended(True)
-                read_ms = _elapsed_ms(read_started)
+                    read_ms = _elapsed_ms(read_started)
+                    # A read nobody reads again keeps what its QR stated.
+                    batch = getattr(error, "kept", None)
+                    if batch is None:
+                        raise
+                    log_read(
+                        connection_id,
+                        batch.metadata,
+                        read_ms,
+                        code=error.code,
+                        kind=classify(error).kind,
+                    )
+                else:
+                    await ended(True)
+                    read_ms = _elapsed_ms(read_started)
+                    log_read(connection_id, batch.metadata, read_ms)
                 batch = clean_extracted_text(batch)
                 self._validate(batch, connection_id)
                 if not self.store.save(
@@ -1040,7 +1054,15 @@ class DocumentsService:
                     # puller writes its next take once the lease is released.
                     error.requeue = requeue
                 else:
-                    self._settle_failed_read(connection, draft, holder, code, failure.kind)
+                    self._settle_failed_read(
+                        connection,
+                        draft,
+                        holder,
+                        code,
+                        failure.kind,
+                        metadata=getattr(error, "metadata", None),
+                        duration_ms=read_ms,
+                    )
             except (ConnectionNotFound, DocumentServiceError):
                 pass
             business_id = space_id(scope)
@@ -1123,19 +1145,20 @@ class DocumentsService:
         holder: str,
         code: str,
         kind: FailureKind,
+        *,
+        metadata: Mapping[str, object] | None = None,
+        duration_ms: int | None = None,
     ) -> DocumentDraft:
         """The one place a read that ended on ``code`` settles: the draft shows
-        why, and the connection records the failure."""
+        why, and the connection records the failure. ``metadata`` and
+        ``duration_ms`` are those of a read whose provider call was made."""
         user_id, connection_id = connection.user_id, connection.id
         withdrawn = code == "document_reading_not_allowed"
         # A withdrawn permission or a spent budget is not a failure:
         # the receipt waits saved and unread, the budget with its reason.
         unread = withdrawn or code in READ_BUDGET_REFUSALS
         if not unread:
-            logger.warning(
-                "document_read_failed connection_id={} code={} kind={}",
-                *(connection_id, code, kind),
-            )
+            log_read(connection_id, metadata or {}, duration_ms, code=code, kind=kind)
         settled = draft
         if draft.source_available:
             settled = self._update(

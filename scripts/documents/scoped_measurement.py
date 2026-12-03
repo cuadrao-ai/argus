@@ -35,7 +35,7 @@ DEFAULT_MANIFEST = (
 )
 CONTEXT_TOKENS = 1_048_576
 OUTPUT_TOKENS = 16_000
-TIMEOUT_SECONDS = 90
+TIMEOUT_SECONDS = 180
 MAX_CALLS = 3
 SPEND_CAP = Decimal("5.00")
 HOSTED_ENVS = frozenset({"production", "staging", "preview"})

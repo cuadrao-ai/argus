@@ -512,7 +512,8 @@ The first file or message sets the arrival shown in Bandeja, the dossier and Ini
   no `version`, so a second approval cannot name it.
 - **Read failure and read held.** `READ_FAILURES` in `bandeja_group.py` holds
   `unreadable`, `ai_unavailable`, `interrupted`, `outcome_unknown`,
-  `source_unavailable`, `read_deadline_passed` and `not_a_receipt`. Each gives
+  `source_unavailable`, `read_deadline_passed`, `answer_cut_off` and
+  `not_a_receipt`. Each gives
   `cant_read` in the `attention` group. `READ_HELD` holds `read_budget_day`
   and `read_budget_month`. Each gives the group and the label `reading`, like a
   read that still runs, so a held row shows only on Todos.
@@ -600,6 +601,31 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   auth or configuration error (401, 403, a missing model or key). That error
   writes an error log with the tag `document_read_config_alert` and the
   document id, because the fault is ours, not the receipt's.
+- **A cut-off answer.** The reader's answer is whole only when its finish
+  reason is `stop`. Any other finish reason ends the read with the code
+  `document_answer_cut_off` (attention `answer_cut_off`). `length` is an
+  answer that reached the output cap of 16,000 tokens. The failure is
+  permanent: the same file gets the same answer, and each cut-off answer costs
+  a full cap of output. `repeats` in `failures.py` owns that fact. The queue
+  does not take the read again, and the receipt offers no "Leer de nuevo"
+  (`preparable` is false). When the page carries a DGII QR that states a
+  total, the read keeps it: `qr_read` in `extractor.py` saves an incomplete
+  read with that total, and the merge in step 4 fills the e-NCF, the RNC and
+  the issue date from the QR. The receipt becomes a draft in Por resolver
+  with the reason `check_details`. A failure that the owner can read again
+  keeps no such draft, because the next read decodes the QR again.
+- **One timeout owner.** The `document_extraction` profile in
+  `src/argus/llm/openrouter_tasks.py` owns the output cap and the timeout of
+  one provider call. The timeout is the cap written at 100 tokens a second,
+  the slowest speed measured, plus 20 seconds: 180 seconds. `config.py` derives
+  every wait from it. `call_seconds` is one call at its timeout plus 30
+  seconds of local work, 210 seconds. The lease that each provider call
+  renews (`call_lease`), the drain of a stopping worker and the breaker's
+  failure window each last at least that long. `read_seconds` is the longest
+  take, both calls at their timeout: 390 seconds. The host stops a worker
+  after 300 seconds at most, so the drain covers the call a read is on and
+  not the retry after a timeout. A read whose call times out during the drain
+  is cancelled, and the next sweep runs it again.
 - **Bounded, jittered backoff.** The numbers live in `config.py`, beside
   `PROVIDER_CALLS_PER_READ`. One read gets at most 4 provider calls in total
   (`MAX_PROVIDER_CALLS`). One take of a read still makes at most 2: the first,
@@ -619,9 +645,19 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   letter, and people already work it. The worker logs the final error as
   `document_read_failed` with the document id. There is no separate
   dead-letter queue.
+- **One log line for each read.** `log_read` in `read_log.py` writes
+  `document_read_failed` for a read that ended in failure and
+  `document_read_succeeded` for a read whose answer came back whole. Both carry the
+  document id, the finish reason of the last provider call, the prompt and
+  completion tokens, the cost in US dollars and the duration. The numbers come
+  from the route receipts of the read, which also record each call's
+  `finish_reason`.
 - **Circuit breaker.** `breaker.py` owns the rules and
   `public.document_read_breaker` owns the state, one row. 5 failed provider
-  calls inside 2 minutes stop all sends for 5 minutes. Then one read probes
+  calls inside `call_seconds` (3.5 minutes) stop all sends for 5 minutes. The
+  window is as long as a call because a provider that hangs fails every read
+  at once, one timeout apart: a shorter window never counts two rounds
+  together. Then one read probes
   the provider: its answer closes the breaker, and its failure starts the 5
   minutes again. Only the probe moves an open breaker. Its admission carries
   the probe's id (`probe_id` on the row), and the call reports its end with

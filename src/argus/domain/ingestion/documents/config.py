@@ -9,6 +9,7 @@ or a document route.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Annotated
 
 from loguru import logger
@@ -16,6 +17,7 @@ from pydantic import BeforeValidator, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from argus.api.financial_accounts import TRUE_VALUES
+from argus.domain.ingestion.connections import DEFAULT_LEASE
 from argus.llm.openrouter import openrouter_profile_for_task
 from argus.settings_names import setting_aliases, setting_value
 
@@ -142,10 +144,9 @@ RETRY_BASE_SECONDS = 15.0
 RETRY_FACTOR = 4
 # The waits of one read never add up to more than this.
 RETRY_MAX_WAIT_SECONDS = 600.0
-# This many provider failures inside the window pause every send for the
+# This many provider failures inside ``call_seconds`` pause every send for the
 # cooldown. Then one read probes the provider.
 BREAKER_FAILURES = 5
-BREAKER_WINDOW_SECONDS = 120.0
 BREAKER_COOLDOWN_SECONDS = 300.0
 # Local work around the provider calls: decoding, the budget charge, the saves.
 _READ_LOCAL_SECONDS = 30.0
@@ -153,11 +154,29 @@ _READ_LOCAL_SECONDS = 30.0
 CANCEL_SECONDS = 5.0
 
 
+def call_timeout_seconds() -> float:
+    """How long one provider call may take. The ``document_extraction`` profile
+    in ``llm/openrouter_tasks.py`` owns it; every wait below derives from it."""
+    return float(openrouter_profile_for_task("document_extraction").timeout_seconds)
+
+
+def call_seconds() -> float:
+    """One provider call at its timeout, plus the local work around it. The
+    lease a call renews, a stopping worker's drain and the breaker's failure
+    window each last at least this long, so none ends a call that is still
+    inside its timeout."""
+    return call_timeout_seconds() + _READ_LOCAL_SECONDS
+
+
 def read_seconds() -> float:
-    """The longest one read can take: every provider call at its timeout, plus
-    the local work around them. Every wait sized for one take derives from it."""
-    timeout = openrouter_profile_for_task("document_extraction").timeout_seconds
-    return PROVIDER_CALLS_PER_READ * timeout + _READ_LOCAL_SECONDS
+    """The longest one take can last: every provider call at its timeout, plus
+    the local work around them."""
+    return PROVIDER_CALLS_PER_READ * call_timeout_seconds() + _READ_LOCAL_SECONDS
+
+
+def call_lease() -> timedelta:
+    """The lease each provider call renews."""
+    return max(DEFAULT_LEASE, timedelta(seconds=call_seconds()))
 
 
 class DocumentJobSettings(BaseSettings):
@@ -183,9 +202,12 @@ class DocumentJobSettings(BaseSettings):
         le=32,
         validation_alias=setting_aliases("DOCUMENT_JOBS_MAX_READS"),
     )
-    # Covers one read, retry included, in a stopping worker.
+    # Covers the provider call a read is on in a stopping worker. The host's
+    # shutdown window (300 s at most) cannot hold a second call: a read whose
+    # call times out during the drain is cancelled, and the next sweep runs it
+    # again.
     drain_seconds: float = Field(
-        default_factory=read_seconds,
+        default_factory=call_seconds,
         gt=0,
         le=300,
         validation_alias=setting_aliases("DOCUMENT_JOBS_DRAIN_SECONDS"),
@@ -211,5 +233,5 @@ def load_document_job_settings() -> DocumentJobSettings:
             failure_mode="ValidationError",
         )
         return DocumentJobSettings.model_construct(
-            sweep_seconds=30.0, max_reads=3, drain_seconds=read_seconds()
+            sweep_seconds=30.0, max_reads=3, drain_seconds=call_seconds()
         )

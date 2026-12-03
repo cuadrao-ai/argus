@@ -27,6 +27,8 @@ class DocumentExtractionError(Exception):
         self.code = code
         self.retryable = retryable
         self.metadata: dict[str, object] = {}
+        # What the read keeps although it failed: see ``extractor.qr_read``.
+        self.kept: ExtractionBatch | None = None
 
 
 class _Frozen(BaseModel):

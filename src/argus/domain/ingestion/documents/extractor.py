@@ -35,7 +35,11 @@ from argus.domain.ingestion.documents.config import (
 )
 from argus.domain.ingestion.documents.dgii_qr import with_qr
 from argus.domain.ingestion.documents.ecf_checks import EcfDocument, safe_ecf_checks
-from argus.domain.ingestion.documents.failures import classify
+from argus.domain.ingestion.documents.failures import (
+    classify,
+    provider_failure_code,
+    repeats,
+)
 from argus.domain.ingestion.documents.models import (
     RECEIPT_CURRENCY_CONFLICT,
     RECEIPT_PURCHASE_AMBIGUOUS,
@@ -622,6 +626,45 @@ def batch_from_result(
     )
 
 
+def qr_read(
+    prepared: PreparedDocument,
+    code: str,
+    digest: str,
+    connection_id: str,
+    observed_at: datetime,
+) -> ExtractionBatch | None:
+    """What a read keeps when the reader could not finish it: the total its
+    DGII QR states, as an incomplete receipt, with the QR beside it for the
+    merge that fills the fiscal fields. ``code`` says why the read is short.
+    None without a QR that states a positive total: a read with no amount
+    cannot become a draft."""
+
+    qr = prepared.dgii_qr
+    amount = read_amount(qr.monto_total) if qr is not None else None
+    if amount is None or Decimal(amount) <= 0:
+        return None
+    result = ExtractionResult(
+        complete=False,
+        readable=True,
+        pages_read=(),
+        observations=(),
+        receipt=ReceiptDetails(total=qr.monto_total),
+    )
+    batch = batch_from_result(
+        result,
+        digest,
+        connection_id,
+        observed_at,
+        prepared.pages,
+        document_currency=prepared.document_currency,
+        ecf=prepared.ecf,
+        dgii_qr=qr,
+    )
+    return batch.model_copy(
+        update={"issues": (ProjectionIssue(code=code), *batch.issues)}
+    )
+
+
 def candidates_from_result(
     result: ExtractionResult,
     digest: str,
@@ -776,7 +819,8 @@ class DocumentExtractor:
         except ProviderAdmissionError as exc:
             raise exc.reason from None
         except Exception as exc:
-            failure = DocumentExtractionError("extraction_provider_failed", True)
+            code = provider_failure_code(exc)
+            failure = DocumentExtractionError(code, not repeats(code))
             failure.read_failure = classify(exc)
             detached = _detach_http_response(exc)
             if detached is not None:
@@ -786,7 +830,9 @@ class DocumentExtractor:
                 http_status = None
             failure_class = type(exc).__name__
             logger.bind(failure_class=failure_class, http_status=http_status).warning(
-                "Document extraction provider failed: failure_class={} http_status={}",
+                "Document extraction provider failed: connection_id={} "
+                "failure_class={} http_status={}",
+                connection_id,
                 failure_class,
                 http_status,
             )
@@ -805,6 +851,12 @@ class DocumentExtractor:
             failure = DocumentExtractionError(code or "extraction_unavailable")
         if failure:
             failure.metadata = metadata
+            if repeats(failure.code):
+                kept = qr_read(
+                    prepared, failure.code, document_sha256, connection_id, observed_at
+                )
+                if kept is not None:
+                    failure.kept = kept.model_copy(update={"metadata": metadata})
             raise failure from None
         assert result is not None
         batch = batch_from_result(
