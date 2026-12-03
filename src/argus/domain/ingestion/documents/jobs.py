@@ -52,6 +52,7 @@ from argus.domain.ingestion.documents.models import (
     DocumentExtractionError,
     PreparationJob,
 )
+from argus.domain.ingestion.documents.read_scope import read_refusal
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
     DocumentsService,
@@ -254,6 +255,13 @@ class PreparationJobs:
         # for its version and never ran.
         fresh = job is None or (draft.status == "queued" and not dispatched(draft, job))
         attempt = 1 if fresh or job is None else job.attempt + 1
+        refused = read_refusal(connection.scope, draft) if fresh else None
+        if refused and draft.status == "queued":
+            # No attempt stands for this version, so no dispatch admitted this read.
+            self.service.release_queued(
+                user_id=user_id, connection_id=connection_id, scope=connection.scope, code=refused
+            )
+            return
         if attempt <= MAX_ATTEMPTS:
             if self._advance(
                 user_id,

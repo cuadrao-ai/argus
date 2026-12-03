@@ -13,8 +13,8 @@ Legend: **Collected** = we or a partner receive it off the device. **Linked** = 
 | Identifiers: user ID | Yes | Yes | No | App functionality, analytics | personal_account_identity, product_analytics |
 | Financial info: other financial info (balances, plans, debts) | Yes | Yes | No | App functionality | personal_financial_records |
 | User content: other user content (chat, notes) | Yes | Yes | No | App functionality | personal_chat_ai, personal_full_agent |
-| User content: photos or videos (chosen receipt photos) | Yes, when uploaded | Yes | No | App functionality | personal_document_extraction |
-| User content: other (documents, PDFs) | Yes, when uploaded | Yes | No | App functionality | personal_document_extraction |
+| User content: photos or videos (chosen receipt photos) | Yes, when uploaded | Yes | No | App functionality | none: the Personal document upload is retired |
+| User content: other (documents, PDFs) | Yes, when uploaded | Yes | No | App functionality | none: the Personal document upload is retired |
 | Location: precise or coarse (receipt location) | [A CONFIRMAR: only if sent off device] | Yes | No | App functionality | none yet, see OPEN_QUESTIONS |
 | Usage data: product interaction | Yes | [A CONFIRMAR: the actor is a keyed hash, do not answer "not linked" only because of the hash] | No | Analytics | product_analytics |
 | Diagnostics: crash and performance data | [A CONFIRMAR: depends on the tracing configuration] | [A CONFIRMAR] | No | App functionality | hosting_and_logs |

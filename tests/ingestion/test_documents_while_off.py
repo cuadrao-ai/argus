@@ -7,7 +7,6 @@ can still list, open, download and disconnect what they already saved.
 import asyncio
 import os
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -21,16 +20,10 @@ from argus.domain.owner_scope import PERSONAL
 from fastapi.testclient import TestClient
 
 from tests.ingestion.conftest import ALICE, bearer
-from tests.ingestion.test_documents_api import (  # noqa: F401
-    DOCUMENTS,
-    extraction,
-    upload,
-)
+from tests.ingestion.test_documents_api import DOCUMENTS, extraction  # noqa: F401
+from tests.personal_documents_support import RECEIPT, save_personal
 
 CONNECTIONS = "/api/v1/financial-connections"
-RECEIPT = (
-    Path(__file__).parents[1] / "document_extraction_fixtures/receipt-dop.png"
-).read_bytes()
 
 
 def _stored(user_id: str) -> int:
@@ -38,25 +31,24 @@ def _stored(user_id: str) -> int:
     return sum(path.startswith((owner_prefix(user_id), f"sealed/{user_id}/", f"rebuilt/{user_id}/")) for path in objects.objects)
 
 
-def _saved(client) -> str:
-    saved = upload(client, **{"X-Extraction-Consent": "false"})
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["status"] == "saved"
-    return saved.json()["connection_id"]
+def _saved(client, user_id: str) -> str:
+    saved = save_personal(client, user_id, consent=False)
+    assert saved.status == "saved"
+    return saved.connection_id
 
 
 def _code(response) -> tuple[int, str]:
     return response.status_code, response.json()["code"]
 
 
-def test_extraction_off_keeps_reading_and_removal_and_refuses_intake(
+def test_extraction_off_keeps_reading_and_removal(
     client,
     extraction,  # noqa: F811
     identities,
     monkeypatch,
 ):
     alice = identities[ALICE]["id"]
-    document = _saved(client)
+    document = _saved(client, alice)
     assert _stored(alice) == 1
     monkeypatch.setenv("ARGUS_DOCUMENT_EXTRACTION_ENABLED", "false")
 
@@ -69,20 +61,6 @@ def test_extraction_off_keeps_reading_and_removal_and_refuses_intake(
     assert source.status_code == 200
     assert source.headers["content-type"] == "image/jpeg"
     assert source.content.startswith(b"\xff\xd8") and source.content != RECEIPT
-
-    unavailable = (404, "financial_connections_unavailable")
-    assert _code(upload(client)) == unavailable
-    for action in ("prepare", "resume"):
-        assert (
-            _code(client.post(f"{DOCUMENTS}/{document}/{action}", headers=bearer(ALICE)))
-            == unavailable
-        )
-    edit = client.patch(
-        f"{DOCUMENTS}/{document}/proposal",
-        json={"version": 1, "proposal": {}},
-        headers=bearer(ALICE),
-    )
-    assert _code(edit) == unavailable
 
     removed = client.post(f"{CONNECTIONS}/{document}/disconnect", headers=bearer(ALICE))
     assert removed.status_code == 200, removed.text
@@ -98,7 +76,7 @@ def test_ingestion_off_still_reads_and_removes_only_a_document(
     monkeypatch,
 ):
     alice = identities[ALICE]["id"]
-    document = _saved(client)
+    document = _saved(client, alice)
     mailbox = documents_service().hub.connections.create(
         user_id=alice,
         source="gmail",
@@ -149,7 +127,6 @@ def test_ingestion_off_at_start_serves_reading_and_removal_only(
         assert documents_service() is not None
         listed = client.get(DOCUMENTS, headers=bearer(ALICE))
         assert (listed.status_code, listed.json()["items"]) == (200, [])
-        assert _code(upload(client)) == (404, "financial_connections_unavailable")
         missing = client.post(
             f"{CONNECTIONS}/00000000-0000-4000-8000-000000000000/disconnect",
             headers=bearer(ALICE),
