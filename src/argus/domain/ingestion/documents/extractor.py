@@ -665,6 +665,13 @@ def qr_read(
     )
 
 
+def kept_from_qr(batch: ExtractionBatch) -> bool:
+    """Whether ``batch`` is what ``qr_read`` kept: the QR's own statement,
+    with no answer of the reader to compare it with."""
+
+    return any(repeats(issue.code) for issue in batch.issues)
+
+
 def candidates_from_result(
     result: ExtractionResult,
     digest: str,

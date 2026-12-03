@@ -124,6 +124,11 @@ def test_a_cut_off_read_with_a_qr_becomes_a_draft_with_what_the_qr_stated(
         "issued": (issued.isoformat(), "qr_decoded"),
     }
     assert Decimal(facts["amount"]["value"]) == Decimal(qr.monto_total)
+    assert facts["amount"]["origin"] == "qr_decoded"
+    checks = {c["name"]: (c["state"], c.get("code")) for c in dossier["ecf_checks"]["checks"]}
+    assert checks["qr_matches_read"] == ("not_checked", "no_read"), (
+        "no answer of the reader was compared with the QR"
+    )
     assert facts["counterparty"]["state"] == fiscal["itbis"]["state"] == "unknown"
     assert dossier["listo_gaps"] == ["check_details", "missing_merchant", "missing_itbis"]
     assert cut_off.answers == 1
