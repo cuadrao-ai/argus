@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import repeat
 from typing import Literal
 
 from loguru import logger
@@ -217,8 +218,8 @@ class ProfileImages:
         The rows go oldest first, ``LEGACY_PHOTO_BATCH`` at a time, and a
         batch is copied before the next is asked about. The photos at the
         earlier address are the oldest, so a pass that runs out of time has
-        spent it on them, and the next pass gets past each finished batch in
-        one call.
+        spent it on them. The next pass gets past each finished batch in one
+        call, and past each photo no pass can copy in a few.
         """
 
         rows = self._store.all_rows("person")
@@ -229,15 +230,7 @@ class ProfileImages:
                 (person(user_id), rows[user_id].sha256)
                 for user_id in oldest_first[start : start + LEGACY_PHOTO_BATCH]
             ]
-            if stopped():
-                outcomes["unreached"] += len(batch)
-            elif not self._objects.all_stored(
-                [subject.address(sha256) for subject, sha256 in batch]
-            ):
-                outcomes.update(
-                    "unreached" if stopped() else self._copy_legacy_photo(subject, sha256)
-                    for subject, sha256 in batch
-                )
+            outcomes.update(self._copy_unstored(batch, stopped))
         done = LegacyPhotoCopy(
             outcomes["copied"],
             outcomes["missing"],
@@ -253,6 +246,27 @@ class ProfileImages:
             done.unreached,
         )
         return done
+
+    def _copy_unstored(
+        self, batch: list[tuple[Subject, str]], stopped: Callable[[], bool]
+    ) -> Iterator[str]:
+        """Copy the photos of ``batch`` not yet at their address, oldest first.
+
+        One call clears a batch that is in place. One that is not is halved
+        until each half is in place or one photo, so a photo no pass can copy
+        costs a few calls and not the batch around it.
+        """
+
+        if stopped():
+            yield from repeat("unreached", len(batch))
+        elif len(batch) == 1:
+            yield self._copy_legacy_photo(*batch[0])
+        elif not self._objects.all_stored(
+            [subject.address(sha256) for subject, sha256 in batch]
+        ):
+            half = len(batch) // 2
+            yield from self._copy_unstored(batch[:half], stopped)
+            yield from self._copy_unstored(batch[half:], stopped)
 
     def _copy_legacy_photo(
         self, subject: Subject, sha256: str

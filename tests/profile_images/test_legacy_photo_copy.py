@@ -331,9 +331,19 @@ def many(stored: _Stored, faker) -> dict[str, bytes]:  # noqa: ANN001
     return photos
 
 
+@pytest.mark.parametrize("uncopyable", [0, 2])
 def test_starts_that_each_run_out_of_time_copy_the_oldest_photos_until_none_is_left(
-    stored: _Stored, many: dict[str, bytes]
+    stored: _Stored, many: dict[str, bytes], uncopyable: int
 ) -> None:
+    """With or without photos among the oldest that no pass can copy: one
+    with no object and one whose object is another photo."""
+
+    oldest = list(many)
+    if uncopyable:
+        del stored.objects.objects[f"people/{oldest[0]}/256.webp"]
+        stored.objects.objects[f"people/{oldest[1]}/256.webp"] = b"another photo"
+    copyable = {user: many[user] for user in oldest[uncopyable:]}
+
     def start() -> LegacyPhotoCopy:
         """A pass with time to ask the bucket 80 questions."""
 
@@ -344,7 +354,7 @@ def test_starts_that_each_run_out_of_time_copy_the_oldest_photos_until_none_is_l
 
     served: dict[str, bytes] = {}
     starts = 0
-    while len(served) < len(many):
+    while len(served) < len(copyable):
         done = start()
         starts += 1
         assert done.copied > 0
@@ -352,17 +362,17 @@ def test_starts_that_each_run_out_of_time_copy_the_oldest_photos_until_none_is_l
         served = stored.served_to(many)
         assert len(served) >= done.copied
         # The photos served so far are the ones stored longest ago.
-        assert list(served) == list(many)[: len(served)]
+        assert list(served) == list(copyable)[: len(served)]
     assert starts > 1
-    assert served == many
+    assert served == copyable
     assert "remove" not in stored.objects.asked
 
     # In place, the photos cost a start far fewer questions than one each.
     stored.objects.asked.clear()
     assert stored.images.copy_legacy_photos() == LegacyPhotoCopy(
-        copied=0, missing=0, mismatched=0, unreached=0
+        copied=0, missing=min(uncopyable, 1), mismatched=min(uncopyable, 1), unreached=0
     )
-    assert len(stored.objects.asked) <= len(many) // 10
+    assert len(stored.objects.asked) <= len(many) // 10 + 15 * uncopyable
 
 
 @pytest.fixture
