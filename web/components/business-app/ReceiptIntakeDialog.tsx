@@ -13,6 +13,7 @@ import { ReferenceCode } from "@/components/status/ReferenceCode";
 import type { ReceiptLimits, ReceiptSummary } from "@/lib/business-api";
 import { useReceivingChannels } from "./business-context";
 import { useBusiness } from "./BusinessWorkspace";
+import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
 import { primaryButtonClass } from "./business-ui";
 import { Settle } from "./business-skeletons";
 import { receiptFileAccept, receiptFormatLabels } from "./receipt-file";
@@ -99,7 +100,8 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   /** The photo row is for phones: a camera, file capture and a phone-sized screen. */
   const showCamera = capabilities.cameraCapture && isBelowTablet;
   const canDrag = capabilities.dragAndDrop && !isBelowTablet;
-  const { bridge, source, chosen, reload, openPanel } = useBusiness();
+  const { bridge, source, chosen, openPanel } = useBusiness();
+  const changed = useWorkspaceChanged();
   const channels = useReceivingChannels();
   const forwardAddress = useForwardAddress();
   const readingState = useReceiptReading();
@@ -139,7 +141,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
           const receipt = await source.receipt(id);
           queue.updateReceipt(receipt);
           if (!receipt.deleted) { restoreKeys.current.delete(id); restored.push(id); }
-          reload();
+          changed(DOCUMENT_REMOVED);
         } catch (error) {
           setRestoreFailures(current => new Map(current).set(id, referenceCode(error)));
         }

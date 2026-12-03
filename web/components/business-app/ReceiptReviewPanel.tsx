@@ -31,6 +31,7 @@ import { useShownRecord } from "./useShownRecord";
 import type { BusinessExpenseDetail, ReceiptDetail } from "@/lib/business-api";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
 import { useBusinessCache } from "./read-cache-context";
+import { useWorkspaceChangeCount, useWorkspaceChanged } from "./workspace-changes";
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { expensePanel } from "./business-expense-target";
@@ -75,7 +76,9 @@ function LoadFailure({ reference, onRetry }: { reference: string; onRetry: () =>
 
 function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCard?: DossierDetailsCard }) {
   const { t } = useTranslation();
-  const { source, reload, openPanel, revision, panel, actions, chosen, records } = useBusiness();
+  const { source, openPanel, revision, panel, actions, chosen, records } = useBusiness();
+  const changed = useWorkspaceChanged();
+  const recordChanged = useWorkspaceChangeCount("record");
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
@@ -133,7 +136,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       cancelled = true;
       controller.abort();
     };
-  }, [receiptId, source, revision, attempt, begin]);
+  }, [receiptId, source, revision, recordChanged, attempt, begin]);
 
   const canPrepare = detail ? receiptReviewAccess(detail).canPrepare : false;
 
@@ -223,7 +226,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       const next = await source.receipt(detail.id);
       if (read.lands()) setView({ landed: next });
       setUnprepared(false);
-      reload();
+      changed(["lists"]);
     } catch (error) {
       setProblem(
         (error as { code?: string }).code === "whatsapp_receipt_reading_off"
@@ -247,7 +250,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     try {
       await rebindAndPrepare(source, detail.id, (next) => { if (read.lands()) setView({ landed: next }); });
       setUnprepared(false);
-      reload();
+      changed(["lists"]);
     } catch {
       setProblem(t("business.review.rebind_failed", "We couldn't bind this receipt to your access. Check your permission and try again."));
     } finally {

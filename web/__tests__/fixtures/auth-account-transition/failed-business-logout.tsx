@@ -155,6 +155,8 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
     spaces: async () => spaces,
     spaceDirectory: async () => ({ spaces, closed_spaces: [] }),
     setReceiptReading: undefined,
+    // A finished upload asks the list's change check; the fixture's own list answers it.
+    receiptChanges: undefined,
     workspace: async () => {
       workspaceReads += 1;
       const deferred = nextRead;

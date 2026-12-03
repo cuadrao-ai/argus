@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { personName } from "@/lib/person-name";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import { useBusiness } from "./BusinessWorkspace";
+import { RECORD_SAVED, useWorkspaceChanged } from "./workspace-changes";
 import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { dismissToast, showToast } from "./foundation/toasts";
@@ -23,7 +24,8 @@ import { Switch } from "@/components/ui/Switch";
  */
 export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, onChanged, bare = false, retype }: { dossier: BusinessDossier; busy?: boolean; onBusyChange?: (busy: boolean) => void; onChanged: (next: BusinessDossier) => void; /** As rows of the footer's Más menu: a switch per decision, the 606 only under Personal, no chips and no words for an open answer. */ bare?: boolean; /** The Venta switch of Más, for a record whose type the server lets this person change. `confirm` answers whether the change goes ahead. */ retype?: { confirm: () => Promise<boolean> } }) {
   const { t } = useTranslation();
-  const { source, chosen, reload } = useBusiness();
+  const { source, chosen } = useBusiness();
+  const changed = useWorkspaceChanged();
   const closeMenu = useCloseMoreMenu();
   const [undoToast, setUndoToast] = useState<number | null>(null);
   useEffect(() => {
@@ -55,7 +57,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
     setProblem(null);
     try {
       onChanged(await call());
-      reload();
+      changed(RECORD_SAVED);
     } catch {
       fail(failure, () => void run(call, failure));
     } finally {
@@ -69,7 +71,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
     try {
       const marked = await source.markPersonal(dossier.draft_id, dossier.version, next, crypto.randomUUID());
       onChanged(marked);
-      reload();
+      changed(RECORD_SAVED);
       setUndoToast(showToast({
         kind: "success",
         text: next ? t("business.marks.marked_personal", "Marked as personal. It does not count in the Business totals.") : t("business.marks.unmarked_personal", "No longer personal. It counts in the totals again."),
@@ -101,7 +103,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
       setProblem(null);
       try {
         onChanged(await source.decideFiscalInclusion(dossier.draft_id, dossier.version, next, crypto.randomUUID()));
-        reload();
+        changed(RECORD_SAVED);
       } catch (error) {
         fail(t("business.marks.decide_failed", "We could not save the answer. Try again."), () => void once(decide606)(next).catch(() => undefined));
         throw error;
@@ -117,7 +119,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
       try {
         const typed = await source.setDocumentType(dossier.draft_id, dossier.version, type(next), crypto.randomUUID());
         onChanged(typed);
-        reload();
+        changed(RECORD_SAVED);
         closeMenu();
         setUndoToast(showToast({
           kind: "success",
