@@ -2107,10 +2107,8 @@
       "filtered_title": "Nada coincide con estos filtros",
       "filters": {
         "all": "Todas las fechas",
-        "clear_group": "Limpiar",
         "person": "Persona",
         "remove": "Quitar filtro:",
-        "title": "Filtros",
         "week": "Últimos 7 días"
       },
       "first_run_body": "Cuando alguien suba, revise o acepte algo en este negocio, lo verás aquí.",
@@ -4152,7 +4150,6 @@
       "arrival_date": "Fecha de llegada",
       "attention": "Por resolver",
       "clear": "Limpiar filtros",
-      "clear_group": "Limpiar",
       "clear_selection": "Limpiar selección",
       "document": "Contenido",
       "document_range_one": "{{from}}–{{to}} de {{count}} elemento",

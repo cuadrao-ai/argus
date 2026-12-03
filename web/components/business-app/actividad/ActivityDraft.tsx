@@ -117,7 +117,7 @@ export default function ActivityDraft() {
   const locale = lang === "en" ? "en-US" : "es-419";
   const c = {
     cols: { who: t("business.activity_feed.cols.who"), what: t("business.activity_feed.cols.what"), record: t("business.activity_feed.cols.record"), area: t("business.activity_feed.cols.area"), time: t("business.activity_feed.cols.time") },
-    filters: { title: t("business.activity_feed.filters.title"), date: t("business.review.date"), person: t("business.activity_feed.filters.person"), area: t("business.activity_feed.cols.area"), action: t("business.search.badge_action"), clear: t("business.transactions.layout.clear"), clearGroup: t("business.activity_feed.filters.clear_group"), remove: t("business.activity_feed.filters.remove"), all: t("business.activity_feed.filters.all"), today: t("business.history.today"), week: t("business.activity_feed.filters.week"), month: t("business.period.last_30_days") },
+    filters: { date: t("business.review.date"), person: t("business.activity_feed.filters.person"), area: t("business.activity_feed.cols.area"), action: t("business.search.badge_action"), clear: t("business.transactions.layout.clear"), remove: t("business.activity_feed.filters.remove"), all: t("business.activity_feed.filters.all"), today: t("business.history.today"), week: t("business.activity_feed.filters.week"), month: t("business.period.last_30_days") },
     areas: { documents: t("business.activity_feed.areas.documents"), records: t("business.nav.transactions"), invoicing: t("business.invoicing_preview.title"), business: t("business.nav.label") },
     groups: { uploads: t("business.activity_feed.groups.uploads"), reading: t("business.activity_feed.groups.reading"), reviews: t("business.activity_feed.groups.reviews"), approvals: t("business.activity_feed.groups.approvals"), edits: t("business.activity_feed.groups.edits"), files: t("business.email.files"), invoices: t("business.activity_feed.groups.invoices"), access: t("business.activity_feed.groups.access"), settings: t("business.activity_feed.groups.settings") },
     viaChat: t("business.activity_feed.via_chat"),
@@ -185,8 +185,8 @@ export default function ActivityDraft() {
     actions: Object.entries(c.groups).filter(([value]) => all.some((item) => item.group === value)).map(([value, label]) => ({ value, label })),
   };
   const filterWords: ActivityFilterWords = {
-    title: c.filters.title, date: c.filters.date, people: c.filters.person, areas: c.filters.area, actions: c.filters.action,
-    clear: c.filters.clear, clearGroup: c.filters.clearGroup, remove: (label) => `${c.filters.remove} ${label}`,
+    date: c.filters.date, people: c.filters.person, areas: c.filters.area, actions: c.filters.action,
+    clear: c.filters.clear, remove: (label) => `${c.filters.remove} ${label}`,
     dates: { all: c.filters.all, today: c.filters.today, week: c.filters.week, month: c.filters.month },
   };
   const datePicker = (
