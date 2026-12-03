@@ -206,6 +206,10 @@ class UserResponse(BaseModel):
         default=None,
         description="A signed URL to the stored 256 px profile photo, even when color is selected; valid for about an hour and null without one.",
     )
+    photo_version: str | None = Field(
+        default=None,
+        description="Names the photo `photo_url` downloads: it changes only when the photo does, never with the signature. Null exactly when `photo_url` is.",
+    )
     dismissed_guide_cards: list[GuideCardId] | None = Field(
         default=None,
         description="The Business guide cards this person dismissed; null when they could not be read.",

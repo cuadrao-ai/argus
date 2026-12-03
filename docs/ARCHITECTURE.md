@@ -1534,6 +1534,66 @@ The release manifest records the profile hash, environment fingerprints,
 deployed service SHAs, and full real-user Spanish signup-to-evidence-to-decision-
 to-recall canary evidence for that same candidate.
 
+## Person photos at API start
+
+A person's photo is stored at `people/{user_id}/{sha256}.webp`.
+`Subject.address` in `src/argus/domain/profile_images/service.py` is the one
+owner of that rule, and the row's `sha256` is the published `photo_version`. A
+stored address never changes content. Readers sign only that address. Photos
+uploaded before this rule are at `people/{user_id}/256.webp`, and the API gives
+no URL for such a photo until it has a copy at its versioned address.
+
+The API makes the copies when it starts. `start_profile_images` in
+`src/argus/api/profile_images.py` runs one pass of
+`ProfileImages.copy_legacy_photos` before the API serves a request. No deploy
+command and no Render setting is involved.
+
+- The pass reads every `profile_photos` row and takes the rows oldest first,
+  50 at a time (`LEGACY_PHOTO_BATCH`). The photos at `256.webp` are the oldest
+  rows, so the pass reaches them first.
+- For each batch the pass asks the bucket, in one call, whether every
+  versioned address has an object (`ProfileImageObjects.all_stored`). A batch
+  that is in place costs that one call.
+- For a batch that is not in place, the pass lists each person's folder. When
+  the versioned address is not there and `256.webp` is there and hashes to the
+  row, the pass copies it. The pass finishes a batch before it asks about the
+  next one.
+- The pass handles each person under that person's photo lock
+  (`ProfileImageStore.locked`), the same one a replace, a cleanup and an erase
+  hold. Under it the pass reads the row again and skips a row that is gone or
+  names another photo. An account deletion that erased the folder first left
+  no `256.webp` to copy, and one that erases after removes the copy.
+- A start that runs out of time keeps every copy it made. The next start gets
+  past each finished batch in one call and goes on from the first unfinished
+  one, so repeated starts copy every photo. A start copies at least one photo
+  when its time covers one call for each finished batch and the folder lists
+  of one batch.
+- The pass removes nothing. The `256.webp` objects stay, so an earlier API
+  version still finds every photo it stored.
+- A row with no object at either address, or with a `256.webp` that is another
+  photo, is counted in the log line and skipped.
+- The start waits at most 15 seconds (`LEGACY_PHOTO_COPY_SECONDS`) for the
+  pass. A pass that fails or runs out of time is logged and the API starts. A
+  photo that has no copy yet shows as initials until the next start.
+- The log lines are counts and error kinds, never a person.
+
+A person's `256.webp` goes when that person next replaces or removes their
+photo, or when their account is deleted. Removing the remaining `256.webp`
+objects and this pass is a separate later cleanup.
+
+Rolling the API back to a version from before versioned addresses is safe for
+photos stored before this deploy. It is not safe for a photo uploaded or
+replaced after it: that photo has no `256.webp`, and the earlier version fails
+every read that lists its person, `GET /me` included. Before such a rollback,
+give each of those people a `256.webp` copy of their photo or delete their
+`profile_photos` row. The earlier version also removes only `256.webp`, so a
+photo removed or an account deleted during the rollback leaves the versioned
+object in the bucket.
+
+Deploy the API before the web app. The web app works in either order:
+`web/lib/identity-picture-cache.ts` downloads a picture on each page load when
+the response has no version, and an older web build ignores the version.
+
 ## Guest Identity and Policy Boundary
 
 Supabase Auth owns both permanent and anonymous identities. Anonymous users

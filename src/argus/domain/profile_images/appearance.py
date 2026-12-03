@@ -7,6 +7,12 @@ PersonAppearanceKind = Literal["photo", "color"]
 PersonChoice = tuple[PersonAppearanceKind, AvatarTheme]
 
 
-class PersonAppearance(TypedDict):
-    avatar_theme: AvatarTheme
+class PersonPhoto(TypedDict):
+    """Both set or both null: the version names the photo the URL downloads."""
+
     photo_url: str | None
+    photo_version: str | None
+
+
+class PersonAppearance(PersonPhoto):
+    avatar_theme: AvatarTheme

@@ -609,11 +609,11 @@ export type ProfilePatch = {
   table_density?: "compacto" | "normal" | "amplio";
 };
 
-type ProfileResponse = UserResponse & { photo_url?: string | null; picture_transport?: PictureTransport };
+type ProfileResponse = UserResponse & { photo_url?: string | null; photo_version?: string | null; picture_transport?: PictureTransport };
 
 /** The account shell and editors share one profile snapshot. */
-function readAccount({ photo_url, picture_transport, ...response }: ProfileResponse): UserResponse {
-  return { ...response, user: { ...response.user, language: accountLanguage(response.user), photo_url: photo_url ?? null, picture_transport } };
+function readAccount({ photo_url, photo_version, picture_transport, ...response }: ProfileResponse): UserResponse {
+  return { ...response, user: { ...response.user, language: accountLanguage(response.user), photo_url: photo_url ?? null, photo_version: photo_version ?? null, picture_transport } };
 }
 
 export async function getMe(expectedUserId?: string) {

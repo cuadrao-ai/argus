@@ -408,6 +408,13 @@ class LogoObjects:
     def put(self, path, content, media_type):
         self.rows[path] = content
 
+    def files(self, folder):
+        return [
+            path
+            for path in self.rows
+            if path.startswith(folder) and "/" not in path[len(folder) :]
+        ]
+
     def remove(self, path):
         if self.fail:
             raise OSError("synthetic picture storage outage")
@@ -493,9 +500,10 @@ def test_workspace_asset_stays_with_retained_business_until_purge(custody, monke
 def logos(custody):
     """After the Business closes: a logo for it and for another Business of the
     same person, each named by its row and present in synthetic storage."""
-    from argus.domain.profile_images import ProfileImages, business
+    from argus.domain.profile_images import ProfileImages
     from argus.domain.profile_images.store import PostgresProfileImageStore
 
+    from tests.profile_images_support import logo_address
     from tests.test_business_spaces_migration_postgres import space
 
     w, made = custody, []
@@ -506,7 +514,7 @@ def logos(custody):
         store = PostgresProfileImageStore(w["pool"])
         for space_id in (w["space"], made[0]):
             store.save("business", space_id, uuid4().hex * 2)
-        paths = [business(w["space"]).path, business(made[0]).path]
+        paths = [logo_address(w["space"]), logo_address(made[0])]
         objects = LogoObjects(w["pool"], paths)
         return ProfileImages(store, objects), objects, made[0], paths
 

@@ -198,6 +198,10 @@ class BusinessAccessGrant(_Wire):
         default=None,
         description="A signed URL to the member's selected photo, valid for about an hour; null when not selected or not visible under the access_seen rule.",
     )
+    photo_version: str | None = Field(
+        default=None,
+        description="Names the photo `photo_url` downloads: it changes only when the photo does, never with the signature. Null exactly when `photo_url` is.",
+    )
     capabilities: list[Literal["read", "prepare", "approve"]]
     created_at: datetime
     #: The owner's own grant; it cannot be revoked here.

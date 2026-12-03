@@ -26,9 +26,11 @@ const ICON: Record<AvatarSize, string> = { 24: "h-3.5 w-3.5", 32: "h-4 w-4", 40:
  * `pending` (an invite not yet accepted) draws a dashed ring instead of a fill, so status is never color alone.
  * Always round, so it never reads as the business's square mark.
  */
-export function Avatar({ name, src, size = 32, status = null, className = "", testId, theme }: {
+export function Avatar({ name, src, version, size = 32, status = null, className = "", testId, theme }: {
   name?: string | null;
   src?: string | null;
+  /** The server's `photo_version` for `src`. */
+  version?: string | null;
   size?: AvatarSize;
   status?: AvatarStatus;
   className?: string;
@@ -36,7 +38,7 @@ export function Avatar({ name, src, size = 32, status = null, className = "", te
   theme?: AvatarTheme;
 }) {
   const [broken, setBroken] = useState<string | null>(null);
-  const inline = useInlineIdentityImage(src);
+  const inline = useInlineIdentityImage(src, version);
   const initials = initialsOf(name);
   const appearance = personAvatarAppearance(name, theme);
   const pending = status === "pending";

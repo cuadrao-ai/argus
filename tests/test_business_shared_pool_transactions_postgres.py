@@ -33,6 +33,7 @@ from tests import test_business_actions_postgres as shared_actions
 from tests import test_business_shared_pool_postgres as shared_pool
 from tests.business_accept_support import seen_gaps
 from tests.profile_images.pictures import png
+from tests.profile_images_support import logo_address
 
 actions = shared_actions.actions
 users = shared_actions.users
@@ -190,7 +191,7 @@ def test_lost_logo_delete_reply_cannot_restore_metadata(management, monkeypatch)
             ).fetchone()
             is None
         )
-    assert subject.path not in images.objects.objects
+    assert logo_address(subject.id) not in images.objects.objects
 
 
 @pytest.mark.parametrize("cancelled", [False, True])
@@ -207,7 +208,7 @@ def test_rolled_back_logo_delete_keeps_its_object(management, cancelled):
             business_logo.delete_logo(request, guarded)
             raise failure()
     assert images.url(subject) is not None
-    assert subject.path in images.objects.objects
+    assert logo_address(subject.id) in images.objects.objects
 
 
 @pytest.mark.parametrize("operation", ["account", "email", "logo"])

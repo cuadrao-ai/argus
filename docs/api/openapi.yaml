@@ -15668,6 +15668,12 @@ components:
           - type: string
           - type: 'null'
           description: Expiring selected photo URL under the access list's live, seen-grant rule; null when not selected, unavailable or not visible.
+        photo_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Names the photo `photo_url` downloads: it changes only when the photo
+            does, never with the signature. Null exactly when `photo_url` is.'
       additionalProperties: false
       type: object
       required:
@@ -17852,6 +17858,12 @@ components:
           - type: 'null'
           description: A signed URL to the member's selected photo, valid for about an
             hour; null when not selected or not visible under the access_seen rule.
+        photo_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Names the photo `photo_url` downloads: it changes only when the photo
+            does, never with the signature. Null exactly when `photo_url` is.'
         capabilities:
           items:
             type: string
@@ -34572,6 +34584,12 @@ components:
           - type: 'null'
           description: A signed URL to the stored 256 px profile photo, even when color is
             selected; valid for about an hour and null without one.
+        photo_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Names the photo `photo_url` downloads: it changes only when the photo
+            does, never with the signature. Null exactly when `photo_url` is.'
         dismissed_guide_cards:
           anyOf:
           - items:
@@ -34679,6 +34697,13 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        rendered_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Names the picture `rendered_url` downloads: it changes only when the
+            source or its crop does, never with the signature. Null exactly when `rendered_url`
+            is.'
       type: object
       required:
       - asset_id

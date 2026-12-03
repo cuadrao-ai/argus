@@ -30,6 +30,8 @@ export type ApiUser = {
   appearance_kind?: PersonAppearanceKind;
   avatar_theme?: AvatarTheme;
   photo_url?: string | null;
+  /** Names the photo `photo_url` downloads; the server's, never derived here. */
+  photo_version?: string | null;
   picture_transport?: PictureTransport;
   country?: string | null;
   currency_override?: string | null;
