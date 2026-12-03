@@ -10826,12 +10826,15 @@ accept path recorded.
   from the upload, or from the owner's own ask, with the reading service
   unavailable; `error_code` is `document_read_deadline_passed`, the receipt
   did not fail, `preparable` is true, and this reason never counts against
-  the owner's own retries), `answer_cut_off` (the reader's answer ended before
-  it was whole, for example at its output limit; `error_code` is
-  `document_answer_cut_off`, `preparable` is false because the same file is cut
-  off again, and nothing reads it again automatically; when the file carries a
-  DGII QR the read is not a failure: it becomes a draft with what the QR
-  states and `check_details` as its reason) or `other`. `error_code` stays the precise cause.
+  the owner's own retries), `answer_cut_off` (the reader's answer reached its
+  output limit, the finish reason `length`, and no other finish reason;
+  `error_code` is `document_answer_cut_off`, `preparable` is false because the
+  same file is cut off again, and nothing reads it again automatically; when
+  the file carries a DGII QR the read is not a failure: it becomes a draft
+  with what the QR states and `check_details` as its reason) or `other`. An
+  answer the provider broke off (finish reason `error`) is read again like a
+  timeout, and any other finish reason is `ai_unavailable` with the
+  `error_code` `extraction_provider_failed`. `error_code` stays the precise cause.
   Nothing is retried automatically because of it, except the read budget's
   resume above.
 - The Business read budget counts every provider read a Business starts,

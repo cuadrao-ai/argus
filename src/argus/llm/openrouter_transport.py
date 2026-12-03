@@ -16,9 +16,8 @@ OpenRouterRetryAttempt = tuple[OpenRouterTask, float, str, Literal["json_schema"
 
 
 class IncompleteAnswer(ValueError):
-    """The provider answered, and the answer ended before it was whole: its
-    finish reason is not "stop". "length" is an answer cut off at the output
-    cap."""
+    """The provider's answer did not end by "stop". ``finish_reason`` says how
+    it ended; ``documents.failures`` owns what each reason means for a read."""
 
     def __init__(self, finish_reason: str) -> None:
         super().__init__("Incomplete document response")

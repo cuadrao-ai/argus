@@ -421,13 +421,16 @@ async def test_provider_failure_logs_safe_diagnostics_without_changing_error(
     assert record["extra"] == {
         "failure_class": type(provider_error).__name__,
         "http_status": expected_status,
+        "finish_reason": None,
     }
     assert record["exception"] is None
     assert record["level"]["name"] == "WARNING"
     assert f"failure_class={type(provider_error).__name__}" in record["message"]
     assert f"http_status={expected_status}" in record["message"]
     assert [json.loads(retry)["record"]["extra"] for retry in retries] == (
-        [{"failure_class": "ReadTimeout"}] if case == "timeout" else []
+        [{"failure_class": "ReadTimeout", "finish_reason": None}]
+        if case == "timeout"
+        else []
     )
     for message in messages:
         assert private not in message

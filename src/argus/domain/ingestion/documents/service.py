@@ -892,7 +892,8 @@ class DocumentsService:
 
                 async def before_request() -> None:
                     nonlocal provider_called, calls_left, call, draft
-                    # Asked again in the same take: the call before timed out.
+                    # Asked again in the same take: the provider gave up on
+                    # the call before (``failures.read_once_more``).
                     await ended(False)
                     if calls_left <= 0:
                         raise DocumentServiceError("extraction_provider_failed")

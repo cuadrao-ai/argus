@@ -1,7 +1,8 @@
 """Over HTTP, on the real app, Auth and Postgres (#2660): a read whose answer
-the provider cut off. With no DGII QR it sits in Por resolver as a read that
+reached the output cap. With no DGII QR it sits in Por resolver as a read that
 failed, with its own reason and no other read offered. With a QR it becomes a
-draft that holds what the QR stated."""
+draft that holds what the QR stated. An answer that ended for any other reason
+keeps the reason and the retry it had before."""
 
 from __future__ import annotations
 
@@ -28,8 +29,9 @@ rig = listos.rig
 
 @pytest.fixture
 def cut_off(rig, monkeypatch, faker):  # noqa: ANN001, ANN201
-    """The real reader. Its provider cuts every answer off at the output cap;
-    the count of answers it gave is ``cut_off.answers``."""
+    """The real reader. Its provider ends every answer short, at the output
+    cap unless ``cut_off.finish`` names another finish reason; the count of
+    answers it gave is ``cut_off.answers``."""
 
     monkeypatch.setenv("ARGUS_VISION_MODEL", "test/vision")
     monkeypatch.setenv("CUADRAO_OPENROUTER_API_KEY_DEV", "offline-test-key")
@@ -38,7 +40,7 @@ def cut_off(rig, monkeypatch, faker):  # noqa: ANN001, ANN201
         "extractor",
         DocumentExtractor(DocumentExtractionSettings(enabled=True)),
     )
-    rig.answers = 0
+    rig.answers, rig.finish = 0, "length"
     network = httpx.AsyncHTTPTransport()
 
     async def respond(request: httpx.Request) -> httpx.Response:
@@ -49,7 +51,7 @@ def cut_off(rig, monkeypatch, faker):  # noqa: ANN001, ANN201
             200,
             json={
                 "choices": [
-                    {"finish_reason": "length", "message": {"content": '{"complete"'}}
+                    {"finish_reason": rig.finish, "message": {"content": '{"complete"'}}
                 ],
                 "usage": {
                     "prompt_tokens": faker.random_int(5000, 9000),
@@ -108,4 +110,26 @@ def test_a_cut_off_read_with_a_qr_becomes_a_draft_with_what_the_qr_stated(
     assert Decimal(facts["amount"]["value"]) == Decimal(qr.monto_total)
     assert facts["counterparty"]["state"] == fiscal["itbis"]["state"] == "unknown"
     assert dossier["listo_gaps"] == ["check_details", "missing_merchant", "missing_itbis"]
+    assert cut_off.answers == 1
+
+
+def test_an_answer_a_filter_ended_is_not_a_cut_off_and_keeps_its_retry(
+    cut_off,  # noqa: ANN001
+    faker,  # noqa: ANN001
+) -> None:
+    cut_off.finish = "content_filter"
+    qr = parse_dgii_url(timbre_url(faker, issued=date.today()))
+    receipt = _upload(cut_off, qr_page_png(qr.url)).json()["id"]
+
+    row = _row(cut_off, receipt)
+    assert (row["status"], row["attention"], row["error_code"]) == (
+        "needs_attention",
+        "ai_unavailable",
+        "extraction_provider_failed",
+    )
+    assert _label(cut_off, receipt) == "cant_read"
+    assert row["preparable"] is True, "the owner can still ask for the read"
+    assert _get(cut_off, f"/business/receipts/{receipt}")["draft_id"] is None, (
+        "only a cut-off read keeps its QR as a draft"
+    )
     assert cut_off.answers == 1

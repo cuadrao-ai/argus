@@ -100,8 +100,8 @@ _UNREAD_ATTENTION: Mapping[str, Attention] = {
     # The read waited past its deadline with the service unavailable: not a
     # failure of the receipt, and the owner may ask for the read again.
     READ_DEADLINE_PASSED: "read_deadline_passed",
-    # The reader's answer ended before it was whole. It is not the service
-    # being unavailable, and the owner is offered no other read of the file.
+    # The reader's answer reached its output cap. It is not the service being
+    # unavailable, and the owner is offered no other read of the file.
     ANSWER_CUT_OFF: "answer_cut_off",
 }
 # A read the model answered that still cannot become a record.

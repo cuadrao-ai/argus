@@ -128,8 +128,8 @@ def load_document_extraction_settings() -> DocumentExtractionSettings:
         return _disabled_document_extraction_settings()
 
 
-# Provider calls one take of a read may make: the first, and one more when it
-# times out.
+# Provider calls one take of a read may make: the first, and one more when
+# ``failures.read_once_more`` says the provider gave up on it.
 PROVIDER_CALLS_PER_READ = 2
 # Provider calls one read may make across every take, the two above included.
 # A read that still fails then goes to Necesitan atención.

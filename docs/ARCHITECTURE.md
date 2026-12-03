@@ -594,17 +594,27 @@ for pilot scale. What the person sees lives in
 Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
 
 - **Transient or permanent.** `classify` in `failures.py` gives every failure
-  its kind. The worker retries a timeout, an interrupted read, a 5xx answer and
-  a 429 answer. After a 429 it waits at least the `Retry-After` time. It fails
+  its kind. The worker retries a timeout, an interrupted read, an answer the
+  provider broke off, a 5xx answer and a 429 answer. After a 429 it waits at
+  least the `Retry-After` time. It fails
   fast on an unreadable or unsupported file, a missing source file, a file that
   is not a receipt and an answer that came back wrong. It also fails fast on an
   auth or configuration error (401, 403, a missing model or key). That error
   writes an error log with the tag `document_read_config_alert` and the
   document id, because the fault is ours, not the receipt's.
-- **A cut-off answer.** The reader's answer is whole only when its finish
-  reason is `stop`. Any other finish reason ends the read with the code
-  `document_answer_cut_off` (attention `answer_cut_off`). `length` is an
-  answer that reached the output cap of 16,000 tokens. The failure is
+- **One finish reason, one meaning.** The reader's answer is whole only when
+  its finish reason is `stop`. Any other reason raises `IncompleteAnswer` with
+  the reason, and `failures.py` owns what each reason means. `length` is a
+  cut-off answer, below. `error` is the provider failing while it answered. It
+  is transient like a timeout: the take makes its call once more at once
+  (`read_once_more`), and a second failure waits in the queue like every
+  failure for now. Any other reason, `content_filter` included, is an answer
+  that came back wrong: the read ends with `extraction_provider_failed`, the
+  queue does not take it again, and the owner can still ask for the read.
+  Every failed provider call logs its finish reason.
+- **A cut-off answer.** A finish reason of `length` is an answer that reached
+  the output cap of 16,000 tokens. Only that reason ends the read with the
+  code `document_answer_cut_off` (attention `answer_cut_off`). The failure is
   permanent: the same file gets the same answer, and each cut-off answer costs
   a full cap of output. `repeats` in `failures.py` owns that fact. The queue
   does not take the read again, and the receipt offers no "Leer de nuevo"
@@ -629,7 +639,8 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
 - **Bounded, jittered backoff.** The numbers live in `config.py`, beside
   `PROVIDER_CALLS_PER_READ`. One read gets at most 4 provider calls in total
   (`MAX_PROVIDER_CALLS`). One take of a read still makes at most 2: the first,
-  and one more at once when it times out. Every other retry waits in the queue.
+  and one more at once when it times out or the provider breaks its answer
+  off. Every other retry waits in the queue.
   The wait starts at 15 seconds and grows 4 times for each call already made
   (15, 60, 240 seconds). Half of each wait is random. The waits of one read
   never add up to more than 10 minutes. A `Retry-After` that does not fit

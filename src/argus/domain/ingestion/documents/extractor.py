@@ -38,6 +38,7 @@ from argus.domain.ingestion.documents.ecf_checks import EcfDocument, safe_ecf_ch
 from argus.domain.ingestion.documents.failures import (
     classify,
     provider_failure_code,
+    read_once_more,
     repeats,
 )
 from argus.domain.ingestion.documents.models import (
@@ -65,7 +66,6 @@ from argus.llm.openrouter_key_policy import (
     openrouter_traffic_class,
     resolve_openrouter_api_key,
 )
-from argus.llm.openrouter_transport import timed_out
 from argus.llm.provider_permit import ProviderAdmissionError
 
 _PROMPT = """You read one financial document and return structured observations.
@@ -734,21 +734,26 @@ class DocumentExtractor:
         connection_id: str,
         call: Callable[[], Awaitable[ExtractionResult | None]],
     ) -> ExtractionResult | None:
-        """The provider call, made once more when it times out. The second call
-        is admitted again, so it is charged like the first. Any other failure,
-        and the last timeout, end this take of the read."""
+        """The provider call, made once more when ``read_once_more`` says so: it
+        timed out, or the provider broke its answer off. The second call is
+        admitted again, so it is charged like the first. Any other failure,
+        and the failure of the last call, end this take of the read."""
         for number in range(1, PROVIDER_CALLS_PER_READ + 1):
             try:
                 return await call()
             except Exception as exc:
-                if number == PROVIDER_CALLS_PER_READ or not timed_out(exc):
+                if number == PROVIDER_CALLS_PER_READ or not read_once_more(exc):
                     raise
                 failure_class = type(exc).__name__
-            logger.bind(failure_class=failure_class).warning(
-                "Document extraction provider timed out; reading once more: "
-                "connection_id={} failure_class={} call={}",
+                finish_reason = getattr(exc, "finish_reason", None)
+            logger.bind(
+                failure_class=failure_class, finish_reason=finish_reason
+            ).warning(
+                "Document extraction provider gave up; reading once more: "
+                "connection_id={} failure_class={} finish_reason={} call={}",
                 connection_id,
                 failure_class,
+                finish_reason,
                 number,
             )
         return None
@@ -829,12 +834,18 @@ class DocumentExtractor:
             if isinstance(http_status, bool):
                 http_status = None
             failure_class = type(exc).__name__
-            logger.bind(failure_class=failure_class, http_status=http_status).warning(
+            finish_reason = getattr(exc, "finish_reason", None)
+            logger.bind(
+                failure_class=failure_class,
+                http_status=http_status,
+                finish_reason=finish_reason,
+            ).warning(
                 "Document extraction provider failed: connection_id={} "
-                "failure_class={} http_status={}",
+                "failure_class={} http_status={} finish_reason={}",
                 connection_id,
                 failure_class,
                 http_status,
+                finish_reason,
             )
         finally:
             receipts = end_openrouter_route_receipt_capture(token)
