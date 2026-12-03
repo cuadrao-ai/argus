@@ -26,6 +26,7 @@ from argus.domain.profile_images.store import InMemoryProfileImageStore
 from loguru import logger
 
 from tests.profile_images.pictures import png, webp
+from tests.profile_images.test_service import HeldAtWrite, overlap
 
 
 class _Bucket(InMemoryProfileImageObjects):
@@ -83,6 +84,8 @@ class _Bucket(InMemoryProfileImageObjects):
 
 class _Rows(InMemoryProfileImageStore):
     down = False
+    #: Runs once the pass has its list of rows, as a write on another server would.
+    after_listing: Callable[[], None] | None = None
 
     def all_rows(self, kind):  # noqa: ANN001, ANN201
         """Newest first, as no reader of the pass may rely on. Each row was
@@ -95,6 +98,8 @@ class _Rows(InMemoryProfileImageStore):
             user: replace(row, updated_at=first + timedelta(seconds=age))
             for age, (user, row) in enumerate(super().all_rows(kind).items())
         }
+        if self.after_listing is not None:
+            self.after_listing()
         return dict(reversed(aged.items()))
 
 
@@ -267,6 +272,38 @@ def test_a_photo_uploaded_to_its_versioned_address_is_left_alone(
         copied=0, missing=0, mismatched=0, unreached=0
     )
     assert stored.objects.objects == before
+
+
+def test_a_photo_whose_row_is_gone_when_the_pass_reaches_it_is_not_copied(
+    stored: _Stored, photos: dict[str, bytes], old: dict[str, str]
+) -> None:
+    """A removal deletes the row first and the objects after, so a pass can
+    hold a row that is already gone."""
+
+    gone = next(iter(photos))
+    stored.store.after_listing = lambda: stored.store.delete("person", gone)
+
+    done = stored.images.copy_legacy_photos()
+
+    assert done == LegacyPhotoCopy(
+        copied=len(photos) - 1, missing=0, mismatched=0, unreached=0
+    )
+    assert stored.objects.files(f"people/{gone}/") == [old[gone]]
+
+
+def test_a_person_erased_while_their_old_photo_is_copied_keeps_no_photo(faker) -> None:  # noqa: ANN001
+    """Account deletion erases the folder and records it; the row goes later."""
+
+    user, photo = faker.uuid4(), faker.binary(length=64)
+    objects = HeldAtWrite()
+    store = InMemoryProfileImageStore()
+    images = ProfileImages(store, objects)
+    objects.objects[f"people/{user}/256.webp"] = photo
+    store.save("person", user, hashlib.sha256(photo).hexdigest())
+
+    overlap(objects, images.copy_legacy_photos, lambda: images.erase(person(user)))
+
+    assert objects.objects == {}
 
 
 def test_only_the_persons_own_next_upload_removes_their_old_object(

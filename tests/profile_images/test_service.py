@@ -21,7 +21,7 @@ from argus.domain.profile_images import (
 )
 from argus.domain.profile_images.images import CENTERED_FILL, square_webp
 from argus.domain.profile_images.objects import InMemoryProfileImageObjects
-from argus.domain.profile_images.service import Picture
+from argus.domain.profile_images.service import Picture, Subject
 from argus.domain.profile_images.store import InMemoryProfileImageStore
 
 from tests.profile_images.pictures import png, webp
@@ -58,9 +58,9 @@ class _RemovalFailsOnce(InMemoryProfileImageObjects):
         super().remove(path)
 
 
-class HeldAtCleanup(InMemoryProfileImageObjects):
-    """Holds the first writer where it is about to list the folder for its
-    cleanup, until the second writer is done or has been kept waiting."""
+class Held(InMemoryProfileImageObjects):
+    """Holds the first writer at one call on the bucket, until the second
+    writer is done or has been kept waiting."""
 
     KEPT_WAITING_SECONDS = 0.5
 
@@ -70,11 +70,27 @@ class HeldAtCleanup(InMemoryProfileImageObjects):
         self.held = threading.Event()
         self.second_done = threading.Event()
 
-    def files(self, folder: str) -> list[str]:
+    def _hold(self) -> None:
         if threading.get_ident() == self.first:
             self.held.set()
             self.second_done.wait(self.KEPT_WAITING_SECONDS)
+
+
+class HeldAtCleanup(Held):
+    """Holds the first writer where it is about to list the folder for its
+    cleanup."""
+
+    def files(self, folder: str) -> list[str]:
+        self._hold()
         return super().files(folder)
+
+
+class HeldAtWrite(Held):
+    """Holds the first writer where it is about to store its object."""
+
+    def put(self, path, content, media_type):  # noqa: ANN001, ANN201
+        self._hold()
+        super().put(path, content, media_type)
 
 
 class _NextWriterWaiting(InMemoryProfileImageStore):
@@ -93,10 +109,10 @@ class _NextWriterWaiting(InMemoryProfileImageStore):
 
 
 def overlap(
-    objects: HeldAtCleanup, first: Callable[[], None], second: Callable[[], None]
+    objects: Held, first: Callable[[], None], second: Callable[[], None]
 ) -> None:
-    """Start ``second`` while ``first`` is between its row write and its
-    cleanup, the order in which two servers can serve one person."""
+    """Start ``second`` while ``first`` is where ``objects`` holds it, the
+    order in which two servers can serve one person."""
 
     def run_first() -> None:
         objects.first = threading.get_ident()
@@ -279,6 +295,24 @@ def test_two_writers_of_one_photo_at_once_leave_the_photo_the_row_names(
     shown = other.pictures("person", [user])[user]
     assert sha256(objects.read(stored_at(shown))) == shown.version
     assert set(objects.objects) == {stored_at(shown)}
+
+
+@pytest.mark.parametrize("subject_of", [person, business])
+def test_a_picture_stored_while_its_subject_is_erased_goes_with_the_rest(
+    user: str, subject_of: Callable[[str], Subject]
+) -> None:
+    subject = subject_of(user)
+    objects = HeldAtWrite()
+    store = InMemoryProfileImageStore()
+    one, other = ProfileImages(store, objects), ProfileImages(store, objects)
+
+    overlap(
+        objects,
+        lambda: one.replace(subject, png(), "image/png"),
+        lambda: other.erase(subject),
+    )
+
+    assert objects.objects == {}
 
 
 def test_a_writer_let_in_before_the_first_one_cleans_up_keeps_its_photo(user: str) -> None:

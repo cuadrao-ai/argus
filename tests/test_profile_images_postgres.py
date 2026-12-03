@@ -27,7 +27,7 @@ from psycopg_pool import ConnectionPool
 from tests import test_financial_accounts_postgres as shared
 from tests.business_cleanup import delete_spaces
 from tests.profile_images.pictures import jpeg_with_gps, png, webp
-from tests.profile_images.test_service import HeldAtCleanup, overlap
+from tests.profile_images.test_service import HeldAtCleanup, HeldAtWrite, overlap
 from tests.profile_images_support import logo_address, photo_address
 
 users = shared.users
@@ -198,6 +198,42 @@ def test_two_servers_writing_one_photo_at_once_leave_the_photo_the_row_names(
                 hashlib.sha256(objects.read(subject.address(shown.version))).hexdigest()
                 == shown.version
             )
+        finally:
+            other.remove(subject)
+
+
+@pytest.mark.parametrize("writer", ["replace", "copy"])
+def test_a_person_erased_on_one_server_while_another_stores_their_photo_keeps_no_object(
+    users, writer: str
+) -> None:
+    """Account deletion records the folder as erased, and nothing finds an
+    object stored after that: its row goes with the person."""
+
+    subject = person(users["owner"])
+    objects = HeldAtWrite()
+    with (
+        ConnectionPool(DSN, min_size=0, max_size=2) as one_pool,
+        ConnectionPool(DSN, min_size=0, max_size=2) as other_pool,
+    ):
+        one = ProfileImages(PostgresProfileImageStore(one_pool), objects)
+        other = ProfileImages(PostgresProfileImageStore(other_pool), objects)
+        try:
+            if writer == "copy":
+                photo = webp(64, 64)
+                objects.objects[f"people/{subject.id}/256.webp"] = photo
+                PostgresProfileImageStore(one_pool).save(
+                    "person", subject.id, hashlib.sha256(photo).hexdigest()
+                )
+
+            overlap(
+                objects,
+                one.copy_legacy_photos
+                if writer == "copy"
+                else (lambda: one.replace(subject, png(), "image/png")),
+                lambda: other.erase(subject),
+            )
+
+            assert objects.objects == {}
         finally:
             other.remove(subject)
 
