@@ -67,10 +67,10 @@ test("the dossier offers Agregar nota only when the server says typed notes are 
   const off = await mountReview(false);
   try {
     assert.ok(document.body.querySelector('[data-testid="receipt-more"]'), "the dossier is showing its Más menu");
-    assert.equal(off.button("Agregar nota"), undefined, "no Agregar nota while the server switch is off");
-    assert.equal(off.button("Volver a abrir la nota conservada"), undefined, "no note recovery while the server switch is off");
+    assert.ok(off.button("Agregar nota") === undefined, "no Agregar nota while the server switch is off");
+    assert.ok(off.button("Volver a abrir la nota conservada") === undefined, "no note recovery while the server switch is off");
     await off.render(<off.ManualCaptureDialog isOpen onClose={() => undefined} onSaved={() => undefined} />);
-    assert.equal(document.body.querySelector("textarea"), null, "the note dialog does not open while the server switch is off");
+    assert.ok(document.body.querySelector("textarea") === null, "the note dialog does not open while the server switch is off");
   } finally { await off.unmount(); }
   const on = await mountReview(true);
   try {
@@ -79,9 +79,9 @@ test("the dossier offers Agregar nota only when the server says typed notes are 
     await on.act(async () => add.click());
     assert.ok(document.body.querySelector("textarea"), "the note dialog opens");
     await on.render(on.review, false);
-    assert.equal(document.body.querySelector("textarea"), null, "the note dialog leaves when the server turns the switch off");
+    assert.ok(document.body.querySelector("textarea") === null, "the note dialog leaves when the server turns the switch off");
     await on.render(on.review, true);
-    assert.equal(document.body.querySelector("textarea"), null, "and it stays closed, not held open out of sight");
+    assert.ok(document.body.querySelector("textarea") === null, "and it stays closed, not held open out of sight");
   } finally { await on.unmount(); }
 });
 

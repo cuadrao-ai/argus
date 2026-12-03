@@ -30,7 +30,7 @@ async function mount(width: number, period: Period = { key: "this_month", from: 
 test("on a phone the period is one native picker that fits any width, never a bar that runs off the screen", async () => {
   const page = await mount(390);
   try {
-    assert.equal(page.host.querySelector('[role="radiogroup"], [data-testid="segmented-control"]'), null, "no segmented bar on a phone");
+    assert.ok(page.host.querySelector('[role="radiogroup"], [data-testid="segmented-control"]') === null, "no segmented bar on a phone");
     const select = page.host.querySelector<HTMLSelectElement>("select");
     assert.ok(select, "a native picker");
     assert.deepEqual([...select.options].map((option) => option.value), ["this_month", "last_month", "last_30_days", "all", "custom"]);
@@ -44,7 +44,7 @@ test("on a phone the period is one native picker that fits any width, never a ba
 test("on a desktop the period stays a segmented bar", async () => {
   const page = await mount(1280);
   try {
-    assert.equal(page.host.querySelector("select"), null);
+    assert.ok(page.host.querySelector("select") === null);
   } finally { await page.close(); }
 });
 
@@ -62,13 +62,13 @@ test("Personalizado opens the range calendar in a popover under its segment; not
     assert.equal(popover.getAttribute("role"), "dialog");
     assert.match(popover.className, /absolute/, "it floats over the page instead of pushing the row");
     assert.ok(popover.querySelector('[data-testid="range-calendar"]'), "the export's range calendar");
-    assert.equal(document.querySelector('input[type="date"]'), null);
+    assert.ok(document.querySelector('input[type="date"]') === null);
     assert.equal(row.children.length, before + 1, "only the floating popover joins the row");
     await click(day("2026-10-05"));
     await click(day("2026-10-12"));
     await click(page.host.querySelector('[data-testid="period-apply"]'));
     assert.deepEqual(page.picked, [{ key: "custom", from: "2026-10-05", to: "2026-10-12" }]);
-    assert.equal(page.host.querySelector('[data-testid="period-popover"]'), null, "applying closes it");
+    assert.ok(page.host.querySelector('[data-testid="period-popover"]') === null, "applying closes it");
   } finally { await page.close(); }
 });
 
@@ -78,7 +78,7 @@ test("the pill moves onto Personalizado while its calendar is open, and Escape s
     await click(page.host.querySelector('[data-segment="custom"]'));
     assert.equal(page.host.querySelector('[data-segment="custom"]')?.getAttribute("aria-checked"), "true", "the pill reaches Personalizado");
     await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    assert.equal(page.host.querySelector('[data-testid="period-popover"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="period-popover"]') === null);
     assert.deepEqual(page.picked, []);
     assert.equal(page.host.querySelector('[data-segment="this_month"]')?.getAttribute("aria-checked"), "true");
   } finally { await page.close(); }
@@ -101,7 +101,7 @@ test("on a phone Personalizado opens the same calendar in a sheet, and an applie
     await act(async () => { select.value = "custom"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     const sheet = document.querySelector('[data-testid="period-sheet"]');
     assert.ok(sheet?.querySelector('[data-testid="range-calendar"]'), "the range calendar in a sheet");
-    assert.equal(page.host.querySelector('[data-testid="period-popover"]'), null);
-    assert.equal(document.querySelector('input[type="date"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="period-popover"]') === null);
+    assert.ok(document.querySelector('input[type="date"]') === null);
   } finally { await page.close(); }
 });

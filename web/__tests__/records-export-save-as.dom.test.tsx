@@ -131,7 +131,7 @@ test("saved: the file is written to the chosen place and the toast says Guardado
   assert.equal(await save.written[0].text(), "Contraparte 1");
   assert.deepEqual(save.removed, [], "a saved file is never removed");
   assert.equal(page.downloads.length, 0, "no second copy in Descargas");
-  assert.equal(panel(), null, "the dialog closes once the file is saved");
+  assert.ok(panel() === null, "the dialog closes once the file is saved");
   await page.settle(() => toasts.textContent?.includes("Guardado") ?? false);
   assert.deepEqual([...toasts.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")), ["Cerrar"], "no action, only the toast's own close");
 });
@@ -145,7 +145,7 @@ test("cancel: the Save As window closes and nothing happens, with no error and n
   assert.equal(save.picked.length, 1);
   assert.equal(exportCalls(page), 0);
   assert.equal(page.downloads.length, 0);
-  assert.equal(alert(), null);
+  assert.ok(alert() === null);
   assert.ok(panel(), "the dialog stays open");
   assert.equal(downloadButton()!.disabled, false);
   await page.click(page.button("Cerrar"));
@@ -230,7 +230,7 @@ test("where the chosen file cannot be read, closing after a failed build keeps i
     await page.settle(() => panel() === null);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     assert.deepEqual(save.removed, [], `getFile ${getFile}: an unread file is never removed`);
-    assert.equal(alert(), null);
+    assert.ok(alert() === null);
     assert.equal(page.downloads.length, 0);
     await cleanup();
     document.body.innerHTML = "";
@@ -284,12 +284,12 @@ test("on a desktop browser without Save As, the tip shows once and stays dismiss
   assert.ok(tip(), "the tip shows in the dialog");
   assert.match(tip()!.textContent!, /Elige dónde guardar cada archivo/);
   await page.click(tip()!.querySelector("button"));
-  assert.equal(tip(), null);
+  assert.ok(tip() === null);
   assert.deepEqual(page.guideRequests, ["POST /business/guide-cards/exportar-guardar/dismiss"]);
   await page.click(page.button("Cerrar"));
   await page.settle(() => panel() === null);
   await open(page);
-  assert.equal(tip(), null, "a dismissed tip stays gone");
+  assert.ok(tip() === null, "a dismissed tip stays gone");
   assert.equal(page.guideRequests.length, 1);
 });
 
@@ -298,16 +298,16 @@ test("the tip never shows with a Save As window, on a phone, or once dismissed",
   chromiumPicker(page);
   await open(page);
   assert.ok(dialogText());
-  assert.equal(tip(), null, "Chromium asks where to save on its own");
+  assert.ok(tip() === null, "Chromium asks where to save on its own");
   await cleanup();
   delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
   document.body.innerHTML = "";
   page = await mount({ width: 390 });
   await open(page);
-  assert.equal(tip(), null, "phones keep today's download with no tip");
+  assert.ok(tip() === null, "phones keep today's download with no tip");
   await cleanup();
   document.body.innerHTML = "";
   page = await mount({ dismissedGuides: ["exportar-guardar"] });
   await open(page);
-  assert.equal(tip(), null);
+  assert.ok(tip() === null);
 });

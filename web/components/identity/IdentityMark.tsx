@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { BriefcaseBusiness, UserRound } from "lucide-react";
+import { useInlineIdentityImage } from "./useInlineIdentityImage";
 import { initialsOf } from "@/components/ui/Avatar";
 import { avatarThemeClassName, avatarThemeStyle } from "@/lib/avatar-theme";
 import {
@@ -53,6 +54,7 @@ export function IdentityMark({
   business?: boolean;
   size?: number | "fill";
 }) {
+  const inline = useInlineIdentityImage(appearance.kind === "image" ? appearance.rendered : null);
   const shape = business ? "rounded-mark" : "rounded-full";
   const base = `inline-flex shrink-0 items-center justify-center overflow-hidden ${shape}`;
   const neutral = "bg-black/[0.05] dark:bg-white/[0.08]";
@@ -67,11 +69,7 @@ export function IdentityMark({
         style={{ width: box, height: box }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={appearance.rendered}
-          alt=""
-          className="h-full w-full object-contain"
-        />
+        {inline ? <img src={inline} alt="" className="h-full w-full object-contain" /> : !business ? initialsOf(name) : null}
       </span>
     );
   const Icon = business ? BriefcaseBusiness : UserRound;

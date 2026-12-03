@@ -3873,11 +3873,28 @@ bucket (`image/webp` only, 1 MiB) and two server-only tables with RLS and no
 client grant: `profile_photos (user_id primary key → auth.users on delete
 cascade, sha256, updated_at)` and `business_logos (space_id primary key →
 spaces on delete cascade, sha256, updated_at)`. A row means the subject has a
-picture; the picture is the object at `people/{user_id}/256.webp` or
-`business/{space_id}/256.webp`, a path the server derives from the key, so the
-row stores no path. The server re-encodes every upload to one 256 px WebP
-square rebuilt from pixels, so no EXIF, GPS, ICC or XMP data is stored, and
-`sha256` is that object's digest; it versions the signed URL. Only the service
+picture; the picture is the object at `people/{user_id}/{sha256}.webp` or
+`business/{space_id}/256.webp`, an address the server derives from the row in
+one place (`Subject.address`), so the row stores no path. The server re-encodes
+every upload to one 256 px WebP square rebuilt from pixels, so no EXIF, GPS,
+ICC or XMP data is stored, and `sha256` is that object's digest. For a person
+it is the published `photo_version` and names the address, so a stored address
+never changes content: a replace writes the new object, updates the row, then
+removes every object in `people/{user_id}/` that the row does not name. A
+failure in between leaves an object no row names, which the next write
+removes, never a row that names nothing; a reader gets no URL for a row whose
+object is missing. Writers of one subject take turns on every server
+(`ProfileImageStore.locked`, a transaction-scoped Postgres advisory lock keyed
+by kind and id). A replace holds the lock from before it writes its object
+until its row is committed. A cleanup, after a replace or a remove, holds it
+while it reads the committed row and removes the other objects, so it never
+removes the object another server's row names. The copy of an earlier photo
+holds it while it reads the row again, lists the folder and writes, and it
+writes nothing for a row that is gone or names another photo. An erase holds
+it while it empties the folder, so an object a writer was storing when the
+erase began is removed with the rest. The Business
+logo keeps one address, replaced in place, and `sha256` versions its signed
+URL. Only the service
 role reads the rows or the bucket; readers get a signed URL (about an hour)
 from the API, which answers the visibility rule: a person's photo to that
 person, and to a Business owner whose access list names them once the person
@@ -3891,6 +3908,24 @@ custodian by then, so its logo stays with it. The day-30 purge erases
 `business/{space_id}/` before it deletes the space row, retries a failed erase
 with the graph intact, and holds while a logo row exists without picture
 storage.
+
+`20261203041942_profile_photo_versioned_address.sql` changes only the
+`profile_photos` table comment to name the versioned address. Photos stored at
+the earlier fixed address `people/{user_id}/256.webp` are copied by
+`ProfileImages.copy_legacy_photos`, one pass each time the API starts
+(`docs/ARCHITECTURE.md`, "Person photos at API start"). The pass copies a
+photo to the address its row names only when the `256.webp` object hashes to
+the row, and it removes nothing. It is safe to repeat and to stop. Until a
+person replaces or removes their photo, their folder holds both objects.
+Removing the remaining `256.webp` objects is a separate later cleanup.
+
+`20261201235550_person_appearance_kind.sql` adds server-managed
+`profiles.appearance_kind` (`color` or `photo`) to the existing profile row,
+without adding client grants. Existing profiles with photo rows keep their photo
+selected; other profiles default to color. The choice is independent of the
+stored asset: the profile patch changes the choice without deleting a photo.
+Photo upload selects the asset and deletion returns to the saved color; each
+change to the photo row and profile choice shares one database transaction.
 
 ### Business receipt reading consent and attention
 

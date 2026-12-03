@@ -22,7 +22,7 @@ import {
   createLocalBusiness,
   type LocalBusiness,
 } from "./localBusinessPreview";
-import { businessCreationState, createBusinessCommand, type BusinessCreationState } from "@/lib/business-profile-api";
+import { businessCreationState, createBusinessCommand, recoverCreationPicture, type BusinessCreationState } from "@/lib/business-profile-api";
 import {readStored,writeStored,removeStored} from "@/lib/browser-storage";
 import {z} from "zod";
 const DRAFT_KEY = "cuadrao:business_creation:v1";
@@ -100,6 +100,16 @@ function CreateBusinessPreviewSurface({
       setFailed(true);
     }
   }, [draft,store]);
+  const recorded=draft.needsAppearance?draft.operation:undefined;
+  useEffect(()=>{
+    if(!live||!recorded)return;
+    const controller=new AbortController();
+    // A failed read leaves the picture to be chosen again, as before.
+    recoverCreationPicture(recorded,accountKey,controller.signal).then(recovered=>{
+      if(recovered)setDraft(current=>current.operation===recorded?{...current,needsAppearance:false,operation:recovered}:current);
+    },()=>undefined);
+    return()=>controller.abort();
+  },[live,recorded,accountKey]);
   const close = () => {
     if (busy) return;
     if (step === "image") setStep("details");

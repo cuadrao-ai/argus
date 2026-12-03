@@ -150,7 +150,7 @@ test("screens and actions match the query without accents or case, and open wher
     assert.deepEqual(rows("Ir a"), ["Equipo y accesosPantalla"]);
     await act(async () => (group("Ir a")!.querySelector("button") as HTMLButtonElement).click());
     assert.deepEqual(view.opened, [{ kind: "business", tab: "equipo" }]);
-    assert.equal(document.querySelector("input"), null, "opening a screen closes the search");
+    assert.ok(document.querySelector("input") === null, "opening a screen closes the search");
     await view.openSearch();
     await type(view.input(), "exportar");
     await act(async () => (group("Acciones")!.querySelector("button") as HTMLButtonElement).click());
@@ -202,7 +202,7 @@ test("record hits carry their kind, a receipt opens beside the Bandeja, and acco
     await view.openSearch();
     await type(view.input(), "corriente");
     assert.deepEqual(rows("Cuentas"), ["Cuenta corrienteDOPCuenta"]);
-    assert.equal(group("Cuentas")!.querySelector("button"), null);
+    assert.ok(group("Cuentas")!.querySelector("button") === null);
   } finally { await view.unmount(); }
 });
 
@@ -242,10 +242,10 @@ test("Escape closes the search and focus returns to the control that opened it",
   const view = await mount();
   try {
     await view.openSearch();
-    assert.equal(document.activeElement, view.input());
+    assert.ok(document.activeElement === view.input());
     await key(view.input(), "Escape");
-    assert.equal(document.querySelector("input"), null);
-    assert.equal(document.activeElement, view.opener());
+    assert.ok(document.querySelector("input") === null);
+    assert.ok(document.activeElement === view.opener());
   } finally { await view.unmount(); }
 });
 

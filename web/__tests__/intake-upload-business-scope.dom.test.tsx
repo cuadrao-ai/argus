@@ -43,7 +43,7 @@ test("reviewing what one Business saved keeps another Business's failed upload, 
   assert.deepEqual(page.uploadRows(), ["saved"], "B lists only its own, saved upload");
   await page.reviewSaved();
   await page.settle();
-  assert.equal(page.dialog(), null, "reviewing closes Agregar");
+  assert.ok(page.dialog() === null, "reviewing closes Agregar");
   await page.openAgregar();
   assert.deepEqual(page.uploadRows(), [], "B's reviewed upload is forgotten");
   await page.closeAgregar();
@@ -97,7 +97,7 @@ test("opening the composer in one Business starts it clean without touching anot
   await page.choose(B);
   await page.openComposer();
   await page.pickFile("adjunto.png");
-  assert.equal(page.composer(), null, "a saved composer file attaches and closes the composer");
+  assert.ok(page.composer() === null, "a saved composer file attaches and closes the composer");
 
   await page.choose(A);
   await page.openComposer();

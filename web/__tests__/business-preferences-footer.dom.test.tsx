@@ -91,6 +91,6 @@ for (const [language, copy] of [
       { text: copy.privacy, href: published.privacy, target: "_blank", rel: "noreferrer" },
     ]);
     const surface = document.body.querySelector("[data-profile-menu-surface]")!;
-    assert.equal(surface.lastElementChild, footer, "it is the last row of the menu");
+    assert.ok(surface.lastElementChild === footer, "it is the last row of the menu");
   });
 }

@@ -33,13 +33,14 @@ from argus.domain.business.dgii_validation import (
     fact_value,
     is_credit,
     record_issues,
+    sale_client_basis,
 )
 from argus.domain.business.document_type import SALE, direction
 from argus.domain.business.fiscal_identity import (
-    CONSUMER_FINAL,
     client_required,
     normalized_ncf,
     normalized_taxpayer_id,
+    valid_foreign_id,
 )
 from argus.domain.business.missing_reasons import DETAIL_MISSING, REASONS, registered
 from argus.domain.business.purchase_review import net_amount
@@ -347,13 +348,27 @@ def readiness(
     answers = frozenset(unanswered(assessment.record) if assessment else ())
     if row.family == "sale":
         number = normalized_ncf(row.fiscal_number)
+        record = assessment.record if assessment else None
+        declaration = confirmed_declaration(record) if record else None
+        foreign_buyer = (
+            record is not None
+            and isinstance(declaration, SalesDeclaration)
+            and declaration.id_type == "3"
+            and valid_foreign_id(fact_value(record, "rnc"))
+        )
         gaps = {
             "missing_date": row.report_date is None,
             "missing_ncf": number is None,
             "missing_rnc": number is not None
-            and number[:3] in {"B01", "E31", *CONSUMER_FINAL}
-            and client_required(number, row.gross_amount)
-            and row.counterparty_key is None,
+            and row.counterparty_key is None
+            and not foreign_buyer
+            and client_required(
+                number,
+                row.gross_amount,
+                original_sale=sale_client_basis(
+                    assessment.sale_original if assessment else None
+                ),
+            ),
         }
         missing = tuple(code for code in REASONS if gaps.get(code) or code in answers)
         return not missing, missing

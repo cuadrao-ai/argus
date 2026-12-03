@@ -56,6 +56,8 @@ from argus.domain.home_country import (
     resolved_currency,
 )
 from argus.domain.owner_scope import surface_of
+from argus.domain.profile_images.appearance import AvatarTheme, PersonAppearanceKind
+from argus.domain.profile_images.images import PictureTransport
 from argus.domain.result_readout_content import ResultReadoutContent
 from argus.domain.strategy_template_contract import (
     ExecutableStrategyTemplate as StrategyTemplate,
@@ -63,7 +65,6 @@ from argus.domain.strategy_template_contract import (
 
 Language = Literal["en", "es-419"]
 Locale = Literal["en-US", "es-419"]
-AvatarTheme = Literal["ocean", "plum", "teal", "ember", "gold", "indigo", "slate"]
 AssetClass = Literal["equity", "crypto", "currency_pair"]
 BacktestStatus = Literal["queued", "running", "completed", "failed"]
 BacktestJobStatus = Literal[
@@ -149,6 +150,7 @@ class User(BaseModel):
     preferred_name: PreferredName = None
     language: Language = "en"
     locale: Locale = "en-US"
+    appearance_kind: PersonAppearanceKind = "color"
     avatar_theme: AvatarTheme = "ocean"
     #: ISO 3166-1 alpha-2, declared in Settings and never inferred. Research
     #: sends it as the reader's location; null sends none.
@@ -192,6 +194,7 @@ GuideCardId = Literal[
 
 
 class UserResponse(BaseModel):
+    picture_transport: PictureTransport = Field(description="Recommended short edge for preparing a person photo before upload.")
     user: User
     apple_identity: AppleIdentity | None = None
     account_kind: Literal["registered"]
@@ -201,7 +204,11 @@ class UserResponse(BaseModel):
     )
     photo_url: str | None = Field(
         default=None,
-        description="A signed URL to the person's 256 px profile photo, valid for about an hour; null without one.",
+        description="A signed URL to the stored 256 px profile photo, even when color is selected; valid for about an hour and null without one.",
+    )
+    photo_version: str | None = Field(
+        default=None,
+        description="Names the photo `photo_url` downloads: it changes only when the photo does, never with the signature. Null exactly when `photo_url` is.",
     )
     dismissed_guide_cards: list[GuideCardId] | None = Field(
         default=None,
@@ -214,6 +221,7 @@ class ProfilePatch(BaseModel):
     preferred_name: PreferredName = None
     language: Language | None = None
     locale: Locale | None = None
+    appearance_kind: PersonAppearanceKind = "color"
     avatar_theme: AvatarTheme = "ocean"
     country: AssignedCountryCode = None
     currency_override: TenderCurrencyCode = None

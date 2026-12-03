@@ -555,7 +555,7 @@ test("a late reading-toggle response cannot replace another Business disclosure"
   await act(async () => page.root.render(render(sourceB)));
   assert.equal(signal?.aborted, true);
   await act(async () => resolve({ ...reading, enabled: true }));
-  assert.equal(confirm(), null, "the old Business's words closed with it");
+  assert.ok(confirm() === null, "the old Business's words closed with it");
   assert.equal(reloads, 0);
   assert.equal(toggle()?.disabled, false);
   await act(async () => toggle()?.click());

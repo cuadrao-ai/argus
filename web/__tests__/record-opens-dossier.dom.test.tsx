@@ -103,7 +103,7 @@ describe("a record opened by its own id", () => {
   test("with neither a receipt nor a draft has no dossier: it closes onto Registros and never draws the old record view", async () => {
     const page = await openById(async () => expense({}));
     assert.deepEqual(page.opened, [{ kind: "transactions" }]);
-    assert.equal(page.host.querySelector('[data-testid="business-record-review"]'), null, "no record frame of its own");
+    assert.ok(page.host.querySelector('[data-testid="business-record-review"]') === null, "no record frame of its own");
     assert.deepEqual(oldRecordView(page.host), []);
     await page.close();
   });

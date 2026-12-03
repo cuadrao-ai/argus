@@ -101,7 +101,7 @@ describe("Inicio month close source", () => {
       const load = calls.find((call) => call.url.includes("/business/month-close?"));
       assert.equal(load?.method, "GET");
       assert.match(load?.url ?? "", /\/business\/month-close\?month=\d{4}-\d{2}$/);
-      assert.equal(first.host.querySelector('[data-testid="month-close-sample"]'), null);
+      assert.ok(first.host.querySelector('[data-testid="month-close-sample"]') === null);
       assert.equal(first.host.textContent?.includes("Farmacia Central"), false);
       assert.match(first.host.querySelector('[data-testid="home-month-income"]')?.textContent ?? "", /^-/);
       assert.equal(first.host.querySelector('[data-testid="home-month-income"]')?.getAttribute("data-amount"), null);
@@ -124,8 +124,8 @@ describe("Inicio month close source", () => {
       assert.equal(errorState.querySelector("h3")?.textContent, "No pudimos cargar el mes");
       assert.deepEqual([...errorState.querySelectorAll("button")].map((button) => button.textContent?.trim()), ["Reintentar"]);
       assert.equal(failed.host.textContent?.includes("Farmacia Central"), false);
-      assert.equal(failed.host.querySelector('[data-testid="month-close-sample"]'), null);
-      assert.equal(failed.host.querySelector('[data-testid="home-month-income"]'), null);
+      assert.ok(failed.host.querySelector('[data-testid="month-close-sample"]') === null);
+      assert.ok(failed.host.querySelector('[data-testid="home-month-income"]') === null);
       await failed.act(async () => failed.root.unmount());
       failed.host.remove();
     } finally {
@@ -234,7 +234,7 @@ describe("Pendiente hoy cards", () => {
   test("a row with a record opens it; a row without one is not a button", async () => {
     const opened: string[] = [];
     const view = await renderCards(createMockMonthCloseClient({ now }), (document) => (document.kind === "receipt" ? () => opened.push(document.id) : null));
-    assert.equal(view.card("month-close-receivable")?.querySelector('[data-testid="month-close-row-open"]'), null);
+    assert.ok(view.card("month-close-receivable")?.querySelector('[data-testid="month-close-row-open"]') === null);
     const open = view.host.querySelector('[data-document-id="rcpt-edenorte"] [data-testid="month-close-row-open"]');
     assert.ok(open instanceof HTMLButtonElement);
     await view.act(async () => { open.click(); });

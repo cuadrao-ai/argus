@@ -57,8 +57,8 @@ for (const { name, report, expected } of cases) {
   test(`${name}: phone and stored-layout table show the same status`, async () => {
     const table = await status({ ...report, missing: [...report.missing] }, "table");
     assert.equal(table.querySelector('[data-col="stage"]:is(td)')?.textContent, expected);
-    assert.equal(table.querySelector('[data-col="missing"]'), null);
-    assert.equal(table.querySelector('[data-record-missing-list]'), null);
+    assert.ok(table.querySelector('[data-col="missing"]') === null);
+    assert.ok(table.querySelector('[data-record-missing-list]') === null);
     assert.ok(!table.textContent?.includes("Motivo"));
     const phone = await status({ ...report, missing: [...report.missing] }, "phone");
     assert.equal(phone.querySelector('[data-record-status]')?.textContent ?? "", expected);
@@ -106,7 +106,7 @@ for (const [lng, pill, chip] of [["es-419", "Falta 1 dato", /Falta NCF/], ["en",
       const { recordFiscalMark } = await import("@/components/business-app/business-ui");
       const readWithoutNcf = { sin_comprobante: false, fiscal_known: true, fiscal_value: null };
       const host = await status({ ready: false, missing: ["missing_ncf"] }, surface, lng, true, (row) => ({ ...row, marks: { ...row.marks, fiscal: recordFiscalMark(readWithoutNcf) } }));
-      assert.equal(host.querySelector("[data-mark]"), null);
+      assert.ok(host.querySelector("[data-mark]") === null);
       assert.doesNotMatch(host.textContent ?? "", chip);
       if (surface === "table" || surface === "phone") assert.equal(host.querySelector("[data-record-status]")?.textContent, pill);
     });
@@ -116,7 +116,7 @@ for (const [lng, pill, chip] of [["es-419", "Falta 1 dato", /Falta NCF/], ["en",
 test("unknown readiness keeps the Unknown mark", async () => {
   const host = await status({ ready: undefined, missing: ["missing_rnc"] });
   assert.equal(host.querySelector(".sr-only")?.textContent, "Estado no disponible");
-  assert.equal(host.querySelector('[data-record-status]'), null);
+  assert.ok(host.querySelector('[data-record-status]') === null);
 });
 
 test("a reason uses the word the server names, even for a new code", async () => {
@@ -166,7 +166,7 @@ for (const surface of ["phone", "table"] as const) {
       const trigger = chip?.closest<HTMLElement>('[tabindex="0"]');
       assert.ok(trigger);
       assert.notEqual(trigger.tagName, "TR");
-      assert.equal(trigger.closest("button, a[href], [role=button]"), null);
+      assert.ok(trigger.closest("button, a[href], [role=button]") === null);
       const { act } = await import("react");
       await act(async () => { trigger.focus(); await new Promise(resolve => setTimeout(resolve, 350)); });
       assert.ok(document.activeElement === trigger);

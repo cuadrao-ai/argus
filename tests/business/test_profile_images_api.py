@@ -91,20 +91,61 @@ def test_upload_replace_and_remove_the_own_photo(biz: TestClient, identities) ->
     first = _put(biz, PHOTO, jpeg_with_gps(), "image/jpeg", **_bearer(ALICE))
     assert first.status_code == 200, first.text
     url = first.json()["photo_url"]
-    assert url and url == _me(biz, ALICE)["photo_url"]
+    current = _me(biz, ALICE)
+    assert set(first.json()) == set(current)
+    assert set(first.json()["user"]) == set(current["user"])
+    assert url and url == current["photo_url"]
     assert first.json()["user"]["id"] == identities[ALICE]["id"]
+
+    version = first.json()["photo_version"]
+    assert version and version == current["photo_version"]
 
     replaced = _put(biz, PHOTO, png(), "image/png", **_bearer(ALICE))
     assert replaced.status_code == 200, replaced.text
     assert replaced.json()["photo_url"] != url, "a replaced photo is a new URL"
+    assert replaced.json()["photo_version"] not in (None, version)
     stored = profile_images()
     assert stored is not None and stored.url(person(identities[ALICE]["id"]))
 
     gone = biz.delete(PHOTO, headers=_bearer(ALICE))
     assert gone.status_code == 204
     assert _me(biz, ALICE)["photo_url"] is None
+    assert _me(biz, ALICE)["photo_version"] is None
     assert stored.url(person(identities[ALICE]["id"])) is None
     assert biz.delete(PHOTO, headers=_bearer(ALICE)).status_code == 204
+
+
+def test_saving_a_color_keeps_the_photo_for_reselection(biz: TestClient, alice: Owner, gateway) -> None:
+    from argus.api import state
+
+    gateway.get_user.side_effect = lambda *, user_id: state.store.users.get(user_id)
+    gateway.update_user.side_effect = lambda user_id, updates: state.store.users[user_id].model_copy(
+        update={key: value for key, value in updates.items() if key != "updated_at"}
+    )
+    upload = _put(biz, PHOTO, png(), "image/png", **alice.auth)
+    assert upload.status_code == 200
+    photo = upload.json()["photo_url"]
+    assert photo
+
+    def choose(kind: str, **fields: str) -> dict:
+        result = biz.patch(ME, headers=alice.auth, json={"appearance_kind": kind, **fields})
+        assert result.status_code == 200, result.text
+        assert result.json()["user"].get("appearance_kind") == kind
+        return result.json()
+
+    assert choose("color", avatar_theme="plum")["photo_url"] == photo
+    profile = _me(biz, ALICE)
+    assert (profile["user"]["appearance_kind"], profile["user"]["avatar_theme"]) == ("color", "plum")
+    assert profile["photo_url"] == photo
+    owner = alice.get("/access").json()["grants"][0]
+    assert (owner["photo_url"], owner["avatar_theme"]) == (None, "plum")
+
+    assert choose("photo")["photo_url"] == photo
+    assert alice.get("/access").json()["grants"][0]["photo_url"] == photo
+    assert biz.delete(PHOTO, headers=alice.auth).status_code == 204
+    profile = _me(biz, ALICE)
+    assert (profile["user"]["appearance_kind"], profile["photo_url"]) == ("color", None)
+    assert profile["user"]["avatar_theme"] == "plum"
 
 
 @pytest.mark.parametrize(
@@ -161,9 +202,11 @@ def test_a_member_photo_reaches_the_owner_only_once_the_member_opened_the_grant(
 ) -> None:
     """Acceptance grants access; the member photo still requires access_seen."""
 
-    bob_url = _put(biz, PHOTO, png(), "image/png", **bob.auth).json()["photo_url"]
+    bob_photo = _put(biz, PHOTO, png(), "image/png", **bob.auth).json()
+    bob_url = bob_photo["photo_url"]
     grants = alice.get("/access").json()["grants"]
     assert [(g["owner"], g["photo_url"]) for g in grants] == [(True, None), (False, None)]
+    assert [g["photo_version"] for g in grants] == [None, None]
     assert [
         s["access_seen"]
         for s in bob.get("/spaces").json()["spaces"]
@@ -179,6 +222,7 @@ def test_a_member_photo_reaches_the_owner_only_once_the_member_opened_the_grant(
         (True, None),
         (False, bob_url),
     ]
+    assert [g["photo_version"] for g in grants] == [None, bob_photo["photo_version"]]
     # The owner's own photo reaches the list without a receipt.
     alice_url = _put(biz, PHOTO, webp(), "image/webp", **alice.auth).json()["photo_url"]
     assert [g["photo_url"] for g in alice.get("/access").json()["grants"]] == [
@@ -347,11 +391,74 @@ def test_erasing_a_subject_removes_only_its_object(biz: TestClient, identities) 
     _put(biz, PHOTO, png(), "image/png", **_bearer(BOB))
     stored = profile_images()
     assert stored is not None
-    objects = stored._objects.objects
-    alice_path, bob_path = (person(identities[t]["id"]).path for t in (ALICE, BOB))
-    assert set(objects) == {alice_path, bob_path}
-    stored.erase(person(identities[ALICE]["id"]))
-    stored.erase(person(identities[ALICE]["id"]))
-    assert set(objects) == {bob_path}
+    objects = stored.objects
+    alice_photo, bob_photo = (person(identities[t]["id"]) for t in (ALICE, BOB))
+    assert len(objects.files(alice_photo.folder)) == 1
+    bobs = objects.files(bob_photo.folder)
+    assert len(bobs) == 1
+    stored.erase(alice_photo)
+    stored.erase(alice_photo)
+    assert set(objects.objects) == set(bobs)
     stored.erase(business(str(uuid4())))
-    assert set(objects) == {bob_path}
+    assert set(objects.objects) == set(bobs)
+
+
+def test_one_business_image_request_commits_the_crop(biz: TestClient, alice: Owner) -> None:
+    scope = alice.scope()
+    url = f"{BASE}/spaces/{scope.owner.space_id}"
+    headers = alice.auth
+    prior = biz.get(url + "/profile", headers=headers).json()
+    crop = '{"mode":"fit","zoom":2,"x":0.5,"y":0}'
+    saved = biz.post(
+        url + "/appearance/assets",
+        params={"crop": crop, "expected_revision": prior["revision"]},
+        headers={**headers, "Idempotency-Key": str(uuid4()), "Content-Type": "image/png"},
+        content=png(alpha=True),
+    )
+    assert saved.status_code == 200, saved.text
+    profile = biz.get(url + "/profile", headers=headers).json()
+    assert saved.json() == profile
+    assert profile["appearance"]["crop"] == {"mode": "fit", "zoom": 2, "x": 0.5, "y": 0}
+    assert profile["image"]["rendered_url"]
+
+
+def test_each_editor_reads_transport_policy_from_its_existing_profile(
+    biz: TestClient, alice: Owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from argus.domain.business import workspace_images
+    from argus.domain.profile_images import images
+
+    path = f"{BASE}/spaces/{alice.scope().owner.space_id}/profile"
+
+    def current() -> tuple[dict, dict]:
+        return (
+            _me(biz, ALICE)["picture_transport"],
+            biz.get(path, headers=alice.auth).json()["picture_transport"],
+        )
+
+    personal, business = current()
+    assert personal == {"edge": images.SIZE, "media_types": list(images.MEDIA_TYPES)}
+    assert business == {
+        "edge": workspace_images.SOURCE_EDGE,
+        "media_types": list(images.MEDIA_TYPES),
+    }
+
+    monkeypatch.setattr(images, "SIZE", 192)
+    monkeypatch.setattr(workspace_images, "SOURCE_EDGE", 960)
+    assert [policy["edge"] for policy in current()] == [192, 960]
+
+
+def test_picture_documentation_uses_the_same_validation_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from argus.api.profile_images import image_dimension_description, image_max_mib
+    from argus.domain.profile_images import images
+
+    monkeypatch.setattr(images, "MAX_BYTES", 9 * 1024 * 1024)
+    monkeypatch.setattr(images, "MIN_SIDE", 72)
+    monkeypatch.setattr(images, "MAX_PIXELS", 19_000_000)
+    assert image_max_mib() == "9 MiB"
+    assert image_dimension_description() == (
+        "one still picture of at least 72 pixels on each side and at most 19 million pixels in all"
+    )
+    assert images.Crop(zoom=images.MAX_ZOOM).zoom == images.MAX_ZOOM
+    with pytest.raises(ValueError):
+        images.Crop(zoom=images.MAX_ZOOM + 1)

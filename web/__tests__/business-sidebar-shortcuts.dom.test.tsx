@@ -85,7 +85,7 @@ for (const command of [true, false]) {
       assert.equal(view.hints().length, 0);
       assert.equal((await view.dispatch("keydown", view.chord, field)).defaultPrevented, false);
       assert.equal(view.host.querySelector("output")?.textContent, "overview");
-      assert.equal(view.host.querySelector('[aria-hidden="true"][class*="min-w-9"]'), null, "typing also disables hover hints");
+      assert.ok(view.host.querySelector('[aria-hidden="true"][class*="min-w-9"]') === null, "typing also disables hover hints");
     }
   });
   test(`${platform}: moving focus into a field or leaving the window clears held hints`, async () => {

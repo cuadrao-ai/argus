@@ -7,7 +7,7 @@ import { dangerButtonClass, quietButtonClass, secondaryButtonClass } from "@/com
 import { formatBusinessName } from "@/components/business-app/business-format";
 import { useConversationSurface } from "@/components/chat/ChatWorkspace";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
-import AccountDeletionConfirm, { DeletionSupportLink } from "@/components/settings/AccountDeletionConfirm";
+import AccountDeletionConfirm, { DeletionSupportLink, type AccountDeletionAnswer } from "@/components/settings/AccountDeletionConfirm";
 import SettingsSurface from "@/components/settings/SettingsSurface";
 import ProfileAvatar from "@/components/sidebar/ProfileAvatar";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
@@ -35,8 +35,8 @@ export type AccountActions = {
   onLogout: () => void;
   /** Closes Ajustes and goes to `href`. */
   onLeave: (href: string) => void;
-  /** The account is gone or locked: sign out now and keep Cuenta up. */
-  onAccountDeleted: () => void;
+  /** The account is gone or locked: sign out now and keep this answer up. */
+  onAccountDeleted: (answer: AccountDeletionAnswer) => void;
 };
 
 /** Cuenta draws through SettingsSurface, so it needs the panel's close. */

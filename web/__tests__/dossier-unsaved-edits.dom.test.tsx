@@ -33,11 +33,11 @@ test("Nota keeps unsaved text through tabs, a same-record entry, and canceled na
 
     for (const tab of ["general", "detalles"]) {
       await page.act(async () => page.host.querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)!.click());
-      assert.equal(dialog(), null);
+      assert.ok(dialog() === null);
       assert.equal(field()?.value, typed);
     }
     await page.act(async () => page.api().openPanel({ ...panel }));
-    assert.equal(dialog(), null);
+    assert.ok(dialog() === null);
     assert.equal(field()?.value, typed, "reopening the same record keeps its note draft");
 
     await page.act(async () => page.api().openPanel({ kind: "inbox" }));
@@ -120,7 +120,7 @@ test("an incomplete document date stays through a tab switch and canceled naviga
     assert.equal(warnsOnReload(), true);
     for (const tab of ["detalles", "general"]) {
       await page.act(async () => page.host.querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)!.click());
-      assert.equal(dialog(), null);
+      assert.ok(dialog() === null);
     }
     await page.act(async () => page.api().openPanel({ kind: "inbox" }));
     assert.ok(dialog());

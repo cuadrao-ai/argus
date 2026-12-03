@@ -1,4 +1,5 @@
 from io import BytesIO
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -132,6 +133,13 @@ def test_identity_upload_cancel_save_crop_and_reset_preserve_other_business_and_
     }
     saved = biz.patch(path, headers={**AUTH, "Idempotency-Key": "save-image"}, json=body)
     assert saved.status_code == 200, saved.text
+    version = saved.json()["image"]["rendered_version"]
+    assert version and biz.get(path, headers=AUTH).json()["image"]["rendered_version"] == version
+    # The address names the version, so no other picture is ever stored there.
+    rendered_path = urlsplit(saved.json()["image"]["rendered_url"]).path.lstrip("/")
+    assert version in rendered_path
+    first_render = objects.read(rendered_path)
+    assert uploaded.json()["rendered_version"] is None
     original_paths = dict(objects.objects)
     stale = biz.patch(
         path,
@@ -146,6 +154,21 @@ def test_identity_upload_cancel_save_crop_and_reset_preserve_other_business_and_
     )
     assert stale.status_code == 409
     assert objects.objects == original_paths
+    recropped = biz.patch(
+        path,
+        headers={**AUTH, "Idempotency-Key": "crop"},
+        json={
+            "expected_revision": saved.json()["revision"],
+            "appearance": {
+                **body["appearance"],
+                "crop": {"mode": "fill", "zoom": 2, "x": 1, "y": 0},
+            },
+        },
+    )
+    assert recropped.status_code == 200, recropped.text
+    assert recropped.json()["image"]["rendered_version"] not in (None, version)
+    assert recropped.json()["image"]["rendered_version"] in recropped.json()["image"]["rendered_url"]
+    assert objects.objects.get(rendered_path, first_render) == first_render
     other = BASE + f"/spaces/{second['id']}/profile"
     foreign = biz.patch(other, headers={**AUTH, "Idempotency-Key": "foreign"}, json=body)
     assert foreign.status_code == 404, foreign.text
@@ -153,7 +176,7 @@ def test_identity_upload_cancel_save_crop_and_reset_preserve_other_business_and_
         path,
         headers={**AUTH, "Idempotency-Key": "remove"},
         json={
-            "expected_revision": saved.json()["revision"],
+            "expected_revision": recropped.json()["revision"],
             "appearance": {"kind": "default"},
         },
     )
@@ -203,8 +226,6 @@ def test_appearance_storage_failure_keeps_saved_revision(biz, monkeypatch):
 def test_profile_image_source_requires_download_permission(
     biz, identities, role, monkeypatch
 ):
-    from urllib.parse import urlsplit
-
     from argus.api.profile_images import profile_images
     from argus.domain.business.roles import ROLE_PERMISSIONS
 

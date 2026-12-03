@@ -23,12 +23,12 @@ for(const locale of ["es-419","en"])test(`${locale} suggestions fill and focus o
     expect(group.getAttribute("aria-label")).toBe(locale === "en" ? "Suggestions:" : "Sugerencias:");
     expect([...group.querySelectorAll("button")].map(button=>button.textContent)).toEqual(["la-palma","lapalma","la-palma-recibos"]);
     await act(async()=>group.querySelectorAll<HTMLButtonElement>("button")[1].click());
-    expect(input.value).toBe("lapalma");expect(document.activeElement).toBe(input);expect(window.localStorage.getItem(key)).toBeNull();
-    expect(input.parentElement?.querySelector("svg")).toBeNull();
+    expect(input.value).toBe("lapalma");expect(document.activeElement === input).toBe(true);expect(window.localStorage.getItem(key)).toBeNull();
+    expect(input.parentElement?.querySelector("svg") === null).toBe(true);
     const suffix=document.getElementById(`${input.id}-suffix`)!;expect(suffix.textContent).toBe("@recibos.cuadrao.example");expect(input.getAttribute("aria-describedby")).toContain(suffix.id);
     await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,"palma-editado");input.dispatchEvent(new Event("input",{bubbles:true}));});
     expect(window.localStorage.getItem(key)).toBeNull();
     await act(async()=>host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
-    expect(JSON.parse(window.localStorage.getItem(key)!).address).toBe("palma-editado@recibos.cuadrao.example");expect(host.querySelector("input")).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem(key)!).address).toBe("palma-editado@recibos.cuadrao.example");expect(host.querySelector("input") === null).toBe(true);
   }finally{await act(async()=>root.unmount());}
 });

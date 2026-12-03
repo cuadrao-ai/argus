@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
 from argus.llm.openrouter import openrouter_profile_for_task, openrouter_request_guard
+from argus.llm.openrouter_model_env import model_reasoning_parameters
 
 
 def rate(value: object) -> Decimal:
@@ -171,6 +172,10 @@ class BenchmarkBudget:
             ):
                 raise ValueError("spend_cap_reached")
             provider = payload.get("provider", {})
+            reasoning = model_reasoning_parameters(
+                self.envelope.model,
+                openrouter_profile_for_task("document_extraction").reasoning_effort,
+            )
             privacy = dict(
                 require_parameters=True,
                 data_collection="deny",
@@ -182,6 +187,7 @@ class BenchmarkBudget:
                 or payload.get("model") != self.envelope.model
                 or payload.get(self.envelope.output_parameter)
                 != self.envelope.output_tokens
+                or payload.get("reasoning") != reasoning
                 or {"max_tokens", "max_completion_tokens"}.intersection(payload)
                 != {self.envelope.output_parameter}
                 or not isinstance(provider, dict)
@@ -193,7 +199,6 @@ class BenchmarkBudget:
                         "plugins",
                         "models",
                         "route",
-                        "reasoning",
                         "web_search_options",
                         "preset",
                         "presets",

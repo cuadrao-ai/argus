@@ -80,9 +80,9 @@ describe("a dossier that is loading", () => {
       test(`the ${path} path in the ${size} size shows the Leyendo frame after the delay, never the detail skeleton`, async () => {
         const page = await mountLoading(path, size);
         try {
-          assert.equal(frame(), null, "a fast load shows nothing");
+          assert.ok(frame() === null, "a fast load shows nothing");
           await page.wait(250);
-          assert.equal(frame(), null, "still nothing just before the delay");
+          assert.ok(frame() === null, "still nothing just before the delay");
           await page.wait(80);
           const shown = frame();
           assert.ok(shown, "the dossier frame after the delay");
@@ -106,11 +106,11 @@ describe("a dossier that is loading", () => {
           const pane = document.body.querySelector('[data-testid="receipt-review-source"]');
           assert.ok(pane, "the document pane is there");
           if (size === "page") assert.ok(pane.closest('[data-tab-panel="documento"]'), "narrow: the pane is the Documento tab");
-          else assert.equal(pane.closest("[data-tab-panel]"), null, "wide: the pane stands beside the tabs");
+          else assert.ok(pane.closest("[data-tab-panel]") === null, "wide: the pane stands beside the tabs");
 
-          assert.equal(document.body.querySelector('[data-testid="dossier-status"]'), null, "no status chip");
-          assert.equal(document.body.querySelector('[data-testid="receipt-review-footer"]'), null, "no footer");
-          assert.equal(document.body.querySelector('[data-layout="detail"]'), null, "never the old detail skeleton");
+          assert.ok(document.body.querySelector('[data-testid="dossier-status"]') === null, "no status chip");
+          assert.ok(document.body.querySelector('[data-testid="receipt-review-footer"]') === null, "no footer");
+          assert.ok(document.body.querySelector('[data-layout="detail"]') === null, "never the old detail skeleton");
           assert.equal(document.body.querySelectorAll('[data-tab-panel] button, [data-tab-panel] input').length, 0, "nothing to press inside the tabs");
         } finally {
           await page.close();

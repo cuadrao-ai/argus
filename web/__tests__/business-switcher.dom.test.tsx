@@ -74,12 +74,12 @@ describe("the Business mark menu", () => {
     await page.act(async () => (page.host.querySelector("button[aria-haspopup=menu]") as HTMLButtonElement).click());
     assert.equal(document.querySelector('[data-testid="business-member-email"]')?.textContent, "member@example.test");
     assert.equal(document.querySelector('[data-testid="business-member-access"]')?.textContent, "Tu acceso · Dueño");
-    assert.equal(document.querySelector('[data-testid="business-member-access"]')?.parentElement, document.querySelector('[data-testid="business-member-email"]')?.parentElement);
+    assert.ok(document.querySelector('[data-testid="business-member-access"]')?.parentElement === document.querySelector('[data-testid="business-member-email"]')?.parentElement);
     const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
     assert.deepEqual(items.map(item => item.textContent?.trim()), ["Invita a colaboradores", "Configurar", "Cambiar de negocio"]);
     await page.act(async () => items[0].click());
     assert.deepEqual(page.opened, ["access"]);
-    assert.equal(document.querySelector('[role="menu"]'), null);
+    assert.ok(document.querySelector('[role="menu"]') === null);
     await page.act(async () => page.root.unmount());
     const client = await mountSwitcher([CLIENT], CLIENT, false, [], true);
     await client.act(async () => (client.host.querySelector("button[aria-haspopup=menu]") as HTMLButtonElement).click());
@@ -117,7 +117,7 @@ describe("the Business mark menu", () => {
     assert.deepEqual(items.map((item) => item.textContent?.trim()), ["Configurar"]);
     await page.act(async () => (items[0] as HTMLButtonElement).click());
     assert.deepEqual(page.opened, ["settings"]);
-    assert.equal(document.querySelector('[role="menu"]'), null, "the menu closes as the Negocio page opens");
+    assert.ok(document.querySelector('[role="menu"]') === null, "the menu closes as the Negocio page opens");
     await page.act(async () => page.root.unmount());
   });
 
@@ -164,9 +164,9 @@ describe("the Business mark menu", () => {
     assert.ok(list, "the listbox opened");
     assert.ok(document.querySelector('[data-testid="business-member-email"]'), "desktop parent identity remains visible");
     assert.ok(change.isConnected, "the parent switch action remains in place");
-    assert.equal(document.activeElement, list, "focus moves into the list");
+    assert.ok(document.activeElement === list, "focus moves into the list");
     await page.act(async () => key(list, "ArrowLeft"));
-    assert.equal(document.activeElement, change, "Left returns focus to the parent action");
+    assert.ok(document.activeElement === change, "Left returns focus to the parent action");
     await page.act(async () => key(change, "ArrowRight"));
     assert.ok(document.querySelector('[role="listbox"]'), "Right opens the submenu");
     list = document.querySelector('[role="listbox"]') as HTMLElement;
@@ -183,8 +183,8 @@ describe("the Business mark menu", () => {
     await page.act(async () => { key(list, "Enter"); });
     await page.settle();
     assert.deepEqual(page.chosenIds, [OWN.grant_id]);
-    assert.equal(document.querySelector('[role="listbox"]'), null, "closed after choosing");
-    assert.equal(document.activeElement, button, "focus returns to the button");
+    assert.ok(document.querySelector('[role="listbox"]') === null, "closed after choosing");
+    assert.ok(document.activeElement === button, "focus returns to the button");
     // Open again, type-ahead to Taller, Escape closes without choosing.
     await page.act(async () => { button.click(); });
     await page.settle();
@@ -195,12 +195,12 @@ describe("the Business mark menu", () => {
     await page.act(async () => { key(again, "t"); });
     assert.equal([...document.querySelectorAll('[role="option"]')][2].getAttribute("data-active"), "true");
     await page.act(async () => { key(again, "Escape"); });
-    assert.equal(document.querySelector('[role="listbox"]'), null);
+    assert.ok(document.querySelector('[role="listbox"]') === null);
     assert.deepEqual(page.chosenIds, [OWN.grant_id]);
     assert.ok(document.querySelector('[role="menu"]'), "Escape closes the submenu first");
-    assert.equal(document.activeElement, changeAgain);
+    assert.ok(document.activeElement === changeAgain);
     await page.act(async () => { key(changeAgain, "Escape"); });
-    assert.equal(document.querySelector('[role="menu"]'), null);
+    assert.ok(document.querySelector('[role="menu"]') === null);
     await page.act(async () => page.root.unmount());
   });
 
@@ -260,13 +260,13 @@ describe("the one-time access line belongs to invitations", () => {
     await page.act(async () => { got.click(); });
     await page.settle();
     assert.deepEqual(page.seen, ["g-client"]);
-    assert.equal(page.host.querySelector('[data-testid="business-access-line"]'), null, "dismissed");
+    assert.ok(page.host.querySelector('[data-testid="business-access-line"]') === null, "dismissed");
     // Another client whose line was already seen.
     await page.setChosen(OTHER);
-    assert.equal(page.host.querySelector('[data-testid="business-access-line"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-access-line"]') === null);
     // The own Business.
     await page.setChosen(OWN);
-    assert.equal(page.host.querySelector('[data-testid="business-access-line"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-access-line"]') === null);
     assert.equal(page.host.textContent, "");
     await page.act(async () => page.root.unmount());
   });
@@ -282,7 +282,7 @@ describe("the one-time access line belongs to invitations", () => {
 
   test("with invitations off a new client Business shows no access line", async () => {
     const page = await mountCue(CLIENT, false);
-    assert.equal(page.host.querySelector('[data-testid="business-access-line"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="business-access-line"]') === null);
     assert.equal(page.host.textContent, "");
     assert.deepEqual(page.seen, []);
     await page.act(async () => page.root.unmount());
@@ -336,10 +336,10 @@ test("a closed owner Business is a Cerrados row that opens in the shell and neve
   try {
     await page.act(async () => page.host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
     assert.ok(document.body.textContent?.includes("Cerrados"));
-    assert.equal(document.querySelector('a[href*="lifecycle=manage"]'), null);
+    assert.ok(document.querySelector('a[href*="lifecycle=manage"]') === null);
     const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.startsWith("Taller Cerrado")); assert.ok(row);
     assert.ok(row.textContent?.includes("Podrás reabrirlo hasta el 20 de noviembre de 2999."));
-    assert.equal(document.querySelector('[role="option"]'), null);
+    assert.ok(document.querySelector('[role="option"]') === null);
     await page.act(async () => row.click());
     assert.deepEqual(page.chosenIds, ["closed-grant"]);
   } finally { await page.act(async () => page.root.unmount()); }
@@ -351,6 +351,6 @@ test("inside a closed Business the menu names the person but claims no access", 
   try {
     await page.act(async () => page.host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
     assert.equal(document.querySelector('[data-testid="business-member-email"]')?.textContent, "member@example.test");
-    assert.equal(document.querySelector('[data-testid="business-member-access"]'), null, "no «Tu acceso · -» for a Business that cannot be entered");
+    assert.ok(document.querySelector('[data-testid="business-member-access"]') === null, "no «Tu acceso · -» for a Business that cannot be entered");
   } finally { await page.act(async () => page.root.unmount()); }
 });

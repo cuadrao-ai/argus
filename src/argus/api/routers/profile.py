@@ -21,8 +21,13 @@ from argus.api.dependencies import (
 )
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import (
+    IMAGE_UPLOAD_BODY,
+    IMAGE_UPLOAD_REFUSALS,
+    image_crop,
+    image_dimension_description,
+    image_max_mib,
     image_problem,
-    picture_urls,
+    pictures,
     read_image_upload,
     require_profile_images,
     storage_problem,
@@ -40,6 +45,9 @@ from argus.domain.profile_images import (
     ProfileImageStorageUnavailable,
     person,
 )
+from argus.domain.profile_images import images as image_rules
+from argus.domain.profile_images.appearance import PersonAppearanceKind
+from argus.domain.profile_images.service import photo_fields
 from argus.domain.store import utcnow
 
 router = APIRouter(prefix="/api/v1", tags=["profile"])
@@ -53,10 +61,11 @@ def _user_response(
 ) -> UserResponse:
     return UserResponse(
         user=user,
+        picture_transport=image_rules.picture_transport(image_rules.SIZE),
         apple_identity=AppleIdentity(subject=apple_identity.subject)
         if apple_identity
         else None,
-        photo_url=picture_urls("person", [user.id])[user.id],
+        **photo_fields(pictures("person", [user.id])[user.id]),
         account_kind=context.kind,
         capabilities=context.capabilities,
         public_account_access_enabled=public_account_access_enabled(),
@@ -115,6 +124,8 @@ def _me(request: Request, user: User) -> UserResponse:
                 error=str(exc),
                 user_id=user.id,
             )
+    if api_state.PERSISTENCE_MODE != "supabase":
+        user = api_state.store.users.get(user.id, user)
     return _user_response(user, context, identity, guides)
 
 
@@ -185,32 +196,39 @@ def patch_me(
     )
 
 
+def _choose_in_memory(user: User, kind: PersonAppearanceKind) -> None:
+    if api_state.PERSISTENCE_MODE != "supabase":
+        current = api_state.store.users.get(user.id, user)
+        api_state.store.users[user.id] = current.model_copy(update={"appearance_kind": kind})
+
+
 _PHOTO_RESPONSES = {
-    413: {"description": "`image_too_large`: the picture is over 5 MiB."},
-    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG or WebP."},
-    422: {"description": "`image_invalid`: not one still picture of at least 64 pixels on each side and at most 25 million pixels in all (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`)."},
+    **IMAGE_UPLOAD_REFUSALS,
+    422: {"description": f"`image_invalid`: not {image_dimension_description()} (`context.reason`: `undecodable`, `too_small`, `animated`, `too_many_pixels`, `invalid_crop`)."},
     503: {"description": "`profile_images_unavailable` or `profile_image_storage_unavailable`: pictures cannot be served or saved right now."},
 }
 
 
-@router.put("/me/photo", response_model=UserResponse, responses=_PHOTO_RESPONSES)
+@router.put(
+    "/me/photo", response_model=UserResponse, responses=_PHOTO_RESPONSES,
+    openapi_extra=IMAGE_UPLOAD_BODY,
+    description=f"Replace the profile photo with raw picture bytes (at most {image_max_mib()}). "
+    f"The server renders a {image_rules.SIZE} px WebP without metadata and returns the GET /me document.",
+)
 async def put_my_photo(
     request: Request,
     user: User = Depends(current_user),  # noqa: B008
+    crop: str | None = None,
 ) -> UserResponse:
-    """Replace the person's photo with the raw picture in the body
-    (`Content-Type: image/jpeg`, `image/png` or `image/webp`, at most 5 MiB,
-    cropped square by the client). It is stored as a 256 px WebP square with
-    its metadata dropped. The reply is the `GET /me` document."""
-
     images = require_profile_images(request)
     media_type, content = await read_image_upload(request)
     try:
-        images.replace(person(user.id), content, media_type)
+        images.replace(person(user.id), content, media_type, image_crop(request, crop))
     except InvalidImage as error:
         raise image_problem(request, error) from None
     except ProfileImageStorageUnavailable:
         raise storage_problem(request) from None
+    _choose_in_memory(user, "photo")
     return _me(request, user)
 
 
@@ -228,4 +246,5 @@ def delete_my_photo(
         images.remove(person(user.id))
     except ProfileImageStorageUnavailable:
         raise storage_problem(request) from None
+    _choose_in_memory(user, "color")
     return Response(status_code=204, headers=NO_STORE)

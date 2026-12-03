@@ -13,6 +13,7 @@ import pytest
 import yaml
 from argus.api.documents import dispatch_preparation, documents_service
 from argus.domain.ingestion.connections import DEFAULT_LEASE
+from argus.domain.ingestion.documents import breaker as breaking
 from argus.domain.ingestion.documents import extractor as extraction
 from argus.domain.ingestion.documents import preparation
 from argus.domain.ingestion.documents import worker as document_worker
@@ -21,6 +22,9 @@ from argus.domain.ingestion.documents.config import (
     PROVIDER_CALLS_PER_READ,
     DocumentExtractionSettings,
     DocumentJobSettings,
+    call_lease,
+    call_seconds,
+    call_timeout_seconds,
     load_document_job_settings,
     read_seconds,
 )
@@ -69,7 +73,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HOST_SHUTDOWN_MARGIN_SECONDS, HOST_SHUTDOWN_MAX_SECONDS = 5, 300
 JOB_SETTINGS = {
     "CUADRAO_DOCUMENT_JOBS_MAX_READS": "3",
-    "CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS": f"{read_seconds():g}",
+    "CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS": f"{call_seconds():g}",
     # The Eliminados countdown promises the purge wherever the button shows.
     "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS": (
         f"{DocumentJobSettings.model_fields['purge_every_seconds'].default:g}"
@@ -673,23 +677,42 @@ def test_reads_at_once_default_to_three(monkeypatch):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.replace("CUADRAO_", "ARGUS_"), raising=False)
     loaded = load_document_job_settings()
-    assert (loaded.max_reads, loaded.drain_seconds) == (3, read_seconds())
+    assert (loaded.max_reads, loaded.drain_seconds) == (3, call_seconds())
 
 
-def test_every_wait_for_a_read_covers_both_provider_calls():
-    timeout = openrouter.openrouter_profile_for_task("document_extraction").timeout_seconds
-    assert (PROVIDER_CALLS_PER_READ, timeout) == (2, 90)
-    assert read_seconds() == 2 * 90 + 30 == 210
-    assert DocumentJobSettings().drain_seconds == read_seconds()
-    assert read_seconds() < DEFAULT_LEASE.total_seconds(), (
-        "a sweep never calls a read dead while its retry still runs"
-    )
-    assert read_seconds() + HOST_SHUTDOWN_MARGIN_SECONDS <= HOST_SHUTDOWN_MAX_SECONDS
+def test_the_reader_timeout_lets_an_answer_at_the_output_cap_finish():
+    profile = openrouter.openrouter_profile_for_task("document_extraction")
+    assert profile.max_tokens == 16000, "the output cap is locked (#2660)"
+    slowest_tokens_a_second = 100
+    assert profile.max_tokens / slowest_tokens_a_second < profile.timeout_seconds
+    assert profile.timeout_seconds == call_timeout_seconds() == 180
+
+
+@pytest.mark.parametrize(
+    "timeout", [None, 250], ids=["the profile's timeout", "a longer timeout"]
+)
+def test_every_wait_for_a_read_outlasts_its_provider_call(monkeypatch, timeout):
+    if timeout is not None:
+        monkeypatch.setenv(
+            "CUADRAO_OPENROUTER_DOCUMENT_EXTRACTION_TIMEOUT_SECONDS", str(timeout)
+        )
+    call = call_timeout_seconds()
+    assert call == (timeout or 180)
+    assert call < call_seconds() < read_seconds()
+    assert read_seconds() == PROVIDER_CALLS_PER_READ * call + (call_seconds() - call)
+    waits = {
+        "the lease each provider call renews": call_lease().total_seconds(),
+        "a stopping worker's drain": DocumentJobSettings().drain_seconds,
+        "the window the breaker counts failures in": breaking.window().total_seconds(),
+        "the read deadline": READ_DEADLINE.total_seconds(),
+    }
+    assert {name for name, seconds in waits.items() if seconds < call_seconds()} == set()
+    assert call_lease() >= DEFAULT_LEASE, "a lease is never shorter than any other"
 
 
 def test_the_worker_shutdown_fits_the_host_window():
-    shutdown = read_seconds() + CANCEL_SECONDS
-    assert shutdown == 210 + 5 == 215
+    shutdown = call_seconds() + CANCEL_SECONDS
+    assert shutdown == 180 + 30 + 5 == 215
     assert shutdown + HOST_SHUTDOWN_MARGIN_SECONDS <= HOST_SHUTDOWN_MAX_SECONDS
 
 
@@ -722,7 +745,7 @@ def test_job_settings_match_on_staging_and_production_and_the_switches_are_gone(
         "cuadrao-documents-worker",
         "cuadrao-documents-worker-staging",
     }
-    shutdown = read_seconds() + CANCEL_SECONDS + HOST_SHUTDOWN_MARGIN_SECONDS
+    shutdown = call_seconds() + CANCEL_SECONDS + HOST_SHUTDOWN_MARGIN_SECONDS
     for worker in workers:
         assert worker["startCommand"] == "poetry run python -m workflows.document_worker"
         assert shutdown <= worker["maxShutdownDelaySeconds"] <= HOST_SHUTDOWN_MAX_SECONDS

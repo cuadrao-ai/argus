@@ -103,7 +103,7 @@ describe("Historial", () => {
     const section = page.host.querySelector('[data-testid="receipt-history"]')!;
     // One card per day, newest first: every event says what happened, who did it and when, in full.
     assert.deepEqual([...section.querySelectorAll('[data-testid="history-day"] h3')].map((title) => title.textContent), ["11 Oct 2026", "10 Oct 2026"]);
-    assert.equal(section.querySelector("button"), null, "nothing folds: the tab is the Historial");
+    assert.ok(section.querySelector("button") === null, "nothing folds: the tab is the Historial");
     assert.deepEqual([...section.querySelectorAll("li")].map(eventLines), [
       ["Moneda", "Ana Peña"],
       [accepted, "Pasó a Registros", "Lucía Mateo"],
@@ -166,7 +166,7 @@ describe("Historial", () => {
     assert.deepEqual([...page.host.querySelectorAll("li > p:first-of-type")].map((line) => line.textContent), ["Llegó por WhatsApp"]);
     await page.close();
     const proposalOnly = await render(<ReceiptHistory history={[]} accounts={[]} origin={{ channel: "note", received_at: sources[0].received_at, filename: null }} sources={sources.slice(0, 2)} />);
-    assert.equal(proposalOnly.host.querySelector('[data-testid="receipt-history"]'), null);
+    assert.ok(proposalOnly.host.querySelector('[data-testid="receipt-history"]') === null);
     await proposalOnly.close();
   });
 
@@ -212,7 +212,7 @@ describe("Historial", () => {
     const sources = [{ id: "s1", kind: "attachment", channel: "email", received_at: at(10, 8, 58), connection_id: "c", filename: "factura.pdf", media_type: "application/pdf" }] satisfies BusinessDossier["sources"];
     const page = await render(<ReceiptHistory history={[revision(1, at(10, 9, 0), actor("Ana Peña", kind), null, arrived)]} accounts={[]} origin={sources[0]} />);
     assert.deepEqual([...page.host.querySelectorAll("li")].map(eventLines), [["Leído", "Cuadrao"], ["Llegó por Correo", "factura.pdf", null]]);
-    assert.equal(page.host.querySelector('[data-testid="history-diff"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="history-diff"]') === null);
     assert.doesNotMatch(page.host.textContent ?? "", /Actividad|Parte del negocio|Categoría|Comprobante|Total|Moneda|Fecha|Emisor|Ana Peña/);
     await page.close();
   });
@@ -271,7 +271,7 @@ describe("the AI reading state", () => {
       assert.deepEqual([...state.querySelectorAll("h3")].map(heading => heading.textContent), ["Comprobante", "Reporte 606", "Montos"]);
       assert.deepEqual([...state.querySelectorAll("ul")].map(list => list.querySelectorAll("li").length), [4, 2, 3]);
       assert.doesNotMatch(state.textContent ?? "", /RD\$|0\.00|%/);
-      assert.equal(state.querySelector("input, [role=progressbar]"), null);
+      assert.ok(state.querySelector("input, [role=progressbar]") === null);
       const band = page.host.querySelector('[data-testid="receipt-reading-band"]');
       const clip = band?.parentElement;
       const paper = clip?.previousElementSibling as HTMLElement;
@@ -301,7 +301,7 @@ test("a purchase retyped as a sale hides its earlier 606 answer", async () => {
   const sale = { ...answered, kind: known("income") } as BusinessFacts;
   const history = [revision(2, at(10, 9, 0), actor("Lía"), before, answered), revision(3, at(10, 10, 0), actor("Lía"), answered, sale)];
   const page = await render(<ReceiptHistory history={history} accounts={[]} documentType="venta" />);
-  assert.equal(page.host.querySelector('[data-testid="history-606"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="history-606"]') === null);
   await page.close();
 });
 
@@ -370,7 +370,7 @@ describe("a fiscal save in Historial", () => {
     assert.equal(entry.querySelector("p")?.textContent, "Datos del 606 guardados");
     // The names Datos fiscales gives the same fields, not the DGII column headers.
     assert.deepEqual(changes(entry), [["Tipo de ID", "Sin dato", "01 · RNC"], ["Bienes", null, "RD$ 3,450.00"]]);
-    assert.equal(entry.querySelector('[data-testid="history-more"]'), null, "two changes need no button");
+    assert.ok(entry.querySelector('[data-testid="history-more"]') === null, "two changes need no button");
     await page.close();
   });
 
@@ -405,7 +405,7 @@ describe("a fiscal save in Historial", () => {
     assert.equal(more.textContent, "Ver 2 cambios más");
     assert.equal(more.getAttribute("aria-expanded"), "false");
     assert.ok(more.querySelector("svg"), "the app's chevron");
-    assert.equal(document.getElementById(more.getAttribute("aria-controls")!), entry.querySelector('[data-testid="history-changes"]'));
+    assert.ok(document.getElementById(more.getAttribute("aria-controls")!) === entry.querySelector('[data-testid="history-changes"]'));
     await page.act(async () => { more.click(); });
     assert.equal(more.getAttribute("aria-expanded"), "true");
     assert.equal(more.textContent, "Ver menos");
@@ -529,7 +529,7 @@ describe("a fiscal save in Historial", () => {
     const page = await render(<ReceiptHistory history={history} accounts={[]} dgiiFields={fields} />);
     const card = page.host.querySelector('[data-testid="receipt-history"]')!;
     assert.doesNotMatch(card.textContent ?? "", /606 \/ 607|Datos fiscales/);
-    assert.equal(card.querySelector("details"), null);
+    assert.ok(card.querySelector("details") === null);
     await page.close();
   });
 

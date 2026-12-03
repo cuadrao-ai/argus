@@ -106,9 +106,9 @@ describe("Por cobrar and Por pagar while settlement is off", () => {
       try {
         assert.ok(host.querySelector('[data-testid="home-month"]'), name);
         for (const id of ["month-close-money", "month-close-money-loading", "month-close-money-error", "month-close-receivable", "month-close-payable", "month-close-nothing-open"]) {
-          assert.equal(host.querySelector(`[data-testid="${id}"]`), null, `${name}: ${id}`);
+          assert.ok(host.querySelector(`[data-testid="${id}"]`) === null, `${name}: ${id}`);
         }
-        assert.equal(host.querySelector("#month-close-money"), null, name);
+        assert.ok(host.querySelector("#month-close-money") === null, name);
         assert.equal(/Pendiente hoy|Por cobrar|Por pagar/.test(host.textContent ?? ""), false, name);
       } finally {
         await act(async () => root.unmount());
@@ -123,7 +123,7 @@ describe("Por cobrar and Por pagar while settlement is off", () => {
     try {
       assert.ok(host.querySelector('[data-testid="home-month"]'));
       for (const id of ["month-close-money", "month-close-receivable", "month-close-payable", "month-close-mark-cobrado", "month-close-mark-pagado"]) {
-        assert.equal(host.querySelector(`[data-testid="${id}"]`), null, id);
+        assert.ok(host.querySelector(`[data-testid="${id}"]`) === null, id);
       }
       for (const words of ["Por cobrar", "Por pagar", "pagado", "Falta marcar", "Faltan marcar", "vencid", "ITBIS cobrado"]) {
         assert.equal(host.textContent?.includes(words), false, words);
@@ -170,7 +170,7 @@ describe("Por cobrar and Por pagar while settlement is off", () => {
     try {
       assert.ok(host.querySelector('[data-testid="home-month-net"]')?.hasAttribute("data-amount"));
       assert.deepEqual([...new Set(calls)], ["load"]);
-      assert.equal(host.querySelector('[data-testid="month-close-money"]'), null);
+      assert.ok(host.querySelector('[data-testid="month-close-money"]') === null);
     } finally { await act(async () => root.unmount()); host.remove(); }
   });
 

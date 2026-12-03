@@ -40,7 +40,7 @@ test("labels persist; errors wait for blur then clear live; success describes em
   const p = await mount();
   try {
     expect(p.host.querySelector("form")!.noValidate).toBe(true);
-    expect(document.activeElement).not.toBe(p.email());
+    expect(document.activeElement !== p.email()).toBe(true);
     expect(p.email().labels?.[0]?.textContent).toBe("Email address");
     await blur(p.email()); expect(p.email().getAttribute("aria-invalid")).toBeNull();
     await fill(p.email(), "a"); expect(p.email().getAttribute("aria-invalid")).toBeNull();
@@ -53,9 +53,9 @@ test.each(["signup", "login"] as const)("%s focuses the first invalid field with
   let calls = 0; const p = await mount(async () => { calls++; }, mode);
   try {
     await p.submit();
-    expect(p.host.querySelector('[data-testid="form-error-summary"]')).toBeNull();
-    expect(p.host.querySelector('[data-auth-feedback]')).toBeNull();
-    expect(document.activeElement).toBe(p.email());
+    expect(p.host.querySelector('[data-testid="form-error-summary"]') === null).toBe(true);
+    expect(p.host.querySelector('[data-auth-feedback]') === null).toBe(true);
+    expect(document.activeElement === p.email()).toBe(true);
     expect(p.email().getAttribute("aria-describedby")).not.toBeNull();
     await fill(p.password(), "long-enough"); expect(p.email().getAttribute("aria-invalid")).toBe("true");
     await act(async () => { await p.i18n.changeLanguage("es-419"); });
@@ -73,7 +73,7 @@ test("editing a valid first-blur value revokes its check until the next blur", a
 test("sign-in accepts an existing short password without strength coaching", async () => {
   let calls = 0; const p = await mount(async () => { calls++; }, "login");
   try {
-    expect(p.host.querySelector('[data-testid="password-coach"]')).toBeNull();
+    expect(p.host.querySelector('[data-testid="password-coach"]') === null).toBe(true);
     await fill(p.email(), "person@example.com"); await fill(p.password(), "old"); await p.submit(); expect(calls).toBe(1);
   } finally { await p.close(); }
 });
@@ -92,7 +92,7 @@ test("duplicate submits share one request; pending fields remain readable; error
     const before = p.host.querySelector('[role="alert"]')?.textContent;
     await act(async () => { await p.i18n.changeLanguage("es-419"); });
     expect(p.host.querySelector('[role="alert"]')?.textContent).not.toBe(before);
-    await fill(p.email(), "corrected@example.com"); expect(p.host.querySelector('[role="alert"]')).toBeNull();
+    await fill(p.email(), "corrected@example.com"); expect(p.host.querySelector('[role="alert"]') === null).toBe(true);
   } finally { await p.close(); }
 });
 test("an old response cannot show confirmation after the mode changes", async () => {
@@ -101,7 +101,7 @@ test("an old response cannot show confirmation after the mode changes", async ()
   try {
     await fill(p.email(), "person@example.com"); await fill(p.password(), "long-enough"); await p.submit();
     await p.render("login"); await act(async () => resolve({ status: "email_confirmation_required" }));
-    expect(p.host.querySelector('[data-testid="auth-check-email"]')).toBeNull();
+    expect(p.host.querySelector('[data-testid="auth-check-email"]') === null).toBe(true);
     expect(p.host.querySelector("h2")?.textContent).toBe("Sign in");
   } finally { await p.close(); }
 });
@@ -116,7 +116,7 @@ test("switching modes starts a new request and the old completion cannot unlock 
     await p.submit(); expect(resolutions.length).toBe(2);
     await act(async () => resolutions[0]({ status: "email_confirmation_required" }));
     expect(p.email().readOnly).toBe(true);
-    expect(p.host.querySelector('[data-testid="auth-check-email"]')).toBeNull();
+    expect(p.host.querySelector('[data-testid="auth-check-email"]') === null).toBe(true);
     await p.submit(); expect(resolutions.length).toBe(2);
     await act(async () => resolutions[1]());
     expect(p.email().readOnly).toBe(false);
@@ -166,8 +166,8 @@ test("clean labels keep required semantics and describe the optional name group 
 test("signup reveals coaching on focus and keeps it open through edits and blur", async () => {
   const p = await mount();
   try {
-    expect(p.host.querySelector('[data-testid="password-coach"]')).toBeNull();
-    expect(p.host.querySelector('[data-auth-feedback]')).toBeNull();
+    expect(p.host.querySelector('[data-testid="password-coach"]') === null).toBe(true);
+    expect(p.host.querySelector('[data-auth-feedback]') === null).toBe(true);
     await act(async () => p.password().focus());
     expect(p.host.querySelector('[data-testid="password-coach"]')?.textContent).toContain("At least 8 characters");
     expect(p.password().getAttribute("aria-describedby")).toContain("-coach");
@@ -185,14 +185,14 @@ test.each(["signup", "login"] as const)("%s focuses password when only that fiel
   try {
     await fill(p.email(), "person@example.com");
     await p.submit();
-    expect(document.activeElement).toBe(p.password());
+    expect(document.activeElement === p.password()).toBe(true);
     expect(p.password().getAttribute("aria-invalid")).toBe("true");
     const note = p.password().getAttribute("aria-describedby")!.split(" ").find((id) => id.endsWith("-note"))!;
     expect(document.getElementById(note)?.textContent).toBe("Enter your password.");
-    expect(p.host.querySelector('[role="alert"]')).toBeNull();
+    expect(p.host.querySelector('[role="alert"]') === null).toBe(true);
     expect(calls).toBe(0);
     await act(async () => p.email().focus());
     await p.submit();
-    expect(document.activeElement).toBe(p.password());
+    expect(document.activeElement === p.password()).toBe(true);
   } finally { await p.close(); }
 });

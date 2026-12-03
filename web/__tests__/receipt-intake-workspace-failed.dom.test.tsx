@@ -52,7 +52,7 @@ test("while the business loads, Agregar shows it loading", async () => {
   const unmount = await renderIntake({});
   try {
     assert.ok(loading());
-    assert.equal(document.querySelector('[data-testid="receipt-intake-error"]'), null);
+    assert.ok(document.querySelector('[data-testid="receipt-intake-error"]') === null);
   } finally {
     await unmount();
   }
@@ -70,7 +70,7 @@ for (const failure of [
       assert.ok(error, "the sheet shows the error");
       assert.equal(error.getAttribute("role"), "alert");
       assert.match(error.textContent ?? "", /No pudimos cargar tu negocio/);
-      assert.equal(loading(), null, "nothing is left loading");
+      assert.ok(loading() === null, "nothing is left loading");
       const retry = [...error.querySelectorAll("button")].find((button) => button.textContent === "Reintentar");
       assert.ok(retry, "Reintentar is offered");
       await act(async () => retry.click());

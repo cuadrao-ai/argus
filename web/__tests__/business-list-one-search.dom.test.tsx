@@ -110,7 +110,7 @@ test("Actividad at a wide width shows the bar's search scoped to Actividad, with
   const page = await mount("activity", async () => <p>Actividad</p>, { width: 1440 });
   assert.deepEqual(page.searches(), { bar: 1, own: 0 });
   assert.ok(page.scope()?.startsWith("En Actividad"));
-  assert.equal(page.host.querySelector('[data-testid="scoped-search-clear"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="scoped-search-clear"]') === null);
 });
 
 test("each Facturación section at a wide width shows only the bar's search, scoped to that section's own query", async () => {

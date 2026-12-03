@@ -8,11 +8,13 @@ Storage is away, and logs that.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 
 from fastapi import HTTPException, Request
 from loguru import logger
 from psycopg import Connection
+from pydantic import ValidationError
 
 from argus.api import state as api_state
 from argus.api.dependencies import problem
@@ -23,16 +25,52 @@ from argus.domain.profile_images import (
     ProfileImages,
     ProfileImageStorageUnavailable,
 )
-from argus.domain.profile_images.images import MAX_BYTES, MEDIA_TYPES
+from argus.domain.profile_images import images as image_rules
+from argus.domain.profile_images.appearance import PersonAppearance, PersonChoice
+from argus.domain.profile_images.images import (
+    MEDIA_TYPES,
+    UNSPECIFIED_TYPES,
+    Crop,
+)
 from argus.domain.profile_images.objects import (
     InMemoryProfileImageObjects,
     SupabaseProfileImageObjects,
 )
+from argus.domain.profile_images.service import Picture
 from argus.domain.profile_images.store import (
     InMemoryProfileImageStore,
     Kind,
     PostgresProfileImageStore,
 )
+
+
+def image_max_mib() -> str:
+    return f"{image_rules.MAX_BYTES / 1048576:g} MiB"
+
+
+def image_dimension_description() -> str:
+    return (
+        f"one still picture of at least {image_rules.MIN_SIDE} pixels on each side "
+        f"and at most {image_rules.MAX_PIXELS / 1_000_000:g} million pixels in all"
+    )
+
+
+IMAGE_UPLOAD_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            media: {"schema": {"type": "string", "format": "binary"}}
+            for media in (*MEDIA_TYPES, "application/octet-stream")
+        },
+    }
+}
+IMAGE_UPLOAD_REFUSALS = {
+    413: {"description": f"`image_too_large`: the picture is over {image_max_mib()}."},
+    415: {"description": "`image_media_type_unsupported`: not a JPEG, PNG, WebP or HEIF."},
+}
+
+
+LEGACY_PHOTO_COPY_SECONDS = 15.0
 
 _images: ProfileImages | None = None
 
@@ -50,10 +88,18 @@ def configure_profile_images(service: ProfileImages | None) -> None:
     _images = service
 
 
+def _memory_choices(ids: Sequence[str]) -> dict[str, PersonChoice]:
+    return {
+        user_id: (user.appearance_kind, user.avatar_theme)
+        for user_id in ids
+        if (user := api_state.store.users.get(user_id)) is not None
+    }
+
+
 def start_profile_images(app: object) -> None:
     if api_state.PERSISTENCE_MODE != "supabase":
         configure_profile_images(
-            ProfileImages(InMemoryProfileImageStore(), InMemoryProfileImageObjects())
+            ProfileImages(InMemoryProfileImageStore(_memory_choices), InMemoryProfileImageObjects())
         )
         return
     pool = getattr(getattr(app, "state", None), "financial_accounts_pool", None)
@@ -64,32 +110,75 @@ def start_profile_images(app: object) -> None:
         )
         configure_profile_images(None)
         return
-    configure_profile_images(
-        ProfileImages(
-            PostgresProfileImageStore(pool),
-            SupabaseProfileImageObjects(gateway.client.storage),
-        )
+    images = ProfileImages(
+        PostgresProfileImageStore(pool),
+        SupabaseProfileImageObjects(gateway.client.storage),
     )
+    configure_profile_images(images)
+    copy_legacy_photos(images)
+
+
+def copy_legacy_photos(
+    images: ProfileImages, *, seconds: float = LEGACY_PHOTO_COPY_SECONDS
+) -> None:
+    """One pass of ``ProfileImages.copy_legacy_photos`` before the API serves.
+
+    The start waits at most ``seconds`` and then goes on, whatever the pass
+    did: a photo it did not copy has no URL until the next start. A pass still
+    running by then finishes the photo it is on and starts no other.
+    """
+
+    timed_out = threading.Event()
+
+    def run() -> None:
+        try:
+            images.copy_legacy_photos(timed_out.is_set)
+        except Exception as error:
+            # The error's own text can carry a photo's address, which names a person.
+            logger.warning("profile_photo_copy_failed error={}", type(error).__name__)
+
+    worker = threading.Thread(target=run, name="legacy-photo-copy", daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        timed_out.set()
+        logger.warning("profile_photo_copy_timed_out seconds={}", seconds)
 
 
 def stop_profile_images(app: object) -> None:
     configure_profile_images(None)
 
 
-def picture_urls(
+def pictures(
     kind: Kind, ids: Sequence[str], *, connection: Connection | None = None
-) -> dict[str, str | None]:
-    """A signed URL per id, or None: for a subject with no picture, and for
+) -> dict[str, Picture | None]:
+    """The picture per id, or None: for a subject with no picture, and for
     every subject while the service or its Storage is away."""
 
     images = profile_images(connection)
     if images is None:
         return dict.fromkeys(ids)
     try:
-        return images.urls(kind, ids)
+        return images.pictures(kind, ids)
     except ProfileImageStorageUnavailable as error:
         logger.warning("profile_image_urls_unavailable", kind=kind, error=str(error))
         return dict.fromkeys(ids)
+
+
+def picture_urls(
+    kind: Kind, ids: Sequence[str], *, connection: Connection | None = None
+) -> dict[str, str | None]:
+    return {
+        subject_id: picture.url if picture is not None else None
+        for subject_id, picture in pictures(kind, ids, connection=connection).items()
+    }
+
+
+def person_appearances(
+    ids: Sequence[str], *, connection: Connection | None = None
+) -> dict[str, PersonAppearance]:
+    images = profile_images(connection)
+    return images.person_appearances(ids) if images is not None else {}
 
 
 def require_profile_images(
@@ -112,28 +201,35 @@ async def read_image_upload(request: Request) -> tuple[str, bytes]:
     """The media type and bounded raw bytes of a picture upload."""
 
     media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if media_type not in MEDIA_TYPES:
+    if media_type not in MEDIA_TYPES and media_type not in UNSPECIFIED_TYPES:
         raise problem(
             request,
             status_code=415,
             code="image_media_type_unsupported",
             title="Unsupported picture",
-            detail="Upload a JPEG, PNG or WebP picture.",
+            detail="Upload a JPEG, PNG, WebP or HEIF picture.",
             headers=NO_STORE,
         )
     content = bytearray()
     async for chunk in request.stream():
-        if len(content) + len(chunk) > MAX_BYTES:
+        if len(content) + len(chunk) > image_rules.MAX_BYTES:
             raise problem(
                 request,
                 status_code=413,
                 code="image_too_large",
                 title="Picture too large",
-                detail=f"Upload a picture of at most {MAX_BYTES / 1048576:g} MiB.",
+                detail=f"Upload a picture of at most {image_max_mib()}.",
                 headers=NO_STORE,
             )
         content.extend(chunk)
     return media_type, bytes(content)
+
+
+def image_crop(request: Request, raw: str | None) -> Crop:
+    try:
+        return Crop.model_validate_json(raw) if raw is not None else Crop()
+    except ValidationError:
+        raise image_problem(request, InvalidImage("invalid_crop")) from None
 
 
 def image_problem(request: Request, error: InvalidImage) -> HTTPException:
@@ -142,7 +238,7 @@ def image_problem(request: Request, error: InvalidImage) -> HTTPException:
         status_code=422,
         code="image_invalid",
         title="Unprocessable picture",
-        detail="The picture could not be read. Upload a still image of at least 64 pixels.",
+        detail=f"The picture could not be read. Upload a still image of at least {image_rules.MIN_SIDE} pixels.",
         context={"reason": error.reason},
         headers=NO_STORE,
     )

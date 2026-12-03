@@ -48,6 +48,7 @@ export const RECEIPT_ATTENTIONS = [
   "read_budget_day",
   "read_budget_month",
   "read_deadline_passed",
+  "answer_cut_off",
   "other",
 ] as const;
 export type ReceiptAttention = (typeof RECEIPT_ATTENTIONS)[number];

@@ -55,9 +55,9 @@ One oracle, `in_flight`, decides liveness:
   worker to claim it;
 - anything else is dead.
 
-The window is the existing connection lease (5 minutes). Extraction makes one
-provider call with a 90 second timeout and no retries, so a live worker always
-finishes or fails inside its lease. A dead worker is detected at most one window
+The window is the existing connection lease (5 minutes). Each provider call has
+a 180 second timeout and renews the lease before it is sent, so a live worker
+always finishes or fails inside its lease. A dead worker is detected at most one window
 plus one sweep interval after its last claim or dispatch. A worker that dies
 after releasing its lease, such as a cancelled task, is detected on the next
 sweep.

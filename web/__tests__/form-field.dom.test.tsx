@@ -134,8 +134,8 @@ describe("the shared form field", () => {
       await form.type("code", digits(3));
       await form.leave("code");
       assert.equal(form.note("code")?.textContent, TOO_SHORT);
-      assert.equal(form.note("code"), line, "the error fills the same line");
-      assert.deepEqual(blocks(), before, "nothing joins the form between the field and the submit");
+      assert.ok(form.note("code") === line, "the error fills the same line");
+      assert.ok(blocks().length === before.length && blocks().every((block, at) => block === before[at]), "nothing joins the form between the field and the submit");
       assert.match(line?.className ?? "", /min-h-\[22px\]/);
       assert.ok(form.note("name"), "a field without a hint still reserves its line");
     } finally {
@@ -150,18 +150,18 @@ describe("the shared form field", () => {
       assert.equal(form.sent.length, 0);
       const summary = form.host.querySelector<HTMLElement>('[data-testid="form-error-summary"]');
       assert.ok(summary);
-      assert.equal(document.activeElement, summary);
+      assert.ok(document.activeElement === summary);
       const links = [...summary.querySelectorAll<HTMLAnchorElement>("a")];
       assert.deepEqual(links.map((link) => link.textContent), ["Nombre", "RNC"]);
       // Two other test files replace HTMLAnchorElement.prototype.click for their downloads, so dispatch the click itself.
       await act(async () => { links[1].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
-      assert.equal(document.activeElement, form.field("code"));
+      assert.ok(document.activeElement === form.field("code"));
 
       await form.type("name", "Colmado La Esquina");
       assert.deepEqual([...form.host.querySelectorAll('[data-testid="form-error-summary"] a')].map((link) => link.textContent), ["RNC"], "a fixed field leaves the summary");
       const code = digits(9);
       await form.type("code", code);
-      assert.equal(form.host.querySelector('[data-testid="form-error-summary"]'), null);
+      assert.ok(form.host.querySelector('[data-testid="form-error-summary"]') === null);
       await form.submit();
       assert.equal(form.sent.length, 1);
       assert.equal(form.sent[0].code, code);
@@ -212,7 +212,7 @@ test("a fixed suffix remains associated with only the editable input alongside v
     assert.equal(host.querySelectorAll("input").length,1);assert.ok(host.querySelector('[data-input-suffix]')?.contains(host.querySelector('#alias-suffix-suffix')));
     assert.ok(input.parentElement?.querySelector('svg'),"the validation check stays beside the editable part");
     await act(async()=>root.render(<FormField id="alias-suffix" label="Alias" value="bad" readOnly inputSuffix="@recibos.example" error="Corrige el nombre"/>));
-    assert.equal(input.getAttribute("aria-invalid"),"true");assert.equal(input.parentElement?.querySelector('svg'),null);
+    assert.equal(input.getAttribute("aria-invalid"),"true");assert.ok(input.parentElement?.querySelector('svg') === null);
     assert.equal(input.getAttribute("aria-describedby"),"alias-suffix-suffix alias-suffix-note");
   }finally{await act(async()=>root.unmount());}
 });

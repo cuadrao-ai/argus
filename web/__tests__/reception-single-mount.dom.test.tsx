@@ -146,5 +146,5 @@ test("an unresolved scope makes no list request; directory failure offers retry"
   await page.settleDirectory();
   assert.equal(page.mounts(), 1);
   assert.equal(page.requests.length, 1);
-  assert.equal(page.host.querySelector('[data-testid="server-error-screen"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="server-error-screen"]') === null);
 });

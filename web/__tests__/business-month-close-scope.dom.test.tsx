@@ -60,7 +60,7 @@ test("Business A's failed read and Retry do not remain after switching to B", as
     assert.ok(view.host.querySelector('[role="alert"] button'));
     await view.render("B");
     assert.equal(view.host.querySelector('[data-testid="home-month-body"]')?.getAttribute("data-state"), "ready");
-    assert.equal(view.host.querySelector('[role="alert"]'), null);
+    assert.ok(view.host.querySelector('[role="alert"]') === null);
     assert.ok(view.host.querySelector('[data-testid="month-close-nothing-open"]'));
     assert.deepEqual(scopes, ["A", "B"]);
   } finally { await view.unmount(); }
@@ -87,7 +87,7 @@ test("late Business A reads cannot replace B's figures, rows or toasts", async (
     await view.settle();
     assert.equal(view.host.querySelector('[data-testid="home-month-income"]')?.getAttribute("data-amount"), "42.00");
     assert.ok(view.host.querySelector('[data-testid="month-close-nothing-open"]'));
-    assert.equal(view.host.querySelector('[data-testid="month-close-row"]'), null);
+    assert.ok(view.host.querySelector('[data-testid="month-close-row"]') === null);
     assert.equal(view.host.querySelector('[data-testid="scope-toasts"]')?.textContent, "");
   } finally { await view.unmount(); }
 });

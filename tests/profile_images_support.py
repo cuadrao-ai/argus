@@ -4,7 +4,7 @@ store on the disposable database."""
 
 import os
 
-from argus.domain.profile_images import ProfileImages
+from argus.domain.profile_images import ProfileImages, business, person
 from argus.domain.profile_images.objects import (
     PROFILE_IMAGE_BUCKET,
     InMemoryProfileImageObjects,
@@ -32,6 +32,19 @@ def profile_images() -> ProfileImages:
         PostgresProfileImageStore(pool),
         SupabaseProfileImageObjects(local_supabase_gateway().client.storage),
     )
+
+
+def logo_address(space_id: str) -> str:
+    """The Business logo's one address, whatever its content."""
+    return business(space_id).address("")
+
+
+def photo_address(connection, user_id: str) -> str:
+    """Where the person's row says their photo is stored."""
+    (sha256,) = connection.execute(
+        "select sha256 from public.profile_photos where user_id = %s", (user_id,)
+    ).fetchone()
+    return person(user_id).address(sha256)
 
 
 def photo_paths(connection, prefix: str) -> list[str]:

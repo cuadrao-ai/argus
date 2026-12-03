@@ -69,7 +69,7 @@ for (const paged of [true, false]) {
     assert.match(page.titles(), /Recibo corregido/);
     assert.doesNotMatch(page.titles(), /Recibo aceptado/);
     assert.equal(page.reads(), 2);
-    assert.equal(page.host.querySelector('[role="status"], [role="progressbar"]'), null, "refresh stays quiet");
+    assert.ok(page.host.querySelector('[role="status"], [role="progressbar"]') === null, "refresh stays quiet");
   });
 
   for (const listVersion of ["version-1", null]) test(`${method}: with ${listVersion ? "a" : "no"} list version, nothing but a reported change reads Todos again`, async () => {

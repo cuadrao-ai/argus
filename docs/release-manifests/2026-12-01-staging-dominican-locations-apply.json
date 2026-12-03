@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-01-dominican-locations",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "53ca5b81d327d1be5b5de23699f6b917344df1b6",
+  "versions_sha256": "fbaa47189b4f4655203cb6a11821160fa9383c4fbfa92bea8662ff18d18ad8fd",
+  "issued_at": "2026-12-01T23:27:51Z",
+  "expires_at": "2026-12-02T23:27:51Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-01 applying #2620's database change to staging and loading the province list (\"Yes\" to the staging database change plus the one-time province import), merged as PR 2620 (53ca5b81d). Applies 20261201051200 (dominican_locations: one new reference table, row-level security on, select for service_role only, seeded with 32 provinces and 158 municipalities; additive) to staging skedzwocnmrhfigiwyzi ahead of the next staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}

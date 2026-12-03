@@ -205,7 +205,7 @@ describe("open items across months", () => {
     const { act, host, root } = await renderView(client);
     const error = host.querySelector('[data-testid="month-close-money-error"]');
     assert.match(error?.textContent ?? "", /No pudimos cargar lo que falta por cobrar y por pagar/);
-    assert.equal(host.querySelector('[data-testid="month-close-nothing-open"]'), null);
+    assert.ok(host.querySelector('[data-testid="month-close-nothing-open"]') === null);
     fail = false;
     await act(async () => { error?.querySelector("button")?.click(); });
     await act(async () => { await Promise.resolve(); });
@@ -283,7 +283,7 @@ test.each([
     const empty = host.querySelector(`[data-testid="month-close-${card}-empty"]`);
     assert.ok(empty?.textContent?.includes(explanation), "either settled balance explains why its list is empty");
     const button = empty?.querySelector("button");
-    assert.equal(button, null, "Inicio offers no Add action inside a settled card");
+    assert.ok(button === null, "Inicio offers no Add action inside a settled card");
     assert.equal(host.querySelector(`[data-testid="month-close-${card}-total"]`)?.textContent, "RD$ 0.00");
   } finally {
     await act(async () => root.unmount());

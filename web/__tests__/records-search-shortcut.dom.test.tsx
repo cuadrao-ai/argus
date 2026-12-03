@@ -16,11 +16,11 @@ test("Records owns Command-K and Ctrl-K only while mounted and without an overla
   const input = host.querySelector("input")!;
   const key = (modifiers: KeyboardEventInit) => { const event = new KeyboardEvent("keydown", { key: "k", code: "KeyK", bubbles: true, cancelable: true, ...modifiers }); document.body.dispatchEvent(event); return event; };
   for (const modifiers of [{ metaKey: true }, { ctrlKey: true }]) {
-    input.blur(); assert.equal(key(modifiers).defaultPrevented, true); assert.equal(document.activeElement, input); assert.equal(input.selectionStart, 0); assert.equal(input.selectionEnd, 8);
+    input.blur(); assert.equal(key(modifiers).defaultPrevented, true); assert.ok(document.activeElement === input); assert.equal(input.selectionStart, 0); assert.equal(input.selectionEnd, 8);
   }
   input.blur(); assert.equal(key({ metaKey: true, shiftKey: true }).defaultPrevented, false);
   const dialog = document.createElement("div"); dialog.setAttribute("role", "dialog"); dialog.setAttribute("aria-modal", "true"); document.body.append(dialog);
-  assert.equal(key({ metaKey: true }).defaultPrevented, false); assert.notEqual(document.activeElement, input);
+  assert.equal(key({ metaKey: true }).defaultPrevented, false); assert.ok(document.activeElement !== input);
   dialog.remove(); await act(async () => root.render(null));
   assert.equal(key({ metaKey: true }).defaultPrevented, false);
 });

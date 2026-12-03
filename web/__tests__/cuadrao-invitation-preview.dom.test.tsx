@@ -50,10 +50,10 @@ for (const width of [1280, 390]) {
       assert.equal(document.querySelector('[data-testid="referral-joined-count"]')?.textContent, "0");
       await enter("draft@example.test"); await click(button("Historial de invitaciones"));
       assert.match(document.body.textContent ?? "", /Tus invitaciones empiezan aquí/);
-      assert.equal(document.activeElement, button("Volver a la invitación"));
+      assert.ok(document.activeElement === button("Volver a la invitación"));
       await click(button("Volver a la invitación"));
       assert.equal(document.querySelector<HTMLInputElement>('input[type="email"]')?.value, "draft@example.test");
-      assert.equal(document.activeElement, button("Historial de invitaciones"));
+      assert.ok(document.activeElement === button("Historial de invitaciones"));
     } finally { await page.cleanup(); }
   });
 }
@@ -72,7 +72,7 @@ test("email validation and local sends update one pending row, reset and reject 
     assert.equal(document.querySelector('[data-testid="referral-sent-count"]')?.textContent, "1");
     assert.equal(document.querySelector('[data-testid="referral-joined-count"]')?.textContent, "0");
     assert.equal(document.querySelector<HTMLInputElement>('input[type="email"]')?.value, "");
-    assert.equal(document.activeElement, document.querySelector('input[type="email"]'));
+    assert.ok(document.activeElement === document.querySelector('input[type="email"]'));
     await enter("ana@example.test"); await click(button("Enviar"));
     assert.match(document.body.textContent ?? "", /Ya invitaste a este correo/);
     assert.equal(page.records().length, 1);
@@ -88,8 +88,8 @@ test("English copy and Escape return to the account trigger", async () => {
     assert.match(document.body.textContent ?? "", /Invite to Cuadrao/);
     assert.match(document.body.textContent ?? "", /This invitation does not give access to your businesses/);
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.equal(document.activeElement, page.opener);
+    assert.ok(document.querySelector('[role="dialog"]') === null);
+    assert.ok(document.activeElement === page.opener);
   } finally { await page.cleanup(); }
 });
 
@@ -100,7 +100,7 @@ test("clipboard failure leaves the link selected and gives a visible correction"
   try {
     await click(button("Copiar"));
     const link = document.querySelector<HTMLInputElement>('input[readonly]'); assert.ok(link);
-    assert.equal(document.activeElement, link);
+    assert.ok(document.activeElement === link);
     assert.equal(link.selectionStart, 0); assert.equal(link.selectionEnd, link.value.length);
     assert.match(document.body.textContent ?? "", /Selecciona el enlace y cópialo manualmente/);
     Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: async () => {} });
@@ -142,14 +142,14 @@ test("header and profile entries share history and restore their own focus", asy
     assert.equal(document.querySelectorAll('[data-testid="cuadrao-invitation-dialog"]').length, 1);
     await enter("one@example.test"); await click(button("Enviar")); await finishSend();
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    assert.equal(document.activeElement, header);
-    assert.equal(document.querySelector('[data-testid="cuadrao-invitation-dialog"]'), null);
+    assert.ok(document.activeElement === header);
+    assert.ok(document.querySelector('[data-testid="cuadrao-invitation-dialog"]') === null);
     profile!.focus(); await click(profile); await click(button("Invitar a Cuadrao"));
     assert.equal(document.querySelector('[data-testid="referral-sent-count"]')?.textContent, "1");
     await click(button("Historial de invitaciones"));
     assert.match(document.body.textContent ?? "", /one@example.test/);
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    assert.equal(document.activeElement, profile);
+    assert.ok(document.activeElement === profile);
     await click(header);
     assert.equal(document.querySelector('[data-testid="referral-sent-count"]')?.textContent, "1");
   } finally {

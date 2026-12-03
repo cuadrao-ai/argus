@@ -117,7 +117,7 @@ from argus.api.email_intake import (
 )
 from argus.api.financial_accounts import domain_problem
 from argus.api.ingestion import ingestion_hub
-from argus.api.profile_images import picture_urls
+from argus.api.profile_images import person_appearances, picture_urls
 from argus.api.routers.business_bank import router as business_bank_router
 from argus.api.routers.business_bank_movements import (
     router as business_bank_movements_router,
@@ -130,7 +130,12 @@ from argus.api.routers.business_search import router as business_search_router
 from argus.api.routers.business_setup import router as business_setup_router
 from argus.api.schemas import User
 from argus.api.whatsapp import whatsapp_receiving_available
-from argus.domain.business.access import AccessList, AccessStore, InvalidEmail
+from argus.domain.business.access import (
+    AccessList,
+    AccessStore,
+    InvalidEmail,
+    seen_access_person_ids,
+)
 from argus.domain.business.actions import BusinessActions
 from argus.domain.business.authority import ActionError
 from argus.domain.business.config import (
@@ -497,14 +502,14 @@ def _access(found: AccessList) -> dict[str, Any]:
 
     available = invitations_available()
     # A photo reaches the Business only once its person has acted on the grant.
-    photos = picture_urls("person", [g.grantee_id for g in found.grants if g.seen])
+    appearances = person_appearances(seen_access_person_ids(found.grants))
     return {
         "grants": [
             {
                 "id": grant.id,
                 "email": grant.email,
                 "display_name": grant.display_name,
-                "photo_url": photos.get(grant.grantee_id),
+                **appearances.get(grant.grantee_id, {}),
                 "capabilities": list(grant.capabilities),
                 "business_role": grant.business_role,
                 "permissions": sorted(ROLE_PERMISSIONS[grant.business_role]),

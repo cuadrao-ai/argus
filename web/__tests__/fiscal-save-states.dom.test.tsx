@@ -28,13 +28,13 @@ test("while it saves, the button says so, Cancelar stays put but off, and every 
     await view.act(async () => view.save().click());
     const saving = view.pane().querySelector('[aria-busy="true"]');
     assert.ok(saving, "the save button is busy");
-    assert.equal(saving, view.save());
+    assert.ok(saving === view.save());
     assert.ok(saving.querySelector("svg.animate-spin"), "with a spinner");
     assert.equal(view.cancel().disabled, true, "Cancelar stays, switched off");
     const controls = [...view.pane().querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-group] input, [data-group] select')];
     assert.equal(controls.length, 1);
     assert.deepEqual(controls.filter((control) => !control.disabled).map((control) => control.id || control.getAttribute("data-testid")), [], "every field is off");
-    assert.equal(view.pane().querySelector("button[data-row-value]"), null, "other rows cannot start an edit during a save");
+    assert.ok(view.pane().querySelector("button[data-row-value]") === null, "other rows cannot start an edit during a save");
     await view.act(async () => finish());
   } finally { await view.close(); }
 });
@@ -47,8 +47,8 @@ test("a successful fiscal save returns its row to read mode with the new value a
     await view.act(async () => view.save().click());
     await view.wait(() => Boolean(view.pane().querySelector(READ_MODE)));
     assert.equal(view.pane().querySelector(READ_MODE)?.textContent, "12.00");
-    assert.equal(view.row().querySelector("input"), null, "the field closed");
-    assert.equal(view.pane().querySelector('[role="status"], [data-testid="row-saved"]'), null, "no saved mark");
+    assert.ok(view.row().querySelector("input") === null, "the field closed");
+    assert.ok(view.pane().querySelector('[role="status"], [data-testid="row-saved"]') === null, "no saved mark");
     assert.ok(!view.pane().textContent?.includes("Guardado"));
   } finally { await view.close(); }
 });
@@ -74,7 +74,7 @@ test("a lost save shows below the buttons with its reference and Reintentar, whi
     lose = false;
     await view.act(async () => button(failed, "Reintentar").click());
     await view.wait(() => Boolean(view.pane().querySelector(READ_MODE)));
-    assert.equal(view.pane().querySelector('[data-testid="row-save-failed"]'), null, "the error leaves with the save that landed");
+    assert.ok(view.pane().querySelector('[data-testid="row-save-failed"]') === null, "the error leaves with the save that landed");
     assert.equal(keys.length, 2);
     assert.equal(keys[1], keys[0], "the retry is the same request");
   } finally { await view.close(); }

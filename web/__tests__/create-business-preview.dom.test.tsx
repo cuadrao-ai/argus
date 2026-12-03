@@ -138,3 +138,43 @@ test("live creation cannot submit before the canonical account ID is known",asyn
   assert.equal(page.created.length,0);
  }finally{await page.act(async()=>page.root.unmount());page.host.remove();localStorage.clear();}
 });
+test("reopening after a lost picture reply keeps the picture the server saved",async()=>{
+ const {writeStored}=await import("@/lib/browser-storage");
+ const account="11111111-aaaa-4aaa-8aaa-111111111111";
+ const crop={mode:"fill",zoom:2,x:0.25,y:-0.5};
+ const command={key:"stable-create",upload:"stable-upload",save:"stable-save",crop,revision:1,created:{id:"created-business"}};
+ const previousAuth=process.env.NEXT_PUBLIC_MOCK_AUTH,previousFetch=globalThis.fetch;
+ process.env.NEXT_PUBLIC_MOCK_AUTH="true";
+ let held:Record<string,unknown>={kind:"default"};
+ const patches:{key:string|null;body:unknown}[]=[];
+ globalThis.fetch=(async(url:string,init?:RequestInit)=>{
+  if(String(url).endsWith("/business/spaces"))return Response.json({spaces:[{space_id:"created-business",grant_id:"grant-1"}]});
+  if(init?.method==="PATCH")patches.push({key:new Headers(init.headers).get("Idempotency-Key"),body:JSON.parse(String(init.body))});
+  return Response.json({space_id:"created-business",name:"Taller Sol",country:"DO",currency:"DOP",revision:2,details:{},appearance:held,image:null});
+ }) as typeof fetch;
+ const settle=(page:Awaited<ReturnType<typeof mount>>)=>page.act(async()=>{await new Promise(resolve=>setTimeout(resolve,30));});
+ const submit=()=>document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+ const reopen=async()=>{
+  localStorage.clear();
+  writeStored("cuadrao:business_creation:v1",JSON.stringify({[account]:{account,name:"Taller Sol",country:"DO",appearancePending:true,operation:command}}));
+  const page=await mount(account,true);
+  await settle(page);
+  return page;
+ };
+ let page=await reopen();
+ try{
+  assert.equal(submit().disabled,true,"a picture the server never saved is chosen again");
+  await page.act(async()=>page.root.unmount());page.host.remove();
+  held={kind:"image",asset_id:"asset-one",crop};
+  page=await reopen();
+  assert.equal(submit().disabled,false);
+  await page.act(async()=>submit().click());
+  await settle(page);
+  assert.deepEqual(patches,[{key:"stable-save",body:{expected_revision:1,appearance:{kind:"image",asset_id:"asset-one",crop}}}]);
+  assert.equal(page.created.length,1);
+ }finally{
+  await page.act(async()=>page.root.unmount());page.host.remove();localStorage.clear();
+  globalThis.fetch=previousFetch;
+  if(previousAuth===undefined)delete process.env.NEXT_PUBLIC_MOCK_AUTH;else process.env.NEXT_PUBLIC_MOCK_AUTH=previousAuth;
+ }
+});

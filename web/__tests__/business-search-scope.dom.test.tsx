@@ -146,9 +146,9 @@ test("the X closes the Business search window, with text in the box or without",
     try {
       if (text) await type(text);
       assert.ok(panel());
-      assert.equal(headerButton("Borrar búsqueda"), undefined, "nothing here only clears the text");
+      assert.ok(headerButton("Borrar búsqueda") === undefined, "nothing here only clears the text");
       await act(async () => headerButton("Cerrar búsqueda")!.click());
-      assert.equal(panel(), null, `closed with ${text ? "text" : "an empty box"}`);
+      assert.ok(panel() === null, `closed with ${text ? "text" : "an empty box"}`);
     } finally { await view.unmount(); }
   }
 });
@@ -158,7 +158,7 @@ test("Esc still closes the Business search window", async () => {
   try {
     await type("Brisa");
     await act(async () => { document.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-    assert.equal(panel(), null);
+    assert.ok(panel() === null);
   } finally { await view.unmount(); }
 });
 
@@ -169,7 +169,7 @@ test("the chat palette's X still only clears the text", async () => {
     await act(async () => headerButton("Borrar búsqueda")!.click());
     assert.equal(document.querySelector("input")?.value, "", "the text is gone");
     assert.ok(document.querySelector("input"), "the window stays");
-    assert.equal(headerButton("Borrar búsqueda"), undefined, "an empty box has no X");
+    assert.ok(headerButton("Borrar búsqueda") === undefined, "an empty box has no X");
   } finally { await view.unmount(); }
 });
 

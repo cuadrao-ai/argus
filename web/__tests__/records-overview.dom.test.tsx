@@ -33,14 +33,14 @@ test("six cards use purchase server totals and only Fiscal has a card action", a
   assert.match(card("total").textContent!, /Compras sin ITBIS.*111\.11/);
   assert.doesNotMatch(card("total").textContent!, /Ventas|222\.22|999\.99|333\.33/);
   assert.equal(card("itbis").querySelector('[data-family="purchase"] .sr-only')?.textContent, "DOP 18.18");
-  assert.equal(card("itbis").querySelector('[data-family="sale"]'), null);
+  assert.ok(card("itbis").querySelector('[data-family="sale"]') === null);
   assert.match(card("quantity").textContent!, /1,828/); assert.match(card("fiscal").textContent!, /71/);
   for (const key of ["total", "itbis", "quantity", "goods", "services"]) {
     assert.equal(card(key).tagName, "DIV"); assert.equal(card(key).hasAttribute("tabindex"), false); assert.equal(card(key).getAttribute("role"), null);
     await act(async () => card(key).click());
   }
   assert.deepEqual(page.chosen, []);
-  assert.equal(card("total").querySelector("button, [role=button], [tabindex], [aria-expanded], [aria-controls]"), null);
+  assert.ok(card("total").querySelector("button, [role=button], [tabindex], [aria-expanded], [aria-controls]") === null);
   assert.equal(card("total").hasAttribute("aria-expanded"), false);
   assert.equal(card("total").querySelectorAll("svg").length, 1);
   assert.deepEqual([...document.querySelectorAll("[data-overview-card] button, button[data-overview-card]")].map((button) => button.getAttribute("data-overview-card")), ["fiscal"]);
@@ -77,11 +77,11 @@ test("known zero is an amount while missing and unusable populated values remain
   const page = await mount({ answer: { ...answer, fiscal_totals: rows } });
   assert.match(card("goods").textContent!, /0\.00/); assert.doesNotMatch(card("goods").textContent!, /Parcial/);
   await page.render({ answer: { ...answer, fiscal_totals: [fiscal({ applicable_count: 1, populated_count: 1, unknown_count: 1, known_amount: "0.00" })] } });
-  assert.doesNotMatch(card("goods").textContent!, /0\.00|Parcial/); assert.equal(card("goods").querySelector("[data-overview-coverage]"), null);
+  assert.doesNotMatch(card("goods").textContent!, /0\.00|Parcial/); assert.ok(card("goods").querySelector("[data-overview-coverage]") === null);
   await page.render({ answer: { ...answer, fiscal_totals: [fiscal({ applicable_count: 1, populated_count: 1, unknown_count: 0, unsupported_count: 1, known_amount: "0.00" })] } });
   assert.doesNotMatch(card("goods").textContent!, /0\.00|Parcial/); assert.match(card("goods").textContent!, /1 importe no compatible/);
   await page.render({ answer: { ...answer, fiscal_totals: [fiscal({ populated_count: 0, unknown_count: 25, known_amount: "0.00" })] } });
-  assert.doesNotMatch(card("goods").textContent!, /0\.00|Parcial/); assert.equal(card("goods").querySelector("[data-overview-coverage]"), null);
+  assert.doesNotMatch(card("goods").textContent!, /0\.00|Parcial/); assert.ok(card("goods").querySelector("[data-overview-coverage]") === null);
 });
 
 
@@ -101,8 +101,8 @@ for (const language of ["es-419", "en"]) {
       ];
       for (const patch of hidden) {
         await page.render({ answer: { ...answer, fiscal_totals: [fiscal({ basis: metric, ...patch })] } });
-        assert.equal(card(metric).querySelector("[data-overview-coverage]"), null);
-        assert.equal(card(metric).querySelector("[data-overview-partial]"), null);
+        assert.ok(card(metric).querySelector("[data-overview-coverage]") === null);
+        assert.ok(card(metric).querySelector("[data-overview-partial]") === null);
       }
       await page.render({ answer: { ...answer, fiscal_totals: [fiscal({ basis: metric, known_amount: "0.00" })] } });
       assert.equal(card(metric).querySelector(".cuadrao-amount .sr-only")?.textContent, "DOP 0.00");
@@ -112,17 +112,17 @@ for (const language of ["es-419", "en"]) {
       assert.equal(partial?.textContent, language === "en" ? "Partial" : "Parcial");
       assert.ok(amount && partial && amount.compareDocumentPosition(partial) & Node.DOCUMENT_POSITION_FOLLOWING);
       assert.equal(amount?.parentElement?.textContent, "0.00DOP 0.00");
-      assert.equal(partial?.parentElement, card(metric).querySelector("[data-overview-coverage]")?.parentElement);
+      assert.ok(partial?.parentElement === card(metric).querySelector("[data-overview-coverage]")?.parentElement);
       await page.render({ answer: { ...answer, fiscal_totals: [fiscal({ basis: metric, applicable_count: 2, populated_count: 2, unknown_count: 0, unsupported_count: 1 })] } });
       assert.equal(card(metric).querySelector("[data-overview-partial]")?.textContent, language === "en" ? "Partial" : "Parcial");
-      assert.equal(card(metric).querySelector("[data-overview-coverage]"), null);
+      assert.ok(card(metric).querySelector("[data-overview-coverage]") === null);
       assert.ok(card(metric).querySelector("[data-overview-unsupported]"));
       await page.render({ answer: { ...answer, fiscal_totals: ["DOP", "USD"].map((currency) => fiscal({ basis: metric, currency, unknown_count: 25, populated_count: 0 })) } });
-      assert.equal(card(metric).querySelector("[data-overview-coverage]"), null);
-      assert.equal(card(metric).querySelector("[data-overview-partial]"), null);
+      assert.ok(card(metric).querySelector("[data-overview-coverage]") === null);
+      assert.ok(card(metric).querySelector("[data-overview-partial]") === null);
       assert.equal(card(metric).lastElementChild?.textContent, "");
       await page.render({ answer: { ...answer, fiscal_totals: [fiscal({ basis: metric, applicable_count: 1, populated_count: 1, unknown_count: 0, unsupported_count: 1 })] } });
-      assert.equal(card(metric).querySelector("[data-overview-coverage]"), null);
+      assert.ok(card(metric).querySelector("[data-overview-coverage]") === null);
       assert.ok(card(metric).querySelector("[data-overview-unsupported]"));
     });
   }
@@ -142,7 +142,7 @@ for (const language of ["es-419", "en"]) {
       const footer = () => card(metric).lastElementChild!;
       assert.equal(mainAmount(), "DOP 5.00");
       assert.equal(footer().textContent, `${purchasesText} · ${partialText}`);
-      assert.equal(card(metric).querySelector("[data-overview-coverage]"), null);
+      assert.ok(card(metric).querySelector("[data-overview-coverage]") === null);
       assert.equal(card(metric).querySelector(".cuadrao-amount")?.parentElement?.textContent, "5.00DOP 5.00");
       await page.render({ answer: withRows([{ known_amount: "0.00" }]) });
       assert.equal(mainAmount(), "DOP 0.00");
@@ -153,15 +153,15 @@ for (const language of ["es-419", "en"]) {
       for (const patch of [{ unknown_count: 25 }, { known_amount: null }, { currency: null }, { currency: "" }, { unknown_count: 24, unsupported_count: 1 }]) {
         await page.render({ answer: withRows([patch]) });
         assert.equal(mainAmount(), undefined);
-        assert.equal(card(metric).querySelector("[data-overview-partial]"), null);
-        assert.equal(card(metric).querySelector("[data-overview-coverage]"), null);
+        assert.ok(card(metric).querySelector("[data-overview-partial]") === null);
+        assert.ok(card(metric).querySelector("[data-overview-coverage]") === null);
         assert.match(footer().textContent!, new RegExp(purchasesText));
       }
       await page.render({ answer: withRows([{ unsupported_count: 1 }]) });
       assert.equal(mainAmount(), "DOP 5.00");
       assert.equal(card(metric).querySelector("[data-overview-partial]")?.textContent, partialText);
       assert.ok(card(metric).querySelector("[data-overview-unsupported]"));
-      assert.equal(card(metric).querySelector("[data-overview-coverage]"), null);
+      assert.ok(card(metric).querySelector("[data-overview-coverage]") === null);
     });
 
   }
@@ -185,7 +185,7 @@ for (const currency of ["DOP", "USD", "EUR"]) test(`${currency} keeps one exact 
   assert.equal(card("total").querySelectorAll("[data-currency]").length, 1);
   assert.equal(card("total").querySelector(".cuadrao-amount")?.getAttribute("aria-label"), `${currency} 9,007,199,254,740,993.01`);
   assert.match(card("total").textContent!, /Purchases.*Partial/);
-  assert.equal(card("total").querySelector("button"), null);
+  assert.ok(card("total").querySelector("button") === null);
   assert.equal(card("goods").querySelectorAll("[data-currency]").length, 1);
   assert.match(card("goods").textContent!, /Partial.*12 of 25 purchases/);
 });
@@ -195,7 +195,7 @@ test("sales use income amounts and absent sales goods and services stay unknown"
   assert.equal(card("total").querySelector('.cuadrao-amount')?.getAttribute("aria-label"), "DOP 222.22");
   assert.equal(card("itbis").querySelector('.cuadrao-amount')?.getAttribute("aria-label"), "DOP 36.36");
   assert.match(card("total").textContent!, /Ventas/);
-  for (const metric of ["goods", "services"]) assert.equal(card(metric).querySelector('.cuadrao-amount'), null);
+  for (const metric of ["goods", "services"]) assert.ok(card(metric).querySelector('.cuadrao-amount') === null);
 });
 
 for (const [language, title] of [["es-419", "Faltan datos"], ["en", "Missing data"]]) {

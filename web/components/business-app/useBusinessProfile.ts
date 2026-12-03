@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getBusinessProfile, saveBusinessProfile, appearanceCommand, publishBusinessAppearance, clearBusinessAppearance, type BusinessProfile, type BusinessProfilePatch } from "@/lib/business-profile-api";
+import { getBusinessProfile, saveBusinessProfile, appearanceCommand, profileIdentity, publishBusinessAppearance, clearBusinessAppearance, type BusinessProfile, type BusinessProfilePatch } from "@/lib/business-profile-api";
 import type { IdentityAppearance } from "@/lib/identity-appearance";
 import {referenceCode} from "@/lib/failure-screen";
 import { useBusinessCache } from "./read-cache-context";
@@ -30,7 +30,7 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     if (!live.current||denied.current) return;
     current.current=next;setProfile(next);setFailed(false);
     imageRequest.current?.abort();imageRequest.current=new AbortController();
-    void publishBusinessAppearance(next,imageRequest.current.signal).catch(()=>{});
+    return publishBusinessAppearance(next,imageRequest.current.signal).catch(()=>{});
   },[]);
   useEffect(()=>{
     live.current=true;
@@ -39,7 +39,7 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     if(enabled) getBusinessProfile(id,controller.signal).then(next=>{if(current.current&&next.revision<current.current.revision)return;keep(next);accept(next);},error=>{if(!controller.signal.aborted){setFailed(true);setReference(referenceCode(error));refuse(error);}});
     return()=>{live.current=false;controller.abort();imageRequest.current?.abort();};
   },[id,enabled,attempt,accept,refuse,cache]);
-  const saved=(next:BusinessProfile)=>{cache.put(["profile", id],next);accept(next);};
+  const saved=(next:BusinessProfile)=>{cache.put(["profile", id],next);return accept(next);};
   const failure = async (error: unknown): Promise<never> => {
     if (!live.current) throw error;
     const status = error && typeof error === "object" && "status" in error ? error.status : null;
@@ -58,7 +58,15 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     if(!current.current||refused)throw new Error("Business profile unavailable");
     const input=JSON.stringify(value);
     if(imageCommand.current?.input!==input)imageCommand.current={input,run:appearanceCommand(id,value,current.current)};
-    try{const next=await imageCommand.current.run();imageCommand.current=null;onAccepted();saved(next);}
+    try {
+      const next = await imageCommand.current.run();
+      imageCommand.current = null;
+      onAccepted();
+      await saved(next);
+      const appearance = profileIdentity(next);
+      if (appearance.kind === "default" && next.appearance.kind === "image") return;
+      return { appearance, storedImage: appearance.kind === "image" ? appearance : null };
+    }
     catch(error){await failure(error);}
   };
   const retry=useCallback(()=>setAttempt(value=>value+1),[]);

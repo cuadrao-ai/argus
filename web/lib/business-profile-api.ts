@@ -1,3 +1,5 @@
+import { identityPictureRequest } from "./identity-upload";
+import { identityPictureData } from "./identity-picture-cache";
 import { z } from "zod";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
@@ -9,7 +11,7 @@ import type { IdentityAppearance, IdentityCrop } from "./identity-appearance";
 
 const crop = z.object({ mode: z.enum(["fit", "fill"]), zoom: z.number().min(1).max(4), x: z.number().min(-1).max(1), y: z.number().min(-1).max(1) });
 const appearance = z.discriminatedUnion("kind", [z.object({ kind: z.literal("default") }), z.object({ kind: z.literal("avatar"), token: z.enum(["ocean", "ember", "gold", "slate", "teal", "indigo", "plum"]), mark: z.enum(["initials", "icon"]) }), z.object({ kind: z.literal("image"), asset_id: z.string(), crop })]);
-const image = z.object({ asset_id: z.string(), width: z.number(), height: z.number(), source_url: z.string().nullable(), rendered_url: z.string().nullable() });
+const image = z.object({ asset_id: z.string(), width: z.number(), height: z.number(), source_url: z.string().nullable(), rendered_url: z.string().nullable(), rendered_version: z.string().nullable().default(null) });
 const details = z.object({ address: z.string().default(""), province: z.string().default(""), municipality: z.string().default(""), email: z.string().default(""), phone: z.string().default(""), website: z.string().default(""), description: z.string().default("") });
 const locality = z.object({ code: z.string(), name: z.string() });
 const locationDirectory = z.object({
@@ -18,7 +20,7 @@ const locationDirectory = z.object({
 });
 export type LocationDirectory = z.infer<typeof locationDirectory>;
 
-const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable(), location_directory: locationDirectory.nullable().default(null) });
+const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable(), location_directory: locationDirectory.nullable().default(null), picture_transport: z.object({ edge: z.number().int().positive(), media_types: z.array(z.string()) }).optional() });
 export type BusinessProfile = z.infer<typeof profile>;
 export type BusinessProfilePatch = { expected_revision: number; name?: string; details?: Partial<BusinessProfile["details"]>; appearance?: BusinessProfile["appearance"] };
 type Scope = { selection: string | null; grant: string | null; userId?:string };
@@ -44,7 +46,8 @@ export async function businessSettingsRequest<T>(path: string, options: RequestI
       status: response.status,
       code: body?.code ?? "unknown",
       requestId: serverRequestId(response, body ?? {}),
-      context: typeof grant === "string" ? { existing_grant_id: grant } : undefined,
+      context: typeof grant === "string" ? { existing_grant_id: grant } :
+        typeof body?.context?.reason === "string" ? { reason: body.context.reason } : undefined,
       fieldErrors: body?.context?.field_errors,
       retryAfterSeconds: parseRetryAfterDelaySeconds(response.headers.get("Retry-After")),
     });
@@ -79,7 +82,7 @@ export async function saveBusinessProfile(id: string, patch: BusinessProfilePatc
 }
 const savedAppearances = new Map<string, IdentityAppearance>();
 const appearanceAssets = new Map<string,Set<string>>();
-const imageSources = new Map<string,{source:string;rendered:string}>();
+const renderedImages = new Map<string,string>();
 const appearanceStates=new Map<string,"loading"|"ready"|"failed">();
 const appearanceRevisions=new Map<string,number>();
 const listeners = new Set<() => void>();
@@ -90,33 +93,19 @@ export function beginBusinessAppearance(id:string){appearanceStates.set(`${brows
 export function failBusinessAppearance(id:string){appearanceStates.set(`${browserAuthGeneration()}:${id}`,"failed");for(const listener of listeners)listener();}
 export function clearBusinessAppearance(id:string){
   const target=`${browserAuthGeneration()}:${id}`;
-  for(const asset of appearanceAssets.get(target)??[])imageSources.delete(asset);
+  for(const asset of appearanceAssets.get(target)??[])renderedImages.delete(asset);
   appearanceAssets.delete(target);savedAppearances.delete(target);appearanceStates.delete(target);appearanceRevisions.delete(target);
   for(const listener of listeners)listener();
 }
 /** Test seam: forget every Business appearance, so one test's load is not the next test's mark. */
 export function resetBusinessAppearances(){
-  for(const store of [savedAppearances,appearanceAssets,imageSources,appearanceStates,appearanceRevisions])store.clear();
+  for(const store of [savedAppearances,appearanceAssets,renderedImages,appearanceStates,appearanceRevisions])store.clear();
 }
 export function profileIdentity(profile: BusinessProfile): IdentityAppearance {
   if (profile.appearance.kind !== "image") return profile.appearance;
-  const bytes=profile.image?imageSources.get(`${browserAuthGeneration()}:${profile.image.asset_id}`):null;
-  if (!profile.image || !bytes) return { kind: "default" };
-  return { kind: "image", source: bytes.source, rendered: bytes.rendered, width: profile.image.width, height: profile.image.height, crop: profile.appearance.crop };
-}
-async function imageDataUrl(url:string,signal?:AbortSignal){
-  if(!["http:","https:"].includes(new URL(url).protocol))throw new Error("Invalid Business image URL");
-  signal?.throwIfAborted();
-  const controller=new AbortController(),abort=()=>controller.abort();
-  signal?.addEventListener("abort",abort,{once:true});
-  const deadline=setTimeout(abort,15000);
-  try{
-    const response=await fetch(url,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store"});
-    if(!response.ok)throw new Error("Business image unavailable");
-    const blob=await response.blob();
-    if(!["image/jpeg","image/png","image/webp"].includes(blob.type)||blob.size>1024*1024)throw new Error("Invalid Business image");
-    return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("Invalid Business image"));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});
-  }finally{clearTimeout(deadline);signal?.removeEventListener("abort",abort);}
+  const rendered=profile.image?renderedImages.get(`${browserAuthGeneration()}:${profile.image.asset_id}`):null;
+  if (!profile.image || !rendered) return { kind: "default" };
+  return { kind: "image", source: rendered, rendered, asset_id: profile.image.asset_id, width: profile.image.width, height: profile.image.height, crop: profile.appearance.crop };
 }
 export async function publishBusinessAppearance(value: BusinessProfile,signal?:AbortSignal) {
   const generation=browserAuthGeneration();
@@ -128,11 +117,10 @@ export async function publishBusinessAppearance(value: BusinessProfile,signal?:A
   if(value.appearance.kind==="image"&&value.image?.rendered_url){
     appearanceStates.set(target,"loading");for(const listener of listeners)listener();
     try{
-      const rendered=await imageDataUrl(value.image.rendered_url,signal);
-      const source=value.image.source_url?await imageDataUrl(value.image.source_url,signal):rendered;
+      const rendered=await identityPictureData(value.image.rendered_url,value.image.rendered_version,signal);
       signal?.throwIfAborted();requireBrowserAuthGeneration(generation);
       if(appearanceRevisions.get(target)!==value.revision)return;
-      imageSources.set(`${generation}:${value.image.asset_id}`,{source,rendered});
+      renderedImages.set(`${generation}:${value.image.asset_id}`,rendered);
     }catch{if(!signal?.aborted&&browserAuthGeneration()===generation&&appearanceRevisions.get(target)===value.revision)failBusinessAppearance(value.space_id);return;}
   }
   signal?.throwIfAborted();requireBrowserAuthGeneration(generation);
@@ -151,11 +139,26 @@ export function appearanceCommand(id: string, value: IdentityAppearance, saved?:
     if (value.kind !== "image") next = value;
     else {
       state.crop=value.crop;onProgress?.();
-      if (saved?.appearance.kind === "image" && saved.image && (saved.image.source_url === value.source || imageSources.get(`${browserAuthGeneration()}:${saved.image.asset_id}`)?.source===value.source)) asset = saved.image;
+      if (value.asset_id) asset = { asset_id: value.asset_id };
       if (!asset) {
-        const blob = await (await fetch(value.source)).blob();
-        asset = z.object({ asset_id: z.string() }).parse(await businessSettingsRequest(`/business/spaces/${encodeURIComponent(id)}/appearance/assets`, { method: "POST", headers: { "Idempotency-Key": state.upload, "Content-Type": blob.type }, body: blob }, scope));
-        state.asset_id=asset.asset_id;onProgress?.();
+        const blob = value.file ?? await (await fetch(value.source)).blob();
+        const { query, headers, body } = identityPictureRequest(blob, value.crop);
+        query.set("expected_revision", String(state.revision));
+        try {
+          const response = await businessSettingsRequest(
+            `/business/spaces/${encodeURIComponent(id)}/appearance/assets?${query}`,
+            { method: "POST", headers: { ...headers, "Idempotency-Key": state.save }, body },
+            scope,
+          );
+          return selectedProfile(response, id);
+        } catch (error) {
+          if (error && typeof error === "object" && "status" in error && error.status === 409) {
+            state.revision = undefined;
+            state.save = crypto.randomUUID();
+            onProgress?.();
+          }
+          throw error;
+        }
       }
       next = { kind: "image", asset_id: asset.asset_id, crop: value.crop satisfies IdentityCrop };
     }
@@ -166,6 +169,23 @@ export function appearanceCommand(id: string, value: IdentityAppearance, saved?:
 const createdSpace = z.object({ id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), logo_url: z.string().nullable() });
 export const businessCreationState = z.object({key:z.string().min(1),upload:z.string().min(1),save:z.string().min(1),asset_id:z.string().optional(),crop:crop.optional(),revision:z.number().int().nonnegative().optional(),created:z.object({id:z.string()}).optional()});
 export type BusinessCreationState = z.infer<typeof businessCreationState>;
+async function createdGrant(id:string,scope:Scope,signal?:AbortSignal){
+  const directory = z.object({ spaces: z.array(z.object({ space_id: z.string(), grant_id: z.string() })) }).parse(await businessSettingsRequest("/business/spaces", {signal}, scope));
+  const selected = directory.spaces.find(item => item.space_id === id);
+  if (!selected) throw new Error("Created Business is not accessible");
+  return selected;
+}
+/** The picture and its save travel in one request, so a lost reply leaves no asset ID behind. When the server
+ * already shows that crop, its asset completes the recorded save, which then replays under the same key. */
+export async function recoverCreationPicture(state:BusinessCreationState,userId:string,signal?:AbortSignal):Promise<BusinessCreationState|undefined>{
+  if(!state.created||!state.crop||state.asset_id)return undefined;
+  const selection=getChosenGrant();
+  const {grant_id}=await createdGrant(state.created.id,{selection,grant:selection,userId},signal);
+  const {appearance}=await getBusinessProfile(state.created.id,signal,{selection,grant:grant_id,userId});
+  const crop=state.crop;
+  if(appearance.kind!=="image"||(["mode","zoom","x","y"] as const).some(field=>appearance.crop[field]!==crop[field]))return undefined;
+  return {...state,asset_id:appearance.asset_id};
+}
 export function createBusinessCommand(input: { name: string; country: "DO" | "US" | "CA"; appearance: IdentityAppearance;userId?:string }, restored?: BusinessCreationState, onProgress?: (state:BusinessCreationState)=>void) {
   const state = restored ?? {key:crypto.randomUUID(),upload:crypto.randomUUID(),save:crypto.randomUUID()};
   const key = state.key, selection = getChosenGrant();
@@ -177,9 +197,7 @@ export function createBusinessCommand(input: { name: string; country: "DO" | "US
       onProgress?.(state);
       created ??= createdSpace.parse(await businessSettingsRequest("/business/spaces", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ name: input.name, country: input.country }) }, { selection, grant: selection,userId:input.userId }));
       state.created={id:created.id};onProgress?.(state);
-      const directory = z.object({ spaces: z.array(z.object({ space_id: z.string(), grant_id: z.string() })) }).parse(await businessSettingsRequest("/business/spaces", {}, { selection, grant: selection,userId:input.userId }));
-      const selected = directory.spaces.find(item => item.space_id === created?.id);
-      if (!selected) throw new Error("Created Business is not accessible");
+      const selected = await createdGrant(created.id, { selection, grant: selection,userId:input.userId });
       let accepted:BusinessProfile|undefined;
       if(state.asset_id&&state.crop&&input.appearance.kind==="default"){
         state.revision??=(await getBusinessProfile(created.id,undefined,{selection,grant:selected.grant_id,userId:input.userId})).revision;

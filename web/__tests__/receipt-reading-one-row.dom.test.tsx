@@ -64,21 +64,21 @@ test("reading off is a compact notice: it says reading is off, the short line, a
   const notice = page.notice()!;
   assert.deepEqual([...notice.querySelectorAll("span > span")].map((line) => line.textContent), ["La lectura automática está apagada.", "Tú siempre revisas y aceptas."]);
   assert.equal(page.turnOn()?.textContent, "Activar lectura de documentos");
-  assert.equal(page.turnOn()?.previousElementSibling, notice.querySelector("span"), "the button sits right beside the text");
+  assert.ok(page.turnOn()?.previousElementSibling === notice.querySelector("span"), "the button sits right beside the text");
   assert.doesNotMatch(page.turnOn()!.parentElement!.className, /justify-between/);
   assert.ok(page.turnOn()!.parentElement!.classList.contains("gap-x-4"));
-  assert.equal(page.toggle(), null, "no switch");
-  assert.equal(page.host.querySelector('[data-testid="receipt-reading-control"]'), null, "the switch row belongs to the upload panel");
+  assert.ok(page.toggle() === null, "no switch");
+  assert.ok(page.host.querySelector('[data-testid="receipt-reading-control"]') === null, "the switch row belongs to the upload panel");
   assert.equal(notice.textContent?.includes(WORDS), false);
-  assert.deepEqual([...notice.querySelectorAll("button")], [page.turnOn()], "the button is the notice's only control");
+  assert.ok(notice.querySelectorAll("button").length === 1 && notice.querySelector("button") === page.turnOn(), "the button is the notice's only control");
 });
 
 test("reading on, or a setting the server did not answer, shows no notice", async () => {
   for (const read of [{ enabled: true }, null]) {
     const page = await mount(read);
-    assert.equal(page.notice(), null);
-    assert.equal(page.turnOn(), null);
-    assert.equal(page.toggle(), null);
+    assert.ok(page.notice() === null);
+    assert.ok(page.turnOn() === null);
+    assert.ok(page.toggle() === null);
     await cleanups.pop()!();
   }
 });
@@ -98,14 +98,14 @@ test("the first turn-on confirms the server disclosure in a modal and waits for 
   assert.equal(dialog.querySelector("p")?.textContent, WORDS);
   const [cancel, confirm] = dialog.querySelectorAll("button");
   assert.deepEqual([cancel.textContent, confirm.textContent], ["Cancelar", "Confirmar"]);
-  assert.equal(document.activeElement, cancel);
+  assert.ok(document.activeElement === cancel);
   await page.click(confirm);
   assert.ok(confirm.disabled && cancel.disabled);
   assert.equal(confirm.getAttribute("aria-busy"), "true");
   assert.deepEqual(page.sent, [{ enabled: true, token: "f".repeat(64), version: 3 }]);
   await act(async () => finish());
-  assert.equal(page.notice(), null);
-  assert.equal(page.dialog(), null);
+  assert.ok(page.notice() === null);
+  assert.ok(page.dialog() === null);
 });
 
 test("cancel, Escape and the scrim close first-time consent and restore focus without saving", async () => {
@@ -119,8 +119,8 @@ test("cancel, Escape and the scrim close first-time consent and restore focus wi
     } else {
       await page.click(action === "cancel" ? dialog.querySelector("button") : dialog.parentElement!.querySelector("button[tabindex='-1']"));
     }
-    assert.equal(page.dialog(), null, action);
-    assert.equal(document.activeElement, opener, action);
+    assert.ok(page.dialog() === null, action);
+    assert.ok(document.activeElement === opener, action);
     assert.deepEqual(page.sent, []);
   }
 });
@@ -138,13 +138,13 @@ test("a failed first consent offers retry inside the dark dialog", async () => {
     const confirm = dialog.querySelector<HTMLButtonElement>('[data-testid="confirm-dialog-confirm"]')!;
     await page.click(confirm);
     assert.match(dialog.querySelector('[role="alert"]')?.textContent ?? "", /No se pudo actualizar/);
-    assert.equal(page.notice()?.querySelector('[role="alert"]'), null);
+    assert.ok(page.notice()?.querySelector('[role="alert"]') === null);
     assert.equal(confirm.textContent, "Reintentar");
     refuse = false;
     await page.click(confirm);
     assert.deepEqual(page.sent.map((call) => call.enabled), [true, true]);
-    assert.equal(page.dialog(), null);
-    assert.equal(page.notice(), null);
+    assert.ok(page.dialog() === null);
+    assert.ok(page.notice() === null);
   } finally { document.documentElement.classList.remove("dark"); }
 });
 
@@ -153,22 +153,22 @@ test("a Business that accepted before turns reading on in place, with no paragra
   await page.click(page.turnOn());
   assert.deepEqual(page.sent, [{ enabled: true, token: "e".repeat(64), version: 3 }], "the same server call and token as the first time");
   assert.equal(page.host.textContent?.includes(WORDS), false);
-  assert.equal(page.dialog(), null);
-  assert.equal(page.notice(), null);
+  assert.ok(page.dialog() === null);
+  assert.ok(page.notice() === null);
 });
 
 test("a turn-on the server refuses keeps the notice, off, with the error and a retry", async () => {
   let refuse = true;
   const page = await mount({ enabled: false, consented_at: "2026-11-01T12:00:00Z" }, "notice", async () => { if (refuse) throw new Error("refused"); });
   await page.click(page.turnOn());
-  assert.equal(page.dialog(), null);
+  assert.ok(page.dialog() === null);
   assert.equal(page.turnOn()?.disabled, false, "the button is ready again");
   const alert = page.notice()!.querySelector('[role="alert"]')!;
   assert.match(alert.textContent ?? "", /No se pudo actualizar la lectura de documentos\./);
   refuse = false;
   await page.click(alert.querySelector("button"));
   assert.deepEqual(page.sent.map((call) => call.enabled), [true, true]);
-  assert.equal(page.notice(), null);
+  assert.ok(page.notice() === null);
 });
 
 test("someone who cannot change the setting sees the notice say who can, with no button to press", async () => {

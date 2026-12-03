@@ -119,7 +119,7 @@ describe("adding records follows the server's prepare capability", () => {
     assert.ok(step);
     await page.act(async () => step.click());
     await page.act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
-    assert.equal(document.querySelector('[data-testid="home-setup-panel"]'), null, "the step closes the setup dossier");
+    assert.ok(document.querySelector('[data-testid="home-setup-panel"]') === null, "the step closes the setup dossier");
     assert.ok([...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.startsWith("Agregar")), "the first-document step opens Agregar's upload");
   });
 
@@ -142,7 +142,7 @@ describe("adding records follows the server's prepare capability", () => {
     const page = await mount(GRANTS.viewer);
     assert.equal(page.chosen()?.grant_id, "grant-viewer");
     for (const area of ["top-bar", "registros-bar", "bandeja"]) assert.equal(page.adds(area), 0, `${area} has no Agregar`);
-    assert.equal(page.host.querySelector('[data-testid="business-primary-review"]'), null, "a viewer is not asked to review");
+    assert.ok(page.host.querySelector('[data-testid="business-primary-review"]') === null, "a viewer is not asked to review");
     assert.equal(page.searchActions()?.includes("add"), false, "search offers no Agregar");
     assert.equal(page.searchActions()?.includes("copy_forward"), false, "search hands out no forwarding address");
     assert.deepEqual(page.rowCommands(), ["sin_comprobante"], "bank matching offers no Agregar");

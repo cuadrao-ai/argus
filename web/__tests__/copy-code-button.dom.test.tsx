@@ -72,7 +72,7 @@ describe("the copy button in a real DOM", () => {
     assert.equal(first.getAttribute("data-presses"), "1");
     await page.click();
     const second = page.status();
-    assert.notEqual(first, second);
+    assert.ok(first !== second);
     assert.equal(second.getAttribute("data-presses"), "2");
     assert.equal(second.textContent, "Copiado");
     assert.equal(page.button.getAttribute("data-state"), "copied");
@@ -83,7 +83,7 @@ describe("the copy button in a real DOM", () => {
     const page = await mount({ clipboard: false, execCommand: false });
     await page.click();
     assert.equal(page.button.getAttribute("data-state"), "failed");
-    assert.equal(page.host.querySelector('[data-icon="check"]'), null);
+    assert.ok(page.host.querySelector('[data-icon="check"]') === null);
     assert.ok(page.host.querySelector('[data-icon="copy"]'));
     assert.equal(page.status().textContent, "No se pudo copiar. Selecciona el texto para copiarlo.");
     await page.act(async () => page.root.unmount());

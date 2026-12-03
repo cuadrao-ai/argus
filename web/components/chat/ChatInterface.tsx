@@ -1,6 +1,5 @@
 "use client";
 
-import {SavedIdentityMark} from "@/components/identity/IdentityMark";
 import { Avatar } from "@/components/ui/Avatar";
 import { BANNER_HEIGHT_PX, ConnectionBanner, useOnline } from "@/components/ui/ConnectionBanner";
 import { useCallback, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -53,10 +52,12 @@ import {
   type BacktestRun, type BacktestJobResponse,
   type SearchConversationItem,
 } from "@/lib/argus-api";
-import { endSessionKeepingSurface, type LogoutOptions } from "@/lib/account-deletion-api";
+import { activeProfilePhoto } from "@/lib/account-types";
+import { profileAvatarName } from "@/lib/account-profile";
+import type { LogoutOptions } from "@/lib/account-deletion-api";
 import type { KeyboardDeleteRequest } from "@/lib/keyboard-shortcuts";
 import { commitShellLanguage } from "@/lib/language-features";
-import { isLeavingSession, leaveSession } from "@/lib/logout-flow";
+import { leaveSession } from "@/lib/logout-flow";
 import { createSessionRecovery } from "@/lib/session-recovery";
 import { SessionRecoveryScreen } from "@/components/status/SessionRecoveryScreen";
 import { SessionRecoveryContext, useSessionRecoveryState } from "@/components/status/session-recovery-context";
@@ -264,7 +265,6 @@ function StandaloneChatInterface() {
   const state = useSessionRecoveryState(recovery, true);
   if (state.kind === "pending") return <ChatStartup />;
   if (state.kind !== "same-owner") {
-    if (isLeavingSession()) return null;
     return <SessionRecoveryScreen state={state.kind} busy={state.busy} onRetry={recovery.retry} continueDisabled={state.kind === "different-owner" && !state.canContinue} onContinue={() => recovery.continueTo(() => window.location.assign(signedInHomePath()))} />;
   }
   return <SessionRecoveryContext.Provider value={recovery}>
@@ -1692,23 +1692,19 @@ function ChatInterfaceContent() {
   // ── Action routing ─────────────────────────────────────────────────────────
 
   const handleLogout = async (options: LogoutOptions = {}) => {
-    if (options.afterAccountDeletion) return endSessionKeepingSurface(accountBoundary);
     await leaveSession({
       boundary: accountBoundary,
       currentUserId: account?.user.id ?? null,
-      signOut: () => (options.sessionEnded ? Promise.resolve(null) : logoutFromApi()),
+      signOut: logoutFromApi,
       clearLocalState: () => {
         requestSessions.synchronizeAccountScope(null);
         dailyCap.clear();
-        setAccount(null);
         transcriptSessionCache.clearAuthenticatedState();
-        resetToEmptyChatSurface();
-        clearHistory();
+        clearActiveConversationPointer();
       },
       navigate: (href) => { window.location.href = href; },
-      onFailed: () => showToast(t("settings.logout_error", "We couldn’t sign out this browser. Try again."), "error"),
       businessBuild: true,
-      accountDeleted: Boolean(options.sessionEnded),
+      accountDeleted: options.accountDeleted,
     });
   };
 
@@ -2049,6 +2045,7 @@ function ChatInterfaceContent() {
     return <ChatStartup business={workspace?.id === "business"} />;
   }
 
+  const profilePhoto = activeProfilePhoto(account?.user);
   return (
     <ConversationActivityPresentationProvider
       selectPresentation={conversationActivity.selectPresentation}
@@ -2119,7 +2116,7 @@ function ChatInterfaceContent() {
         showSearch={!(workspace?.headerSearch && !mobileShell.isBelowTablet)}
         shortcutHintsSuppressed={searchOverlayOpen}
         canManageConversation={canManageConversation}
-        primaryNav={workspace?.sidebarNav(shellBridge)} headerSlot={workspace?.sidebarHeader?.(shellBridge)} headerMark={workspace?.sidebarMark?.(shellBridge)} profileAvatar={workspace?.id === "business" ? <SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={40} testId="header-avatar"/>}/> : undefined} footerActions={workspace?.sidebarFooter(shellBridge)} profileSlot={workspace?.profileInHeader && !mobileShell.isBelowTablet ? profileSlot : undefined}
+        primaryNav={workspace?.sidebarNav(shellBridge)} headerSlot={workspace?.sidebarHeader?.(shellBridge)} headerMark={workspace?.sidebarMark?.(shellBridge)} profileAvatar={workspace?.id === "business" ? <Avatar key={profilePhoto} name={profileAvatarName(account?.user)} src={profilePhoto} version={account?.user.photo_version} theme={account?.user.avatar_theme} size={40} testId="header-avatar"/> : undefined} footerActions={workspace?.sidebarFooter(shellBridge)} profileSlot={workspace?.profileInHeader && !mobileShell.isBelowTablet ? profileSlot : undefined}
       />
       </SidebarShell>
 
@@ -2231,7 +2228,7 @@ function ChatInterfaceContent() {
                   memoryChrome={memoryChrome}
                 />
               ) : null}
-              {layout.businessPhone ? <BusinessPhoneAccount avatar={<SavedIdentityMark scope={account?.user.id?`person:${account.user.id}`:""} name={greetingName??undefined} size={32} fallback={<Avatar name={greetingName} theme={account?.user.avatar_theme} size={32}/>}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} heldFilesRequest={heldFilesRequest} /> : null}
+              {layout.businessPhone ? <BusinessPhoneAccount avatar={<Avatar key={profilePhoto} name={profileAvatarName(account?.user)} src={profilePhoto} version={account?.user.photo_version} theme={account?.user.avatar_theme} size={32}/>} onLogout={(options) => { void handleLogout(options); }} onFeedback={(type) => setFeedbackState({ isOpen: true, type, context: { surface: "sidebar", conversation_id: conversationId } })} onHistoryMutated={refreshHistory} onProfileUpdated={onProfileUpdated} onOpenKeyboardShortcuts={() => keyboardShortcuts.setKeyboardShortcutsOpen(true)} settingsOpenRequest={keyboardShortcuts.settingsOpenRequest} heldFilesRequest={heldFilesRequest} /> : null}
               {workspace?.profileInHeader && !mobileShell.isBelowTablet ? <div ref={setProfileSlot} className="relative" /> : null}
             </div>
           </header>

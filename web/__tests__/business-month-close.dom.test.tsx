@@ -56,7 +56,7 @@ describe("month selection", () => {
     assert.equal(trigger.textContent, "Octubre 2026");
     assert.match(trigger.className, /text-\[18px\]/, "the month uses the card heading size");
     assert.match(trigger.className, /min-h-11/);
-    assert.equal(trigger.closest("h1, h2, h3, h4"), null, "the switcher is not a heading");
+    assert.ok(trigger.closest("h1, h2, h3, h4") === null, "the switcher is not a heading");
     assert.match(trigger.className, /font-medium/);
     assert.doesNotMatch(trigger.className, /font-bold|font-semibold/);
     assert.equal(host.querySelector('[data-testid="month-close-month-next"]')?.hasAttribute("disabled"), true);
@@ -74,7 +74,7 @@ describe("month selection", () => {
     assert.equal(picker?.getAttribute("role"), "listbox");
     const future = document.querySelector('[data-month="2026-11"]');
     const current = document.querySelector('[data-month="2026-10"]');
-    assert.equal(future, null);
+    assert.ok(future === null);
     assert.deepEqual(
       [...picker!.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => option.dataset.month),
       ["2026-08", "2026-09", "2026-10"],
@@ -88,8 +88,8 @@ describe("month selection", () => {
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
-    assert.equal(document.querySelector('[data-testid="month-close-month-picker"]'), null);
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.querySelector('[data-testid="month-close-month-picker"]') === null);
+    assert.ok(document.activeElement === trigger);
 
     await act(async () => {
       trigger.click();
@@ -104,8 +104,8 @@ describe("month selection", () => {
     });
     assert.equal(loads.includes("2026-09"), true);
     assert.equal(trigger.textContent, "Septiembre 2026");
-    assert.equal(document.querySelector('[data-testid="month-close-month-picker"]'), null);
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.querySelector('[data-testid="month-close-month-picker"]') === null);
+    assert.ok(document.activeElement === trigger);
     assert.equal(host.querySelector('[data-testid="month-close-month-next"]')?.hasAttribute("disabled"), false);
 
     await act(async () => root.unmount());
@@ -130,7 +130,7 @@ describe("month close layouts", () => {
     assert.equal(loading?.getAttribute("data-state"), "loading");
     assert.equal(loading?.getAttribute("aria-busy"), "true");
     assert.ok(host.querySelector('[data-testid="month-close-money-loading"]'));
-    assert.equal(host.querySelector('[data-testid="home-month-income"]'), null);
+    assert.ok(host.querySelector('[data-testid="home-month-income"]') === null);
     await act(async () => root.unmount());
     host.remove();
   });
@@ -150,7 +150,7 @@ describe("month close layouts", () => {
     assert.ok(host.querySelector('[data-testid="home-month-first-day"]'));
     assert.equal(host.querySelector('[data-testid="home-month-income"]')?.getAttribute("data-amount"), "0");
     const action = host.querySelector<HTMLButtonElement>('[data-testid="month-close-month"]')!;
-    assert.equal(host.querySelector('[data-testid="month-close-month-picker"]'), null);
+    assert.ok(host.querySelector('[data-testid="month-close-month-picker"]') === null);
     await act(async () => { action.click(); });
     assert.ok(document.body.querySelector('[data-testid="month-close-month-picker"]'), "Elegir mes opens the month picker");
     await act(async () => root.unmount());
@@ -162,9 +162,9 @@ describe("month close layouts", () => {
     const receivable = host.querySelector('[data-testid="month-close-receivable"]');
     const payable = host.querySelector('[data-testid="month-close-payable"]');
     const mark = host.querySelector('[data-testid="month-close-mark-cobrado"]');
-    assert.equal(mark, null, "Inicio has no one-tap settlement control");
-    assert.equal(host.querySelector('[data-testid="month-close-state-overdue"]'), null);
-    assert.equal(host.querySelector('[data-testid="month-close-state-matched"]'), null);
+    assert.ok(mark === null, "Inicio has no one-tap settlement control");
+    assert.ok(host.querySelector('[data-testid="month-close-state-overdue"]') === null);
+    assert.ok(host.querySelector('[data-testid="month-close-state-matched"]') === null);
 
     const farmacia = receivable?.querySelector('[data-document-id="inv-farmacia"]');
     assert.equal(farmacia?.getAttribute("data-overdue"), "true");
@@ -180,8 +180,8 @@ describe("month close layouts", () => {
     assert.ok(receivable?.querySelector('[data-document-id="inv-luna"]'), "a September invoice still pending stays in Por cobrar while October is open");
     assert.ok(payable?.querySelector('[data-document-id="rcpt-rosa"]'), "a September receipt still pending stays in Por pagar");
 
-    assert.equal(host.querySelector('[data-document-id="inv-colmado"]'), null);
-    assert.equal(host.querySelector('[data-document-id="rcpt-ferreteria"]'), null);
+    assert.ok(host.querySelector('[data-document-id="inv-colmado"]') === null);
+    assert.ok(host.querySelector('[data-document-id="rcpt-ferreteria"]') === null);
     await act(async () => root.unmount());
     host.remove();
   });
@@ -225,7 +225,7 @@ describe("month close layouts", () => {
     const order = [...host.querySelectorAll('[data-testid="month-close-receivable"], [data-testid="month-close-payable"], [data-testid="home-month"]')].map((node) => node.getAttribute("data-testid"));
     assert.deepEqual(order, ["home-month", "month-close-receivable", "month-close-payable"], "the month's figures, then what is pending from every month");
     assert.equal(column()?.querySelectorAll('[data-testid="month-close-row"]').length, 3);
-    assert.equal(column()?.querySelector('[data-document-id="e"]'), null);
+    assert.ok(column()?.querySelector('[data-document-id="e"]') === null);
     assert.equal(column()?.querySelector("h4")?.textContent, "Por cobrar");
     assert.equal(column()?.querySelector('[data-testid="month-close-receivable-total"]')?.textContent, "RD$ 500.00", "the total carries the currency, so a row is the number");
     assert.equal(column()?.querySelector('[data-document-id="a"] .cuadrao-amount')?.textContent, "100.00");
@@ -353,7 +353,7 @@ describe("Inicio ITBIS totals", () => {
       assert.match(host.querySelector('[data-testid="home-month"]')?.textContent ?? "", /ITBIS en compras/);
       assert.equal(host.querySelector('[data-testid="home-month-itbis-sales"]')?.getAttribute("data-amount"), charged);
       assert.equal(host.querySelector('[data-testid="home-month-itbis-purchases"]')?.getAttribute("data-amount"), paid);
-      assert.equal(host.querySelector('[data-testid="month-close-itbis"]'), null, "no balance card");
+      assert.ok(host.querySelector('[data-testid="month-close-itbis"]') === null, "no balance card");
       assert.doesNotMatch(host.querySelector('[data-testid="home-month"]')?.textContent ?? "", BALANCE);
       await act(async () => root.unmount());
       host.remove();
@@ -409,15 +409,15 @@ describe("a fully settled month", () => {
     }));
     const { act, host, root } = await renderMonthCloseView(client, now, null, { count: 0 });
     assert.match(host.querySelector('[data-testid="home-month-net"]')?.textContent ?? "", /RD\$ 3,000(?![.\d])/);
-    assert.equal(host.querySelector('[data-testid="month-close-close"]'), null, "there is no close action");
+    assert.ok(host.querySelector('[data-testid="month-close-close"]') === null, "there is no close action");
     assert.equal(host.textContent?.includes("Ya tienes todo para el 606 y el 607"), false, "no filing line");
     assert.match(host.querySelector('[data-testid="month-close-nothing-open"]')?.textContent ?? "", /Todo al día/);
-    assert.equal(host.querySelector('[data-testid="month-close-receivable"]'), null);
-    assert.equal(host.querySelector('[data-testid="month-close-payable"]'), null);
+    assert.ok(host.querySelector('[data-testid="month-close-receivable"]') === null);
+    assert.ok(host.querySelector('[data-testid="month-close-payable"]') === null);
     const order = [...host.querySelectorAll('[data-testid="month-close-nothing-open"], [data-testid="home-month"]')].map((node) => node.getAttribute("data-testid"));
     assert.deepEqual(order, ["home-month", "month-close-nothing-open"]);
     assert.match(host.querySelector('[data-testid="home-month-income"]')?.textContent ?? "", /RD\$ 4,000(?![.\d])/);
-    assert.equal(host.querySelector('[data-testid="month-close-empty"]'), null);
+    assert.ok(host.querySelector('[data-testid="month-close-empty"]') === null);
     assert.equal(host.textContent?.includes("Este mes no tiene documentos"), false);
     await act(async () => root.unmount());
     host.remove();

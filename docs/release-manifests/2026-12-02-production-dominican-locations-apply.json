@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-02-dominican-locations",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "53ca5b81d327d1be5b5de23699f6b917344df1b6",
+  "versions_sha256": "fbaa47189b4f4655203cb6a11821160fa9383c4fbfa92bea8662ff18d18ad8fd",
+  "issued_at": "2026-12-02T00:29:49Z",
+  "expires_at": "2026-12-03T00:29:49Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-02 applying the province migration to production before the deploy of promotion PR 2645 (\"I'm ready if you're ready\", answering \"Can I apply the migration to production now, and merge #2645 as soon as its CI is green?\"). Applies 20261201051200 (dominican_locations: one new reference table, row-level security on, select for service_role only, seeded with 32 provinces and 158 municipalities; additive, unused by the running build) to production lgdhvepyrzbnscqssgqq. Applied to staging 2026-12-01 under PR 2643."
+}

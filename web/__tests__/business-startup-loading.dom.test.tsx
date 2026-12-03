@@ -88,23 +88,23 @@ const accepted = { version: "test", accepted_at: "2026-10-23T00:00:00Z" };
 test("Business directory, consent, and profile share one visible loader node", async () => {
   const world = requests();
   const host = await mount();
-  expect(loader(host)).toBeNull();
+  expect(loader(host) === null).toBe(true);
   await wait(320);
   const indicator = loader(host);
   expect(indicator).not.toBeNull();
   expect(host.querySelectorAll('[role="status"]').length).toBe(1);
   await act(async () => world.directory.resolve({ spaces: [], closed_spaces: [] }));
   expect(world.calls.some(path => path.endsWith("/consent"))).toBe(true);
-  expect(loader(host)).toBe(indicator);
-  expect(host.querySelector('[data-layout="overview"]')).toBeNull();
+  expect(loader(host) === indicator).toBe(true);
+  expect(host.querySelector('[data-layout="overview"]') === null).toBe(true);
   await act(async () => world.consent.resolve(accepted));
   expect(world.calls).toContain("/mock-profile");
   expect(host.querySelector('[data-testid="profile-startup"]')?.closest("[hidden]")).not.toBeNull();
-  expect(loader(host)).toBe(indicator);
+  expect(loader(host) === indicator).toBe(true);
   expect(host.querySelectorAll('[role="status"]').length).toBe(1);
   await act(async () => world.profile.resolve());
   expect(host.querySelector('[data-testid="startup-home"]')).not.toBeNull();
-  expect(loader(host)).toBeNull();
+  expect(loader(host) === null).toBe(true);
 });
 
 test("short individual stages share the initial delay", async () => {
@@ -112,7 +112,7 @@ test("short individual stages share the initial delay", async () => {
   const host = await mount();
   await wait(170);
   await act(async () => world.directory.resolve({ spaces: [], closed_spaces: [] }));
-  expect(loader(host)).toBeNull();
+  expect(loader(host) === null).toBe(true);
   await wait(160);
   expect(loader(host)).not.toBeNull();
 });
@@ -124,10 +124,10 @@ test("a fast complete startup never displays an indicator", async () => {
   world.profile.resolve();
   const host = await mount();
   expect(host.querySelector('[data-testid="startup-home"]')).not.toBeNull();
-  expect(loader(host)).toBeNull();
+  expect(loader(host) === null).toBe(true);
   await wait(320);
-  expect(loader(host)).toBeNull();
-  expect(host.querySelector('[role="status"]')).toBeNull();
+  expect(loader(host) === null).toBe(true);
+  expect(host.querySelector('[role="status"]') === null).toBe(true);
 });
 
 test("a consent decision immediately replaces a visible loader", async () => {
@@ -138,7 +138,7 @@ test("a consent decision immediately replaces a visible loader", async () => {
   expect(loader(host)).not.toBeNull();
   await act(async () => world.consent.resolve({ version: "test", accepted_at: null }));
   expect(host.querySelector('[data-testid="business-consent-screen"]')).not.toBeNull();
-  expect(loader(host)).toBeNull();
+  expect(loader(host) === null).toBe(true);
   expect(world.calls).not.toContain("/mock-profile");
 });
 
@@ -150,5 +150,5 @@ test("a directory failure immediately replaces a visible loader", async () => {
   expect(loader(host)).not.toBeNull();
   await act(async () => response.resolve(Response.json({ detail: "unavailable" }, { status: 503 })));
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(spanish.business.lifecycle.errors.discovery);
-  expect(loader(host)).toBeNull();
+  expect(loader(host) === null).toBe(true);
 });

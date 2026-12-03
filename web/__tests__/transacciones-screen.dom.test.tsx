@@ -188,7 +188,7 @@ describe("the gate", () => {
     await chooseRecordKind(page, "venta");
     await page.settle(() => page.records().some((node) => node.dataset.kind === "venta"), "the ventas");
     assert.ok(page.records().every((node) => node.dataset.kind === "venta"), "the ventas come from the expenses read with kind=income");
-    for (const absent of ["transacciones-segments", "transacciones-run", "transacciones-grid"]) assert.equal(document.querySelector(`[data-testid="${absent}"]`), null, `${absent} stays behind the flag`);
+    for (const absent of ["transacciones-segments", "transacciones-run", "transacciones-grid"]) assert.ok(document.querySelector(`[data-testid="${absent}"]`) === null, `${absent} stays behind the flag`);
     assert.doesNotMatch(page.body(), /Banco al día|Por igualar|Igualadas|¿Este\?|Igualar sugerencias/);
     const summary = document.querySelector<HTMLElement>('[data-testid="transacciones-summary"]')!;
     assert.deepEqual([...summary.querySelectorAll("[data-total]")].map((cell) => cell.getAttribute("data-total")), ["entradas", "salidas"]);
@@ -228,8 +228,8 @@ describe("the gate", () => {
       const allResults = resultSummary();
       assert.equal(allResults, null, "Total has no subcard");
       assert.doesNotMatch(allResults ?? "", /0 por revisar/);
-      assert.equal(document.querySelector('th[data-col="funding"]'), null);
-      assert.equal(document.querySelector('th[data-col="detail"]'), null);
+      assert.ok(document.querySelector('th[data-col="funding"]') === null);
+      assert.ok(document.querySelector('th[data-col="detail"]') === null);
       assert.equal(document.querySelector('th[data-col="gross_amount"]')?.textContent, "Total");
       assert.match(page.records()[0].querySelector('[data-col="stage"]')!.textContent ?? "", /Estado no disponible/);
       await page.click(document.querySelector('button[aria-label="Página siguiente"]'));
@@ -243,8 +243,8 @@ describe("the gate", () => {
       await page.click([...document.querySelectorAll('button[role="radio"]')].find((node) => node.textContent === "Columnas")!);
       assert.ok(document.querySelector('[role="dialog"] [role="radiogroup"]'));
       assert.ok(document.querySelector('[role="dialog"] section[aria-label="Columnas"]'));
-      assert.equal(document.querySelector('[role="dialog"] [role="tabpanel"]'), null);
-      assert.equal(document.querySelector('th[data-col="payment_form"]'), null, "Forma de pago starts hidden");
+      assert.ok(document.querySelector('[role="dialog"] [role="tabpanel"]') === null);
+      assert.ok(document.querySelector('th[data-col="payment_form"]') === null, "Forma de pago starts hidden");
       await page.click(document.querySelector('[data-column-setting="payment_form"] label'));
       assert.equal(document.querySelector('th[data-col="payment_form"]')?.textContent, "Forma de pago");
       assert.ok(page.records()[0].querySelector('[data-col="payment_form"]'), "every row gets the Forma de pago cell");
@@ -253,13 +253,13 @@ describe("the gate", () => {
       assert.equal(document.querySelector('th[data-col="expense_type"]')?.textContent, "Tipo de gasto", "Tipo de gasto starts shown");
       assert.ok(page.records()[0].querySelector('[data-col="expense_type"]'));
       await page.click(category);
-      assert.equal(document.querySelector('th[data-col="expense_type"]'), null);
-      assert.equal(page.records()[0].querySelector('[data-col="expense_type"]'), null);
+      assert.ok(document.querySelector('th[data-col="expense_type"]') === null);
+      assert.ok(page.records()[0].querySelector('[data-col="expense_type"]') === null);
       assert.equal(document.querySelectorAll('colgroup col').length, 6);
       await page.click(category); assert.equal(document.querySelectorAll('colgroup col').length, 7);
       for (const setting of document.querySelectorAll("[data-column-setting]")) assert.ok(setting.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled === false && setting.querySelector("button[draggable]") && !/Siempre visible/.test(setting.textContent ?? ""), "no column is locked by name");
       const categoryGrip = document.querySelector('[data-column-setting="expense_type"] button[draggable]')!;
-      assert.equal(categoryGrip.closest("label"), null, "reorder grip is separate from the checkbox label");
+      assert.ok(categoryGrip.closest("label") === null, "reorder grip is separate from the checkbox label");
       await page.click(categoryGrip);
       assert.equal((category.querySelector("input") as HTMLInputElement).checked, true, "grip click does not toggle visibility");
       const drag = async (target: string, name = "Adjunto") => {
@@ -286,7 +286,7 @@ describe("the gate", () => {
       assert.equal(document.querySelector('th[data-col="attachment"]')?.getAttribute("data-pinned"), "top right");
       const grip = document.querySelector<HTMLButtonElement>('button[aria-label="Mover Total"]')!;
       await page.act(async () => { grip.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
-      assert.equal(document.activeElement, grip, "pointer press focuses the handle for keyboard pickup");
+      assert.ok(document.activeElement === grip, "pointer press focuses the handle for keyboard pickup");
       const key = (key: string, repeat = false) => page.act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true })); });
       await key(" ");
       assert.equal(grip.getAttribute("aria-pressed"), "true");
@@ -297,13 +297,13 @@ describe("the gate", () => {
       assert.deepEqual([...document.querySelectorAll('thead th')].map((node) => node.getAttribute("data-col")).slice(0, 5), ["counterparty_id", "date", "expense_type", "net_amount", "gross_amount"]);
       await key("Escape");
       assert.ok(document.querySelector('[role="dialog"]'), "Escape restores grabbed order before dismissing");
-      assert.equal(document.querySelector('[data-picked-up="true"]'), null);
+      assert.ok(document.querySelector('[data-picked-up="true"]') === null);
       assert.deepEqual([...document.querySelectorAll('thead th')].map((node) => node.getAttribute("data-col")).slice(0, 5), ["counterparty_id", "date", "expense_type", "net_amount", "itbis_amount"]);
       await key(" "); await key("ArrowUp"); await key(" "); await key("Escape");
-      assert.equal(document.querySelector('[role="dialog"]'), null);
+      assert.ok(document.querySelector('[role="dialog"]') === null);
       assert.deepEqual([...page.records()[0].querySelectorAll('td')].map((node) => node.getAttribute("data-col")).slice(0, 5), ["counterparty_id", "date", "expense_type", "net_amount", "gross_amount"]);
       const clickText = (text: string) => page.click([...document.querySelectorAll("button")].find((node) => node.textContent === text)!);
-      assert.equal(document.querySelector('[data-testid="records-results-summary"]'), null);
+      assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null);
       await clickText("Vistas"); await clickText("Guardar vista actual");
       const name = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
       await page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Mi tabla"); name.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -313,7 +313,7 @@ describe("the gate", () => {
       await page.click(document.querySelector('button[aria-label="Vistas: Mi tabla"]')); await page.click([...document.querySelectorAll('[role="dialog"] button')].find((node) => node.textContent === "Mi tabla")!);
       assert.equal(document.querySelector<HTMLElement>('[data-testid="transacciones-records"]')!.dataset.density, "compacto"); assert.ok(document.querySelector('th[data-col="attachment"]'), "the saved view shows Adjunto again after Restore hid it");
       assert.equal(document.querySelectorAll('thead th')[4].getAttribute("data-col"), "gross_amount");
-      assert.equal(document.querySelector('[data-testid="records-results-summary"]'), null);
+      assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null);
       await page.click(document.querySelector('button[aria-label="Página siguiente"]'));
       assert.equal(footer().dataset.page, "2");
       await page.click(document.querySelector('th[data-col="date"] button'));
@@ -353,23 +353,23 @@ describe("the gate", () => {
       const page = await mount({ enabled: false, transacciones: await recordsOf(items, {}, items) });
       const summary = () => document.querySelector('[data-testid="records-results-summary"]');
       await page.settle(() => page.records().length === 2, "purchase scope summary");
-      assert.equal(summary(), null, "Total has no subcard");
+      assert.ok(summary() === null, "Total has no subcard");
       assert.deepEqual([...document.querySelectorAll('th')].map((node) => node.getAttribute("data-col")), ["counterparty_id", "date", "expense_type", "net_amount", "itbis_amount", "gross_amount", "stage"]);
       const amount = page.records().find((row) => row.dataset.kind === "gasto")!.querySelector('[data-col="gross_amount"]')!;
       assert.equal(amount.textContent, "2,100.00");
-      assert.equal(amount.parentElement!.querySelector('[data-col="moneda"]'), null);
+      assert.ok(amount.parentElement!.querySelector('[data-col="moneda"]') === null);
       assert.ok(amount.querySelector(".cuadrao-amount"), "document amount respects privacy masking");
-      assert.equal(page.records()[0].querySelector('[data-col="detail"]'), null);
+      assert.ok(page.records()[0].querySelector('[data-col="detail"]') === null);
       await chooseRecordKind(page, "gasto");
       assert.equal(page.records().length, 2);
-      assert.equal(summary(), null, "family filter reveals no subcards");
+      assert.ok(summary() === null, "family filter reveals no subcards");
       const total = document.querySelector('[data-overview-card="total"]')!;
       assert.equal(total.tagName, "DIV");
-      assert.equal(total.querySelector("button, [aria-expanded], [aria-controls]"), null);
+      assert.ok(total.querySelector("button, [aria-expanded], [aria-controls]") === null);
       assert.deepEqual([...total.querySelectorAll(".cuadrao-amount")].map((node) => node.getAttribute("aria-label")), ["DOP 1,779.66"]);
       assert.doesNotMatch(total.textContent!, /3,350|1,250|Pagado|Por pagar|Cobrado|Por cobrar/);
       await page.click(total);
-      assert.equal(summary(), null);
+      assert.ok(summary() === null);
       const input = document.querySelector<HTMLInputElement>('[data-testid="records-toolbar"] input')!;
       await page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Estación"); input.dispatchEvent(new Event("input", { bubbles: true })); });
       assert.equal(page.records().length, 1);
@@ -377,8 +377,8 @@ describe("the gate", () => {
       await chooseRecordKind(page, "venta");
       assert.equal(page.records().length, 1);
       assert.ok(page.records().every((row) => row.dataset.kind === "venta"));
-      assert.equal(summary(), null, "changing type keeps Total static");
-      assert.equal(total.querySelector("button"), null);
+      assert.ok(summary() === null, "changing type keeps Total static");
+      assert.ok(total.querySelector("button") === null);
       await page.unmount();
     } finally { for (const [key, value] of Object.entries(env)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
   });
@@ -395,7 +395,7 @@ describe("the gate", () => {
       await page.settle(() => Boolean(document.querySelector('[role="dialog"]')), "record sheet");
       assert.ok(document.querySelector('[data-testid="records-page-preview"]'));
       await page.settle(() => Boolean(document.querySelector('[role="dialog"] [data-testid="business-record-review"]')), "the dossier in the sheet");
-      assert.equal(document.querySelector('[data-testid="loaded-record-glance"]'), null, "the sheet holds the dossier, not a row glance");
+      assert.ok(document.querySelector('[data-testid="loaded-record-glance"]') === null, "the sheet holds the dossier, not a row glance");
       assert.ok(page.records().some((item) => item.dataset.recordKey === key));
       await page.click(document.querySelector('[role="dialog"] button[aria-label="Cerrar"]'));
       await page.settle(() => !document.querySelector('[role="dialog"]'), "sheet closed");
@@ -416,15 +416,15 @@ describe("the gate", () => {
     assert.equal(document.querySelector('[data-testid="transacciones-summary"]')!.textContent, summary);
     assert.match(page.body(), /Resumen del período/);
     assert.equal(document.querySelector('[data-testid="records-count"]')?.textContent, `${page.records().length} registros`);
-    assert.equal([...toolbar.querySelectorAll("button")].find((button) => button.textContent?.includes("Limpiar filtros")), undefined);
+    assert.ok([...toolbar.querySelectorAll("button")].find((button) => button.textContent?.includes("Limpiar filtros")) === undefined);
     await chooseRecordKind(page, "gasto");
     assert.equal(page.records().length, total);
     const period = [...toolbar.querySelectorAll("button")].find((button) => button.getAttribute("aria-label")?.startsWith("Período:") || button.getAttribute("aria-label")?.startsWith("Periodo:"))!;
     await page.click(period);
     assert.ok(toolbar.querySelector('[role="dialog"]'));
     await page.key(document.activeElement!, "Escape");
-    assert.equal(toolbar.querySelector('[role="dialog"]'), null);
-    assert.equal(document.activeElement, period);
+    assert.ok(toolbar.querySelector('[role="dialog"]') === null);
+    assert.ok(document.activeElement === period);
   });
 
   test("search keeps same-id purchases and sales distinct on desktop and phone", async () => {
@@ -486,10 +486,10 @@ describe("the gate", () => {
     await page.settle(() => empty() !== null, "the purchase empty state");
     assert.equal(empty()?.querySelector("h3")?.textContent, "No hay compras en esta selección");
     assert.equal(empty()?.querySelector("img")?.getAttribute("src"), "/brand/records-document.webp");
-    assert.equal(empty()?.querySelector("button"), null);
+    assert.ok(empty()?.querySelector("button") === null);
     await chooseRecordKind(page, "venta");
     assert.equal(empty()?.querySelector("h3")?.textContent, "No hay ventas en esta selección");
-    assert.equal(empty()?.querySelector("button"), null);
+    assert.ok(empty()?.querySelector("button") === null);
     assert.equal(document.querySelector('[data-testid="transacciones-summary"] [data-total="salidas"] dd')?.textContent, "-Sin dato", "no row names a currency, so the zero is not shown as pesos");
   });
 
@@ -502,7 +502,7 @@ describe("the gate", () => {
     await page.settle(() => page.records().length === 2, "the saved records");
     assert.match(document.querySelector('[data-testid="transacciones-summary"] [data-total="salidas"]')?.textContent ?? "", /RD\$\s?860\.00/);
     assert.ok(document.querySelector('[data-record-id="exp-2"]'), "the personal gasto stays listed");
-    assert.equal(document.querySelector("[data-record-id] [data-mark]"), null, "no row draws a chip");
+    assert.ok(document.querySelector("[data-record-id] [data-mark]") === null, "no row draws a chip");
   });
 
   test("with igualar on and no statement imported yet, the saved records list in records mode", async () => {
@@ -511,7 +511,7 @@ describe("the gate", () => {
     const saved = await recordsOf([{ id: "exp-1", merchant: "Colmado Don Pepe", amount: "860.00", currency: "DOP", category_id: null, account_id: null, occurred_on: "2026-10-04", receipt_id: null }], { totals: [{ currency: "DOP", amount: "860.00", count: 1 }] });
     const page = await mount({ transacciones: createBankTransaccionesSource(createSampleBankServer({ noStatement: true }), saved) });
     await page.settle(() => page.records().length === 1, "the saved records");
-    assert.equal(document.querySelector('[data-testid="transacciones-segments"]'), null);
+    assert.ok(document.querySelector('[data-testid="transacciones-segments"]') === null);
     assert.equal(document.querySelector('[data-testid="transacciones-summary"]')?.getAttribute("data-mode"), "records");
   });
 
@@ -533,11 +533,11 @@ describe("the gate", () => {
     const off = await mount({ view: null, porIgualarCount: null });
     await off.settle(() => off.host.querySelector('[data-testid="business-sidebar-nav"]') !== null, "the rail");
     await off.act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
-    assert.equal(off.host.querySelector('[data-testid="business-igualar-count"]'), null);
+    assert.ok(off.host.querySelector('[data-testid="business-igualar-count"]') === null);
     await off.unmount();
     const flagOff = await mount({ enabled: false, view: null, porIgualarCount: 4 });
     await flagOff.act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
-    assert.equal(flagOff.host.querySelector('[data-testid="business-igualar-count"]'), null, "no count beside a screen with no Por igualar");
+    assert.ok(flagOff.host.querySelector('[data-testid="business-igualar-count"]') === null, "no count beside a screen with no Por igualar");
   });
 
   test("a phone's tabs read Transacciones too", async () => {
@@ -669,11 +669,11 @@ describe("Transacciones table", () => {
     profile.stored = "compacto";
     const page = await mount({ width: 390 });
     await page.ready();
-    assert.equal(page.grid(), null, "no table on a phone");
+    assert.ok(page.grid() === null, "no table on a phone");
     const row = page.row("mv-ferreteria")!;
     assert.match(row.className, /min-h-16/);
     assert.ok(row.querySelector('[data-testid="row-kebab"]'));
-    assert.equal(document.querySelector('[data-testid="transacciones-view-options"]'), null);
+    assert.ok(document.querySelector('[data-testid="transacciones-view-options"]') === null);
   });
 
   test("Cargar más reads the next page and keeps the rows shown; a cursor the server no longer takes says the list changed", async () => {
@@ -756,7 +756,7 @@ describe("Transacciones currency", () => {
     const page = await mount({ transacciones: older, businessCurrency: "DOP" });
     await page.ready();
     assert.equal(document.querySelector('[data-testid="transacciones-summary"] [data-total="igualadas"] dd')?.textContent, "-Sin dato");
-    assert.equal(menu(), null, "a server that does not follow a currency offers no menu");
+    assert.ok(menu() === null, "a server that does not follow a currency offers no menu");
   });
 
   test("the other-currencies line names what the table leaves out and switches to it; nothing renders when nothing is left out", async () => {
@@ -779,8 +779,8 @@ describe("Transacciones currency", () => {
     (await import("@/lib/business-currency-view")).resetCurrencyViews();
     const one = await mount({ transacciones: single, businessCurrency: "DOP" });
     await one.ready();
-    assert.equal(document.querySelector('[data-testid="transacciones-other-currencies"]'), null, "an empty list renders nothing");
-    assert.equal(menu(), null, "one currency, no menu");
+    assert.ok(document.querySelector('[data-testid="transacciones-other-currencies"]') === null, "an empty list renders nothing");
+    assert.ok(menu() === null, "one currency, no menu");
   });
 
   test("records mode lists the server's ventas beside the gastos, each in its own currency, and Entradas stays unknown: no total is made on the web", async () => {
@@ -871,7 +871,7 @@ describe("Transacciones decisions", () => {
     await page.click(page.segment("igualadas"));
     await page.settle(() => page.row("mv-colmado")?.dataset.state === "no_lleva", "the row in Igualadas");
     assert.match(page.row("mv-colmado")!.textContent ?? "", /Compra informal/);
-    assert.equal(document.querySelector('[data-testid="transacciones-tray"]'), null, "the tray left with its row and does not reopen on another segment");
+    assert.ok(document.querySelector('[data-testid="transacciones-tray"]') === null, "the tray left with its row and does not reopen on another segment");
     assert.match(page.row("mv-colmado")!.querySelector('[data-col="attachment"]')?.textContent ?? "", /No lleva comprobante/, "the proof cell is never empty");
     await page.click(toastButtons().find((button) => button.textContent === "Deshacer")!);
     await page.settle(() => page.row("mv-colmado") === null, "the reason taken back");
@@ -937,7 +937,7 @@ describe("Transacciones keyboard and buttons", () => {
     const row = page.row("mv-ferreteria")!;
     await page.act(async () => row.focus());
     await page.key(row, "ArrowDown");
-    assert.equal(document.activeElement, page.row("mv-repuestos"), "the arrow moves to the next row");
+    assert.ok(document.activeElement === page.row("mv-repuestos"), "the arrow moves to the next row");
     await page.key(page.row("mv-repuestos")!, "ArrowUp");
     await page.key(page.row("mv-ferreteria")!, "i");
     await page.settle(() => page.body().includes("Igualada: Ferretería La Esquina SRL"), "the keyed igualar");
@@ -1014,9 +1014,9 @@ for (const language of ["es-419", "en"] as const) test(`shared currency filter u
     const footer = () => document.querySelector<HTMLElement>('[data-testid="records-pagination"]')!;
     assert.match(footer().textContent ?? "", es ? /1–1 de 1/ : /1–1 of 1/);
     assert.equal(footer().dataset.page, "1");
-    assert.equal(document.querySelector('[data-testid="records-results-summary"]'), null, "currency alone does not create a mixed summary");
+    assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null, "currency alone does not create a mixed summary");
     const removeCurrency = es ? "Quitar filtro Moneda" : "Remove filter Currency";
-    assert.equal(document.querySelector(`button[aria-label="${removeCurrency}"]`), null);
+    assert.ok(document.querySelector(`button[aria-label="${removeCurrency}"]`) === null);
     assert.ok(document.querySelector(`button[aria-label="${es ? "Moneda" : "Currency"}: USD"]`));
     const query = document.querySelector<HTMLInputElement>('[data-testid="records-toolbar"] input[type="search"]')!;
     const typeSearch = (value: string) => page.act(async () => {
@@ -1116,7 +1116,7 @@ for (const width of [1440, 390]) test(`fixture overview shows sample purchases a
     await page.click(fiscal);
     assert.equal(page.records().length, 2);
     assert.equal(fiscal.getAttribute("aria-pressed"), "false");
-    assert.equal(document.querySelector('button[aria-label="Quitar filtro Estado"]'), null);
+    assert.ok(document.querySelector('button[aria-label="Quitar filtro Estado"]') === null);
     assert.equal(document.querySelector('[data-testid="records-count"]')?.textContent, "1–2 de 2 registros");
     assert.equal(overview.querySelector('[data-overview-card="quantity"] .font-display')?.textContent, "2");
     await page.unmount();
@@ -1152,7 +1152,7 @@ test("local header and phone sorts share preference state, reset pages and resto
     assert.equal(page.records()[0].dataset.recordId, "sort-29");
     const surface = document.querySelector<HTMLElement>('[data-testid="records-page-preview"] > div')!;
     await page.act(async () => { surface.style.setProperty("--records-narrow", "1"); window.dispatchEvent(new Event("resize")); });
-    assert.equal(document.querySelector('th[data-col="counterparty"]'), null);
+    assert.ok(document.querySelector('th[data-col="counterparty"]') === null);
     await clickText("Emisor: Z–A"); await clickText("Monto: menor primero");
     assert.equal(page.records()[0].dataset.recordId, "sort-0");
     await page.act(async () => { surface.style.setProperty("--records-narrow", "0"); window.dispatchEvent(new Event("resize")); });
@@ -1183,7 +1183,7 @@ test("amount sort stays available when changing the single currency", async () =
     assert.equal(page.records().length, 2);
     assert.equal(page.records()[0].dataset.recordId, "usd-large");
     assert.equal(document.querySelector('th[data-col="gross_amount"]')?.getAttribute("aria-sort"), "descending");
-    assert.equal(document.querySelector('button[aria-label="Quitar filtro Moneda"]'), null);
+    assert.ok(document.querySelector('button[aria-label="Quitar filtro Moneda"]') === null);
     await page.unmount();
   } finally { for (const [key, value] of Object.entries(env)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
 });
@@ -1211,6 +1211,6 @@ test("the legacy records entry recovers a settled invalid workspace default thro
   page.setRecordsDefaultCurrency("DOP");
   await page.click([...document.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")!);
   await page.settle(() => page.records().length > 0, "records after rereading the workspace");
-  assert.equal(document.querySelector('[data-empty-kind="error"]'), null);
+  assert.ok(document.querySelector('[data-empty-kind="error"]') === null);
   await page.unmount();
 });

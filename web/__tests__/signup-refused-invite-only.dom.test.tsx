@@ -79,7 +79,7 @@ describe("a refused direct sign-up", () => {
   test("another refusal keeps its own message", async () => {
     const { alert } = await refusedSignup("es-419", "too_many_requests");
     assert.equal(alert.textContent, es419.auth.errors.too_many_requests);
-    assert.equal(alert.querySelector("a"), null);
+    assert.ok(alert.querySelector("a") === null);
   });
 });
 

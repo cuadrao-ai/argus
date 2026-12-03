@@ -1,4 +1,5 @@
 import { apiFetch } from "./argus-api-transport";
+import type { AvatarTheme } from "./avatar-theme";
 import type { PersonName } from "./person-name";
 
 /**
@@ -7,7 +8,7 @@ import type { PersonName } from "./person-name";
  */
 /** A person named as `PersonName` says; automated work names no one, and the screen words it. */
 export type BusinessActivityActor =
-  | (PersonName & { kind: "member" | "owner_via_agent" })
+  | (PersonName & { kind: "member" | "owner_via_agent"; photo_url?: string | null; photo_version?: string | null; avatar_theme?: AvatarTheme | null })
   | { kind: "extractor"; display_name: null; email?: null; shown_as: null };
 export type BusinessActivityItem = {
   id: string;

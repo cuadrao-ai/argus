@@ -258,7 +258,7 @@ test("a phone that opens a receipt link directly with email off shows no See ema
     assert.ok(page.recordReady(), "the receipt shows where it came from");
     await page.settle();
     assert.ok(page.host.textContent?.includes("Llegó por correo"), "the receipt keeps its email channel");
-    assert.equal(page.host.querySelector('[data-testid="receipt-see-email"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="receipt-see-email"]') === null);
     assert.deepEqual(emailRequests(page.called), []);
   } finally {
     await page.unmount();

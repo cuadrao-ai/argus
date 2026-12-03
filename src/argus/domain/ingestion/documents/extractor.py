@@ -35,7 +35,12 @@ from argus.domain.ingestion.documents.config import (
 )
 from argus.domain.ingestion.documents.dgii_qr import with_qr
 from argus.domain.ingestion.documents.ecf_checks import EcfDocument, safe_ecf_checks
-from argus.domain.ingestion.documents.failures import classify
+from argus.domain.ingestion.documents.failures import (
+    classify,
+    provider_failure_code,
+    read_once_more,
+    repeats,
+)
 from argus.domain.ingestion.documents.models import (
     RECEIPT_CURRENCY_CONFLICT,
     RECEIPT_PURCHASE_AMBIGUOUS,
@@ -61,7 +66,6 @@ from argus.llm.openrouter_key_policy import (
     openrouter_traffic_class,
     resolve_openrouter_api_key,
 )
-from argus.llm.openrouter_transport import timed_out
 from argus.llm.provider_permit import ProviderAdmissionError
 
 _PROMPT = """You read one financial document and return structured observations.
@@ -622,6 +626,52 @@ def batch_from_result(
     )
 
 
+def qr_read(
+    prepared: PreparedDocument,
+    code: str,
+    digest: str,
+    connection_id: str,
+    observed_at: datetime,
+) -> ExtractionBatch | None:
+    """What a read keeps when the reader could not finish it: the total its
+    DGII QR states, as an incomplete receipt, with the QR beside it for the
+    merge that fills the fiscal fields. ``code`` says why the read is short.
+    None without a QR that states a positive total: a read with no amount
+    cannot become a draft."""
+
+    qr = prepared.dgii_qr
+    amount = read_amount(qr.monto_total) if qr is not None else None
+    if amount is None or Decimal(amount) <= 0:
+        return None
+    result = ExtractionResult(
+        complete=False,
+        readable=True,
+        pages_read=(),
+        observations=(),
+        receipt=ReceiptDetails(total=qr.monto_total),
+    )
+    batch = batch_from_result(
+        result,
+        digest,
+        connection_id,
+        observed_at,
+        prepared.pages,
+        document_currency=prepared.document_currency,
+        ecf=prepared.ecf,
+        dgii_qr=qr,
+    )
+    return batch.model_copy(
+        update={"issues": (ProjectionIssue(code=code), *batch.issues)}
+    )
+
+
+def kept_from_qr(batch: ExtractionBatch) -> bool:
+    """Whether ``batch`` is what ``qr_read`` kept: the QR's own statement,
+    with no answer of the reader to compare it with."""
+
+    return any(repeats(issue.code) for issue in batch.issues)
+
+
 def candidates_from_result(
     result: ExtractionResult,
     digest: str,
@@ -691,21 +741,26 @@ class DocumentExtractor:
         connection_id: str,
         call: Callable[[], Awaitable[ExtractionResult | None]],
     ) -> ExtractionResult | None:
-        """The provider call, made once more when it times out. The second call
-        is admitted again, so it is charged like the first. Any other failure,
-        and the last timeout, end this take of the read."""
+        """The provider call, made once more when ``read_once_more`` says so: it
+        timed out, or the provider broke its answer off. The second call is
+        admitted again, so it is charged like the first. Any other failure,
+        and the failure of the last call, end this take of the read."""
         for number in range(1, PROVIDER_CALLS_PER_READ + 1):
             try:
                 return await call()
             except Exception as exc:
-                if number == PROVIDER_CALLS_PER_READ or not timed_out(exc):
+                if number == PROVIDER_CALLS_PER_READ or not read_once_more(exc):
                     raise
                 failure_class = type(exc).__name__
-            logger.bind(failure_class=failure_class).warning(
-                "Document extraction provider timed out; reading once more: "
-                "connection_id={} failure_class={} call={}",
+                finish_reason = getattr(exc, "finish_reason", None)
+            logger.bind(
+                failure_class=failure_class, finish_reason=finish_reason
+            ).warning(
+                "Document extraction provider gave up; reading once more: "
+                "connection_id={} failure_class={} finish_reason={} call={}",
                 connection_id,
                 failure_class,
+                finish_reason,
                 number,
             )
         return None
@@ -753,7 +808,7 @@ class DocumentExtractor:
             )
         document_sha256 = hashlib.sha256(content).hexdigest()
         token = begin_openrouter_route_receipt_capture()
-        failure = None
+        failure = refused = None
         result = None
         try:
             with openrouter_traffic_class("registered"):
@@ -774,9 +829,10 @@ class DocumentExtractor:
                     ),
                 )
         except ProviderAdmissionError as exc:
-            raise exc.reason from None
+            refused = exc.reason
         except Exception as exc:
-            failure = DocumentExtractionError("extraction_provider_failed", True)
+            code = provider_failure_code(exc)
+            failure = DocumentExtractionError(code, not repeats(code))
             failure.read_failure = classify(exc)
             detached = _detach_http_response(exc)
             if detached is not None:
@@ -785,10 +841,18 @@ class DocumentExtractor:
             if isinstance(http_status, bool):
                 http_status = None
             failure_class = type(exc).__name__
-            logger.bind(failure_class=failure_class, http_status=http_status).warning(
-                "Document extraction provider failed: failure_class={} http_status={}",
+            finish_reason = getattr(exc, "finish_reason", None)
+            logger.bind(
+                failure_class=failure_class,
+                http_status=http_status,
+                finish_reason=finish_reason,
+            ).warning(
+                "Document extraction provider failed: connection_id={} "
+                "failure_class={} http_status={} finish_reason={}",
+                connection_id,
                 failure_class,
                 http_status,
+                finish_reason,
             )
         finally:
             receipts = end_openrouter_route_receipt_capture(token)
@@ -800,11 +864,22 @@ class DocumentExtractor:
             "model": model,
             "route_receipts": [receipt.as_dict() for receipt in receipts],
         }
+        if refused is not None:
+            # Refused before a second call: the first was made, and is logged.
+            if receipts:
+                refused.metadata = metadata
+            raise refused from None
         if result is None and failure is None:
             code = receipts[-1].failure_mode if receipts else "extraction_unavailable"
             failure = DocumentExtractionError(code or "extraction_unavailable")
         if failure:
             failure.metadata = metadata
+            if repeats(failure.code):
+                kept = qr_read(
+                    prepared, failure.code, document_sha256, connection_id, observed_at
+                )
+                if kept is not None:
+                    failure.kept = kept.model_copy(update={"metadata": metadata})
             raise failure from None
         assert result is not None
         batch = batch_from_result(

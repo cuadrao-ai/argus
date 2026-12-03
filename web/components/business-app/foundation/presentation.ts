@@ -21,3 +21,6 @@ export function contrastRatio(foreground: string, background: string): number {
   const darker = Math.min(luminance(foreground), luminance(background));
   return (lighter + 0.05) / (darker + 0.05);
 }
+
+/** The hover of every red action, pill or menu row. */
+export const dangerHoverLook = "hover:bg-[#f6dfe0]/50 dark:hover:bg-[#ec9aa0]/10";

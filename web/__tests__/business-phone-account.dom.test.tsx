@@ -51,7 +51,7 @@ test("the phone header opens Ajustes and can sign out, without a menu button", a
   const settings = account.querySelector('[data-testid="header-profile-trigger"]') as HTMLButtonElement;
   assert.equal(settings?.getAttribute("aria-label"), "Ajustes");
   assert.equal(settings.className.includes("h-11"), true);
-  assert.equal(host.querySelector('[data-testid="chat-shell-menu-trigger"]'), null);
+  assert.ok(host.querySelector('[data-testid="chat-shell-menu-trigger"]') === null);
   await act(async () => { settings.click(); });
   const signOut = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Cerrar sesión")) as HTMLButtonElement;
   assert.ok(signOut, "sign out is in the account menu");

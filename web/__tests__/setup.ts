@@ -10,6 +10,10 @@ import { pinTestClock } from "./test-clock";
 pinTestClock();
 beforeEach(pinTestClock);
 
+// Every `bun test` here runs under a memory ceiling: a failure that prints
+// without end stops the run, not the machine.
+new Worker(new URL("./memory-ceiling-worker.ts", import.meta.url).href).unref();
+
 // Bun's test runner does not compile CSS modules, so an import would be {}.
 plugin({
   name: "css-modules",

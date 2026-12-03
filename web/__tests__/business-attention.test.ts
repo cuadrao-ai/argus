@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
+import { READ_FAILURE_TITLES } from "@/components/business-app/dossier/DossierReadFailure";
 import { RECEIPT_ATTENTIONS } from "@/lib/business-api";
 import en from "../public/locales/en/common.json";
 import es419 from "../public/locales/es-419/common.json";
@@ -29,7 +30,11 @@ describe("Business receipt attention", () => {
   test("every category has owner copy in es-419 and English, without em dashes", () => {
     for (const locale of [es419, en]) {
       const copy = locale.business.attention_short as Record<string, string>;
-      expect(Object.keys(copy).sort()).toEqual([...RECEIPT_ATTENTIONS].sort());
+      // A cut-off answer has no short words of its own yet (#2660). It is shown only as a failed read, titled with the words it showed before it had its own reason.
+      const titled = "answer_cut_off";
+      expect(READ_FAILURE_TITLES[titled]).toBe("business.bandeja.label.cant_read");
+      expect(locale.business.bandeja.label.cant_read).toBe(copy.ai_unavailable);
+      expect([...Object.keys(copy), titled].sort()).toEqual([...RECEIPT_ATTENTIONS].sort());
       for (const text of Object.values(copy)) expect(text).not.toContain("—");
     }
   });

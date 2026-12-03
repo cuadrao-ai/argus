@@ -261,7 +261,12 @@ async def test_single_private_provider_attempt_preserves_usage(
                         },
                     }
                 ],
-                "usage": {"cost": 0.002, "prompt_tokens": 31, "completion_tokens": 25},
+                "usage": {
+                    "cost": 0.002,
+                    "prompt_tokens": 31,
+                    "completion_tokens": 25,
+                    "completion_tokens_details": {"reasoning_tokens": 7},
+                },
             },
         )
     )
@@ -285,7 +290,9 @@ async def test_single_private_provider_attempt_preserves_usage(
                 "owned",
                 datetime.now(timezone.utc),
             )
-        assert str(error.value) == "extraction_provider_failed"
+        assert str(error.value) == (
+            "document_answer_cut_off" if finish == "length" else "extraction_provider_failed"
+        )
         metadata = error.value.metadata
     assert route.call_count == 1
     request = route.calls[0].request
@@ -302,9 +309,14 @@ async def test_single_private_provider_attempt_preserves_usage(
         assert "max_tokens" not in payload and "temperature" not in payload
     else:
         assert "max_tokens" in payload
-    assert "reasoning" not in payload
+    assert payload["reasoning"] == {"effort": "low"}
     assert payload["messages"][1]["content"][2]["type"] == "image_url"
     assert metadata["route_receipts"][0]["usage_cost_usd"] == 0.002
+    assert metadata["route_receipts"][0]["token_usage"] == {
+        "prompt_tokens": 31,
+        "completion_tokens": 25,
+        "reasoning_tokens": 7,
+    }
     assert "private-name" not in json.dumps(metadata)
 
 
@@ -419,13 +431,16 @@ async def test_provider_failure_logs_safe_diagnostics_without_changing_error(
     assert record["extra"] == {
         "failure_class": type(provider_error).__name__,
         "http_status": expected_status,
+        "finish_reason": None,
     }
     assert record["exception"] is None
     assert record["level"]["name"] == "WARNING"
     assert f"failure_class={type(provider_error).__name__}" in record["message"]
     assert f"http_status={expected_status}" in record["message"]
     assert [json.loads(retry)["record"]["extra"] for retry in retries] == (
-        [{"failure_class": "ReadTimeout"}] if case == "timeout" else []
+        [{"failure_class": "ReadTimeout", "finish_reason": None}]
+        if case == "timeout"
+        else []
     )
     for message in messages:
         assert private not in message

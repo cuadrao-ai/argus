@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-02-person-appearance-kind",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "f4180de7db2a0125a47ca1479fde63200db4481c",
+  "versions_sha256": "f917bfb9b33b8335e5c8bd1c8afa50eda0bbd4cc3c9c8463f7c8177817c6c94f",
+  "issued_at": "2026-12-02T03:07:24Z",
+  "expires_at": "2026-12-03T03:07:24Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-02 applying #2642's database change to staging (\"Yes, apply it\"), merged as PR 2642 (f4180de7d). Applies 20261201235550 (person_appearance_kind: adds profiles.appearance_kind, 'photo' or 'color', default 'color', and marks people who already have a photo as 'photo'; additive) to staging skedzwocnmrhfigiwyzi ahead of the next staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}

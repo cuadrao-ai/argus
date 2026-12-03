@@ -52,13 +52,13 @@ describe("a repeated email attachment in the email Historial", () => {
     const open = [...(detail()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Abrir recibo") as HTMLButtonElement;
     await act(async () => { open.click(); });
     assert.deepEqual(opened, [{ kind: "receipt", receiptId: "rcpt-1" }]);
-    assert.equal(detail(), null, "Abrir recibo puts the email away, so the receipt is the one thing open");
+    assert.ok(detail() === null, "Abrir recibo puts the email away, so the receipt is the one thing open");
     await act(async () => { rows[0].click(); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     const back = document.body.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Volver"]');
     assert.ok(back, "the opened email offers a way back to the list");
     await act(async () => { back.click(); });
-    assert.equal(detail(), null, "back returns to the list");
+    assert.ok(detail() === null, "back returns to the list");
     await act(async () => { rows[1].click(); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     // One email opens at a time: with the first email open, no repeat mark is on the page.
@@ -123,7 +123,7 @@ test("opened capped mail does not fetch an unread body or offer an immediate ret
     assert.ok(host.textContent?.includes("En espera hasta mañana"));
     assert.ok(host.textContent?.includes("Se procesará automáticamente"));
     assert.ok(!host.textContent?.includes(spanish.business.email.no_body));
-    assert.equal(host.querySelector('[role="alert"]'), null);
+    assert.ok(host.querySelector('[role="alert"]') === null);
     assert.equal([...host.querySelectorAll("button")].some((b) => b.textContent === spanish.business.activity_feed.retry), false);
   }
   await act(async () => root.unmount());

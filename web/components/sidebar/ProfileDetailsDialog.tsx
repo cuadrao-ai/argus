@@ -1,31 +1,29 @@
 "use client";
 
-import { Tooltip } from "@/components/ui/Tooltip";
 import { withViewportPortal } from "@/components/ui/withViewportPortal";
-
-import AdaptivePanel from "@/components/ui/AdaptivePanel";
-import {useResponsiveLayout} from "@/components/layout/useResponsiveLayout";
-import IdentityEditor from "@/components/identity/IdentityEditor";
-import {SavedIdentityMark,useIdentityAppearance} from "@/components/identity/IdentityMark";
-import {saveAppearance,IDENTITY_EVENT,identityPreviewEnabled} from "@/lib/identity-appearance";
-import { useId, useRef, useState } from "react";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { initialsOf } from "@/components/ui/Avatar";
+import { useInlineIdentityImage } from "@/components/identity/useInlineIdentityImage";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronUp, Edit2, X } from "lucide-react";
-
+import { ChevronUp, Edit2, Loader2, Plus, X } from "lucide-react";
 import { useModalSurface } from "@/components/layout/useModalSurface";
 import ProfileNameFields from "@/components/sidebar/ProfileNameFields";
-import ProfileAvatar, { profileInitial } from "@/components/sidebar/ProfileAvatar";
+import ProfileAvatar from "@/components/sidebar/ProfileAvatar";
 import type { ApiUser } from "@/lib/argus-api";
-import {
-  AVATAR_THEMES,
-  avatarThemeClassName,
-  avatarThemeStyle,
-  type AvatarTheme,
-} from "@/lib/avatar-theme";
+import { profileAvatarName } from "@/lib/account-profile";
+import { activeProfilePhoto } from "@/lib/account-types";
+import { identityUploadError, prepareIdentityPicture } from "@/lib/identity-upload";
+import { avatarThemeClassName, avatarThemeStyle, offeredAvatarThemes, type AvatarTheme } from "@/lib/avatar-theme";
+import { removeProfilePhoto, saveProfile, saveProfilePhoto } from "@/lib/profile-writes";
 
 /* The Profile dialog. ProfileMenu owns every value it renders; the layer
  * registration is this file's own, scoped to the panel rather than the backdrop
  * so focus does not open on an invisible dismiss control. */
+
+const choices = ["photo", ...offeredAvatarThemes(false)] as const;
+type Choice = (typeof choices)[number];
+type PendingAppearance = "color" | "photo" | "upload" | "remove";
 
 type ProfileDetailsDialogProps = {
   profile: ApiUser | null;
@@ -37,18 +35,7 @@ type ProfileDetailsDialogProps = {
 
   avatarClassName: string;
   avatarStyle: React.CSSProperties | undefined;
-  avatarTriggerRef: React.RefObject<HTMLButtonElement | null>;
-  avatarThemeDrawerRef: React.RefObject<HTMLDivElement | null>;
-  isAvatarPickerOpen: boolean;
-  toggleAvatarPicker: () => void;
-  closeAvatarPicker: () => void;
-  isSavingAvatarTheme: boolean;
-  avatarThemeError: string | null;
-  handleAvatarThemeSelect: (avatarTheme: AvatarTheme) => void | Promise<void>;
-  handleAvatarThemeKeyDown: (
-    event: React.KeyboardEvent<HTMLButtonElement>,
-    currentIndex: number,
-  ) => void;
+  onProfileSaved: (user: ApiUser) => void;
 
   editingName: boolean;
   nameValue: string;
@@ -81,15 +68,7 @@ function ProfileDetailsDialogSurface({
   returnFocusRef,
   avatarClassName,
   avatarStyle,
-  avatarTriggerRef,
-  avatarThemeDrawerRef,
-  isAvatarPickerOpen,
-  toggleAvatarPicker,
-  closeAvatarPicker,
-  isSavingAvatarTheme,
-  avatarThemeError,
-  handleAvatarThemeSelect,
-  handleAvatarThemeKeyDown,
+  onProfileSaved,
   editingName,
   nameValue,
   setNameValue,
@@ -109,28 +88,109 @@ function ProfileDetailsDialogSurface({
 }: ProfileDetailsDialogProps) {
   const { t } = useTranslation();
   const overlayId = useId();
-  const {isBelowDesktop} = useResponsiveLayout();
-  const [editingImage,setEditingImage] = useState(false);
-  const identityScope = profile?.id?`person:${profile.id}`:"";
-  const savedAppearance = useIdentityAppearance(identityScope);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pending, setPending] = useState<PendingAppearance | null>(null);
+  const [previewTheme, setPreviewTheme] = useState<AvatarTheme | null>(null);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
+  const avatarTriggerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const profileModalRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (pickerOpen) drawerRef.current?.querySelector<HTMLButtonElement>('[role="radio"][tabindex="0"]')?.focus();
+  }, [pickerOpen]);
+
+  const closePicker = () => {
+    setPickerOpen(false);
+    setAppearanceError(null);
+    avatarTriggerRef.current?.focus();
+  };
+
   useModalSurface({
-    isOpen: !(editingImage&&isBelowDesktop),
+    isOpen: true,
     overlayId,
     containerRef: profileModalRef,
-    onDismiss: editingImage?()=>setEditingImage(false):closeProfileModal,
-    onEscape: editingImage?()=>setEditingImage(false):onEscape,
+    onDismiss: closeProfileModal,
+    onEscape: pickerOpen ? closePicker : onEscape,
     returnFocusRef,
   });
 
-  // eslint-disable-next-line no-restricted-syntax -- Local preview photo only; no profile API mutation.
-  const imageEditor = profile ? <IdentityEditor onBack={()=>setEditingImage(false)} saved={savedAppearance??{kind:"avatar",token:profile.avatar_theme??"ocean",mark:"initials"}} name={profile.display_name??profile.email??""} onSave={appearance=>{saveAppearance(window.localStorage,identityScope,appearance);window.dispatchEvent(new Event(IDENTITY_EVENT));setEditingImage(false);}}/> : null;
-  if(editingImage && profile){
-    if(isBelowDesktop)return <AdaptivePanel title={t("identity.photo")} closeLabel={t("common.close")} onClose={()=>setEditingImage(false)} backLabel={t("common.back")} snaps={["full"]} initialSnap="full"><div className="p-4">{imageEditor}</div></AdaptivePanel>;
-    return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/25 p-4 dark:bg-black/60"><div ref={profileModalRef} role="dialog" aria-modal="true" aria-label={t("identity.photo")} className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-surface bg-white p-5 text-[#172b26] dark:bg-[#1f2225] dark:text-white"><div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-display text-[24px] font-medium">{t("identity.photo")}</h2><button type="button" className="flex min-h-11 min-w-11 items-center justify-center rounded-item" aria-label={t("common.close")} onClick={()=>setEditingImage(false)}><X className="h-5 w-5"/></button></div>{imageEditor}</div></div>;
-  }
+  const shownProfile = profile && previewTheme
+    ? { ...profile, avatar_theme: previewTheme, appearance_kind: "color" as const }
+    : profile;
+  const photo = profile?.photo_url;
+  const thumbnail = useInlineIdentityImage(photo, profile?.photo_version);
+  const selected = activeProfilePhoto(shownProfile) ? "photo" : shownProfile?.avatar_theme ?? "ocean";
+  // A grandfathered color still renders, even when its old dot is no longer offered.
+  const focusChoice = choices.find(choice => choice === selected) ?? "ocean";
+  const initials = initialsOf(profileAvatarName(profile));
+  const photoBusy = pending !== null && pending !== "color";
 
+  const writeAppearance = async (
+    operation: PendingAppearance,
+    write: () => Promise<void>,
+    theme?: AvatarTheme,
+  ) => {
+    if (pending) return;
+    setAppearanceError(null);
+    setPending(operation);
+    if (theme) setPreviewTheme(theme);
+    try {
+      await write();
+    } catch (error) {
+      const refusal = operation === "upload" ? identityUploadError(error) : null;
+      setAppearanceError(t(refusal ? `identity.${refusal}` : operation === "color" ? "settings.profile.avatar_theme.save_error" : "identity.save_error"));
+    } finally {
+      setPreviewTheme(null);
+      setPending(null);
+    }
+  };
+
+  const chooseAppearance = (choice: Choice, mayOpenFileChooser: boolean) => {
+    if (!profile || pending) return;
+    if (choice === "photo" && (!photo || selected === "photo")) {
+      if (mayOpenFileChooser) fileRef.current?.click();
+      return;
+    }
+    if (selected === choice) return;
+    if (choice === "photo") {
+      void writeAppearance("photo", () => saveProfile({ appearance_kind: "photo" }, onProfileSaved));
+    } else {
+      void writeAppearance("color", () => saveProfile({ appearance_kind: "color", avatar_theme: choice }, onProfileSaved), choice);
+    }
+  };
+
+  const navigateChoices = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (pending) return;
+    const count = choices.length;
+    let next: number;
+    switch (event.key) {
+      case "ArrowRight": case "ArrowDown": next = (index + 1) % count; break;
+      case "ArrowLeft": case "ArrowUp": next = (index + count - 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    drawerRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+    chooseAppearance(choices[next], false);
+  };
+
+  const upload = (file: File) => {
+    if (!profile) return;
+    void writeAppearance("upload", async () => {
+      const picture = await prepareIdentityPicture(file, profile.picture_transport, "short");
+      await saveProfilePhoto(picture, profile, onProfileSaved);
+    });
+  };
+
+  const profileDetails = (
+    <div className="min-w-0">
+      <p className="truncate text-[16px] font-medium">{profile?.display_name || t("settings.profile.default_user", "User")}</p>
+      <p className="truncate text-[14px] text-[#56635e] dark:text-white/70">{profile?.email ?? ""}</p>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 dark:bg-black/60">
@@ -168,16 +228,18 @@ function ProfileDetailsDialogSurface({
               <button
                 ref={avatarTriggerRef}
                 type="button"
-                onClick={identityPreviewEnabled() ? () => setEditingImage(true) : toggleAvatarPicker}
+                onClick={() => pickerOpen ? closePicker() : setPickerOpen(true)}
                 className="group relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full transition-transform hover:scale-[1.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cuadrao-green)]"
-                aria-label={t("settings.profile.avatar_theme.change", "Edit avatar")}
-                aria-expanded={isAvatarPickerOpen}
+                aria-label={t("settings.profile.avatar_theme.change")}
+                aria-expanded={pickerOpen}
                 aria-controls="argus-avatar-theme-drawer"
                 data-avatar-theme-trigger
               >
-                <span className={`flex h-full w-full items-center justify-center rounded-full text-[18px] font-bold ${avatarClassName}`} style={avatarStyle}>
-                  <SavedIdentityMark scope={identityScope} name={profile?.display_name ?? ""} size={56} fallback={profileInitial(profile)} />
-                </span>
+                <ProfileAvatar
+                  profile={shownProfile}
+                  className={previewTheme ? avatarThemeClassName(previewTheme) : avatarClassName}
+                  style={previewTheme ? avatarThemeStyle(previewTheme) : avatarStyle}
+                />
                 <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-white text-black ring-1 ring-black/10 dark:bg-[#2b2e33] dark:text-white dark:ring-white/15" aria-hidden="true">
                   <Edit2 className="h-3 w-3" />
                 </span>
@@ -185,118 +247,114 @@ function ProfileDetailsDialogSurface({
             ) : (
               <ProfileAvatar profile={profile} className={avatarClassName} style={avatarStyle} />
             )}
-            <div className="min-w-0">
-              <p className="truncate text-[16px] font-medium">{profile?.display_name || t("settings.profile.default_user", "User")}</p>
-              <p className="truncate text-[14px] text-[#56635e] dark:text-white/70">{profile?.email ?? ""}</p>
-            </div>
+            {profileDetails}
           </div>
 
-            {accountKind === "registered" && (
-              <div
-                id="argus-avatar-theme-drawer"
-                ref={avatarThemeDrawerRef}
-                className={`grid transition-[grid-template-rows,margin,opacity] duration-200 ease-out motion-reduce:transition-none ${
-                  isAvatarPickerOpen
-                    ? "mt-0 grid-rows-[1fr] opacity-100"
-                    : "mt-0 grid-rows-[0fr] opacity-0"
-                }`}
-                aria-hidden={!isAvatarPickerOpen}
-                inert={!isAvatarPickerOpen}
-              >
-                <div className="min-h-0 overflow-hidden">
-                  <div className="pt-1">
+          {accountKind === "registered" && (
+            <div
+              id="argus-avatar-theme-drawer"
+              ref={drawerRef}
+              className={`grid transition-[grid-template-rows,margin,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                pickerOpen ? "mt-0 grid-rows-[1fr] opacity-100" : "mt-0 grid-rows-[0fr] opacity-0"
+              }`}
+              aria-hidden={!pickerOpen}
+              inert={!pickerOpen}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={closePicker}
+                    className="flex h-11 w-full items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/20 dark:focus-visible:ring-white/30"
+                    aria-label={t("settings.profile.avatar_theme.close")}
+                  >
+                    <span className="whitespace-nowrap text-[13px] text-black/50 dark:text-white/50">
+                      {t("settings.profile.avatar_theme.label")}
+                    </span>
+                    <span className="h-px flex-1 bg-black/10 dark:bg-white/10" aria-hidden="true" />
+                    <span className="text-[11px] text-black/35 dark:text-white/35">
+                      {t("settings.profile.avatar_theme.hide")}
+                    </span>
+                    <ChevronUp className="h-3.5 w-3.5 text-black/35 dark:text-white/35" aria-hidden="true" />
+                  </button>
+                  <div
+                    className="grid grid-cols-5 place-items-center gap-y-2 sm:grid-cols-7"
+                    role="radiogroup"
+                    aria-busy={pending !== null || undefined}
+                    aria-label={t("settings.profile.avatar_theme.label")}
+                  >
+                    {choices.map((choice, index) => {
+                      const isPhoto = choice === "photo";
+                      const checked = selected === choice;
+                      const label = t(isPhoto
+                        ? photo ? "identity.photo" : "identity.choose_photo"
+                        : `settings.profile.avatar_theme.themes.${choice}`);
+                      return (
+                        <Tooltip key={choice} content={label} side="top">
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={checked}
+                            aria-label={label}
+                            aria-disabled={pending !== null || undefined}
+                            aria-busy={isPhoto && photoBusy || undefined}
+                            onClick={() => chooseAppearance(choice, true)}
+                            onKeyDown={(event) => navigateChoices(event, index)}
+                            tabIndex={focusChoice === choice ? 0 : -1}
+                            className={`flex h-11 w-11 items-center justify-center rounded-full outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-black/30 dark:focus-visible:ring-white/50 ${
+                              pending ? "cursor-wait opacity-60" : ""
+                            }`}
+                          >
+                            <span
+                              className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[var(--segment-thumb-border)] text-[12px] font-bold ${
+                                isPhoto ? photo ? "" : "border-dashed text-[#56635e] dark:text-white/70" : avatarThemeClassName(choice)
+                              } ${checked ? "ring-2 ring-black/70 dark:ring-white/80" : ""}`}
+                              style={isPhoto ? undefined : avatarThemeStyle(choice)}
+                              aria-hidden="true"
+                            >
+                              {isPhoto ? photoBusy ? (
+                                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                              ) : thumbnail && photo ? (
+                                // eslint-disable-next-line @next/next/no-img-element -- Shared inline data keeps signed URLs out of img-src.
+                                <img className="h-full w-full object-cover" src={thumbnail} alt="" />
+                              ) : photo ? initials : <Plus className="h-4 w-4" /> : initials}
+                            </span>
+                          </button>
+                        </Tooltip>
+                      );
+                    })}
+                  </div>
+                  <input
+                    ref={fileRef}
+                    hidden
+                    type="file"
+                    accept="image/*"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) upload(file);
+                    }}
+                  />
+                  {photo && profile ? (
                     <button
                       type="button"
-                      onClick={closeAvatarPicker}
-                      className="flex h-11 w-full items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/20 dark:focus-visible:ring-white/30"
-                      aria-label={t(
-                        "settings.profile.avatar_theme.close",
-                        "Hide avatar colors",
-                      )}
+                      disabled={pending !== null}
+                      className="min-h-11 rounded-item text-[12px] text-[#56635e] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] disabled:cursor-wait dark:text-white/70"
+                      onClick={() => {
+                        drawerRef.current?.querySelector<HTMLButtonElement>('[role="radio"]')?.focus();
+                        void writeAppearance("remove", () => removeProfilePhoto(profile, onProfileSaved));
+                      }}
                     >
-                      <span className="whitespace-nowrap text-[13px] text-black/50 dark:text-white/50">
-                        {t(
-                          "settings.profile.avatar_theme.label",
-                          "Avatar color",
-                        )}
-                      </span>
-                      <span
-                        className="h-px flex-1 bg-black/10 dark:bg-white/10"
-                        aria-hidden="true"
-                      />
-                      <span className="text-[11px] text-black/35 dark:text-white/35">
-                        {t(
-                          "settings.profile.avatar_theme.hide",
-                          "Hide",
-                        )}
-                      </span>
-                      <ChevronUp
-                        className="h-3.5 w-3.5 text-black/35 dark:text-white/35"
-                        aria-hidden="true"
-                      />
+                      {t("identity.remove")}
                     </button>
-                    <div
-                      className="grid grid-cols-8 place-items-center gap-y-2 sm:grid-cols-7"
-                      role="radiogroup"
-                      aria-busy={isSavingAvatarTheme || undefined}
-                      aria-label={t(
-                        "settings.profile.avatar_theme.label",
-                        "Avatar color",
-                      )}
-                    >
-                      {AVATAR_THEMES.map((theme, index) => {
-                        const selected =
-                          (profile?.avatar_theme ?? "ocean") === theme.token;
-                        const themeLabel = t(
-                          `settings.profile.avatar_theme.themes.${theme.token}`,
-                          theme.token,
-                        );
-                        return (
-                          <Tooltip key={theme.token} content={themeLabel} side="top">
-                            <button
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              aria-label={themeLabel}
-                              aria-disabled={isSavingAvatarTheme || undefined}
-                              onClick={() => void handleAvatarThemeSelect(theme.token)}
-                              onKeyDown={(event) =>
-                                handleAvatarThemeKeyDown(event, index)
-                              }
-                              tabIndex={selected ? 0 : -1}
-                              className={`col-span-2 flex h-11 w-11 items-center justify-center rounded-full outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-black/30 dark:focus-visible:ring-white/50 sm:col-span-1 ${
-                                isSavingAvatarTheme
-                                  ? "cursor-wait opacity-60"
-                                  : ""
-                              } ${
-                                index === 4 ? "col-start-2 sm:col-auto" : ""
-                              }`}
-                            >
-                              <span
-                                className={`flex h-9 w-9 items-center justify-center rounded-full border border-[var(--segment-thumb-border)] text-[12px] font-bold ${avatarThemeClassName(theme.token)} ${
-                                  selected
-                                    ? "ring-2 ring-black/70 dark:ring-white/80"
-                                    : ""
-                                }`}
-                                style={avatarThemeStyle(theme.token)}
-                                aria-hidden="true"
-                              >
-                                {profileInitial(profile)}
-                              </span>
-                            </button>
-                          </Tooltip>
-                        );
-                      })}
-                    </div>
-                    {avatarThemeError && (
-                      <span className="mt-3 block text-[12px] text-[#d66d75]">
-                        {avatarThemeError}
-                      </span>
-                    )}
-                  </div>
+                  ) : null}
+                  {appearanceError ? (
+                    <span role="alert" className="mt-3 block text-[12px] text-[#d66d75]">{appearanceError}</span>
+                  ) : null}
                 </div>
               </div>
-            )}
+            </div>
+          )}
         </div>
 
         {accountKind === "registered" ? (

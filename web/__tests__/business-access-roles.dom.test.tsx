@@ -72,7 +72,7 @@ test("a Dueño may give a member any of the four roles",async()=>{
 test.each([["editor","admin"],["viewer","owner"]] as const)("an Administrador changes an existing %s to %s",async(current,requested)=>{
  const page=await mountAcceso("admin");
  try{
-  expect(page.picker("owner")).toBeNull();
+  expect(page.picker("owner") === null).toBe(true);
   expect(page.row("owner").textContent).toContain(LABEL.owner);
   await act(async()=>page.picker(current)!.click());
   const option=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(item=>item.querySelector("span span")?.textContent===LABEL[requested]);
@@ -87,7 +87,7 @@ test.each([["editor","admin"],["viewer","owner"]] as const)("an Administrador ch
 test.each(["editor","viewer"] as const)("a person who cannot manage sees no role picker: %s",async role=>{
  const page=await mountAcceso(role);
  try{
-  expect(page.host.querySelector('[role="combobox"]')).toBeNull();
+  expect(page.host.querySelector('[role="combobox"]') === null).toBe(true);
   for(const of of Object.keys(PERMISSIONS) as Role[])expect(page.row(of).textContent).toContain(LABEL[of]);
  }finally{await page.unmount();}
 });

@@ -342,10 +342,14 @@ def test_registered_profile_contract() -> None:
     user_response = openapi["components"]["schemas"]["UserResponse"]
     assert set(user_response["required"]) == {
         "user",
+        "picture_transport",
         "account_kind",
         "capabilities",
         "public_account_access_enabled",
     }
+    assert user_response["properties"]["picture_transport"]["$ref"] == (
+        "#/components/schemas/PictureTransport"
+    )
     assert user_response["properties"]["public_account_access_enabled"] == {
         "type": "boolean",
         "description": (

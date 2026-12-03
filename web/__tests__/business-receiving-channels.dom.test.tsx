@@ -113,7 +113,7 @@ test("off and unanswered channels send no email request and expose no email offe
     });
     assert.equal(addressRequests, 0);
     assert.equal(deliveryRequests, 0, "no email is asked for while email is off or not yet answered");
-    assert.equal(page.host.querySelector('[data-testid="email-address"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="email-address"]') === null);
     assert.ok(!page.text().includes("Remitentes"));
     assert.equal(page.host.querySelector('[data-testid="forward-address"]')?.textContent, "");
   }
@@ -142,7 +142,7 @@ test("a Business switch drops channel capabilities and the old forwarding addres
   assert.ok(other, "the fixture offers another Business");
   await page.act(async () => page.api().chooseBusiness(other!.grant_id));
   assert.equal(page.host.querySelector('[data-testid="forward-address"]')?.textContent, "");
-  assert.equal(page.host.querySelector('[data-testid="email-address"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="email-address"]') === null);
   assert.equal(addressRequests, before.addressRequests);
   assert.equal(deliveryRequests, before.deliveryRequests, "the new Business asks for no email before its own answer");
   await page.release({ receiving_channels: { email: { available: true }, whatsapp: { available: true } } });
@@ -186,9 +186,9 @@ test("email off: a receipt keeps where it came from, links to no email, and no e
   assert.deepEqual(page.api().records.emails, []);
   assert.ok(page.text().includes("Llegó por correo"));
   assert.ok(page.text().includes("Este archivo llegó 2 veces por correo."));
-  assert.equal(page.host.querySelector('[data-testid="receipt-see-email"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="receipt-see-email"]') === null);
   await page.act(async () => page.api().openPanel({ kind: "email", emailId: "historical-email" }));
   await page.settle(() => page.api().panel.kind === "inbox");
-  assert.equal(page.host.querySelector('[data-testid="email-record"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="email-record"]') === null);
   assert.equal(emailRequests, 0);
 });

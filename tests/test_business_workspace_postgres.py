@@ -8,6 +8,7 @@ from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.locations import bundled_locations
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.business.workspace import SaveWorkspace, WorkspaceError
+from argus.domain.business.workspace_images import RENDER_EDGE
 from psycopg_pool import ConnectionPool
 
 from tests import test_financial_accounts_postgres as shared
@@ -514,6 +515,7 @@ def test_same_creator_additional_business_starts_empty_on_existing_api(web):
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="Local Auth and Storage required"
 )
 def test_profile_image_source_tracks_live_download_permission(web, pool, monkeypatch):
+    import json
     import logging
     from io import BytesIO
     from urllib.parse import urlsplit
@@ -544,29 +546,26 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         return Image.open(BytesIO(response.content)).size
 
     try:
-        upload = web.client.post(
-            f"/api/v1/business/spaces/{owner.space_id}/appearance/assets",
-            headers={
-                **owner.headers,
-                "Idempotency-Key": "upload",
-                "Content-Type": "image/png",
-            },
-            content=content.getvalue(),
-        )
-        assert upload.status_code == 200
-        saved = web.client.patch(
-            path,
-            headers={**owner.headers, "Idempotency-Key": "save"},
-            json={
-                "expected_revision": 0,
-                "appearance": {
-                    "kind": "image",
-                    "asset_id": upload.json()["asset_id"],
-                    "crop": {"mode": "fill", "zoom": 2},
-                },
-            },
-        )
-        assert saved.status_code == 200
+        upload_path = f"/api/v1/business/spaces/{owner.space_id}/appearance/assets"
+        headers = {**owner.headers, "Idempotency-Key": "save-picture", "Content-Type": "image/png"}
+        params = {"crop": '{"mode":"fill","zoom":2}', "expected_revision": 0}
+        saved = web.client.post(upload_path, headers=headers, params=params, content=content.getvalue())
+        assert saved.status_code == 200, saved.text
+        upload = saved.json()["image"]
+        assert fetch_size(upload["rendered_url"]) == (RENDER_EDGE, RENDER_EDGE)
+        replay = web.client.post(upload_path, headers=headers, params=params, content=content.getvalue())
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["revision"] == saved.json()["revision"]
+        recorded_save = {
+            "expected_revision": 0,
+            "appearance": {"kind": "image", "asset_id": upload["asset_id"], "crop": json.loads(params["crop"])},
+        }
+        same_key = {**owner.headers, "Idempotency-Key": "save-picture"}
+        recovered = web.client.patch(path, headers=same_key, json=recorded_save)
+        assert recovered.status_code == 200, recovered.text
+        assert recovered.json()["revision"] == saved.json()["revision"]
+        stale = web.client.post(upload_path, headers={**headers, "Idempotency-Key": "stale-picture"}, params=params, content=content.getvalue())
+        assert stale.status_code == 409, stale.text
         monkeypatch.setattr(objects, "signed_urls", sign)
         headers = {**web.bob.headers, "X-Business-Grant": web.grant_a}
         editor = web.client.get(path, headers=headers)
@@ -577,7 +576,7 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
         access.change_role(owner.space_id, owner.id, web.grant_a, BusinessRole.VIEWER)
         storage_url = os.environ["ARGUS_LOCAL_SUPABASE_URL"] + "/storage/v1/object"
         assert urlsplit(storage_url).hostname in ("localhost", "127.0.0.1")
-        source_path = urlsplit(upload.json()["source_url"]).path.split(
+        source_path = urlsplit(upload["source_url"]).path.split(
             "/profile-images/", 1
         )[1]
         storage_headers = {
@@ -603,7 +602,7 @@ def test_profile_image_source_tracks_live_download_permission(web, pool, monkeyp
             source_available = bool(image.get("source_url"))
             assert source_available is False
             assert signed_source == [False]
-            assert fetch_size(image["rendered_url"]) == (512, 512)
+            assert fetch_size(image["rendered_url"]) == (RENDER_EDGE, RENDER_EDGE)
             assert (image["width"], image["height"]) == (180, 90)
             assert viewer.json()["appearance"] == saved.json()["appearance"]
         access.revoke_grant(owner.space_id, owner.id, web.grant_a)
