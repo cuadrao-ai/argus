@@ -101,12 +101,8 @@ const noUnroutedCookieWrite = {
   },
 };
 
-const argusPlugin = {
-  rules: {
-    "no-unrouted-cookie-write": noUnroutedCookieWrite,
-    "no-dom-node-in-assertion": noDomNodeInAssertion,
-  },
-};
+const argusPlugin = { rules: { "no-unrouted-cookie-write": noUnroutedCookieWrite } };
+const cuadraoPlugin = { rules: { "no-dom-node-in-assertion": noDomNodeInAssertion } };
 
 
 // Tests, e2e fixtures, and build config drive the real APIs on purpose and
@@ -160,8 +156,8 @@ const eslintConfig = defineConfig([
   {
     files: ["__tests__/**/*.{ts,tsx}"],
     languageOptions: { parserOptions: { projectService: true } },
-    plugins: { argus: argusPlugin },
-    rules: { "argus/no-dom-node-in-assertion": "error" },
+    plugins: { cuadrao: cuadraoPlugin },
+    rules: { "cuadrao/no-dom-node-in-assertion": "error" },
   },
   // The fixture is the rule's test: a planted assertion the rule stops
   // reporting leaves an unused disable comment, and that fails the lint.
