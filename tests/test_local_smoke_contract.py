@@ -133,7 +133,6 @@ def test_local_smoke_contract_reports_sha_flags_mode_and_fingerprint() -> None:
     assert "runtime_mode=" in result.stdout
     assert '"CUADRAO_PERSISTENCE_MODE":"memory"' in result.stdout
     assert '"ARGUS_MARKET_DATA_PROVIDER_MODE":"synthetic_unit_fixture"' in (result.stdout)
-    assert '"CUADRAO_CHECKPOINTER_MODE":"memory"' in result.stdout
     assert '"CUADRAO_MOCK_AUTH":"true"' in result.stdout
     assert "env_fingerprint=" in result.stdout
     assert "verification_status=ready" in result.stdout

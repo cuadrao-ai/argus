@@ -55,27 +55,6 @@ async def lifespan(app: FastAPI):
     validate_startup_configuration()
     validate_hosted_openrouter_configuration()
     validate_whatsapp_startup(webhook=True)
-    checkpointer_cm = None
-    if api_state.CHECKPOINTER_MODE == "postgres":
-        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-        checkpointer_cm = AsyncPostgresSaver.from_conn_string(
-            api_state.DATABASE_URL,
-            serde=api_state.build_agent_runtime_checkpoint_serde(),
-        )
-        checkpointer = await checkpointer_cm.__aenter__()
-        await checkpointer.setup()
-    else:
-        if api_state.PERSISTENCE_MODE == "supabase":
-            logger.info(
-                "Using Supabase product persistence with memory LangGraph checkpointer",
-                checkpointer_mode=api_state.CHECKPOINTER_MODE,
-            )
-        checkpointer = api_state.build_agent_runtime_checkpointer()
-
-    app.state.agent_runtime_checkpointer = checkpointer
-    app.state.agent_runtime_checkpointer_cm = checkpointer_cm
-    app.state.agent_runtime_workflow = None
     from argus.api.financial_accounts import (
         start_financial_accounts,
         stop_financial_accounts,
@@ -122,8 +101,6 @@ async def lifespan(app: FastAPI):
             stop_bank_matching(app)
             stop_profile_images(app)
             await stop_fiscal(app)
-            if checkpointer_cm is not None:
-                await checkpointer_cm.__aexit__(None, None, None)
 
 
 async def http_exception_handler(request: Request, exc: HTTPException):  # type: ignore[no-untyped-def]

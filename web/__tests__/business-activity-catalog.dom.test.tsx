@@ -97,7 +97,7 @@ test("Actividad filters every feed action by its supplied area and group", async
     ...areas.map(area => ({ tab: words.filters.area, label: words.areas[area], items: items.filter(item => item.area === area) })),
   ];
   for (const filter of filters) {
-    await page.click("button", copy.filters.title);
+    await page.click("button", spanish.business.transactions.layout.filters.title);
     await page.click('[role="tab"]', filter.tab);
     await page.click("label", filter.label);
     await page.click("button", spanish.business.transactions.layout.filters.apply);

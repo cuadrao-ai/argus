@@ -1036,8 +1036,7 @@ portfolio results, persistence, or quotas.
 ### AI Orchestrator (Stateless Per Request)
 
 Build prompt → call LLM → parse response → validate facts → route.
-- **Rule**: Orchestrator memory is reconstructed per turn from the LangGraph checkpointer (backed by Supabase `AsyncPostgresSaver` in production, `MemorySaver` in development).
-- No in-process session state is stored outside the checkpointer. `InMemorySessionManager` is not used.
+- **Rule**: The API opens no LangGraph checkpointer. The investing chat that used one was retired in #2001, and its checkpointer was removed after it. `InMemorySessionManager` is not used.
 - One LLM call per turn for intent classification. Downstream calls (explain, clarify, name suggestion) are permitted but do not reclassify intent.
 
 ### Execution Workflow (Stateless)
@@ -1186,14 +1185,20 @@ Each conversation is isolated.
 
 The agent runtime is a **LangGraph `StateGraph`** executing a pipeline of named stages. The graph is the execution contract. No routing logic exists outside the graph's conditional edge functions.
 
+This section describes the investing chat runtime retired in #2001. The API no
+longer opens its LangGraph checkpointer or reserves a database connection for
+it. The `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs` and
+`checkpoint_writes` tables remain in the database with no reader until a later
+cleanup drops them.
+
 ### Tool Stack
 
 | Tool | Role | Scope |
 |---|---|---|
 | **LangChain** (`langchain_openrouter`, `langchain_core`) | LLM call layer | `ChatOpenRouter`, `.with_structured_output()`, `.ainvoke()`, `SystemMessage`/`HumanMessage`/`AIMessage` types |
-| **LangGraph** (`langgraph.graph`, `langgraph.checkpoint`) | Graph execution layer | `StateGraph`, `checkpointer`, `astream_events()`, thread-scoped state |
+| **LangGraph** (`langgraph.graph`) | Graph execution layer | `StateGraph`, `astream_events()`, thread-scoped state |
 
-These responsibilities are absolute and do not cross. Routing is not implemented inside LangChain calls. Session persistence is not implemented outside the checkpointer.
+These responsibilities are absolute and do not cross. Routing is not implemented inside LangChain calls.
 
 ### Pipeline (Per Turn)
 
@@ -1224,9 +1229,6 @@ HTTP POST /api/v1/chat/stream (SSE)
     │                → streams explanation tokens.
     │
     └── [next_step]  LLM suggests follow-up actions. → streams next-step chips.
-    │
-    ▼
-[checkpointer] Persists WorkflowState to Supabase (AsyncPostgresSaver) or memory.
     │
     ▼
 SSE stream: done event with final payload
@@ -1354,7 +1356,7 @@ Derived state (missing fields, pending needs, field provenance) is computed fres
 ### Durable Chat-Turn Lifecycle Ownership
 
 Supabase owns the current durable lifecycle of every accepted non-backtest chat
-turn; LangGraph continues to own semantic runtime state through the checkpointer.
+turn.
 The lifecycle record answers whether accepted work is still running or reached
 a durable terminal outcome. Chat turns admitted under `chat.run_backtest` use
 the durable `backtest_jobs` lifecycle instead, so the two records do not compete
@@ -1739,7 +1741,6 @@ When writing any code that touches `src/argus/agent_runtime/`, ask:
 2. **Does this store derived state in `TaskSnapshot`?** If yes, stop. Compute it fresh from `pending_strategy_summary` instead.
 3. **Does this add natural language strings to a stage file?** If yes, stop. The LLM generates the response; stage files orchestrate only.
 4. **Does this use `.invoke()` on the graph in production?** If yes, stop. Use `astream_events()` instead.
-5. **Does this write session state outside the checkpointer?** If yes, stop. The checkpointer is the only session store.
-6. **Does this add a second LLM call for intent classification?** If yes, stop. One classification call per turn.
+5. **Does this add a second LLM call for intent classification?** If yes, stop. One classification call per turn.
 
 If the answer to any of these is "yes", the change reintroduces the brittleness the runtime remediation exists to eliminate.

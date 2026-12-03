@@ -302,7 +302,6 @@ def test_render_blueprint_uses_current_env_contract_names_only() -> None:
     for key in (
         "CUADRAO_PERSISTENCE_MODE",
         "CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS",
-        "CUADRAO_CHECKPOINTER_MODE",
         "CUADRAO_MOCK_AUTH",
         "CUADRAO_CORS_ALLOW_ORIGINS",
         "NEXT_PUBLIC_MOCK_AUTH",
