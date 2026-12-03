@@ -731,6 +731,7 @@ def test_over_http_a_page_shows_only_what_the_feed_promises(people, business, au
                 "membership",
                 "avatar_theme",
                 "photo_url",
+                "photo_version",
             }
             assert item["object"] is None or set(item["object"]) == {
                 "kind",
@@ -924,6 +925,7 @@ def test_over_http_actor_photo_follows_the_access_list_seen_rule(
     images.replace(person(editor), png(), "image/png")
     expected = images.url(person(editor))
     assert expected is not None
+    version = images.pictures("person", [editor])[editor].version
     with Connection.connect(shared.DSN) as db:
         grant = db.execute(
             "select id::text from public.business_client_grants"
@@ -946,11 +948,13 @@ def test_over_http_actor_photo_follows_the_access_list_seen_rule(
         def appearance() -> tuple[str | None, str | None]:
             response = client.get("/business/activity")
             assert response.status_code == 200
-            return next(
-                (row["actor"]["photo_url"], row["actor"]["avatar_theme"])
+            actor = next(
+                row["actor"]
                 for row in response.json()["items"]
                 if row["action"] == "review_draft"
             )
+            assert actor["photo_version"] == (version if actor["photo_url"] else None)
+            return actor["photo_url"], actor["avatar_theme"]
 
         acting_as(viewer)
         assert appearance() == (None, None)

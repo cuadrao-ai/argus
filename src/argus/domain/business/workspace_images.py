@@ -63,10 +63,14 @@ class WorkspaceAsset:
     def source_path(self) -> str:
         return f"business/{self.space_id}/identity/{self.sha256}-source.webp"
 
-    def render_path(self, crop: Crop) -> str:
+    def render_version(self, crop: Crop) -> str:
+        """Names one rendered picture: this source under this crop."""
+
         recipe = f"v1:{self.sha256}:{crop.model_dump_json()}"
-        digest = hashlib.sha256(recipe.encode()).hexdigest()
-        return f"business/{self.space_id}/identity/{digest}-render.webp"
+        return hashlib.sha256(recipe.encode()).hexdigest()
+
+    def render_path(self, crop: Crop) -> str:
+        return f"business/{self.space_id}/identity/{self.render_version(crop)}-render.webp"
 
 
 def _webp(image: Image.Image) -> bytes:

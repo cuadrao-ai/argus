@@ -457,6 +457,7 @@ def test_the_item_carries_the_live_name_and_only_the_promised_fields():
         "membership": "current",
         "avatar_theme": None,
         "photo_url": None,
+        "photo_version": None,
     }
     assert dumped["object"] == {
         "kind": "draft",

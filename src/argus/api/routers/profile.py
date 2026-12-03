@@ -27,7 +27,7 @@ from argus.api.profile_images import (
     image_dimension_description,
     image_max_mib,
     image_problem,
-    picture_urls,
+    pictures,
     read_image_upload,
     require_profile_images,
     storage_problem,
@@ -47,6 +47,7 @@ from argus.domain.profile_images import (
 )
 from argus.domain.profile_images import images as image_rules
 from argus.domain.profile_images.appearance import PersonAppearanceKind
+from argus.domain.profile_images.service import photo_fields
 from argus.domain.store import utcnow
 
 router = APIRouter(prefix="/api/v1", tags=["profile"])
@@ -64,7 +65,7 @@ def _user_response(
         apple_identity=AppleIdentity(subject=apple_identity.subject)
         if apple_identity
         else None,
-        photo_url=picture_urls("person", [user.id])[user.id],
+        **photo_fields(pictures("person", [user.id])[user.id]),
         account_kind=context.kind,
         capabilities=context.capabilities,
         public_account_access_enabled=public_account_access_enabled(),

@@ -107,6 +107,7 @@ class ActivityActor(Contract):
 
     avatar_theme: AvatarTheme | None = None
     photo_url: str | None = None
+    photo_version: str | None = None
 
     @model_validator(mode="after")
     def named(self) -> ActivityActor:
