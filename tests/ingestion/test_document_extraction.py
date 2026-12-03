@@ -285,7 +285,9 @@ async def test_single_private_provider_attempt_preserves_usage(
                 "owned",
                 datetime.now(timezone.utc),
             )
-        assert str(error.value) == "extraction_provider_failed"
+        assert str(error.value) == (
+            "document_answer_cut_off" if finish == "length" else "extraction_provider_failed"
+        )
         metadata = error.value.metadata
     assert route.call_count == 1
     request = route.calls[0].request

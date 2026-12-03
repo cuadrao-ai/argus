@@ -243,7 +243,7 @@ def test_fourth_request_is_refused_and_a_second_run_does_not_repeat_it(
     assert scorecard["model"] == "fixture-model"
     assert scorecard["profile"] == {
         "max_tokens": 16000,
-        "timeout_seconds": 90,
+        "timeout_seconds": 180,
         "max_retries": 0,
     }
     assert scorecard["privacy"] == {

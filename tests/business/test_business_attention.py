@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from argus.api.documents import documents_service
 from argus.api.ingestion import ingestion_hub
-from argus.domain.ingestion.documents.failures import READ_DEADLINE_PASSED
+from argus.domain.ingestion.documents.failures import (
+    ANSWER_CUT_OFF,
+    READ_DEADLINE_PASSED,
+)
 from argus.domain.ingestion.documents.jobs import OUTCOME_UNKNOWN
 
 from tests.business.receipt_stub import ReceiptStub, receipt_date, receipt_purchase
@@ -84,6 +87,27 @@ def test_a_read_past_its_deadline_has_its_own_reason_and_can_be_asked_again(
     retried = alice.post(f"/receipts/{receipt_id}/prepare", **CONSENT)
     assert retried.status_code == 200, retried.text
     assert _next(alice.detail(receipt_id))[0] == "review_ready"
+
+
+def test_a_cut_off_answer_has_its_own_reason_and_is_offered_no_other_read(
+    alice: Owner,  # noqa: F811
+    stub: ReceiptStub,
+) -> None:
+    stub.failure = ANSWER_CUT_OFF
+    receipt_id = prepared(alice)
+    cut_off = alice.detail(receipt_id)
+    assert (_next(cut_off), cut_off["error_code"]) == (
+        ("needs_attention", "answer_cut_off", False, True),
+        ANSWER_CUT_OFF,
+    )
+    [listed] = alice.get("/receipts").json()["items"]
+    assert _next(listed) == _next(cut_off)
+    assert (listed["bandeja_group"]["label"], listed["activity"]["state"]) == (
+        "cant_read",
+        "read_failed",
+    )
+    assert alice.get("/updates").json()["items"][0]["attention"] == "answer_cut_off"
+    assert stub.calls == [receipt_id]
 
 
 def test_a_failed_read_offers_a_consented_retry_and_entry_by_hand(

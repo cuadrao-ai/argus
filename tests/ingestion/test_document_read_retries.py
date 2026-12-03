@@ -23,14 +23,12 @@ from argus.domain.ingestion.documents import extractor as extraction
 from argus.domain.ingestion.documents import preparation
 from argus.domain.ingestion.documents.breaker import (
     COOLDOWN,
-    WINDOW,
     BreakerState,
     InMemoryReadBreaker,
 )
 from argus.domain.ingestion.documents.config import (
     BREAKER_COOLDOWN_SECONDS,
     BREAKER_FAILURES,
-    BREAKER_WINDOW_SECONDS,
     MAX_PROVIDER_CALLS,
     PROVIDER_CALLS_PER_READ,
     READ_DEADLINE_SECONDS,
@@ -39,6 +37,8 @@ from argus.domain.ingestion.documents.config import (
     RETRY_MAX_WAIT_SECONDS,
     DocumentExtractionSettings,
     DocumentJobSettings,
+    call_seconds,
+    call_timeout_seconds,
 )
 from argus.domain.ingestion.documents.failures import (
     CONFIG_ALERT,
@@ -344,7 +344,7 @@ async def test_failures_that_never_pass_end_in_necesitan_atencion_and_stop(
         assert rig.leyendo(connection)
         # Past the breaker's window, so this test is the retries alone.
         waited += rig.wait_out(connection)
-        rig.clock.pass_(BREAKER_WINDOW_SECONDS)
+        rig.clock.pass_(breaking.window().total_seconds())
 
     draft = rig.draft(connection)
     assert (draft.status, draft.error_code) == ("needs_attention", FAILED)
@@ -632,17 +632,27 @@ async def test_a_timeout_read_once_more_counts_each_failed_call(rig):
     assert len(rig.breaker.state.failures) == PROVIDER_CALLS_PER_READ
 
 
+def test_a_provider_that_hangs_opens_the_breaker_at_the_usual_reads_at_once():
+    """Every read in flight hangs. Their calls time out together, and their
+    next calls do again one timeout later: both rounds count together."""
+    reads, timeout = DocumentJobSettings().max_reads, call_timeout_seconds()
+    assert reads < BREAKER_FAILURES <= 2 * reads
+    start = datetime(2026, 12, 2, 15, tzinfo=timezone.utc)
+    state = BreakerState()
+    for round_ in (1, 2):
+        for _ in range(reads):
+            state = breaking.failed(state, start + timedelta(seconds=round_ * timeout))
+    assert state.opened_at == start + timedelta(seconds=2 * timeout)
+
+
 def test_the_breaker_counts_only_failures_inside_its_window():
-    assert (BREAKER_FAILURES, BREAKER_WINDOW_SECONDS, BREAKER_COOLDOWN_SECONDS) == (
-        5,
-        120,
-        300,
-    )
+    assert (BREAKER_FAILURES, BREAKER_COOLDOWN_SECONDS) == (5, 300)
+    assert breaking.window().total_seconds() == call_seconds()
     start = datetime(2026, 11, 16, tzinfo=timezone.utc)
     state = BreakerState()
     for step in range(BREAKER_FAILURES * 2):
         # One failure every half window: never five inside one window.
-        state = breaking.failed(state, start + step * WINDOW / 2)
+        state = breaking.failed(state, start + step * breaking.window() / 2)
         assert state.opened_at is None
     for step in range(BREAKER_FAILURES):
         state = breaking.failed(state, start + timedelta(days=1, seconds=step))
@@ -743,7 +753,7 @@ async def test_a_read_cut_by_a_deploy_keeps_its_count_of_calls(rig):
     for _ in range(2):
         assert await rig.take() == FAILED
         rig.wait_out(connection)
-        rig.clock.pass_(BREAKER_WINDOW_SECONDS)
+        rig.clock.pass_(breaking.window().total_seconds())
     assert rig.job(connection).provider_calls == 2
 
     # The third take dies after its call was admitted and before any answer.
@@ -788,7 +798,7 @@ async def test_leer_de_nuevo_after_the_retries_starts_a_new_count(rig):
         await rig.take()
         if rig.draft(connection).status == "queued":
             rig.wait_out(connection)
-            rig.clock.pass_(BREAKER_WINDOW_SECONDS)
+            rig.clock.pass_(breaking.window().total_seconds())
     rig.answers(OK)
     rig.service.queue(
         user_id=rig.owner, connection_id=connection, consent=True, scope=rig.scope
