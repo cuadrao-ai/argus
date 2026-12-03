@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
@@ -220,48 +221,69 @@ def test_a_picture_round_trips_through_the_bucket_and_its_signed_url(pool, users
 
 
 @pytest.mark.skipif(not LOCAL_STORAGE, reason="Local Supabase Storage required")
-def test_an_old_photo_moves_to_its_versioned_address_and_no_reader_fails_meanwhile(
-    pool, users
+def test_the_api_start_copies_an_old_photo_to_its_versioned_address_and_removes_nothing(
+    pool, users, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from argus.api import profile_images as api
+
+    from tests.local_supabase_support import local_supabase_gateway
+
     store, objects = PostgresProfileImageStore(pool), _objects()
     images = ProfileImages(store, objects, url_ttl_seconds=120)
-    mine, theirs = person(users["owner"]), person(users["other"])
+    mine, theirs, lost = (person(users[name]) for name in ("owner", "other", "guest"))
     old_address = f"people/{theirs.id}/256.webp"
     old_photo = webp()
     version = hashlib.sha256(old_photo).hexdigest()
+    monkeypatch.setattr(api.api_state, "PERSISTENCE_MODE", "supabase")
+    monkeypatch.setattr(api.api_state, "supabase_gateway", local_supabase_gateway())
+    app = SimpleNamespace(state=SimpleNamespace(financial_accounts_pool=pool))
+    serving = api.profile_images()
 
     def photos() -> dict[str, bytes | None]:
-        """What a reader of both people downloads now."""
-        shown = images.pictures("person", [mine.id, theirs.id])
+        """What a reader of the three people downloads through the API now."""
+        shown = api.pictures("person", [mine.id, theirs.id, lost.id])
         return {
             user: httpx.get(picture.url, timeout=10).content if picture else None
             for user, picture in shown.items()
         }
 
+    def at_the_old_address() -> bytes:
+        """What a server from before versioned addresses downloads."""
+        url = objects.signed_urls([old_address], 60)[old_address]
+        return httpx.get(url, timeout=10).content
+
     try:
         images.replace(mine, png(), "image/png")
-        uploaded = photos()[mine.id]
+        uploaded = httpx.get(images.url(mine), timeout=10).content
         objects.put(old_address, old_photo, "image/webp")
         store.save("person", theirs.id, version)
-        # One address in the batch has no object yet: that person has no
-        # photo, and the other still has theirs.
-        assert photos() == {mine.id: uploaded, theirs.id: None}
+        # A row with no object at either address, and no folder.
+        store.save("person", lost.id, "0" * 64)
 
-        assert images.backfill_photo_addresses().copied >= 1
-        assert photos() == {mine.id: uploaded, theirs.id: old_photo}
+        api.start_profile_images(app)
+        # Two addresses in the batch have no object: those people have no
+        # photo, and the other still has theirs.
+        copied = {mine.id: uploaded, theirs.id: old_photo, lost.id: None}
+        assert photos() == copied
         with psycopg.connect(DSN) as db:
             assert stored_paths(db, f"people/{theirs.id}/") == sorted(
                 [old_address, theirs.address(version)]
             )
+        assert at_the_old_address() == old_photo
 
-        assert images.backfill_photo_addresses().cleared >= 1
-        images.backfill_photo_addresses()
-        assert photos() == {mine.id: uploaded, theirs.id: old_photo}
+        api.start_profile_images(app)
+        assert images.copy_legacy_photos().copied == 0
+        assert photos() == copied
+        assert at_the_old_address() == old_photo
         with psycopg.connect(DSN) as db:
-            assert stored_paths(db, f"people/{theirs.id}/") == [theirs.address(version)]
+            assert stored_paths(db, f"people/{theirs.id}/") == sorted(
+                [old_address, theirs.address(version)]
+            )
             assert stored_paths(db, f"people/{mine.id}/") == [photo_address(db, mine.id)]
+            assert stored_paths(db, f"people/{lost.id}/") == []
     finally:
-        for subject in (mine, theirs):
+        api.configure_profile_images(serving)
+        for subject in (mine, theirs, lost):
             images.remove(subject)
 
 

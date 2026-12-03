@@ -8,6 +8,7 @@ Storage is away, and logs that.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 
 from fastapi import HTTPException, Request
@@ -69,6 +70,8 @@ IMAGE_UPLOAD_REFUSALS = {
 }
 
 
+LEGACY_PHOTO_COPY_SECONDS = 15.0
+
 _images: ProfileImages | None = None
 
 
@@ -107,12 +110,39 @@ def start_profile_images(app: object) -> None:
         )
         configure_profile_images(None)
         return
-    configure_profile_images(
-        ProfileImages(
-            PostgresProfileImageStore(pool),
-            SupabaseProfileImageObjects(gateway.client.storage),
-        )
+    images = ProfileImages(
+        PostgresProfileImageStore(pool),
+        SupabaseProfileImageObjects(gateway.client.storage),
     )
+    configure_profile_images(images)
+    copy_legacy_photos(images)
+
+
+def copy_legacy_photos(
+    images: ProfileImages, *, seconds: float = LEGACY_PHOTO_COPY_SECONDS
+) -> None:
+    """One pass of ``ProfileImages.copy_legacy_photos`` before the API serves.
+
+    The start waits at most ``seconds`` and then goes on, whatever the pass
+    did: a photo it did not copy has no URL until the next start. A pass still
+    running by then finishes the photo it is on and starts no other.
+    """
+
+    timed_out = threading.Event()
+
+    def run() -> None:
+        try:
+            images.copy_legacy_photos(timed_out.is_set)
+        except Exception as error:
+            # The error's own text can carry a photo's address, which names a person.
+            logger.warning("profile_photo_copy_failed error={}", type(error).__name__)
+
+    worker = threading.Thread(target=run, name="legacy-photo-copy", daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        timed_out.set()
+        logger.warning("profile_photo_copy_timed_out seconds={}", seconds)
 
 
 def stop_profile_images(app: object) -> None:

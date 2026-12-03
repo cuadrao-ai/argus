@@ -3901,13 +3901,13 @@ storage.
 
 `20261203041942_profile_photo_versioned_address.sql` changes only the
 `profile_photos` table comment to name the versioned address. Photos stored at
-the earlier fixed address `people/{user_id}/256.webp` are moved by
-`ProfileImages.backfill_photo_addresses`, which is safe to repeat and to stop:
-a pass copies each photo to the address its row names, checks that the copy
-hashes to the row, and keeps the original for a server that still reads it.
-Only a pass that finds every photo already in place removes the originals.
-Each API deploy runs one pass first (`docs/ARCHITECTURE.md`, "Person photos at
-deploy").
+the earlier fixed address `people/{user_id}/256.webp` are copied by
+`ProfileImages.copy_legacy_photos`, one pass each time the API starts
+(`docs/ARCHITECTURE.md`, "Person photos at API start"). The pass copies a
+photo to the address its row names only when the `256.webp` object hashes to
+the row, and it removes nothing. It is safe to repeat and to stop. Until a
+person replaces or removes their photo, their folder holds both objects.
+Removing the remaining `256.webp` objects is a separate later cleanup.
 
 `20261201235550_person_appearance_kind.sql` adds server-managed
 `profiles.appearance_kind` (`color` or `photo`) to the existing profile row,

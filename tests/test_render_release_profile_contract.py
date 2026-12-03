@@ -358,29 +358,3 @@ def test_supabase_public_keys_are_supplied_by_the_service_environment() -> None:
     ]
     assert entries
     assert all(entry == {"key": entry["key"], "sync": False} for entry in entries)
-
-
-def test_every_service_that_runs_the_api_moves_person_photos_before_its_deploy() -> None:
-    services = yaml.safe_load(_source("render.yaml"))["services"]
-    serves_photos = {
-        service["name"]: service
-        for service in services
-        if "argus.api.main:app" in service["startCommand"]
-    }
-    command = "poetry run python scripts/ops/backfill_profile_photo_addresses.py"
-
-    assert set(serves_photos) == {"cuadrao-api", "cuadrao-api-staging"}
-    assert {service["name"]: service.get("preDeployCommand") for service in services} == {
-        service["name"]: command if service["name"] in serves_photos else None
-        for service in services
-    }
-    assert (ROOT / command.split()[-1]).is_file()
-    for service in serves_photos.values():
-        # Render runs a pre-deploy command only on a paid plan.
-        assert service["plan"] != "free"
-        assert {
-            "DATABASE_URL",
-            "SUPABASE_URL",
-            "SUPABASE_SERVICE_ROLE_KEY",
-            "SUPABASE_ANON_KEY",
-        } <= {entry["key"] for entry in service["envVars"]}

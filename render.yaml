@@ -11,7 +11,6 @@ services:
     autoDeployTrigger: "off"
     buildCommand: poetry config virtualenvs.create false && poetry install --only main --no-interaction
     startCommand: poetry run uvicorn argus.api.main:app --host 0.0.0.0 --port $PORT
-    preDeployCommand: poetry run python scripts/ops/backfill_profile_photo_addresses.py
     healthCheckPath: /health
     renderSubdomainPolicy: disabled
     envVars:
@@ -297,7 +296,6 @@ services:
     renderSubdomainPolicy: enabled
     buildCommand: poetry install
     startCommand: poetry run uvicorn argus.api.main:app --host 0.0.0.0 --port $PORT
-    preDeployCommand: poetry run python scripts/ops/backfill_profile_photo_addresses.py
     healthCheckPath: /health
     envVars:
       - key: APP_ENV

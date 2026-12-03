@@ -2943,7 +2943,9 @@ Retrieve the current authenticated user profile and preferences.
 `photo_url` is a signed URL to the person's stored 256 px photo, even when
 color is selected, or null without one. Re-read `/me` for a fresh URL, valid
 for about an hour. If the selected photo cannot be served, show initials
-with the saved `avatar_theme`.
+with the saved `avatar_theme`. A photo stored before versions had addresses
+is one such case until an API start has copied it
+(`docs/ARCHITECTURE.md`, "Person photos at API start").
 `photo_version` names the photo that `photo_url` downloads. It changes only
 when the photo changes, never with the signature, and it is null exactly when
 `photo_url` is. A client that holds the photo for a version does not download

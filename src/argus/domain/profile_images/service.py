@@ -13,6 +13,7 @@ import hashlib
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from loguru import logger
 
@@ -45,15 +46,17 @@ class Picture:
 
 
 @dataclass(frozen=True)
-class PhotoAddressBackfill:
+class LegacyPhotoCopy:
     """What one pass over the stored person photos did, as counts."""
 
-    #: Photos copied to the address their row names.
+    #: Photos copied from the earlier fixed address to the one their row names.
     copied: int
-    #: Folders emptied of everything the row does not name.
-    cleared: int
-    #: Rows with no stored object that hashes to them. Nothing was changed.
-    unresolved: int
+    #: Rows with no object at either address.
+    missing: int
+    #: Rows whose object at the earlier address is another photo.
+    mismatched: int
+    #: Rows the pass was stopped before it looked at.
+    unreached: int
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,12 @@ def person(user_id: str) -> Subject:
 
 def business(space_id: str) -> Subject:
     return Subject("business", space_id)
+
+
+def _legacy_photo_address(subject: Subject) -> str:
+    """Where a person's photo was stored before each version had an address."""
+
+    return f"{subject.folder}{SIZE}.webp"
 
 
 class ProfileImages:
@@ -179,69 +188,59 @@ class ProfileImages:
         if subject.kind == "business":
             self._objects.remove_identity(subject.id)
 
-    def backfill_photo_addresses(self) -> PhotoAddressBackfill:
-        """Put every person's photo at the address its row names.
+    def copy_legacy_photos(
+        self, stopped: Callable[[], bool] = lambda: False
+    ) -> LegacyPhotoCopy:
+        """Copy each person photo stored at the earlier fixed address to the
+        address its row names, which is the only one readers sign.
 
-        Safe to repeat and to stop at any point. A pass copies each photo
-        stored elsewhere in its person's folder, checks the copy, and leaves
-        the original, which a server from before versioned addresses still
-        reads. Only a pass that found every photo already in place removes
-        the rest of each folder; after any other pass that older server may
-        still be the one serving. The log line carries counts and no person.
+        The pass removes nothing: a server from before versioned addresses
+        still reads the original. It is safe to repeat and to stop at any
+        point. Once every photo is in place it costs one read of the rows and
+        one call to the bucket. A row with nothing to copy is counted and
+        skipped. The log line carries counts and no person.
         """
 
         rows = self._store.all_rows("person")
-        copies = Counter(
-            self._copy_to_address(person(user_id), row.sha256)
+        addresses = {
+            user_id: person(user_id).address(row.sha256)
             for user_id, row in rows.items()
+        }
+        in_place = self._objects.signed_urls(list(addresses.values()), self._ttl)
+        outcomes: Counter[str] = Counter(
+            "unreached"
+            if stopped()
+            else self._copy_legacy_photo(person(user_id), rows[user_id].sha256)
+            for user_id, address in addresses.items()
+            if address not in in_place
         )
-        cleared = 0
-        if not copies["copied"] and not copies["unresolved"]:
-            cleared = sum(
-                self._clear_others(person(user_id), row.sha256)
-                for user_id, row in rows.items()
-            )
-        done = PhotoAddressBackfill(copies["copied"], cleared, copies["unresolved"])
-        logger.info(
-            "profile_photo_addresses_backfilled copied={} cleared={} unresolved={}",
+        done = LegacyPhotoCopy(
+            outcomes["copied"],
+            outcomes["missing"],
+            outcomes["mismatched"],
+            outcomes["unreached"],
+        )
+        skipped = done.missing or done.mismatched or done.unreached
+        (logger.warning if skipped else logger.info)(
+            "profile_photo_copy copied={} missing={} mismatched={} unreached={}",
             done.copied,
-            done.cleared,
-            done.unresolved,
+            done.missing,
+            done.mismatched,
+            done.unreached,
         )
         return done
 
-    def _copy_to_address(self, subject: Subject, sha256: str) -> str:
-        address = subject.address(sha256)
-        stored = self._objects.files(subject.folder)
-        others = [path for path in stored if path != address]
-        if address in stored and (not others or self._holds(address, sha256)):
-            return "in_place"
-        for path in others:
-            content = self._objects.read(path)
-            if _sha256(content) == sha256:
-                self._objects.put(address, content, OUTPUT_MEDIA_TYPE)
-                if self._holds(address, sha256):
-                    return "copied"
-                self._objects.remove(address)
-        return "unresolved"
-
-    def _clear_others(self, subject: Subject, sha256: str) -> bool:
-        """True when the folder held more than the photo its row names."""
-
-        address = subject.address(sha256)
-        stored = self._objects.files(subject.folder)
-        if address not in stored or stored == [address]:
-            return False
-        if not self._holds(address, sha256):
-            return False
-        row = self._store.get_many(subject.kind, [subject.id]).get(subject.id)
-        if row is None or row.sha256 != sha256:
-            return False
-        self._keep_only(subject, address)
-        return True
-
-    def _holds(self, address: str, sha256: str) -> bool:
-        return _sha256(self._objects.read(address)) == sha256
+    def _copy_legacy_photo(
+        self, subject: Subject, sha256: str
+    ) -> Literal["copied", "missing", "mismatched"]:
+        legacy = _legacy_photo_address(subject)
+        if legacy not in self._objects.files(subject.folder):
+            return "missing"
+        content = self._objects.read(legacy)
+        if _sha256(content) != sha256:
+            return "mismatched"
+        self._objects.put(subject.address(sha256), content, OUTPUT_MEDIA_TYPE)
+        return "copied"
 
     def _keep_only(self, subject: Subject, address: str | None) -> None:
         """Remove every object in the subject's folder but the one at ``address``."""
