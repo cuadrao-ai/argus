@@ -1501,6 +1501,11 @@ command and no Render setting is involved.
   the versioned address is not there and `256.webp` is there and hashes to the
   row, the pass copies it. The pass finishes a batch before it asks about the
   next one.
+- The pass handles each person under that person's photo lock
+  (`ProfileImageStore.locked`), the same one a replace, a cleanup and an erase
+  hold. Under it the pass reads the row again and skips a row that is gone or
+  names another photo. An account deletion that erased the folder first left
+  no `256.webp` to copy, and one that erases after removes the copy.
 - A start that runs out of time keeps every copy it made. The next start gets
   past each finished batch in one call and goes on from the first unfinished
   one, so repeated starts copy every photo. A start copies at least one photo

@@ -3888,7 +3888,11 @@ object is missing. Writers of one subject take turns on every server
 by kind and id). A replace holds the lock from before it writes its object
 until its row is committed. A cleanup, after a replace or a remove, holds it
 while it reads the committed row and removes the other objects, so it never
-removes the object another server's row names. The Business
+removes the object another server's row names. The copy of an earlier photo
+holds it while it reads the row again, lists the folder and writes, and it
+writes nothing for a row that is gone or names another photo. An erase holds
+it while it empties the folder, so an object a writer was storing when the
+erase began is removed with the rest. The Business
 logo keeps one address, replaced in place, and `sha256` versions its signed
 URL. Only the service
 role reads the rows or the bucket; readers get a signed URL (about an hour)

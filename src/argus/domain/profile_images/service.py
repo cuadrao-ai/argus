@@ -190,12 +190,17 @@ class ProfileImages:
             after_commit(lambda: self._sweep(subject, self._committed))
 
     def erase(self, subject: Subject) -> None:
-        """The folder alone: the row goes with its auth user or its space."""
+        """The folder alone: the row goes with its auth user or its space.
 
-        for path in self._objects.files(subject.folder):
-            self._objects.remove(path)
-        if subject.kind == "business":
-            self._objects.remove_identity(subject.id)
+        It takes its turn with the writers, so an object one of them was
+        storing when the erase began is in the folder by the time it lists it.
+        """
+
+        with self._store.locked(subject.kind, subject.id):
+            for path in self._objects.files(subject.folder):
+                self._objects.remove(path)
+            if subject.kind == "business":
+                self._objects.remove_identity(subject.id)
 
     def copy_legacy_photos(
         self, stopped: Callable[[], bool] = lambda: False
@@ -205,7 +210,8 @@ class ProfileImages:
 
         The pass removes nothing: a server from before versioned addresses
         still reads the original. It is safe to repeat and to stop at any
-        point. A row with nothing to copy is counted and skipped. The log
+        point. A row with nothing to copy is counted and skipped. A row that
+        was removed or replaced after the pass listed it is skipped. The log
         line carries counts and no person.
 
         The rows go oldest first, ``LEGACY_PHOTO_BATCH`` at a time, and a
@@ -250,25 +256,37 @@ class ProfileImages:
 
     def _copy_legacy_photo(
         self, subject: Subject, sha256: str
-    ) -> Literal["in_place", "copied", "missing", "mismatched"]:
-        stored = self._objects.files(subject.folder)
-        if subject.address(sha256) in stored:
-            return "in_place"
-        legacy = _legacy_photo_address(subject)
-        if legacy not in stored:
-            return "missing"
-        content = self._objects.read(legacy)
-        if _sha256(content) != sha256:
-            return "mismatched"
-        self._objects.put(subject.address(sha256), content, OUTPUT_MEDIA_TYPE)
-        return "copied"
+    ) -> Literal["in_place", "copied", "missing", "mismatched", "row_changed"]:
+        """One photo, in its person's turn. An erase or a cleanup that ran
+        first left nothing at the earlier address to copy, and one that runs
+        after finds the copy in the folder."""
+
+        with self._store.locked(subject.kind, subject.id) as rows:
+            row = rows.get_many(subject.kind, [subject.id]).get(subject.id)
+            if row is None or row.sha256 != sha256:
+                # Removed or replaced since the pass listed it, and a replace
+                # stores its photo at the versioned address itself.
+                return "row_changed"
+            stored = self._objects.files(subject.folder)
+            if subject.address(sha256) in stored:
+                return "in_place"
+            legacy = _legacy_photo_address(subject)
+            if legacy not in stored:
+                return "missing"
+            content = self._objects.read(legacy)
+            if _sha256(content) != sha256:
+                return "mismatched"
+            self._objects.put(subject.address(sha256), content, OUTPUT_MEDIA_TYPE)
+            return "copied"
 
     def _sweep(self, subject: Subject, store: ProfileImageStore) -> None:
         """Remove every object in the subject's folder that its row does not name.
 
-        ``replace`` holds the same lock from before it writes its object until
-        its row names it. So while this holds the lock, no object in the
-        folder is one a row is about to name.
+        Every writer of the folder holds the same lock: ``replace`` from
+        before it writes its object until its row names it, the copy of an
+        earlier photo while it checks the row and writes, and ``erase``. So
+        while this holds the lock, no object in the folder is one a row is
+        about to name.
         """
 
         with store.locked(subject.kind, subject.id) as rows:
