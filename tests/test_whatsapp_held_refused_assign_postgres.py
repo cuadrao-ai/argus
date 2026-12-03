@@ -225,6 +225,70 @@ async def test_a_held_file_assigned_to_a_business_that_holds_it_cut_off_is_not_r
     assert extractor.calls == 1
 
 
+async def _unread_copy(world: cases.World, content: bytes, business: str) -> str:
+    """The same file uploaded to ``business`` without a read."""
+    uploaded = await world.documents.upload(
+        user_id=world.alice,
+        content=content,
+        filename=fake.file_name(extension="png"),
+        media_type="image/png",
+        consent=False,
+        scope=BusinessSpace(business),
+    )
+    return uploaded.connection_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [("saved", None), ("needs_attention", "extraction_provider_failed")],
+)
+async def test_a_cut_off_held_file_assigned_to_a_business_that_holds_it_unread_lands_cut_off(
+    actions, users, monkeypatch, status, code  # noqa: ANN001
+):
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    content = _file()
+    _reader(extractor, monkeypatch, {content: ANSWER_CUT_OFF})
+    held = await _held_read(world, content)
+    business = str(actions[1].actor.space_id)
+    documents = world.documents
+    copy = await _unread_copy(world, content, business)
+    draft = documents.store.draft(user_id=world.alice, connection_id=copy)
+    documents._update(world.alice, draft, status=status, error_code=code)
+
+    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+
+    assert (result.connection_id, result.status) == (copy, "needs_attention")
+    assert _landed(world, copy) == ("needs_attention", ANSWER_CUT_OFF, "cant_read")
+    assert await read_receipt(documents, world.alice, copy) is None
+    assert extractor.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_cut_off_held_file_leaves_a_read_queued_in_the_business_alone(
+    actions, users, monkeypatch  # noqa: ANN001
+):
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    content = _file()
+    _reader(extractor, monkeypatch, {content: ANSWER_CUT_OFF})
+    held = await _held_read(world, content)
+    business = str(actions[1].actor.space_id)
+    documents = world.documents
+    copy = await _unread_copy(world, content, business)
+    documents.queue(
+        user_id=world.alice, connection_id=copy, scope=BusinessSpace(business), consent=True
+    )
+    queued = documents.store.draft(user_id=world.alice, connection_id=copy)
+
+    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+
+    assert result.connection_id == copy
+    assert documents.store.draft(user_id=world.alice, connection_id=copy) == queued
+    assert extractor.calls == 1
+
+
 @pytest.mark.asyncio
 async def test_an_incomplete_receipt_that_names_a_business_lands_there_after_its_read(
     actions, users, monkeypatch  # noqa: ANN001

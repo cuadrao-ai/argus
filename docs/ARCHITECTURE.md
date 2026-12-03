@@ -622,7 +622,8 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   draft with its own code (`refuse_repeat` in `service.py`), so every ask for
   another read ends there and the code stays on the draft. A held WhatsApp
   file whose read was cut off lands cut off in the Business it is assigned
-  to, with no second read. When the page carries a DGII QR that states a
+  to, with no second read. When that Business already holds the same file
+  unread and with no read under way, that copy ends cut off too. When the page carries a DGII QR that states a
   total, the read keeps it: `qr_read` in `extractor.py` saves an incomplete
   read with that total, and the merge in step 4 fills the e-NCF, the RNC and
   the issue date from the QR. The receipt becomes a draft in Por resolver

@@ -1770,10 +1770,16 @@ class DocumentsService:
         ):
             raise DocumentServiceError("document_source_unavailable")
         if repeated:
-            if not result.replayed:
+            landed = self.get(user_id=owner, connection_id=target, scope=scope)
+            # A copy the Business already holds, unread and with no read under
+            # way, ends where this file's read ended.
+            if not result.replayed or (
+                landed.status not in ("queued", "preparing")
+                and self.store.get(user_id=owner, connection_id=target) is None
+            ):
                 self._update(
                     owner,
-                    self.get(user_id=owner, connection_id=target, scope=scope),
+                    landed,
                     status="needs_attention",
                     error_code=original.error_code,
                 )
