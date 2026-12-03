@@ -1,5 +1,6 @@
-import { logoutFromApi, postFeedback } from "./argus-api";
+import { postFeedback } from "./argus-api";
 import { apiFetch } from "./argus-api-transport";
+import type { LeaveSessionDeps } from "./logout-flow";
 
 export type AccountDeletionResult = {
   /** done: everything is deleted. in_progress (202): the account is locked and
@@ -83,35 +84,17 @@ export type AccountDeletionOutcome =
 
 /** The account is gone, or locked while it finishes: the session is dead either
  * way, so the browser signs out as soon as this result arrives, not when Ajustes
- * closes (Marcus #801 re-check N2). Cuenta stays up as the signed-out
- * confirmation; closing Ajustes only cleans up and leaves. */
+ * closes (Marcus #801 re-check N2). Cuenta's answer stays up as the signed-out
+ * confirmation; closing it leaves. */
 export function deletionEndsSession(
   outcome: AccountDeletionOutcome | string,
 ): boolean {
   return outcome === "success" || outcome === "in_progress";
 }
 
-/** Passed to onLogout after the account was just deleted.
- * afterAccountDeletion: sign this browser out now (the one logout call), but
- * keep the current surface (Cuenta's confirmation) mounted.
- * sessionEnded: Ajustes closed after that; the sign-out already happened, so
- * only clear this browser's state and leave, never a second logout call. */
-export type LogoutOptions = { afterAccountDeletion?: boolean; sessionEnded?: boolean };
-
-/** The account was just deleted: end this browser's session now. The chat's
- * account boundary is told first, so the sign-out doesn't swap the surface
- * for the account-changed screen and Cuenta stays as the signed-out
- * confirmation. This is the only logout call: closing Ajustes passes sessionEnded,
- * which clears local state and leaves without signing out again. If this
- * call fails, the server still refuses the session (the account is gone or
- * locked), so nothing is gained by a second one. */
-export async function endSessionKeepingSurface(
-  boundary: { beginConversion: () => void },
-  signOut: () => Promise<unknown> = logoutFromApi,
-): Promise<void> {
-  boundary.beginConversion();
-  await signOut().catch(() => undefined);
-}
+/** Passed to onLogout. accountDeleted: the account was just deleted, so the
+ * sign-out keeps its confirmation on screen in place of the workspace. */
+export type LogoutOptions = Pick<LeaveSessionDeps, "accountDeleted">;
 
 /** Asks support to delete an account an open Business blocks, while transfer
  * and close are off. The server files one ticket per account and deletes

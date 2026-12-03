@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CuadraoLockup } from "@/components/CuadraoLockup";
 import { primaryButtonClass } from "@/components/business-app/business-ui";
 import { FOCUS_RING } from "@/components/business-app/foundation/presentation";
 import { leaveSession } from "@/lib/logout-flow";
+import { useSignOutPhase } from "@/lib/use-sign-out-phase";
 import { logoutFromApi } from "@/lib/argus-api";
 import { supportEmail } from "@/lib/support-email";
 
@@ -33,18 +33,14 @@ export function BusinessClosedNotice({
   navigate?: (href: string) => void;
 } = {}) {
   const { t } = useTranslation();
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const signOutFailed = useSignOutPhase() === "failed";
   const signOut = () => {
-    setSignOutFailed(false);
     void leaveSession({
       boundary: { beginConversion() {}, finishConversion() {} },
       currentUserId: null,
       signOut: () => logoutFromApi(),
       clearLocalState() {},
       navigate,
-      onFailed() {
-        setSignOutFailed(true);
-      },
       businessBuild: true,
     });
   };

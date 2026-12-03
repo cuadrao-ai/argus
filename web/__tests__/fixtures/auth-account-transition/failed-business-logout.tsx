@@ -6,6 +6,7 @@ import type { BusinessDataSource } from "@/components/business-app/business-data
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import type { BusinessWorkspaceInfo } from "@/lib/business-api";
 import type { ChatRequestSessionController } from "@/lib/chat-request-session";
+import type { LeaveSessionDeps } from "@/lib/logout-flow";
 
 const owner = { user: { id: "owner" }, access_token: "fixture-token" };
 const ownGrant = "4b2a1f0e-9c3d-4e5f-8a7b-6c5d4e3f2a1b";
@@ -16,6 +17,7 @@ type CheckFailure = { delivery: "return" | "throw"; emitsSignedOut: boolean };
 let session: typeof owner | null;
 let outcome: LogoutOutcome;
 let checkFailure: CheckFailure | null;
+let cookieClear: Promise<void> | null;
 const listeners = new Set<AuthListener>();
 const searchParams = new URLSearchParams("");
 const originalFetch = globalThis.fetch;
@@ -95,7 +97,7 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
   const { useChatAccountBoundary } = await import("@/components/chat/useChatAccountBoundary");
   const { getChosenGrant, synchronizeBusinessAccount } = await import("@/lib/business-grant");
   const { logoutFromApi } = await import("@/lib/argus-api");
-  const { leaveSession, resetLeavingSession } = await import("@/lib/logout-flow");
+  const { leaveSession, resetLeavingSession, signOutPhase } = await import("@/lib/logout-flow");
   const fixture = createFixtureBusinessDataSource();
   const [listed, workspace, [receipt]] = await Promise.all([
     fixture.spaces(),
@@ -115,18 +117,22 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
   const unexpectedRequests: string[] = [];
   let api: BusinessContextValue;
   let boundary: ReturnType<typeof useChatAccountBoundary>;
-  let logout!: () => Promise<"left" | "failed">;
+  let logout!: (accountDeleted?: LeaveSessionDeps["accountDeleted"]) => Promise<"left" | "failed">;
   let nextRead: { response: Promise<BusinessWorkspaceInfo>; started: () => void } | null = null;
-  let logoutErrors = 0;
+  let workspaceReads = 0;
 
   session = owner;
   outcome = logoutOutcome;
   checkFailure = null;
+  cookieClear = null;
   resetLeavingSession();
   synchronizeBusinessAccount(null);
   globalThis.fetch = (async (url, init) => {
     const path = new URL(String(url)).pathname;
-    if (path.endsWith("/auth/logout")) return Response.json({}, { status: outcome === "cookie-failed" ? 503 : 200 });
+    if (path.endsWith("/auth/logout")) {
+      await cookieClear;
+      return Response.json({}, { status: outcome === "cookie-failed" ? 503 : 200 });
+    }
     if (path.endsWith("/business/spaces")) return Response.json({ spaces });
     if (path.endsWith("/business/captures") && init?.method === "POST") {
       const headers = new Headers(init.headers);
@@ -150,6 +156,7 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
     spaceDirectory: async () => ({ spaces, closed_spaces: [] }),
     setReceiptReading: undefined,
     workspace: async () => {
+      workspaceReads += 1;
       const deferred = nextRead;
       nextRead = null;
       if (!deferred) return workspace;
@@ -167,14 +174,14 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
   Probe = function BusinessProbe() {
     api = useBusiness();
     boundary = useChatAccountBoundary(api.userId ?? null, requests, () => {});
-    logout = () => leaveSession({
+    logout = (accountDeleted) => leaveSession({
       boundary,
       currentUserId: logoutOutcome === "same" ? null : api.userId ?? null,
       signOut: logoutFromApi,
       clearLocalState() {},
       navigate: (href) => navigations.push(href),
-      onFailed: () => { logoutErrors += 1; },
       businessBuild: true,
+      accountDeleted,
     });
     return <p data-testid="workspace-probe">{api.records.workspace?.currency}</p>;
   };
@@ -199,7 +206,9 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
     api: () => api,
     boundary: () => boundary,
     chosenGrant: getChosenGrant,
-    logoutErrors: () => logoutErrors,
+    signOutPhase,
+    workspaceReads: () => workspaceReads,
+    workspaceShown: () => host.querySelector('[data-testid="workspace-probe"]') !== null,
     recoveryHeading: () => host.querySelector('[data-testid="session-recovery-screen"] h1')?.textContent,
     async selectClient() {
       await ready();
@@ -224,6 +233,23 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
       let result: "left" | "failed" | undefined;
       await act(async () => { result = await logout(); });
       return result;
+    },
+    /** The deletion's answer arrived: its sign-out starts, with the confirmation it keeps on screen. */
+    async deleteAccount() {
+      let left!: Promise<"left" | "failed">;
+      await act(async () => {
+        left = logout({ confirmation: (leave) => <button type="button" data-testid="deleted-confirmation" onClick={leave}>Tu cuenta está eliminada.</button> });
+      });
+      return { left };
+    },
+    confirmation: () => document.querySelector<HTMLButtonElement>('[data-testid="deleted-confirmation"]'),
+    /** The tap alone: the cookie clear stays out until `finish` lets it answer. */
+    async tapSignOut() {
+      const held = Promise.withResolvers<void>();
+      cookieClear = held.promise;
+      let result!: Promise<"left" | "failed">;
+      await act(async () => { result = logout(); });
+      return { finish: async () => { held.resolve(); await act(async () => { await result; }); return result; } };
     },
     deferRead() {
       const started = Promise.withResolvers<void>();
@@ -253,7 +279,7 @@ test.each(["same", "rejected"] as const)("failed sign-out (%s) restores new Busi
     await reply.started;
 
     assert.equal(await page.signOut(), "failed");
-    assert.equal(page.logoutErrors(), 1);
+    assert.equal(page.signOutPhase(), "failed");
     assert.deepEqual(page.navigations, []);
     reply.resolve();
     await lateRead;
@@ -297,7 +323,37 @@ test("a successful sign-out opens login and fences callbacks captured by the wor
     assert.deepEqual(page.navigations, ["/?auth=login"]);
     assert.equal(page.chosenGrant(), null);
     await assert.rejects(source.workspace());
-    assert.equal(page.logoutErrors(), 0);
+    assert.equal(page.signOutPhase(), "leaving");
+  } finally {
+    await page.close();
+  }
+});
+
+test.each(["left", "same"] as const)("the tap takes the workspace down before the session ends (%s)", async (outcome) => {
+  const page = await mount(outcome);
+  try {
+    await page.selectClient();
+    const reads = page.workspaceReads();
+    const tap = await page.tapSignOut();
+    assert.equal(page.signOutPhase(), "leaving");
+    assert.equal(page.workspaceShown(), false);
+    assert.equal(page.recoveryHeading(), undefined);
+    assert.equal(page.workspaceReads(), reads);
+    assert.deepEqual(page.navigations, []);
+
+    if (outcome === "left") {
+      assert.equal(await tap.finish(), "left");
+      assert.equal(page.workspaceShown(), false);
+      assert.equal(page.recoveryHeading(), undefined);
+      assert.equal(page.workspaceReads(), reads);
+      assert.deepEqual(page.navigations, ["/?auth=login"]);
+    } else {
+      assert.equal(await tap.finish(), "failed");
+      await page.ready();
+      assert.equal(page.api().records.workspaceGrant, clientGrant);
+      assert.equal(page.boundary().recovery.takeLogoutFailure(), true);
+      assert.deepEqual(page.navigations, []);
+    }
   } finally {
     await page.close();
   }
@@ -369,6 +425,54 @@ test("signing out in another tab closes the workspace and clears the selected cl
     assert.ok(page.host.querySelector('[data-testid="workspace-probe"]') === null);
     assert.equal(page.chosenGrant(), null);
   } finally {
+    await page.close();
+  }
+});
+
+test.each(["left", "same"] as const)("a deleted account takes the workspace down and keeps only its confirmation until the person closes it (sign-out %s)", async (outcome) => {
+  const page = await mount(outcome);
+  try {
+    await page.selectClient();
+    const reads = page.workspaceReads();
+    const { left } = await page.deleteAccount();
+    await page.waitFor(() => page.confirmation() !== null, "the confirmation");
+    assert.equal(page.signOutPhase(), "ended");
+    assert.equal(page.workspaceShown(), false);
+    assert.equal(page.recoveryHeading(), undefined);
+    await page.act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((resolve) => setTimeout(resolve, 50)); });
+    assert.equal(page.workspaceShown(), false);
+    assert.equal(page.recoveryHeading(), undefined);
+    assert.equal(page.workspaceReads(), reads);
+    assert.deepEqual(page.navigations, []);
+
+    await page.act(async () => { page.confirmation()!.click(); await left; });
+    assert.equal(await left, "left");
+    assert.ok(page.confirmation() === null);
+    assert.equal(page.workspaceShown(), false);
+    assert.equal(page.signOutPhase(), "leaving");
+    assert.deepEqual(page.navigations, ["/"]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a session that ended somewhere else takes the workspace down before the tab leaves", async () => {
+  const page = await mount();
+  const { leaveEndedSession } = await import("@/lib/failure-screen");
+  const replace = window.location.replace;
+  const opened: string[] = [];
+  window.location.replace = (url: string | URL) => void opened.push(String(url));
+  try {
+    await page.selectClient();
+    const reads = page.workspaceReads();
+    await page.act(async () => { leaveEndedSession(); leaveEndedSession(); });
+    assert.deepEqual(opened, ["/?return_to=%2Fbiz&auth=login&notice=session_ended"]);
+    assert.equal(page.signOutPhase(), "leaving");
+    assert.equal(page.workspaceShown(), false);
+    assert.equal(page.recoveryHeading(), undefined);
+    assert.equal(page.workspaceReads(), reads);
+  } finally {
+    window.location.replace = replace;
     await page.close();
   }
 });
