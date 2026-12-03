@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
+import threading
 import warnings
-from typing import Literal
+from collections.abc import Callable
+from typing import Literal, TypeVar
 
+from loguru import logger
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 from pydantic import BaseModel, ConfigDict, Field
+
+from argus.domain.profile_images.objects import ProfileImageStorageUnavailable
 
 SIZE = 256
 MAX_BYTES = 10 * 1024 * 1024
@@ -24,6 +30,14 @@ MEDIA_TYPES = {
 }
 UNSPECIFIED_TYPES = {"", "application/octet-stream"}
 OUTPUT_MEDIA_TYPE = "image/webp"
+#: Pictures the API process decodes and encodes at once. One at ``MAX_PIXELS``
+#: peaks near 200 MB while it converts: two let a small picture pass a large
+#: one and keep that memory, and the CPU it takes, bounded.
+CONVERSIONS = 2
+#: How long a save waits for a conversion before it is refused as busy.
+CONVERSION_WAIT_SECONDS = 2.0
+_conversions = threading.BoundedSemaphore(CONVERSIONS)
+T = TypeVar("T")
 
 register_heif_opener()
 
@@ -53,6 +67,32 @@ class InvalidImage(ValueError):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class ConversionsBusy(ProfileImageStorageUnavailable):
+    """Every conversion stayed taken for the whole wait; retrying may succeed."""
+
+
+def converted(convert: Callable[[], T]) -> T:
+    """Run one picture's decode and encode within the ``CONVERSIONS`` limit.
+
+    Pillow releases the GIL while it decodes and encodes, so on a worker
+    thread a conversion leaves the event loop free. On the loop it would stall
+    every request, so it is refused there.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("a picture conversion must run off the event loop")
+    if not _conversions.acquire(timeout=CONVERSION_WAIT_SECONDS):
+        logger.warning("picture_conversions_busy limit={}", CONVERSIONS)
+        raise ConversionsBusy("picture_conversions_busy")
+    try:
+        return convert()
+    finally:
+        _conversions.release()
 
 
 def decode_upload(content: bytes, media_type: str, *, min_side: int = 1) -> Image.Image:
@@ -109,7 +149,9 @@ def encode_webp(image: Image.Image, *, quality: int) -> bytes:
 
 
 def square_webp(content: bytes, media_type: str, crop: Crop = CENTERED_FILL) -> bytes:
-    return encode_webp(
-        crop_square(decode_upload(content, media_type, min_side=MIN_SIDE), crop),
-        quality=85,
+    return converted(
+        lambda: encode_webp(
+            crop_square(decode_upload(content, media_type, min_side=MIN_SIDE), crop),
+            quality=85,
+        )
     )

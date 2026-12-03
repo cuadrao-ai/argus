@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from time import perf_counter
 from typing import Any
 
+from fastapi import Request
 from loguru import logger
 from starlette.datastructures import MutableHeaders
 
@@ -18,6 +19,7 @@ from argus.domain.db_timing import DB_STEPS, RequestTimings
 UNMATCHED_ROUTE = "unmatched"
 # The host asks every few seconds. Those lines bury every other request.
 HEALTH_ROUTE = "/health"
+_FOLLOW_KEY = "request_line_follow"
 
 
 def route_template(scope: dict[str, Any]) -> str:
@@ -28,19 +30,35 @@ def route_template(scope: dict[str, Any]) -> str:
     return UNMATCHED_ROUTE
 
 
+def _timing(status: int, duration_ms: int, timings: RequestTimings) -> dict[str, int]:
+    return {
+        "status": status,
+        "duration_ms": duration_ms,
+        "auth_ms": int(spent_in_auth(timings.steps)),
+        **{
+            f"{step.replace('-', '_')}_ms": int(timings.steps.get(step, 0.0))
+            for step in DB_STEPS
+        },
+        "db_queries": timings.statements,
+    }
+
+
+def _text(fields: dict[str, object]) -> str:
+    return " ".join(f"{name}={value}" for name, value in fields.items())
+
+
 def access_line(
     method: str, route: str, status: int, duration_ms: int, timings: RequestTimings
 ) -> str:
-    database = " ".join(
-        f"{step.replace('-', '_')}_ms={int(timings.steps.get(step, 0.0))}"
-        for step in DB_STEPS
-    )
-    return (
-        f"request method={method} route={route} "
-        f"status={status} duration_ms={duration_ms} "
-        f"auth_ms={int(spent_in_auth(timings.steps))} "
-        f"{database} db_queries={timings.statements}"
-    )
+    fields = {"method": method, "route": route, **_timing(status, duration_ms, timings)}
+    return f"request {_text(fields)}"
+
+
+def follow_request_line(request: Request, event: str, **fields: object) -> None:
+    """Log ``event`` with ``fields`` once the request ends, right after its
+    request line and with the same time split. The message repeats every
+    field, since the host shows only the message."""
+    setattr(request.state, _FOLLOW_KEY, (event, fields))
 
 
 class _DropHealthChecks(logging.Filter):
@@ -96,3 +114,8 @@ class RequestAccessLogMiddleware:
                             str(scope.get("method", "")), route, status, duration_ms, timings
                         )
                     )
+                    follow = scope.get("state", {}).get(_FOLLOW_KEY)
+                    if follow is not None:
+                        event, named = follow
+                        fields = {**named, **_timing(status, duration_ms, timings)}
+                        logger.bind(**fields).info(f"{event} {_text(fields)}")

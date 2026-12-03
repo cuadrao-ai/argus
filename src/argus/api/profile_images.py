@@ -225,6 +225,17 @@ async def read_image_upload(request: Request) -> tuple[str, bytes]:
     return media_type, bytes(content)
 
 
+async def image_upload(request: Request) -> tuple[str, bytes] | HTTPException:
+    """The upload as a dependency, so the route that converts it can be a
+    plain function FastAPI runs off the event loop. A refusal is returned for
+    the route to raise after the checks that answer before it."""
+
+    try:
+        return await read_image_upload(request)
+    except HTTPException as error:
+        return error
+
+
 def image_crop(request: Request, raw: str | None) -> Crop:
     try:
         return Crop.model_validate_json(raw) if raw is not None else Crop()
