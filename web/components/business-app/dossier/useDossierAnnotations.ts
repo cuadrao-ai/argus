@@ -62,7 +62,7 @@ export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: 
       if (!shown(identity)) return;
       pending.current = null;
       onChanged(answer.dossier);
-      changed(["lists", "record"]);
+      changed(["lists", "record", "notes"]);
       if (edit.kind === "unlink") {
         const next = answer.dossier;
         const offered = next.supporting_files?.some(file => file.source_id === edit.sourceId && file.restore_available);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ReceiptActivityCounts, ReceiptDetail, ReceiptPage, ReceiptSummary } from "@/lib/business-api";
+import type { BusinessCapture, ReceiptActivityCounts, ReceiptDetail, ReceiptPage, ReceiptSummary } from "@/lib/business-api";
 import type { BusinessDossier } from "@/lib/business-dossier";
 
 // The real workspace on a live Business, with the Bandeja and Inicio on screen, over an in-memory server that counts
@@ -36,7 +36,7 @@ afterEach(async () => {
 /** What the server reads for the workspace around its lists; a file or a record save must not repeat these per save. */
 const WORKSPACE_READS = ["spaces", "spaceDirectory", "workspace", "overview", "captures", "emailDeliveries", "emailIntake", "setup"] as const;
 
-async function business() {
+async function business({ note = false }: { note?: boolean } = {}) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
@@ -69,12 +69,15 @@ async function business() {
     ...structuredClone(ready), draft_id: item.draft_id!, capabilities: capabilities as BusinessDossier["capabilities"],
     facts: { ...ready.facts, counterparty: { ...ready.facts.counterparty, state: "known", value: item.merchant! } } as BusinessDossier["facts"],
   }]));
+  // A typed note waiting on its own draft, read through the notes list, not the receipts.
+  let notes: BusinessCapture[] = note ? [{ draft_id: "draft-Nota", version: 1, revision: 1, source_id: "src-Nota", text: "Pagué 300 por transporte", received_at: "2026-10-10T12:00:00Z", review_state: "open" }] : [];
+  if (note) dossiers.set("draft-Nota", { ...structuredClone(ready), draft_id: "draft-Nota", capabilities: capabilities as BusinessDossier["capabilities"] });
   let writes = 0;
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   const pending = () => receipts.filter((item) => item.status !== "confirmed");
   const activity = (): ReceiptActivityCounts => {
-    const waiting = pending().length;
+    const waiting = pending().length + notes.filter((item) => item.review_state === "open").length;
     return { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: waiting, ready_to_review_count: waiting, bandeja_attention_count: waiting, bandeja_listo_count: 0, confirmed_count: receipts.length - waiting, dismissed_count: 0 };
   };
   const version = () => `"v${writes}"`;
@@ -86,7 +89,7 @@ async function business() {
     mode: "live" as const,
     spaces: async () => [{ space_id: "s-own", name: "Ferretería Luna", grant_id: "g-own", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage"], capabilities }],
     emailDeliveries: async () => [],
-    captures: async () => ({ items: [] }),
+    captures: async () => ({ items: structuredClone(notes) }),
     receipts: async () => pending() as ReceiptSummary[],
     receiptPage: async () => page(),
     receiptChanges: async (known: string | null) => (known === version() ? null : page()),
@@ -110,6 +113,7 @@ async function business() {
       dossiers.set(id, recorded);
       writes += 1;
       receipts = receipts.map((item) => (item.draft_id === id ? { ...item, status: "confirmed", version: item.version + 1 } : item));
+      notes = notes.map((item) => (item.draft_id === id ? { ...item, version: item.version + 1, review_state: "accepted" } : item));
       return { ...structuredClone(recorded), inbox_counts: activity() };
     },
   };
@@ -157,7 +161,8 @@ async function business() {
   const attentionTab = () => host.querySelector('[data-testid="bandeja"] [data-testid="reception-count-attention"]')?.textContent ?? null;
   const sidebarBadge = () => host.querySelector('[data-testid="business-inbox-count"]')?.textContent ?? null;
   const bandejaRows = () => host.querySelectorAll('[data-testid="bandeja"] [data-testid="reception-row"]').length;
-  await until(() => sidebarBadge() === "3" && attentionTab() === "3" && bandejaRows() === 3, "the Bandeja shows the three waiting receipts");
+  const waiting = String(3 + notes.length);
+  await until(() => sidebarBadge() === waiting && attentionTab() === waiting && bandejaRows() === 3 + notes.length, "the Bandeja shows every waiting receipt and note");
   await quiet();
   return {
     act, api: () => api!, until, quiet, click, attentionTab, sidebarBadge, bandejaRows, release: () => release(),
@@ -196,7 +201,7 @@ test("ten saved files ask for no workspace, overview, directory, notes or emails
   assert.equal(page.attentionTab(), "13", "the Bandeja tab counts every saved file");
 });
 
-test("accepting a record asks again for its list and totals only, and every count still moves", async () => {
+test("accepting a record asks again for its list, totals and notes only, and every count still moves", async () => {
   const page = await business();
   await page.act(async () => page.api().openPanel({ kind: "receipt", receiptId: "rcpt-Uno", list: "inbox", reviewList: { scope: "inbox", receiptIds: ["rcpt-Uno", "rcpt-Dos", "rcpt-Tres"] } }));
   const accept = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Aceptar") ?? null;
@@ -210,10 +215,23 @@ test("accepting a record asks again for its list and totals only, and every coun
   await page.quiet();
   const counts = page.take();
   assert.equal(counts.approveDraft, 1, "the acceptance was sent once");
-  assert.deepEqual(workspaceReads(counts), { spaces: 0, spaceDirectory: 0, workspace: 0, overview: 1, captures: 0, emailDeliveries: 0, emailIntake: 0, setup: 0 }, `only the totals ask again: ${JSON.stringify(counts)}`);
+  // A typed note's row carries its draft's state, so an acceptance reads the notes once.
+  assert.deepEqual(workspaceReads(counts), { spaces: 0, spaceDirectory: 0, workspace: 0, overview: 1, captures: 1, emailDeliveries: 0, emailIntake: 0, setup: 0 }, `only the totals and the notes ask again: ${JSON.stringify(counts)}`);
   assert.equal(counts["receiptPage:inbox"] ?? 0, 0, `the Bandeja list moves through its change check: ${JSON.stringify(counts)}`);
   assert.equal(counts.receiptChanges, 1, `one change check: ${JSON.stringify(counts)}`);
   assert.ok((counts.receipt ?? 0) <= 1, `the open record is read again at most once: ${JSON.stringify(counts)}`);
+});
+
+test("accepting a typed note takes its row off the Bandeja with the counts", async () => {
+  const page = await business({ note: true });
+  await page.act(async () => page.api().openPanel({ kind: "draft", draftId: "draft-Nota", list: "inbox" }));
+  const accept = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Aceptar") ?? null;
+  await page.until(() => accept() !== null, "Aceptar is on the note's record");
+  await page.click(accept());
+  const confirmation = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find((item) => item.textContent === "Aceptar");
+  if (confirmation) await page.click(confirmation);
+  await page.until(() => page.sidebarBadge() === "3" && page.attentionTab() === "3", "the counts show the acceptance");
+  await page.until(() => page.bandejaRows() === 3, "the accepted note leaves the Bandeja");
 });
 
 test.each([

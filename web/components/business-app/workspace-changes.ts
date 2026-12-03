@@ -13,10 +13,10 @@ import { createContext, useContext } from "react";
  */
 export type WorkspaceChange = "lists" | "totals" | "record" | "notes" | "setup";
 
-/** A review, an approval, a mark or a type changed one record. */
-export const RECORD_SAVED: readonly WorkspaceChange[] = ["lists", "totals", "record"];
+/** A review, an approval, a mark or a type changed one record. A typed note's row carries its draft's state, so the notes move too. */
+export const RECORD_SAVED: readonly WorkspaceChange[] = ["lists", "totals", "record", "notes"];
 /** A document left the Business or came back: every list it was on and what it counted in. */
-export const DOCUMENT_REMOVED: readonly WorkspaceChange[] = ["lists", "totals", "record", "notes", "setup"];
+export const DOCUMENT_REMOVED: readonly WorkspaceChange[] = [...RECORD_SAVED, "setup"];
 
 /** How many times each change was announced. A read keys on its own count beside the workspace revision. */
 export type WorkspaceChangeCounts = Readonly<Record<WorkspaceChange, number>>;

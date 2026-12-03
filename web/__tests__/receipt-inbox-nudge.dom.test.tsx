@@ -24,9 +24,12 @@ async function mount(mode: BusinessDataSource["mode"]) {
     ...createFixtureBusinessDataSource(), mode,
     receiptChanges: (_known, signal) => new Promise((answer) => { checks.push({ signal, answer }); }),
   };
-  const clock = (_fn: () => void, ms: number) => { scheduled.push(ms); return () => undefined; };
-  function Harness({ nudge }: { nudge: number }) {
-    useReceiptInboxRefresh({ source, active: true, reading: false, businessKey: "A", nudge, clock, onRefresh: (next) => { landed.push(next?.version); } });
+  const stableClock = (_fn: () => void, ms: number) => { scheduled.push(ms); return () => undefined; };
+  type Props = { nudge: number; reading?: boolean; freshClock?: boolean };
+  function Harness({ nudge, reading = false, freshClock = false }: Props) {
+    // A minified build inlines the default clock, so the workspace hands the hook a new one on every render.
+    const clock = freshClock ? (fn: () => void, ms: number) => stableClock(fn, ms) : stableClock;
+    useReceiptInboxRefresh({ source, active: true, reading, businessKey: "A", nudge, clock, onRefresh: (next) => { landed.push(next?.version); } });
     return null;
   }
   const element = document.body.appendChild(document.createElement("div"));
@@ -35,6 +38,7 @@ async function mount(mode: BusinessDataSource["mode"]) {
   return {
     act, checks, landed, scheduled,
     save: (nudge: number) => act(async () => root.render(<Harness nudge={nudge} />)),
+    render: (props: Props) => act(async () => root.render(<Harness {...props} />)),
     unmount: async () => { await act(async () => root.unmount()); element.remove(); },
   };
 }
@@ -65,6 +69,36 @@ test("a sample workspace, which never checks on a timer, still reads its lists a
     await hook.act(async () => { hook.checks[0].answer(page("after")); });
     assert.deepEqual(hook.landed, ["after"]);
     assert.deepEqual(hook.scheduled, [], "and nothing is put on a timer");
+  } finally {
+    await hook.unmount();
+  }
+});
+
+test("a save's check lands though the workspace renders with a new clock before it answers", async () => {
+  const hook = await mount("live");
+  try {
+    await hook.render({ nudge: 1, freshClock: true });
+    assert.equal(hook.checks.length, 1, "the save checks at once");
+    await hook.render({ nudge: 1, freshClock: true });
+    await hook.act(async () => { hook.checks.at(-1)!.answer(page("after")); });
+    assert.deepEqual(hook.landed, ["after"], "the render did not drop the save's check");
+  } finally {
+    await hook.unmount();
+  }
+});
+
+test("a save's check is asked again when the schedule starts over before it answers", async () => {
+  const hook = await mount("live");
+  try {
+    await hook.save(1);
+    assert.equal(hook.checks.length, 1, "the save checks at once");
+    await hook.render({ nudge: 1, reading: true });
+    assert.equal(hook.checks[0].signal?.aborted, true, "the new schedule drops the check out");
+    assert.equal(hook.checks.length, 2, "and asks the save's check again at once");
+    await hook.act(async () => { hook.checks[1].answer(page("after")); });
+    assert.deepEqual(hook.landed, ["after"]);
+    await hook.render({ nudge: 1, reading: false });
+    assert.equal(hook.checks.length, 2, "an answered save's check is not asked again");
   } finally {
     await hook.unmount();
   }

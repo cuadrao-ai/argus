@@ -38,7 +38,8 @@ export function afterVersionCheck<Held extends Lists>(held: Held, page: Page | n
  * server says nothing changed. A reload (`epoch`) drops a check in flight: the
  * reload asked later, so its answer is the one to show. A save (`nudge`) checks
  * at once, in every mode, and drops a check in flight: that one began before
- * the save, so it may not show it.
+ * the save, so it may not show it. The save's check is owed until one answers:
+ * a schedule that starts over first asks it again at once.
  */
 export function useReceiptInboxRefresh({ source, active, reading, businessKey, known = null, due = null, epoch = 0, nudge = 0, onRefresh, clock = realClock }: {
   source: BusinessDataSource; active: boolean; reading: boolean; businessKey: string | null;
@@ -49,7 +50,10 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
   const held = useRef(known);
   const failures = useRef(0);
   const checkNow = useRef(() => {});
-  useEffect(() => { latest.current = onRefresh; held.current = known; });
+  const owed = useRef(false);
+  // A minified build inlines the default clock into the parameter, so it is new on every render: the schedule must not restart on it.
+  const timer = useRef(clock);
+  useEffect(() => { latest.current = onRefresh; held.current = known; timer.current = clock; });
   useEffect(() => { failures.current = 0; }, [businessKey]);
   useEffect(() => {
     const live = source.mode === "live";
@@ -64,7 +68,7 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
       const interval = reading ? RECEIPT_READING_MS : RECEIPT_DISCOVERY_MS;
       const wait = Math.min(interval * 2 ** failures.current, MAX_REFRESH_DELAY_MS);
       const untilDue = dueAt - Date.now();
-      if (live && current && visible() && eligible) cancel = clock(() => void refresh(), untilDue >= 0 ? Math.min(wait, untilDue) : wait);
+      if (live && current && visible() && eligible) cancel = timer.current(() => void refresh(), untilDue >= 0 ? Math.min(wait, untilDue) : wait);
     };
     const refresh = async () => {
       if (!current || !visible() || request) return;
@@ -75,6 +79,7 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
           : source.receiptPage ? await source.receiptPage("inbox", controller.signal) : { items: await source.receipts("inbox"), activity: null };
         if (current && !controller.signal.aborted) {
           failures.current = 0;
+          owed.current = false;
           latest.current(page);
         }
       } catch {
@@ -84,11 +89,13 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
       finally { if (request === controller) request = null; schedule(); }
     };
     checkNow.current = () => {
+      owed.current = true;
       request?.abort();
       request = null;
       cancel();
       void refresh();
     };
+    if (owed.current) void refresh();
     if (!live) return () => { current = false; request?.abort(); };
     const wake = () => {
       cancel();
@@ -97,7 +104,7 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
     };
     window.addEventListener("focus", wake);
     document.addEventListener("visibilitychange", wake);
-    schedule();
+    if (!owed.current) schedule();
     return () => {
       current = false;
       cancel();
@@ -105,6 +112,6 @@ export function useReceiptInboxRefresh({ source, active, reading, businessKey, k
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [source, active, reading, businessKey, epoch, due, clock]);
+  }, [source, active, reading, businessKey, epoch, due]);
   useEffect(() => { if (nudge) checkNow.current(); }, [nudge]);
 }
