@@ -51,6 +51,7 @@ Attention = Literal[
     "read_budget_day",
     "read_budget_month",
     "read_deadline_passed",
+    "answer_cut_off",
     "other",
 ]
 
@@ -102,6 +103,7 @@ READ_FAILURES: frozenset[Attention] = frozenset(
         "outcome_unknown",
         "source_unavailable",
         "read_deadline_passed",
+        "answer_cut_off",
         "not_a_receipt",
     }
 )

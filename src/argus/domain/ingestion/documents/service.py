@@ -7,7 +7,7 @@ import hashlib
 import time
 import unicodedata
 import uuid
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
@@ -44,6 +44,7 @@ from argus.domain.ingestion.documents.failures import (
     held_back,
     next_take,
     provider_answered,
+    repeats,
 )
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
@@ -58,6 +59,7 @@ from argus.domain.ingestion.documents.objects import (
     connection_prefix,
 )
 from argus.domain.ingestion.documents.preparation import PreparedDocument, validate_source
+from argus.domain.ingestion.documents.read_log import log_read
 from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
 from argus.domain.ingestion.documents.storage_text import clean_extracted_text
 from argus.domain.ingestion.documents.store import (
@@ -155,6 +157,15 @@ class DocumentServiceError(RuntimeError):
     def __init__(self, code: str, *, retryable: bool = False) -> None:
         super().__init__(code)
         self.code, self.retryable = code, retryable
+
+
+def refuse_repeat(draft: DocumentDraft) -> None:
+    """Refuse another read of a file whose last read ``repeats``. The refusal
+    carries the code that read ended on, so a caller that writes the refusal
+    on the draft leaves it as it is."""
+
+    if repeats(draft.error_code):
+        raise DocumentServiceError(draft.error_code)
 
 
 def stored_filename(filename: str) -> str:
@@ -708,6 +719,7 @@ class DocumentsService:
             # Preparing now would read a second purchase from the same receipt.
             raise DocumentServiceError("document_entered_by_owner")
         if batch is None:
+            refuse_repeat(draft)
             if not consent:
                 raise DocumentServiceError("document_extraction_consent_required")
             if not draft.source_available:
@@ -807,6 +819,8 @@ class DocumentsService:
             raise DocumentServiceError("business_document_deleted")
         if draft.status == "preparing":
             raise DocumentServiceError("document_busy", retryable=True)
+        if batch is None:
+            refuse_repeat(draft)
         if batch is None and not self._reading_allowed(user_id, connection_id):
             if draft.status == "queued":
                 self._update(user_id, draft, status="saved", consent=False)
@@ -891,7 +905,8 @@ class DocumentsService:
 
                 async def before_request() -> None:
                     nonlocal provider_called, calls_left, call, draft
-                    # Asked again in the same take: the call before timed out.
+                    # Asked again in the same take: the provider gave up on
+                    # the call before (``failures.read_once_more``).
                     await ended(False)
                     if calls_left <= 0:
                         raise DocumentServiceError("extraction_provider_failed")
@@ -948,9 +963,22 @@ class DocumentsService:
                     )
                 except Exception as error:
                     await ended(provider_answered(error))
-                    raise
-                await ended(True)
-                read_ms = _elapsed_ms(read_started)
+                    read_ms = _elapsed_ms(read_started)
+                    # A read nobody reads again keeps what its QR stated.
+                    batch = getattr(error, "kept", None)
+                    if batch is None:
+                        raise
+                    log_read(
+                        connection_id,
+                        batch.metadata,
+                        read_ms,
+                        code=error.code,
+                        kind=classify(error).kind,
+                    )
+                else:
+                    await ended(True)
+                    read_ms = _elapsed_ms(read_started)
+                    log_read(connection_id, batch.metadata, read_ms)
                 batch = clean_extracted_text(batch)
                 self._validate(batch, connection_id)
                 if not self.store.save(
@@ -1034,13 +1062,31 @@ class DocumentsService:
             )
             if failure.kind == "config":
                 alert_config(connection_id, code, error)
+            metadata = getattr(error, "metadata", None)
             try:
                 if requeue is not None:
                     # The draft stays claimed and shows as being read: the
                     # puller writes its next take once the lease is released.
                     error.requeue = requeue
+                    if provider_called:
+                        log_read(
+                            connection_id,
+                            metadata or {},
+                            read_ms,
+                            code=code,
+                            kind=failure.kind,
+                            retry_in_s=requeue.wait_seconds,
+                        )
                 else:
-                    self._settle_failed_read(connection, draft, holder, code, failure.kind)
+                    self._settle_failed_read(
+                        connection,
+                        draft,
+                        holder,
+                        code,
+                        failure.kind,
+                        metadata=metadata,
+                        duration_ms=read_ms,
+                    )
             except (ConnectionNotFound, DocumentServiceError):
                 pass
             business_id = space_id(scope)
@@ -1048,7 +1094,7 @@ class DocumentsService:
                 business_analytics.document_read(
                     business_id=business_id,
                     user_id=user_id,
-                    metadata=getattr(error, "metadata", None)
+                    metadata=metadata
                     or (batch.metadata if batch is not None else {}),
                     latency_ms=read_ms if read_ms is not None else _elapsed_ms(read_started),
                     code=code,
@@ -1123,19 +1169,21 @@ class DocumentsService:
         holder: str,
         code: str,
         kind: FailureKind,
+        *,
+        metadata: Mapping[str, object] | None = None,
+        duration_ms: int | None = None,
     ) -> DocumentDraft:
         """The one place a read that ended on ``code`` settles: the draft shows
-        why, and the connection records the failure."""
+        why, and the connection records the failure. ``metadata`` and
+        ``duration_ms`` are those of a read whose provider call was made."""
         user_id, connection_id = connection.user_id, connection.id
         withdrawn = code == "document_reading_not_allowed"
         # A withdrawn permission or a spent budget is not a failure:
         # the receipt waits saved and unread, the budget with its reason.
         unread = withdrawn or code in READ_BUDGET_REFUSALS
-        if not unread:
-            logger.warning(
-                "document_read_failed connection_id={} code={} kind={}",
-                *(connection_id, code, kind),
-            )
+        # A receipt that waits unread after a provider call still logs the call.
+        if not unread or metadata:
+            log_read(connection_id, metadata or {}, duration_ms, code=code, kind=kind)
         settled = draft
         if draft.source_available:
             settled = self._update(
@@ -1689,12 +1737,14 @@ class DocumentsService:
         permission = self._business_permission(scope, owner)
         if not permission["enabled"]:
             raise DocumentServiceError("business_permission_denied")
+        # A held read that ``repeats`` is this file's read in the Business too.
+        repeated = batch is None and repeats(original.error_code)
         result = self._upload(
             user_id=owner,
             content=source,
             filename=original.filename,
             media_type=original.media_type,
-            consent=True,
+            consent=not repeated,
             consent_id=permission["consent_id"],
             proposal=None,
             source_text=original.source_text,
@@ -1710,12 +1760,32 @@ class DocumentsService:
             if (
                 self.store.get(user_id=owner, connection_id=target) is not None
                 or result.status == "dismissed"
+                or repeats(
+                    self.get(user_id=owner, connection_id=target, scope=scope).error_code
+                )
             ):
                 return result
         if rebuilt and not self.store.save_rebuilt(
             user_id=owner, connection_id=target, media_type=rebuilt[0], content=rebuilt[1]
         ):
             raise DocumentServiceError("document_source_unavailable")
+        if repeated:
+            landed = self.get(user_id=owner, connection_id=target, scope=scope)
+            # A copy the Business already holds, unread and with no read under
+            # way, ends where this file's read ended.
+            if not result.replayed or (
+                landed.status not in ("queued", "preparing")
+                and self.store.get(user_id=owner, connection_id=target) is None
+            ):
+                self._update(
+                    owner,
+                    landed,
+                    status="needs_attention",
+                    error_code=original.error_code,
+                )
+            return self.outcome(
+                user_id=owner, connection_id=target, scope=scope, replayed=result.replayed
+            )
         if result.replayed and result.status != "queued":
             self.queue(user_id=owner, connection_id=target, scope=scope, consent=True)
         record_dispatch_preparation(self, owner, target, scope=scope)

@@ -79,6 +79,7 @@ class OpenRouterRouteReceipt:
     context_packet_ids: list[str] = field(default_factory=list)
     repair_effect: dict[str, object] = field(default_factory=dict)
     created_at: str = ""
+    finish_reason: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         result: dict[str, object] = {
@@ -99,6 +100,8 @@ class OpenRouterRouteReceipt:
         }
         if self.repair_effect:
             result["repair_effect"] = dict(self.repair_effect)
+        if self.finish_reason is not None:
+            result["finish_reason"] = self.finish_reason
         return result
 
 
@@ -286,6 +289,7 @@ def record_openrouter_route_receipt(
     token_usage: dict[str, int] | None = None,
     usage_cost_usd: float | None = None,
     context_packet_ids: list[str] | None = None,
+    finish_reason: str | None = None,
 ) -> OpenRouterRouteReceipt:
     tier = openrouter_model_tier_for_task(task)
     fallback_model = resolve_openrouter_model(fallback=True, task=task)
@@ -310,6 +314,7 @@ def record_openrouter_route_receipt(
             and resolved_model != resolve_openrouter_model(task=task)
         ),
         created_at=datetime.now(timezone.utc).isoformat(),
+        finish_reason=finish_reason,
     )
     with _ROUTE_RECEIPTS_LOCK:
         _ROUTE_RECEIPTS.append(receipt)
@@ -528,9 +533,7 @@ async def invoke_openrouter_json_schema(
             data = body
             _raise_openrouter_payload_error(data, candidate_model)
             if task == "document_extraction":
-                choices = data.get("choices")
-                if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict) or choices[0].get("finish_reason") != "stop":
-                    raise ValueError("Incomplete document response")
+                transport.check_whole(data)
             content = _openrouter_message_content(data)
             if not content:
                 raise ValueError(
@@ -554,6 +557,7 @@ async def invoke_openrouter_json_schema(
                 token_usage=openrouter_token_usage_from_payload(data),
                 usage_cost_usd=openrouter_usage_cost_from_payload(data),
                 context_packet_ids=context_packet_ids,
+                finish_reason=transport.finish_reason(data),
             )
             if isinstance(exc, OpenRouterRoutingError):
                 raise
@@ -576,6 +580,7 @@ async def invoke_openrouter_json_schema(
             token_usage=openrouter_token_usage_from_payload(data),
             usage_cost_usd=openrouter_usage_cost_from_payload(data),
             context_packet_ids=context_packet_ids,
+            finish_reason=transport.finish_reason(data),
         )
         return result
     if last_exc is not None:

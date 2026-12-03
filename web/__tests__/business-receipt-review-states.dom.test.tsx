@@ -503,6 +503,7 @@ test("an unreadable read offers no Eliminar the server or the grant did not allo
 
 for (const [reason, title, body, preparable] of [
   ["ai_unavailable", "No se pudo leer", null, true],
+  ["answer_cut_off", "No se pudo leer", null, false],
   ["interrupted", "La lectura se detuvo", null, true],
   ["not_a_receipt", "Esto no parece un recibo", "Sube la foto o el PDF de un comprobante.", false],
   ["outcome_unknown", "No recuperamos la lectura", "Archivo sin leer: la lectura se cortó. Puedes leerlo de nuevo.", true],

@@ -65,6 +65,7 @@ def project_activity(
             "interrupted",
             "outcome_unknown",
             "source_unavailable",
+            "answer_cut_off",
             "other",
         }
     ):

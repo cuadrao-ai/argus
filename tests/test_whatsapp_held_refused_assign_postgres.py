@@ -1,8 +1,8 @@
 """On real Postgres, a WhatsApp file held in Archivos sin negocio lands in the
 Business it is assigned to the way a web upload of the same file lands there
 (#2577). A saved read the hand-off refuses becomes a draft that needs attention
-under the refusal's code, with no new read. Any other read becomes a draft as
-before."""
+under the refusal's code, with no new read. A held read that was cut off lands
+cut off, with no new read. Any other read becomes a draft as before."""
 
 from __future__ import annotations
 
@@ -14,8 +14,13 @@ import pytest
 from argus.domain.business.bandeja_group import bandeja_label
 from argus.domain.business.receipts import compose
 from argus.domain.ingestion.documents.extractor import batch_from_result
-from argus.domain.ingestion.documents.models import ExtractionResult
+from argus.domain.ingestion.documents.failures import ANSWER_CUT_OFF
+from argus.domain.ingestion.documents.models import (
+    DocumentExtractionError,
+    ExtractionResult,
+)
 from argus.domain.ingestion.whatsapp.held import HeldFile, held_files
+from argus.domain.owner_scope import BusinessSpace
 from faker import Faker
 
 from tests.document_extractor_support import start_request
@@ -48,8 +53,13 @@ def reads_finish_inside_the_request() -> None:
     """Each test takes the queued attempt after capture."""
 
 
-def _reader(extractor, monkeypatch, refused: dict[bytes, dict[str, Any]]) -> None:  # noqa: ANN001
-    """Read each file in ``refused`` as that read; any other file as an invoice."""
+def _reader(
+    extractor,  # noqa: ANN001
+    monkeypatch,  # noqa: ANN001
+    refused: dict[bytes, dict[str, Any] | str],
+) -> None:
+    """Read each file in ``refused`` as that read, or fail its read on that
+    code; any other file as an invoice."""
     invoice = extractor.extract
 
     async def extract(**kwargs: Any):  # noqa: ANN202
@@ -58,6 +68,8 @@ def _reader(extractor, monkeypatch, refused: dict[bytes, dict[str, Any]]) -> Non
             return await invoice(**kwargs)
         await start_request(kwargs)
         extractor.calls += 1
+        if isinstance(read, str):
+            raise DocumentExtractionError(read)
         result = ExtractionResult.model_validate(
             dict(complete=True, readable=True, pages_read=[1], observations=[]) | read
         )
@@ -138,6 +150,142 @@ async def test_a_held_file_whose_read_was_refused_lands_in_the_business_it_is_as
         assigned.assigned_space_id,
         assigned.assigned_connection_id,
     ) == ("assigned", business, result.connection_id)
+    assert extractor.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_held_file_whose_read_was_cut_off_lands_cut_off_and_is_not_read_again(
+    actions, users, monkeypatch  # noqa: ANN001
+):
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    content = _file()
+    _reader(extractor, monkeypatch, {content: ANSWER_CUT_OFF})
+    held = await _held_read(world, content)
+    assert held.state == "held"
+    business = str(actions[1].actor.space_id)
+
+    result = world.documents.adopt(
+        user_id=world.alice, held_id=held.id, business_id=business
+    )
+
+    assert result.status == "needs_attention"
+    assert _landed(world, result.connection_id) == (
+        "needs_attention",
+        ANSWER_CUT_OFF,
+        "cant_read",
+    )
+    [assigned] = _rows(world)
+    assert (assigned.state, assigned.assigned_connection_id) == (
+        "assigned",
+        result.connection_id,
+    )
+    assert await read_receipt(world.documents, world.alice, result.connection_id) is None
+    assert extractor.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_held_file_assigned_to_a_business_that_holds_it_cut_off_is_not_read_there(
+    actions, users, monkeypatch  # noqa: ANN001
+):
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    content = _file()
+    _reader(extractor, monkeypatch, {content: "extraction_provider_failed"})
+    held = await _held_read(world, content)
+    business = str(actions[1].actor.space_id)
+    documents = world.documents
+    uploaded = await documents.upload(
+        user_id=world.alice,
+        content=content,
+        filename=fake.file_name(extension="png"),
+        media_type="image/png",
+        consent=True,
+        scope=BusinessSpace(business),
+    )
+    draft = documents.store.draft(
+        user_id=world.alice, connection_id=uploaded.connection_id
+    )
+    documents._update(
+        world.alice, draft, status="needs_attention", error_code=ANSWER_CUT_OFF
+    )
+
+    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+
+    assert (result.connection_id, result.status) == (
+        uploaded.connection_id,
+        "needs_attention",
+    )
+    assert _landed(world, result.connection_id) == (
+        "needs_attention",
+        ANSWER_CUT_OFF,
+        "cant_read",
+    )
+    assert await read_receipt(documents, world.alice, result.connection_id) is None
+    assert extractor.calls == 1
+
+
+async def _unread_copy(world: cases.World, content: bytes, business: str) -> str:
+    """The same file uploaded to ``business`` without a read."""
+    uploaded = await world.documents.upload(
+        user_id=world.alice,
+        content=content,
+        filename=fake.file_name(extension="png"),
+        media_type="image/png",
+        consent=False,
+        scope=BusinessSpace(business),
+    )
+    return uploaded.connection_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [("saved", None), ("needs_attention", "extraction_provider_failed")],
+)
+async def test_a_cut_off_held_file_assigned_to_a_business_that_holds_it_unread_lands_cut_off(
+    actions, users, monkeypatch, status, code  # noqa: ANN001
+):
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    content = _file()
+    _reader(extractor, monkeypatch, {content: ANSWER_CUT_OFF})
+    held = await _held_read(world, content)
+    business = str(actions[1].actor.space_id)
+    documents = world.documents
+    copy = await _unread_copy(world, content, business)
+    draft = documents.store.draft(user_id=world.alice, connection_id=copy)
+    documents._update(world.alice, draft, status=status, error_code=code)
+
+    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+
+    assert (result.connection_id, result.status) == (copy, "needs_attention")
+    assert _landed(world, copy) == ("needs_attention", ANSWER_CUT_OFF, "cant_read")
+    assert await read_receipt(documents, world.alice, copy) is None
+    assert extractor.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_cut_off_held_file_leaves_a_read_queued_in_the_business_alone(
+    actions, users, monkeypatch  # noqa: ANN001
+):
+    world, extractor = _rig(actions, users)
+    _second_business(world, monkeypatch)
+    content = _file()
+    _reader(extractor, monkeypatch, {content: ANSWER_CUT_OFF})
+    held = await _held_read(world, content)
+    business = str(actions[1].actor.space_id)
+    documents = world.documents
+    copy = await _unread_copy(world, content, business)
+    documents.queue(
+        user_id=world.alice, connection_id=copy, scope=BusinessSpace(business), consent=True
+    )
+    queued = documents.store.draft(user_id=world.alice, connection_id=copy)
+
+    result = documents.adopt(user_id=world.alice, held_id=held.id, business_id=business)
+
+    assert result.connection_id == copy
+    assert documents.store.draft(user_id=world.alice, connection_id=copy) == queued
     assert extractor.calls == 1
 
 

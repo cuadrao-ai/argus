@@ -18,10 +18,10 @@ from argus.domain.ingestion.documents.breaker import (
     Admission,
     BreakerState,
     PostgresReadBreaker,
+    window,
 )
 from argus.domain.ingestion.documents.config import (
     BREAKER_FAILURES,
-    BREAKER_WINDOW_SECONDS,
     MAX_PROVIDER_CALLS,
     READ_DEADLINE_SECONDS,
 )
@@ -181,7 +181,7 @@ def test_every_worker_and_the_next_deploy_see_the_same_breaker(pool, other_pool)
 def test_failures_spread_past_the_window_never_open_it(pool):
     breaker = PostgresReadBreaker(pool)
     for step in range(BREAKER_FAILURES * 2):
-        breaker.failed(NOON + timedelta(seconds=step * BREAKER_WINDOW_SECONDS / 2))
+        breaker.failed(NOON + step * window() / 2)
     assert state(pool).opened_at is None
     assert len(state(pool).failures) < BREAKER_FAILURES, "old failures are dropped"
 

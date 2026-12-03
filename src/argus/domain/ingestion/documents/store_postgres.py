@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from argus.domain.ingestion.connections import DEFAULT_LEASE
+from argus.domain.ingestion.documents.config import call_lease
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
     ExtractionBatch,
@@ -586,7 +587,7 @@ class PostgresDocumentStore:
                 "where id=%s and user_id=%s and source='statement' "
                 "and status <> 'disconnected' and lease_holder=%s and lease_until > %s "
                 "returning id",
-                (now + DEFAULT_LEASE, connection_id, user_id, holder, now),
+                (now + call_lease(), connection_id, user_id, holder, now),
             ).fetchone()
             if leased is None:
                 return False

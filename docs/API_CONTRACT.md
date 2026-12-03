@@ -7654,6 +7654,9 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
 - `POST /financial-documents/{connection_id}/prepare` and `/resume` queue explicit
   preparation or replay saved candidate delivery. A fresh provider attempt requires
   `X-Extraction-Consent: true`; replay of saved preparation makes no provider call.
+  A draft whose last read was cut off (`error_code` `document_answer_cut_off`)
+  is refused with 422 `document_answer_cut_off`: nothing is queued and the
+  draft stays as it is.
 - `PATCH /financial-documents/{connection_id}/proposal` accepts `{version,proposal}`.
   Proposal has optional `plan_ref` (existing `PlanRef`), requested-plan label, payer,
   participants, `equal|items` method and item assignments with multiple participant
@@ -7725,9 +7728,10 @@ no longer exist. Design: `docs/specs/lanes/cuadrao-document-preparation-jobs.md`
 `/prepare` or `/resume` of a saved preparation returns the draft to `queued`
 until a puller replays it. A stopping worker (SIGTERM on a deploy or a restart)
 takes no new read, waits for a sweep already running, and gives reads in flight
-`CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: two provider calls at their
-90 s timeout, the second being the retry after a timeout, plus local work) to
-finish. A read still running then is cancelled, which releases its lease, so
+`CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: one provider call at its
+180 s timeout, plus local work) to finish. The host's 300 s shutdown limit
+cannot hold a second call, so the drain does not cover the retry after a
+timeout. A read still running then is cancelled, which releases its lease, so
 the next boot's first sweep reruns it. An attempt recorded while a puller stops
 waits on its row for the next puller. The worker's shutdown delay must cover
 the read drain and the 5 s cancel wait: 215 s at the defaults, and the host
@@ -7960,7 +7964,9 @@ Santo Domingo day. Other unlinked text is silent.
   draft, extraction job and read budget unchanged.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 after the file reaches
-  the selected Business. A completed read travels with the file. Its original
+  the selected Business. A completed read travels with the file. A held read
+  that was cut off travels too: the file lands `needs_attention` with
+  `document_answer_cut_off` and is not read again. Its original
   charge moves to the Business in the same transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
@@ -8203,7 +8209,7 @@ One server module, `bandeja_group`, puts each Bandeja row in one group and gives
 | `label` | The row |
 | --- | --- |
 | `reading` | `group` is `reading`: a read that runs or will run, a read the read limit holds, or an email whose `standing` is `reading` |
-| `cant_read` | `group` is `attention` and `reason` is `unreadable`, `ai_unavailable`, `interrupted`, `outcome_unknown`, `source_unavailable`, `read_deadline_passed` or `not_a_receipt` |
+| `cant_read` | `group` is `attention` and `reason` is `unreadable`, `ai_unavailable`, `interrupted`, `outcome_unknown`, `source_unavailable`, `read_deadline_passed`, `answer_cut_off` or `not_a_receipt` |
 | `needs_attention` | every other `attention` row, an open note and an email whose `standing` is `no_receipt` included |
 | `ready` | `group` is `listo`, a receipt or a note being approved included |
 | `accepted` | a `confirmed` receipt, or a note whose draft is `accepted` |
@@ -10839,7 +10845,17 @@ accept path recorded.
   from the upload, or from the owner's own ask, with the reading service
   unavailable; `error_code` is `document_read_deadline_passed`, the receipt
   did not fail, `preparable` is true, and this reason never counts against
-  the owner's own retries) or `other`. `error_code` stays the precise cause.
+  the owner's own retries), `answer_cut_off` (the reader's answer reached its
+  output limit, the finish reason `length`, and no other finish reason;
+  `error_code` is `document_answer_cut_off`, `preparable` is false because the
+  same file is cut off again, and nothing reads it again: `/prepare` is
+  refused with 422 `document_answer_cut_off`, queues nothing and leaves the
+  receipt as it is; when
+  the file carries a DGII QR the read is not a failure: it becomes a draft
+  with what the QR states and `check_details` as its reason) or `other`. An
+  answer the provider broke off (finish reason `error`) is read again like a
+  timeout, and any other finish reason is `ai_unavailable` with the
+  `error_code` `extraction_provider_failed`. `error_code` stays the precise cause.
   Nothing is retried automatically because of it, except the read budget's
   resume above.
 - The Business read budget counts every provider read a Business starts,
@@ -10875,7 +10891,9 @@ accept path recorded.
   `document_extraction_consent_required`. While the Business receipt-reading
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
-  `document_entered_by_owner`, here and on `/financial-documents`. It queues preparation as an
+  `document_entered_by_owner`, here and on `/financial-documents`. A receipt
+  whose last read was cut off is 422 `document_answer_cut_off`, here and on
+  `/financial-documents`: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the
