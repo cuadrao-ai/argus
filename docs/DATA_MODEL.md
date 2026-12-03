@@ -3905,7 +3905,9 @@ the earlier fixed address `people/{user_id}/256.webp` are moved by
 `ProfileImages.backfill_photo_addresses`, which is safe to repeat and to stop:
 a pass copies each photo to the address its row names, checks that the copy
 hashes to the row, and keeps the original for a server that still reads it.
-Only a pass that finds nothing left to copy removes the originals.
+Only a pass that finds every photo already in place removes the originals.
+Each API deploy runs one pass first (`docs/ARCHITECTURE.md`, "Person photos at
+deploy").
 
 `20261201235550_person_appearance_kind.sql` adds server-managed
 `profiles.appearance_kind` (`color` or `photo`) to the existing profile row,

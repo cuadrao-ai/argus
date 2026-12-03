@@ -1,10 +1,13 @@
 """Photos stored before each version had its own address are moved to it by a
 pass that can run again, or stop anywhere, and never leaves a person without
-their photo."""
+their photo. Render runs the pass as a command before each API deploy, and a
+pass that did not place every photo cancels that deploy."""
 
 from __future__ import annotations
 
 import hashlib
+import sys
+from collections.abc import Callable, Iterator
 from urllib.parse import urlsplit
 
 import pytest
@@ -14,23 +17,26 @@ from argus.domain.profile_images.service import PhotoAddressBackfill
 from argus.domain.profile_images.store import InMemoryProfileImageStore
 from loguru import logger
 
+from scripts.ops import backfill_profile_photo_addresses as command
 from tests.profile_images.pictures import png
 
 
 class _Bucket(InMemoryProfileImageObjects):
-    """Fails the write or the removal after ``allowed`` of them have worked."""
+    """Fails the write or the removal after ``allowed`` of them have worked,
+    or stores every write cut short."""
 
     def __init__(self) -> None:
         super().__init__()
         self.puts_allowed: int | None = None
         self.removals_allowed: int | None = None
+        self.cuts_short = False
 
     def put(self, path, content, media_type):  # noqa: ANN001, ANN201
         if self.puts_allowed == 0:
-            raise ConnectionError("bucket down")
+            raise ConnectionError(f"bucket down at {path}")
         if self.puts_allowed is not None:
             self.puts_allowed -= 1
-        super().put(path, content, media_type)
+        super().put(path, content[:8] if self.cuts_short else content, media_type)
 
     def remove(self, path: str) -> None:
         if self.removals_allowed == 0:
@@ -176,6 +182,22 @@ def test_an_old_object_that_is_not_the_rows_photo_is_counted_and_left_alone(
         assert stored.served(user) is None
 
 
+def test_a_photo_no_pass_can_place_keeps_every_old_object_for_a_server_still_reading_them(
+    stored: _Stored, photos: dict[str, bytes], old: dict[str, str]
+) -> None:
+    lost = next(iter(old.values()))
+    stored.objects.put(lost, b"another photo", "image/webp")
+
+    assert stored.images.backfill_photo_addresses() == PhotoAddressBackfill(
+        copied=4, cleared=0, unresolved=1
+    )
+    for _ in range(2):
+        assert stored.images.backfill_photo_addresses() == PhotoAddressBackfill(
+            copied=0, cleared=0, unresolved=1
+        )
+        assert set(old.values()) <= set(stored.objects.objects)
+
+
 def test_a_copy_that_is_not_the_rows_photo_is_made_again_and_never_costs_the_old_object(
     stored: _Stored, faker  # noqa: ANN001
 ) -> None:
@@ -219,3 +241,99 @@ def test_a_pass_logs_its_counts_and_names_no_person(
 
     assert any("copied=5 cleared=0 unresolved=0" in line for line in lines)
     assert not any(user in line for user in photos for line in lines)
+
+
+TARGET = {
+    "DATABASE_URL": "postgresql://ops@db.example.supabase.co:5432/postgres",
+    "SUPABASE_URL": "https://example.supabase.co",
+    "SUPABASE_SERVICE_ROLE_KEY": "service-role",
+}
+
+
+@pytest.fixture
+def deploy(
+    stored: _Stored, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Iterator[Callable[[], tuple[int, str]]]:
+    """Run the command as Render does before a deploy, over these photos.
+    Answers with its exit code and everything it wrote."""
+
+    for name, value in TARGET.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(command, "profile_images", lambda: stored.images)
+
+    def run() -> tuple[int, str]:
+        code = command.main([])
+        written = capsys.readouterr()
+        return code, written.out + written.err
+
+    yield run
+    logger.remove()
+    logger.add(sys.__stderr__)
+
+
+def test_two_deploys_move_every_photo_and_each_reports_its_counts(
+    stored: _Stored,
+    photos: dict[str, bytes],
+    old: dict[str, str],
+    deploy: Callable[[], tuple[int, str]],
+) -> None:
+    code, written = deploy()
+    assert code == 0
+    assert "copied=5 cleared=0 unresolved=0" in written
+    assert {user: stored.objects.read(old[user]) for user in photos} == photos
+
+    code, written = deploy()
+    assert code == 0
+    assert "copied=0 cleared=5 unresolved=0" in written
+    assert {user: stored.served(user) for user in photos} == photos
+    assert not set(old.values()) & set(stored.objects.objects)
+
+
+def _a_copy_fails(stored: _Stored, old: dict[str, str]) -> None:
+    stored.objects.puts_allowed = 2
+
+
+def _an_old_object_is_another_photo(stored: _Stored, old: dict[str, str]) -> None:
+    stored.objects.put(next(iter(old.values())), b"another photo", "image/webp")
+
+
+def _every_copy_is_cut_short(stored: _Stored, old: dict[str, str]) -> None:
+    stored.objects.cuts_short = True
+
+
+@pytest.mark.parametrize(
+    ("breaks", "reports"),
+    [
+        (_a_copy_fails, "profile_photo_addresses_backfill_failed error=ConnectionError"),
+        (_an_old_object_is_another_photo, "profile_photo_addresses_unresolved count=1"),
+        (_every_copy_is_cut_short, "profile_photo_addresses_unresolved count=5"),
+    ],
+)
+def test_a_pass_that_did_not_place_every_photo_cancels_the_deploy_and_keeps_the_old_objects(
+    stored: _Stored,
+    photos: dict[str, bytes],
+    old: dict[str, str],
+    deploy: Callable[[], tuple[int, str]],
+    breaks: Callable[[_Stored, dict[str, str]], None],
+    reports: str,
+) -> None:
+    breaks(stored, old)
+    kept = {address: stored.objects.read(address) for address in old.values()}
+
+    for _ in range(2):
+        code, written = deploy()
+        assert code == 1
+        assert reports in written
+        assert not any(user in written for user in photos)
+        assert {address: stored.objects.read(address) for address in kept} == kept
+
+
+def test_the_command_refuses_a_target_the_process_did_not_name(
+    monkeypatch: pytest.MonkeyPatch, deploy: Callable[[], tuple[int, str]]
+) -> None:
+    monkeypatch.delenv("DATABASE_URL")
+    monkeypatch.setattr(command, "profile_images", lambda: pytest.fail("reached the photos"))
+
+    with pytest.raises(SystemExit) as refused:
+        deploy()
+    assert refused.value.code == 2

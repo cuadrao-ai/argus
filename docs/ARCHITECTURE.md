@@ -1477,6 +1477,43 @@ The release manifest records the profile hash, environment fingerprints,
 deployed service SHAs, and full real-user Spanish signup-to-evidence-to-decision-
 to-recall canary evidence for that same candidate.
 
+## Person photos at deploy
+
+A person's photo is stored at `people/{user_id}/{sha256}.webp`.
+`Subject.address` in `src/argus/domain/profile_images/service.py` is the one
+owner of that rule, and the row's `sha256` is the published `photo_version`. A
+stored address never changes content. Photos uploaded before this rule are at
+`people/{user_id}/256.webp`. The API gives no URL for such a photo until it is
+moved.
+
+`render.yaml` declares a `preDeployCommand` on the two services that run the
+API, `cuadrao-api` and `cuadrao-api-staging`. No other service signs a photo
+URL. The command is `scripts/ops/backfill_profile_photo_addresses.py`. Render
+runs it after the build and before the new version takes traffic, with the
+service's environment. It runs one pass of
+`ProfileImages.backfill_photo_addresses`:
+
+- The first pass copies each old photo to its address and checks the copy. It
+  keeps the old objects, because the version that still serves reads them.
+- A later pass that finds every photo in place removes the old objects.
+- A pass that fails, or that could not place a photo, exits non-zero and
+  removes nothing. Render cancels the deploy and the last version keeps
+  serving. The next deploy runs the pass again.
+- The output is counts and error kinds, never a person.
+
+The earlier API version finds its photos only while the old objects exist. A
+pass removes them once nothing is left to copy, whether or not the deploy
+around the copying pass went live. A photo that the earlier version replaces
+after the pass and before the switch has no URL until the next pass.
+
+`render.yaml` only records the command. A live service gets it from a reviewed
+Blueprint sync or a dashboard change. The command fails when the commit has no
+script, so set it live only for commits that have it.
+
+Deploy the API before the web app. The web app works in either order:
+`web/lib/identity-picture-cache.ts` downloads a picture on each page load when
+the response has no version, and an older web build ignores the version.
+
 ## Guest Identity and Policy Boundary
 
 Supabase Auth owns both permanent and anonymous identities. Anonymous users

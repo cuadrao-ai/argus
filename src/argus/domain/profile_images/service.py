@@ -185,8 +185,9 @@ class ProfileImages:
         Safe to repeat and to stop at any point. A pass copies each photo
         stored elsewhere in its person's folder, checks the copy, and leaves
         the original, which a server from before versioned addresses still
-        reads. Only a pass that found nothing left to copy removes the rest
-        of each folder. The log line carries counts and no person.
+        reads. Only a pass that found every photo already in place removes
+        the rest of each folder; after any other pass that older server may
+        still be the one serving. The log line carries counts and no person.
         """
 
         rows = self._store.all_rows("person")
@@ -195,7 +196,7 @@ class ProfileImages:
             for user_id, row in rows.items()
         )
         cleared = 0
-        if not copies["copied"]:
+        if not copies["copied"] and not copies["unresolved"]:
             cleared = sum(
                 self._clear_others(person(user_id), row.sha256)
                 for user_id, row in rows.items()
