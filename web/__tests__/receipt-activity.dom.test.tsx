@@ -18,6 +18,7 @@ import BusinessInboxPanel from "@/components/business-app/BusinessInboxPanel";
 import ReceiptReviewPanel from "@/components/business-app/ReceiptReviewPanel";
 import ReceiptSeenBoundary from "@/components/business-app/ReceiptSeenBoundary";
 import { afterListCheck, useReceiptInboxRefresh } from "@/components/business-app/useReceiptInboxRefresh";
+import { NO_CHANGES, WorkspaceChangesContext, type WorkspaceChange } from "@/components/business-app/workspace-changes";
 import type { ReceiptActivityCounts, ReceiptDetail, ReceiptReading } from "@/lib/business-api";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
 import english from "@/public/locales/en/common.json";
@@ -378,6 +379,8 @@ test("an unread receipt has no manual read button and is marked automatically wh
   const requests: { id: string; cursor: string }[] = [];
   let finish!: () => void;
   let reloaded = 0;
+  const changes: WorkspaceChange[] = [];
+  const announced = { counts: NO_CHANGES, changed: (what: readonly WorkspaceChange[]) => { changes.push(...what); } };
   const source: BusinessDataSource = { ...createFixtureBusinessDataSource(), markReceiptRead: (id, cursor) => {
     requests.push({ id, cursor });
     return new Promise((resolve) => { finish = () => resolve({ state: "ready", unread: false, completion_cursor: cursor }); });
@@ -385,7 +388,7 @@ test("an unread receipt has no manual read button and is marked automatically wh
   const page = await host();
   hidden = false; focused = false;
   try {
-    await act(async () => page.root.render(<I18nextProvider i18n={spanishI18n}><BusinessContext.Provider value={context(source, () => { reloaded++; })}><ReceiptSeenBoundary receipt={detail} hydrated /></BusinessContext.Provider></I18nextProvider>));
+    await act(async () => page.root.render(<I18nextProvider i18n={spanishI18n}><BusinessContext.Provider value={context(source, () => { reloaded++; })}><WorkspaceChangesContext.Provider value={announced}><ReceiptSeenBoundary receipt={detail} hydrated /></WorkspaceChangesContext.Provider></BusinessContext.Provider></I18nextProvider>));
     assert.equal(page.element.querySelector("button")?.textContent ?? null, null, "an unread receipt must not show a Marcar como leído button");
     assert.equal(page.element.textContent?.includes("Marcar como leído"), false);
     assert.equal(requests.length, 0);
@@ -394,10 +397,11 @@ test("an unread receipt has no manual read button and is marked automatically wh
     focused = true;
     await act(async () => window.dispatchEvent(new Event("focus")));
     assert.deepEqual(requests, [{ id: "r1", cursor: "a".repeat(64) }]);
-    assert.equal(reloaded, 0);
+    assert.deepEqual(changes, []);
     assert.equal(page.element.querySelector("button")?.textContent ?? null, null);
     await act(async () => finish());
-    assert.equal(reloaded, 1);
+    assert.deepEqual(changes, ["lists"], "the acknowledgement asks for the lists and their counts");
+    assert.equal(reloaded, 0, "and never for the whole workspace");
     assert.equal(page.element.querySelector("button")?.textContent ?? null, null);
   } finally {
     await act(async () => page.root.unmount());
@@ -426,12 +430,16 @@ test("opening a saved receipt clears its Bandeja dot after the server acknowledg
     },
   };
   const initial = context(source, () => {});
+  // The workspace's change check, answered at once: an announced change to the lists moves their version.
   function Workspace() {
-    const [revision, setRevision] = useState(0);
+    const [records, setRecords] = useState(initial.records);
     const [panel, openPanel] = useState<BusinessContextValue["panel"]>({ kind: "inbox" });
-    return <BusinessContext.Provider value={{ ...initial, panel, openPanel, revision, reload: () => setRevision(n => n + 1) }}>
-      <BusinessInboxPanel />
-      {panel.kind === "receipt" && <ReceiptReviewPanel target={{ kind: "receipt", id: panel.receiptId }} />}
+    const announced = { counts: NO_CHANGES, changed: (what: readonly WorkspaceChange[]) => { if (what.includes("lists")) setRecords(held => ({ ...held, listChanges: (held.listChanges ?? 0) + 1, listVersion: `v${(held.listChanges ?? 0) + 1}` })); } };
+    return <BusinessContext.Provider value={{ ...initial, records, panel, openPanel }}>
+      <WorkspaceChangesContext.Provider value={announced}>
+        <BusinessInboxPanel />
+        {panel.kind === "receipt" && <ReceiptReviewPanel target={{ kind: "receipt", id: panel.receiptId }} />}
+      </WorkspaceChangesContext.Provider>
     </BusinessContext.Provider>;
   }
   const page = await host();

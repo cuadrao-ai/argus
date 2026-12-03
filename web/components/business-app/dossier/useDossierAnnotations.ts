@@ -8,6 +8,7 @@ import type { BusinessDossier } from "@/lib/business-dossier";
 import { appendBusinessReportSupportingFile, fetchBusinessReportAttachment, setBusinessReportCurrentNote, setBusinessReportSupportingFileLink } from "@/lib/business-reports-api";
 import { randomId } from "@/lib/random-id";
 import { useBusiness } from "../BusinessWorkspace";
+import { useWorkspaceChanged } from "../workspace-changes";
 import { dismissToast, showToast } from "../foundation/toasts";
 import { useShownRecord } from "../useShownRecord";
 
@@ -16,6 +17,7 @@ type Edit = { kind: "note"; note: string } | { kind: "append"; file: File } | { 
 /** Mutations return the full dossier, including the next version and the server's restore offers. */
 export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: boolean, onChanged: (next: BusinessDossier) => void, onReadFailure: (error: unknown) => void, onUndoFailure: (error: unknown) => void) {
   const { chosen, userId, source, reload } = useBusiness();
+  const changed = useWorkspaceChanged();
   const { t } = useTranslation();
   const grantId = getChosenGrant();
   const businessId = dossier?.space_id;
@@ -60,7 +62,7 @@ export function useDossierAnnotations(dossier: BusinessDossier | null, blocked: 
       if (!shown(identity)) return;
       pending.current = null;
       onChanged(answer.dossier);
-      reload();
+      changed(["lists", "record"]);
       if (edit.kind === "unlink") {
         const next = answer.dossier;
         const offered = next.supporting_files?.some(file => file.source_id === edit.sourceId && file.restore_available);

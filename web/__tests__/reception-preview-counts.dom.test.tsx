@@ -28,6 +28,7 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
   const { Plus } = await import("lucide-react");
+  const { NO_CHANGES, WorkspaceChangesContext } = await import("@/components/business-app/workspace-changes");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const Inbox = (await import("@/components/business-app/BusinessInboxPanel")).default;
   const BusinessHeader = (await import("@/components/business-app/foundation/BusinessHeader")).default;
@@ -48,6 +49,8 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   const chosen: GrantedSpace = { space_id: "count-business", grant_id: "count-grant", name: "Negocio sintético", role, capabilities: !prepare ? ["read"] : role === "owner" ? ["read", "prepare", "approve"] : ["read", "prepare"], permissions: permissions ?? (role === "owner" ? OWNER_PERMISSIONS : EDITOR_PERMISSIONS), access_seen: true };
   let uploads = 0;
   let reloads = 0;
+  let listsChanged = 0;
+  const announced = { counts: NO_CHANGES, changed: (what: readonly string[]) => { if (what.includes("lists")) listsChanged++; } };
   const opened: BusinessPanelState[] = [];
   let context: BusinessContextValue = { receivingChannels: { email: { available: true }, whatsapp: { available: true } },
     userId: "count-person", source: { ...source, receiptPage: async () => ({ items: receipts, activity: globalActivity }), ...(receiptsOnly ? { captures: async () => ({ items: [], has_more: false }) } : {}), ...(markRead ? { markReceiptRead: markRead } : {}), ...(approveListos ? { approveListos } : {}) },
@@ -59,7 +62,7 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   };
   // The root on screen: a remount replaces it, so render, cleanup and the next remount reach the live one.
   const host = document.createElement("div"); document.body.append(host); let root = createRoot(host);
-  const render = () => act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}>{bar ? <header data-testid="top-bar"><BusinessHeader home={false} name={null} title="Bandeja" screen="inbox" /></header> : null}<Inbox /></BusinessContext.Provider></I18nextProvider>); });
+  const render = () => act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><WorkspaceChangesContext.Provider value={announced}>{bar ? <header data-testid="top-bar"><BusinessHeader home={false} name={null} title="Bandeja" screen="inbox" /></header> : null}<Inbox /></WorkspaceChangesContext.Provider></BusinessContext.Provider></I18nextProvider>); });
   cleanup = async () => { await act(async () => root.unmount()); host.remove(); };
   await render();
   const settle = async (ready: () => boolean) => { for (let i = 0; i < 50; i++) { await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); }); if (ready()) return; } throw new Error(`Missing expected state: ${host.textContent}`); };
@@ -69,7 +72,7 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   const badge = (key: string) => tab(key)?.querySelector("span")?.textContent;
   const row = (name: string) => [...host.querySelectorAll<HTMLElement>('[data-testid="reception-row"]')].find(element => element.textContent?.includes(name));
   const remount = async () => { await act(async () => root.unmount()); root = createRoot(host); await act(async () => { root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Inbox /></BusinessContext.Provider></I18nextProvider>); }); await settle(() => host.querySelector('[data-testid="reception-row"]') !== null); };
-  return { host, context, opened, remount, uploads: () => uploads, reloads: () => reloads, click, tab, badge, row, act, settle, async changeArrivals() { receipts = [...receipts.filter(receipt => receipt.id !== "review-receipt"), { ...receipts[0], id: "new-receipt", title: "Recibo sin admitir", merchant: "Recibo sin admitir" }]; context = { ...context, revision: context.revision + 1 }; await render(); await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); }); }, async demote(id: string) { receipts = receipts.map(receipt => receipt.id === id ? { ...receipt, bandeja_group: { group: "attention" as const, reason: "missing_ncf", label: "needs_attention" as const, draft_id: receipt.bandeja_group?.draft_id ?? null, version: 9 } } : receipt); context = { ...context, revision: context.revision + 1 }; await render(); } };
+  return { host, context, opened, remount, uploads: () => uploads, reloads: () => reloads, listsChanged: () => listsChanged, click, tab, badge, row, act, settle, async changeArrivals() { receipts = [...receipts.filter(receipt => receipt.id !== "review-receipt"), { ...receipts[0], id: "new-receipt", title: "Recibo sin admitir", merchant: "Recibo sin admitir" }]; context = { ...context, revision: context.revision + 1 }; await render(); await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); }); }, async demote(id: string) { receipts = receipts.map(receipt => receipt.id === id ? { ...receipt, bandeja_group: { group: "attention" as const, reason: "missing_ncf", label: "needs_attention" as const, draft_id: receipt.bandeja_group?.draft_id ?? null, version: 9 } } : receipt); context = { ...context, revision: context.revision + 1 }; await render(); } };
 }
 
 const rows = (page: Awaited<ReturnType<typeof mount>>) => [...page.host.querySelectorAll<HTMLElement>('[data-testid="reception-row"]')];
@@ -478,7 +481,7 @@ test("nothing is approved until the owner confirms the count", async () => {
   assert.equal(box(page, "Listo uno")?.checked, true, "cancelling keeps the selection");
   await page.click(approveSelected(page));
   await page.click(confirmButton());
-  await page.settle(() => calls.length === 1 && page.reloads() > 0);
+  await page.settle(() => calls.length === 1 && page.listsChanged() > 0);
   assert.deepEqual(calls[0].items, [{ draft_id: "draft-tres", version: 3 }, { draft_id: "draft-uno", version: 1 }]);
   assert.ok(calls[0].key);
   assert.ok(page.host.querySelector('[data-testid="reception-approval-failure"]') === null);
@@ -492,7 +495,7 @@ test("a second press of the confirm sends nothing more", async () => {
   await page.click(approveSelected(page));
   const button = confirmButton()!;
   await page.act(async () => { button.click(); button.click(); });
-  await page.settle(() => page.reloads() > 0);
+  await page.settle(() => page.listsChanged() > 0);
   assert.equal(calls.length, 1);
 });
 

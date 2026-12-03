@@ -16,6 +16,7 @@ import { DossierCompareDocument, type CompareSide } from "./dossier/DossierDocum
 import { DossierCard } from "./dossier/DossierParts";
 import { sentByName, type SentBy } from "@/lib/sent-by";
 import { useBusiness } from "./BusinessWorkspace";
+import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
 import type { DossierTab } from "./dossier-attention";
 import styles from "./dossier/compare.module.css";
 import { StatusPill } from "./foundation/StatusChip";
@@ -142,7 +143,8 @@ export function ReceiptDuplicateCompare({ dossier, candidate, busy = false, onBa
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
-  const { source, reload, openPanel } = useBusiness();
+  const { source, openPanel } = useBusiness();
+  const changed = useWorkspaceChanged();
   const [working, setWorking] = useState<BusinessDuplicateDecision | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const inFlight = useRef(false);
@@ -180,7 +182,7 @@ export function ReceiptDuplicateCompare({ dossier, candidate, busy = false, onBa
         const undo = restore && next.restore_available ? async () => {
           try {
             await restore(next.draft_id, key);
-            reload();
+            changed(DOCUMENT_REMOVED);
             showToast({ kind: "success", text: t("business.document_delete.restored") });
           } catch {
             openPanel({ kind: "draft", draftId: next.draft_id });

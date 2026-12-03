@@ -8,6 +8,7 @@ import { setCurrencyView, useCurrencyView } from "@/lib/business-currency-view";
 import { referenceCode } from "@/lib/failure-screen";
 import { useMonthCloseSource } from "../BusinessMonthClosePanel";
 import { useBusiness } from "../BusinessWorkspace";
+import { useWorkspaceChangeCount } from "../workspace-changes";
 import { formatMoney, UNKNOWN_VALUE } from "../business-format";
 import { showToast } from "../foundation/toasts";
 import { createBankTransaccionesSource, createRecordsTransaccionesSource, decisionProblem, listChanged, readVentas, type DecisionProblem } from "./transacciones-adapter";
@@ -84,6 +85,7 @@ export function useTransacciones() {
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const source = useTransaccionesSource();
   const { period, revision, records, chosen: business } = useBusiness();
+  const totalsChanged = useWorkspaceChangeCount("totals");
   const [chosen, setChosen] = useState<Segment | null>(null);
   // With nothing to igualar in the period, the screen opens on Todas.
   const [fallback, setFallback] = useState<Segment>("por_igualar");
@@ -139,7 +141,7 @@ export function useTransacciones() {
     return () => { cancelled = true; };
     // `chosen` only matters for the first read of a period; a choice changes `segment`, which reads again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, revision, reloads, currencyKnown]);
+  }, [read, revision, totalsChanged, reloads, currencyKnown]);
 
   /** Read the segment again with every row already shown, after the server took a decision. */
   const reread = useCallback(async () => {
