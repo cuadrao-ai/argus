@@ -118,6 +118,7 @@ from argus.api.email_intake import (
 from argus.api.financial_accounts import domain_problem
 from argus.api.ingestion import ingestion_hub
 from argus.api.profile_images import person_appearances, picture_urls
+from argus.api.request_access import follow_request_line
 from argus.api.routers.business_bank import router as business_bank_router
 from argus.api.routers.business_bank_movements import (
     router as business_bank_movements_router,
@@ -945,6 +946,13 @@ async def upload_receipt(
             consent=False,
             on_capture=upload_recorder(context, request),
             document_type=chosen_type,
+        )
+        follow_request_line(
+            request,
+            "document_saved",
+            connection_id=receipt.id,
+            duplicate=receipt.replayed,
+            queued=receipt.status == "queued",
         )
         if receipt.status == "queued":
             await dispatch_preparation(

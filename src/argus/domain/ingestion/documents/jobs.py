@@ -52,6 +52,7 @@ from argus.domain.ingestion.documents.models import (
     DocumentExtractionError,
     PreparationJob,
 )
+from argus.domain.ingestion.documents.read_log import ReadTimes, log_ready
 from argus.domain.ingestion.documents.service import (
     DocumentServiceError,
     DocumentsService,
@@ -309,17 +310,28 @@ class PreparationJobs:
             else self.service.revise(draft, status="needs_attention", error_code=code)
         )
         if job is None:
-            return settled is not None and self.service.store.update(
+            ended = settled is not None and self.service.store.update(
                 user_id=user_id, draft=settled, expected_version=draft.version
             )
-        return self.service.store.advance(
-            user_id=user_id,
-            connection_id=connection_id,
-            now=now,
-            expected_attempt_id=job.attempt_id,
-            job=job.model_copy(update={"retry": False}),
-            draft=settled,
-        )
+        else:
+            ended = self.service.store.advance(
+                user_id=user_id,
+                connection_id=connection_id,
+                now=now,
+                expected_attempt_id=job.attempt_id,
+                job=job.model_copy(update={"retry": False}),
+                draft=settled,
+            )
+        if ended and settled is not None:
+            asked = (job.asked_at if job else None) or draft.created_at
+            log_ready(
+                connection_id,
+                ReadTimes(asked, job.dispatched_at if job else None),
+                now,
+                attempt=job.attempt if job else 0,
+                code=code,
+            )
+        return ended
 
     def _advance(
         self,
