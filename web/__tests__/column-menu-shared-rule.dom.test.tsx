@@ -38,7 +38,7 @@ test("Bandeja: Contenido is the row's identity, so it holds the first place and 
   const layout = SCREENS.Bandeja();
   assert.equal(layout.columns.some(column => column.key === "document"), false);
   await mountMenu(layout);
-  assert.equal(document.querySelector('[data-column-setting="document"]'), null);
+  assert.ok(document.querySelector('[data-column-setting="document"]') === null);
   assert.equal(document.querySelector('[role="dialog"]')?.textContent?.includes("Contenido"), false);
 });
 
@@ -47,7 +47,7 @@ for (const [screen, layout] of Object.entries(SCREENS)) {
     const menu = await mountMenu(layout());
     const keys = menu.value().order;
     assert.equal(document.querySelectorAll("[data-column-setting]").length, keys.length);
-    assert.equal(document.querySelector('[role="dialog"] svg.lucide-lock-keyhole'), null);
+    assert.ok(document.querySelector('[role="dialog"] svg.lucide-lock-keyhole') === null);
     for (const key of keys) assert.equal(menu.box(key).disabled, isLastShownColumn(menu.value(), key), `${key} is free unless it is the last one shown`);
     // Every column takes a turn as the one left standing.
     for (const survivor of keys) {

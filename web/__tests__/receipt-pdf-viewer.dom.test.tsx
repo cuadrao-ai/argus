@@ -89,7 +89,7 @@ test("an image source keeps the existing image and viewer controls", async () =>
     assert.ok(env.host.querySelector('img[alt="Recibo original"]'));
     assert.equal(env.host.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
     assert.ok(env.button("Girar a la derecha"));
-    assert.equal(env.button("Página siguiente"), null);
+    assert.ok(env.button("Página siguiente") === null);
   } finally { await env.cleanup(); }
 });
 
@@ -119,7 +119,7 @@ for (const mime of ["application/pdf", "image/jpeg", "image/png"]) test(`read-on
   try {
     assert.deepEqual(env.requests, ["preview"]);
     assert.ok(env.button("Pantalla completa"));
-    assert.equal(env.host.querySelector('a[download], a[target=_blank], [data-receipt-download], button[aria-label="Abrir original"]'), null);
+    assert.ok(env.host.querySelector('a[download], a[target=_blank], [data-receipt-download], button[aria-label="Abrir original"]') === null);
   } finally { await env.cleanup(); }
 });
 
@@ -127,7 +127,7 @@ for (const mime of ["message/rfc822", "text/html"]) test(`read-only grant never 
   const env = await setup(mime, ["read"], undefined, null);
   try {
     assert.deepEqual(env.requests, []);
-    assert.equal(env.host.querySelector('a[download], a[target=_blank], iframe, [data-receipt-download], button[aria-label="Abrir original"]'), null);
+    assert.ok(env.host.querySelector('a[download], a[target=_blank], iframe, [data-receipt-download], button[aria-label="Abrir original"]') === null);
   } finally { await env.cleanup(); }
 });
 
@@ -164,7 +164,7 @@ test("changing grant clears the current PDF and drops a late copy response", asy
   try {
     await env.act(async () => env.host.querySelector<HTMLButtonElement>("[data-receipt-download]")!.click());
     await env.render("other-business", []);
-    assert.equal(env.host.querySelector("canvas, [data-receipt-download]"), null);
+    assert.ok(env.host.querySelector("canvas, [data-receipt-download]") === null);
     finish(new Blob(["original"], { type: "application/pdf" }));
     await env.settle();
     assert.deepEqual(env.saved, []);
@@ -183,7 +183,7 @@ test("open original gets fresh attachment bytes and opens the new tab", async ()
     assert.equal(opened, 1);
     assert.deepEqual(env.requests, ["preview", "source"]);
     assert.deepEqual(visited, ["blob:original-receipt"]);
-    assert.equal(tab.opener, null);
+    assert.ok(tab.opener === null);
     assert.equal(await env.saved[0].text(), "source");
   } finally { window.open = previous; await env.cleanup(); }
 });

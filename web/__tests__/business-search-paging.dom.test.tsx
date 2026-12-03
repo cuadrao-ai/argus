@@ -103,7 +103,7 @@ test("six groups, in the order Gastos, Ventas, Recibos, Cuentas, Correos, Remite
     assert.deepEqual(headers(), ["Gastos", "Ventas", "Recibos", "Cuentas", "Correos", "Remitentes"]);
     assert.equal(titles("Ventas").length, 3, "three rows of four");
     assert.equal(button("Ventas", "[data-group-reveal]")?.textContent, "Ver más (1)");
-    assert.equal(button("Ventas", "[data-group-load]"), null, "nothing to fetch while rows are hidden");
+    assert.ok(button("Ventas", "[data-group-load]") === null, "nothing to fetch while rows are hidden");
     const email = group("Correos")!.textContent ?? "";
     assert.ok(email.includes("Sin dato"), `an email with no subject or sender shows the empty value: ${email}`);
     assert.ok(!email.includes("—"), "never the long dash");
@@ -140,7 +140,7 @@ test("Ver más shows loaded rows, Cargar más fetches the next cursor, and the l
     await click(button("Ventas", "[data-group-load]"));
     assert.deepEqual(calls[1], ["cliente", "ventas", "cur-2"]);
     assert.equal(titles("Ventas").length, 12);
-    assert.equal(button("Ventas", "[data-group-load]"), null, "no cursor, no Cargar más");
+    assert.ok(button("Ventas", "[data-group-load]") === null, "no cursor, no Cargar más");
   } finally { await view.unmount(); }
 });
 
@@ -163,11 +163,11 @@ test("a failed load keeps the rows, says so inline with Reintentar, and the retr
     assert.equal(titles("Ventas").length, 5, "the rows stay");
     assert.ok((group("Ventas")!.querySelector("[data-group-load-error]")?.textContent ?? "").includes("No pudimos cargar más resultados"));
     assert.equal(button("Ventas", "[data-group-load]")?.textContent, "Reintentar");
-    assert.equal(document.querySelector("[data-toast], [role=status][data-kind=error]"), null, "a failure is never a toast");
+    assert.ok(document.querySelector("[data-toast], [role=status][data-kind=error]") === null, "a failure is never a toast");
     await click(button("Ventas", "[data-group-load]"));
     assert.deepEqual(cursors, ["cur-1", "cur-1"]);
     assert.equal(titles("Ventas").length, 7);
-    assert.equal(group("Ventas")!.querySelector("[data-group-load-error]"), null);
+    assert.ok(group("Ventas")!.querySelector("[data-group-load-error]") === null);
   } finally { await view.unmount(); }
 });
 
@@ -183,8 +183,8 @@ test("a stale cursor silently searches again from page 1 and shows no error", as
     await click(button("Ventas", "[data-group-reveal]"));
     await click(button("Ventas", "[data-group-load]"));
     assert.equal(searches, 2);
-    assert.equal(group("Ventas")!.querySelector("[data-group-load-error]"), null);
-    assert.equal(document.querySelector("[role=alert]"), null);
+    assert.ok(group("Ventas")!.querySelector("[data-group-load-error]") === null);
+    assert.ok(document.querySelector("[role=alert]") === null);
     assert.deepEqual(titles("Ventas"), ["Cliente 21", "Cliente 22", "Cliente 23", "Cliente 24", "Cliente 25"]);
     assert.equal(button("Ventas", "[data-group-load]")?.textContent, "Cargar más", "the new first page has its own next page");
   } finally { await view.unmount(); }
@@ -205,7 +205,7 @@ test("an invalid cursor says it failed, and its retry starts from page 1 instead
     assert.equal(button("Ventas", "[data-group-load]")?.textContent, "Reintentar");
     await click(button("Ventas", "[data-group-load]"));
     assert.deepEqual([loads, searches], [1, 2]);
-    assert.equal(group("Ventas")!.querySelector("[data-group-load-error]"), null);
+    assert.ok(group("Ventas")!.querySelector("[data-group-load-error]") === null);
   } finally { await view.unmount(); }
 });
 
@@ -218,8 +218,8 @@ test("a backend without cursors or the new lists keeps today's search: no Cargar
     await view.openSearch();
     await type(view.input(), "ferreteria");
     assert.deepEqual(headers(), ["Gastos"]);
-    assert.equal(document.querySelector("[data-group-load]"), null);
-    assert.equal(document.querySelector("[role=alert]"), null);
+    assert.ok(document.querySelector("[data-group-load]") === null);
+    assert.ok(document.querySelector("[role=alert]") === null);
   } finally { await view.unmount(); }
 });
 
@@ -267,7 +267,7 @@ test("recents come from the server, one can be removed and all can be cleared", 
     assert.deepEqual(shown(), ["colmado"]);
     await click(group("Búsquedas recientes")!.querySelector("[data-recent-clear]"));
     assert.equal(cleared, 1);
-    assert.equal(group("Búsquedas recientes"), null);
+    assert.ok(group("Búsquedas recientes") === null);
   } finally { await view.unmount(); }
 });
 
@@ -281,9 +281,9 @@ test("a backend without recents answers 404 and the browser keeps its own, quiet
     await view.openSearch();
     const shown = () => Array.from(group("Búsquedas recientes")?.querySelectorAll("[data-recent-search]") ?? []).map((row) => row.textContent);
     assert.deepEqual(shown(), ["ferreteria"]);
-    assert.equal(document.querySelector("[role=alert]"), null);
+    assert.ok(document.querySelector("[role=alert]") === null);
     await click(group("Búsquedas recientes")!.querySelector("[data-recent-remove]"));
-    assert.equal(group("Búsquedas recientes"), null);
+    assert.ok(group("Búsquedas recientes") === null);
   } finally { await view.unmount(); }
 });
 

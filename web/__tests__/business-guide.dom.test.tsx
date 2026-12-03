@@ -89,11 +89,11 @@ test("the guide draws from the account without a read, hides at once on dismiss 
     );
     assert.equal(page.requests.length, 0, "no guide read");
     await act(async () => page.button("Ocultar guía").click());
-    assert.equal(page.guide(), null, "the guide leaves at once");
+    assert.ok(page.guide() === null, "the guide leaves at once");
     assert.deepEqual(page.requests.map(request => request.method), ["POST"]);
     assert.ok(page.requests[0]?.url.endsWith("/business/guide-cards/bandeja-intro/dismiss"));
     await page.finish(0, saved());
-    assert.equal(page.guide(), null);
+    assert.ok(page.guide() === null);
     assert.equal(page.requests.length, 1);
     assert.equal(localStorage.length, 0);
     assert.equal(sessionStorage.length, 0);
@@ -108,9 +108,9 @@ test("a refused save brings the guide back with its reference and retry", async 
     assert.ok(page.guide());
     assert.equal(page.alert()?.querySelector('[title="guide-server-123"]')?.getAttribute("title"), "guide-server-123");
     await act(async () => page.button("Reintentar").click());
-    assert.equal(page.guide(), null);
+    assert.ok(page.guide() === null);
     await page.finish(1, saved());
-    assert.equal(page.guide(), null);
+    assert.ok(page.guide() === null);
     assert.deepEqual(page.requests.map(request => request.method), ["POST", "POST"]);
   } finally { await page.close(); }
 });
@@ -133,11 +133,11 @@ test("pending, the guide holds its place with nothing in it, then draws in the s
     const place = page.host.querySelector("section");
     assert.ok(place?.hasAttribute("data-guide-slot"));
     assert.equal(place.getAttribute("aria-hidden"), "true");
-    assert.equal(page.guide(), null);
+    assert.ok(page.guide() === null);
     assert.ok([...place.children].every(child => (child as HTMLElement).style.visibility === "hidden"));
     await page.render({ pending: false });
-    assert.equal(page.host.querySelector("section"), place, "the guide takes the place's element");
-    assert.equal(page.guide(), place);
+    assert.ok(page.host.querySelector("section") === place, "the guide takes the place's element");
+    assert.ok(page.guide() === place);
     assert.ok([...place.children].every(child => (child as HTMLElement).style.visibility === ""));
     assert.equal(page.requests.length, 0);
   } finally { await page.close(); }
@@ -148,10 +148,10 @@ test("an earlier person's refused save cannot change a new person's guide", asyn
   try {
     await act(async () => page.button("Ocultar guía").click());
     await page.render({ member: "beto", dismissed: ["bandeja-intro"] });
-    assert.equal(page.guide(), null, "beto dismissed it before");
+    assert.ok(page.guide() === null, "beto dismissed it before");
     await page.finish(0, unavailable());
-    assert.equal(page.guide(), null, "ana's refused save does not bring back beto's guide");
-    assert.equal(page.alert(), null);
+    assert.ok(page.guide() === null, "ana's refused save does not bring back beto's guide");
+    assert.ok(page.alert() === null);
   } finally { await page.close(); }
 });
 

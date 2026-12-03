@@ -43,13 +43,13 @@ test("desktop reuses descriptive options, keyboard selection and trigger focus r
     assert.equal(options.length,3);
     assert.equal(options[1].getAttribute("aria-selected"),"true");
     assert.ok(options[1].textContent?.includes("Prepares records"));
-    assert.equal(document.activeElement,options[1]);
-    await view.key("Home");assert.equal(document.activeElement,options[0]);
-    await view.key("End");assert.equal(document.activeElement,options[2]);
-    await view.key("ArrowUp");assert.equal(document.activeElement,options[1]);
+    assert.ok(document.activeElement === options[1]);
+    await view.key("Home");assert.ok(document.activeElement === options[0]);
+    await view.key("End");assert.ok(document.activeElement === options[2]);
+    await view.key("ArrowUp");assert.ok(document.activeElement === options[1]);
     await view.click(options[2]);await view.idle();
-    assert.equal(view.selected(),"viewer");assert.equal(document.querySelector('[role="listbox"]'),null);
-    assert.equal(document.activeElement,view.trigger);
+    assert.equal(view.selected(),"viewer");assert.ok(document.querySelector('[role="listbox"]') === null);
+    assert.ok(document.activeElement === view.trigger);
   }finally{await view.close();}
 });
 test("keyboard navigation reveals clipped options without scrolling the page",async()=>{
@@ -62,11 +62,11 @@ test("keyboard navigation reveals clipped options without scrolling the page",as
     options.forEach((option,index)=>{option.getBoundingClientRect=()=>new DOMRect(0,100+index*80-list.scrollTop,300,80);});
     document.documentElement.scrollTop=50;
     await view.key("End");
-    assert.equal(document.activeElement,options[2]);
+    assert.ok(document.activeElement === options[2]);
     assert.equal(list.scrollTop,120);
     assert.equal(document.documentElement.scrollTop,50);
     await view.key("Home");
-    assert.equal(document.activeElement,options[0]);
+    assert.ok(document.activeElement === options[0]);
     assert.equal(list.scrollTop,0);
     assert.equal(document.documentElement.scrollTop,50);
   }finally{document.documentElement.scrollTop=0;await view.close();}
@@ -74,10 +74,10 @@ test("keyboard navigation reveals clipped options without scrolling the page",as
 test("Escape and outside press dismiss the desktop popup without changing access",async()=>{
   const view=await mount();try{
     await view.click(view.trigger);await view.key("Escape");await view.idle();
-    assert.equal(document.querySelector('[role="listbox"]'),null);assert.equal(document.activeElement,view.trigger);
+    assert.ok(document.querySelector('[role="listbox"]') === null);assert.ok(document.activeElement === view.trigger);
     await view.click(view.trigger);
     await view.act(async()=>document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true})));
-    assert.equal(document.querySelector('[role="listbox"]'),null);assert.equal(view.selected(),"editor");
+    assert.ok(document.querySelector('[role="listbox"]') === null);assert.equal(view.selected(),"editor");
   }finally{await view.close();}
 });
 test("phone uses the existing tray and selecting returns to the same trigger",async()=>{
@@ -90,8 +90,8 @@ test("phone uses the existing tray and selecting returns to the same trigger",as
     assert.ok(document.activeElement?.textContent?.includes("Viewer"));
     const viewer=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(node=>node.textContent?.includes("Viewer"))!;
     await view.click(viewer);await view.idle();
-    assert.equal(view.selected(),"viewer");assert.equal(document.querySelector('[role="listbox"]'),null);
-    assert.equal(document.activeElement,view.trigger);
+    assert.equal(view.selected(),"viewer");assert.ok(document.querySelector('[role="listbox"]') === null);
+    assert.ok(document.activeElement === view.trigger);
   }finally{await view.close();}
 });
 test("invitation iframe adapter keeps its native data source and returns focus across documents",async()=>{
@@ -101,7 +101,7 @@ test("invitation iframe adapter keeps its native data source and returns focus a
     const viewer=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(node=>node.textContent?.includes("Viewer"))!;
     await view.click(viewer);await view.idle();
     assert.equal(view.field!.querySelector("select")!.value,"viewer");assert.equal(changed,1);
-    assert.equal(view.frame!.contentDocument!.activeElement,view.trigger);
+    assert.ok(view.frame!.contentDocument!.activeElement === view.trigger);
   }finally{await view.close();}
 });
 
@@ -110,8 +110,8 @@ test("Tab leaves the popup for the following control without selecting a role",a
     const after=document.getElementById("after-picker")!;
     for(const node of [view.trigger,after])Object.defineProperty(node,"getClientRects",{value:()=>[new DOMRect(0,0,100,44)]});
     await view.click(view.trigger);await view.key("Tab");
-    assert.equal(document.querySelector('[role="listbox"]'),null);
-    assert.equal(document.activeElement,after);assert.equal(view.selected(),"editor");
+    assert.ok(document.querySelector('[role="listbox"]') === null);
+    assert.ok(document.activeElement === after);assert.equal(view.selected(),"editor");
   }finally{await view.close();}
 });
 

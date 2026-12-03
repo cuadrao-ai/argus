@@ -66,8 +66,8 @@ describe("a search hit's receipt preview", () => {
     const page = await mount({ receipt: async () => { throw failure(404, "receipt_not_found"); } });
     await page.settle(() => page.text().includes("Ese recibo ya no está"), "the gone state shows");
     assert.ok(!page.text().includes("quitado"));
-    assert.equal([...page.host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar"), undefined, "no Reintentar");
-    assert.equal(page.host.querySelector('[data-testid="error-reference"]'), null);
+    assert.ok([...page.host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar") === undefined, "no Reintentar");
+    assert.ok(page.host.querySelector('[data-testid="error-reference"]') === null);
   });
 
   test("any other failure shows the shared retry line, and Reintentar loads the receipt", async () => {
@@ -88,7 +88,7 @@ describe("a search hit's receipt preview", () => {
     await act(async () => { retry.click(); });
     await page.settle(() => page.text().includes("Recibo original"), "the receipt loads");
     assert.equal(page.asked(), 2);
-    assert.equal(page.host.querySelector('[role="alert"]'), null);
+    assert.ok(page.host.querySelector('[role="alert"]') === null);
   });
 });
 
@@ -106,7 +106,7 @@ describe("a search hit's receipt status", () => {
 
   test("a hit the server gave no label shows no status", async () => {
     const page = await mount({}, "receipt", { status: "review_ready", bandeja_group: { group: null, reason: null, label: null, draft_id: null, version: null } });
-    assert.equal(page.host.querySelector('[data-testid="status-pill"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="status-pill"]') === null);
   });
 });
 
@@ -124,14 +124,14 @@ describe("a search hit's note status", () => {
     test(`a note the server gave ${name} shows no status`, async () => {
       const page = await mount({}, "note", {}, group);
       await page.settle(() => !page.host.querySelector('[aria-busy="true"]') && page.asked() === 1, "the record loads");
-      assert.equal(page.host.querySelector('[data-testid="status-pill"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="status-pill"]') === null);
       assert.doesNotMatch(page.text(), /Pendiente de revisión|\bopen\b/);
     });
   }
   test("a deleted note with no label says Eliminado, as a deleted receipt does", async () => {
     const page = await mount({}, "note", {}, { group: null, reason: null, label: null, draft_id: null, version: null }, { deleted_at: "2026-11-20T10:00:00Z" } as unknown as BusinessCapture["deleted"]);
     await page.settle(() => !page.host.querySelector('[aria-busy="true"]') && page.asked() === 1, "the record loads");
-    assert.equal(page.host.querySelector('[data-testid="status-pill"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="status-pill"]') === null);
     assert.match(page.text(), /Eliminado/);
   });
 });
@@ -140,9 +140,9 @@ describe("a search hit's note preview", () => {
   test("a record the server no longer has says it is gone, with no Reintentar", async () => {
     const page = await mount({ dossier: async () => { throw failure(404, "draft_not_found"); } }, "note");
     await page.settle(() => page.text().includes("Este registro no está disponible."), "the gone state shows");
-    assert.equal(page.host.querySelector('[role="alert"]'), null);
-    assert.equal([...page.host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar"), undefined, "no Reintentar");
-    assert.equal(page.host.querySelector('[data-testid="error-reference"]'), null);
+    assert.ok(page.host.querySelector('[role="alert"]') === null);
+    assert.ok([...page.host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar") === undefined, "no Reintentar");
+    assert.ok(page.host.querySelector('[data-testid="error-reference"]') === null);
   });
 
   test("the note shows its state and never a revision number, before and after its record loads", async () => {
@@ -176,6 +176,6 @@ describe("a search hit's note preview", () => {
     const retry = [...page.host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")!;
     await act(async () => { retry.click(); });
     await page.settle(() => !page.host.querySelector('[role="alert"]') && !page.host.querySelector('[aria-busy="true"]') && page.asked() === 2, "the record loads");
-    assert.equal(page.host.querySelector('[data-testid="error-reference"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="error-reference"]') === null);
   });
 });

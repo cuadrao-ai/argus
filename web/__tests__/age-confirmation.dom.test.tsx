@@ -52,9 +52,9 @@ test("signup shows no age checkbox and submits without an age field", async () =
     "es-419",
   );
   const submit = view.host.querySelector("button[type='submit']");
-  expect(view.host.querySelector("input[type='checkbox']")).toBeNull();
+  expect(view.host.querySelector("input[type='checkbox']") === null).toBe(true);
   expect(view.host.textContent).not.toContain("18");
-  expect(submit).toBeInstanceOf(HTMLButtonElement);
+  expect(submit instanceof HTMLButtonElement).toBe(true);
   expect((submit as HTMLButtonElement).disabled).toBe(false);
   const { act } = await import("react");
   for (const [selector, value] of [
@@ -72,6 +72,6 @@ test("signup shows no age checkbox and submits without an age field", async () =
   });
   expect(submissions).toHaveLength(1);
   expect(submissions[0]).not.toHaveProperty("ageConfirmedAt");
-  expect(view.host.querySelector("[role='alert']")).toBeNull();
+  expect(view.host.querySelector("[role='alert']") === null).toBe(true);
   await view.unmount();
 });

@@ -159,7 +159,7 @@ describe("the footer", () => {
     // Más holds the Personal mark, the note and the refresh; only its trigger sits in the footer row.
     assert.deepEqual([...footer.querySelectorAll("button")].filter((item) => !item.closest("#receipt-more-panel")).map((item) => item.textContent), ["Más", "Aceptar"]);
     assert.equal(page.button("Aceptar")?.disabled, false);
-    assert.equal(footer.querySelector('[data-testid="approve-reason"]'), null);
+    assert.ok(footer.querySelector('[data-testid="approve-reason"]') === null);
     await page.close();
   });
 
@@ -168,7 +168,7 @@ describe("the footer", () => {
     try {
       const accept = page.button("Aceptar");
       assert.ok(accept && !accept.disabled);
-      assert.equal(page.footer()!.querySelector('[data-testid="approve-reason"]'), null, "the footer repeats nothing");
+      assert.ok(page.footer()!.querySelector('[data-testid="approve-reason"]') === null, "the footer repeats nothing");
       assert.equal(page.host.querySelector('[data-testid="dossier-reason"]')?.textContent, "Falta la fecha");
       const row = page.host.querySelector('[data-fact="occurred_on"]')!;
       assert.equal(row.querySelector('[data-testid="row-status-occurred_on"]')?.getAttribute("data-status"), "warn");
@@ -176,7 +176,7 @@ describe("the footer", () => {
       const list = page.host.querySelector('[data-testid="dossier-problem-list"]');
       assert.equal(list?.querySelector("h2")?.textContent, "Corrige 1 dato antes de aceptar");
       assert.equal(list?.querySelector('[role="option"]')?.getAttribute("data-reason"), "missing_date");
-      assert.equal(list?.querySelector("button:not([role=option])"), null);
+      assert.ok(list?.querySelector("button:not([role=option])") === null);
     } finally { await page.close(); }
   });
 
@@ -205,7 +205,7 @@ describe("the footer", () => {
     assert.equal(busy.disabled, true);
     await page.act(async () => { busy.click(); });
     assert.equal(approvals, 1);
-    assert.equal(page.footer()!.querySelector('[data-testid="approve-reason"]'), null, "no reason while the approval runs");
+    assert.ok(page.footer()!.querySelector('[data-testid="approve-reason"]') === null, "no reason while the approval runs");
     await page.act(async () => { release(); });
     await page.close();
   });

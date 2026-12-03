@@ -66,13 +66,13 @@ for (const business of [true, false]) {
     await act(async () => button("Ajustes")!.click());
     assert.equal(Boolean(button("País y moneda")), !business);
     assert.equal(Boolean(button("Chats archivados")), !business);
-    assert.equal(button("Uso"), undefined);
+    assert.ok(button("Uso") === undefined);
     assert.equal(Boolean(button("Borrados recientemente")), !business, "Business keeps no deleted chats");
-    assert.equal(button("Eliminar todas las conversaciones"), undefined);
+    assert.ok(button("Eliminar todas las conversaciones") === undefined);
     // Seguridad and Eliminar cuenta live in Cuenta, the last section (#1495).
     assert.ok(button("Cuenta"));
-    assert.equal(button("Seguridad"), undefined);
-    assert.equal(button("Eliminar cuenta"), undefined);
+    assert.ok(button("Seguridad") === undefined);
+    assert.ok(button("Eliminar cuenta") === undefined);
     assert.equal(document.querySelectorAll(published).length, 2, "Ajustes keeps Términos and Privacidad at its foot");
   });
 }
@@ -97,7 +97,7 @@ test("Ayuda y legal links the published Cuadrao pages, and a setting overrides t
     assert.equal(privacyLink?.textContent?.trim(), "Privacidad");
     assert.equal(termsLink?.getAttribute("target"), "_blank");
     assert.equal(privacyLink?.getAttribute("rel"), "noreferrer");
-    assert.equal(document.querySelector('a[href^="mailto:"]'), null);
+    assert.ok(document.querySelector('a[href^="mailto:"]') === null);
   };
   await open();
   expectLinks("https://cuadrao.ai/app/terminos", "https://cuadrao.ai/app/privacidad");
@@ -139,7 +139,7 @@ test("on a phone, Ajustes is a full screen whose sections replace the list and c
     await act(async () => button("Apariencia")!.click());
     assert.equal(headings().includes("Apariencia"), true);
     await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="settings-pane-appearance"] [data-testid="settings-window-back"]')!.click());
-    assert.equal(document.querySelector('[data-testid="settings-pane-appearance"]'), null);
+    assert.ok(document.querySelector('[data-testid="settings-pane-appearance"]') === null);
     assert.ok(button("Apariencia"), "back returns to the list");
   } finally {
     window.matchMedia = originalMatchMedia;
@@ -189,14 +189,14 @@ for (const business of [true, false]) {
     const pane = document.querySelector('[data-testid="settings-pane-whatsapp"]');
     assert.ok(pane);
     await page.select("eligible");
-    assert.equal(document.querySelector('[data-testid="settings-pane-whatsapp"]'), pane);
+    assert.ok(document.querySelector('[data-testid="settings-pane-whatsapp"]') === pane);
   });
 
   test(`WhatsApp in ${business ? "Business" : "Personal"} stays hidden when the account cannot prepare`, async () => {
     const page = await openWhatsAppPreferences(business, false);
-    assert.equal(button("WhatsApp"), undefined);
+    assert.ok(button("WhatsApp") === undefined);
     await page.select("eligible");
-    assert.equal(button("WhatsApp"), undefined);
+    assert.ok(button("WhatsApp") === undefined);
   });
 }
 
@@ -207,15 +207,15 @@ test("an open WhatsApp pane closes when refreshed account permissions remove acc
   assert.ok(document.querySelector('[data-testid="settings-pane-whatsapp"]'));
   page.revoke();
   await page.select("other");
-  assert.equal(document.querySelector('[data-testid="settings-pane-whatsapp"]'), null);
-  assert.equal(button("WhatsApp"), undefined);
+  assert.ok(document.querySelector('[data-testid="settings-pane-whatsapp"]') === null);
+  assert.ok(button("WhatsApp") === undefined);
 });
 
 test("Business feedback uses the requested copy without an inactive learn-more action", async () => {
   const { default: FeedbackDialog } = await import("@/components/feedback/FeedbackDialog");
   await mount(<FeedbackDialog isOpen onClose={() => {}} type="general" />);
   assert.ok(document.body.textContent?.includes("Cuéntanos cómo te va con Cuadrao. Leemos cada comentario."));
-  assert.equal(button("Más información"), undefined);
+  assert.ok(button("Más información") === undefined);
   assert.equal(document.body.textContent?.includes("No se adjunta la conversación ni información de contacto."), false, "Business has no conversation to attach");
 });
 
@@ -223,7 +223,7 @@ test("the language picker shows English once", async () => {
   const { default: LanguageModal } = await import("@/components/settings/LanguageModal");
   await mount(<LanguageModal onClose={() => {}} />);
   assert.ok(button("English"));
-  assert.equal(button("EnglishEnglish"), undefined);
+  assert.ok(button("EnglishEnglish") === undefined);
 });
 
 for (const succeeds of [true, false]) {

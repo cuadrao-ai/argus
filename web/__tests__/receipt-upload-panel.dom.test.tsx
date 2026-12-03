@@ -109,7 +109,7 @@ test("the empty panel is one clickable zone that says what the server takes, and
   await act(async () => { zone.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   assert.equal(opened, 2, "a click anywhere on the zone, or Enter on it, opens the picker");
   assert.doesNotMatch(page.text(), /No tienes el papel|Escríbelo/);
-  assert.equal(document.querySelector('[data-testid="receipt-intake-footer"]'), null, "no footer before the first file");
+  assert.ok(document.querySelector('[data-testid="receipt-intake-footer"]') === null, "no footer before the first file");
 });
 
 test("a pasted file uploads like a chosen one", async () => {
@@ -155,7 +155,7 @@ test("a row shows each stage the queue reports: problems first, then the one sen
   const fold = () => document.querySelector<HTMLElement>('[data-testid="receipt-upload-saved-fold"]')!;
   assert.match(fold().textContent ?? "", /1 guardado/);
   assert.equal(fold().querySelector("button")?.getAttribute("aria-expanded"), "false", "saved files fold away");
-  assert.equal(page.row("a.jpg"), undefined);
+  assert.ok(page.row("a.jpg") === undefined);
   assert.equal(page.row("b.jpg")?.dataset.stage, "starting");
 
   await page.report(page.attempts[1], 60, 100);
@@ -186,11 +186,11 @@ test("the X shows only on a file that waits, stopped or was refused, and takes a
   assert.deepEqual(["a.jpg", "b.jpg", "c.jpg", "pesado.jpg"].map((name) => Boolean(remove(name))), [false, true, true, true]);
   await page.click(remove("b.jpg"));
   await page.click(remove("pesado.jpg"));
-  assert.equal(page.row("b.jpg"), undefined);
+  assert.ok(page.row("b.jpg") === undefined);
   await page.settle(() => page.attempts[0].finish(savedReceipt("a")));
   assert.deepEqual(page.attempts.map((attempt) => attempt.name), ["a.jpg", "c.jpg"], "the removed file is never sent");
   await page.click(document.querySelector<HTMLElement>('[data-testid="receipt-upload-saved-fold"] button'));
-  assert.equal(remove("a.jpg"), undefined, "a saved file has no X");
+  assert.ok(remove("a.jpg") === undefined, "a saved file has no X");
   await page.settle(() => page.attempts[1].fail(new TypeError("Failed to fetch")));
   assert.ok(remove("c.jpg"), "a stopped file can leave");
 });
@@ -202,7 +202,7 @@ test("the footer says closing is safe while files go, then offers to review what
   assert.equal(page.review()?.disabled, true);
   await page.settle(() => page.attempts[0].finish(savedReceipt("a")));
   await page.settle(() => page.attempts[1].fail(new TypeError("Failed to fetch")));
-  assert.equal(document.querySelector('[data-testid="receipt-intake-keep"]'), null);
+  assert.ok(document.querySelector('[data-testid="receipt-intake-keep"]') === null);
   assert.equal(page.review()?.textContent, "Revisar 1 documento");
   assert.equal(page.review()?.disabled, false);
   await page.click(page.review());
@@ -246,7 +246,7 @@ test("Detectar is offered only while reading is on; without reading the batch is
   assert.deepEqual(on.kind(), [{ label: "Detectar", checked: true, disabled: false }, { label: "Compras", checked: false, disabled: false }, { label: "Ventas", checked: false, disabled: false }]);
   assert.equal(on.kindHelp(), "Se detecta al leer.");
   assert.deepEqual([...document.querySelectorAll('[data-testid="intake-options"] > *')].map((row) => row.querySelector("span > span")?.textContent), ["Compra o venta"], "with reading on the options are only Compra o venta");
-  assert.equal(document.querySelector('[data-testid="intake-options"] [role="switch"]'), null, "the panel has no switch while reading is on");
+  assert.ok(document.querySelector('[data-testid="intake-options"] [role="switch"]') === null, "the panel has no switch while reading is on");
   await on.choose(photo("detectado.jpg"));
   await on.click(on.button("Ventas", document.querySelector<HTMLElement>('[data-testid="intake-document-type"]')!));
   assert.equal(on.kindHelp(), "Para todo lo que subas.");
@@ -270,7 +270,7 @@ test("Detectar is offered only while reading is on; without reading the batch is
 
 test("an unknown reading setting shows no switch and never claims reading is off", async () => {
   const page = await mount({ read: null });
-  assert.equal(document.querySelector('[data-testid="receipt-reading-control"]'), null);
+  assert.ok(document.querySelector('[data-testid="receipt-reading-control"]') === null);
   assert.equal(page.kind()[0].disabled, false);
   assert.equal(page.kind()[0].checked, true);
 });
@@ -281,19 +281,19 @@ test("the owner turns reading on in the panel, beside the server's words the fir
   const first = await mount({ read: reading({ enabled: false, consented_at: null }) });
   assert.equal(first.kind()[0].disabled, true, "Detectar goes with reading");
   assert.equal(toggle()?.getAttribute("aria-label"), "Leer mis documentos automáticamente");
-  assert.equal(document.querySelector('[data-testid="receipt-reading-turn-on"]'), null, "the panel keeps the switch, not the notice button");
+  assert.ok(document.querySelector('[data-testid="receipt-reading-turn-on"]') === null, "the panel keeps the switch, not the notice button");
   await first.click(toggle());
   assert.deepEqual(first.changes, [], "the first turn-on asks first");
   assert.match(consent()?.textContent ?? "", /Permiso del negocio para leer sus documentos\./);
   const confirm = consent()!.querySelector("button")!;
   assert.equal(confirm.className, primaryButtonClass);
   assert.ok(consent()!.classList.contains("items-start"));
-  assert.equal(document.querySelector('[role="alertdialog"]'), null);
+  assert.ok(document.querySelector('[role="alertdialog"]') === null);
   await first.click(confirm);
   await first.turn();
   assert.deepEqual(first.changes, [true]);
-  assert.equal(toggle(), null, "the row leaves once reading is on");
-  assert.equal(consent(), null);
+  assert.ok(toggle() === null, "the row leaves once reading is on");
+  assert.ok(consent() === null);
   assert.equal(first.kind()[0].disabled, false);
   await cleanups.pop()!();
   document.body.innerHTML = "";
@@ -303,7 +303,7 @@ test("the owner turns reading on in the panel, beside the server's words the fir
   await again.turn();
   assert.deepEqual(again.changes, [true], "a Business that agreed before flips in place");
   assert.equal(document.body.textContent?.includes("Permiso del negocio para leer sus documentos."), false);
-  assert.equal(toggle(), null);
+  assert.ok(toggle() === null);
   await cleanups.pop()!();
   document.body.innerHTML = "";
 
@@ -315,7 +315,7 @@ test("the owner turns reading on in the panel, beside the server's words the fir
 test("the other ways show only for the channels the server enables", async () => {
   const ways = () => document.querySelector<HTMLElement>('[data-testid="intake-other-ways"]');
   await mount({ email: false, whatsapp: false });
-  assert.equal(ways(), null);
+  assert.ok(ways() === null);
   await cleanups.pop()!();
   document.body.innerHTML = "";
 
@@ -323,12 +323,12 @@ test("the other ways show only for the channels the server enables", async () =>
   assert.match(ways()?.textContent ?? "", /También puedes enviarlos/);
   assert.match(document.querySelector('[data-testid="intake-way-email"]')?.textContent ?? "", /Reenvíalos al correo del negocio/);
   assert.equal(document.querySelector('[data-testid="intake-forward-address"]')?.textContent, "recibos.7f3k@entrada.example");
-  assert.equal(document.querySelector('[data-testid="intake-way-whatsapp"]'), null);
+  assert.ok(document.querySelector('[data-testid="intake-way-whatsapp"]') === null);
   await cleanups.pop()!();
   document.body.innerHTML = "";
 
   await mount({ email: false, whatsapp: true });
-  assert.equal(document.querySelector('[data-testid="intake-way-email"]'), null, "no address is asked for or shown while email is off");
+  assert.ok(document.querySelector('[data-testid="intake-way-email"]') === null, "no address is asked for or shown while email is off");
   assert.match(document.querySelector('[data-testid="intake-way-whatsapp"]')?.textContent ?? "", /Envíalos por WhatsApp/);
   await cleanups.pop()!();
   document.body.innerHTML = "";
@@ -336,5 +336,5 @@ test("the other ways show only for the channels the server enables", async () =>
   const both = await mount({ email: true, whatsapp: true });
   assert.ok(document.querySelector('[data-testid="intake-way-email"]') && document.querySelector('[data-testid="intake-way-whatsapp"]'));
   await both.choose(photo("a.jpg"));
-  assert.equal(ways(), null, "with files in the list the panel is the list");
+  assert.ok(ways() === null, "with files in the list the panel is the list");
 });

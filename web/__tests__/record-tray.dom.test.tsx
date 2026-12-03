@@ -113,14 +113,14 @@ describe("a record in the desktop tray", () => {
     const tray = page.tray()!;
     assert.equal(tray.getAttribute("role"), "region", "the tray is a labelled region");
     assert.equal(tray.getAttribute("aria-modal"), null, "the tray is not modal");
-    assert.equal(document.querySelector('[data-testid="side-drawer"]')?.parentElement, document.body, "no overlay wraps the tray");
+    assert.ok(document.querySelector('[data-testid="side-drawer"]')?.parentElement === document.body, "no overlay wraps the tray");
     assert.ok(page.host.querySelector('[data-testid="reception-preview"]'), "the Bandeja list is still on the page");
     assert.equal(page.row("Ferretería La Esquina")?.getAttribute("aria-current"), "true");
     assert.equal(page.row("Papelería Central")?.getAttribute("aria-current"), null);
-    assert.equal(document.activeElement, tray.querySelector("h2"), "focus is on the tray title");
+    assert.ok(document.activeElement === tray.querySelector("h2"), "focus is on the tray title");
     assert.equal(tray.querySelector('[data-testid="business-record-review"]')?.getAttribute("data-presentation"), "tray");
     const backToBandeja = [...tray.querySelectorAll("button")].find((button) => button.textContent === "Bandeja");
-    assert.equal(backToBandeja, undefined, "the tray has no way back; its close control returns");
+    assert.ok(backToBandeja === undefined, "the tray has no way back; its close control returns");
     assert.ok(tray.querySelector('button[aria-label="Cerrar"]'), "the tray has a close control");
     assert.equal(page.host.querySelector('[data-testid="sidebar"] [aria-current="page"]')?.textContent?.includes("Bandeja"), true, "the sidebar marks the Bandeja");
   });
@@ -137,8 +137,8 @@ describe("a record in the desktop tray", () => {
     assert.equal(review().getAttribute("data-size"), "regular");
     const order = [...review().querySelectorAll("[data-testid^='receipt-review-']")].map((item) => item.getAttribute("data-testid"));
     assert.deepEqual(order, ["receipt-review-fields", "receipt-review-history", "receipt-review-source"], "the tabs first, the document beside them");
-    assert.equal(source()?.closest("[role='tabpanel']"), null, "the document is not a tab");
-    assert.equal(review().querySelector('[data-testid="receipt-review-footer"]'), null, "no in-page sticky footer");
+    assert.ok(source()?.closest("[role='tabpanel']") === null, "the document is not a tab");
+    assert.ok(review().querySelector('[data-testid="receipt-review-footer"]') === null, "no in-page sticky footer");
     const footer = page.tray()!.querySelector('[data-footer-slot]')!;
     assert.ok([...footer.querySelectorAll("button")].some((button) => button.textContent === "Aceptar"), "Aceptar is in the pinned footer");
 
@@ -156,7 +156,7 @@ describe("a record in the desktop tray", () => {
     await openRow(page, "Ferretería La Esquina");
     const tray = page.tray();
     await openRow(page, "Papelería Central");
-    assert.equal(page.tray(), tray, "the tray stays open and is not drawn again");
+    assert.ok(page.tray() === tray, "the tray stays open and is not drawn again");
     assert.equal(page.row("Papelería Central")?.getAttribute("aria-current"), "true");
     assert.equal(page.row("Ferretería La Esquina")?.getAttribute("aria-current"), null);
     const panel = page.panel();
@@ -174,7 +174,7 @@ describe("a record in the desktop tray", () => {
     await page.act(async () => { title.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await page.settle(() => page.tray() === null, "the tray to close");
     assert.deepEqual(page.panel(), { kind: "inbox" });
-    assert.equal(document.activeElement, page.row("Ferretería La Esquina")?.querySelector("button"), "focus is back on the row");
+    assert.ok(document.activeElement === page.row("Ferretería La Esquina")?.querySelector("button"), "focus is back on the row");
   });
 
   test("an Escape the page claims stays with the page; an unclaimed one beside the tray closes it", async () => {
@@ -198,7 +198,7 @@ describe("a record in the desktop tray", () => {
     await pressBeside(page, page.host.querySelector('[data-testid="panel"]')!);
     await page.settle(() => page.tray() === null, "the dossier to close");
     assert.deepEqual(page.panel(), { kind: "inbox" });
-    assert.equal(document.activeElement, page.row("Ferretería La Esquina")?.querySelector("button"), "focus is back on the row");
+    assert.ok(document.activeElement === page.row("Ferretería La Esquina")?.querySelector("button"), "focus is back on the row");
   });
 
   test("Registros: a click on blank page closes the record, and a click on another row swaps it", async () => {
@@ -212,11 +212,11 @@ describe("a record in the desktop tray", () => {
     await pressBeside(page, saved("Nube Hosting")!.querySelector("td")!);
     await page.click(saved("Nube Hosting"));
     await page.settle(() => page.tray()?.querySelector('[data-testid="business-record-review"]') != null, "the receipt in the tray");
-    assert.equal(page.tray(), tray, "the row swapped the record in the same tray");
+    assert.ok(page.tray() === tray, "the row swapped the record in the same tray");
     await pressBeside(page, page.host.querySelector('[data-testid="panel"]')!);
     await page.settle(() => page.tray() === null, "the record to close");
     assert.deepEqual(page.panel(), { kind: "transactions" });
-    assert.equal(document.activeElement, saved("Nube Hosting"), "focus is back on the row");
+    assert.ok(document.activeElement === saved("Nube Hosting"), "focus is back on the row");
   });
 
   test("an unsaved edit in the dossier asks before a click beside it or Escape closes it, and keeping it stays", async () => {
@@ -254,11 +254,11 @@ describe("a record in the desktop tray", () => {
     assert.ok(page.tray()!.querySelector('[data-testid="receipt-current-facts"]'), "with its facts");
     assert.ok(page.host.querySelector('[data-record-id="exp-gas"]'), "the list is still on the page");
     assert.equal(saved("Estación Ruta 3")?.getAttribute("aria-selected"), "true");
-    assert.equal([...page.tray()!.querySelectorAll("button")].find((button) => button.textContent === "Transacciones"), undefined, "no way back inside the tray");
+    assert.ok([...page.tray()!.querySelectorAll("button")].find((button) => button.textContent === "Transacciones") === undefined, "no way back inside the tray");
     await page.click(page.tray()!.querySelector<HTMLElement>('button[aria-label="Cerrar"]'));
     await page.settle(() => page.tray() === null, "the tray to close");
     assert.deepEqual(page.panel(), { kind: "transactions" });
-    assert.equal(document.activeElement, saved("Estación Ruta 3"));
+    assert.ok(document.activeElement === saved("Estación Ruta 3"));
   });
 
   test("a receipt opened from Transacciones sits beside it, and the sidebar marks Transacciones", async () => {
@@ -283,13 +283,13 @@ describe("a record in the desktop tray", () => {
     assert.ok(panel.kind === "receipt");
     assert.deepEqual({ receiptId: panel.receiptId, list: panel.list }, { receiptId: "rcpt-confirmed", list: "inbox" });
     assert.ok(page.host.querySelector('[data-testid="reception-preview"]'), "the Bandeja list is still on the page");
-    assert.equal(page.host.querySelector("[data-record-id]"), null, "Registros is not drawn under the tray");
+    assert.ok(page.host.querySelector("[data-record-id]") === null, "Registros is not drawn under the tray");
     assert.equal(page.row("Nube Hosting")?.getAttribute("aria-current"), "true");
     assert.equal(page.host.querySelector('[data-testid="sidebar"] [aria-current="page"]')?.textContent?.includes("Bandeja"), true, "the sidebar marks the Bandeja");
     await page.click(page.tray()!.querySelector<HTMLElement>('button[aria-label="Cerrar"]'));
     await page.settle(() => page.tray() === null, "the tray to close");
     assert.deepEqual(page.panel(), { kind: "inbox" });
-    assert.equal(document.activeElement, page.row("Nube Hosting")?.querySelector("button"), "focus is back on the row");
+    assert.ok(document.activeElement === page.row("Nube Hosting")?.querySelector("button"), "focus is back on the row");
     assert.equal(page.host.querySelector('[data-testid="sidebar"] [aria-current="page"]')?.textContent?.includes("Bandeja"), true);
   });
 
@@ -317,7 +317,7 @@ describe("a record in the desktop tray", () => {
     observer.observe(page.host, { subtree: true, childList: true });
     await page.open({ kind: "receipt", receiptId: "rcpt-confirmed" });
     assert.ok(page.tray(), "the tray opens at once");
-    assert.equal(page.host.querySelector('[data-testid="reception-preview"], [data-testid="transacciones"]'), null, "no list is drawn before the receipt says which");
+    assert.ok(page.host.querySelector('[data-testid="reception-preview"], [data-testid="transacciones"]') === null, "no list is drawn before the receipt says which");
     await page.settle(() => page.host.querySelector('[data-record-id="exp-hosting"]') !== null, "the list beside the receipt");
     record();
     observer.disconnect();
@@ -333,15 +333,15 @@ describe("what a dossier tray covers", () => {
   test("an incoming item opens wide over the Bandeja, whose list leaves the Tab order until it closes", async () => {
     const page = await mount();
     await openInbox(page);
-    assert.equal(covered(page), null, "nothing is inert before a dossier opens");
+    assert.ok(covered(page) === null, "nothing is inert before a dossier opens");
     await openRow(page, "Ferretería La Esquina");
     assert.equal(page.tray()!.getAttribute("data-width"), "dossier");
     assert.ok(covered(page), "the list under the dossier is inert");
-    assert.equal(page.tray()!.closest("[inert]"), null, "the dossier itself is not");
+    assert.ok(page.tray()!.closest("[inert]") === null, "the dossier itself is not");
     const title = page.tray()!.querySelector("h2")!;
     await page.act(async () => { title.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await page.settle(() => page.tray() === null, "the tray to close");
-    assert.equal(covered(page), null, "the list is live again");
+    assert.ok(covered(page) === null, "the list is live again");
   });
 
   test("Registros keeps its narrower tray beside a live list, for an expense and for a receipt behind one", async () => {
@@ -352,11 +352,11 @@ describe("what a dossier tray covers", () => {
     await page.click(saved("Estación Ruta 3"));
     await page.settle(() => page.recordTitle() === "Estación Ruta 3", "Estación Ruta 3 in the tray");
     assert.equal(page.tray()!.getAttribute("data-width"), "record");
-    assert.equal(covered(page), null, "the list beside the expense stays in the Tab order");
+    assert.ok(covered(page) === null, "the list beside the expense stays in the Tab order");
     await page.click(saved("Nube Hosting"));
     await page.settle(() => page.tray()?.querySelector('[data-testid="business-record-review"]') != null, "the receipt in the tray");
     assert.equal(page.tray()!.getAttribute("data-width"), "record");
-    assert.equal(covered(page), null, "the list beside the receipt stays in the Tab order");
+    assert.ok(covered(page) === null, "the list beside the receipt stays in the Tab order");
   });
 
   test("Tab past either end of the dossier wraps inside it, and a Tab from outside it is not held", async () => {
@@ -373,9 +373,9 @@ describe("what a dossier tray covers", () => {
     assert.ok(stops.length > 2, "the dossier has controls to wrap between");
     stops[stops.length - 1].focus();
     assert.equal(await press(stops[stops.length - 1], false), true);
-    assert.equal(document.activeElement, stops[0], "Tab from the last control lands on the first");
+    assert.ok(document.activeElement === stops[0], "Tab from the last control lands on the first");
     assert.equal(await press(stops[0], true), true);
-    assert.equal(document.activeElement, stops[stops.length - 1], "Shift+Tab from the first lands on the last");
+    assert.ok(document.activeElement === stops[stops.length - 1], "Shift+Tab from the first lands on the last");
     stops[1].focus();
     assert.equal(await press(stops[1], false), false, "inside the dossier the browser keeps its own order");
     const outside = page.action("Papelería Central")!;
@@ -389,8 +389,8 @@ describe("a record below the desktop stop", () => {
     await openInbox(page);
     await page.click(page.action("Ferretería La Esquina"));
     await page.settle(() => page.host.querySelector("#receipt-review-title")?.textContent === "Ferretería La Esquina", "the receipt page");
-    assert.equal(page.tray(), null, "no tray and no bottom sheet");
-    assert.equal(page.host.querySelector('[data-testid="reception-preview"]'), null, "the record replaces the list");
+    assert.ok(page.tray() === null, "no tray and no bottom sheet");
+    assert.ok(page.host.querySelector('[data-testid="reception-preview"]') === null, "the record replaces the list");
     assert.equal(page.host.querySelector('[data-testid="business-record-review"]')?.getAttribute("data-presentation"), "page");
     assert.ok([...page.host.querySelectorAll("button")].some((button) => button.textContent === "Bandeja"), "the way back is on the page");
   });
@@ -403,7 +403,7 @@ describe("a record below the desktop stop", () => {
       await page.settle(() => opener() !== null, "the saved records");
       await page.click(opener());
       await page.settle(() => page.host.querySelector("#receipt-review-title")?.textContent === merchant, "the record page");
-      assert.equal(page.host.querySelector("[data-record-id]"), null, "the record replaces the list");
+      assert.ok(page.host.querySelector("[data-record-id]") === null, "the record replaces the list");
       await page.click([...page.host.querySelectorAll("button")].find((button) => button.textContent === "Registros"));
       await page.settle(() => opener() !== null, "Registros again");
       assert.equal(page.panel().kind, "transactions");

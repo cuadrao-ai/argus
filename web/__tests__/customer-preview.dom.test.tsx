@@ -134,9 +134,9 @@ test("invoice customer field starts quiet, creates inline once and preserves the
   const page = await mount();
   try {
     await page.click("Create invoice");
-    assert.equal(document.querySelector("#invoice-name"), null);
+    assert.ok(document.querySelector("#invoice-name") === null);
     assert.equal(document.querySelectorAll('label[for="invoice-customer-search"]').length, 1);
-    assert.equal(document.querySelector("#invoice-email"), null);
+    assert.ok(document.querySelector("#invoice-email") === null);
     assert.ok(document.querySelector('[role="combobox"]')?.getAttribute("aria-describedby"));
     await page.fill("#invoice-customer-search", "New customer");
     assert.ok(document.body.textContent?.includes("No customers match this search."));
@@ -146,10 +146,10 @@ test("invoice customer field starts quiet, creates inline once and preserves the
     assert.equal(document.querySelectorAll('[data-testid="side-drawer"]').length, 1);
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"]'));
     assert.equal(document.querySelector<HTMLInputElement>("#invoice-customer-search")?.value, "New customer");
-    assert.equal(document.querySelector("#invoice-name"), null);
+    assert.ok(document.querySelector("#invoice-name") === null);
     assert.equal(document.querySelector('[role="combobox"]')?.getAttribute("aria-describedby"), null);
     await page.fill("#invoice-customer-search", "New customer edited");
-    assert.equal(document.querySelector('[role="listbox"]'), null);
+    assert.ok(document.querySelector('[role="listbox"]') === null);
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"]')?.textContent?.includes("New customer edited"));
     await page.fill("#invoice-email", "invalid");
     await page.click("Next");
@@ -181,12 +181,12 @@ test("customer field searches saved customers with arrows, Enter and Escape", as
     await page.act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })));
     await page.act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
     assert.equal(document.querySelector<HTMLInputElement>("#invoice-customer-search")?.value, "Taller Brisa");
-    assert.equal(document.querySelector("#invoice-name"), null);
+    assert.ok(document.querySelector("#invoice-name") === null);
     assert.equal(input.getAttribute("aria-describedby"), null);
     assert.equal(document.querySelector<HTMLInputElement>("#invoice-email")?.value, "cliente001@example.test");
     await page.click("Choose customer");
     await page.act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-    assert.equal(document.querySelector('[role="listbox"]'), null);
+    assert.ok(document.querySelector('[role="listbox"]') === null);
     assert.ok(document.querySelector('[data-testid="invoice-editor"]'));
     assert.equal(input.value, "Taller Brisa");
   } finally { await page.unmount(); }
@@ -220,7 +220,7 @@ test("phone creates the customer inline within the invoice sheet", async () => {
     await page.click("Choose customer");
     await page.click("Add customer");
     assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
-    assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
+    assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
     await page.fill("#invoice-customer-search", "Phone customer");
     await page.fill("#invoice-address", "Phone draft");
     await page.click("Next");
@@ -239,7 +239,7 @@ test("invoice steps open expanded, validate the current section and preserve liv
     await page.click("Edit draft");
     assert.equal(document.querySelector('[data-testid="side-drawer"]')?.getAttribute("data-expanded"), "true");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Who is this invoice for?");
-    assert.equal(document.querySelector('input[id$="-description"]'), null);
+    assert.ok(document.querySelector('input[id$="-description"]') === null);
     await page.fill("#invoice-customer-search", "");
     await page.click("Next");
     assert.equal(document.querySelector("#invoice-customer-search")?.getAttribute("aria-invalid"), "true");
@@ -262,7 +262,7 @@ test("invoice steps open expanded, validate the current section and preserve liv
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Your invoice is ready");
     assert.equal(document.querySelector('[data-testid="invoice-customer-document"]')?.getAttribute("data-editing"), "true");
     await page.click("Save draft");
-    assert.equal(document.querySelector('[data-testid="invoice-editor"]'), null);
+    assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
     assert.ok(!document.querySelector('[data-testid="invoice-customer-document"] [data-editing]'));
   } finally { await page.unmount(); }
 });
@@ -275,21 +275,21 @@ test("phone saves incomplete drafts and keeps step data through preview", async 
     await page.click("Choose customer");
     await page.click("Taller Brisacliente001@example.test");
     await page.click("Save draft");
-    assert.equal(document.querySelector('[data-testid="invoice-editor"]'), null);
+    assert.ok(document.querySelector('[data-testid="invoice-editor"]') === null);
     assert.equal(page.button("Issue in sample").disabled, true);
     await page.click("Edit draft");
     await page.click("Next");
     await page.click("Next");
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Details");
     assert.equal(document.querySelector('input[id$="-description"]')?.getAttribute("aria-invalid"), "true");
-    assert.equal(document.activeElement, document.querySelector('input[id$="-description"]'));
+    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
     await page.fill('input[id$="-description"]', "Phone service");
     await page.click("Preview");
     assert.equal(document.querySelector('[data-testid="invoice-editor"]')?.getAttribute("data-view"), "preview");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"]')?.textContent?.includes("Phone service"));
     await page.click("Edit");
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "Phone service");
-    assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
+    assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
   } finally { await page.unmount(); }
 });
 
@@ -354,7 +354,7 @@ test("saved invoice customer fields validate without truncation and preview keep
     assert.equal(document.querySelector("#invoice-email")?.getAttribute("aria-invalid"), "true");
     await page.fill("#invoice-email", "customer@example.test");
     await page.fill("#invoice-address", "Calle de muestra 4");
-    assert.equal(document.querySelector('[data-testid="invoice-customer-document"] [data-editing="true"]'), section);
+    assert.ok(document.querySelector('[data-testid="invoice-customer-document"] [data-editing="true"]') === section);
     assert.deepEqual([...section.children].map(node => node.textContent), ["Bill to", "Taller Brisa", "RNC: 1-23-45678-9", "customer@example.test", "Calle de muestra 4"]);
     await page.fill("#invoice-address", "");
     assert.ok([...section.children].every(node => node.textContent?.trim()));
@@ -370,7 +370,7 @@ test("document type belongs to terms and fiscal credit routes back to missing cu
     await page.render(page.original, "seeded");
     await page.click("M-001");
     await page.click("Edit draft");
-    assert.equal(document.querySelector('button[aria-label^="Document type:"]'), null);
+    assert.ok(document.querySelector('button[aria-label^="Document type:"]') === null);
     await page.click("Next");
     await page.fill('input[id$="-description"]', "Service");
     await page.click("Next");
@@ -382,7 +382,7 @@ test("document type belongs to terms and fiscal credit routes back to missing cu
     assert.equal(document.querySelector('[data-testid="invoice-editor"] h3')?.textContent, "Who is this invoice for?");
     assert.equal(document.querySelector("#invoice-taxId")?.getAttribute("aria-invalid"), "true");
     assert.equal(document.activeElement?.id, "invoice-taxId");
-    assert.equal(document.querySelector('button[aria-label^="Document type:"]'), null);
+    assert.ok(document.querySelector('button[aria-label^="Document type:"]') === null);
     await page.fill("#invoice-taxId", "123456789");
     await page.click("Next");
     await page.click("Next");
@@ -400,24 +400,24 @@ test("item editor checks before adding, collapses earlier items and reopens inva
     await page.fill('input[id$="-description"]', "");
     await page.click("Add product");
     assert.equal(document.querySelectorAll('fieldset[id^="invoice-item-"]').length, 1);
-    assert.equal(document.activeElement, document.querySelector('input[id$="-description"]'));
+    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
     await page.fill('input[id$="-description"]', "First service");
     await page.click("Add product");
     assert.equal(document.querySelectorAll('fieldset[id^="invoice-item-"]').length, 2);
     assert.equal(document.querySelectorAll('input[id$="-description"]').length, 1);
-    assert.equal(document.activeElement, document.querySelector('input[id$="-description"]'));
+    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
     await page.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Edit item 1: First service"]')!.click());
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "First service");
     await page.click("Next");
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "");
-    assert.equal(document.activeElement, document.querySelector('input[id$="-description"]'));
+    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
     await page.fill('input[id$="-description"]', "Second service");
     await page.fill('input[id$="-price"]', "25");
     assert.ok(document.querySelector('[data-testid="invoice-customer-document"]')?.textContent?.includes("Second service"));
     await page.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Remove item 2"]')!.click());
     assert.equal(document.querySelectorAll('fieldset[id^="invoice-item-"]').length, 1);
     assert.equal(document.querySelector<HTMLInputElement>('input[id$="-description"]')?.value, "First service");
-    assert.equal(document.activeElement, document.querySelector('input[id$="-description"]'));
+    assert.ok(document.activeElement === document.querySelector('input[id$="-description"]'));
   } finally { await page.unmount(); }
 });
 

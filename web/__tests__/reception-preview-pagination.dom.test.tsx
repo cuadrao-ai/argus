@@ -38,7 +38,7 @@ test("the shared footer shows a control only when it has an effect", async () =>
     await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Página 2"]')!.click(); });
     assert.deepEqual(changes, [2]);
     await act(async () => { root.render(<I18nextProvider i18n={i18n}><Pagination loading count={0} page={1} pages={1} pageSize={25} rangeLabel="" onPageChange={() => {}} onPageSizeChange={() => {}} /></I18nextProvider>); });
-    assert.equal(host.querySelector('[data-testid="records-count"]'), null, "the count waits for the server");
-    assert.equal(host.querySelector('button[aria-haspopup="dialog"], nav'), null, "no control before the count is known");
+    assert.ok(host.querySelector('[data-testid="records-count"]') === null, "the count waits for the server");
+    assert.ok(host.querySelector('button[aria-haspopup="dialog"], nav') === null, "no control before the count is known");
   } finally { await act(async () => { root.unmount(); host.remove(); }); }
 });

@@ -227,7 +227,7 @@ test("only the toggle collapses the rail to 64px icons with tooltips", async () 
   const toggles = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="sidebar-rail-toggle"]')];
   assert.equal(toggles.length, 1, "the closed rail has one header button");
   const expand = toggles[0];
-  assert.equal(document.querySelector('[data-testid="business-switcher"]'), null, "the closed rail drops the business card");
+  assert.ok(document.querySelector('[data-testid="business-switcher"]') === null, "the closed rail drops the business card");
   assert.equal(expand.getAttribute("aria-label"), "Expandir");
   const face = expand.querySelector(":scope > span")!;
   assert.ok(face.querySelector("svg.lucide-briefcase-business"), "the collapsed face uses the same briefcase");
@@ -284,7 +284,7 @@ test("keyboard focus moving into the canvas leaves the Business rail docked", as
   document.body.appendChild(canvasButton);
   await view.act(async () => canvasButton.focus());
   assert.match(aside().className, /\bw-60\b/);
-  assert.equal(document.activeElement, canvasButton);
+  assert.ok(document.activeElement === canvasButton);
 });
 
 test("the tablet strip keeps the business card and no toggle", async () => {
@@ -305,14 +305,14 @@ test("the tablet strip keeps the business card and no toggle", async () => {
   });
   cleanups.push(() => act(async () => root.unmount()));
   assert.ok(host.querySelector('[data-testid="card"]'));
-  assert.equal(host.querySelector('[data-testid="sidebar-rail-toggle"]'), null);
+  assert.ok(host.querySelector('[data-testid="sidebar-rail-toggle"]') === null);
 });
 
 test("the account lives at the top right, and the rail has no Negocio, Acceso or Ajustes row", async () => {
   const view = await mountRail({ storedMode: "expanded" });
-  assert.equal(row("Negocio"), undefined, "the business card's menu is the door to Negocio");
-  assert.equal(row("Acceso"), undefined);
-  assert.equal(row("Ajustes"), undefined);
+  assert.ok(row("Negocio") === undefined, "the business card's menu is the door to Negocio");
+  assert.ok(row("Acceso") === undefined);
+  assert.ok(row("Ajustes") === undefined);
   const trigger = document.querySelector<HTMLButtonElement>('[data-testid="header-profile-trigger"]');
   assert.ok(trigger?.closest('[data-testid="canvas-header"]'), "the account trigger is in the canvas header");
   assert.equal(aside().contains(trigger), false);

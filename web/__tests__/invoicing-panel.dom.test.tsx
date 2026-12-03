@@ -36,7 +36,7 @@ test("existing AdaptivePanel consumers keep their width, close control and no ex
   assert.equal(panel.style.minWidth, "320px");
   assert.equal(pageInset(), "0px");
   assert.equal(panel.getAttribute("role"), "dialog");
-  assert.equal(panel.querySelector('[aria-label="Expand"]'), null);
+  assert.ok(panel.querySelector('[aria-label="Expand"]') === null);
   await page.act(async () => { (panel.querySelector('[aria-label="Close"]') as HTMLButtonElement).click(); });
   assert.equal(page.closeCount(), 1);
   await page.unmount();
@@ -51,20 +51,20 @@ test("opt-in expansion preserves draft DOM, focus and the page's width", async (
   await page.act(async () => control.click());
   assert.equal(document.querySelector<HTMLElement>('[data-testid="side-drawer"]')!.style.minWidth, "720px");
   assert.equal(document.querySelector('[data-testid="side-drawer"]')!.getAttribute("data-expanded"), "true");
-  assert.equal(document.querySelector('input[aria-label="Draft"]'), input);
+  assert.ok(document.querySelector('input[aria-label="Draft"]') === input);
   assert.equal(input.value, "Unsaved changes");
-  assert.equal(document.activeElement, control);
+  assert.ok(document.activeElement === control);
   assert.equal(pageInset(), "0px");
   await page.act(async () => control.click());
-  assert.equal(document.querySelector('input[aria-label="Draft"]'), input);
+  assert.ok(document.querySelector('input[aria-label="Draft"]') === input);
   assert.equal(input.value, "Unsaved changes");
   await page.unmount();
 });
 
 test("phone remains one full sheet and never gets a desktop expansion control", async () => {
   const page = await mount(true, 390);
-  assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
-  assert.equal(document.querySelector('[aria-label="Expand"]'), null);
+  assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
+  assert.ok(document.querySelector('[aria-label="Expand"]') === null);
   assert.ok(document.querySelector('input[aria-label="Draft"]'));
   await page.unmount();
 });
@@ -91,15 +91,15 @@ test("invoice stage tabs announce real counts and support arrow, Home and End ke
   assert.deepEqual(tabs.map(tab => tab.textContent), ["Todas4", "Borradores1", "Por cobrar1", "Cobradas0", "Anuladas1"]);
   assert.equal(tabs.filter(tab => tab.tabIndex === 0).length, 1);
   await act(async () => tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })));
-  assert.equal(document.activeElement, tabs[4]);
+  assert.ok(document.activeElement === tabs[4]);
   assert.equal(tabs[4].getAttribute("aria-selected"), "true");
   assert.equal(host.querySelector('[role="tabpanel"]')!.getAttribute("aria-labelledby"), tabs[4].id);
   await act(async () => tabs[4].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
-  assert.equal(document.activeElement, tabs[0]);
+  assert.ok(document.activeElement === tabs[0]);
   await act(async () => tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
-  assert.equal(document.activeElement, tabs[4]);
+  assert.ok(document.activeElement === tabs[4]);
   await act(async () => tabs[4].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })));
-  assert.equal(document.activeElement, tabs[0]);
+  assert.ok(document.activeElement === tabs[0]);
   await act(async () => root.unmount()); host.remove();
 });
 

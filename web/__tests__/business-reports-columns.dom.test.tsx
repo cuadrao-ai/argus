@@ -46,7 +46,7 @@ for (const language of ["es-419", "en"] as const) test(`server defaults start wi
   assert.equal(document.querySelector("thead th")?.textContent, language === "en" ? "RNC or ID" : "RNC o Cédula");
   assert.ok(page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).every((call) => !Object.hasOwn(call.body as object, "presentation")), "fresh V1 and V2 requests leave defaults to the server");
   await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
-  assert.equal(document.querySelector('[data-column-setting="missing"], [data-column-setting="funding"]'), null);
+  assert.ok(document.querySelector('[data-column-setting="missing"], [data-column-setting="funding"]') === null);
   const shown = ["counterparty_id", "expense_type", "stage"];
   for (const [key, label] of language === "en" ? [["stage", "Status"], ["counterparty_id", "RNC or ID"], ["expense_type", "Expense type"], ["counterparty", "Supplier"], ["fiscal_number", "NCF"], ["note", "Notes"], ["attachment", "Attachment"], ["payment_form", "Payment method"]] : [["stage", "Estado"], ["counterparty_id", "RNC o Cédula"], ["expense_type", "Tipo de gasto"], ["counterparty", "Emisor"], ["fiscal_number", "NCF"], ["note", "Notas"], ["attachment", "Adjunto"], ["payment_form", "Forma de pago"]]) {
     const row = document.querySelector(`[data-column-setting="${key}"]`);
@@ -137,13 +137,13 @@ test("a fresh connected table names no column and offers no layout controls befo
   try {
     await page.settle(() => skeletonHeaders().length > 0);
     assert.ok(skeletonHeaders().every((header) => header.textContent === "" && header.querySelector(".shimmer")), "each pending header is a placeholder bar");
-    assert.equal(document.querySelector("thead th[data-col]"), null, "no column is named before the server answers");
-    assert.equal(document.querySelector('[data-testid="transacciones-view-options"]'), null);
-    assert.equal(document.querySelector("[data-column-setting]"), null);
-    assert.equal(document.querySelector('[data-testid="records-count"]'), null);
+    assert.ok(document.querySelector("thead th[data-col]") === null, "no column is named before the server answers");
+    assert.ok(document.querySelector('[data-testid="transacciones-view-options"]') === null);
+    assert.ok(document.querySelector("[data-column-setting]") === null);
+    assert.ok(document.querySelector('[data-testid="records-count"]') === null);
   } finally { await act(async () => release()); }
   await page.settle(() => document.querySelector('[data-testid="records-count"]') !== null);
-  assert.equal(document.querySelector('[data-testid="transacciones-loading"]'), null);
+  assert.ok(document.querySelector('[data-testid="transacciones-loading"]') === null);
   assert.deepEqual(renderedColumnKeys(), recordedReportAnswer.presentation.order.filter((key) => !recordedReportAnswer.presentation.hidden.includes(key)));
 });
 
@@ -168,7 +168,7 @@ for (const family of ["purchase", "sale"] as const) {
       const page = await mount({ defaultCurrency: currency, initial: reportRequestSchema.parse({ schema_version: 2, filters: { record_families: [family], currencies: [currency] } }), edit: (rows) => {
         rows.forEach((row, index) => { row.family = family; if (family === "sale") row.dgii_606 = null; row.currency = currency; row.fiscal_number = index < 2 ? "B0100000001" : index === 2 ? "E310000000001" : null; row.itbis_amount = index === 0 ? "18.25" : index === 1 ? "0.00" : index === 3 ? "9007199254740993.01" : null; });
       } });
-      assert.equal(document.querySelector('th[data-col="fiscal_number"]'), null);
+      assert.ok(document.querySelector('th[data-col="fiscal_number"]') === null);
       assert.ok(document.querySelector('th[data-col="itbis_amount"]'));
       await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
       for (const label of ["NCF"]) await page.click([...document.querySelectorAll('label')].find((item) => item.textContent?.trim() === label)?.querySelector('input'));

@@ -60,7 +60,7 @@ for (const width of [1440, 390]) {
     assert.equal([...document.querySelectorAll("button")].filter((node) => node.textContent === "Hoy").length, 1, "one Hoy, in the list, not in the calendar bar");
     assert.ok(document.querySelector('button[aria-label="Mes anterior"]') && document.querySelector('button[aria-label="Mes siguiente"]'), "the month arrows stay");
     for (const name of ["Todas las fechas", "Este mes", "Mes pasado"]) assert.equal([...document.querySelectorAll("button")].filter((node) => node.textContent === name).length, 1, `${name} appears once`);
-    assert.equal(page.button(year), undefined, "the year chip is gone");
+    assert.ok(page.button(year) === undefined, "the year chip is gone");
   });
 
   test(`every preset reserves the check's room, so selecting one moves nothing at ${width}px`, async () => {
@@ -77,7 +77,7 @@ for (const width of [1440, 390]) {
 
   test(`Hoy selects today and brings the calendar back to today's month at ${width}px`, async () => {
     const page = await mount(width, { key: "custom", from: "2025-03-01", to: "2025-03-10" });
-    assert.equal(document.querySelector(`[data-day="${today}"]`), null, "the calendar starts on another month");
+    assert.ok(document.querySelector(`[data-day="${today}"]`) === null, "the calendar starts on another month");
     await page.click(page.button("Hoy"));
     assert.ok(document.querySelector(`[data-day="${today}"]`), "today's month is showing");
     assert.deepEqual(page.fields(), [typed(today), typed(today)]);

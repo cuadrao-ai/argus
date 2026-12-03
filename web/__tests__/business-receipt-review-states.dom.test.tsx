@@ -118,7 +118,7 @@ test("a duplicate refusal without an id still says so, with no dead button", asy
     await page.act(async () => page.button("Aceptar")!.click());
     await page.settle();
     assert.match(page.host.querySelector('[data-testid="dossier-duplicate"]')?.textContent ?? "", /Ya registraste este comprobante\./);
-    assert.equal(page.button("Ver el registrado"), undefined);
+    assert.ok(page.button("Ver el registrado") === undefined);
   } finally {
     await page.close();
   }
@@ -140,7 +140,7 @@ test("a server-blocked action keeps the reason beside the pill and opens its fie
     const approve = page.button("Aceptar");
     assert.ok(approve);
     assert.equal(approve.disabled, false);
-    assert.equal(page.host.querySelector('[data-testid="approve-reason"]'), null, "the footer holds the action; the header says why");
+    assert.ok(page.host.querySelector('[data-testid="approve-reason"]') === null, "the footer holds the action; the header says why");
     const reason = page.host.querySelector<HTMLButtonElement>('[data-testid="dossier-reason"]');
     assert.equal(reason?.textContent, "Tiene algo pendiente");
     await page.act(async () => approve.click());
@@ -205,7 +205,7 @@ for (const [name, state] of NO_DRAFT) {
     try {
       assert.ok(page.host.querySelector('[data-testid="receipt-attention"]'), "the reason");
       assert.ok(page.host.querySelector('[data-testid="receipt-review-source"]'), "the original");
-      assert.equal(page.host.querySelector('[data-testid="receipt-review-fields"] input, [data-testid="receipt-review-fields"] select'), null);
+      assert.ok(page.host.querySelector('[data-testid="receipt-review-fields"] input, [data-testid="receipt-review-fields"] select') === null);
       assert.equal(/Pagado desde|Categoría|Guardar/.test(page.host.textContent ?? ""), false);
     } finally {
       await page.close();
@@ -223,7 +223,7 @@ test("a record the server has not prepared falls back to the same plain state", 
   const page = await render(() => <ReceiptReviewPanel target={{ kind: "receipt", id: detail.id }} />, { source: { ...liveBusinessDataSource, receipt: async () => detail, dossier: fixtures.dossier } });
   try {
     assert.ok(page.button("Consultar registro actual"), "a way to check again");
-    assert.equal(page.host.querySelector('[data-testid="receipt-review-fields"] input, [data-testid="receipt-review-fields"] select'), null);
+    assert.ok(page.host.querySelector('[data-testid="receipt-review-fields"] input, [data-testid="receipt-review-fields"] select') === null);
     assert.equal(/Pagado desde|Categoría/.test(page.host.textContent ?? ""), false);
   } finally {
     await page.close();
@@ -240,9 +240,9 @@ test("a saved receipt the server names no draft for never draws a saved-expense 
   try {
     assert.ok(page.host.querySelector('[data-testid="business-record-review"]'), "the dossier frame");
     assert.equal(/Guardado como un gasto|Ver gastos|Gasto guardado|Pagado desde/.test(page.host.textContent ?? ""), false, page.host.textContent ?? "");
-    assert.equal(page.button("Ver gastos"), undefined);
+    assert.ok(page.button("Ver gastos") === undefined);
     assert.ok(page.button("Registros"), "a saved receipt goes back to Registros");
-    assert.equal(page.button("Bandeja"), undefined);
+    assert.ok(page.button("Bandeja") === undefined);
   } finally {
     await page.close();
   }
@@ -347,7 +347,7 @@ test("an owner can link an interrupted read to their current access and prepare 
 test("a grant without approval can retry an interrupted read and cannot link it to current access", async () => {
   const { page, id, notice, labels, readRequests } = await openFailed(interruptedBinding, client);
   try {
-    assert.equal(page.button("Vincular a mi acceso actual"), undefined);
+    assert.ok(page.button("Vincular a mi acceso actual") === undefined);
     assert.doesNotMatch(notice().textContent ?? "", /El acceso que preparó este recibo ya no es válido/);
     assert.deepEqual(labels(), ["Leer de nuevo"]);
     await page.act(async () => page.button("Leer de nuevo")!.click());
@@ -494,7 +494,7 @@ test("an unreadable read offers no Eliminar the server or the grant did not allo
     const { page, labels } = await openFailed({ attention: "unreadable", error_code: "unreadable_document", ...state }, chosen);
     try {
       assert.deepEqual(labels(), ["Subir otro documento"]);
-      assert.equal(page.host.querySelector('[aria-label="Eliminar documento"]'), null);
+      assert.ok(page.host.querySelector('[aria-label="Eliminar documento"]') === null);
     } finally {
       await page.close();
     }
@@ -517,7 +517,7 @@ for (const [reason, title, body, preparable] of [
     try {
       assert.equal(page.host.querySelector("#receipt-review-title")?.textContent, "Recibo sin leer");
       assert.equal(page.host.querySelector('[data-testid="status-pill"]')?.textContent, "No se pudo leer");
-      assert.equal(page.host.querySelector('[data-tab="fiscal"]'), null);
+      assert.ok(page.host.querySelector('[data-tab="fiscal"]') === null);
       assert.equal(notice().querySelector("h3")?.textContent, title);
       if (body) assert.equal(notice().querySelector("p")?.textContent, body);
       assert.deepEqual(labels(), [preparable ? "Leer de nuevo" : "Subir otro documento"]);
@@ -544,7 +544,7 @@ test("a daily hold uses still rows and offers the server-authorized retry", asyn
     assert.equal(page.host.querySelector('[data-testid="status-pill"]')?.textContent, "Leyendo…");
     assert.match(general.textContent ?? "", /Si reintentas, el recibo se envía/);
     assert.deepEqual([...page.host.querySelectorAll('[data-testid="receipt-review-footer"] button')].map(button => button.getAttribute("aria-label") ?? button.textContent), ["Eliminar documento", "Leer de nuevo"]);
-    assert.equal(page.host.querySelector('[data-testid="receipt-reading-band"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="receipt-reading-band"]') === null);
     assert.deepEqual(readRequests, []);
     await page.act(async () => page.button("Leer de nuevo")!.click());
     await page.settle();
@@ -569,7 +569,7 @@ for (const [state, chosen] of [[{ ...dailyHold, preparable: false }, owner], [da
     const { page, labels, readRequests } = await openFailed(state, chosen);
     try {
       assert.deepEqual(labels(), []);
-      assert.equal(page.button("Leer de nuevo"), undefined);
+      assert.ok(page.button("Leer de nuevo") === undefined);
       assert.doesNotMatch(page.host.textContent ?? "", /Si reintentas, el recibo se envía/);
       assert.deepEqual(readRequests, []);
     } finally { await page.close(); }

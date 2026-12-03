@@ -181,8 +181,8 @@ describe("the delete confirmation", () => {
     assert.match(confirm.getAttribute("style") ?? "", /#9e2f39/i);
     await page.act(async () => { confirm.click(); confirm.click(); });
     assert.deepEqual(presses, [1]);
-    assert.equal(document.querySelector('[role="alertdialog"]'), null);
-    assert.equal(document.activeElement, opener);
+    assert.ok(document.querySelector('[role="alertdialog"]') === null);
+    assert.ok(document.activeElement === opener);
     await page.close();
   });
 });
@@ -197,7 +197,7 @@ describe("phone navigation", () => {
         <PhoneSearchButton label="Buscar" onSearch={() => opened.push(1)} />
       </>,
     );
-    assert.equal(page.host.querySelector('[data-testid="chat-shell-menu-trigger"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="chat-shell-menu-trigger"]') === null);
     assert.equal(page.host.querySelector('[data-testid="business-mark"]')?.textContent, "M");
     const search = page.host.querySelector('[data-testid="business-phone-search"]') as HTMLButtonElement;
     assert.equal(search.getAttribute("aria-label"), "Buscar");

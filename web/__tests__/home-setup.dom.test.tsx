@@ -86,7 +86,7 @@ describe("Configurar negocio lives in the sidebar, from the server's steps", () 
       assert.equal(panel.querySelectorAll('[data-testid="home-setup-finished"] [data-done]').length, 3, "finished steps are muted cards with a check");
       await page.act(async () => (document.querySelector('[data-testid="home-setup-step-fiscal_identity"]') as HTMLButtonElement).click());
       assert.deepEqual(page.opened, [{ kind: "business", tab: "datos" }]);
-      assert.equal(document.querySelector('[data-testid="home-setup-panel"]'), null);
+      assert.ok(document.querySelector('[data-testid="home-setup-panel"]') === null);
     } finally { await page.close(); }
   });
 
@@ -107,7 +107,7 @@ describe("Configurar negocio lives in the sidebar, from the server's steps", () 
       assert.deepEqual(calls, ["/api/v1/whatsapp/link?language=es-419"]);
       const panel = document.querySelector('[role="dialog"]');
       assert.ok([...panel!.querySelectorAll("button")].some((button) => button.textContent === "Vincular mi WhatsApp"));
-      assert.equal(document.querySelector('[data-testid="home-setup-panel"]'), null);
+      assert.ok(document.querySelector('[data-testid="home-setup-panel"]') === null);
       assert.deepEqual(page.opened, []);
     } finally {
       globalThis.fetch = originalFetch;
@@ -152,7 +152,7 @@ describe("Configurar negocio lives in the sidebar, from the server's steps", () 
       assert.ok(page.host.querySelector('[data-testid="sidebar-setup"]'));
       await page.answer(DONE);
       assert.equal(page.reads(), 2);
-      assert.equal(page.host.querySelector('[data-testid="sidebar-setup"]'), null, "the card no longer opens the dossier");
+      assert.ok(page.host.querySelector('[data-testid="sidebar-setup"]') === null, "the card no longer opens the dossier");
       const done = page.host.querySelector('[data-testid="sidebar-setup-done"]')!;
       assert.equal(done.getAttribute("role"), "status");
       assert.equal(done.getAttribute("data-phase"), "shown");

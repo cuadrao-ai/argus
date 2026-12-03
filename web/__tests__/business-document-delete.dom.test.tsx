@@ -133,10 +133,10 @@ test("trash belongs only to the server attention row and only the owner", async 
     if (role !== "owner") {
       await page.click(document.getElementById("reception-tab-eliminados"));
       await page.wait(() => !!document.querySelector('[data-testid="deleted-document-row"]'));
-      assert.equal(page.button("Restaurar"), null);
+      assert.ok(page.button("Restaurar") === null);
       await page.act(async () => page.api().openPanel({ kind: "receipt", receiptId: "ready", list: "inbox" }));
       await page.wait(() => !!document.querySelector('[data-testid="receipt-current-facts"]'));
-      assert.equal(document.querySelector('[data-testid="delete-document-menu"]'), null);
+      assert.ok(document.querySelector('[data-testid="delete-document-menu"]') === null);
     }
     await cleanups.pop()!(); document.body.innerHTML = "";
   }
@@ -187,7 +187,7 @@ test("delete asks with facts, starts on Cancel and Escape returns to the row", a
   await page.act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   await page.wait(() => !document.querySelector('[role="alertdialog"]'));
   assert.equal(page.calls.length, 0);
-  assert.equal(document.activeElement, trash);
+  assert.ok(document.activeElement === trash);
 });
 
 // The row's status and group are set against the label: the dialog reads the label alone.
@@ -224,7 +224,7 @@ test("Ver documento opens the existing review and pins the confirmation bar", as
   assert.equal(document.querySelectorAll('[role="alertdialog"]').length, 0);
   assert.equal(document.querySelectorAll('[data-testid="receipt-original-source"]').length, 1);
   await page.click(page.button("Cancelar", document.querySelector('[data-testid="document-delete-bar"]')!));
-  assert.equal(document.querySelector('[data-testid="document-delete-bar"]'), null);
+  assert.ok(document.querySelector('[data-testid="document-delete-bar"]') === null);
 });
 
 test("Más offers deletion for a ready document with the same dialog and no viewer link", async () => {
@@ -235,7 +235,7 @@ test("Más offers deletion for a ready document with the same dialog and no view
   await page.click(document.querySelector('[data-testid="delete-document-menu"]'));
   const dialog = document.querySelector('[role="alertdialog"]')!;
   assert.ok(dialog);
-  assert.equal(page.button("Ver documento", dialog), null);
+  assert.ok(page.button("Ver documento", dialog) === null);
 });
 
 test("Más leaves Agregar nota out while the workspace reports typed notes off", async () => {
@@ -266,13 +266,13 @@ test("Más is one menu: Agregar nota, then Personal and Venta, then Eliminar doc
     assert.equal(row.firstElementChild?.tagName.toLowerCase(), "svg", `${row.textContent} starts with its icon`);
   }
   assert.ok(rows[3].className.includes("text-[#9e2f39]"), "delete reads red");
-  assert.equal(document.activeElement, rows[0], "opening the menu focuses its first row");
+  assert.ok(document.activeElement === rows[0], "opening the menu focuses its first row");
   await page.act(async () => { rows[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-  assert.equal(document.activeElement, rows[1], "arrow keys walk the rows");
+  assert.ok(document.activeElement === rows[1], "arrow keys walk the rows");
   await page.act(async () => { rows[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
-  assert.equal(document.activeElement, rows[3]);
+  assert.ok(document.activeElement === rows[3]);
   await page.act(async () => { rows[3].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-  assert.equal(document.activeElement, rows[0], "and wrap around");
+  assert.ok(document.activeElement === rows[0], "and wrap around");
   assert.ok(!/Pendiente del contador|Esperando al contable|Sin responder/.test(menu.textContent ?? ""), menu.textContent ?? "");
   await page.click(rows[3]);
   assert.ok(document.querySelector('[role="alertdialog"]'), "delete still asks first");
@@ -393,18 +393,18 @@ for (const kind of ["draft", "receipt"] as const) {
     assert.ok(frame);
     assert.ok(fields);
     assert.equal(page.button("Aceptar") === null, true, "a deleted record offers Restaurar, never an Aceptar that cannot run");
-    assert.equal(fields.querySelector('button[aria-label^="Editar detalles"]'), null);
+    assert.ok(fields.querySelector('button[aria-label^="Editar detalles"]') === null);
 
     await page.click(page.button("Restaurar"));
 
     assert.equal(page.button("Restaurar") === null, true, "Restaurar must disappear after the current dossier reloads");
-    assert.equal(document.querySelector('[data-testid="business-record-review"]'), frame);
+    assert.ok(document.querySelector('[data-testid="business-record-review"]') === frame);
     assert.equal(page.api().panel.kind, kind);
     assert.equal(page.button("Aceptar")?.disabled, false);
     assert.ok(fields.querySelector('button[aria-label^="Editar detalles"]'));
     await page.click(page.button("Ver", document.querySelector('[data-testid="toast-viewport"]')!));
-    assert.equal(document.querySelector('[data-testid="business-record-review"]'), frame);
-    assert.equal(page.button("Restaurar"), null);
+    assert.ok(document.querySelector('[data-testid="business-record-review"]') === frame);
+    assert.ok(page.button("Restaurar") === null);
     assert.equal(page.button("Aceptar")?.disabled, false);
     await page.click(fields.querySelector<HTMLButtonElement>('button[aria-label^="Editar detalles"]'));
     assert.ok(fields.querySelector('[data-row-open]'));
@@ -458,9 +458,9 @@ for (const kind of ["draft", "receipt"] as const) {
     await page.click(document.querySelector('[data-testid="delete-document-menu"]'));
     await page.click(page.button("Eliminar", document.querySelector('[role="alertdialog"]')!));
     await page.wait(() => page.api().panel.kind === "inbox");
-    assert.equal(document.querySelector('[data-testid="business-record-review"]'), null);
-    assert.equal(document.querySelector('[data-testid="delete-document-bar"]'), null);
-    assert.equal(document.querySelector('[role="alertdialog"]'), null);
+    assert.ok(document.querySelector('[data-testid="business-record-review"]') === null);
+    assert.ok(document.querySelector('[data-testid="delete-document-bar"]') === null);
+    assert.ok(document.querySelector('[role="alertdialog"]') === null);
     assert.equal(page.calls[0].id, ready.draft_id);
 
   });
@@ -490,7 +490,7 @@ test("the reading notice keeps its place on Eliminados, so the list under it doe
   const onTodos = notice();
   await page.click(document.getElementById("reception-tab-eliminados"));
   await page.wait(() => !!document.querySelector('[data-testid="deleted-document-row"]'));
-  assert.equal(notice(), onTodos, "the same notice stays mounted, with no second read of the setting");
+  assert.ok(notice() === onTodos, "the same notice stays mounted, with no second read of the setting");
 });
 
 test("Eliminados counts down on the server's calendar day and shows the date after it passes", async () => {
@@ -551,7 +551,7 @@ test("Borrar definitivamente asks without Estado, retries its key and leaves no 
   assert.equal(page.purges[0].key, page.purges[1].key);
   assert.equal(page.purges[0].id, "deleted");
   assert.match(document.body.textContent ?? "", /Documento borrado definitivamente/);
-  assert.equal(page.button("Deshacer"), null);
+  assert.ok(page.button("Deshacer") === null);
   assert.match(document.body.textContent ?? "", /Los documentos que elimines aparecerán aquí hasta que se borren definitivamente\./);
 });
 
@@ -560,7 +560,7 @@ test("only the owner sees Borrar definitivamente", async () => {
     const page = await mount(role);
     await page.click(document.getElementById("reception-tab-eliminados"));
     await page.wait(() => !!document.querySelector('[data-testid="deleted-document-row"]'));
-    assert.equal(document.querySelector('[data-testid="purge-document"]'), null);
+    assert.ok(document.querySelector('[data-testid="purge-document"]') === null);
     await cleanups.pop()!();
   }
 });

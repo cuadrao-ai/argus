@@ -54,7 +54,7 @@ test("closing is one centered dialog, never the side dossier or a second overlay
     assert.ok(view.button("Descargar copia") && view.button("Continuar sin descargar"));
     await view.openConfirm();
     assert.equal(document.querySelectorAll('[aria-modal="true"]').length, 1);
-    assert.equal(document.querySelector('[data-testid="business-close-dialog"]'), dialog, "the confirm is a step inside the same dialog");
+    assert.ok(document.querySelector('[data-testid="business-close-dialog"]') === dialog, "the confirm is a step inside the same dialog");
     assert.equal(document.querySelector("h2")?.textContent, "¿Cerrar Taller Luna?");
     assert.equal(document.querySelector("label")?.textContent, "Escribe Taller Luna para confirmar.");
     assert.equal(/ley|10 años|borramos/.test(text()), false, "no legal text and no promised deletion");

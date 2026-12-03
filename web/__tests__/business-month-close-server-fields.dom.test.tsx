@@ -201,7 +201,7 @@ test("Inicio never offers a one-tap mark regardless of the server's payment meth
     const view = await renderInicio(client);
     try {
       assert.ok(view.host.querySelector('[data-document-id="act-1"]'));
-      assert.equal(view.find("month-close-mark-cobrado"), null);
+      assert.ok(view.find("month-close-mark-cobrado") === null);
       assert.deepEqual(patches, []);
     } finally { await view.unmount(); }
   }

@@ -47,8 +47,8 @@ test("putting a typed Subtotal back asks the server for its own, and the server'
 test("a record nobody can edit offers no way back to the calculated Subtotal", async () => {
   const page = await setup("readOnly", (dossier) => { dossier.net_amount = subtotal("edited"); });
   try {
-    assert.equal(restore(page), null);
-    assert.equal(mark(page), null);
+    assert.ok(restore(page) === null);
+    assert.ok(mark(page) === null);
   } finally { await page.close(); }
 });
 

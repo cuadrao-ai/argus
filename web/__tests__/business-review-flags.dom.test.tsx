@@ -150,7 +150,7 @@ test("an RNC with a wrong check digit opens a step before approval, with focus o
     assert.deepEqual(page.problems(), ["invalid_rnc", "review_flag"]);
     assert.doesNotMatch(step.textContent ?? "", /606/);
     assert.ok(page.button(copy.confirm.accept_anyway, step));
-    assert.equal(document.activeElement, step.querySelector('[role="option"]'));
+    assert.ok(document.activeElement === step.querySelector('[role="option"]'));
     assert.equal(approvals.length, 0, "nothing is sent while the step is open");
   } finally {
     await page.close();
@@ -165,7 +165,7 @@ test("Picking the first row closes the list, approves nothing and points at the 
     assert.equal(page.host.querySelector('[data-fact="rnc"]')?.getAttribute("data-flash"), null);
     await page.approve();
     await page.pickFirst();
-    assert.equal(page.step(), null);
+    assert.ok(page.step() === null);
     assert.equal(approvals.length, 0);
     assert.ok(page.host.querySelector('[data-fact="rnc"]')?.getAttribute("data-flash"), "the RNC's own row flashes");
   } finally {
@@ -187,7 +187,7 @@ test("an RNC error says it once, with no revisar on the row, and the pencil open
     await page.act(async () => pencil.click());
     await page.settle();
     const rnc = page.host.querySelector<HTMLInputElement>('[data-testid="edit-rnc"] input');
-    assert.equal(document.activeElement, rnc, "the RNC's own row opens");
+    assert.ok(document.activeElement === rnc, "the RNC's own row opens");
     assert.equal(rnc?.value, READ_VALUES.rnc.flagged);
   } finally {
     await page.close();
@@ -227,15 +227,15 @@ test("Escape and an outside press close the step without approving", async () =>
     await page.approve();
     await page.act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await page.settle();
-    assert.equal(page.step(), null);
-    assert.equal(document.activeElement, page.button(copy.approve_action));
+    assert.ok(page.step() === null);
+    assert.ok(document.activeElement === page.button(copy.approve_action));
     await page.tap("2 por resolver");
-    assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+    assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
     await page.tap("2 por resolver");
     await page.approve();
     await page.act(async () => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
     await page.settle();
-    assert.equal(page.step(), null);
+    assert.ok(page.step() === null);
     assert.equal(approvals.length, 0);
   } finally {
     await page.close();
@@ -251,10 +251,10 @@ test("fixing a gap dismisses acceptance even when the server returns the same dr
     assert.ok(page.button(copy.confirm.accept_anyway));
     Object.assign(dossier, await flagged(["ncf_malformed"], ["invalid_ncf", "missing_itbis"]));
     await page.reloadDossier();
-    assert.equal(page.step(), null);
+    assert.ok(page.step() === null);
     await page.tap("2 por resolver");
     assert.deepEqual(page.problems(), dossier.listo_gaps);
-    assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+    assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
     assert.deepEqual(approvals, []);
   } finally {
     await page.close();
@@ -270,7 +270,7 @@ test("Aceptar de todos modos sends every confirmed gap and the suggestion shown 
   try {
     await page.approve();
     await page.approveAnyway();
-    assert.equal(page.step(), null);
+    assert.ok(page.step() === null);
     assert.deepEqual(approvals.map((item) => item.body), [{ version: dossier.version, action: dossier.approval_action, accept_gaps: dossier.listo_gaps, suggestions }]);
     assert.ok(approvals[0].key, "the request carries a key");
     assert.ok(page.recorded(), "the receipt is recorded");
@@ -314,18 +314,18 @@ test("Selecting the date after a refusal points at its first gap even when the d
     await page.approve();
     const step = page.step();
     assert.ok(step);
-    assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+    assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
     assert.equal(label(), "ready");
     assert.equal(step.querySelector("h2")?.textContent, "Corrige 2 datos antes de aceptar");
     Object.assign(dossier, current);
     await page.pickFirst();
-    assert.equal(page.step(), null);
+    assert.ok(page.step() === null);
     assert.ok(page.host.querySelector('[data-fact="occurred_on"]')?.getAttribute("data-flash"), "the date row flashes");
-    assert.equal(document.activeElement, page.host.querySelector('[data-fact="occurred_on"] button[data-row-value]'));
+    assert.ok(document.activeElement === page.host.querySelector('[data-fact="occurred_on"] button[data-row-value]'));
     assert.equal(label(), "needs_attention");
     await page.approve();
     assert.ok(page.step(), "the latest gaps remain after closing the list");
-    assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+    assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
     assert.equal(approvals.length, 1);
     assert.deepEqual(approvals[0].body, { version: dossier.version, action: dossier.approval_action });
   } finally {
@@ -343,7 +343,7 @@ for (const origin of ["dossier", "refusal"] as const) {
     try {
       await page.approve();
       assert.ok(page.step());
-      assert.equal(page.button(copy.confirm.accept_anyway, page.step()!), undefined);
+      assert.ok(page.button(copy.confirm.accept_anyway, page.step()!) === undefined);
       assert.equal(dossier.version, current.version);
       Object.assign(dossier, current);
       await page.act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
@@ -370,7 +370,7 @@ test("a read that restarted is listed and offers no acceptance", async () => {
     assert.ok(step);
     assert.equal(step.querySelector("h2")?.textContent, "Corrige 1 dato antes de aceptar");
     assert.deepEqual(page.problems(), ["reading"]);
-    assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+    assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
     assert.equal(approvals.length, 1);
     await page.pickFirst();
     await page.approve();
@@ -392,7 +392,7 @@ test("mixed gaps list every issue and offer no acceptance", async () => {
     const step = page.step();
     assert.ok(step);
     assert.deepEqual(page.problems(), ["invalid_ncf", "unverified_sender"]);
-    assert.equal(page.button(copy.confirm.accept_anyway), undefined);
+    assert.ok(page.button(copy.confirm.accept_anyway) === undefined);
     assert.deepEqual(approvals, []);
   } finally {
     await page.close();
@@ -450,7 +450,7 @@ test("a duplicate refusal after approving anyway names it and opens the record a
     assert.equal(approvals.length, 1);
     const notice = page.host.querySelector('[data-testid="dossier-duplicate"]');
     assert.equal(notice?.querySelector("p")?.textContent, es.business.dossier.duplicate_recorded);
-    assert.equal(page.step(), null);
+    assert.ok(page.step() === null);
     await page.tap(es.business.dossier.see_recorded, notice!);
     assert.deepEqual(page.opened, [{ kind: "draft", draftId: existing }]);
   } finally {
@@ -466,7 +466,7 @@ test("a receipt with no flags approves at once, as before", async () => {
     assert.equal(page.status("rnc")?.getAttribute("data-status") === "warn", false, "no problem on the RNC row");
     assert.equal(page.status("itbis")?.getAttribute("data-status") === "warn", false, "nor on the ITBIS row");
     await page.approve();
-    assert.equal(page.step(), null);
+    assert.ok(page.step() === null);
     assert.deepEqual(approvals.map((item) => item.body), [{ version: dossier.version, action: dossier.approval_action }]);
     assert.ok(page.recorded(), "the receipt is recorded");
   } finally {
@@ -522,7 +522,7 @@ for (const field of ["net_amount", "legal_tip"] as const) {
       await page.act(async () => save.click());
       await page.settle();
       assert.deepEqual(writes, [{ version: dossier.version, montos: { [field]: { state: "known", value: "900.00" } } }]);
-      assert.equal(page.host.querySelector(`[data-fact="${field}"] [data-row-open]`), null);
+      assert.ok(page.host.querySelector(`[data-fact="${field}"] [data-row-open]`) === null);
     } finally { await page.close(); }
   });
 }

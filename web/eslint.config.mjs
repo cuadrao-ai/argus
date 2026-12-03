@@ -1,6 +1,7 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import noDomNodeInAssertion from "./eslint-rules/no-dom-node-in-assertion.mjs";
 
 // Flat config REPLACES a rule's options rather than merging them, so every
 // file that needs any of these selectors must receive all of them in a single
@@ -100,7 +101,12 @@ const noUnroutedCookieWrite = {
   },
 };
 
-const argusPlugin = { rules: { "no-unrouted-cookie-write": noUnroutedCookieWrite } };
+const argusPlugin = {
+  rules: {
+    "no-unrouted-cookie-write": noUnroutedCookieWrite,
+    "no-dom-node-in-assertion": noDomNodeInAssertion,
+  },
+};
 
 
 // Tests, e2e fixtures, and build config drive the real APIs on purpose and
@@ -147,6 +153,21 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-syntax": ["error", ...STORAGE_SELECTORS],
     },
+  },
+  // A failed assertion on a DOM node prints the node, its document and its
+  // window, and the runner's memory grows until the machine stops. The rule
+  // reads types, so only the test files pay for the type-aware parse.
+  {
+    files: ["__tests__/**/*.{ts,tsx}"],
+    languageOptions: { parserOptions: { projectService: true } },
+    plugins: { argus: argusPlugin },
+    rules: { "argus/no-dom-node-in-assertion": "error" },
+  },
+  // The fixture is the rule's test: a planted assertion the rule stops
+  // reporting leaves an unused disable comment, and that fails the lint.
+  {
+    files: ["__tests__/fixtures/lint/*.fixture.ts"],
+    linterOptions: { reportUnusedDisableDirectives: "error" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

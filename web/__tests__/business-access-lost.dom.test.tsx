@@ -168,7 +168,7 @@ for (const [route, trigger] of Object.entries(loaders)) {
       await page.act(async () => { await trigger(page); });
       await page.settle(() => page.requests.includes(A.grant_id));
       await page.settle(() => page.host.textContent?.includes(line) === true);
-      assert.equal(page.host.querySelector('[data-testid="reception-row"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="reception-row"]') === null);
       assert.equal(page.context()?.records.inbox?.length ?? 0, 0, "the revoked projection is dropped");
       assert.equal(page.host.textContent?.includes(spanish.common.retry), false);
     });
@@ -219,7 +219,7 @@ test("Actividad discards the first page when the next page is refused", async ()
   await page.act(async () => more()!.click());
   await page.settle(() => page.host.querySelector('[role="alert"]')?.textContent === line);
   assert.equal(page.context(), null);
-  assert.equal(more(), undefined);
+  assert.ok(more() === undefined);
 });
 
 test("after returning to the directory, only the new Business supplies rows", async () => {

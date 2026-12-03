@@ -125,7 +125,7 @@ describe("the Business top bar on a desktop", () => {
     const greeting = page.bar().querySelector("h1")!;
     assert.match(greeting.querySelector(".sr-only")?.textContent ?? greeting.textContent ?? "", /^(Buenos días|Buenas tardes|Buenas noches|Noche de enfoque), Ana$/);
     assert.ok(page.bar().querySelector("time")?.getAttribute("datetime"));
-    assert.equal(page.screen().querySelector("#business-overview-title"), null, "no duplicate desktop greeting");
+    assert.ok(page.screen().querySelector("#business-overview-title") === null, "no duplicate desktop greeting");
   });
 
   test("the owner's Agregar opens the upload, and its menu offers only Copiar dirección de reenvío", async () => {
@@ -205,13 +205,13 @@ describe("the Business top bar on a desktop", () => {
     await page.act(async () => page.menuItems()[0].click());
     await page.settle(() => (page.api().panel as { tab?: string }).tab === "correo", "Correo de recibos");
     assert.deepEqual(page.api().panel, { kind: "business", tab: "correo" });
-    assert.equal(document.querySelector('[data-testid="toast"]'), null, "a failed copy is not a toast");
+    assert.ok(document.querySelector('[data-testid="toast"]') === null, "a failed copy is not a toast");
   });
 
   test("an owner without a forwarding address gets no Copiar dirección", async () => {
     const page = await mount({ overrides: { emailIntake: async () => ({ enabled: false, receiving_address: null }) as never } });
     await page.ready();
-    assert.equal(page.bar().querySelector('[data-testid="add-menu-more"]'), null);
+    assert.ok(page.bar().querySelector('[data-testid="add-menu-more"]') === null);
   });
 
   test("a client grant with prepare gets Agregar, as the server's capability says", async () => {
@@ -228,7 +228,7 @@ describe("the Business top bar on a desktop", () => {
     let available = false;
     const page = await mount({ overrides: { workspace: async () => ({ ...await fixture.workspace(), receiving_channels: { email: { available }, whatsapp: { available: false } } }) } });
     await page.ready();
-    assert.equal(page.bar().querySelector('[data-testid="add-menu-more"]'), null);
+    assert.ok(page.bar().querySelector('[data-testid="add-menu-more"]') === null);
     assert.ok(page.bar().querySelector('[data-testid="business-primary-upload"]'));
     available = true;
     await page.act(async () => { void page.api().refresh(); });
@@ -241,8 +241,8 @@ describe("the Business top bar on a desktop", () => {
     const page = await mount({ grant: "fixture-grant-client", overrides: { spaces: async () => [viewer] } });
     await page.settle(() => page.api().chosen?.business_role === "viewer", "the viewer business");
     await page.wait(400);
-    assert.equal(page.bar().querySelector('[data-testid="add-menu-header"]'), null);
-    assert.equal(document.querySelector('[data-testid="add-menu-more"]'), null);
+    assert.ok(page.bar().querySelector('[data-testid="add-menu-header"]') === null);
+    assert.ok(document.querySelector('[data-testid="add-menu-more"]') === null);
     assert.equal(document.body.textContent?.includes("Exportar registros"), false);
   });
 
@@ -264,7 +264,7 @@ describe("the Business top bar on a desktop", () => {
     await page.ready();
     await page.open({ kind: "business" });
     await page.settle(() => page.api().panel.kind === "business", "business");
-    assert.equal(page.bar().querySelector('[data-testid="add-menu-header"]'), null, "adding documents is not a Negocio task");
+    assert.ok(page.bar().querySelector('[data-testid="add-menu-header"]') === null, "adding documents is not a Negocio task");
     assert.ok(page.bar().querySelector('[data-testid="business-bar-tools"] [data-testid="stable-search"]'), "Negocio keeps search");
     for (const kind of ["overview", "inbox", "transactions"] as const) {
       await page.open({ kind });
@@ -276,8 +276,8 @@ describe("the Business top bar on a desktop", () => {
       assert.equal(add.getAttribute("data-primary"), "true", kind);
       await page.settle(() => tools.querySelector('[data-testid="add-menu-more"]') !== null, "forwarding address");
       assert.match(tools.querySelector('[data-testid="add-menu-more"]')!.className, /bg-\[var\(--cuadrao-green\)\]/, kind);
-      assert.equal(page.screen().querySelector('[data-testid="business-primary-upload"]'), null, `${kind}: Agregar appears once, in the bar`);
-      assert.equal(page.screen().querySelector('[data-testid="add-menu-header"]'), null, kind);
+      assert.ok(page.screen().querySelector('[data-testid="business-primary-upload"]') === null, `${kind}: Agregar appears once, in the bar`);
+      assert.ok(page.screen().querySelector('[data-testid="add-menu-header"]') === null, kind);
       assert.ok(page.bar().querySelector('[data-business-search-anchor]'), "Cmd K keeps its anchor on every screen");
     }
   });
@@ -346,7 +346,7 @@ describe("the Business top bar on a phone", () => {
     await page.act(async () => window.dispatchEvent(new Event("resize")));
     assert.equal(page.screen().querySelector('[data-testid="home-attention-error"]')?.getAttribute("role"), "alert");
     // Only the workspace's answer turns settlement on, and the failed read left it unknown.
-    assert.equal(page.screen().querySelector("#month-close-money"), null);
+    assert.ok(page.screen().querySelector("#month-close-money") === null);
   });
 
   test("with settlement on, Cobros y pagos follows the month card on a phone", async () => {
@@ -397,7 +397,7 @@ describe("the Business top bar on a phone", () => {
 
   test("the top bar has no Agregar; Inicio, the Bandeja and Transacciones each start with their own", async () => {
     const page = await mount({ width: 390 });
-    assert.equal(page.bar().querySelector('[data-testid="add-menu-header"]'), null);
+    assert.ok(page.bar().querySelector('[data-testid="add-menu-header"]') === null);
     assert.ok(page.bar().querySelector('[data-testid="amounts-toggle"]'), "the eye stays");
     const search = page.bar().querySelector<HTMLButtonElement>('[data-testid="business-phone-search"]')!;
     assert.equal(search.getAttribute("aria-label"), "Buscar", "a phone keeps its search icon");
@@ -425,10 +425,10 @@ for (const width of [1280, 390]) {
       assert.equal(Boolean(shortcut), width >= 720);
       if (shortcut) {
         const actions = [...page.bar().querySelectorAll('[data-testid="personal-invitation-shortcut"], [data-testid="amounts-toggle"]')];
-        assert.equal(actions[0], shortcut);
+        assert.ok(actions[0] === shortcut);
         assert.equal(shortcut.getAttribute("aria-label"), "Invitar a Cuadrao");
         await page.act(async () => shortcut.click());
-        assert.deepEqual(page.invitationTriggers, [shortcut]);
+        assert.ok(page.invitationTriggers.length === 1 && page.invitationTriggers[0] === shortcut);
       }
       await page.unmount();
     } finally {
@@ -444,7 +444,7 @@ test("personal invitation shortcut stays hidden outside mock auth", async () => 
   process.env.NEXT_PUBLIC_MOCK_AUTH = "false";
   try {
     const page = await mount();
-    assert.equal(page.bar().querySelector('[data-testid="personal-invitation-shortcut"]'), null);
+    assert.ok(page.bar().querySelector('[data-testid="personal-invitation-shortcut"]') === null);
   } finally {
     if (previousMock === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
     else process.env.NEXT_PUBLIC_MOCK_AUTH = previousMock;

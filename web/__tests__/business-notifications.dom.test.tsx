@@ -52,8 +52,8 @@ test("desktop notifications open from the bell, dismiss with Escape, and return 
     assert.equal(document.activeElement?.getAttribute("aria-label"), "Cerrar");
     assert.equal(panel.querySelectorAll("[data-notice]").length, 0);
     await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    assert.equal(page.host.querySelector('[role="dialog"]'), null);
-    assert.equal(document.activeElement, page.trigger);
+    assert.ok(page.host.querySelector('[role="dialog"]') === null);
+    assert.ok(document.activeElement === page.trigger);
     assert.equal(page.trigger.getAttribute("aria-expanded"), "false");
   } finally { await page.close(); }
 });
@@ -65,7 +65,7 @@ test("desktop notifications close on an outside pointer without stealing focus",
     await act(async () => page.trigger.click());
     assert.match(page.host.textContent ?? "", /Updates for your account will appear here/);
     await act(async () => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
-    assert.equal(page.host.querySelector('[role="dialog"]'), null);
+    assert.ok(page.host.querySelector('[role="dialog"]') === null);
   } finally { await page.close(); }
 });
 const pendingInvitation = { id: "11111111-1111-4111-8111-111111111111", kind: "invitation_received", business_id: "business-b", business_name: "Taller Sol", requested_role: "admin", unread: true };
@@ -132,18 +132,18 @@ test("no invitations shows no dot, and a failed read shows no dot either", async
   const none = await mount(1280, "en");
   try {
     await settle();
-    assert.equal(bellDot(none.trigger), null);
+    assert.ok(bellDot(none.trigger) === null);
     assert.equal(none.trigger.getAttribute("aria-describedby"), null);
   } finally { await none.close(); }
   const failed = await mount(1280, "en", false, true, async () => Response.json({ code: "unavailable" }, { status: 503 }));
   try {
     await settle();
-    assert.equal(bellDot(failed.trigger), null);
+    assert.ok(bellDot(failed.trigger) === null);
     assert.equal(failed.trigger.getAttribute("aria-describedby"), null);
     await act(async () => failed.trigger.click());
     await settle();
     assert.equal(failed.host.querySelector('[role="alert"]')?.textContent, "We couldn't load your notices. Try again.");
-    assert.equal(bellDot(failed.trigger), null);
+    assert.ok(bellDot(failed.trigger) === null);
   } finally { await failed.close(); }
 });
 
@@ -152,16 +152,16 @@ test("the dot waits while the notices load and goes off once the bell is opened"
   const page = await mount(1280, "en", false, true, (_url, init) => init?.method === "POST" ? Promise.resolve(Response.json({ updated: 1 })) : new Promise<Response>((resolve) => { waiting.push(resolve); }));
   const release = () => { for (const resolve of waiting.splice(0)) resolve(listed(pendingInvitation)); };
   try {
-    assert.equal(bellDot(page.trigger), null, "loading is not a waiting notice");
+    assert.ok(bellDot(page.trigger) === null, "loading is not a waiting notice");
     await act(async () => release());
     await settle();
     assert.ok(bellDot(page.trigger));
     await act(async () => page.trigger.click());
     await settle();
-    assert.equal(bellDot(page.trigger), null);
+    assert.ok(bellDot(page.trigger) === null);
     await act(async () => release());
     await settle();
-    assert.equal(bellDot(page.trigger), null, "an answer that left before the reading landed keeps it read");
+    assert.ok(bellDot(page.trigger) === null, "an answer that left before the reading landed keeps it read");
   } finally { await page.close(); }
 });
 
@@ -170,7 +170,7 @@ test("phone notifications use the shared bottom sheet", async () => {
   try {
     await act(async () => page.trigger.click());
     assert.ok(document.querySelector('[data-testid="business-notifications-sheet"]'));
-    assert.equal(document.querySelector('[data-testid="business-notifications-popover"]'), null);
+    assert.ok(document.querySelector('[data-testid="business-notifications-popover"]') === null);
     assert.equal(document.querySelector('[role="dialog"]')?.getAttribute("aria-modal"), "true");
   } finally { await page.close(); }
 });
@@ -201,14 +201,14 @@ test("filter keyboard navigation and nested Escape preserve the notification pan
     assert.equal(document.activeElement?.textContent, "Todas");
     await key("ArrowDown"); assert.equal(document.activeElement?.textContent, "Sin leer");
     await key("Escape");
-    assert.equal(document.querySelector('[role="menu"]'), null);
+    assert.ok(document.querySelector('[role="menu"]') === null);
     assert.ok(document.querySelector('[role="dialog"]'));
-    assert.equal(document.activeElement, filter);
+    assert.ok(document.activeElement === filter);
     await click(filter); await click(document.querySelectorAll('[role="menuitemradio"]')[1]);
     assert.equal(rows().length, 3);
     await act(async () => button("Marcar todas como leídas")!.focus());
     await click(button("Marcar todas como leídas"));
-    assert.equal(document.activeElement, filter);
+    assert.ok(document.activeElement === filter);
     assert.equal(rows().length, 0); assert.match(page.host.textContent ?? "", /Estás al día/);
     await click(filter); await click(document.querySelectorAll('[role="menuitemradio"]')[0]);
     assert.equal(rows().length, 4); assert.equal(unread().length, 0);
@@ -223,7 +223,7 @@ test("dismiss and read state stay with their Business across switching", async (
     await click(page.trigger);
     await click(button("Marcar todas como leídas"));
     await click(button("Descartar: Invitación aceptada"));
-    assert.equal(document.activeElement, button("Filtrar notificaciones"));
+    assert.ok(document.activeElement === button("Filtrar notificaciones"));
     assert.equal(rows().length, 3);
     await page.render("business-b", "Taller Sol");
     assert.match(page.host.textContent ?? "", /Taller Sol/);
@@ -237,7 +237,7 @@ test("quiet actions open existing settings targets and close notifications", asy
   try {
     for (const label of ["View team", "View channels", "View profile", "Review"]) {
       await click(page.trigger); await click(button(label));
-      assert.equal(document.querySelector('[data-testid="business-notifications-popover"]'), null);
+      assert.ok(document.querySelector('[data-testid="business-notifications-popover"]') === null);
     }
     assert.deepEqual(page.actions, ["equipo", "correo", "datos", "correo"]);
     await click(page.trigger);
@@ -252,12 +252,12 @@ test("phone nested Escape closes the filter before the shared sheet", async () =
     assert.equal(rows().length, 4);
     assert.match(document.body.textContent ?? "", /Nuevo remitente/);
     await click(button("Descartar: Invitación aceptada"));
-    assert.equal(document.activeElement, button("Filtrar notificaciones"));
+    assert.ok(document.activeElement === button("Filtrar notificaciones"));
     await click(button("Filtrar notificaciones")); await key("Escape");
-    assert.equal(document.querySelector('[role="menu"]'), null);
+    assert.ok(document.querySelector('[role="menu"]') === null);
     assert.equal(page.trigger.getAttribute("aria-expanded"), "true");
     await key("Escape"); assert.equal(page.trigger.getAttribute("aria-expanded"), "false");
-    assert.equal(document.activeElement, page.trigger);
+    assert.ok(document.activeElement === page.trigger);
   } finally { await page.close(); }
 });
 
@@ -273,15 +273,15 @@ for (const width of [1280, 390]) {
       assert.ok(empty);
       assert.match(empty.textContent ?? "", /Todo tranquilo por aquí/);
       assert.match(empty.textContent ?? "", /Colmado Luna/);
-      assert.equal(button("Filtrar notificaciones"), null);
-      assert.equal(button("Marcar todas como leídas"), null);
-      assert.equal(button("Ver todas"), null);
-      assert.equal(document.activeElement, empty.querySelector("h3"));
+      assert.ok(button("Filtrar notificaciones") === null);
+      assert.ok(button("Marcar todas como leídas") === null);
+      assert.ok(button("Ver todas") === null);
+      assert.ok(document.activeElement === empty.querySelector("h3"));
       const art = empty.querySelector("img")!;
       assert.equal(art.getAttribute("alt"), "");
       assert.match(art.getAttribute("src") ?? "", /quiet-bell/);
       await key("Escape");
-      assert.equal(document.activeElement, page.trigger);
+      assert.ok(document.activeElement === page.trigger);
     } finally { await page.close(); }
   });
 
@@ -298,8 +298,8 @@ for (const width of [1280, 390]) {
       assert.match(empty.textContent ?? "", /You have no unread notifications/);
       await click(button("View all"));
       assert.equal(rows().length, 4);
-      assert.equal(document.activeElement, button("Filter notifications"));
-      assert.equal(document.querySelector('[data-notification-state]'), null);
+      assert.ok(document.activeElement === button("Filter notifications"));
+      assert.ok(document.querySelector('[data-notification-state]') === null);
     } finally { await page.close(); }
   });
 }
@@ -324,6 +324,6 @@ test("the bell asks for the person's notices and never for a sender list", async
     await act(async () => page.trigger.click());
     await settle();
     assert.ok(requests.every((url) => url.endsWith("/business/notifications")), JSON.stringify(requests));
-    assert.equal(page.host.querySelector('[data-notice="sender"]'), null);
+    assert.ok(page.host.querySelector('[data-notice="sender"]') === null);
   } finally { await page.close(); }
 });

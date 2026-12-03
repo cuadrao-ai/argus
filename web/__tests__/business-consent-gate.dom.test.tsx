@@ -111,8 +111,8 @@ test("Continuar waits for the box, locks with a spinner while saving, and goes s
   const releaseRead = world.holdRead();
   const { host, root } = await mount(world.source);
   await settle();
-  assert.equal(host.querySelector('[data-layout="overview"]'), null, "consent checking does not paint the Home skeleton");
-  assert.equal(host.querySelector('[data-testid="fullscreen-loading"]'), null, "a fast check waits before showing the indicator");
+  assert.ok(host.querySelector('[data-layout="overview"]') === null, "consent checking does not paint the Home skeleton");
+  assert.ok(host.querySelector('[data-testid="fullscreen-loading"]') === null, "a fast check waits before showing the indicator");
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)); });
   assert.ok(host.querySelector('[data-testid="fullscreen-loading"]'), "a slow check uses the shared full-page indicator");
   releaseRead();
@@ -143,7 +143,7 @@ test("Continuar waits for the box, locks with a spinner while saving, and goes s
   await act(async () => { button(host).click(); });
   await settle();
   assert.equal(world.calls.accept.length, 1, "a second press while saving sends nothing");
-  assert.equal(host.querySelector('[data-testid="inicio"]'), null);
+  assert.ok(host.querySelector('[data-testid="inicio"]') === null);
   release();
   await settle();
   assert.ok(host.querySelector('[data-testid="inicio"]'));
@@ -154,7 +154,7 @@ test("Continuar waits for the box, locks with a spinner while saving, and goes s
 
   const again = await mount(world.source);
   await settle();
-  assert.equal(again.host.querySelector('[data-testid="business-consent-screen"]'), null, "an accepted person never sees the screen again");
+  assert.ok(again.host.querySelector('[data-testid="business-consent-screen"]') === null, "an accepted person never sees the screen again");
   assert.ok(again.host.querySelector('[data-testid="inicio"]'));
   await act(async () => again.root.unmount());
   again.host.remove();
@@ -173,8 +173,8 @@ test("a server failure says what failed inline, with its reference, and Reintent
   assert.match(failure.textContent ?? "", /No pudimos guardar tu aceptación\. No cambió nada\./);
   assert.equal(failure.querySelector('[data-testid="error-reference"]')?.getAttribute("title"), "req_7f3a9c", "the reference keeps its full id to copy");
   assert.equal(checkbox(host).checked, true, "the box stays ticked");
-  assert.equal(host.querySelector('[data-testid="connection-banner"]'), null);
-  assert.equal(host.querySelector('[data-testid="inicio"]'), null);
+  assert.ok(host.querySelector('[data-testid="connection-banner"]') === null);
+  assert.ok(host.querySelector('[data-testid="inicio"]') === null);
   assert.equal(world.accepted.size, 0);
 
   await act(async () => { (host.querySelector('[data-testid="business-consent-retry"]') as HTMLButtonElement).click(); });
@@ -198,15 +198,15 @@ test("offline, the docked banner speaks and the screen claims no server failure"
     await act(async () => { button(host).click(); });
     await settle();
     assert.ok(host.querySelector('[data-testid="connection-banner"]'));
-    assert.equal(alert(host), null);
+    assert.ok(alert(host) === null);
     assert.equal(button(host).disabled, false, "Continuar is ready to try again");
-    assert.equal(host.querySelector('[data-testid="inicio"]'), null);
+    assert.ok(host.querySelector('[data-testid="inicio"]') === null);
   } finally {
     delete (navigator as { onLine?: boolean }).onLine;
     if (online) Object.defineProperty(Object.getPrototypeOf(navigator), "onLine", online);
     await act(async () => { window.dispatchEvent(new Event("online")); });
   }
-  assert.equal(host.querySelector('[data-testid="connection-banner"]'), null);
+  assert.ok(host.querySelector('[data-testid="connection-banner"]') === null);
   await act(async () => root.unmount());
   host.remove();
 });
@@ -264,7 +264,7 @@ test("a closed Business shows without the screen and saves nothing; an open one 
   const world = server();
   const { host, root } = await mount(world.source, new Set([CLOSED_GRANT]));
   await settle();
-  assert.equal(host.querySelector('[data-testid="business-consent-screen"]'), null, "consent never stands in front of a closed Business");
+  assert.ok(host.querySelector('[data-testid="business-consent-screen"]') === null, "consent never stands in front of a closed Business");
   assert.ok(host.querySelector('[data-testid="inicio"]'));
   assert.deepEqual(world.calls.accept, []);
   assert.equal(world.calls.ensureSpace, 0);
@@ -272,7 +272,7 @@ test("a closed Business shows without the screen and saves nothing; an open one 
   await act(async () => { setChosenGrant(GRANT); });
   await settle();
   assert.ok(host.querySelector('[data-testid="business-consent-screen"]'), "choosing an open Business asks before it opens");
-  assert.equal(host.querySelector('[data-testid="inicio"]'), null);
+  assert.ok(host.querySelector('[data-testid="inicio"]') === null);
   await act(async () => root.unmount());
   host.remove();
   synchronizeBusinessAccount(null);

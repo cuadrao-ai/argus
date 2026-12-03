@@ -89,7 +89,7 @@ test("a 429 with Retry-After starts the countdown on that invitation and shows n
   expect(page.reenviar("ana").disabled).toBe(true);
   expect(page.reenviar("luis").textContent).toBe(REENVIAR);
   expect(page.reenviar("luis").disabled).toBe(false);
-  expect(page.host.querySelector('[role="alert"]')).toBeNull();
+  expect(page.host.querySelector('[role="alert"]') === null).toBe(true);
  }finally{await page.unmount();}
 });
 
@@ -119,7 +119,7 @@ test.each(caps)("a concurrent %s refusal updates the row with the reason",async(
   expect(page.reenviar("ana").disabled).toBe(true);
   expect(page.reenviar("ana").closest("li")?.textContent).toContain(line);
   expect(page.reenviar("luis").disabled).toBe(businessCap);
-  expect(page.host.querySelector('[role="alert"]')).toBeNull();
+  expect(page.host.querySelector('[role="alert"]') === null).toBe(true);
  }finally{await page.unmount();}
 });
 

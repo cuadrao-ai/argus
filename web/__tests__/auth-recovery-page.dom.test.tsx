@@ -69,7 +69,7 @@ describe("reset password", () => {
     ready = false;
     const page = await mount();
     try {
-      assert.equal(page.host.querySelector("form"), null);
+      assert.ok(page.host.querySelector("form") === null);
       assert.ok(page.host.textContent?.includes("Este enlace de recuperación falta, venció o ya fue usado."));
       assert.ok(!page.host.textContent?.includes("Tu contraseña fue actualizada."));
       assert.deepEqual(calls, []);
@@ -97,7 +97,7 @@ describe("reset password", () => {
     const page = await mount();
     try {
       assert.equal(acceptedProofs.length, 1);
-      assert.equal(page.host.querySelector("form"), null);
+      assert.ok(page.host.querySelector("form") === null);
       assert.ok(page.host.textContent?.includes("Vamos a buscar un nuevo enlace"));
       assert.equal(window.location.hash, "");
     } finally { await page.close(); }
@@ -109,7 +109,7 @@ describe("reset password", () => {
       assert.equal(page.host.querySelectorAll("form input").length, 1);
       assert.equal(page.input.autocomplete, "new-password");
       assert.equal(page.input.getAttribute("passwordrules"), "minlength: 8;");
-      assert.equal(page.host.querySelector('[data-testid="password-coach"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="password-coach"]') === null);
       await act(async () => page.input.focus());
       assert.ok(page.host.querySelector('[data-testid="password-coach"]'));
       assert.ok(page.host.querySelector('button[aria-label="Mostrar contraseña"]'), "the shared eye");
@@ -123,7 +123,7 @@ describe("reset password", () => {
     try {
       await page.type("corta");
       await page.submit();
-      assert.equal(page.host.querySelector('[data-testid="form-error-summary"]'), null);
+      assert.ok(page.host.querySelector('[data-testid="form-error-summary"]') === null);
       assert.equal(page.input.getAttribute("aria-invalid"), "true");
       assert.deepEqual(calls, []);
       const password = `frase larga ${Date.now().toString(36)}`;

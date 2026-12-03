@@ -115,7 +115,7 @@ function chooseSignIn(host: HTMLElement) {
 }
 
 function expectLoginView(host: HTMLElement) {
-  expect(host.querySelector("[data-testid='auth-check-email']")).toBeNull();
+  expect(host.querySelector("[data-testid='auth-check-email']") === null).toBe(true);
   expect(new URLSearchParams(window.location.search).get("auth")).toBe("login");
   expect((host.querySelector('input[type="email"]') as HTMLInputElement).value).toBe("ada@example.com");
 }

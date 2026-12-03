@@ -109,10 +109,10 @@ for (const outcome of Object.keys(replies) as (keyof typeof replies)[]) {
         const answer = document.querySelector('[role="status"]');
         assert.equal(answer?.textContent, copy[outcome], `${width}px retains the ${outcome} answer`);
         const surface = answer!.closest('[role="dialog"]')!;
-        assert.equal(surface.querySelector('[data-testid="settings-window-back"]'), null, "the held answer has no back control");
+        assert.ok(surface.querySelector('[data-testid="settings-window-back"]') === null, "the held answer has no back control");
         assert.ok(surface.querySelector('[data-testid="settings-window-close"]'), "the held answer has an exit");
-        assert.equal(document.querySelector('[data-testid="account-settings"]'), null);
-        assert.equal(document.querySelector('[data-testid="other-settings-section"]'), null);
+        assert.ok(document.querySelector('[data-testid="account-settings"]') === null);
+        assert.ok(document.querySelector('[data-testid="other-settings-section"]') === null);
         const rows = [...document.querySelectorAll<HTMLButtonElement>('[data-testid^="settings-nav-"]')];
         for (const row of rows) {
           assert.ok(row.disabled, "every visible section row is held");
@@ -131,7 +131,7 @@ for (const outcome of Object.keys(replies) as (keyof typeof replies)[]) {
         else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       });
       assert.equal(closed, 1);
-      assert.equal(document.querySelector('[role="dialog"]'), null);
+      assert.ok(document.querySelector('[role="dialog"]') === null);
       assert.equal(ended, outcome === "requested" ? 0 : 1);
     });
   }

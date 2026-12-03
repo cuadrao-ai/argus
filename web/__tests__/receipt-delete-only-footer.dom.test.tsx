@@ -25,7 +25,7 @@ for (const [name, id, activity] of DELETE_ONLY) {
     }));
     const footer = () => page.host.querySelector<HTMLElement>('[data-testid="receipt-review-footer"]');
     await page.open({ kind: "receipt", receiptId: id }, () => footer() !== null);
-    assert.equal(footer()!.querySelector('[data-testid="receipt-more"]'), null, "no Más menu");
+    assert.ok(footer()!.querySelector('[data-testid="receipt-more"]') === null, "no Más menu");
     const [first] = footer()!.querySelectorAll("button");
     assert.equal(first.getAttribute("aria-label"), "Eliminar documento");
     assert.equal(first.getAttribute("aria-haspopup"), null, "the action itself, not a menu");

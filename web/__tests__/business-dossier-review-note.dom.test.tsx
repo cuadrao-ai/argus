@@ -56,7 +56,7 @@ test("a draft with no review note renders none, and Aceptar stays available", as
   for (const reviewNote of [null, undefined] as const) {
     const page = await mount(reviewNote);
     try {
-      assert.equal(page.host.querySelector("[data-testid='dossier-review-note']"), null);
+      assert.ok(page.host.querySelector("[data-testid='dossier-review-note']") === null);
       assert.ok(page.approve);
       assert.equal(page.approve.disabled, false);
     } finally { await page.close(); }

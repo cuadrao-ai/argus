@@ -14,9 +14,9 @@ import { field, fullForm, mountEditor, registerDom } from "./fixtures/fiscal-edi
 test("the form holds the rest of the 606: the facts with their own row are not fields here, and it sends them unchanged", async () => {
   const view = await mountEditor();
   try {
-    assert.equal(view.host.querySelector("details"), null, "the tab holds the form: nothing folds it away");
+    assert.ok(view.host.querySelector("details") === null, "the tab holds the form: nothing folds it away");
     assert.deepEqual([...view.host.querySelectorAll("[data-field]")].map((row) => row.firstElementChild?.textContent).slice(0, 1), ["ITBIS facturado"]);
-    for (const field of ["rnc", "ncf", "category", "payment_method"]) assert.equal(view.host.querySelector(`[data-field="${field}"]`), null);
+    for (const field of ["rnc", "ncf", "category", "payment_method"]) assert.ok(view.host.querySelector(`[data-field="${field}"]`) === null);
     await view.open("itbis_cost");
     await view.input("itbis_cost", "12.00");
     assert.equal(view.dirty.at(-1), true);
@@ -65,7 +65,7 @@ test("a purchase with no withholdings folds them behind one row that opens and c
     await act(async () => fold.click());
     assert.equal(fold.getAttribute("aria-expanded"), "true");
     assert.equal(fold.textContent, "Quitar", "an open card offers the way back");
-    assert.equal(view.host.querySelector('[data-group="retentions"] > p'), null);
+    assert.ok(view.host.querySelector('[data-group="retentions"] > p') === null);
     assert.equal(shown(view.host, "itbis_withheld"), true);
     await act(async () => fold.click());
     assert.equal(fold.getAttribute("aria-expanded"), "false");
@@ -76,7 +76,7 @@ test("a purchase with no withholdings folds them behind one row that opens and c
 test("a purchase that holds a withholding shows the group open, with no row to fold it", async () => {
   const saved = await mountEditor({ fields: fullForm, dossier: purchaseWithheld("150.00") });
   try {
-    assert.equal(foldOf(saved.host), null);
+    assert.ok(foldOf(saved.host) === null);
     assert.equal(saved.host.querySelector('[data-group="retentions"] h3')?.textContent, "Retenciones");
     assert.equal(shown(saved.host, "itbis_withheld"), true);
   } finally { await saved.dispose(); }
@@ -85,7 +85,7 @@ test("a purchase that holds a withholding shows the group open, with no row to f
     await act(async () => foldOf(typed.host)!.click());
     await typed.open("itbis_withheld");
     await typed.input("itbis_withheld", "10.00");
-    assert.equal(foldOf(typed.host), null, "a value typed into the open group keeps it open");
+    assert.ok(foldOf(typed.host) === null, "a value typed into the open group keeps it open");
     assert.equal(shown(typed.host, "itbis_withheld"), true);
     await typed.input("itbis_withheld", "");
     assert.equal(foldOf(typed.host)?.getAttribute("aria-expanded"), "true");
@@ -103,7 +103,7 @@ test("a sale folds its withholdings behind the same row as a purchase", async ()
     assert.equal(shown(view.host, "withheld_on"), false);
     await act(async () => fold!.click());
     assert.equal(shown(view.host, "withheld_on"), true);
-    assert.equal(view.host.querySelector('[data-field="income_type"]'), null, "General owns the type of income");
+    assert.ok(view.host.querySelector('[data-field="income_type"]') === null, "General owns the type of income");
   } finally { await view.dispose(); }
 });
 

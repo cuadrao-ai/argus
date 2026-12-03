@@ -105,9 +105,9 @@ describe("the Bandeja and the Resumen on one saved state", () => {
     await page.choose("listos");
     assert.equal(page.rows(), SAMPLE.listos);
     await page.choose("all");
-    assert.equal(page.host.querySelector('[data-testid="inicio-por-revisar"]'), null, "the old card is gone");
-    assert.equal(page.host.querySelector('[data-testid="overview-inbox-count"]'), null);
-    assert.equal(page.host.querySelector('[data-testid="overview-real-expenses"]'), null);
+    assert.ok(page.host.querySelector('[data-testid="inicio-por-revisar"]') === null, "the old card is gone");
+    assert.ok(page.host.querySelector('[data-testid="overview-inbox-count"]') === null);
+    assert.ok(page.host.querySelector('[data-testid="overview-real-expenses"]') === null);
     assert.equal(page.host.textContent?.includes("necesita tu atención"), false);
     assert.equal(/Revisar \d+ recibos/.test(page.host.textContent ?? ""), false);
     assert.equal(page.host.textContent?.includes("DOP"), false);
@@ -164,18 +164,18 @@ describe("the Bandeja and the Resumen on one saved state", () => {
       const screen = owner.host.querySelector(`[data-testid="${id}"]`)!;
       assert.equal(screen.querySelectorAll('[data-primary="true"]').length, 0, `${id} leaves its primary to the bar`);
       for (const gone of ["business-primary-upload", "inicio-actions", "inicio-export", "inicio-forward-copy", "inicio-primary-review", "add-menu-page", "add-menu-header"]) {
-        assert.equal(screen.querySelector(`[data-testid="${gone}"]`), null, `${id} has no ${gone}`);
+        assert.ok(screen.querySelector(`[data-testid="${gone}"]`) === null, `${id} has no ${gone}`);
       }
     }
     await owner.act(async () => owner.root.unmount());
 
     const accountant = await mount({ grant: "fixture-grant-client" });
     const resumen = accountant.host.querySelector('[data-testid="resumen"]')!;
-    assert.equal(resumen.querySelector('[data-testid="inicio-primary-review"]'), null);
+    assert.ok(resumen.querySelector('[data-testid="inicio-primary-review"]') === null);
     const review = accountant.host.querySelectorAll('[data-testid="bandeja"] [data-testid="business-primary-review"]');
     assert.equal(review.length, 1);
     assert.equal(review[0]?.textContent, "Revisar recibos");
-    assert.equal(accountant.host.querySelector('[data-testid="business-primary-upload"]'), null);
+    assert.ok(accountant.host.querySelector('[data-testid="business-primary-upload"]') === null);
     await accountant.act(async () => accountant.root.unmount());
   });
 

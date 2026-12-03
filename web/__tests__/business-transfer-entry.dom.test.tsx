@@ -84,8 +84,8 @@ test("the email link opens one question; accepting once enters the Business with
   const view = await mount({ transferId: id });
   try {
     assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
-    assert.equal(document.querySelector('[role="alertdialog"]'), null);
-    assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
+    assert.ok(document.querySelector('[role="alertdialog"]') === null);
+    assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
     assert.equal(view.dialog()?.querySelector("h2")?.textContent, "¿Aceptar Colmado Rosa?");
     assert.ok(view.dialog()?.textContent?.includes("Ana podrá seguir editando."));
     assert.deepEqual(view.calls.map(call => `${call.method} ${call.path}`), ["GET /ownership-transfers"]);
@@ -94,7 +94,7 @@ test("the email link opens one question; accepting once enters the Business with
     assert.deepEqual(view.posts().map(call => call.path), [`/ownership-transfers/${id}/accept`], "one answer, sent once");
     assert.deepEqual(view.workspace, [`choose:${grant}`, "reload"], "the app enters the Business");
     assert.ok(view.toast()?.includes("Transferencia completada"));
-    assert.equal(view.dialog(), null);
+    assert.ok(view.dialog() === null);
     assert.equal(new URL(window.location.href).searchParams.has("transfer"), false);
     assert.equal(reload.mock.calls.length, 0, "no page reload");
   } finally { reload.mockRestore(); await view.close(); }
@@ -106,7 +106,7 @@ test("declining shows its toast and leaves the person where they were", async ()
     await view.press("Rechazar");
     assert.deepEqual(view.posts().map(call => call.path), [`/ownership-transfers/${id}/decline`]);
     assert.ok(view.toast()?.includes("Transferencia rechazada"));
-    assert.equal(view.dialog(), null);
+    assert.ok(view.dialog() === null);
     assert.deepEqual(view.workspace, []);
   } finally { await view.close(); }
 });
@@ -121,7 +121,7 @@ test("the owner's pending request opens in the same dialog; withdrawing shows th
     await view.press("Retirar solicitud", 2);
     assert.deepEqual(view.posts().map(call => call.path), [`/ownership-transfers/${id}/withdraw`]);
     assert.ok(view.toast()?.includes("Transferencia retirada"));
-    assert.equal(view.dialog(), null);
+    assert.ok(view.dialog() === null);
   } finally { await view.close(); }
 });
 
@@ -140,7 +140,7 @@ for (const action of ["accept", "decline", "withdraw"] as const) {
       assert.equal(view.calls.filter(call => call.method === "GET").length, 2);
       // The server says the answer landed, so the dialog ends as it would have.
       assert.ok(view.toast()?.includes(action === "accept" ? "Transferencia completada" : action === "decline" ? "Transferencia rechazada" : "Transferencia retirada"));
-      assert.equal(view.dialog(), null);
+      assert.ok(view.dialog() === null);
       assert.deepEqual(view.workspace.filter(step => step.startsWith("choose")), action === "accept" ? [`choose:${grant}`] : action === "withdraw" ? [`choose:${grant}`] : []);
     } finally { await view.close(); }
   });
@@ -162,7 +162,7 @@ for (const [name, server, words, actions] of LINK_STATES) {
     const view = await mount({ transferId: id }, server);
     try {
       assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
-      assert.equal(document.querySelector('[data-testid="side-drawer"]'), null);
+      assert.ok(document.querySelector('[data-testid="side-drawer"]') === null);
       assert.equal(view.dialog()?.querySelector("h2")?.textContent, "Transferir este negocio");
       assert.equal(view.dialog()?.querySelector('[data-testid="business-transfer"] p')?.textContent, words);
       assert.deepEqual(view.labels(), actions);
@@ -187,14 +187,14 @@ test("with the lifecycle switch off the transfer link draws nothing and asks the
   process.env[SWITCH] = "false";
   const linked = await mount({ transferId: id });
   try {
-    assert.equal(linked.dialog(), null);
+    assert.ok(linked.dialog() === null);
     assert.equal(document.body.textContent, "");
     assert.deepEqual(linked.calls, []);
   } finally { await linked.close(); }
   delete process.env[SWITCH];
   const started = await mount({ startSpaceId: space });
   try {
-    assert.equal(started.dialog(), null);
+    assert.ok(started.dialog() === null);
     assert.deepEqual(started.calls, []);
     assert.deepEqual(started.workspace, []);
   } finally { await started.close(); }
@@ -216,14 +216,14 @@ test("the owner starts over Negocio; Solicitar sends once and the same dialog tu
     assert.equal(view.posts()[0].path, `/spaces/${space}/ownership-transfers`);
     assert.deepEqual(view.posts()[0].body, { target_grant_id: rosaGrant, confirmation: "Colmado Rosa" });
     assert.ok(view.posts()[0].key);
-    assert.equal(document.querySelector('[role="alertdialog"]'), null);
-    assert.equal(view.dialog(), dialog, "the dialog that asked is the one that now waits");
+    assert.ok(document.querySelector('[role="alertdialog"]') === null);
+    assert.ok(view.dialog() === dialog, "the dialog that asked is the one that now waits");
     assert.ok(dialog?.textContent?.includes("Esperando que Rosa acepte."));
     assert.deepEqual(view.labels(), ["Retirar solicitud"]);
     assert.equal(reload.mock.calls.length, 0, "no page reload");
     await view.press("Retirar solicitud");
     assert.ok(view.toast()?.includes("Transferencia retirada"));
-    assert.equal(view.dialog(), null);
+    assert.ok(view.dialog() === null);
     assert.equal(window.location.search, "", "closing leaves no transfer address behind");
   } finally { reload.mockRestore(); await view.close(); }
 });
@@ -264,7 +264,7 @@ test("a Business another Dueño holds opens no picker and sends no request; a re
   const view = await mount({ startSpaceId: space }, { otherOwner: true });
   try {
     assert.equal(view.dialog()?.querySelector('[role="alert"]')?.textContent, NO_TRANSFER);
-    assert.equal(document.querySelector('input[type="radio"]'), null);
+    assert.ok(document.querySelector('input[type="radio"]') === null);
     assert.equal(document.body.textContent?.includes("Colmado Rosa"), false);
     assert.deepEqual(view.labels(), []);
     assert.deepEqual(view.posts(), []);
@@ -282,7 +282,7 @@ test("the server refuses a request because another Dueño holds the Business: th
     await view.press("Solicitar transferencia");
     assert.equal(view.posts().length, 1);
     assert.equal(view.dialog()?.querySelector('[role="alert"]')?.textContent, NO_TRANSFER);
-    assert.equal(document.querySelector('input[type="radio"]'), null);
+    assert.ok(document.querySelector('input[type="radio"]') === null);
     assert.deepEqual(view.labels(), []);
   } finally { await view.close(); }
 });
@@ -312,6 +312,6 @@ test("closing the owner's dialog while it loads ignores the late answer: no Busi
     await act(async () => { release(); });
     for (let turn = 0; turn < 10; turn += 1) await act(async () => new Promise(resolve => setTimeout(resolve, 2)));
     assert.deepEqual(view.workspace, [], "the late answer changes nothing the person sees");
-    assert.equal(view.dialog(), null);
+    assert.ok(view.dialog() === null);
   } finally { release(); await view.close(); }
 });

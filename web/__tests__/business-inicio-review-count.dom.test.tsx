@@ -91,7 +91,7 @@ test("Inicio and the Bandeja use the same server count and follow its updates", 
   counts(page.host, 1);
   await page.update(0);
   for (const id of ["home-attention-count", "business-inbox-count"]) {
-    assert.equal(page.host.querySelector(`[data-testid="${id}"]`), null, id);
+    assert.ok(page.host.querySelector(`[data-testid="${id}"]`) === null, id);
   }
   assert.match(page.host.querySelector('[data-testid="home-attention"]')?.textContent ?? "", /Todo al día/);
   assert.equal(page.fixture.calls.filter((call) => call.path.endsWith("/reports/query")).length, reportRequests, "receipt activity updates do not request another report");
@@ -124,7 +124,7 @@ test("an unavailable shared receipt count shows its reference instead of an endl
   const failure = page.host.querySelector('[data-testid="home-attention"]');
   assert.ok(failure);
   assert.ok(failure.textContent?.includes("receipt-service-test"));
-  assert.equal(page.host.querySelector('[data-testid="home-attention"] [aria-busy="true"]'), null);
+  assert.ok(page.host.querySelector('[data-testid="home-attention"] [aria-busy="true"]') === null);
   const retry = [...failure.querySelectorAll("button")].find((button) => button.textContent === "Reintentar");
   assert.ok(retry);
   await act(async () => retry.click());

@@ -49,10 +49,10 @@ for (const width of [1440, 390]) test(`Registros first load keeps its layout and
     assert.equal(skeleton.querySelectorAll("li").length, 8);
     assert.ok(document.querySelector('[data-testid="records-overview-preview"]'));
     assert.ok(document.querySelector('input[type="search"]'));
-    assert.equal(document.querySelector('[data-testid="fullscreen-loading"]'), null);
+    assert.ok(document.querySelector('[data-testid="fullscreen-loading"]') === null);
     await act(async () => release());
     await page.settle(() => document.querySelector('[data-testid="records-count"]') !== null);
-    assert.equal(document.querySelector('[data-testid="transacciones-loading"]'), null);
+    assert.ok(document.querySelector('[data-testid="transacciones-loading"]') === null);
   } finally { await act(async () => release()); }
 });
 
@@ -66,7 +66,7 @@ for (const width of [1440, 390]) test(`Registros loading at ${width}px is its ow
   const page = await mount({ width, topLevel: true, grantId: fixtureId(3100), workspaceGrant: fixtureId(3101), queryGate, waitForAnswer: false });
   try {
     await pause(SKELETON_DELAY_MS + 20);
-    assert.equal(document.querySelector("[data-report-connected]"), null, "the workspace has not answered yet");
+    assert.ok(document.querySelector("[data-report-connected]") === null, "the workspace has not answered yet");
     assert.ok(cardSlots().length === 6 && cardSlots().every(showsPlaceholder) && tableSkeletonShown(), "six cards, each with a placeholder, and the table");
     assert.ok(cardSlots()[5].compareDocumentPosition(document.querySelector('[data-testid="transacciones-loading"]')!) & Node.DOCUMENT_POSITION_FOLLOWING);
     page.context.records.workspaceGrant = fixtureId(3100);
@@ -75,7 +75,7 @@ for (const width of [1440, 390]) test(`Registros loading at ${width}px is its ow
     assert.ok(cardSlots().length === 6 && cardSlots().every(showsPlaceholder) && tableSkeletonShown(), "the same wait keeps its placeholders");
     await act(async () => release());
     await page.settle(() => document.querySelector('[data-testid="records-count"]') !== null);
-    assert.equal(document.querySelector('[data-testid="transacciones-loading"]'), null);
+    assert.ok(document.querySelector('[data-testid="transacciones-loading"]') === null);
     assert.ok(cardSlots().every((card) => card.querySelector(".shimmer") === null));
   } finally { await act(async () => release()); }
 });
@@ -90,10 +90,10 @@ test("Total stays static without requests, filters or navigation", async () => {
   assert.equal(total.tagName, "DIV");
   assert.equal(total.hasAttribute("tabindex"), false);
   assert.equal(total.getAttribute("role"), null);
-  assert.equal(total.querySelector("button, [role=button], [tabindex], [aria-expanded], [aria-controls]"), null);
+  assert.ok(total.querySelector("button, [role=button], [tabindex], [aria-expanded], [aria-controls]") === null);
   assert.equal(total.querySelectorAll("svg").length, 1);
   await page.click(total);
-  assert.equal(document.querySelector('[data-testid="records-results-summary"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null);
   assert.equal(page.fixture.calls.length, calls);
   assert.deepEqual(sentFilters(page).at(-1), filters);
   assert.equal(window.location.href, address);
@@ -127,7 +127,7 @@ test("a server without the fiscal count leaves the action unknown", async () => 
   page.fixture.controls.overview = { needs_review: 0, ready_for_export: 126 };
   await page.reloaded();
   await page.settle(() => document.querySelector<HTMLButtonElement>('[data-overview-filter="fiscal"]')?.disabled === true);
-  assert.equal(document.querySelector('[data-overview-filter="exported"]'), null);
+  assert.ok(document.querySelector('[data-overview-filter="exported"]') === null);
 });
 
 test("Registros leaves the Bandeja count to the sidebar", async () => {
@@ -211,8 +211,8 @@ async function exportFile(page: Awaited<ReturnType<typeof mount>>) {
 
 test("a member with export and no Agregar keeps Exportar in the toolbar, and it opens the export panel", async () => {
   const page = await mount({ role: "accountant" });
-  assert.equal(document.querySelector('[data-testid="business-primary-upload"]'), null);
-  assert.equal(document.querySelector('[data-testid="add-menu-header"]'), null, "the toolbar carries no Agregar");
+  assert.ok(document.querySelector('[data-testid="business-primary-upload"]') === null);
+  assert.ok(document.querySelector('[data-testid="add-menu-header"]') === null, "the toolbar carries no Agregar");
   await exportFile(page);
   assert.equal(page.fixture.calls.filter((call) => call.path.endsWith("/reports/export")).length, 1);
   assert.ok(document.querySelector('[data-testid="records-export"]'), "the button is still there after the download");
@@ -222,7 +222,7 @@ test("authoritative decimal text above the safe integer limit renders exactly be
   await mount({ large: true });
   const rows = [...document.querySelectorAll("tbody tr")];
   assert.equal(rows[0].querySelector('[data-col="gross_amount"]')!.textContent, "9,007,199,254,740,993.01");
-  assert.equal(document.querySelector('th[data-col="moneda"]'), null);
+  assert.ok(document.querySelector('th[data-col="moneda"]') === null);
   assert.match(rows[2].querySelector('[data-col="gross_amount"]')!.textContent!, /-/);
   assert.equal(rows[3].querySelector('[data-col="gross_amount"]')!.textContent, "20.00");
   assert.equal(rows[4].querySelector('[data-col="gross_amount"]')!.textContent, "-20.00");
@@ -234,7 +234,7 @@ test("older v1 servers keep query usable and leave unsupported overview unavaila
   assert.equal(document.querySelectorAll('tbody tr').length, 25);
   for (const card of document.querySelectorAll<HTMLButtonElement>('[data-overview-filter]')) assert.equal(card.disabled, true);
   assert.equal(page.fixture.calls.filter((call) => call.path.endsWith('/reports/query')).every((call) => (call.body as ReportRequest).schema_version === 1), true);
-  assert.equal(document.querySelector('[data-testid="records-results-summary"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null);
 });
 
 test("view conflicts keep the unsaved name and require current version readback before another save", async () => {
@@ -281,7 +281,7 @@ test("a phone optional filter holds after its sheet closes, and back still undoe
   assert.deepEqual(sentFilters(page).slice(before).map((filters) => filters.has_document), [false]);
   assert.equal(addressFilters().has_document, false);
   assert.match(document.querySelector('[data-testid="records-preview-filter-chips"]')?.textContent ?? "", /Sin documento/);
-  assert.equal(document.querySelector('[data-testid="records-results-summary"]'), null);
+  assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null);
   await act(async () => window.history.back());
   await page.settle(() => sentFilters(page).at(-1)?.has_document === null);
   assert.deepEqual(sentFilters(page).at(-1)!.record_families, ["purchase"]);
@@ -318,7 +318,7 @@ test("Estado still reads server readiness independently of legacy stage and miss
   assert.equal(cell(1, "stage"), "Falta 1 dato");
   assert.equal(cell(2, "stage"), "Faltan 2 datos");
   assert.equal(cell(3, "stage"), "");
-  assert.equal(document.querySelector('[data-col="missing"], [data-col="funding"]'), null);
+  assert.ok(document.querySelector('[data-col="missing"], [data-col="funding"]') === null);
 });
 
 test("chosen purchase columns use the server's name, missing word and a dash for a sale", async () => {
@@ -327,7 +327,7 @@ test("chosen purchase columns use the server's name, missing word and a dash for
   const headings = [...document.querySelectorAll("thead th")].map((node) => node.getAttribute("data-col"));
   assert.ok(!headings.includes("category") && !headings.includes("detail") && headings.includes("expense_type"), "the optional purchase field replaces the removed table fields");
   assert.equal(document.querySelector('th[data-col="expense_type"]')?.textContent, "Tipo de gasto");
-  assert.equal(document.querySelector('th[data-col="payment_form"]'), null, "Forma de pago starts hidden");
+  assert.ok(document.querySelector('th[data-col="payment_form"]') === null, "Forma de pago starts hidden");
   assert.equal(cell(1, "expense_type")?.textContent, "-Sin dato");
   assert.equal(cell(3, "expense_type")?.textContent, "Gastos por trabajos, suministros y servicios");
   await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
@@ -341,7 +341,7 @@ test("chosen purchase columns use the server's name, missing word and a dash for
   assert.deepEqual(request.schema_version === 2 ? request.presentation?.hidden : null, ["attachment"], "the chosen columns travel with the saved presentation");
   await page.click(document.querySelector('#records-type-venta'));
   await page.settle(() => document.querySelector('th[data-col="expense_type"]') === null);
-  assert.equal(document.querySelector('th[data-col="payment_form"]'), null);
+  assert.ok(document.querySelector('th[data-col="payment_form"]') === null);
 });
 
 test("Filtros offers Tipo de gasto from the server's catalogue plus Falta, and sends expense_types", async () => {
@@ -490,12 +490,12 @@ test("a pending or failed empty-selection read leaves the table loading or retry
   try {
     await page.settle(() => sentFilters(page).some((filters) => !filters.q));
     assert.ok(document.querySelector('[data-testid="transacciones-loading"]'));
-    assert.equal(document.querySelector('[data-empty-kind]'), null);
+    assert.ok(document.querySelector('[data-empty-kind]') === null);
   } finally {
     release();
   }
   await page.settle(() => document.querySelector('[role="alert"]') !== null);
-  assert.equal(document.querySelector('[data-empty-kind="no_results"]'), null);
+  assert.ok(document.querySelector('[data-empty-kind="no_results"]') === null);
   fail = false;
   await page.click(document.querySelector('[role="alert"] button'));
   await page.settle(() => document.querySelector('[data-empty-kind="no_results"] button')?.textContent === "Borrar búsqueda");
@@ -514,9 +514,9 @@ test("a refused empty-selection read clears report context and keeps the server 
   const alert = document.querySelector('[role="alert"]');
   assert.match(alert?.textContent ?? "", /PROBE-REF/);
   assert.equal(alert?.querySelector('[data-testid="error-reference"]')?.getAttribute("title"), "PROBE-REF");
-  assert.equal(page.button("Actualizar"), undefined);
-  assert.equal(page.button("Octubre de 2026"), undefined);
-  assert.equal(document.querySelector('[data-empty-kind]'), null);
+  assert.ok(page.button("Actualizar") === undefined);
+  assert.ok(page.button("Octubre de 2026") === undefined);
+  assert.ok(document.querySelector('[data-empty-kind]') === null);
 });
 
 test("a late empty-selection read cannot replace the current tab's empty state", async () => {
@@ -540,7 +540,7 @@ test("a late empty-selection read cannot replace the current tab's empty state",
   }
   assert.equal(document.querySelector("#records-type-venta")?.getAttribute("aria-selected"), "true");
   assert.equal(document.querySelector('[data-empty-kind="no_results"] button')?.textContent, "Borrar búsqueda");
-  assert.equal(document.querySelector('[data-testid="transacciones-records-empty"]'), null);
+  assert.ok(document.querySelector('[data-testid="transacciones-records-empty"]') === null);
 });
 
 test("a record that left the view says so in a toast, never in a line above the table", async () => {
@@ -567,7 +567,7 @@ test("an old categories filter from a saved view or URL is dropped, never sent, 
   assert.ok(sentFilters(page).every((filters) => filters.categories.length === 0), "no request carries the stale filter");
   assert.equal(document.querySelectorAll("tbody tr").length, 25);
   assert.equal(document.querySelector('[data-testid="records-preview-filter-chips"]')?.textContent, "");
-  assert.equal(document.querySelector("[data-empty-kind]"), null);
+  assert.ok(document.querySelector("[data-empty-kind]") === null);
 });
 
 test("a phone period preset holds after its sheet closes", async () => {
@@ -789,10 +789,10 @@ for (const family of ["purchase", "sale"] as const) for (const sample of currenc
   assert.deepEqual(shelfMoney(), family === "purchase" ? [...sample.shown] : [sample.shown[0], sample.shown[1], null, null]);
   assert.equal(document.querySelector('[data-overview-card="quantity"] .font-display')?.textContent, String(sample.count));
   assert.equal(document.querySelectorAll("tbody tr").length, 25);
-  assert.equal(document.querySelector('th[data-col="detail"]'), null);
-  if (family === "sale") { assert.equal(document.querySelector('th[data-col="expense_type"]'), null); assert.equal(sentFilters(page).at(-1)!.expense_types.length, 0); }
-  assert.equal(document.querySelector('[data-overview-card="total"] button'), null);
-  assert.equal(document.querySelector('[data-testid="records-results-summary"]'), null);
+  assert.ok(document.querySelector('th[data-col="detail"]') === null);
+  if (family === "sale") { assert.ok(document.querySelector('th[data-col="expense_type"]') === null); assert.equal(sentFilters(page).at(-1)!.expense_types.length, 0); }
+  assert.ok(document.querySelector('[data-overview-card="total"] button') === null);
+  assert.ok(document.querySelector('[data-testid="records-results-summary"]') === null);
   assert.deepEqual([...document.querySelectorAll('tbody td[data-col="gross_amount"]')].map((cell) => cell.textContent), Array(25).fill("1.00"));
   await page.click(document.querySelector('button[aria-label="Última página"]'));
   await page.settle(() => document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "2");
@@ -800,7 +800,7 @@ for (const family of ["purchase", "sale"] as const) for (const sample of currenc
   assert.deepEqual(shelfMoney(), family === "purchase" ? [...sample.shown] : [sample.shown[0], sample.shown[1], null, null]);
   assert.equal(document.querySelector('[data-overview-card="quantity"] .font-display')?.textContent, String(sample.count));
   assert.equal(fiscalCount(), String(sample.fiscal));
-  assert.equal(document.querySelector('button[aria-label="Quitar filtro Moneda"]'), null);
+  assert.ok(document.querySelector('button[aria-label="Quitar filtro Moneda"]') === null);
   await page.click(page.button("Limpiar filtros"));
   await page.settle(() => sentFilters(page).at(-1)?.q === "Proveedor" && sentFilters(page).at(-1)?.has_document === null && document.querySelector('[data-testid="records-pagination"]')?.getAttribute("data-page") === "1");
   assert.deepEqual(sentFilters(page).at(-1)!.currencies, [sample.currency]);
@@ -864,7 +864,7 @@ test("the connected entry waits for the current grant workspace before sending a
   const page = await mount({ topLevel: true, defaultCurrency: "USD", grantId: fixtureId(3100), workspaceGrant: fixtureId(3101), waitForAnswer: false });
   await pause(SKELETON_DELAY_MS + 20);
   assert.ok(document.querySelector('[data-testid="transacciones-loading"]'), "workspace loading uses the Registros skeleton");
-  assert.equal(document.querySelector('[data-testid="fullscreen-loading"]'), null);
+  assert.ok(document.querySelector('[data-testid="fullscreen-loading"]') === null);
   assert.equal(sentFilters(page).length, 0);
   page.context.records.workspaceGrant = fixtureId(3100);
   await page.rerender();
@@ -943,11 +943,11 @@ for (const width of [1440, 390]) test(`type tabs share filters and clearing on V
 
 test("the missing-data card clears legacy stages loaded from a view", async () => {
   const page = await mount({ initial: reportRequestSchema.parse({ schema_version: 2, filters: { review_stages: ["exported"] } }), edit: (rows) => rows.forEach((row, index) => { row.stage = "exported"; row.fiscal_data = index < 60 ? "missing" : "complete"; row.ready = index >= 60; row.missing = index < 60 ? ["missing_ncf"] : []; }) });
-  assert.equal(document.querySelector('button[aria-label="Quitar filtro Revisión"]'), null);
+  assert.ok(document.querySelector('button[aria-label="Quitar filtro Revisión"]') === null);
   await page.click(fiscalCard());
   await page.settle(() => sentFilters(page).at(-1)?.ready === false);
   assert.deepEqual(sentFilters(page).at(-1)!.review_stages, []);
-  assert.equal(document.querySelector('button[aria-label="Quitar filtro Revisión"]'), null);
+  assert.ok(document.querySelector('button[aria-label="Quitar filtro Revisión"]') === null);
 });
 
 test("purchase-only choices and filters disappear on sales and return on purchases", async () => {
@@ -956,13 +956,13 @@ test("purchase-only choices and filters disappear on sales and return on purchas
   await page.click(document.querySelector('#records-type-venta'));
   await page.settle(() => sentFilters(page).at(-1)?.record_families[0] === "sale" && document.querySelector('[data-testid="records-count"]') !== null);
   assert.deepEqual(sentFilters(page).at(-1)!.expense_types, []);
-  assert.equal(document.querySelector('th[data-col="expense_type"], th[data-col="payment_form"]'), null);
+  assert.ok(document.querySelector('th[data-col="expense_type"], th[data-col="payment_form"]') === null);
   assert.ok(page.fixture.records.filter((row) => row.family === "sale").every((row) => row.dgii_606 === null));
   await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
-  assert.equal(document.querySelector('[data-column-setting="expense_type"], [data-column-setting="payment_form"]'), null);
+  assert.ok(document.querySelector('[data-column-setting="expense_type"], [data-column-setting="payment_form"]') === null);
   await page.click(document.querySelector('[data-testid="transacciones-view-options"]'));
   await page.click(page.button("Filtros"));
-  assert.equal(document.querySelector('[data-group="expense_type"]'), null);
+  assert.ok(document.querySelector('[data-group="expense_type"]') === null);
   await page.click(page.button("Aplicar"));
   await page.click(document.querySelector('#records-type-gasto'));
   await page.settle(() => document.querySelector('th[data-col="expense_type"]') !== null);

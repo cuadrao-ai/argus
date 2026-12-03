@@ -18,8 +18,8 @@ test("an accepted record saves a fact in place and shows the server revision in 
     dossier.editable_fields = ["counterparty"];
   });
   try {
-    assert.equal(page.host.querySelector('[data-testid="dossier-status"]'), null);
-    assert.equal(page.host.querySelector("[data-review-primary]"), null);
+    assert.ok(page.host.querySelector('[data-testid="dossier-status"]') === null);
+    assert.ok(page.host.querySelector("[data-review-primary]") === null);
     const edit = page.row("counterparty").querySelector<HTMLButtonElement>("[data-row-value]");
     assert.ok(edit, "the server enables editing the counterparty in place");
     await page.openRow("counterparty");
@@ -29,7 +29,7 @@ test("an accepted record saves a fact in place and shows the server revision in 
     assert.deepEqual(page.writes.map(({ kind, body }) => ({ kind, body })), [
       { kind: "facts", body: { counterparty: { state: "known", value: "Comercio corregido" } } },
     ]);
-    assert.equal(page.host.querySelector("[data-review-primary]"), null);
+    assert.ok(page.host.querySelector("[data-review-primary]") === null);
     const rail = await history(page);
     assert.ok(diff(rail, /Emisor/, /Ferretería La Esquina/, /Comercio corregido/));
     assert.ok(rail.querySelector('[data-approved="true"] time[datetime]'));
@@ -53,7 +53,7 @@ test("an accepted Total keeps its saved value after a blank write is refused inl
     await fill(page, '[data-testid="dossier-review-amount"]', "1999.00");
     await page.check("amount");
     await page.wait(() => page.row("amount").querySelector("[data-row-value]")?.textContent === "1,999.00");
-    assert.equal(page.host.querySelector("[data-review-primary]"), null);
+    assert.ok(page.host.querySelector("[data-review-primary]") === null);
     assert.ok(diff(await history(page), /Total/, /3,450[.]00/, /1,999[.]00/));
   } finally { await page.close(); }
 });
@@ -70,7 +70,7 @@ test("accepted ITBIS and Subtotal can each be saved as zero and then cleared", a
         assert.ok(landed(page.row(row)), `${row} saved`);
       }
     }
-    assert.equal(page.host.querySelector("[data-review-primary]"), null);
+    assert.ok(page.host.querySelector("[data-review-primary]") === null);
     const rail = await history(page);
     for (const field of [/ITBIS/, /Subtotal/]) {
       assert.ok(diff(rail, field, /^$/, /0[.]00/), `${field} history shows the inserted zero`);
@@ -97,7 +97,7 @@ test("accepted Datos fiscales uses the shared row check and cancel", async () =>
     await page.check("itbis_cost");
     await page.wait(() => page.row("itbis_cost").querySelector("[data-row-value]")?.textContent === "36.25");
     assert.deepEqual(page.writes.map(({ kind }) => kind), ["fiscal", "fiscal"]);
-    assert.equal(page.host.querySelector("[data-review-primary]"), null);
+    assert.ok(page.host.querySelector("[data-review-primary]") === null);
     assert.ok(diff(await history(page), /Datos del 606 guardados/, /25[.]35/, /36[.]25/));
   } finally { await page.close(); }
 });
@@ -111,7 +111,7 @@ test("accepted record edit controls follow the server field allowlist", async ()
   try {
     assert.ok(page.row("counterparty").querySelector("button[data-row-value]"));
     for (const row of ["amount", "occurred_on", "itbis", "itbis_cost"]) {
-      assert.equal(page.row(row).querySelector("button[data-row-value]"), null, row);
+      assert.ok(page.row(row).querySelector("button[data-row-value]") === null, row);
     }
     assert.equal(page.host.querySelector<HTMLButtonElement>('[data-testid="montos-currency"]')?.disabled, true);
   } finally { await page.close(); }
@@ -136,8 +136,8 @@ test("changing an accepted document type shows the server's before and after typ
     await fill(page, '[data-fact="document_type"] select', "venta", HTMLSelectElement);
     await page.check("document_type");
     await page.wait(() => page.host.querySelector('[data-testid="receipt-mark-sale"]')?.getAttribute("aria-checked") === "true");
-    assert.equal(page.host.querySelector('[data-fact="document_type"]'), null, "the row leaves once the type is settled");
-    assert.equal(page.host.querySelector("[data-review-primary]"), null);
+    assert.ok(page.host.querySelector('[data-fact="document_type"]') === null, "the row leaves once the type is settled");
+    assert.ok(page.host.querySelector("[data-review-primary]") === null);
     assert.ok(diff(await history(page), /Tipo/, /Compra/, /Venta/));
   } finally { await page.close(); }
 });
