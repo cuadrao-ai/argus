@@ -8,7 +8,7 @@ import type { SentBy } from "@/lib/sent-by";
  * Only the fixtures import it; the screens render what a source sends.
  */
 
-const READ_FAILED = new Set(["unreadable", "ai_unavailable", "interrupted", "outcome_unknown", "source_unavailable", "other"]);
+const READ_FAILED = new Set(["unreadable", "ai_unavailable", "interrupted", "outcome_unknown", "source_unavailable", "answer_cut_off", "other"]);
 
 const closed = (view: ReceiptSummary) => view.status === "confirmed" || view.status === "dismissed";
 const awaitingOwner = (view: ReceiptSummary) => !view.email_original && !closed(view);
@@ -34,7 +34,7 @@ function membership(view: ReceiptSummary, activity: ReceiptActivity): BandejaMem
 type ListedReceipt = ReceiptSummary & { draft_id?: string | null; version?: number };
 
 /** `bandeja_group.READ_FAILURES`: a read that ended with nothing to review. */
-const CANT_READ = new Set(["unreadable", "ai_unavailable", "interrupted", "outcome_unknown", "source_unavailable", "read_deadline_passed", "not_a_receipt"]);
+const CANT_READ = new Set(["unreadable", "ai_unavailable", "interrupted", "outcome_unknown", "source_unavailable", "read_deadline_passed", "answer_cut_off", "not_a_receipt"]);
 
 /** `bandeja_label` in short. */
 function bandejaLabel(group: BandejaGroup["group"], reason: string | null, accepted: boolean): BandejaLabel | null {

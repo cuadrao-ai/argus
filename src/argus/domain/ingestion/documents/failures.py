@@ -24,15 +24,23 @@ from argus.domain.ingestion.documents.config import (
     RETRY_MAX_WAIT_SECONDS,
 )
 from argus.domain.ingestion.documents.models import PreparationJob
-from argus.llm.openrouter_transport import timed_out
+from argus.llm.openrouter_transport import IncompleteAnswer, timed_out
 
 # transient: the provider may answer next time (a timeout, an interrupted
-# connection, a 5xx, a 429). paused: the breaker held the read back before it
-# was sent. config: our key or model is wrong, so no receipt can be read.
-# permanent: this receipt cannot be read as it is.
+# connection, an answer it broke off, a 5xx, a 429). paused: the breaker held
+# the read back before it was sent. config: our key or model is wrong, so no
+# receipt can be read. permanent: this receipt cannot be read as it is.
 FailureKind = Literal["transient", "paused", "config", "permanent"]
 
 READS_PAUSED = "document_reads_paused"
+# The reader's answer reached the output cap: its finish reason was "length".
+# The same file reaches the cap again, so this read repeats: see ``repeats``.
+ANSWER_CUT_OFF = "document_answer_cut_off"
+# What a finish reason other than "stop" means. Any reason not named here (a
+# filter, a reason we do not know) is an answer that came back wrong.
+_CUT_OFF_REASON = "length"
+# The provider failed while it answered, and may answer next time.
+_BROKEN_OFF_REASON = "error"
 # The reason of a read that waited past its deadline with the service
 # unavailable. The receipt itself did not fail, so this code must never count
 # against the person's own "Leer de nuevo".
@@ -79,11 +87,38 @@ def _retry_after(response: object) -> float | None:
     return max(seconds, 0.0) if seconds == seconds else None
 
 
+def _ended_by(error: BaseException, reason: str) -> bool:
+    return isinstance(error, IncompleteAnswer) and error.finish_reason == reason
+
+
+def provider_failure_code(error: BaseException) -> str:
+    """The code a read ends on when its provider call raised ``error``."""
+    if _ended_by(error, _CUT_OFF_REASON):
+        return ANSWER_CUT_OFF
+    return "extraction_provider_failed"
+
+
+def read_once_more(error: BaseException) -> bool:
+    """Whether a take makes its provider call once more, at once, after
+    ``error``: the provider gave up before a whole answer, by a timeout or by
+    breaking the answer off."""
+    return timed_out(error) or _ended_by(error, _BROKEN_OFF_REASON)
+
+
+def repeats(code: str | None) -> bool:
+    """Whether a read that ended on ``code`` ends the same way every time the
+    same file is read. Nothing reads such a file again: no take of the queue,
+    and no "Leer de nuevo" of a person. What its DGII QR stated is kept as the
+    draft, since no later read will decode it."""
+    return code == ANSWER_CUT_OFF
+
+
 def classify(error: BaseException) -> ReadFailure:
     """The kind of a failed read. An error that already carries its kind keeps
     it. A coded refusal of ours is permanent unless it names our own setup. A
     raw provider error is transient only when the provider may answer next
-    time; an answer that came back wrong is never read again."""
+    time; an answer that came back wrong or cut off at the output cap is never
+    read again."""
 
     carried = getattr(error, "read_failure", None)
     if isinstance(carried, ReadFailure):
@@ -91,7 +126,7 @@ def classify(error: BaseException) -> ReadFailure:
     code = getattr(error, "code", None)
     if isinstance(code, str):
         return ReadFailure("config" if code in _CONFIG_CODES else "permanent")
-    if timed_out(error):
+    if read_once_more(error):
         return ReadFailure("transient")
     response = getattr(error, "response", None)
     status = getattr(response, "status_code", None)

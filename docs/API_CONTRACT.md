@@ -2934,7 +2934,8 @@ Retrieve the current authenticated user profile and preferences.
     "created_at": "timestamp",
     "updated_at": "timestamp"
   },
-  "photo_url": "https://.../object/sign/profile-images/people/<id>/256.webp?token=...&v=..."
+  "photo_url": "https://.../object/sign/profile-images/people/<id>/<photo_version>.webp?token=...",
+  "photo_version": "<names the stored photo>"
 }
 ```
 
@@ -2942,7 +2943,15 @@ Retrieve the current authenticated user profile and preferences.
 `photo_url` is a signed URL to the person's stored 256 px photo, even when
 color is selected, or null without one. Re-read `/me` for a fresh URL, valid
 for about an hour. If the selected photo cannot be served, show initials
-with the saved `avatar_theme`.
+with the saved `avatar_theme`. A photo stored before versions had addresses
+is one such case until an API start has copied it
+(`docs/ARCHITECTURE.md`, "Person photos at API start").
+`photo_version` names the photo that `photo_url` downloads. It changes only
+when the photo changes, never with the signature, and it is null exactly when
+`photo_url` is. A client that holds the photo for a version does not download
+it again; it never reads a version out of the URL. The server stores each
+version at an address of its own and never stores another photo there, so a
+held version is always the right photo and a client does not check it.
 
 ## `GET /me/usage`
 
@@ -7645,6 +7654,9 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
 - `POST /financial-documents/{connection_id}/prepare` and `/resume` queue explicit
   preparation or replay saved candidate delivery. A fresh provider attempt requires
   `X-Extraction-Consent: true`; replay of saved preparation makes no provider call.
+  A draft whose last read was cut off (`error_code` `document_answer_cut_off`)
+  is refused with 422 `document_answer_cut_off`: nothing is queued and the
+  draft stays as it is.
 - `PATCH /financial-documents/{connection_id}/proposal` accepts `{version,proposal}`.
   Proposal has optional `plan_ref` (existing `PlanRef`), requested-plan label, payer,
   participants, `equal|items` method and item assignments with multiple participant
@@ -7716,9 +7728,10 @@ no longer exist. Design: `docs/specs/lanes/cuadrao-document-preparation-jobs.md`
 `/prepare` or `/resume` of a saved preparation returns the draft to `queued`
 until a puller replays it. A stopping worker (SIGTERM on a deploy or a restart)
 takes no new read, waits for a sweep already running, and gives reads in flight
-`CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: two provider calls at their
-90 s timeout, the second being the retry after a timeout, plus local work) to
-finish. A read still running then is cancelled, which releases its lease, so
+`CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: one provider call at its
+180 s timeout, plus local work) to finish. The host's 300 s shutdown limit
+cannot hold a second call, so the drain does not cover the retry after a
+timeout. A read still running then is cancelled, which releases its lease, so
 the next boot's first sweep reruns it. An attempt recorded while a puller stops
 waits on its row for the next puller. The worker's shutdown delay must cover
 the read drain and the 5 s cancel wait: 215 s at the defaults, and the host
@@ -7951,7 +7964,9 @@ Santo Domingo day. Other unlinked text is silent.
   draft, extraction job and read budget unchanged.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 after the file reaches
-  the selected Business. A completed read travels with the file. Its original
+  the selected Business. A completed read travels with the file. A held read
+  that was cut off travels too: the file lands `needs_attention` with
+  `document_answer_cut_off` and is not read again. Its original
   charge moves to the Business in the same transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
@@ -8194,7 +8209,7 @@ One server module, `bandeja_group`, puts each Bandeja row in one group and gives
 | `label` | The row |
 | --- | --- |
 | `reading` | `group` is `reading`: a read that runs or will run, a read the read limit holds, or an email whose `standing` is `reading` |
-| `cant_read` | `group` is `attention` and `reason` is `unreadable`, `ai_unavailable`, `interrupted`, `outcome_unknown`, `source_unavailable`, `read_deadline_passed` or `not_a_receipt` |
+| `cant_read` | `group` is `attention` and `reason` is `unreadable`, `ai_unavailable`, `interrupted`, `outcome_unknown`, `source_unavailable`, `read_deadline_passed`, `answer_cut_off` or `not_a_receipt` |
 | `needs_attention` | every other `attention` row, an open note and an email whose `standing` is `no_receipt` included |
 | `ready` | `group` is `listo`, a receipt or a note being approved included |
 | `accepted` | a `confirmed` receipt, or a note whose draft is `accepted` |
@@ -9209,7 +9224,7 @@ changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|nul
 `id` is an opaque, stable string per row. `occurred_at` is the row's server
 timestamp.
 
-`actor` is `{display_name, email, shown_as, kind, id, membership, avatar_theme, photo_url}`, or `null` when the
+`actor` is `{display_name, email, shown_as, kind, id, membership, avatar_theme, photo_url, photo_version}`, or `null` when the
 source recorded no actor at all, or names an account with no profile and no
 departure record (the client shows "Actor no registrado"; no row says who when
 the record does not). Every row names its person live for the reader, as the
@@ -9228,7 +9243,9 @@ grant history exists (the extractor, an erased account).
 live, seen-grant rule as the access list (the viewer also sees their own).
 The actor's `avatar_theme` comes through the same rule. The photo URL is
 `null` when the rule does not allow it, the person selected color, or no
-photo can be served. Automated and erased actors have no person appearance.
+photo can be served. `photo_version` names the photo as it does on `GET /me`
+and is null exactly when `photo_url` is. Automated and erased actors have no
+person appearance.
 
 `action` is a closed enum of the ledger's own action names (`review_draft`,
 `approve_expense`, `approve_income`, `approve_refund`, `capture_note`,
@@ -9840,13 +9857,16 @@ person starts their space, every route below except POST `/space` answers 404
   revision, asset and crop replays it, so a client that lost the reply can
   finish from the asset the profile shows.
   With both parameters omitted, the endpoint only stages the asset and answers
-  `{asset_id, width, height, source_url, rendered_url: null}`. A profile PATCH may
+  `{asset_id, width, height, source_url, rendered_url: null, rendered_version: null}`. A profile PATCH may
   reference an existing asset to change its crop; a foreign asset answers
   404 `business_image_not_found`. The server validates file bytes (413 size, 415
   media type, 422 invalid image or crop), strips metadata, and preserves an
   uncropped source up to 1280 px per side for later edits.
   Saved image responses include `image: {asset_id, width, height, source_url,
-  rendered_url}`. `source_url` is nullable: it is signed only when the actor has
+  rendered_url, rendered_version}`. `rendered_version` names the picture that
+  `rendered_url` downloads: it changes only when the source or its crop changes,
+  never with the signature. It follows the rule of `photo_version`: the stored
+  address names the version, and no other picture is ever stored there. `source_url` is nullable: it is signed only when the actor has
   current canonical `download` permission for this Business. Viewer receives null
   and no source signature is minted; the rendered avatar, dimensions and crop remain
   visible. Owner/Admin/Editor retain source access. These signed URLs last about an
@@ -10825,7 +10845,17 @@ accept path recorded.
   from the upload, or from the owner's own ask, with the reading service
   unavailable; `error_code` is `document_read_deadline_passed`, the receipt
   did not fail, `preparable` is true, and this reason never counts against
-  the owner's own retries) or `other`. `error_code` stays the precise cause.
+  the owner's own retries), `answer_cut_off` (the reader's answer reached its
+  output limit, the finish reason `length`, and no other finish reason;
+  `error_code` is `document_answer_cut_off`, `preparable` is false because the
+  same file is cut off again, and nothing reads it again: `/prepare` is
+  refused with 422 `document_answer_cut_off`, queues nothing and leaves the
+  receipt as it is; when
+  the file carries a DGII QR the read is not a failure: it becomes a draft
+  with what the QR states and `check_details` as its reason) or `other`. An
+  answer the provider broke off (finish reason `error`) is read again like a
+  timeout, and any other finish reason is `ai_unavailable` with the
+  `error_code` `extraction_provider_failed`. `error_code` stays the precise cause.
   Nothing is retried automatically because of it, except the read budget's
   resume above.
 - The Business read budget counts every provider read a Business starts,
@@ -10861,7 +10891,9 @@ accept path recorded.
   `document_extraction_consent_required`. While the Business receipt-reading
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
-  `document_entered_by_owner`, here and on `/financial-documents`. It queues preparation as an
+  `document_entered_by_owner`, here and on `/financial-documents`. A receipt
+  whose last read was cut off is 422 `document_answer_cut_off`, here and on
+  `/financial-documents`: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the

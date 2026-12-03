@@ -15,6 +15,34 @@ from argus.llm.provider_permit import ProviderCallPermit
 OpenRouterRetryAttempt = tuple[OpenRouterTask, float, str, Literal["json_schema", "chat_model"], str | None, list[str] | None]
 
 
+class IncompleteAnswer(ValueError):
+    """The provider's answer did not end by "stop". ``finish_reason`` says how
+    it ended; ``documents.failures`` owns what each reason means for a read."""
+
+    def __init__(self, finish_reason: str) -> None:
+        super().__init__("Incomplete document response")
+        self.finish_reason = finish_reason
+
+
+def finish_reason(data: dict[str, object]) -> str | None:
+    """How the one choice of a response ended; None when it has no single
+    choice or names no reason."""
+    choices = data.get("choices")
+    if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict):
+        reason = choices[0].get("finish_reason")
+        return reason if isinstance(reason, str) else None
+    return None
+
+
+def check_whole(data: dict[str, object]) -> None:
+    """Raise unless the document answer is whole: one choice, ended by "stop"."""
+    reason = finish_reason(data)
+    if reason is None:
+        raise ValueError("Invalid document response")
+    if reason != "stop":
+        raise IncompleteAnswer(reason)
+
+
 def timed_out(exc: BaseException) -> bool:
     """The transport gave up waiting, on the request's own deadline or on the
     call's. A refusal or a broken answer is never a timeout."""

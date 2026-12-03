@@ -31,7 +31,12 @@ from tests.document_sources_support import LOCAL_STORAGE, source_objects, stored
 from tests.household.financial_fixtures import DSN, NOW
 from tests.household.financial_fixtures import lane as lane  # - fixture
 from tests.profile_images.pictures import png
-from tests.profile_images_support import photo_paths, profile_images
+from tests.profile_images_support import (
+    logo_address,
+    photo_address,
+    photo_paths,
+    profile_images,
+)
 from tests.test_account_deletion_fk_census_postgres import (
     _invite_code_secret,  # noqa: F401 - autouse fixture (#794 invite codes)
 )
@@ -346,9 +351,9 @@ def test_storage_failure_answers_202_until_a_retry_erases_the_sources(
             assert stored_paths(c, f"{a}/") == []
             assert stored_paths(c, f"{b}/") == [theirs]
             assert photo_paths(c, f"people/{a}/") == []
-            assert photo_paths(c, f"people/{b}/") == [person(b).path]
-            assert photo_paths(c, f"business/{spaces[a]}/") == [business(spaces[a]).path]
-            assert photo_paths(c, f"business/{spaces[b]}/") == [business(spaces[b]).path]
+            assert photo_paths(c, f"people/{b}/") == [photo_address(c, b)]
+            assert photo_paths(c, f"business/{spaces[a]}/") == [logo_address(spaces[a])]
+            assert photo_paths(c, f"business/{spaces[b]}/") == [logo_address(spaces[b])]
             assert c.execute(
                 "select created_by::text <> %s, closed_at is not null from public.spaces where id = %s",
                 (a, spaces[a]),

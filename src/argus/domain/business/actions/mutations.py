@@ -630,7 +630,10 @@ def prepare_attachment(
     actor: ActorProvenance,
 ) -> Applied:
     from argus.domain.business.contracts.dossier import AttachmentSource
-    from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
+    from argus.domain.ingestion.documents.extractor import (
+        fiscal_facts_from_receipt,
+        kept_from_qr,
+    )
 
     candidates = [
         candidate for candidate in batch.candidates if candidate.evidence == "transaction"
@@ -708,12 +711,14 @@ def prepare_attachment(
     if "direction" in uncertain:
         uncertain.add("kind")
     facts = BusinessFacts().model_dump(mode="json")
+    # The amount of a read cut off is the QR's total, not a read of it.
+    amount_origin = "qr_decoded" if kept_from_qr(batch) else "extracted"
     for name, value in values.items():
         known = value is not None and name not in uncertain
         facts[name] = {
             "state": "known" if known else "unknown",
             "value": value if known else None,
-            "origin": "extracted",
+            "origin": amount_origin if name == "amount" else "extracted",
             "verified": False,
             "source_ids": [str(source_id)],
         }

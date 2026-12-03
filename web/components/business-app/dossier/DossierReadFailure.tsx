@@ -15,9 +15,16 @@ const explanations: Partial<Record<ReceiptAttention, string>> = {
   unreadable: "business.file_read.unreadable_body",
 };
 
+/** Reasons titled with other words than `business.attention_short`. A cut-off answer has none of its own yet (#2660), so it shows the list's label for a read that failed. */
+export const READ_FAILURE_TITLES: Partial<Record<ReceiptAttention, string>> = {
+  answer_cut_off: "business.bandeja.label.cant_read",
+  not_a_receipt: "business.file_read.not_a_receipt_title",
+  unreadable: "business.file_read.unreadable_title",
+};
+
 export default function DossierReadFailure({ reason, retry, problem, children }: { reason: ReceiptAttention; retry: boolean; problem: string | null; children?: ReactNode }) {
   const { t } = useTranslation();
-  const title = reason === "not_a_receipt" || reason === "unreadable" ? `business.file_read.${reason}_title` : `business.attention_short.${reason}`;
+  const title = READ_FAILURE_TITLES[reason] ?? `business.attention_short.${reason}`;
   const body = explanations[reason];
   return <section role="alert" aria-label={t("business.bandeja.label.cant_read")} className={`rounded-surface ${styles.failedRead}`} data-testid="receipt-attention">
     <span className={`rounded-item ${styles.failedIcon}`}><FileX2 size={22} aria-hidden="true" /></span>

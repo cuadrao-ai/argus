@@ -97,15 +97,20 @@ def test_upload_replace_and_remove_the_own_photo(biz: TestClient, identities) ->
     assert url and url == current["photo_url"]
     assert first.json()["user"]["id"] == identities[ALICE]["id"]
 
+    version = first.json()["photo_version"]
+    assert version and version == current["photo_version"]
+
     replaced = _put(biz, PHOTO, png(), "image/png", **_bearer(ALICE))
     assert replaced.status_code == 200, replaced.text
     assert replaced.json()["photo_url"] != url, "a replaced photo is a new URL"
+    assert replaced.json()["photo_version"] not in (None, version)
     stored = profile_images()
     assert stored is not None and stored.url(person(identities[ALICE]["id"]))
 
     gone = biz.delete(PHOTO, headers=_bearer(ALICE))
     assert gone.status_code == 204
     assert _me(biz, ALICE)["photo_url"] is None
+    assert _me(biz, ALICE)["photo_version"] is None
     assert stored.url(person(identities[ALICE]["id"])) is None
     assert biz.delete(PHOTO, headers=_bearer(ALICE)).status_code == 204
 
@@ -197,9 +202,11 @@ def test_a_member_photo_reaches_the_owner_only_once_the_member_opened_the_grant(
 ) -> None:
     """Acceptance grants access; the member photo still requires access_seen."""
 
-    bob_url = _put(biz, PHOTO, png(), "image/png", **bob.auth).json()["photo_url"]
+    bob_photo = _put(biz, PHOTO, png(), "image/png", **bob.auth).json()
+    bob_url = bob_photo["photo_url"]
     grants = alice.get("/access").json()["grants"]
     assert [(g["owner"], g["photo_url"]) for g in grants] == [(True, None), (False, None)]
+    assert [g["photo_version"] for g in grants] == [None, None]
     assert [
         s["access_seen"]
         for s in bob.get("/spaces").json()["spaces"]
@@ -215,6 +222,7 @@ def test_a_member_photo_reaches_the_owner_only_once_the_member_opened_the_grant(
         (True, None),
         (False, bob_url),
     ]
+    assert [g["photo_version"] for g in grants] == [None, bob_photo["photo_version"]]
     # The owner's own photo reaches the list without a receipt.
     alice_url = _put(biz, PHOTO, webp(), "image/webp", **alice.auth).json()["photo_url"]
     assert [g["photo_url"] for g in alice.get("/access").json()["grants"]] == [
@@ -383,14 +391,16 @@ def test_erasing_a_subject_removes_only_its_object(biz: TestClient, identities) 
     _put(biz, PHOTO, png(), "image/png", **_bearer(BOB))
     stored = profile_images()
     assert stored is not None
-    objects = stored._objects.objects
-    alice_path, bob_path = (person(identities[t]["id"]).path for t in (ALICE, BOB))
-    assert set(objects) == {alice_path, bob_path}
-    stored.erase(person(identities[ALICE]["id"]))
-    stored.erase(person(identities[ALICE]["id"]))
-    assert set(objects) == {bob_path}
+    objects = stored.objects
+    alice_photo, bob_photo = (person(identities[t]["id"]) for t in (ALICE, BOB))
+    assert len(objects.files(alice_photo.folder)) == 1
+    bobs = objects.files(bob_photo.folder)
+    assert len(bobs) == 1
+    stored.erase(alice_photo)
+    stored.erase(alice_photo)
+    assert set(objects.objects) == set(bobs)
     stored.erase(business(str(uuid4())))
-    assert set(objects) == {bob_path}
+    assert set(objects.objects) == set(bobs)
 
 
 def test_one_business_image_request_commits_the_crop(biz: TestClient, alice: Owner) -> None:

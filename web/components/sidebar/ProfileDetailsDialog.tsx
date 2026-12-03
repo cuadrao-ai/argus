@@ -120,7 +120,7 @@ function ProfileDetailsDialogSurface({
     ? { ...profile, avatar_theme: previewTheme, appearance_kind: "color" as const }
     : profile;
   const photo = profile?.photo_url;
-  const thumbnail = useInlineIdentityImage(photo);
+  const thumbnail = useInlineIdentityImage(photo, profile?.photo_version);
   const selected = activeProfilePhoto(shownProfile) ? "photo" : shownProfile?.avatar_theme ?? "ocean";
   // A grandfathered color still renders, even when its old dot is no longer offered.
   const focusChoice = choices.find(choice => choice === selected) ?? "ocean";

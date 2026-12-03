@@ -41,8 +41,26 @@ class OpenRouterProfile:
     reasoning_effort: OpenRouterReasoningEffort = "none"
 
 
+# The reader's longest answer and the wait for it are one fact: the timeout is
+# the output cap written at the slowest speed measured (100 to 200 tokens a
+# second), plus an allowance for the upload and the first token. A shorter wait
+# ends a long answer as a timeout before it can finish (#2660).
+_DOCUMENT_MAX_TOKENS = 16000
+_DOCUMENT_TOKENS_PER_SECOND = 100
+_DOCUMENT_START_SECONDS = 20
+_DOCUMENT_TIMEOUT_SECONDS = (
+    _DOCUMENT_MAX_TOKENS // _DOCUMENT_TOKENS_PER_SECOND + _DOCUMENT_START_SECONDS
+)
+
 OPENROUTER_PROFILES: dict[OpenRouterTask, OpenRouterProfile] = {
-    "document_extraction": OpenRouterProfile("document_extraction", temperature=0, max_tokens=16000, timeout_seconds=90, max_retries=0, reasoning_effort="low"),
+    "document_extraction": OpenRouterProfile(
+        "document_extraction",
+        temperature=0,
+        max_tokens=_DOCUMENT_MAX_TOKENS,
+        timeout_seconds=_DOCUMENT_TIMEOUT_SECONDS,
+        max_retries=0,
+        reasoning_effort="low",
+    ),
     "interpretation": OpenRouterProfile(
         "interpretation",
         temperature=0,

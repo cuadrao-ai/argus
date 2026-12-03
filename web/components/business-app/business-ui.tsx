@@ -3,7 +3,7 @@
 import { useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BusinessContext } from "./BusinessWorkspace";
-import { FOCUS_RING } from "./foundation/presentation";
+import { FOCUS_RING, dangerHoverLook } from "./foundation/presentation";
 
 export const cardClass =
   "rounded-surface border border-black/[0.06] bg-white p-5 dark:border-white/[0.06] dark:bg-[#1f2225]";
@@ -32,7 +32,7 @@ export const compactSecondaryButtonClass = `${compactPillLook} ${secondaryLook}`
 export const quietButtonClass = `inline-flex min-h-11 items-center gap-1.5 rounded-full px-1 text-[16px] font-medium text-[var(--cuadrao-green)] underline-offset-4 hover:underline ${FOCUS_RING} disabled:opacity-40`;
 export const trashButtonClass = "flex h-11 w-11 shrink-0 items-center justify-center rounded-item text-black/55 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:text-white/65 dark:hover:bg-white/5";
 /** A destructive action: red, and always behind a confirmation. */
-export const dangerButtonClass = `${pillButtonClass} border border-[#9e2f39]/40 bg-white text-[#9e2f39] active:bg-[#9e2f39]/[0.08] active:opacity-100 dark:border-[#ec9aa0]/40 dark:bg-[#1f2225] dark:text-[#ec9aa0] dark:active:bg-[#ec9aa0]/[0.12]`;
+export const dangerButtonClass = `${pillButtonClass} border border-[#9e2f39]/40 bg-white text-[#9e2f39] ${dangerHoverLook} hover:opacity-100 active:bg-[#9e2f39]/[0.08] active:opacity-100 dark:border-[#ec9aa0]/40 dark:bg-[#1f2225] dark:text-[#ec9aa0] dark:active:bg-[#ec9aa0]/[0.12]`;
 export const dangerConfirmButtonClass = `${pillButtonClass} bg-[#9e2f39] text-white active:bg-[#85262f] active:opacity-100 dark:bg-[#ec9aa0] dark:text-[#172b26] dark:active:bg-[#e0868d]`;
 
 export function PanelHeading({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {

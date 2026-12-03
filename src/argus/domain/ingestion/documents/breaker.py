@@ -33,12 +33,11 @@ from loguru import logger
 from argus.domain.ingestion.documents.config import (
     BREAKER_COOLDOWN_SECONDS,
     BREAKER_FAILURES,
-    BREAKER_WINDOW_SECONDS,
     RETRY_BASE_SECONDS,
+    call_seconds,
     read_seconds,
 )
 
-WINDOW = timedelta(seconds=BREAKER_WINDOW_SECONDS)
 COOLDOWN = timedelta(seconds=BREAKER_COOLDOWN_SECONDS)
 # A read held back while another probes asks again this soon.
 _ASK_AGAIN = timedelta(seconds=RETRY_BASE_SECONDS)
@@ -64,6 +63,14 @@ class Admission:
 
     until: datetime | None = None
     probe: str | None = None
+
+
+def window() -> timedelta:
+    """How far back failed calls count together. When the provider hangs, the
+    calls in flight time out together and their next calls do one timeout
+    later: a window shorter than a call never sees both rounds, and the
+    breaker stays closed."""
+    return timedelta(seconds=call_seconds())
 
 
 def _probe_window() -> timedelta:
@@ -106,7 +113,7 @@ def failed(
     starts the cooldown again."""
     if state.opened_at is not None:
         return BreakerState(opened_at=now) if _current_probe(state, probe) else state
-    recent = (*(at for at in state.failures if at > now - WINDOW), now)
+    recent = (*(at for at in state.failures if at > now - window()), now)
     if len(recent) >= BREAKER_FAILURES:
         return BreakerState(opened_at=now)
     return replace(state, failures=recent)
@@ -133,7 +140,7 @@ def _log(before: BreakerState, after: BreakerState) -> None:
             "document_read_breaker_opened failures={} window_seconds={} "
             "cooldown_seconds={}",
             BREAKER_FAILURES,
-            BREAKER_WINDOW_SECONDS,
+            window().total_seconds(),
             BREAKER_COOLDOWN_SECONDS,
         )
     elif before.opened_at is not None and after.opened_at is None:

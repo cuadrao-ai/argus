@@ -238,7 +238,7 @@ def failed(attention: str) -> dict:
     return {**OPEN_VIEW, "status": "needs_attention", "attention": attention}
 
 
-def test_the_read_failure_words_are_the_seven_the_list_names() -> None:
+def test_the_read_failure_words_are_the_eight_the_list_names() -> None:
     assert READ_FAILURES == {
         "unreadable",
         "ai_unavailable",
@@ -246,6 +246,7 @@ def test_the_read_failure_words_are_the_seven_the_list_names() -> None:
         "outcome_unknown",
         "source_unavailable",
         "read_deadline_passed",
+        "answer_cut_off",
         "not_a_receipt",
     }
 
