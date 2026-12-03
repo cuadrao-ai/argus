@@ -143,7 +143,6 @@ test("signing out of Business skips the account-changed alert and opens login", 
         },
         clearLocalState() {},
         navigate: (href) => landed.push(href),
-        onFailed() { landed.push("failed"); },
         businessBuild: true,
       });
     });
