@@ -2,9 +2,10 @@
 one thing. "length" is an answer cut off at the output cap: the read ends on
 its own code, is never read again and keeps what the DGII QR stated. "error" is
 the provider failing while it answered: the read is taken again like a timeout.
-Any other reason is an answer that came back wrong. Every failed read logs how
-its answer ended and what it cost with the document's id. Nothing here reaches
-a provider: the real call runs over a scripted HTTP transport."""
+Any other reason is an answer that came back wrong. Every take that fails
+after a provider call logs how its answer ended and what it cost with the
+document's id. Nothing here reaches a provider: the real call runs over a
+scripted HTTP transport."""
 
 from __future__ import annotations
 
@@ -15,7 +16,10 @@ from datetime import date
 
 import httpx
 import pytest
+from argus.domain.business.read_budget import ReadBudgetSettings
+from argus.domain.ingestion.documents.breaker import BreakerState
 from argus.domain.ingestion.documents.config import (
+    BREAKER_FAILURES,
     MAX_PROVIDER_CALLS,
     PROVIDER_CALLS_PER_READ,
     call_seconds,
@@ -83,11 +87,12 @@ class Answer:
 @pytest.fixture
 def wire(rig, monkeypatch):
     """The provider's HTTP side: ``wire(answer)`` scripts the next request's
-    answer; ``wire.sent`` counts the requests that reached it. The page the
-    reader sees is one small image, with ``wire.qr`` as its decoded DGII QR."""
-    script: list[Answer] = []
+    answer, an ``Answer``, an HTTP status or an error the transport raises;
+    ``wire.sent`` counts the requests that reached it. The page the reader
+    sees is one small image, with ``wire.qr`` as its decoded DGII QR."""
+    script: list[Answer | int | Exception] = []
 
-    def answers(*scripted: Answer) -> None:
+    def answers(*scripted: Answer | int | Exception) -> None:
         script.extend(scripted)
 
     answers.sent = 0
@@ -95,7 +100,12 @@ def wire(rig, monkeypatch):
 
     async def respond(_: httpx.Request) -> httpx.Response:
         answers.sent += 1
-        return httpx.Response(200, json=script.pop(0).body())
+        answer = script.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, int):
+            return httpx.Response(answer)
+        return httpx.Response(200, json=answer.body())
 
     client_type = httpx.AsyncClient
     monkeypatch.setattr(
@@ -122,6 +132,13 @@ def events():
 
 def _named(events: list[dict], name: str) -> list[dict]:
     return [record for record in events if record["message"].startswith(name + " ")]
+
+
+def _failed_takes(events: list[dict]) -> list[dict]:
+    """The line of each take that failed, in order: every take the queue
+    repeats, then the one that ended the read."""
+    waits = _named(events, "document_take_failed")
+    return [*waits, *_named(events, "document_read_failed")]
 
 
 @pytest.mark.asyncio
@@ -212,15 +229,19 @@ async def test_an_answer_broken_off_every_time_ends_where_a_failure_for_now_ends
     assert draft.source_available, "the person can still ask to read it again"
     assert rig.store.get(user_id=rig.owner, connection_id=connection) is None
     assert wire.sent == rig.budget.charged == MAX_PROVIDER_CALLS
-    [failed] = _named(events, "document_read_failed")
-    logged = failed["extra"]
-    assert (logged["connection_id"], logged["code"], logged["kind"]) == (
-        connection,
-        retries.FAILED,
-        "transient",
-    )
-    assert logged["finish_reason"] == "error"
-    assert logged["cost_usd"] == broken[-1].cost + broken[-2].cost
+    assert len(_named(events, "document_read_failed")) == 1, "the read ends once"
+    takes = [record["extra"] for record in _failed_takes(events)]
+    assert [
+        (take["connection_id"], take["code"], take["kind"], take["finish_reason"])
+        for take in takes
+    ] == [(connection, retries.FAILED, "transient", "error")] * 2
+    # Each take logs what its own calls cost, so the lines add up to the read.
+    assert [take["cost_usd"] for take in takes] == [
+        broken[0].cost + broken[1].cost,
+        broken[2].cost + broken[3].cost,
+    ]
+    assert takes[0]["retry_in_s"] > 0, "the first take waits in the queue"
+    assert takes[1]["retry_in_s"] is None, "the last take ended the read"
     rig.clock.pass_(24 * 3600)
     assert rig.pull() is None and wire.sent == MAX_PROVIDER_CALLS
 
@@ -328,6 +349,158 @@ async def test_a_failed_read_logs_how_it_ended_and_what_it_cost_with_its_documen
     )
     assert isinstance(logged["duration_ms"], int) and logged["duration_ms"] >= 0
     assert _named(events, "document_read_succeeded") == []
+
+
+FIELDS = {
+    "connection_id",
+    "code",
+    "kind",
+    "finish_reason",
+    "prompt_tokens",
+    "completion_tokens",
+    "cost_usd",
+    "duration_ms",
+    "retry_in_s",
+}
+# One take that fails after a provider call: what the provider does on each
+# call, the code and kind the take ends on, and whether the queue takes the
+# read again. A timeout and a broken-off answer are called once more at once.
+FAILED_TAKES = [
+    pytest.param(
+        lambda: [httpx.ReadTimeout("slow"), httpx.ReadTimeout("slow")],
+        (retries.FAILED, "transient", True),
+        id="timeout, then a timeout",
+    ),
+    pytest.param(
+        lambda: [httpx.ReadTimeout("slow"), Answer("error")],
+        (retries.FAILED, "transient", True),
+        id="timeout, then a broken-off answer",
+    ),
+    pytest.param(
+        lambda: [503], (retries.FAILED, "transient", True), id="503"
+    ),
+    pytest.param(
+        lambda: [httpx.ConnectError("refused")],
+        (retries.FAILED, "transient", True),
+        id="refused connection",
+    ),
+    pytest.param(
+        lambda: [Answer("length")], (ANSWER_CUT_OFF, "permanent", False), id="cut-off"
+    ),
+    pytest.param(
+        lambda: [Answer("error"), Answer("length")],
+        (ANSWER_CUT_OFF, "permanent", False),
+        id="broken-off answer, then a cut-off",
+    ),
+    pytest.param(
+        lambda: [Answer("content_filter")],
+        (retries.FAILED, "permanent", False),
+        id="wrong answer",
+    ),
+    pytest.param(lambda: [400], (retries.FAILED, "permanent", False), id="400"),
+]
+
+
+def _spent(calls: list[object], field: str) -> float | int | None:
+    """What the calls that came back with usage reported, added up."""
+    known = [getattr(call, field) for call in calls if isinstance(call, Answer)]
+    return sum(known) if known else None
+
+
+def _assert_logs_its_calls(logged: dict, connection: str, calls: list[object]) -> None:
+    assert FIELDS <= set(logged), "every field is logged, known or not"
+    assert logged["connection_id"] == connection
+    last = calls[-1]
+    assert logged["finish_reason"] == (
+        last.finish_reason if isinstance(last, Answer) else None
+    )
+    assert logged["prompt_tokens"] == _spent(calls, "prompt_tokens")
+    assert logged["completion_tokens"] == _spent(calls, "completion_tokens")
+    assert logged["cost_usd"] == _spent(calls, "cost")
+    assert isinstance(logged["duration_ms"], int) and logged["duration_ms"] >= 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("calls, ends", FAILED_TAKES)
+async def test_every_take_that_fails_after_a_provider_call_logs_what_it_cost(
+    rig, wire, events, calls, ends
+):
+    """The first take and each take the queue picks up later log the same
+    line, whether the take ends the read or the read waits for another."""
+    code, kind, again = ends
+    scripts = [calls()]
+    wire(*scripts[0])
+    connection = await rig.queued()
+
+    assert await rig.take() == code
+    while rig.draft(connection).status == "queued":
+        assert rig.leyendo(connection)
+        scripts.append(calls())
+        wire(*scripts[-1])
+        rig.wait_out(connection)
+        # Past the breaker's window, so the breaker holds no take back.
+        rig.clock.pass_(call_seconds())
+        assert await rig.take() == code
+
+    takes = _failed_takes(events)
+    assert len(_named(events, "document_read_failed")) == 1, "the read ends once"
+    assert len(takes) == len(scripts), "one line for each take"
+    assert (len(takes) > 1) == again
+    for take, its_calls in zip(takes, scripts, strict=True):
+        logged = take["extra"]
+        assert (logged["code"], logged["kind"]) == (code, kind)
+        _assert_logs_its_calls(logged, connection, its_calls)
+        for name in FIELDS:
+            assert f"{name}={logged[name]}" in take["message"]
+    waits = [take["extra"]["retry_in_s"] for take in takes]
+    assert all(wait > 0 for wait in waits[:-1]), "a take the queue repeats says when"
+    assert waits[-1] is None, "the last take ended the read"
+    assert wire.sent == sum(len(script) for script in scripts)
+
+
+@pytest.mark.asyncio
+async def test_a_take_the_queue_picked_up_later_logs_its_own_calls_when_it_reads(
+    rig, wire, events
+):
+    broken, whole = [Answer("error"), Answer("error")], Answer("stop")
+    wire(*broken, whole)
+    connection = await rig.queued()
+
+    assert await rig.take() == retries.FAILED
+    rig.wait_out(connection)
+    assert await rig.take() == "prepared"
+
+    assert _named(events, "document_read_failed") == [], "the read never failed"
+    [failed] = _named(events, "document_take_failed")
+    _assert_logs_its_calls(failed["extra"], connection, broken)
+    [succeeded] = _named(events, "document_read_succeeded")
+    assert succeeded["extra"]["cost_usd"] == whole.cost
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refusal", ["budget", "breaker"])
+async def test_a_take_whose_second_call_is_refused_still_logs_the_first_call(
+    rig, wire, events, refusal
+):
+    """The first call was made and charged. Whatever stops the take before its
+    second call, the first call's cost is logged with the document."""
+    broken = Answer("error")
+    wire(broken, Answer("stop"))
+    if refusal == "budget":
+        rig.budget.settings = ReadBudgetSettings(per_day=1)
+    else:
+        rig.breaker.state = BreakerState(
+            failures=(rig.clock(),) * (BREAKER_FAILURES - 1)
+        )
+    connection = await rig.queued()
+
+    code = await rig.take()
+
+    assert wire.sent == 1 and code != retries.FAILED
+    [failed] = _failed_takes(events)
+    assert failed["extra"]["code"] == code
+    assert (failed["extra"]["retry_in_s"] is not None) == (refusal == "breaker")
+    _assert_logs_its_calls(failed["extra"], connection, [broken])
 
 
 @pytest.mark.asyncio

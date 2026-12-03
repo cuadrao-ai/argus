@@ -1049,11 +1049,21 @@ class DocumentsService:
             )
             if failure.kind == "config":
                 alert_config(connection_id, code, error)
+            metadata = getattr(error, "metadata", None)
             try:
                 if requeue is not None:
                     # The draft stays claimed and shows as being read: the
                     # puller writes its next take once the lease is released.
                     error.requeue = requeue
+                    if provider_called:
+                        log_read(
+                            connection_id,
+                            metadata or {},
+                            read_ms,
+                            code=code,
+                            kind=failure.kind,
+                            retry_in_s=requeue.wait_seconds,
+                        )
                 else:
                     self._settle_failed_read(
                         connection,
@@ -1061,7 +1071,7 @@ class DocumentsService:
                         holder,
                         code,
                         failure.kind,
-                        metadata=getattr(error, "metadata", None),
+                        metadata=metadata,
                         duration_ms=read_ms,
                     )
             except (ConnectionNotFound, DocumentServiceError):
@@ -1071,7 +1081,7 @@ class DocumentsService:
                 business_analytics.document_read(
                     business_id=business_id,
                     user_id=user_id,
-                    metadata=getattr(error, "metadata", None)
+                    metadata=metadata
                     or (batch.metadata if batch is not None else {}),
                     latency_ms=read_ms if read_ms is not None else _elapsed_ms(read_started),
                     code=code,
@@ -1158,7 +1168,8 @@ class DocumentsService:
         # A withdrawn permission or a spent budget is not a failure:
         # the receipt waits saved and unread, the budget with its reason.
         unread = withdrawn or code in READ_BUDGET_REFUSALS
-        if not unread:
+        # A receipt that waits unread after a provider call still logs the call.
+        if not unread or metadata:
             log_read(connection_id, metadata or {}, duration_ms, code=code, kind=kind)
         settled = draft
         if draft.source_available:

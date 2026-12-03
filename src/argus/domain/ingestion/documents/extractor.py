@@ -801,7 +801,7 @@ class DocumentExtractor:
             )
         document_sha256 = hashlib.sha256(content).hexdigest()
         token = begin_openrouter_route_receipt_capture()
-        failure = None
+        failure = refused = None
         result = None
         try:
             with openrouter_traffic_class("registered"):
@@ -822,7 +822,7 @@ class DocumentExtractor:
                     ),
                 )
         except ProviderAdmissionError as exc:
-            raise exc.reason from None
+            refused = exc.reason
         except Exception as exc:
             code = provider_failure_code(exc)
             failure = DocumentExtractionError(code, not repeats(code))
@@ -857,6 +857,11 @@ class DocumentExtractor:
             "model": model,
             "route_receipts": [receipt.as_dict() for receipt in receipts],
         }
+        if refused is not None:
+            # Refused before a second call: the first was made, and is logged.
+            if receipts:
+                refused.metadata = metadata
+            raise refused from None
         if result is None and failure is None:
             code = receipts[-1].failure_mode if receipts else "extraction_unavailable"
             failure = DocumentExtractionError(code or "extraction_unavailable")

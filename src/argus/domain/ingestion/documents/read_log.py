@@ -1,7 +1,8 @@
-"""The one log line of a read that ended: how its last provider call finished,
-what its calls cost and how long they took, under the document's id. A failed
-read and a read that succeeded log the same fields, so no cost is logged
-without its document."""
+"""The one log line of a take of a read: how its last provider call finished,
+what its calls cost and how long they took, under the document's id. A take
+that failed and a take that read the document log the same fields, so no cost
+is logged without its document. A read the queue takes again logs one line
+for each take, each with its own calls."""
 
 from __future__ import annotations
 
@@ -27,10 +28,14 @@ def log_read(
     *,
     code: str | None = None,
     kind: str | None = None,
+    retry_in_s: float | None = None,
 ) -> None:
-    """Log the end of one read from the route receipts in its ``metadata``. A
-    failed read names its ``code`` and ``kind``; a read with no code succeeded.
-    The message repeats every field, since the host shows only the message."""
+    """Log the end of one take from the route receipts in its ``metadata``. A
+    failed take names its ``code`` and ``kind``; a take with no code read the
+    document. ``retry_in_s`` is the wait before the queue takes a failed read
+    again: such a take is ``document_take_failed``, and the read has not
+    failed. None when the failure ended the read. The message repeats every
+    field, since the host shows only the message."""
     receipts = [
         receipt
         for receipt in metadata.get("route_receipts") or ()
@@ -45,7 +50,13 @@ def log_read(
         "completion_tokens": _total([calls.get("completion_tokens") for calls in usage]),
         "cost_usd": _total([receipt.get("usage_cost_usd") for receipt in receipts]),
         "duration_ms": duration_ms,
+        **({} if code is None else {"retry_in_s": retry_in_s}),
     }
-    event = "document_read_succeeded" if code is None else "document_read_failed"
+    if code is None:
+        event = "document_read_succeeded"
+    elif retry_in_s is None:
+        event = "document_read_failed"
+    else:
+        event = "document_take_failed"
     text = " ".join(f"{name}={value}" for name, value in fields.items())
     logger.bind(**fields).log("INFO" if code is None else "WARNING", f"{event} {text}")

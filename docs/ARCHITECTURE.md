@@ -656,13 +656,18 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   letter, and people already work it. The worker logs the final error as
   `document_read_failed` with the document id. There is no separate
   dead-letter queue.
-- **One log line for each read.** `log_read` in `read_log.py` writes
-  `document_read_failed` for a read that ended in failure and
-  `document_read_succeeded` for a read whose answer came back whole. Both carry the
-  document id, the finish reason of the last provider call, the prompt and
-  completion tokens, the cost in US dollars and the duration. The numbers come
-  from the route receipts of the read, which also record each call's
-  `finish_reason`.
+- **One log line for each take.** `log_read` in `read_log.py` writes one line
+  when a take ends after a provider call: `document_read_succeeded` when the
+  answer came back whole, `document_read_failed` when the failure ended the
+  read, and `document_take_failed` when the take failed and the queue takes
+  the read again. All three carry the document id, the finish reason of the
+  last provider call, the prompt and completion tokens, the cost in US dollars
+  and the duration. The numbers come from the route receipts of the take,
+  which also record each call's `finish_reason`. The two failures also carry
+  `retry_in_s`: the seconds until the next take, or none when the read ended.
+  A read with several takes logs one line for each, so the lines of one
+  document add up to its cost. A call that timed out or got no answer reports
+  no tokens and no cost, so those fields are empty.
 - **Circuit breaker.** `breaker.py` owns the rules and
   `public.document_read_breaker` owns the state, one row. 5 failed provider
   calls inside `call_seconds` (3.5 minutes) stop all sends for 5 minutes. The
