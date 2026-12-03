@@ -1,26 +1,43 @@
 /**
- * Leaving a signed-in session in one click. The account boundary is told
- * first, so the provider's SIGNED_OUT event that fires during sign-out is
+ * Leaving a signed-in session in one click. This module owns the sign-out
+ * phase and the one navigation that ends it. The phase turns "leaving" at
+ * the tap, before any sign-out step runs, so a screen that subscribes takes
+ * the signed-in surface down first: nothing reads, repaints or leaves on its
+ * own while the session ends. It stays "leaving" until the browser has left.
+ * The account boundary is told next, so the provider's SIGNED_OUT event is
  * expected and never swaps the surface for the account-changed screen. A
- * failed revocation stays on this screen, says so once, and leaves the
- * session in place. A second click during that attempt does not send the
+ * failed revocation turns the phase "failed", which brings the surface back
+ * with the session in place. A second click during that attempt does not send the
  * request again. Signed out, a Business build opens the login page directly.
  * Any other build opens the
  * landing page. A session that ended because the account was deleted goes to
  * the landing page on every build: someone who just deleted their account
- * must not land on a Business login. While this sign-out is in progress, a
- * null session is ours and must not paint the account-changed alert.
+ * must not land on a Business login.
  */
-let leavingSession = false;
-let inFlight: Promise<"left" | "failed"> | null = null;
+export type SignOutPhase = "idle" | "leaving" | "failed";
 
-export function isLeavingSession(): boolean {
-  return leavingSession;
+let phase: SignOutPhase = "idle";
+let inFlight: Promise<"left" | "failed"> | null = null;
+const listeners = new Set<() => void>();
+
+function enter(next: SignOutPhase): void {
+  if (phase === next) return;
+  phase = next;
+  for (const listener of listeners) listener();
+}
+
+export function signOutPhase(): SignOutPhase {
+  return phase;
+}
+
+export function subscribeSignOutPhase(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 export function resetLeavingSession(): void {
-  leavingSession = false;
   inFlight = null;
+  enter("idle");
 }
 export type LeaveSessionDeps = {
   boundary: { beginConversion: () => void; finishConversion: (userId: string | null) => void };
@@ -29,7 +46,6 @@ export type LeaveSessionDeps = {
   signOut: () => Promise<{ revocation: "complete" | "failed"; cookieSync?: "cleared" | "failed" } | null>;
   clearLocalState: () => void;
   navigate: (href: string) => void;
-  onFailed: () => void;
   businessBuild: boolean;
   /** The account was deleted and the session already ended: nothing to sign out of, and no Business login to land on. */
   accountDeleted?: boolean;
@@ -40,7 +56,7 @@ export function signedOutLanding(businessBuild: boolean, accountDeleted = false)
 }
 
 async function leaveSessionOnce(deps: LeaveSessionDeps): Promise<"left" | "failed"> {
-  leavingSession = true;
+  enter("leaving");
   deps.boundary.beginConversion();
   let failed = false;
   try {
@@ -50,9 +66,8 @@ async function leaveSessionOnce(deps: LeaveSessionDeps): Promise<"left" | "faile
     failed = true;
   }
   if (failed) {
-    leavingSession = false;
     deps.boundary.finishConversion(deps.currentUserId);
-    deps.onFailed();
+    enter("failed");
     return "failed";
   }
   deps.clearLocalState();

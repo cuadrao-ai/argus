@@ -1,6 +1,7 @@
 import { businessSelectionRevision, getChosenGrant, grantNotLive } from "./business-grant";
 import { browserAuthGeneration, invalidateBrowserAuth } from "./browser-auth-generation";
 import { authLoginPathFromSearch } from "./landing-intent";
+import { signOutPhase } from "./logout-flow";
 import { parseRetryAfterDelaySeconds } from "./retry-after";
 
 export const QUIET_UNAVAILABLE_MS = 30_000;
@@ -150,9 +151,11 @@ export function sessionEndedLoginPath(pathname: string, search: string): string 
 /**
  * The session this tab holds ended somewhere else. The auth generation moves,
  * so the read cache keeps nothing and every answer still out is refused. Then
- * the tab opens sign-in, which says the session ended.
+ * the tab opens sign-in, which says the session ended. While the person is
+ * signing out here, the session ended here: that sign-out owns the way out.
  */
 export function leaveEndedSession(): void {
+  if (signOutPhase() === "leaving") return;
   invalidateBrowserAuth();
   window.location.replace(sessionEndedLoginPath(window.location.pathname, window.location.search));
 }

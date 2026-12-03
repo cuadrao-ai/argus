@@ -57,7 +57,7 @@ import { profileAvatarName } from "@/lib/account-profile";
 import { endSessionKeepingSurface, type LogoutOptions } from "@/lib/account-deletion-api";
 import type { KeyboardDeleteRequest } from "@/lib/keyboard-shortcuts";
 import { commitShellLanguage } from "@/lib/language-features";
-import { isLeavingSession, leaveSession } from "@/lib/logout-flow";
+import { leaveSession } from "@/lib/logout-flow";
 import { createSessionRecovery } from "@/lib/session-recovery";
 import { SessionRecoveryScreen } from "@/components/status/SessionRecoveryScreen";
 import { SessionRecoveryContext, useSessionRecoveryState } from "@/components/status/session-recovery-context";
@@ -265,7 +265,6 @@ function StandaloneChatInterface() {
   const state = useSessionRecoveryState(recovery, true);
   if (state.kind === "pending") return <ChatStartup />;
   if (state.kind !== "same-owner") {
-    if (isLeavingSession()) return null;
     return <SessionRecoveryScreen state={state.kind} busy={state.busy} onRetry={recovery.retry} continueDisabled={state.kind === "different-owner" && !state.canContinue} onContinue={() => recovery.continueTo(() => window.location.assign(signedInHomePath()))} />;
   }
   return <SessionRecoveryContext.Provider value={recovery}>
@@ -1701,13 +1700,10 @@ function ChatInterfaceContent() {
       clearLocalState: () => {
         requestSessions.synchronizeAccountScope(null);
         dailyCap.clear();
-        setAccount(null);
         transcriptSessionCache.clearAuthenticatedState();
-        resetToEmptyChatSurface();
-        clearHistory();
+        clearActiveConversationPointer();
       },
       navigate: (href) => { window.location.href = href; },
-      onFailed: () => showToast(t("settings.logout_error", "We couldn’t sign out this browser. Try again."), "error"),
       businessBuild: true,
       accountDeleted: Boolean(options.sessionEnded),
     });

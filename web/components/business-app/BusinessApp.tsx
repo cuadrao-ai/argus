@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isLeavingSession } from "@/lib/logout-flow";
+import { useSignOutPhase } from "@/lib/use-sign-out-phase";
 import { getSupabaseClient } from "@/lib/supabase-client";
 import { closedGrantToShow, setChosenGrant, synchronizeBusinessAccount } from "@/lib/business-grant";
 import { capturePendingInvite } from "@/lib/business-pending-invite";
@@ -56,6 +56,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
   const discoverDirectory = source.mode === "live" && !lifecycle && !transferId;
   const [directory, setDirectory] = useState<DirectoryState | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const signOut = useSignOutPhase();
   useEffect(() => { capturePendingInvite(); }, []);
   useEffect(() => {
     if (!discoverDirectory || (checkSession && !owner)) return;
@@ -81,9 +82,9 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
     });
     return () => { stop(); controller.abort(); };
   }, [discoverDirectory, checkSession, recovery, session, owner, attempt, openBusiness]);
+  if (signOut === "leaving") return <FullscreenLoading />;
   if (checkSession && session.kind !== "same-owner") {
     if (session.kind === "pending") return <FullscreenLoading />;
-    if (isLeavingSession()) return null;
     return <SessionRecoveryScreen state={session.kind} busy={session.busy} onRetry={recovery.retry} continueDisabled={session.kind === "different-owner" && !session.canContinue} onContinue={() => recovery.continueTo(() => window.location.replace("/biz"))} />;
   }
   if (lifecycle?.action === "close" && businessLifecycleControlsEnabled()) return <BusinessLifecycleEntry key={`${scopeKey}/${lifecycle.spaceId}`} spaceId={lifecycle.spaceId} />;

@@ -2734,9 +2734,10 @@ describe("Argus Alpha frontend contract", () => {
       chat.indexOf("const handleCancelConfirmationAction"),
     );
 
-    expect(logoutHandler).toContain("settings.logout_error");
-    expect(logoutHandler).toContain("resetToEmptyChatSurface()");
-    expect(logoutHandler).toContain("clearHistory()");
+    expect(chat).toContain('t("settings.logout_error"');
+    expect(logoutHandler).toContain("clearActiveConversationPointer()");
+    expect(logoutHandler).not.toContain("resetToEmptyChatSurface()");
+    expect(logoutHandler).not.toContain("router.");
     expect(flow).toContain('result?.revocation === "failed"');
     expect(flow.indexOf('return "failed"')).toBeLessThan(flow.indexOf("deps.clearLocalState()"));
     expect(flow).toContain("finishConversion(deps.currentUserId)");
@@ -2744,12 +2745,7 @@ describe("Argus Alpha frontend contract", () => {
       flow.indexOf("deps.navigate(signedOutLanding(deps.businessBuild, deps.accountDeleted))"),
     );
     const closedHome = readFileSync(join(root, "components/status/BusinessClosedNotice.tsx"), "utf-8");
-    expect(closedHome).toContain("setSignOutFailed(true)");
-    expect(closedHome.indexOf("setSignOutFailed(false)")).toBeGreaterThan(-1);
-    expect(closedHome.indexOf("setSignOutFailed(false)")).toBeLessThan(
-      closedHome.indexOf("leaveSession("),
-    );
-    expect(closedHome).not.toContain("onFailed() {}");
+    expect(closedHome).toContain('useSignOutPhase() === "failed"');
     expect(closedHome).toContain('t("settings.logout_error")');
     expect(closedHome).toContain("mailto:${supportEmail}");
   });
