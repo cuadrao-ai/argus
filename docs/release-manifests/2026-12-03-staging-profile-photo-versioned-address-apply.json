@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-03-profile-photo-versioned-address",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "bf8f0eb741e0025290bce847efa8deb1d931f0e4",
+  "versions_sha256": "98412a02f2472498ccf8fd80714a5121825bc0fece278ea1ae7c7a88c9171091",
+  "issued_at": "2026-12-03T16:23:39Z",
+  "expires_at": "2026-12-04T16:23:39Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-03 applying #2659's database change to staging (\"im ready if we are ready\", answering whether to open this staging record), merged in integration (bf8f0eb74). Applies 20261203041942 (profile_photo_versioned_address: changes only the comment on public.profile_photos to name the content-addressed photo path; no row, column or policy change) to staging skedzwocnmrhfigiwyzi ahead of the next staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
