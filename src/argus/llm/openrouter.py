@@ -858,9 +858,6 @@ def _apply_reasoning_for_structured_artifact(
     payload: dict[str, object],
     profile: OpenRouterProfile,
 ) -> None:
-    if profile.task == "document_extraction":
-        if payload["model"] != model_policy.SONNET_5_5_MODEL:
-            return
     payload["reasoning"] = model_policy.model_reasoning_parameters(
         str(payload["model"]), profile.reasoning_effort
     )

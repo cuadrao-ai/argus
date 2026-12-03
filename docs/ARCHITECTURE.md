@@ -575,6 +575,13 @@ order. Each step has one owning file.
    to ITBIS or Impuesto. The supplier RNC and the buyer RNC are separate
    fields. A read is complete when each fiscal field is found or is not
    printed.
+   The model is the one `CUADRAO_VISION_MODEL` names. The `document_extraction`
+   profile in `src/argus/llm/openrouter_tasks.py` owns the reasoning effort,
+   which is `low`. The request builder in `src/argus/llm/openrouter.py` sends
+   the effort that the profile declares, for every model. The output cap counts
+   reasoning tokens, so a read that reasons at length runs out of room for its
+   answer (#2660). When the provider reports the count, the `token_usage` of
+   the read's `OpenRouter route receipt` log line carries `reasoning_tokens`.
 4. **The values are merged.** `fill_from_qr` in `dgii_qr.py` does the merge,
    and `src/argus/domain/business/actions/mutations.py` calls it. A QR value
    replaces a reader value. A value that a person gave replaces both and is
