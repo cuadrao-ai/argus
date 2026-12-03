@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-03-promotion",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "532b621d7fd97c9f42be7e851a7c6bb22b4231e3",
+  "versions_sha256": "5c2ac4fbb67bdfec664effb7b324dcec8e69da91fb79d9a30b03ca9af3ca4385",
+  "issued_at": "2026-12-03T17:15:33Z",
+  "expires_at": "2026-12-04T17:15:33Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-03 applying this promotion's migrations to production (\"you apply promotion, i deploy\"), before the production API deploy. Applies 20261201235550 (person_appearance_kind: adds profiles.appearance_kind, 'photo' or 'color', default 'color', marks people who already have a photo as 'photo'; additive) and 20261203041942 (profile_photo_versioned_address: changes only the comment on public.profile_photos; no row, column or policy change) to production lgdhvepyrzbnscqssgqq. Both applied to staging first (records #2648 and #2669)."
+}
