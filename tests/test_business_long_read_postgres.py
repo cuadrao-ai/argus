@@ -21,6 +21,7 @@ from tests import test_business_listos_postgres as listos
 from tests.dgii_qr_support import blank_png, qr_page_png, timbre_url
 from tests.test_business_listos_postgres import _get, _group, _label, _row
 from tests.test_business_reading_setting_postgres import _upload
+from tests.test_business_scope_switch_routes_postgres import API
 
 pytestmark = listos.pytestmark
 people = listos.people
@@ -83,6 +84,21 @@ def test_a_cut_off_read_with_no_qr_is_a_failed_read_with_its_own_reason(cut_off)
     assert _label(cut_off, receipt) == "cant_read"
     assert row["activity"]["state"] == "read_failed"
     assert row["preparable"] is False, "the same file would be cut off again"
+    assert cut_off.answers == 1
+
+
+def test_a_cut_off_read_refuses_a_request_to_read_the_file_again(cut_off) -> None:  # noqa: ANN001
+    receipt = _upload(cut_off, blank_png()).json()["id"]
+    row = _row(cut_off, receipt)
+
+    refused = cut_off.client.post(
+        f"{API}/business/receipts/{receipt}/prepare",
+        headers={**cut_off.alice.headers, "X-Extraction-Consent": "true"},
+    )
+
+    assert (refused.status_code, refused.json()["code"]) == (422, ANSWER_CUT_OFF)
+    assert _row(cut_off, receipt) == row
+    assert row["error_code"] == ANSWER_CUT_OFF
     assert cut_off.answers == 1
 
 

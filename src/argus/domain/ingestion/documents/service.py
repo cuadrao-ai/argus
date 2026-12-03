@@ -44,6 +44,7 @@ from argus.domain.ingestion.documents.failures import (
     held_back,
     next_take,
     provider_answered,
+    repeats,
 )
 from argus.domain.ingestion.documents.models import (
     DocumentDraft,
@@ -156,6 +157,15 @@ class DocumentServiceError(RuntimeError):
     def __init__(self, code: str, *, retryable: bool = False) -> None:
         super().__init__(code)
         self.code, self.retryable = code, retryable
+
+
+def refuse_repeat(draft: DocumentDraft) -> None:
+    """Refuse another read of a file whose last read ``repeats``. The refusal
+    carries the code that read ended on, so a caller that writes the refusal
+    on the draft leaves it as it is."""
+
+    if repeats(draft.error_code):
+        raise DocumentServiceError(draft.error_code)
 
 
 def stored_filename(filename: str) -> str:
@@ -709,6 +719,7 @@ class DocumentsService:
             # Preparing now would read a second purchase from the same receipt.
             raise DocumentServiceError("document_entered_by_owner")
         if batch is None:
+            refuse_repeat(draft)
             if not consent:
                 raise DocumentServiceError("document_extraction_consent_required")
             if not draft.source_available:
@@ -808,6 +819,8 @@ class DocumentsService:
             raise DocumentServiceError("business_document_deleted")
         if draft.status == "preparing":
             raise DocumentServiceError("document_busy", retryable=True)
+        if batch is None:
+            refuse_repeat(draft)
         if batch is None and not self._reading_allowed(user_id, connection_id):
             if draft.status == "queued":
                 self._update(user_id, draft, status="saved", consent=False)
@@ -1724,12 +1737,14 @@ class DocumentsService:
         permission = self._business_permission(scope, owner)
         if not permission["enabled"]:
             raise DocumentServiceError("business_permission_denied")
+        # A held read that ``repeats`` is this file's read in the Business too.
+        repeated = batch is None and repeats(original.error_code)
         result = self._upload(
             user_id=owner,
             content=source,
             filename=original.filename,
             media_type=original.media_type,
-            consent=True,
+            consent=not repeated,
             consent_id=permission["consent_id"],
             proposal=None,
             source_text=original.source_text,
@@ -1745,12 +1760,26 @@ class DocumentsService:
             if (
                 self.store.get(user_id=owner, connection_id=target) is not None
                 or result.status == "dismissed"
+                or repeats(
+                    self.get(user_id=owner, connection_id=target, scope=scope).error_code
+                )
             ):
                 return result
         if rebuilt and not self.store.save_rebuilt(
             user_id=owner, connection_id=target, media_type=rebuilt[0], content=rebuilt[1]
         ):
             raise DocumentServiceError("document_source_unavailable")
+        if repeated:
+            if not result.replayed:
+                self._update(
+                    owner,
+                    self.get(user_id=owner, connection_id=target, scope=scope),
+                    status="needs_attention",
+                    error_code=original.error_code,
+                )
+            return self.outcome(
+                user_id=owner, connection_id=target, scope=scope, replayed=result.replayed
+            )
         if result.replayed and result.status != "queued":
             self.queue(user_id=owner, connection_id=target, scope=scope, consent=True)
         record_dispatch_preparation(self, owner, target, scope=scope)

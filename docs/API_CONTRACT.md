@@ -7645,6 +7645,9 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
 - `POST /financial-documents/{connection_id}/prepare` and `/resume` queue explicit
   preparation or replay saved candidate delivery. A fresh provider attempt requires
   `X-Extraction-Consent: true`; replay of saved preparation makes no provider call.
+  A draft whose last read was cut off (`error_code` `document_answer_cut_off`)
+  is refused with 422 `document_answer_cut_off`: nothing is queued and the
+  draft stays as it is.
 - `PATCH /financial-documents/{connection_id}/proposal` accepts `{version,proposal}`.
   Proposal has optional `plan_ref` (existing `PlanRef`), requested-plan label, payer,
   participants, `equal|items` method and item assignments with multiple participant
@@ -7952,7 +7955,9 @@ Santo Domingo day. Other unlinked text is silent.
   draft, extraction job and read budget unchanged.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 after the file reaches
-  the selected Business. A completed read travels with the file. Its original
+  the selected Business. A completed read travels with the file. A held read
+  that was cut off travels too: the file lands `needs_attention` with
+  `document_answer_cut_off` and is not read again. Its original
   charge moves to the Business in the same transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
@@ -10829,7 +10834,9 @@ accept path recorded.
   the owner's own retries), `answer_cut_off` (the reader's answer reached its
   output limit, the finish reason `length`, and no other finish reason;
   `error_code` is `document_answer_cut_off`, `preparable` is false because the
-  same file is cut off again, and nothing reads it again automatically; when
+  same file is cut off again, and nothing reads it again: `/prepare` is
+  refused with 422 `document_answer_cut_off`, queues nothing and leaves the
+  receipt as it is; when
   the file carries a DGII QR the read is not a failure: it becomes a draft
   with what the QR states and `check_details` as its reason) or `other`. An
   answer the provider broke off (finish reason `error`) is read again like a
@@ -10870,7 +10877,9 @@ accept path recorded.
   `document_extraction_consent_required`. While the Business receipt-reading
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
-  `document_entered_by_owner`, here and on `/financial-documents`. It queues preparation as an
+  `document_entered_by_owner`, here and on `/financial-documents`. A receipt
+  whose last read was cut off is 422 `document_answer_cut_off`, here and on
+  `/financial-documents`: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the

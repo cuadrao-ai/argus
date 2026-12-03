@@ -110,6 +110,24 @@ def test_a_cut_off_answer_has_its_own_reason_and_is_offered_no_other_read(
     assert stub.calls == [receipt_id]
 
 
+def test_a_cut_off_read_refuses_a_request_to_read_the_file_again(
+    alice: Owner,  # noqa: F811
+    stub: ReceiptStub,
+) -> None:
+    stub.failure = ANSWER_CUT_OFF
+    receipt_id = prepared(alice)
+    cut_off = alice.detail(receipt_id)
+
+    refused = alice.post(f"/receipts/{receipt_id}/prepare", **CONSENT)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, ANSWER_CUT_OFF)
+    assert alice.reading(True).status_code == 200
+    assert alice.upload().json()["id"] == receipt_id
+    assert alice.detail(receipt_id) == cut_off
+    assert cut_off["error_code"] == ANSWER_CUT_OFF
+    assert stub.calls == [receipt_id]
+
+
 def test_a_failed_read_offers_a_consented_retry_and_entry_by_hand(
     alice: Owner,  # noqa: F811
     stub: ReceiptStub,

@@ -34,6 +34,7 @@ from argus.domain.ingestion.documents.failures import (
     repeats,
 )
 from argus.domain.ingestion.documents.preparation import PreparedDocument
+from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.llm import openrouter
 from argus.llm.openrouter_transport import IncompleteAnswer
 from faker import Faker
@@ -158,6 +159,62 @@ async def test_an_answer_at_the_output_cap_ends_the_read_on_its_own_code_and_is_
     assert rig.pull() is None, "the queue never takes a cut-off read again"
     report = rig.jobs.sweep()
     assert (report.redispatched, report.rerun) == ([], [])
+    assert wire.sent == 1
+
+
+async def _ask_for_the_read(rig, connection: str) -> None:
+    """What every channel's ask comes to: the owner's "Leer de nuevo", a
+    resend, the read budget's resume."""
+    rig.service.queue(
+        user_id=rig.owner, connection_id=connection, consent=True, scope=rig.scope
+    )
+
+
+async def _read_it(rig, connection: str) -> None:
+    await rig.service.resume(
+        user_id=rig.owner, connection_id=connection, scope=rig.scope
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ask", [_ask_for_the_read, _read_it])
+async def test_a_cut_off_read_refuses_every_ask_to_read_the_file_again(rig, wire, ask):
+    wire(Answer("length"), Answer("stop"))
+    connection = await rig.queued()
+    assert await rig.take() == ANSWER_CUT_OFF
+    cut_off = rig.draft(connection)
+
+    with pytest.raises(DocumentServiceError) as refused:
+        await ask(rig, connection)
+
+    assert (refused.value.code, refused.value.retryable) == (ANSWER_CUT_OFF, False)
+    assert rig.draft(connection) == cut_off, "the draft keeps why its read ended"
+    rig.jobs.start(user_id=rig.owner, connection_id=connection)
+    assert rig.pull() is None
+    assert (wire.sent, rig.budget.charged) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_leaves_a_cut_off_read_alone_whatever_its_attempt_says(
+    rig, wire
+):
+    wire(Answer("length"), Answer("stop"))
+    connection = await rig.queued()
+    assert await rig.take() == ANSWER_CUT_OFF
+    cut_off, job = rig.draft(connection), rig.job(connection)
+    assert rig.store.advance(
+        user_id=rig.owner,
+        connection_id=connection,
+        now=rig.clock(),
+        expected_attempt_id=job.attempt_id,
+        job=job.model_copy(update={"retry": True}),
+    )
+
+    report = rig.jobs.sweep()
+
+    assert (report.redispatched, report.rerun, report.errors) == ([], [], 0)
+    assert rig.draft(connection) == cut_off
+    assert rig.pull() is None
     assert wire.sent == 1
 
 
