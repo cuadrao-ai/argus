@@ -3,6 +3,8 @@ object on remove, so a failure half-way never leaves a row naming nothing."""
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 from argus.domain.profile_images import ProfileImages, person
 from argus.domain.profile_images.objects import InMemoryProfileImageObjects
@@ -65,6 +67,9 @@ def test_the_version_outlives_the_signature_and_moves_only_with_the_picture() ->
     first, again = picture(), picture()
     assert first.url != again.url
     assert first.version == again.version
+    # A client holds a download only when its bytes hash to the version.
+    stored = images.objects.read(person(ALICE).path)
+    assert first.version == hashlib.sha256(stored).hexdigest()
     images.replace(person(ALICE), png(), "image/png")
     assert picture().version == first.version
     images.replace(person(ALICE), webp(64, 64), "image/webp")

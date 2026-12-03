@@ -192,11 +192,13 @@ def test_a_picture_round_trips_through_the_bucket_and_its_signed_url(pool, users
         assert saved.appearance_kind == "color"
         assert gateway.get_user(user_id=owner).avatar_theme == "plum"
         assert images.person_appearances([owner]) == {
-            owner: {"avatar_theme": "plum", "photo_url": None},
+            owner: {"avatar_theme": "plum", "photo_url": None, "photo_version": None},
         }
         assert httpx.get(images.url(subject), timeout=10).content == again.content
         gateway.update_user(owner, {"appearance_kind": "photo"})
-        assert images.person_appearances([owner])[owner]["photo_url"]
+        shown = images.person_appearances([owner])[owner]
+        assert shown["photo_url"]
+        assert shown["photo_version"] == hashlib.sha256(again.content).hexdigest()
 
         images.remove(subject)
         assert images.url(subject) is None

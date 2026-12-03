@@ -2947,7 +2947,9 @@ with the saved `avatar_theme`.
 `photo_version` names the photo that `photo_url` downloads. It changes only
 when the photo changes, never with the signature, and it is null exactly when
 `photo_url` is. A client that holds the photo for a version does not download
-it again; it never reads a version out of the URL.
+it again; it never reads a version out of the URL. `photo_version` is the
+SHA-256 of the photo's bytes. The photo's address is replaced in place, so a
+client holds a download only when its bytes hash to the version it asked for.
 
 ## `GET /me/usage`
 
@@ -9855,7 +9857,8 @@ person starts their space, every route below except POST `/space` answers 404
   Saved image responses include `image: {asset_id, width, height, source_url,
   rendered_url, rendered_version}`. `rendered_version` names the picture that
   `rendered_url` downloads: it changes only when the source or its crop changes,
-  never with the signature. `source_url` is nullable: it is signed only when the actor has
+  never with the signature. It is not a hash of the bytes: the stored address
+  names the version, and no other picture is ever stored there. `source_url` is nullable: it is signed only when the actor has
   current canonical `download` permission for this Business. Viewer receives null
   and no source signature is minted; the rendered avatar, dimensions and crop remain
   visible. Owner/Admin/Editor retain source access. These signed URLs last about an

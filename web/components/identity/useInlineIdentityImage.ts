@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { identityPictureData } from "@/lib/identity-picture-cache";
 
-/** Never send the signed storage URL to an image element. */
+/** Never send the signed storage URL to an image element. `version` is a person's `photo_version`. */
 export function useInlineIdentityImage(source?: string | null, version?: string | null): string | null {
   const inline = source?.startsWith("data:image/") ? source : null;
   const remote = inline ? null : source;
@@ -13,7 +13,7 @@ export function useInlineIdentityImage(source?: string | null, version?: string 
   useEffect(() => {
     if (!remote || !picture) return;
     let current = true;
-    identityPictureData(remote, version).then(data => {
+    identityPictureData(remote, version ? { name: version, proof: "content-hash" } : null).then(data => {
       if (current) setLoaded({ picture, data });
     }, () => {});
     return () => { current = false; };
