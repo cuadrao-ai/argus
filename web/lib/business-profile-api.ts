@@ -1,5 +1,5 @@
 import { identityPictureRequest } from "./identity-upload";
-import { imageDataUrl } from "./identity-image-data";
+import { identityPictureData } from "./identity-picture-cache";
 import { z } from "zod";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
@@ -11,7 +11,7 @@ import type { IdentityAppearance, IdentityCrop } from "./identity-appearance";
 
 const crop = z.object({ mode: z.enum(["fit", "fill"]), zoom: z.number().min(1).max(4), x: z.number().min(-1).max(1), y: z.number().min(-1).max(1) });
 const appearance = z.discriminatedUnion("kind", [z.object({ kind: z.literal("default") }), z.object({ kind: z.literal("avatar"), token: z.enum(["ocean", "ember", "gold", "slate", "teal", "indigo", "plum"]), mark: z.enum(["initials", "icon"]) }), z.object({ kind: z.literal("image"), asset_id: z.string(), crop })]);
-const image = z.object({ asset_id: z.string(), width: z.number(), height: z.number(), source_url: z.string().nullable(), rendered_url: z.string().nullable() });
+const image = z.object({ asset_id: z.string(), width: z.number(), height: z.number(), source_url: z.string().nullable(), rendered_url: z.string().nullable(), rendered_version: z.string().nullable().default(null) });
 const details = z.object({ address: z.string().default(""), province: z.string().default(""), municipality: z.string().default(""), email: z.string().default(""), phone: z.string().default(""), website: z.string().default(""), description: z.string().default("") });
 const locality = z.object({ code: z.string(), name: z.string() });
 const locationDirectory = z.object({
@@ -117,7 +117,7 @@ export async function publishBusinessAppearance(value: BusinessProfile,signal?:A
   if(value.appearance.kind==="image"&&value.image?.rendered_url){
     appearanceStates.set(target,"loading");for(const listener of listeners)listener();
     try{
-      const rendered=await imageDataUrl(value.image.rendered_url,signal);
+      const rendered=await identityPictureData(value.image.rendered_url,value.image.rendered_version,signal);
       signal?.throwIfAborted();requireBrowserAuthGeneration(generation);
       if(appearanceRevisions.get(target)!==value.revision)return;
       renderedImages.set(`${generation}:${value.image.asset_id}`,rendered);

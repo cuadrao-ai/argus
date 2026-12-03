@@ -10,7 +10,7 @@ import { profileAvatarName } from "@/lib/account-profile";
 export default function ProfileAvatar({ profile, className, style }: { profile: ApiUser | null; className: string; style: CSSProperties | undefined }) {
   const name = profileAvatarName(profile);
   const photo = activeProfilePhoto(profile);
-  if (photo || !name) return <Avatar key={photo} name={name} src={photo} theme={profile?.avatar_theme} size={56} />;
+  if (photo || !name) return <Avatar key={photo} name={name} src={photo} version={profile?.photo_version} theme={profile?.avatar_theme} size={56} />;
   return (
     <span aria-hidden="true" className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-[18px] font-bold ${className}`} style={style}>
       {initialsOf(name)}
