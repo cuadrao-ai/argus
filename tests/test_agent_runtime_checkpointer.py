@@ -1,18 +1,6 @@
 from __future__ import annotations
 
 from argus.agent_runtime.state.models import ConfirmationPayload, StrategySummary
-from argus.api import state as api_state
-
-
-def test_checkpoint_serializer_round_trips_plain_values() -> None:
-    serde = api_state.build_agent_runtime_checkpoint_serde()
-    payload = {"status": "ready", "count": 0, "note": None}
-
-    serialized = serde.dumps_typed(payload)
-    restored = serde.loads_typed(serialized)
-
-    assert serialized[0] == "msgpack"
-    assert restored == payload
 
 
 def test_confirmation_payload_preserves_validated_launch_payload() -> None:

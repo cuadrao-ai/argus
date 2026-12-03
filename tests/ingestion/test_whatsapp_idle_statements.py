@@ -158,7 +158,6 @@ def stub_api_dependencies(
     monkeypatch.setattr(app_setup, "validate_startup_configuration", Mock())
     monkeypatch.setattr(app_setup, "validate_hosted_openrouter_configuration", Mock())
     monkeypatch.setattr(state, "PERSISTENCE_MODE", "supabase")
-    monkeypatch.setattr(state, "CHECKPOINTER_MODE", "memory")
     monkeypatch.setattr(ingestion, "start_ingestion", whatsapp.start_whatsapp)
     monkeypatch.setattr(
         ingestion, "stop_ingestion", lambda app: whatsapp.configure_whatsapp(None)

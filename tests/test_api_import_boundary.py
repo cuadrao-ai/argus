@@ -68,7 +68,6 @@ def _run_import_probe() -> dict[str, Any]:
     env.update(
         {
             "CUADRAO_PERSISTENCE_MODE": "memory",
-            "CUADRAO_CHECKPOINTER_MODE": "memory",
             "ARGUS_DEV_MEMORY_FALLBACK": "true",
             "CUADRAO_MOCK_AUTH": "true",
             "ARGUS_BACKTEST_JOBS_SHADOW_ENABLED": "true",

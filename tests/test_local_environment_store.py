@@ -425,7 +425,7 @@ def test_qa_entrypoint_uses_selected_store_with_stub_processes(tmp_path, store):
     binary.mkdir()
     poetry = binary / "poetry"
     poetry.write_text(
-        '#!/bin/bash\nprintf "%s %s %s\\n" "$CUADRAO_PERSISTENCE_MODE" "$CUADRAO_CHECKPOINTER_MODE" "$CUADRAO_MOCK_AUTH" >> "$CAPTURE"\n'
+        '#!/bin/bash\nprintf "%s %s\\n" "$CUADRAO_PERSISTENCE_MODE" "$CUADRAO_MOCK_AUTH" >> "$CAPTURE"\n'
     )
     poetry.chmod(0o755)
     capture = root / "capture"
@@ -444,7 +444,7 @@ def test_qa_entrypoint_uses_selected_store_with_stub_processes(tmp_path, store):
     )
     assert result.returncode == 0, result.stderr
     assert capture.read_text().splitlines()
-    assert set(capture.read_text().splitlines()) == {"supabase postgres false"}
+    assert set(capture.read_text().splitlines()) == {"supabase false"}
 
 
 def test_stack_discovery_uses_resolver_and_explicit_manifest_defaults(
