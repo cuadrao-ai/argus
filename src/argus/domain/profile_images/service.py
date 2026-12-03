@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from loguru import logger
 
-from argus.domain.profile_images.appearance import PersonAppearance
+from argus.domain.profile_images.appearance import PersonAppearance, PersonPhoto
 from argus.domain.profile_images.images import (
     CENTERED_FILL,
     OUTPUT_MEDIA_TYPE,
@@ -29,6 +29,16 @@ from argus.domain.profile_images.store import Kind, ProfileImageStore, StoredIma
 
 URL_TTL_SECONDS = 3600
 _FOLDERS: dict[Kind, str] = {"person": "people", "business": "business"}
+
+
+@dataclass(frozen=True)
+class Picture:
+    """Where to download a picture now, and what names its content for good."""
+
+    #: Signed, so it differs on every read and expires.
+    url: str
+    #: The stored content hash: the same for as long as the picture is.
+    version: str
 
 
 @dataclass(frozen=True)
@@ -68,8 +78,8 @@ class ProfileImages:
     def objects(self) -> ProfileImageObjects:
         return self._objects
 
-    def urls(self, kind: Kind, ids: Sequence[str]) -> dict[str, str | None]:
-        """A signed URL per id, or None for a subject with no picture."""
+    def pictures(self, kind: Kind, ids: Sequence[str]) -> dict[str, Picture | None]:
+        """The picture per id, or None for a subject with none that can be served."""
 
         rows = self._store.get_many(kind, ids)
         subjects = {subject_id: Subject(kind, subject_id) for subject_id in rows}
@@ -77,7 +87,7 @@ class ProfileImages:
             [subject.path for subject in subjects.values()], self._ttl
         )
         return {
-            subject_id: _versioned(
+            subject_id: _picture(
                 signed.get(subjects[subject_id].path), rows[subject_id]
             )
             if subject_id in rows
@@ -89,17 +99,18 @@ class ProfileImages:
         choices = self._store.person_choices(ids)
         selected = [user_id for user_id, (kind, _) in choices.items() if kind == "photo"]
         try:
-            photos = self.urls("person", selected) if selected else {}
+            photos = self.pictures("person", selected) if selected else {}
         except ProfileImageStorageUnavailable as error:
             logger.warning("profile_image_urls_unavailable", kind="person", error=str(error))
             photos = {}
         return {
-            user_id: {"avatar_theme": theme, "photo_url": photos.get(user_id)}
+            user_id: {"avatar_theme": theme, **photo_fields(photos.get(user_id))}
             for user_id, (_, theme) in choices.items()
         }
 
     def url(self, subject: Subject) -> str | None:
-        return self.urls(subject.kind, [subject.id])[subject.id]
+        picture = self.pictures(subject.kind, [subject.id])[subject.id]
+        return picture.url if picture is not None else None
 
     def replace(
         self, subject: Subject, content: bytes, media_type: str, crop: Crop = CENTERED_FILL
@@ -134,9 +145,17 @@ class ProfileImages:
             self._objects.remove_identity(subject.id)
 
 
-def _versioned(url: str | None, row: StoredImage) -> str | None:
+def photo_fields(picture: Picture | None) -> PersonPhoto:
+    if picture is None:
+        return {"photo_url": None, "photo_version": None}
+    return {"photo_url": picture.url, "photo_version": picture.version}
+
+
+def _picture(url: str | None, row: StoredImage) -> Picture | None:
     # The path never changes, so the content hash makes a replaced picture a
     # new URL for every cache in between.
     if url is None:
         return None
-    return f"{url}{'&' if '?' in url else '?'}v={row.sha256[:12]}"
+    return Picture(
+        f"{url}{'&' if '?' in url else '?'}v={row.sha256[:12]}", row.sha256
+    )

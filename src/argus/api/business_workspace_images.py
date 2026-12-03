@@ -62,6 +62,10 @@ class WorkspaceImageLinks(BaseModel):
     height: int
     source_url: str | None = None
     rendered_url: str | None = None
+    rendered_version: str | None = Field(
+        default=None,
+        description="Names the picture `rendered_url` downloads: it changes only when the source or its crop does, never with the signature. Null exactly when `rendered_url` is.",
+    )
 
 
 class BusinessProfile(WorkspaceSnapshot):
@@ -80,7 +84,8 @@ def _links(
 ) -> WorkspaceImageLinks:
     images = require_profile_images(request)
     paths = [asset.source_path] if include_source else []
-    render_path = asset.render_path(appearance.crop) if appearance is not None else None
+    crop = appearance.crop if appearance is not None else None
+    render_path = asset.render_path(crop) if crop is not None else None
     if render_path is not None:
         paths.append(render_path)
     urls = images.objects.signed_urls(paths, 3600)
@@ -92,6 +97,7 @@ def _links(
         height=asset.height,
         source_url=urls.get(asset.source_path),
         rendered_url=urls.get(render_path) if render_path is not None else None,
+        rendered_version=asset.render_version(crop) if crop is not None else None,
     )
 
 

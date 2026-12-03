@@ -2934,7 +2934,8 @@ Retrieve the current authenticated user profile and preferences.
     "created_at": "timestamp",
     "updated_at": "timestamp"
   },
-  "photo_url": "https://.../object/sign/profile-images/people/<id>/256.webp?token=...&v=..."
+  "photo_url": "https://.../object/sign/profile-images/people/<id>/256.webp?token=...&v=...",
+  "photo_version": "<sha256 of the stored photo>"
 }
 ```
 
@@ -2943,6 +2944,10 @@ Retrieve the current authenticated user profile and preferences.
 color is selected, or null without one. Re-read `/me` for a fresh URL, valid
 for about an hour. If the selected photo cannot be served, show initials
 with the saved `avatar_theme`.
+`photo_version` names the photo that `photo_url` downloads. It changes only
+when the photo changes, never with the signature, and it is null exactly when
+`photo_url` is. A client that holds the photo for a version does not download
+it again; it never reads a version out of the URL.
 
 ## `GET /me/usage`
 
@@ -9209,7 +9214,7 @@ changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|nul
 `id` is an opaque, stable string per row. `occurred_at` is the row's server
 timestamp.
 
-`actor` is `{display_name, email, shown_as, kind, id, membership, avatar_theme, photo_url}`, or `null` when the
+`actor` is `{display_name, email, shown_as, kind, id, membership, avatar_theme, photo_url, photo_version}`, or `null` when the
 source recorded no actor at all, or names an account with no profile and no
 departure record (the client shows "Actor no registrado"; no row says who when
 the record does not). Every row names its person live for the reader, as the
@@ -9228,7 +9233,9 @@ grant history exists (the extractor, an erased account).
 live, seen-grant rule as the access list (the viewer also sees their own).
 The actor's `avatar_theme` comes through the same rule. The photo URL is
 `null` when the rule does not allow it, the person selected color, or no
-photo can be served. Automated and erased actors have no person appearance.
+photo can be served. `photo_version` names the photo as it does on `GET /me`
+and is null exactly when `photo_url` is. Automated and erased actors have no
+person appearance.
 
 `action` is a closed enum of the ledger's own action names (`review_draft`,
 `approve_expense`, `approve_income`, `approve_refund`, `capture_note`,
@@ -9840,13 +9847,15 @@ person starts their space, every route below except POST `/space` answers 404
   revision, asset and crop replays it, so a client that lost the reply can
   finish from the asset the profile shows.
   With both parameters omitted, the endpoint only stages the asset and answers
-  `{asset_id, width, height, source_url, rendered_url: null}`. A profile PATCH may
+  `{asset_id, width, height, source_url, rendered_url: null, rendered_version: null}`. A profile PATCH may
   reference an existing asset to change its crop; a foreign asset answers
   404 `business_image_not_found`. The server validates file bytes (413 size, 415
   media type, 422 invalid image or crop), strips metadata, and preserves an
   uncropped source up to 1280 px per side for later edits.
   Saved image responses include `image: {asset_id, width, height, source_url,
-  rendered_url}`. `source_url` is nullable: it is signed only when the actor has
+  rendered_url, rendered_version}`. `rendered_version` names the picture that
+  `rendered_url` downloads: it changes only when the source or its crop changes,
+  never with the signature. `source_url` is nullable: it is signed only when the actor has
   current canonical `download` permission for this Business. Viewer receives null
   and no source signature is minted; the rendered avatar, dimensions and crop remain
   visible. Owner/Admin/Editor retain source access. These signed URLs last about an

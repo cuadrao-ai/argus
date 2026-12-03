@@ -35,6 +35,7 @@ from argus.domain.profile_images.objects import (
     InMemoryProfileImageObjects,
     SupabaseProfileImageObjects,
 )
+from argus.domain.profile_images.service import Picture
 from argus.domain.profile_images.store import (
     InMemoryProfileImageStore,
     Kind,
@@ -118,20 +119,29 @@ def stop_profile_images(app: object) -> None:
     configure_profile_images(None)
 
 
-def picture_urls(
+def pictures(
     kind: Kind, ids: Sequence[str], *, connection: Connection | None = None
-) -> dict[str, str | None]:
-    """A signed URL per id, or None: for a subject with no picture, and for
+) -> dict[str, Picture | None]:
+    """The picture per id, or None: for a subject with no picture, and for
     every subject while the service or its Storage is away."""
 
     images = profile_images(connection)
     if images is None:
         return dict.fromkeys(ids)
     try:
-        return images.urls(kind, ids)
+        return images.pictures(kind, ids)
     except ProfileImageStorageUnavailable as error:
         logger.warning("profile_image_urls_unavailable", kind=kind, error=str(error))
         return dict.fromkeys(ids)
+
+
+def picture_urls(
+    kind: Kind, ids: Sequence[str], *, connection: Connection | None = None
+) -> dict[str, str | None]:
+    return {
+        subject_id: picture.url if picture is not None else None
+        for subject_id, picture in pictures(kind, ids, connection=connection).items()
+    }
 
 
 def person_appearances(

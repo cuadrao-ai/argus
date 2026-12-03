@@ -8,7 +8,7 @@ from argus.domain.profile_images import ProfileImages, person
 from argus.domain.profile_images.objects import InMemoryProfileImageObjects
 from argus.domain.profile_images.store import InMemoryProfileImageStore
 
-from tests.profile_images.pictures import png
+from tests.profile_images.pictures import png, webp
 
 ALICE = "11111111-1111-1111-1111-111111111111"
 
@@ -16,6 +16,17 @@ ALICE = "11111111-1111-1111-1111-111111111111"
 class _StoreDown(InMemoryProfileImageStore):
     def save(self, kind, subject_id, sha256):  # noqa: ANN001, ANN201
         raise ConnectionError("row store down")
+
+
+class _RotatingSignatures(InMemoryProfileImageObjects):
+    signed = 0
+
+    def signed_urls(self, paths, expires_in):  # noqa: ANN001, ANN201
+        self.signed += 1
+        return {
+            path: f"https://storage.example.test/{path}?token={self.signed}"
+            for path in paths
+        }
 
 
 class _BucketDown(InMemoryProfileImageObjects):
@@ -41,3 +52,20 @@ def test_a_failed_object_removal_still_forgets_the_row() -> None:
         images.remove(person(ALICE))
     assert images.url(person(ALICE)) is None
     assert set(objects.objects) == {person(ALICE).path}
+
+
+def test_the_version_outlives_the_signature_and_moves_only_with_the_picture() -> None:
+    images = ProfileImages(InMemoryProfileImageStore(), _RotatingSignatures())
+
+    def picture():  # noqa: ANN202
+        return images.pictures("person", [ALICE])[ALICE]
+
+    assert picture() is None
+    images.replace(person(ALICE), png(), "image/png")
+    first, again = picture(), picture()
+    assert first.url != again.url
+    assert first.version == again.version
+    images.replace(person(ALICE), png(), "image/png")
+    assert picture().version == first.version
+    images.replace(person(ALICE), webp(64, 64), "image/webp")
+    assert picture().version != first.version
