@@ -7,9 +7,13 @@ from __future__ import annotations
 import re
 
 import pytest
+from argus.domain.ingestion.documents.jobs import PreparationJobs
+from argus.domain.ingestion.documents.service import DocumentServiceError
 from loguru import logger
 
+from scripts.ops import tap_to_ready_report as tap
 from tests.business.test_business_api import Owner, alice  # noqa: F401
+from tests.document_reads_support import leave_reads_waiting
 
 TIMING = ("status", "duration_ms", "auth_ms", "db_wait_ms", "db_connect_ms", "db_query_ms", "db_queries")
 FIELDS = {"connection_id", "duplicate", "queued", *TIMING}
@@ -42,7 +46,8 @@ def test_an_upload_and_its_duplicate_each_log_one_saved_line(
     assert again.json()["id"] == receipt
 
     saved = _named(events, "document_saved")
-    assert [record["extra"]["duplicate"] for record in saved] == [False, True]
+    flags = [(record["extra"]["duplicate"], record["extra"]["queued"]) for record in saved]
+    assert flags == [(False, True), (True, False)]
     uploads = [
         record["message"]
         for record in _named(events, "request")
@@ -54,8 +59,57 @@ def test_an_upload_and_its_duplicate_each_log_one_saved_line(
         logged = record["extra"]
         assert set(logged) == FIELDS
         assert logged["connection_id"] == receipt
-        assert logged["queued"] is not None
         assert {name: logged[name] for name in TIMING} == _request_timing(request_line)
         for field, value in logged.items():
             assert f"{field}={value}" in record["message"], "the host shows only the message"
         assert "recibo" not in record["message"] and "ferret" not in record["message"]
+
+
+def _waiting(events: list[dict]) -> str:
+    logged = [
+        {"message": record["message"], "timestamp": record["time"].isoformat()}
+        for record in events
+    ]
+    return tap.report(logged).splitlines()[2]
+
+
+def test_a_queued_upload_and_its_duplicate_wait_for_one_read(
+    alice: Owner,  # noqa: F811
+    events: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    leave_reads_waiting(monkeypatch)
+    first = alice.upload()
+    again = alice.upload()
+    assert first.status_code == again.status_code == 200, again.text
+    assert first.json()["status"] == again.json()["status"] == "queued"
+
+    saved = _named(events, "document_saved")
+    flags = [(record["extra"]["duplicate"], record["extra"]["queued"]) for record in saved]
+    assert flags == [(False, True), (True, False)]
+    assert _waiting(events).startswith("waiting 1:")
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [DocumentServiceError("business_preparation_unavailable"), RuntimeError("down")],
+    ids=["refused", "failed"],
+)
+def test_an_upload_whose_read_could_not_start_is_not_waiting(
+    alice: Owner,  # noqa: F811
+    events: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: Exception,
+) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        raise refusal
+
+    monkeypatch.setattr(PreparationJobs, "start", refuse)
+    uploaded = alice.upload()
+    assert uploaded.status_code >= 400
+
+    [saved] = _named(events, "document_saved")
+    assert saved["extra"]["status"] == uploaded.status_code
+    assert (saved["extra"]["duplicate"], saved["extra"]["queued"]) == (False, False)
+    assert "queued=False" in saved["message"]
+    assert _waiting(events).startswith("waiting 0:")

@@ -109,6 +109,7 @@ from argus.api.documents import (
     dispatch_preparation,
     document_filename,
     document_problem,
+    queued_after_dispatch,
     read_document_upload,
 )
 from argus.api.email_intake import (
@@ -947,19 +948,25 @@ async def upload_receipt(
             on_capture=upload_recorder(context, request),
             document_type=chosen_type,
         )
-        follow_request_line(
-            request,
-            "document_saved",
-            connection_id=receipt.id,
-            duplicate=receipt.replayed,
-            queued=receipt.status == "queued",
-        )
-        if receipt.status == "queued":
-            await dispatch_preparation(
-                context.service.documents,
-                context.scope.person_id,
-                receipt.id,
-                scope=context.scope.owner,
+        try:
+            if receipt.status == "queued":
+                await dispatch_preparation(
+                    context.service.documents,
+                    context.scope.person_id,
+                    receipt.id,
+                    scope=context.scope.owner,
+                )
+        finally:
+            follow_request_line(
+                request,
+                "document_saved",
+                connection_id=receipt.id,
+                duplicate=receipt.replayed,
+                queued=not receipt.replayed
+                and receipt.status == "queued"
+                and await queued_after_dispatch(
+                    context.service.documents, context.scope.person_id, receipt.id
+                ),
             )
     except Exception as error:
         failure = _problem(request, error)
