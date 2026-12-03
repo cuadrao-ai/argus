@@ -48,6 +48,7 @@ def log_read(
         "finish_reason": receipts[-1].get("finish_reason") if receipts else None,
         "prompt_tokens": _total([calls.get("prompt_tokens") for calls in usage]),
         "completion_tokens": _total([calls.get("completion_tokens") for calls in usage]),
+        "reasoning_tokens": _total([calls.get("reasoning_tokens") for calls in usage]),
         "cost_usd": _total([receipt.get("usage_cost_usd") for receipt in receipts]),
         "duration_ms": duration_ms,
         **({} if code is None else {"retry_in_s": retry_in_s}),

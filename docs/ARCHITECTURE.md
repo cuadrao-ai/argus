@@ -576,6 +576,18 @@ order. Each step has one owning file.
    to ITBIS or Impuesto. The supplier RNC and the buyer RNC are separate
    fields. A read is complete when each fiscal field is found or is not
    printed.
+   The model is the one `CUADRAO_VISION_MODEL` names. The `document_extraction`
+   profile in `src/argus/llm/openrouter_tasks.py` owns the reasoning effort,
+   which is `low`. The request builder in `src/argus/llm/openrouter.py` sends
+   the effort that the profile declares, for every model. The output cap counts
+   reasoning tokens, so a read that reasons at length runs out of room for its
+   answer (#2660). When the provider reports the count, the `token_usage` of
+   the read's `OpenRouter route receipt` log line carries `reasoning_tokens`.
+   When the provider refuses a request that has a reasoning object with HTTP
+   400, `src/argus/llm/openrouter_transport.py` sends it once more without that
+   object and logs `openrouter_resent_without_reasoning` with the task and the
+   model. The scorecard of `scripts/documents/scoped_measurement.py` records
+   the effort that the profile declares.
 4. **The values are merged.** `fill_from_qr` in `dgii_qr.py` does the merge,
    and `src/argus/domain/business/actions/mutations.py` calls it. A QR value
    replaces a reader value. A value that a person gave replaces both and is
@@ -669,7 +681,7 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   answer came back whole, `document_read_failed` when the failure ended the
   read, and `document_take_failed` when the take failed and the queue takes
   the read again. All three carry the document id, the finish reason of the
-  last provider call, the prompt and completion tokens, the cost in US dollars
+  last provider call, the prompt, completion and reasoning tokens, the cost in US dollars
   and the duration. The numbers come from the route receipts of the take,
   which also record each call's `finish_reason`. The two failures also carry
   `retry_in_s`: the seconds until the next take, or none when the read ended.

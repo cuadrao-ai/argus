@@ -9,6 +9,11 @@ routing module past its modularity budget.
 
 from __future__ import annotations
 
+_DETAIL_COUNTS = {
+    "prompt_tokens_details": ("cached_tokens", "cache_write_tokens"),
+    "completion_tokens_details": ("reasoning_tokens",),
+}
+
 
 def openrouter_token_usage_from_payload(data: dict[str, object]) -> dict[str, int] | None:
     usage = data.get("usage")
@@ -65,8 +70,8 @@ def normalize_openrouter_token_usage(
     for key, raw in value.items():
         if not isinstance(key, str) or isinstance(raw, bool):
             continue
-        if key == "prompt_tokens_details" and isinstance(raw, dict):
-            for detail_key in ("cached_tokens", "cache_write_tokens"):
+        if key in _DETAIL_COUNTS and isinstance(raw, dict):
+            for detail_key in _DETAIL_COUNTS[key]:
                 detail_value = raw.get(detail_key)
                 if isinstance(detail_value, bool):
                     continue

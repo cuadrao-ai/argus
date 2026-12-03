@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import Literal
 
 import httpx
+from loguru import logger
 
 from argus.llm import openrouter_model_env as model_policy
 from argus.llm.openrouter_request_policy import guard_openrouter_request as _guard_request
@@ -82,7 +83,7 @@ async def _post_openrouter_json_schema(
             raise
         if (permit := reserve_attempt(*retry_attempt)) is None:
             return None
-        fallback_payload = {key: value for key, value in payload.items() if key != "reasoning"}
+        fallback_payload = _without_reasoning(payload, retry_attempt[0])
         response = await client.post(
             "https://openrouter.ai/api/v1/chat/completions", headers=_openrouter_headers(api_key),
             json=_guard_request(retry_attempt[0], fallback_payload),
@@ -112,7 +113,7 @@ def _post_openrouter_json_schema_sync(
             raise
         if (permit := reserve_attempt(*retry_attempt)) is None:
             return None
-        fallback_payload = {key: value for key, value in payload.items() if key != "reasoning"}
+        fallback_payload = _without_reasoning(payload, retry_attempt[0])
         response = client.post(
             "https://openrouter.ai/api/v1/chat/completions", headers=_openrouter_headers(api_key),
             json=_guard_request(retry_attempt[0], fallback_payload),
@@ -121,6 +122,17 @@ def _post_openrouter_json_schema_sync(
         check_retention_response(response, str(payload["model"]))
         response.raise_for_status()
     return response
+
+
+def _without_reasoning(payload: dict[str, object], task: OpenRouterTask) -> dict[str, object]:
+    """The request to resend after a 400: the same request minus its reasoning
+    object. It logs, since it patches around the provider refusing a request."""
+    model = str(payload["model"])
+    logger.bind(task=task, model=model, status=400).warning(
+        f"openrouter_resent_without_reasoning task={task} model={model} status=400"
+    )
+    return {key: value for key, value in payload.items() if key != "reasoning"}
+
 
 def _openrouter_headers(api_key: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}

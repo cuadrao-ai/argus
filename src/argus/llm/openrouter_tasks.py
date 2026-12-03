@@ -59,6 +59,7 @@ OPENROUTER_PROFILES: dict[OpenRouterTask, OpenRouterProfile] = {
         max_tokens=_DOCUMENT_MAX_TOKENS,
         timeout_seconds=_DOCUMENT_TIMEOUT_SECONDS,
         max_retries=0,
+        reasoning_effort="low",
     ),
     "interpretation": OpenRouterProfile(
         "interpretation",

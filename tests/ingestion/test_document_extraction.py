@@ -261,7 +261,12 @@ async def test_single_private_provider_attempt_preserves_usage(
                         },
                     }
                 ],
-                "usage": {"cost": 0.002, "prompt_tokens": 31, "completion_tokens": 25},
+                "usage": {
+                    "cost": 0.002,
+                    "prompt_tokens": 31,
+                    "completion_tokens": 25,
+                    "completion_tokens_details": {"reasoning_tokens": 7},
+                },
             },
         )
     )
@@ -304,9 +309,14 @@ async def test_single_private_provider_attempt_preserves_usage(
         assert "max_tokens" not in payload and "temperature" not in payload
     else:
         assert "max_tokens" in payload
-    assert "reasoning" not in payload
+    assert payload["reasoning"] == {"effort": "low"}
     assert payload["messages"][1]["content"][2]["type"] == "image_url"
     assert metadata["route_receipts"][0]["usage_cost_usd"] == 0.002
+    assert metadata["route_receipts"][0]["token_usage"] == {
+        "prompt_tokens": 31,
+        "completion_tokens": 25,
+        "reasoning_tokens": 7,
+    }
     assert "private-name" not in json.dumps(metadata)
 
 

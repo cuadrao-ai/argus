@@ -10,6 +10,7 @@ from argus.llm.openrouter import (
     end_openrouter_route_receipt_capture,
     record_openrouter_route_receipt,
 )
+from argus.llm.openrouter_usage import openrouter_token_usage_from_payload
 from loguru import logger
 
 
@@ -59,6 +60,37 @@ def test_route_receipt_is_diagnosable_in_default_rendered_log(
         "usage_cost_usd": 0.001,
         "context_packet_ids": [],
     }
+
+
+def _logged_token_usage(usage: dict[str, object]) -> dict[str, int]:
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(str(message)), level="INFO")
+    try:
+        record_openrouter_route_receipt(
+            task="document_extraction",
+            model_name="test/vision",
+            mode="json_schema",
+            schema_name="document_observations",
+            latency_ms=4800,
+            outcome="succeeded",
+            token_usage=openrouter_token_usage_from_payload({"usage": usage}),
+        )
+    finally:
+        logger.remove(sink)
+    line, = lines
+    return json.loads(line.split("OpenRouter route receipt ", 1)[1])["token_usage"]
+
+
+def test_read_log_line_carries_reasoning_tokens_the_provider_reports() -> None:
+    counted = {"prompt_tokens": 2900, "completion_tokens": 737}
+    assert _logged_token_usage(
+        counted | {"completion_tokens_details": {"reasoning_tokens": 65}}
+    ) == counted | {"reasoning_tokens": 65}
+    assert _logged_token_usage(
+        counted | {"completion_tokens_details": {"reasoning_tokens": 0}}
+    ) == counted | {"reasoning_tokens": 0}
+    assert _logged_token_usage(counted) == counted
+    assert _logged_token_usage(counted | {"completion_tokens_details": {}}) == counted
 
 
 def test_route_receipt_escapes_newlines_and_does_not_dump_bound_context() -> None:

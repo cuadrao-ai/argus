@@ -1,4 +1,5 @@
 import ast
+import dataclasses
 import hashlib
 import json
 import subprocess
@@ -7,7 +8,9 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx
+import pytest
 from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
+from argus.llm.openrouter_tasks import OPENROUTER_PROFILES
 
 from scripts.documents.scoped_measurement import (
     CONTEXT_TOKENS,
@@ -245,6 +248,7 @@ def test_fourth_request_is_refused_and_a_second_run_does_not_repeat_it(
         "max_tokens": 16000,
         "timeout_seconds": 180,
         "max_retries": 0,
+        "reasoning_effort": "low",
     }
     assert scorecard["privacy"] == {
         "require_parameters": True,
@@ -278,6 +282,33 @@ def test_fourth_request_is_refused_and_a_second_run_does_not_repeat_it(
     assert received == ["a", "b", "c"]
     assert priced == ["fixture-model"]
     assert output.read_bytes() == saved
+
+
+@pytest.mark.parametrize("effort", ["medium", "high"])
+def test_scorecard_records_the_reasoning_effort_the_profile_declares(
+    tmp_path, monkeypatch, effort
+):
+    monkeypatch.setitem(
+        OPENROUTER_PROFILES,
+        "document_extraction",
+        dataclasses.replace(
+            OPENROUTER_PROFILES["document_extraction"], reasoning_effort=effort
+        ),
+    )
+    root, evidence = _layout(tmp_path)
+
+    _, output = _run(
+        monkeypatch,
+        root,
+        evidence,
+        _manifest(root, [_entry(root, "a", b"a")]),
+        "scorecard.json",
+        lambda fixture, model: _batch("0.01"),
+        lambda model: [{"pricing": {"prompt": _rate("0.02"), "completion": "0"}}],
+    )
+
+    profile = json.loads(output.read_text(encoding="utf-8"))["profile"]
+    assert profile["reasoning_effort"] == effort
 
 
 def test_provider_failure_is_not_retried(tmp_path, monkeypatch, capsys):

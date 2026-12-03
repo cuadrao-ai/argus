@@ -3,7 +3,12 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from argus.llm.openrouter import _post_openrouter_json_schema, openrouter_profile_for_task
+from argus.domain.ingestion.documents.models import ExtractionResult
+from argus.llm.openrouter import (
+    _post_openrouter_json_schema,
+    openrouter_profile_for_task,
+    openrouter_schema_payload,
+)
 
 from scripts.documents.budget import BenchmarkBudget, price_envelope
 
@@ -23,9 +28,11 @@ def endpoint():
 
 @pytest.fixture
 def payload():
+    profile = openrouter_profile_for_task("document_extraction")
     return dict(
         model="fixture-model",
-        max_tokens=openrouter_profile_for_task("document_extraction").max_tokens,
+        max_tokens=profile.max_tokens,
+        reasoning={"effort": profile.reasoning_effort},
         messages=[],
         response_format={"type": "json_schema"},
         provider=dict(
@@ -263,6 +270,36 @@ async def test_two_tiered_calls_fit_remaining_cap_without_extra_attempt(
     assert envelope.evidence()["reserved_input_usd_per_token"] == "0.0000012"
     with pytest.raises(ValueError, match="run_exceeds_cap"):
         BenchmarkBudget(envelope, Decimal("2") - prior, 2)
+
+
+@pytest.mark.asyncio
+async def test_only_the_reader_request_is_dispatched(endpoint):
+    reader = openrouter_schema_payload(
+        model="fixture-model",
+        messages=[],
+        schema_model=ExtractionResult,
+        schema_name="document_observations",
+        profile=openrouter_profile_for_task("document_extraction"),
+    )
+    budget = BenchmarkBudget(price_envelope("fixture-model", [endpoint]), Decimal("2"), 6)
+    requests = []
+
+    def transport(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        with budget.attempt("reader", lambda: None):
+            await post(client, reader)
+        other = [
+            reader | {"reasoning": {"effort": "high"}},
+            {key: value for key, value in reader.items() if key != "reasoning"},
+        ]
+        for index, request in enumerate(other):
+            with budget.attempt(str(index), lambda: None):
+                with pytest.raises(ValueError, match="unexpected_benchmark_request"):
+                    await post(client, request)
+    assert [request["reasoning"] for request in requests] == [reader["reasoning"]]
 
 
 @pytest.mark.asyncio

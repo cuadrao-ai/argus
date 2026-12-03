@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -181,6 +182,67 @@ def test_judge_request_model_parameters(model, temperature, reasoning):
     )
     assert ("temperature" in payload) is temperature
     assert payload["reasoning"] == reasoning
+
+
+_READER_MODEL = "google/gemini-3.8-flash"
+_TASK_REASONING_EFFORT = {
+    "document_extraction": "low",
+    "interpretation": "medium",
+    "interpretation_repair": "none",
+    "asset_mention_preflight": "none",
+    "field_fidelity": "none",
+    "capability_conflict": "medium",
+    "clarification": "none",
+    "chat_composer": "none",
+    "result_summary": "none",
+    "name_suggestion": "none",
+    "discovery_extraction": "none",
+    "discovery_voicing": "none",
+    "discovery_model_knowledge": "none",
+    "knowledge_route": "none",
+    "knowledge_voicing": "none",
+    "memory_sensitivity": "none",
+}
+
+
+def _payload_for(task: str, model: str = _READER_MODEL) -> dict[str, object]:
+    return openrouter._json_schema_payload(
+        model=model,
+        messages=[{"role": "user", "content": "probe"}],
+        schema_model=ExtractionResult
+        if task == "document_extraction"
+        else CompleteWireResult,
+        schema_name="probe",
+        profile=openrouter_profile_for_task(task),
+    )
+
+
+def test_every_task_has_a_stated_reasoning_effort():
+    assert set(_TASK_REASONING_EFFORT) == set(openrouter.OPENROUTER_TASK_MODEL_TIERS)
+
+
+@pytest.mark.parametrize("task", _TASK_REASONING_EFFORT)
+def test_each_task_sends_its_own_reasoning_effort(task):
+    """The reader sends effort low, the request the #2660 eval measured. Every
+    other task sends what it sent before."""
+
+    assert _payload_for(task)["reasoning"] == {"effort": _TASK_REASONING_EFFORT[task]}
+
+
+@pytest.mark.parametrize("model", [_READER_MODEL, "openai/gpt-6-luna", "test/vision"])
+def test_document_request_sends_the_effort_its_profile_declares(monkeypatch, model):
+    declared = openrouter_profile_for_task("document_extraction")
+    assert _payload_for("document_extraction", model)["reasoning"] == {
+        "effort": declared.reasoning_effort
+    }
+    monkeypatch.setitem(
+        openrouter.OPENROUTER_PROFILES,
+        "document_extraction",
+        replace(declared, reasoning_effort="medium"),
+    )
+    assert _payload_for("document_extraction", model)["reasoning"] == {
+        "effort": "medium"
+    }
 
 
 @pytest.mark.parametrize("sync", [False, True])
