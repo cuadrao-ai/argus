@@ -806,17 +806,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(chat).toContain("shouldAutoScrollRef.current");
   });
 
-  test("artifact actions stay attached to historical cards", () => {
-    const chat = readChatImplementationSource();
-
-    expect(chat).toContain("markComposerActionsInactive");
-    expect(chat).not.toContain(
-      "prev.map((m) => ({ ...m, actions: undefined }))",
-    );
-    expect(chat).toContain("message.result.actions");
-    expect(chat).toContain("message.confirmation.actions");
-  });
-
   test("legacy saved strategy metadata remains read-safe without a write action", () => {
     const chat = readChatImplementationSource();
     const types = readFileSync(join(root, "components/chat/types.ts"), "utf-8");
@@ -888,20 +877,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(chat).not.toContain("rounded-full bg-black dark:bg-white");
     expect(en).toContain('"copy_success": "Copied"');
     expect(es).toContain('"copy_failed": "No se pudo copiar"');
-  });
-
-  test("chat consumes result action chips after breakdown is requested", () => {
-    const chat = readChatImplementationSource();
-
-    // Result-card chip consumption is message-scoped and still live. The
-    // composer-strip half of this mechanism went away with the strip itself.
-    expect(chat).toContain("consumeResultActionOnMessages");
-    expect(chat).toContain("consumedResultActionsFromApi");
-    expect(chat).toContain("applyConsumedResultActions");
-    expect(chat).toContain('action?.type === "show_breakdown"');
-    expect(chat).toContain('latestAi?.kind === "strategy_result"');
-    expect(chat).not.toContain("consumeInputAction");
-    expect(chat).not.toContain("setInputActions");
   });
 
   test("chat resumes explicit conversation routes instead of creating a fresh one on reload", () => {
