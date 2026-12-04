@@ -30,6 +30,8 @@ class ActionTransaction:
     connection: Connection
     authorization: Authorization
     imports: _PostgresTx
+    #: The database refuses writes and row locks in it: it shares the owner lock.
+    read_only: bool = False
 
     @property
     def context(self) -> ActionContext:
@@ -124,7 +126,10 @@ def reading(
     with authority.pool.connection() as connection, connection.transaction():
         lock_owner(connection, context.owner_id, read_only=True)
         yield ActionTransaction(
-            connection, live, _PostgresTx(connection, context.owner_id, context.scope)
+            connection,
+            live,
+            _PostgresTx(connection, context.owner_id, context.scope),
+            read_only=True,
         )
 
 

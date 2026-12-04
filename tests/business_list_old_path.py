@@ -112,7 +112,7 @@ def _email_connection_standing(
                 return "new"
             sender = cursor.execute(
                 "select status from public.business_email_senders where space_id=%s"
-                " and kind='address' and value=%s for share",
+                " and kind='address' and value=%s",
                 (space_id, bare_address(delivery["sender"])),
             ).fetchone()
             standing = sender["status"] if sender else "new"

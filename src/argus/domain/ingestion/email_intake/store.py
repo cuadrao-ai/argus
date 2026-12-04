@@ -736,11 +736,18 @@ def email_connection_standing(
 
 
 def email_connection_standings(
-    connection: Connection, space_id: str, connection_ids: Sequence[str]
+    connection: Connection,
+    space_id: str,
+    connection_ids: Sequence[str],
+    *,
+    hold: bool = True,
 ) -> dict[str, str | None]:
     """The sender standing of each document: None for a web upload or a
     document no email brought, "new" for an email nobody may read yet, else
-    the first sender refusal, else "authorized"."""
+    the first sender refusal, else "authorized". ``hold`` keeps each sender
+    rule read as it is until the transaction ends, so a write that decides on
+    a standing commits before the sender can change. A read that decides
+    nothing passes False: a read-only transaction cannot lock rows."""
 
     canonical = {connection_id: str(UUID(connection_id)) for connection_id in connection_ids}
     asked = list(dict.fromkeys(canonical.values()))
@@ -795,7 +802,8 @@ def email_connection_standings(
         if addresses:
             for row in cursor.execute(
                 "select value,status from public.business_email_senders where space_id=%s"
-                " and kind='address' and value=any(%s) for share",
+                " and kind='address' and value=any(%s)"
+                + (" for share" if hold else ""),
                 (space_id, addresses),
             ).fetchall():
                 senders[row["value"]] = row["status"]
@@ -833,10 +841,15 @@ def email_draft_standing(
 
 
 def email_draft_standings(
-    connection: Connection, space_id: str, draft_ids: Sequence[str]
+    connection: Connection,
+    space_id: str,
+    draft_ids: Sequence[str],
+    *,
+    hold: bool = True,
 ) -> dict[str, str | None]:
     """The sender standing of everything each draft was built from: the first
-    that is not authorized, else authorized, else None when no email brought it."""
+    that is not authorized, else authorized, else None when no email brought it.
+    ``hold`` is ``email_connection_standings``'s."""
 
     if not draft_ids:
         return {}
@@ -850,7 +863,7 @@ def email_draft_standings(
             (list(draft_ids), space_id),
         ).fetchall()
     standings = email_connection_standings(
-        connection, space_id, [row["connection_id"] for row in rows]
+        connection, space_id, [row["connection_id"] for row in rows], hold=hold
     )
     sources: dict[str, list[str | None]] = {}
     for row in rows:
