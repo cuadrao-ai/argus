@@ -6,14 +6,19 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
+from argus.domain.business.amount_inheritance import inherit_amounts
 from argus.domain.business.contracts.actions import ReviewDraft
 from argus.domain.business.contracts.dgii import (
     PurchaseDeclaration,
     PurchaseReview,
 )
-from argus.domain.business.contracts.facts import BusinessFactPatch, Unknown
+from argus.domain.business.contracts.facts import (
+    BusinessFactPatch,
+    BusinessFacts,
+    Unknown,
+)
 from argus.domain.business.dgii_line import reason
-from argus.domain.business.purchase_review import apply_purchase, derived_amount
+from argus.domain.business.purchase_review import apply_purchase, side_amounts
 from argus.domain.business.rnc_registry import (
     DGII_RNC_LOOKUP,
     RncRecord,
@@ -22,6 +27,7 @@ from argus.domain.business.rnc_registry import (
 )
 from pydantic import ValidationError
 
+from tests.business.split_cases import following, receipt
 from tests.dgii.test_packet import packet, practice_records
 
 VALID = "138888002"
@@ -380,25 +386,6 @@ class TestReviewChecklist:
         with pytest.raises(ValidationError):
             ReviewDraft.model_validate({"version": 1, "purchase": {"category": "99"}})
 
-    def test_a_confirmed_service_type_fills_the_services_amount(self):
-        declared = derived_amount(
-            apply_purchase(None, PurchaseReview(category="02")), "1000.00", None
-        )
-        assert declared.services_amount == "1000.00"
-        assert declared.goods_amount is None
-        assert declared.category_suggested is False
-
-    def test_a_suggested_type_does_not_fill_the_split(self):
-        declared = derived_amount(
-            apply_purchase(None, PurchaseReview(category="09", category_suggested=True)),
-            "1000.00",
-            None,
-        )
-        assert declared.category == "09"
-        assert declared.category_suggested is True
-        assert declared.goods_amount is None
-        assert declared.services_amount is None
-
     def test_a_confirmed_type_fills_the_base_after_taxes_and_keeps_cents(self):
         current = purchase().declaration.model_copy(
             update={
@@ -410,7 +397,8 @@ class TestReviewChecklist:
                 "legal_tip": "0.25",
             }
         )
-        declared = derived_amount(
+        declared = inherit_amounts(
+            receipt("1180.55", "180.10"),
             apply_purchase(
                 current,
                 PurchaseReview(
@@ -422,8 +410,8 @@ class TestReviewChecklist:
                     income_withheld="10.15",
                 ),
             ),
-            "1180.55",
-            "180.10",
+            ("paid_on", "itbis"),
+            following("goods"),
         )
         assert declared.goods_amount == "996.90"
         assert declared.services_amount is None
@@ -434,23 +422,18 @@ class TestReviewChecklist:
         assert declared.income_withheld == "10.15"
 
     @pytest.mark.parametrize(
-        ("category", "amount", "itbis", "split"),
+        ("side", "net", "split"),
         [
-            ("02", "100.00", "180.00", (None, None)),
-            ("09", "180.00", "180.00", (None, "0.00")),
-            ("09", None, "180.00", (None, None)),
-            (None, "100.00", None, (None, None)),
-            ("02", "1000000180.00", "180.00", (None, None)),
-            ("09", "999999999.995", None, (None, None)),
+            ("services", "-80.00", (None, None)),
+            ("goods", "0.00", (None, "0.00")),
+            ("goods", None, (None, None)),
+            (None, "100.00", (None, None)),
+            ("services", "1000000000.00", (None, None)),
+            ("goods", "999999999.995", (None, None)),
         ],
     )
-    def test_an_amount_a_606_cannot_hold_stays_empty(
-        self, category, amount, itbis, split
-    ):
-        declared = derived_amount(
-            apply_purchase(None, PurchaseReview(category=category)), amount, itbis
-        )
-        assert (declared.services_amount, declared.goods_amount) == split
+    def test_an_amount_a_606_cannot_hold_stays_empty(self, side, net, split):
+        assert side_amounts(side, BusinessFacts(), net) == split
 
     def test_the_review_names_every_606_field_the_declaration_has(self):
         """One list of 606 fields: a field added to the declaration without its
@@ -490,8 +473,11 @@ class TestReviewChecklist:
             "actual_refund": True,
             "purchase_activity_id": uuid4(),
         }
-        declared = derived_amount(
-            apply_purchase(None, PurchaseReview(**written)), "1280.00", "180.00"
+        declared = inherit_amounts(
+            receipt("1280.00", "180.00"),
+            apply_purchase(None, PurchaseReview(**written)),
+            tuple(written),
+            following("services"),
         )
         assert {name: getattr(declared, name) for name in written} == written
         assert declared.services_amount == "980.00"

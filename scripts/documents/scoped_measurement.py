@@ -474,8 +474,8 @@ _MEASURED_SOURCE = UUID(int=1)
 
 
 def _receipt_lines_actual(batch: ExtractionBatch) -> dict:
-    """Each printed line as read, and the Servicios and Bienes the Business
-    owners make of the read: null when the Tipo de gasto would decide."""
+    """Each printed line as read, and the Servicios and Bienes its lines give
+    when they add up to the net: null when they cannot split the read."""
 
     receipt = batch.receipt
     facts = BusinessFacts(

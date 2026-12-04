@@ -1,5 +1,6 @@
 """Human review commands that repeat saved answers write no revision (#2317)."""
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -25,7 +26,7 @@ from argus.domain.business.purchase_review import apply_purchase, stated_tip
 from faker import Faker
 
 from tests.business.test_document_type_direction import _event, _tx
-from tests.business.test_fiscal_links import read
+from tests.business.test_fiscal_links import read, suggested
 from tests.business.test_venta import _actor
 
 fake = Faker("es_MX")
@@ -97,11 +98,19 @@ def test_repeating_other_saved_answers_writes_nothing(review_command, kind):
     tx.imports.put_event.assert_not_called()
 
 
-def test_typing_a_derived_amount_at_its_own_value_takes_it_from_its_source(review_command):
+@pytest.mark.parametrize("side", ["services", "goods"])
+def test_typing_a_derived_amount_at_its_own_value_takes_it_from_its_source(review_command, monkeypatch, side):
     review, tx, event, resolution = review_command
-    side = next(name for name in ("services_amount", "goods_amount") if getattr(resolution.dgii, name) is not None)
+    read_sources = mutations.dossier.review_sources
+    offered = suggested(amount_side=side).suggestions
+    monkeypatch.setattr(
+        mutations.dossier,
+        "review_sources",
+        lambda *args, **kwargs: replace(read_sources(*args, **kwargs), suggestions=offered),
+    )
+    side = f"{side}_amount"
     assert side not in resolution.fiscal_overrides
-    result = review({"purchase": {side: getattr(resolution.dgii, side)}})
+    result = review({"purchase": {side: "1000.00"}})
     assert (result.outcome, result.version) == ("applied", event.version + 1)
     saved = BusinessResolution.model_validate(tx.imports.put_event.call_args.args[0].resolution["business"])
     assert side in saved.fiscal_overrides

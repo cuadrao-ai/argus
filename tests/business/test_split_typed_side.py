@@ -10,7 +10,15 @@ from argus.domain.business.amount_inheritance import (
 )
 from argus.domain.business.dgii_validation import FiscalRecord, record_issues
 
-from tests.business.split_cases import DAY, RNC, declared, known, receipt, sides
+from tests.business.split_cases import (
+    DAY,
+    RNC,
+    declared,
+    following,
+    known,
+    receipt,
+    sides,
+)
 
 #: 900 before ITBIS, 162 of ITBIS.
 NET_900 = receipt("1062.00", "162.00")
@@ -18,12 +26,18 @@ DISCOUNTED = receipt("1062.00", "162.00", subtotal="1000.00", discount="100.00")
 CONFLICT = {"code": "fiscal_invoice_total_conflict", "field": "amount"}
 
 
-def typed(facts, category, previous=(), **amounts):
-    """The declaration and overrides after a person types ``amounts`` in Datos fiscales."""
+def typed(facts, side, previous=(), **amounts):
+    """The declaration and overrides after a person types ``amounts`` in Datos
+    fiscales, on a receipt whose suggested side is ``side``."""
 
-    shown = inherit_amounts(facts, declared(facts, category=category, payment_method="01"), previous)
+    linked = following(side)
+    shown = inherit_amounts(
+        facts, declared(facts, category="02", payment_method="01"), previous, linked
+    )
     edited = shown.model_copy(update=amounts)
-    return edited, inheritance_overrides(facts, shown, edited, previous, written=tuple(amounts))
+    return edited, inheritance_overrides(
+        facts, shown, edited, previous, written=tuple(amounts), linked=linked
+    )
 
 
 def issues(facts, declaration, overrides) -> list[dict]:
@@ -49,7 +63,7 @@ def issues(facts, declaration, overrides) -> list[dict]:
 
 
 def test_typing_servicios_leaves_the_rest_of_the_net_on_bienes_linked():
-    edited, overrides = typed(NET_900, "09", services_amount="200.00")
+    edited, overrides = typed(NET_900, "goods", services_amount="200.00")
 
     assert overrides == ("services_amount",)
     assert sides(NET_900, edited, overrides) == {
@@ -65,7 +79,7 @@ def test_typing_servicios_leaves_the_rest_of_the_net_on_bienes_linked():
 
 
 def test_typing_bienes_leaves_the_rest_of_the_net_on_servicios_linked():
-    edited, overrides = typed(NET_900, "02", goods_amount="250.50")
+    edited, overrides = typed(NET_900, "services", goods_amount="250.50")
 
     shown = sides(NET_900, edited, overrides)
     assert (shown["services_amount"], shown["goods_amount"]) == ("649.50", "250.50")
@@ -75,19 +89,22 @@ def test_typing_bienes_leaves_the_rest_of_the_net_on_servicios_linked():
     assert issues(NET_900, edited, overrides) == []
 
 
-def test_restoring_the_typed_side_puts_both_back_on_the_tipo_de_gasto():
-    edited, overrides = typed(NET_900, "09", services_amount="200.00")
+def test_restoring_the_typed_side_puts_both_back_on_the_suggested_side():
+    edited, overrides = typed(NET_900, "goods", services_amount="200.00")
+    goods = following("goods")
 
     restored = inheritance_overrides(
-        NET_900, edited, None, overrides, restore=("services_amount", "goods_amount")
+        NET_900, edited, None, overrides, restore=("services_amount", "goods_amount"), linked=goods
     )
 
     assert restored == ()
-    assert sides(NET_900, edited, restored) == sides(NET_900, declared(NET_900, category="09"), ())
+    shown = sides(NET_900, edited, restored, goods)
+    assert (shown["services_amount"], shown["goods_amount"]) == (None, "900.00")
+    assert shown == sides(NET_900, declared(NET_900, category="02"), (), goods)
 
 
 def test_typing_more_than_the_net_leaves_the_other_side_blank_for_the_606_check():
-    edited, overrides = typed(NET_900, "09", services_amount="950.00")
+    edited, overrides = typed(NET_900, "goods", services_amount="950.00")
 
     shown = sides(NET_900, edited, overrides)
     assert (shown["services_amount"], shown["goods_amount"]) == ("950.00", None)
@@ -98,14 +115,14 @@ def test_typing_more_than_the_net_leaves_the_other_side_blank_for_the_606_check(
 
 
 def test_typing_the_whole_net_leaves_the_other_side_blank_and_valid():
-    edited, overrides = typed(NET_900, "09", services_amount="900.00")
+    edited, overrides = typed(NET_900, "goods", services_amount="900.00")
 
     assert sides(NET_900, edited, overrides)["goods_amount"] is None
     assert issues(NET_900, edited, overrides) == []
 
 
 def test_the_rest_is_of_the_net_after_the_discount():
-    edited, overrides = typed(DISCOUNTED, "09", services_amount="200.00")
+    edited, overrides = typed(DISCOUNTED, "goods", services_amount="200.00")
 
     shown = sides(DISCOUNTED, edited, overrides)
     assert (shown["services_amount"], shown["goods_amount"], shown["billed"]) == (
@@ -115,14 +132,14 @@ def test_the_rest_is_of_the_net_after_the_discount():
 
 
 def test_the_linked_side_follows_a_corrected_net():
-    edited, overrides = typed(NET_900, "09", services_amount="200.00")
+    edited, overrides = typed(NET_900, "goods", services_amount="200.00")
     corrected = receipt("1062.00", "162.00", subtotal="880.00")
 
     assert sides(corrected, edited, overrides)["goods_amount"] == "680.00"
 
 
 def test_typing_the_other_side_too_holds_both_apart():
-    edited, overrides = typed(NET_900, "09", services_amount="200.00")
+    edited, overrides = typed(NET_900, "goods", services_amount="200.00")
     both = edited.model_copy(update={"goods_amount": "500.00"})
     held = inheritance_overrides(
         NET_900, inherit_amounts(NET_900, edited, overrides), both, overrides,
@@ -137,14 +154,14 @@ def test_typing_the_other_side_too_holds_both_apart():
 
 
 @pytest.mark.parametrize(
-    ("category", "cleared", "expected"),
-    [("09", "services_amount", (None, "900.00")), ("09", "goods_amount", (None, None))],
+    ("cleared", "expected"),
+    [("services_amount", (None, "900.00")), ("goods_amount", (None, None))],
     ids=["the blank side", "the side with the net"],
 )
-def test_a_cleared_side_moves_nothing_to_the_other(category, cleared, expected):
-    edited, overrides = typed(NET_900, category, **{cleared: None})
+def test_a_cleared_side_moves_nothing_to_the_other(cleared, expected):
+    edited, overrides = typed(NET_900, "goods", **{cleared: None})
 
-    shown = sides(NET_900, edited, overrides)
+    shown = sides(NET_900, edited, overrides, following("goods"))
     assert (shown["services_amount"], shown["goods_amount"]) == expected
     other = next(side for side in shown["links"] if side != cleared)
     assert shown["links"][other][0] == "net_amount"
@@ -152,7 +169,7 @@ def test_a_cleared_side_moves_nothing_to_the_other(category, cleared, expected):
 
 def test_a_long_net_keeps_every_place_until_the_money_boundary():
     long = NET_900.model_copy(update={"net_amount": known("900.005")})
-    edited, overrides = typed(long, "09", services_amount="200.00")
+    edited, overrides = typed(long, "goods", services_amount="200.00")
 
     shown = sides(long, edited, overrides)
     assert shown["links"]["goods_amount"][1] == "700.005"

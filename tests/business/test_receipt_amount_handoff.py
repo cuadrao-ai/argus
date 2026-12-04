@@ -101,3 +101,55 @@ def test_read_lines_reach_a_saved_draft_only_when_they_can_split_it(
         assert (lines.origin, lines.verified) == ("extracted", False)
         assert lines.source_ids == resolution.facts.amount.source_ids
     assert [item.kind for item in batch.receipt.items] == [item["kind"] for item in items]
+
+
+def test_every_fact_a_read_gives_a_new_draft_reaches_an_existing_blank_one(
+    checked, monkeypatch  # noqa: F811
+):
+    """A read fills an existing draft's unknown facts with all it would give a
+    new draft: no fact the read states is dropped on the way."""
+
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from argus.domain.business.actions import mutations, sources
+    from argus.domain.business.contracts.actions import ExistingDraft
+    from argus.domain.business.contracts.facts import BusinessFacts
+
+    _, tx, binding, row = checked
+    draft = DocumentDraft.model_validate(row["draft"])
+    receipt = {
+        **receipt_details(draft.created_at),
+        "items": [LABOR, PARTS],
+        "subtotal": "900.00",
+        "discount": "10.00",
+        "tip": "25.00",
+        "service": None,
+    }
+    batch = _stored(draft, [receipt_purchase(draft.created_at)], receipt=receipt)
+    event = mutations.new_candidate(str(binding.owner_id), draft.created_at)
+    source_id = uuid4()
+    monkeypatch.setattr(sources, "record_source", lambda *args: source_id)
+    monkeypatch.setattr(mutations, "new_candidate", lambda *args: event)
+    monkeypatch.setattr(mutations, "event_at", lambda *args: event)
+    monkeypatch.setattr(mutations, "facts_of", lambda *args: BusinessFacts())
+    save = Mock()
+    monkeypatch.setattr(mutations, "save_revision", save)
+    tx.rows = Mock(return_value=[{"business_rnc": None}])
+    tx.context = Mock(actor=Mock(space_id=binding.space_id))
+
+    mutations.prepare_attachment(tx, None, batch, draft, binding.actor)
+    new = save.call_args.args[3]
+    target = ExistingDraft(draft_id=event.id, version=1)
+    mutations.prepare_attachment(tx, target, batch, draft, binding.actor)
+    filled = save.call_args.args[3]
+
+    stated = {
+        name for name in BusinessFacts.model_fields
+        if name != "fiscal" and getattr(new, name).state == "known"
+    }
+    assert {"amount", "net_amount", "discount", "legal_tip", "lines"} <= stated
+    assert {name: getattr(filled, name) for name in stated} == {
+        name: getattr(new, name) for name in stated
+    }
+    assert filled.fiscal == new.fiscal

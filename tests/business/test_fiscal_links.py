@@ -92,31 +92,34 @@ def test_itbis_and_propina_follow_the_receipt():
 
 
 @pytest.mark.parametrize(
-    ("category", "side", "other"),
-    [("09", "goods_amount", "services_amount"), ("02", "services_amount", "goods_amount")],
+    ("suggestion", "side", "other"),
+    [("goods", "goods_amount", "services_amount"), ("services", "services_amount", "goods_amount")],
 )
-@pytest.mark.parametrize("confirmed", [True, False])
-def test_montos_follow_the_tipo_de_gasto_suggested_or_confirmed(category, side, other, confirmed):
+@pytest.mark.parametrize("category", ["09", "02", None])
+def test_montos_follow_the_suggested_side_whatever_the_tipo_de_gasto(suggestion, side, other, category):
     facts = read()
     start = declaration_from_facts(facts, None)
-    if confirmed:
-        shown = inherit_amounts(facts, apply_purchase(start, PurchaseReview(category=category)), ())
-    else:
-        shown = fresh(facts, suggested(category=category))
+    if category is not None:
+        start = apply_purchase(start, PurchaseReview(category=category))
+    shown = inherit_amounts(facts, start, (), suggested(amount_side=suggestion))
     assert (getattr(shown, side), getattr(shown, other)) == ("1000.00", None)
-    # A suggestion fills the amount, never the answer.
-    assert shown.category == (category if confirmed else None)
+    # The side fills the amounts and leaves the Tipo de gasto as it was.
+    assert shown.category == category
 
 
 def test_montos_move_sides_when_the_suggestion_changes():
     facts = read()
-    shown = fresh(facts, suggested(category="09"))
-    moved = inherit_amounts(facts, shown, (), suggested(category="02"))
+    shown = fresh(facts, suggested(amount_side="goods"))
+    moved = inherit_amounts(facts, shown, (), suggested(amount_side="services"))
     assert (moved.goods_amount, moved.services_amount) == (None, "1000.00")
 
 
-def test_montos_stay_blank_with_no_tipo_de_gasto():
-    shown = fresh(read())
+@pytest.mark.parametrize("category", [None, "09", "02"])
+def test_montos_stay_blank_with_no_side(category):
+    facts = read()
+    shown = fresh(facts)
+    if category is not None:
+        shown = inherit_amounts(facts, apply_purchase(shown, PurchaseReview(category=category)), ())
     assert (shown.goods_amount, shown.services_amount) == (None, None)
 
 
@@ -192,8 +195,9 @@ def test_an_override_holds_until_it_is_restored(name):
         category="09", payment_method="01", actual_refund=True, purchase_activity_id=purchase
     )
     facts = facts.model_copy(update={"legal_tip": known("100"), "amount": known("1280.00")})
-    linked = LinkedSources(
-        original_ncf=original_ncf(facts, declaration, {str(purchase): read(ncf=ORIGINAL)}.get)
+    linked = replace(
+        suggested(amount_side="goods"),
+        original_ncf=original_ncf(facts, declaration, {str(purchase): read(ncf=ORIGINAL)}.get),
     )
     shown = inherit_amounts(facts, declaration, (), linked)
     followed = getattr(shown, name)
@@ -236,7 +240,8 @@ def test_a_review_that_changes_nothing_shown_records_no_override():
 def test_approval_writes_what_the_review_showed():
     facts = read()
     linked = replace(
-        suggested(category="09", payment_method="03"), built=declaration_from_facts(facts, None)
+        suggested(category="09", payment_method="03", amount_side="goods"),
+        built=declaration_from_facts(facts, None),
     )
     shown = written_from(facts, None, None, None, linked)
 

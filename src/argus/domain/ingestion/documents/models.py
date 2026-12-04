@@ -201,6 +201,13 @@ class ReceiptDetails(_Frozen):
         f"obvious for nearly any buyer: {_code_list(EXPENSE_TYPES)}. Null in every "
         "other case; never a guess.",
     )
+    receipt_kind: Literal["goods", "services", "mixed", "unknown"] = Field(
+        default="unknown",
+        description="Unverified kind of the whole purchase, judged from the store and any "
+        "visible lines: goods when it sells physical products, services when it bills "
+        "work, a fee, a rental or a utility, mixed when it bills both. unknown when "
+        "neither the store nor the lines make it clear; never guess.",
+    )
 
     @field_validator("currency", mode="before")
     @classmethod

@@ -127,7 +127,7 @@ def _older_evidence(tx):
 
 @pytest.mark.parametrize(("purchase", "named"), [
     pytest.param({"category": None}, None, id="cleared-category"),
-    pytest.param({"category": "09"}, None, id="services-amount-moved-to-null"),
+    pytest.param({"payment_method": "04"}, None, id="fecha-pago-moved-to-null"),
     pytest.param({"payment_method": "02"}, ("payment_method",), id="nothing-unnamed-cleared"),
 ])
 def test_older_evidence_falls_back_only_when_a_cleared_answer_may_be_lost(review_command, purchase, named):  # noqa: F811
@@ -186,3 +186,44 @@ def test_a_full_fiscal_review_names_each_linked_value_the_person_sent(review_com
     assert str(entry.after_dgii.paid_on) == declared.get("paid_on", str(entry.before_dgii.paid_on)), "the typed date persists"
     assert entry.reviewed_fact_fields == (("itbis",) if itbis else ())
     assert entry.reviewed_declaration_fields == named
+
+
+def _suggest(monkeypatch, **answers):
+    """An open review whose server suggests ``answers``."""
+    offered = suggested(**answers)
+    read_sources = mutations.dossier.review_sources
+    monkeypatch.setattr(mutations.dossier, "review_sources", lambda *a, **kw: replace(read_sources(*a, **kw), suggestions=offered.suggestions))
+    return offered
+
+
+@pytest.mark.parametrize("full_editor", [False, True])
+def test_a_side_cuadrao_suggested_is_never_the_persons_change(review_command, monkeypatch, full_editor):  # noqa: F811
+    review, tx, event, resolution = review_command
+    linked = _suggest(monkeypatch, amount_side="goods")
+    shown = written_from(resolution.facts, resolution.dgii, resolution.fiscal_overrides, None, linked)
+    assert (shown.services_amount, shown.goods_amount) == (None, "1000.00")
+    body = {"purchase": {"payment_method": "02"}}
+    if full_editor:
+        fiscal = resolution.facts.fiscal
+        body = {"dgii": {"fiscal": {"rnc": fiscal.rnc.value, "ncf": fiscal.ncf.value, "itbis": "180.00"}, "declaration": shown.model_copy(update={"payment_method": "02"}).model_dump(mode="json")}}
+    assert review(body).outcome == "applied"
+    saved = BusinessResolution.model_validate(tx.imports.put_event.call_args.args[0].resolution["business"])
+    assert saved.dgii.goods_amount is None, "a suggestion is never stored"
+    assert not {"services_amount", "goods_amount"} & set(saved.fiscal_overrides), "nor held apart"
+    [entry] = projected(tx, event).history
+    assert entry.before_dgii.goods_amount == "1000.00"
+    assert entry.reviewed_declaration_fields == ("payment_method",)
+
+
+@pytest.mark.parametrize("body", [
+    pytest.param({"purchase": {"services_amount": "400.00"}}, id="typed"),
+    pytest.param({"purchase": {"services_amount": "400.00"}, "montos": {"override_inherited": ["services_amount"]}}, id="typed-and-held"),
+])
+def test_a_side_the_person_typed_is_theirs_and_the_rest_of_the_net_is_not(review_command, monkeypatch, body):  # noqa: F811
+    review, tx, event, _ = review_command
+    _suggest(monkeypatch, amount_side="goods")
+    assert review(body).outcome == "applied"
+    saved = BusinessResolution.model_validate(tx.imports.put_event.call_args.args[0].resolution["business"])
+    assert (saved.dgii.services_amount, saved.dgii.goods_amount, saved.fiscal_overrides) == ("400.00", "600.00", ("services_amount",))
+    [entry] = projected(tx, event).history
+    assert entry.reviewed_declaration_fields == ("services_amount",)

@@ -58,6 +58,7 @@ def test_document_prompt_is_covered_only_at_its_exact_owner(tmp_path: Path) -> N
         "Unverified discount amount",
         "DGII code of how the receipt",
         "DGII expense type code",
+        "Unverified kind of the whole purchase",
         "Printed line total",
         "Unverified kind of the printed line",
         "Rate of ITBIS the printed line states",
@@ -72,7 +73,7 @@ def test_all_document_schema_instructions_change_the_surface(
     assert source.count(text) == 1
     _write(tmp_path, owner, source)
     first = model_facing_surface(tmp_path)
-    assert first[owner]["entries"] == 16
+    assert first[owner]["entries"] == 17
     _write(tmp_path, owner, source.replace(text, "Changed instruction"))
     assert model_facing_surface(tmp_path)[owner] != first[owner]
 

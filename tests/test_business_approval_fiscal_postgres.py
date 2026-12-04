@@ -28,7 +28,7 @@ from psycopg.types.json import Jsonb
 from tests import test_business_actions_postgres as shared
 from tests.business.action_counts import count_no_rows
 from tests.business.receipt_stub import receipt_date
-from tests.business_accept_support import accept, seen_gaps
+from tests.business_accept_support import accept, seen_gaps, shown_side
 from tests.business_reading_support import turn_reading
 from tests.test_business_dgii_postgres import handover_dgii
 from tests.test_business_postgres import _service
@@ -235,6 +235,7 @@ def approve(service, context, draft, version):
             version=version,
             action="record_expense",
             accept_gaps=seen_gaps(service, context, draft),
+            suggestions=shown_side(service, context, draft),
         ),
         str(uuid4()),
     )

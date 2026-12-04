@@ -82,20 +82,51 @@ def reviewed_fiscal_facts(
     return facts.model_copy(update={"fiscal": FiscalFacts.model_validate(values)})
 
 
+_DGII = "other.resolution->'business'->'dgii'"
+_OVERRIDES = "other.resolution->'business'->'fiscal_overrides'"
+
+
+def _typed_alone(side: str, pair: str) -> str:
+    """SQL: a person typed ``side`` and it alone holds an amount."""
+
+    return (
+        f"{_OVERRIDES} @> '[\"{side}\"]'::jsonb"
+        f" and coalesce(({_DGII}->>'{side}')::numeric,0)>0"
+        f" and coalesce(({_DGII}->>'{pair}')::numeric,0)=0"
+    )
+
+
+#: How the last choice of each answer reads: its value on a saved 606, and the
+#: declaration fields whose change dates the choice. A tipo de gasto nobody
+#: confirmed is no answer. A side counts only when a person typed its amount
+#: (``fiscal_overrides`` holds it) and the other side holds none: an amount
+#: that followed the Tipo de gasto, a suggestion or the rest of the net is no
+#: choice.
+_LAST_CHOICE: dict[SuggestedField, tuple[str, tuple[str, ...]]] = {
+    "category": (
+        f"case when {_DGII}->>'category_suggested' is distinct from 'true'"
+        f" then {_DGII}->>'category' end",
+        ("category",),
+    ),
+    "payment_method": (f"{_DGII}->>'payment_method'", ("payment_method",)),
+    "amount_side": (
+        f"case when {_typed_alone('services_amount', 'goods_amount')} then 'services'"
+        f" when {_typed_alone('goods_amount', 'services_amount')} then 'goods' end",
+        ("services_amount", "goods_amount"),
+    ),
+}
+
+
 def last_choice(tx, draft_id, field: SuggestedField) -> str | None:
     """The answer a person last gave for this draft's RNC in this Business.
     The only reader of that memory. Nothing stores it: it reaches the 606 only
-    when a person writes it on the draft.
+    when a person writes it on the draft, or for the side when an approval
+    saves the amounts it gives."""
 
-    A tipo de gasto nobody confirmed is no answer.
-    """
-
-    value = f"other.resolution->'business'->'dgii'->>'{field}'"
-    confirmed = (
-        " and other.resolution->'business'->'dgii'->>'category_suggested'"
-        " is distinct from 'true'"
-        if field == "category"
-        else ""
+    value, dated_by = _LAST_CHOICE[field]
+    changed = " or ".join(
+        f"(r.after_dgii->>'{name}') is distinct from (r.before_dgii->>'{name}')"
+        for name in dated_by
     )
     rows = tx.rows(
         f"select {value} as value"
@@ -105,13 +136,13 @@ def last_choice(tx, draft_id, field: SuggestedField) -> str | None:
         " left join lateral ("
         "   select r.created_at as chosen_at from public.business_draft_revisions r"
         "   where r.space_id=other.owner_space_id and r.draft_id=other.id"
-        f"   and (r.after_dgii->>'{field}') is distinct from (r.before_dgii->>'{field}')"
+        f"   and ({changed})"
         "   order by r.version desc limit 1"
         " ) choice on true"
         " where me.id=%s and me.owner_space_id=%s and other.id<>me.id"
         " and other.state in ('open','accepting','accepted')"
-        " and other.resolution->'business'->'dgii'->>'form'='606'"
-        f" and {value} is not null{confirmed}"
+        f" and {_DGII}->>'form'='606'"
+        f" and {value} is not null"
         " order by choice.chosen_at desc nulls last,other.id limit 1",
         (draft_id, tx.context.actor.space_id),
     )

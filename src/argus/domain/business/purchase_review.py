@@ -8,6 +8,7 @@ from typing import get_args
 from argus.domain.business.contracts.dgii import (
     MONEY_LIMIT,
     SERVICE_EXPENSE_TYPES,
+    AmountSide,
     DeclarationSuggestions,
     DgiiDeclaration,
     PurchaseDeclaration,
@@ -16,7 +17,7 @@ from argus.domain.business.contracts.dgii import (
     SalePaymentForm,
     SalePaymentSplit,
     SalesDeclaration,
-    SuggestedField,
+    SuggestedAnswer,
     amount_or_zero,
     money_text,
 )
@@ -145,7 +146,7 @@ def apply_purchase(
     return PurchaseDeclaration.model_validate(data)
 
 
-def blank_answer(declaration: PurchaseDeclaration | None, field: SuggestedField) -> bool:
+def blank_answer(declaration: PurchaseDeclaration | None, field: SuggestedAnswer) -> bool:
     """Whether a 606 answer is still to give: none saved, or a tipo de gasto
     nobody confirmed."""
 
@@ -165,7 +166,7 @@ def take_suggestions(
 
     taken = {
         field: suggestion
-        for field in get_args(SuggestedField)
+        for field in get_args(SuggestedAnswer)
         if (suggestion := getattr(suggestions, field)) is not None
         and blank_answer(current, field)
     }
@@ -197,7 +198,7 @@ def shown_answers(
         return shown
     answered = {
         field: getattr(suggestions, field)
-        for field in get_args(SuggestedField)
+        for field in get_args(SuggestedAnswer)
         if getattr(written, field) is not None
     }
     return take_suggestions(shown, DeclarationSuggestions.model_validate(answered))
@@ -369,8 +370,7 @@ def mixed_lines(
 ) -> tuple[ReceiptLine, ...] | None:
     """The lines of a read that can split a purchase, from each printed line's
     kind, amount and ITBIS rate. None unless every line has a kind and an
-    amount and the receipt has both goods and services: the Tipo de gasto
-    decides any other receipt."""
+    amount and the receipt has both goods and services."""
 
     lines = []
     for kind, amount, rate in read:
@@ -385,7 +385,7 @@ def line_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None:
     of that split. The lines count only when their amounts before ITBIS add up
     to ``net``, the net after discount, to the cent. They are read as printed
     first; if that does not add up and every line states its rate, as printed
-    with ITBIS included. None leaves the split to the Tipo de gasto."""
+    with ITBIS included. None when they do not add up."""
 
     lines = facts.lines.value if isinstance(facts.lines, Known) else ()
     if net is None or not lines:
@@ -418,35 +418,72 @@ def remaining_amount(net: str | None, typed: str | None) -> str | None:
         return exact_amount_text(left) if left > 0 else None
 
 
-def derived_amount(
-    declaration: PurchaseDeclaration,
-    amount: BusinessFacts | str | None,
-    itbis: str | None = None,
-) -> PurchaseDeclaration:
-    """``declaration`` with the Servicios and Bienes its record states: a
-    mixed receipt's lines when they add up to the net, else the whole net on
-    the side of the Tipo de gasto."""
+def read_side(kind: object) -> AmountSide | None:
+    """The side the reader's kind of a receipt names, or None: an unknown
+    kind, or a read saved before the reader gave one."""
+
+    return kind if kind in get_args(AmountSide) else None
+
+
+def saved_side(declaration: PurchaseDeclaration) -> AmountSide | None:
+    """The side a saved declaration states by the amounts it holds."""
+
+    services, goods = (amount_or_zero(getattr(declaration, side)) > 0 for side in AMOUNT_SIDES)
+    if services and goods:
+        return "mixed"
+    return "services" if services else "goods" if goods else None
+
+
+def legacy_side(declaration: PurchaseDeclaration) -> AmountSide | None:
+    """The side the Tipo de gasto gave an approved record saved with neither
+    amount, before overrides were recorded: the fill its export has always
+    had. No other record takes a side from its Tipo de gasto."""
 
     category = _confirmed_type(declaration)
-    net = (
-        net_after_discount(amount, declaration)
-        if isinstance(amount, BusinessFacts)
-        else net_amount(declaration=declaration, total=amount, itbis=itbis).amount
-    )
-    split = line_split(amount, net) if isinstance(amount, BusinessFacts) else None
-    if split is not None:
-        return declaration.model_copy(update=dict(zip(AMOUNT_SIDES, split, strict=True)))
-    base = Decimal(net) if net is not None else None
-    value = money_text(base) if category is not None and base is not None and 0 <= base < MONEY_LIMIT else None
-    if value is not None and Decimal(value) >= MONEY_LIMIT:
-        value = None
-    services = category in SERVICE_EXPENSE_TYPES
-    return declaration.model_copy(
-        update={
-            "services_amount": value if services else None,
-            "goods_amount": None if services else value,
-        }
-    )
+    if category is None:
+        return None
+    return "services" if category in SERVICE_EXPENSE_TYPES else "goods"
+
+
+def share_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None:
+    """Servicios and Bienes of a mixed receipt whose lines include their ITBIS
+    and state no rate: each kind's share of ``net``. The lines count only when
+    they add up to the receipt's total, so lines a photo cut never split it.
+    Servicios rounds to the cent and Bienes is the rest."""
+
+    lines = facts.lines.value if isinstance(facts.lines, Known) else ()
+    total = facts.amount.value if isinstance(facts.amount, Known) else None
+    if net is None or total is None or not lines:
+        return None
+    with exact_money():
+        printed = sum(Decimal(line.amount) for line in lines)
+        if printed <= 0 or Decimal(money_text(printed)) != Decimal(money_text(Decimal(total))):
+            return None
+        service = sum(Decimal(line.amount) for line in lines if line.kind == "service")
+        target = Decimal(money_text(Decimal(net)))
+        services = Decimal(money_text(target * service / printed))
+        goods = target - services
+        if 0 < services < MONEY_LIMIT and 0 < goods < MONEY_LIMIT:
+            return money_text(services), money_text(goods)
+    return None
+
+
+def side_amounts(
+    side: AmountSide | None, facts: BusinessFacts, net: str | None
+) -> tuple[str | None, str | None]:
+    """Servicios and Bienes of a purchase whose net goes to ``side``: the one
+    owner of both amounts. One side takes the whole ``net``, the net after
+    discount. A mixed receipt splits by its lines, exactly when they add up to
+    the net and else by share. With no side, or a mixed receipt whose lines
+    cannot split it, both are blank for a person to give."""
+
+    if side == "mixed":
+        return line_split(facts, net) or share_split(facts, net) or (None, None)
+    base = Decimal(net) if side is not None and net is not None else None
+    whole = money_text(base) if base is not None and 0 <= base < MONEY_LIMIT else None
+    if whole is not None and Decimal(whole) >= MONEY_LIMIT:
+        whole = None
+    return (whole, None) if side == "services" else (None, whole)
 
 
 def total_and_itbis(facts: BusinessFacts) -> tuple[str | None, str | None]:

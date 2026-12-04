@@ -25,6 +25,8 @@ _DRAFT_RESPONSE = (
     "`payment_form` (`01` to `07` or null) "
     "and `expense_type` (`01` to `11` or null) are the DGII Forma de pago and "
     "Tipo de gasto codes the reader read; null means it read none. "
+    "`receipt_kind` (`goods`, `services`, `mixed` or `unknown`) is the "
+    "reader's kind of the whole purchase. "
     "A held WhatsApp draft refused by its daily cap stays saved with "
     "`error_code=whatsapp_held_read_budget_day`; the existing resume pass "
     "can queue it on the next Santo Domingo day while intake is ready."

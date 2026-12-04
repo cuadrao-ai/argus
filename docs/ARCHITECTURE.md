@@ -812,7 +812,7 @@ The payload fields that the dossier screen reads:
 | `facts_editable` | Whether the caller may write to this record now: `prepare` on an open draft, `prepare` and `approve` on an accepted record. | `dossier` |
 | `editable_fields` | The fields the caller may change through review in the current state. Empty for a caller that is not a person. | `_editable_fields` in `actions/dossier.py` |
 | `declaration_editable`, `document_type_editable`, `payment_split_editable` | Whether the caller may write the 606 answers, the Compra or Venta type, and the 607 payment split. | `takes_purchase_declaration` and `takes_payment_split` in `purchase_review.py` |
-| `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given. | `review_sources` in `actions/dossier.py` |
+| `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given, and `amount_side`, the side Servicios and Bienes follow. | `review_sources` in `actions/dossier.py` |
 | `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. | `bandeja_group.RULE` and `listo_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
 | `review_flags`, `rnc_registry_status` | The checks on the amounts and numbers, and what the DGII register says of the RNC. | `review_flags.py`; `supplier_registry_read` in `actions/dossier.py` |
 | `amounts_check` | Whether Montos adds up: `adds_up`, `difference` with the amount left over, or `unchecked`. | `amounts_check` in `review_flags.py`, which the `amounts_mismatch` flag also reads |
@@ -829,16 +829,33 @@ from `inheritance_state`, and the 606 and 607 export the saved declaration
 without recomputing a link. `dgii_calculated` and the 606 line both call
 `purchase_calculated`, so the two amounts match the line.
 
-Servicios and Bienes have one owner each for their three sources.
-`purchase_review.derived_amount` splits the net after discount: by the
-receipt's lines when `purchase_review.line_split` accepts them, else the whole
-net on the side of the Tipo de gasto. `line_split` reads `facts.lines`, which
-the handoff (`receipt_amounts.read_lines`, through
-`purchase_review.mixed_lines`) keeps only for a read where every line has a
-kind and an amount and both kinds are present. It accepts the lines only when
-their amounts before ITBIS add up to the net to the cent, as printed or, when
-every line states its rate, with the ITBIS taken out. The rate has no other
-use and the 606 gains no field. When a person holds one side apart with an
+Servicios and Bienes come from what was bought, never from the Tipo de gasto.
+Each fact has one owner:
+
+| Fact | Owner |
+| --- | --- |
+| The reader's kind of the receipt (`goods`, `services`, `mixed`, `unknown`) | `ReceiptDetails.receipt_kind` in the stored read |
+| The side a person last typed for a supplier | `last_choice` in `actions/fiscal.py`, from `fiscal_overrides` and the saved amounts |
+| The suggested side and its source order (`last_choice`, then `reading`) | `best_suggestion` and `_SUGGESTION_SOURCES` in `actions/dossier.py`, shown as `declaration_suggestions.amount_side` |
+| The side a record follows | `_followed_side` in `amount_inheritance.py`: the suggestion on an open review, the saved amounts from the approval on |
+| Servicios and Bienes for a side | `purchase_review.side_amounts` |
+| That a side is missing | `REQUIRED_ANSWERS` in `dgii_line.py` (`billed_amount_zero`) |
+
+Nothing suggested is saved on an open draft, so its stored declaration holds
+only typed sides. The approval saves the amounts its review showed, and a
+record follows the side of its saved amounts after that. `side_amounts` puts
+the whole net after discount on a `goods` or `services` side. For `mixed` it
+splits by the receipt's lines: `purchase_review.line_split` when they add up
+to the net, else `purchase_review.share_split` when they add up to the
+receipt's total, else nothing, which leaves both sides blank for a person.
+`line_split` reads `facts.lines`, which the handoff
+(`receipt_amounts.read_lines`, through `purchase_review.mixed_lines`) keeps
+only for a read where every line has a kind and an amount and both kinds are
+present. It accepts the lines only when their amounts before ITBIS add up to
+the net to the cent, as printed or, when every line states its rate, with the
+ITBIS taken out. The rate has no other use and the 606 gains no field. A read
+that fills an existing draft merges every fact `BusinessFacts` names, so a
+new read fact reaches that draft too. When a person holds one side apart with an
 amount, `inheritance_state` gives the other side
 `purchase_review.remaining_amount`: the net less the typed side, or blank
 when nothing is left.

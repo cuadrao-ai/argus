@@ -1935,10 +1935,16 @@ restore together. Typing one of them holds that one apart, and the other stays
 linked: it shows the rest of the net (Subtotal − Descuento, less the typed
 side) with the link icon and the tooltip "Sale de Montos". It is blank when
 the typed side is the whole net or more, so no amount is ever negative. Typing
-the other side too holds both apart. On a receipt that prints both goods and
-services, the two start from the receipt's own lines when those add up to the
-net, each with the link icon and the tooltip "Sale de Montos"; on any other
-receipt the Tipo de gasto sends the whole net to one side.
+the other side too holds both apart. Servicios and Bienes start from what was
+bought, never from the Tipo de gasto: first the side the person last typed for
+that supplier, then the reader's kind of the receipt. Goods put the whole net
+in Bienes and services put it in Servicios, with the link icon and the tooltip
+"Sale de Montos". A receipt read as both goods and services starts from its
+own lines when those add up to the net or to the total, each side with the
+same icon and tooltip. With no source, or lines that do not add up, both sides
+stay blank for the person to type one. An accepted record with both blank
+shows the existing reason "Falta el monto de servicios o bienes" wherever
+Registros and the record list what it still needs.
 
 **Calculated fields.** A calculated value shows ƒ in the status slot. The
 Subtotal in Montos shows it when the server calculated it from the Total. Its

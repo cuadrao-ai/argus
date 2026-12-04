@@ -51,7 +51,10 @@ def test_preview_warns_while_typing_a_net_the_total_cannot_hold_with_itbis_unkno
 def _linked(facts):
     """What an open expense's review reads: remembered answers beside the declaration its facts state."""
 
-    return replace(links.suggested(category="09", payment_method="01"), built=declaration_from_facts(facts, None))
+    return replace(
+        links.suggested(category="09", payment_method="01", amount_side="goods"),
+        built=declaration_from_facts(facts, None),
+    )
 
 
 def _preview(*, typed: dict, held: tuple = (), put_back: tuple = (), overrides: tuple | None = None):

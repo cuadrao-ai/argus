@@ -7642,6 +7642,11 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
   a read saved before they existed returns null for both. A Business dossier
   offers them in `declaration_suggestions` with the source `receipt` for Forma
   de pago and `reading` for Tipo de gasto.
+  `preparation.receipt.receipt_kind` (`goods`, `services`, `mixed` or
+  `unknown`) is the reader's kind of the whole purchase, judged from the store
+  and any visible lines. `unknown` means neither made it clear, and a read
+  saved before the field existed returns `unknown`. A Business dossier offers
+  it in `declaration_suggestions.amount_side` with the source `reading`.
 - `GET /financial-documents/{connection_id}/source` returns verified original
   bytes for PDF, text, CSV, XLSX, XML and EML. PNG/JPEG images return a rebuilt
   JPEG, made on first download if missing and reused on later downloads. The
@@ -8478,13 +8483,30 @@ then `reading`. A suggestion is read fresh: it
 is null unless the draft is an open expense whose approval writes a 606
 declaration (`declaration_editable` true, and a saved purchase declaration or
 an RNC and a 606-reported fiscal number), null where the draft has that answer
-of its own, and it never reads another Business. A suggested type on a
+of its own, and it never reads another Business.
+`amount_side` is a third suggestion in the same shape: the side Servicios and
+Bienes follow while linked. Its `value` is `goods` (the whole net is Bienes),
+`services` (the whole net is Servicios) or `mixed` (both, by the receipt's
+lines). Its sources are `last_choice` then `reading`. `last_choice` is the
+side a person typed on another open, accepting or accepted purchase of the
+same supplier RNC in this Business: `fiscal_overrides` holds that side, it has
+an amount and the other side has none. A side that followed a suggestion, the
+Tipo de gasto or the rest of the net is no choice. `reading` is the
+`receipt_kind` the reader gave this draft's receipt; `unknown`, or a read
+saved before the field existed, gives no suggestion. The Tipo de gasto never
+picks the side. `amount_side` is not a declaration field and has no blank
+answer: it is offered on every open expense that takes suggestions, and a
+person answers it by typing Servicios or Bienes, which holds that side apart.
+With no suggestion and no typed amount both sides stay null, and the record
+reads `billed_amount_zero` in `missing` until a person gives one. A suggested type on a
 declaration (`category_suggested`) is no answer, on this draft or as a memory:
 that answer reads blank. The approval is what saves a suggestion. The approve
 request's `suggestions` carries the ones the person saw, in the same shape;
 the approval saves each into its answer with its source. It refuses with 422
 `suggestion_stale`, and saves nothing, when an answer it names is no longer
-blank or the approval writes no 606 declaration; a changed version is 409
+blank or the approval writes no 606 declaration (`amount_side` is refused only
+for the second reason). The approval saves `amount_side` as the Servicios and
+Bienes amounts it gives, with no entry in `suggestion_sources`; a changed version is 409
 `stale_version` as before. A value outside the codes or the sources is 422
 `validation_error`. Approving a list of Listos receipts
 (`POST /business/drafts/approve-listos`) saves the server's own suggestion,
@@ -9005,8 +9027,8 @@ and revision history. No database migration is required.
 
 `purchase_review.net_after_discount` is the Subtotal less `facts.discount`
 (the Subtotal itself with no discount). It is the one amount Monto facturado
-(`services_amount` or `goods_amount` by expense type, and the 607
-`billed_amount`), the 606 net check, month close and the Registros net take.
+(`services_amount` or `goods_amount` by the side the record follows, and the
+607 `billed_amount`), the 606 net check, month close and the Registros net take.
 A negative result leaves Servicios and Bienes blank. The Montos check is
 Subtotal − discount + ITBIS + legal tip + ISC + other taxes = Total, with the
 same 0.01 tolerance. `includes_extra_charges` on `amounts_mismatch` is true
@@ -9078,13 +9100,13 @@ mapping is
 | Fiscal field | Main source |
 | --- | --- |
 | `billed_amount` (607) | `net_amount`, less `discount` |
-| `goods_amount` (606), by expense type | `net_amount`, less `discount` |
+| `goods_amount` (606), by the side followed | `net_amount`, less `discount` |
 | `id_type` (606) | `rnc`: 9 digits is `1`, 11 digits is `2` |
 | `itbis` (606 and 607) | `fiscal.itbis` |
 | `legal_tip` (606 and 607) | `legal_tip` |
 | `modified_ncf` (606), on a credit note tied to a purchase | `original_ncf` |
 | `paid_on` (606), by payment form | `occurred_on` |
-| `services_amount` (606), by expense type | `net_amount`, less `discount` |
+| `services_amount` (606), by the side followed | `net_amount`, less `discount` |
 
 An explicit override stops inheritance even when the typed value equals the
 source. Goods and services are overridden one at a time and restored together.
@@ -9097,19 +9119,33 @@ reports it. A side held apart with no amount moves nothing to the other.
 Holding both apart keeps both as typed. Restoring either restores both sides
 to their rule. Their sum must equal the net amount before export.
 
-The rule for the two sides is `purchase_review.derived_amount`. A receipt
-whose read printed both goods and services carries `facts.lines`: each line's
-`kind` (`good` or `service`), `amount` and `itbis_rate` (`18`, `16`, `exento`
-or null). The reader fills `kind` and `itbis_rate` on a receipt item only when
-the line prints or clearly implies them, and the fact is known only when
-every line has a kind and an amount and both kinds are present
-(`purchase_review.mixed_lines`). `purchase_review.line_split` then gives
-Servicios and Bienes from the line amounts before ITBIS, but only when they
-add up to the net after discount to the cent: as printed, or with each line's
-ITBIS taken out when every line states its rate. `field` is then
-`receipt_lines`. In every other case the whole net goes to the side of the
-expense type, as before. The rate is used only for that check; the 606 has no
-new field and stays one line. No model reads `facts.lines`. The fiscal declaration's
+The rule for the two sides is `purchase_review.side_amounts`, from the side
+the record follows. An open review follows `declaration_suggestions.amount_side`;
+with none, both sides are null. Nothing suggested is saved on an open draft:
+its stored declaration holds only the sides a person typed. The approval
+saves the amounts its review showed. From then on the record follows the side
+its saved amounts state (`purchase_review.saved_side`), so a corrected net
+moves on that side and a record approved before this rule keeps its amounts.
+The Tipo de gasto picks no side. The one exception is an approved record saved
+with neither amount before `fiscal_overrides` existed: its export keeps the
+fill it has always had (`purchase_review.legacy_side`).
+`goods` and `services` put the whole net after discount on that side. `mixed`
+splits it by the receipt's lines. A receipt whose read printed both goods and
+services carries `facts.lines`: each line's `kind` (`good` or `service`),
+`amount` and `itbis_rate` (`18`, `16`, `exento` or null). The reader fills
+`kind` and `itbis_rate` on a receipt item only when the line prints or clearly
+implies them, and the fact is known only when every line has a kind and an
+amount and both kinds are present (`purchase_review.mixed_lines`).
+`purchase_review.line_split` gives Servicios and Bienes from the line amounts
+before ITBIS when they add up to the net after discount to the cent: as
+printed, or with each line's ITBIS taken out when every line states its rate.
+When they do not, `purchase_review.share_split` applies only if the lines add
+up to the receipt's total (lines printed with ITBIS and no rate): Servicios is
+the net times the services' share of the lines, rounded to the cent, and
+Bienes is the net less Servicios. `field` is `receipt_lines` for both. A
+`mixed` receipt whose lines do neither leaves both sides null, as with no
+suggestion. The rate is used only for the exact check; the 606 has no new
+field and stays one line. No model reads `facts.lines`. The fiscal declaration's
 optional ITBIS override does not rewrite the main ITBIS fact. Main amount
 updates refresh inherited fields on every revision.
 
@@ -9117,8 +9153,8 @@ With no declaration saved, the dossier of an open expense starts `dgii` from
 the declaration its approval writes, so a fresh read shows every linked field.
 Nothing is saved until a person saves or approves. While a person has given
 no expense type or payment form, the links read the answer in
-`declaration_suggestions`: the dossier shows the amount side and the payment
-date that approving would save. The suggested answer itself stays out of
+`declaration_suggestions`: the dossier shows Servicios and Bienes on the
+suggested `amount_side` and the payment date that approving would save. The suggested answer itself stays out of
 `dgii`, a saved declaration holds no value that came from a suggestion, and
 the export still reads an unconfirmed expense type as missing.
 
@@ -11108,8 +11144,9 @@ accept path recorded.
   Independently of these legacy fields, every row carries `ready` and `missing`,
   the full ordered list of reason keys. `readiness` is their one owner. Every
   row also needs the answers its form asks of a person, by one rule,
-  `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`)
-  and Forma de pago (`payment_method_missing`), a sale its Tipo de ingreso
+  `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`),
+  Forma de pago (`payment_method_missing`) and an amount in Servicios or Bienes
+  (`billed_amount_zero`, when both are null), a sale its Tipo de ingreso
   (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
   payment bucket; a credit note needs none). Sales otherwise require only Fecha
   and NCF, plus Cliente RNC for B01 or E31, and for B02 or E32 from the DGII

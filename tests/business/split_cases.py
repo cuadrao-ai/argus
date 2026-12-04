@@ -4,13 +4,10 @@ from datetime import date
 from uuid import UUID
 
 from argus.domain.business.amount_inheritance import (
-    APPROVED,
     NO_SOURCES,
     LinkedSources,
     inherit_amounts,
-    inheritance_overrides,
     inheritance_state,
-    written_from,
 )
 from argus.domain.business.contracts.dgii import (
     DeclarationSuggestions,
@@ -59,6 +56,15 @@ def receipt(
     return BusinessFacts(**values)
 
 
+def following(side: str, source: str = "reading", **more: object) -> LinkedSources:
+    """An open review whose Servicios and Bienes follow the suggested ``side``."""
+
+    return LinkedSources(
+        DeclarationSuggestions.model_validate({"amount_side": {"value": side, "source": source}}),
+        **more,
+    )
+
+
 def suggested(category: str) -> LinkedSources:
     return LinkedSources(
         DeclarationSuggestions.model_validate(
@@ -88,56 +94,4 @@ def sides(
             for side in AMOUNT_SIDES
         },
         "billed": purchase_calculated(facts, shown, overrides).billed_amount,
-    }
-
-
-def single_kind() -> dict[str, dict]:
-    """Every #2307 case of a receipt with one kind of line, by name."""
-
-    plain = receipt()
-    discounted = receipt("1062.00", "162.00", subtotal="1000.00", discount="100.00")
-    calculated = receipt("1062.00", "162.00", discount="100.00")
-    swallowed = receipt("180.00", "180.00", subtotal="100.00", discount="250.00")
-    goods = declared(plain, category="09")
-    both = goods.model_copy(update={"services_amount": "300.00", "goods_amount": "700.00"})
-    held = inheritance_overrides(plain, inherit_amounts(plain, goods, ()), both, ())
-    restored = inheritance_overrides(plain, both, None, held, restore=("services_amount",))
-    built = declaration_from_facts(plain, None)
-    review = LinkedSources(suggested("09").suggestions, built=built)
-    return {
-        "suggested goods": sides(plain, built, None, suggested("09")),
-        "suggested services": sides(plain, built, None, suggested("02")),
-        "no tipo de gasto": sides(plain, built, None),
-        "confirmed goods": sides(plain, goods, ()),
-        "confirmed services": sides(plain, declared(plain, category="02"), ()),
-        "every service type": {
-            code: sides(plain, declared(plain, category=code), ())["services_amount"]
-            for code in ("01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11")
-        },
-        "both sides typed": {"overrides": list(held), **sides(plain, both, held)},
-        "both sides restored": {"overrides": list(restored), **sides(plain, both, restored)},
-        "tipo de gasto changed": sides(
-            plain, inherit_amounts(plain, goods, ()).model_copy(update={"category": "02"}), ()
-        ),
-        "saved before overrides, equal": sides(
-            plain, goods.model_copy(update={"goods_amount": "1000.00"}), None
-        ),
-        "saved before overrides, different": sides(
-            plain, goods.model_copy(update={"goods_amount": "950.00"}), None
-        ),
-        "approved": sides(plain, goods.model_copy(update={"goods_amount": "950.00"}), None, APPROVED),
-        "unchanged review": list(
-            inheritance_overrides(
-                plain, written_from(plain, None, None, None, review),
-                written_from(plain, None, None, None, review), None,
-                amount_derived=True, linked=review,
-            )
-        ),
-        "discount, services": sides(discounted, declared(discounted, category="02"), ()),
-        "discount, goods": sides(discounted, declared(discounted, category="09"), ()),
-        "discount, calculated subtotal": sides(calculated, declared(calculated, category="09"), ()),
-        "discount above the subtotal": sides(swallowed, declared(swallowed, category="09"), ()),
-        "subtotal typed": sides(
-            receipt(subtotal="900.00"), declared(plain, category="09"), ()
-        ),
     }

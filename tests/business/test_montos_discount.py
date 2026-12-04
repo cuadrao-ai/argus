@@ -19,12 +19,12 @@ from argus.domain.business.month_close import read_fiscal
 from argus.domain.business.purchase_review import (
     apply_payment_split,
     apply_purchase,
-    derived_amount,
     net_after_discount,
     net_amount,
 )
 from argus.domain.business.review_flags import amounts_check, review_flags
 
+from tests.business.split_cases import following
 from tests.dgii.test_packet import practice_records
 
 
@@ -52,14 +52,16 @@ def receipt(
     return BusinessFacts(**values)
 
 
-def montos(facts: BusinessFacts, *, other_taxes: str | None = None, expense_type: str = "09") -> dict:
-    """Everything Montos and the 606 line show for one receipt, as plain values."""
+def montos(facts: BusinessFacts, *, other_taxes: str | None = None, side: str = "goods") -> dict:
+    """Everything Montos and the 606 line show for one receipt whose reader
+    called it ``side``, as plain values."""
 
-    declaration = apply_purchase(None, PurchaseReview(category=expense_type, other_taxes=other_taxes))
+    linked = following(side)
+    declaration = apply_purchase(None, PurchaseReview(category="09", other_taxes=other_taxes))
     net = net_amount(facts, declaration)
     flag = next((flag for flag in review_flags(facts, declaration=declaration) if flag.code == "amounts_mismatch"), None)
-    derived = derived_amount(declaration, facts)
-    links = inheritance_state(facts, declaration)
+    derived = inherit_amounts(facts, declaration, None, linked)
+    links = inheritance_state(facts, declaration, linked=linked)
     return {
         "subtotal": (net.amount, net.source, net.calculated),
         "check": amounts_check(facts, declaration).model_dump(),
@@ -160,9 +162,9 @@ def test_an_ecf_with_net_amounts_and_no_discount_is_today():
     }
 
 
-@pytest.mark.parametrize(("expense_type", "services", "goods"), [("02", "900.00", None), ("09", None, "900.00")])
-def test_the_net_goes_to_services_or_goods_by_expense_type(expense_type, services, goods):
-    shown = montos(receipt("1062", "162", "1000", discount="100"), expense_type=expense_type)
+@pytest.mark.parametrize(("side", "services", "goods"), [("services", "900.00", None), ("goods", None, "900.00")])
+def test_the_net_goes_to_services_or_goods_by_what_was_bought(side, services, goods):
+    shown = montos(receipt("1062", "162", "1000", discount="100"), side=side)
     assert (shown["services"], shown["goods"]) == (services, goods)
 
 
@@ -185,18 +187,18 @@ def test_a_sale_bills_the_net_after_its_discount():
     assert declaration.billed_amount == "900.00"
 
 
-@pytest.mark.parametrize(("expense_type", "column"), [("02", "services_amount"), ("09", "goods_amount")])
-def test_the_606_line_takes_the_net_and_validates(expense_type, column):
+@pytest.mark.parametrize(("side", "column"), [("services", "services_amount"), ("goods", "goods_amount")])
+def test_the_606_line_takes_the_net_and_validates(side, column):
     base = next(item for item in practice_records() if item.declaration.form == "606")
     facts = base.facts.model_copy(update={
         "amount": known("1062"), "net_amount": known("1000"), "discount": known("100"), "legal_tip": Unknown(origin="matched"),
         "fiscal": base.facts.fiscal.model_copy(update={"itbis": known("162")}),
     })
     cleared = base.declaration.model_copy(update={
-        "category": expense_type, "category_suggested": False, "services_amount": None, "goods_amount": None,
+        "category": "02", "category_suggested": False, "services_amount": None, "goods_amount": None,
         "selective_tax": None, "other_taxes": None, "legal_tip": None, "itbis": None, "itbis_cost": None,
     })
-    record = replace(base, amount="1062", facts=facts, declaration=inherit_amounts(facts, cleared, None))
+    record = replace(base, amount="1062", facts=facts, declaration=inherit_amounts(facts, cleared, None, following(side)))
     assert record_issues(record, {}, filer_identity="199990013") == []
     columns = [name for name, _ in COLUMNS["606"]]
     assert line_values(record)[columns.index(column)] == "900.00"

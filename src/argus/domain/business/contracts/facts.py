@@ -256,7 +256,8 @@ class BusinessFacts(Contract):
     legal_tip: Fact[Amount] = Unknown()
     discount: Fact[Amount] = Unknown()
     #: The lines of a read that printed both goods and services, each with its
-    #: kind and amount. Unknown for any other receipt: its Tipo de gasto decides.
+    #: kind and amount: what splits a receipt read as mixed. Unknown for any
+    #: other receipt.
     lines: Fact[tuple[ReceiptLine, ...]] = Unknown()
     currency: Fact[Currency] = Unknown()
     occurred_on: Fact[date] = Unknown()

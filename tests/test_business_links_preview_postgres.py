@@ -59,7 +59,7 @@ def _draft(shown, typed: dict):  # noqa: ANN001, ANN202
 def test_the_preview_shows_the_links_the_saved_draft_shows(actions, drafts):  # noqa: ANN001
     service, context = actions
     links._remembered(service, context, category="09", payment_method="01")
-    draft, shown = links._fresh(service, context)
+    draft, shown = links._fresh(service, context, receipt_kind="goods")
     assert shown.inheritance["goods_amount"].value is not None
 
     for typed, held, put_back in drafts:
@@ -101,7 +101,7 @@ def test_the_preview_shows_the_links_the_saved_draft_shows(actions, drafts):  # 
 def test_the_previewed_links_are_the_owners_own(actions):  # noqa: ANN001
     service, context = actions
     links._remembered(service, context, category="09", payment_method="01")
-    draft, shown = links._fresh(service, context)
+    draft, shown = links._fresh(service, context, receipt_kind="goods")
 
     def preview(typed: dict, held: tuple = (), put_back: tuple = ()):  # noqa: ANN202
         return service.preview_amounts(

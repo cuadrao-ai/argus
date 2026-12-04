@@ -10275,9 +10275,10 @@ paths:
         buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
         `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
         the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
-        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
-        the existing resume pass can queue it on the next Santo Domingo day while intake is
-        ready.
+        none. `receipt_kind` (`goods`, `services`, `mixed` or `unknown`) is the reader's kind
+        of the whole purchase. A held WhatsApp draft refused by its daily cap stays saved
+        with `error_code=whatsapp_held_read_budget_day`; the existing resume pass can queue
+        it on the next Santo Domingo day while intake is ready.
       parameters:
       - name: connection_id
         in: path
@@ -15976,6 +15977,25 @@ components:
       - goals
       - pools
       - replayed
+    AmountSideSuggestion:
+      properties:
+        value:
+          type: string
+          enum:
+          - goods
+          - services
+          - mixed
+        source:
+          type: string
+          enum:
+          - last_choice
+          - receipt
+          - reading
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - source
     AmountsCheck:
       properties:
         state:
@@ -20732,11 +20752,20 @@ components:
           anyOf:
           - $ref: '#/components/schemas/PaymentFormSuggestion'
           - type: 'null'
+        amount_side:
+          anyOf:
+          - $ref: '#/components/schemas/AmountSideSuggestion'
+          - type: 'null'
       additionalProperties: false
       type: object
       description: 'One suggestion per 606 answer a person gives, under the declaration''s
 
-        own field name. Null where the server has none or the draft has its own.'
+        own field name. Null where the server has none or the draft has its own.
+
+
+        ``amount_side`` is the side Servicios and Bienes follow while linked. A
+
+        person answers it by typing an amount, which holds that side apart.'
     DefaultAppearance:
       properties:
         kind:

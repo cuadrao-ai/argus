@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from argus.domain.business.accepted_dates import reader_date_reason
 from argus.domain.business.contracts.dgii import (
+    AmountSide,
     DeclarationSuggestions,
     DgiiDeclaration,
     PurchaseDeclaration,
@@ -18,11 +19,12 @@ from argus.domain.business.fiscal_identity import credit_note
 from argus.domain.business.purchase_review import (
     AMOUNT_SIDES,
     apply_payment_split,
-    derived_amount,
     id_type_of,
-    line_split,
+    legacy_side,
     net_after_discount,
     remaining_amount,
+    saved_side,
+    side_amounts,
     stated_tip,
     take_suggestions,
 )
@@ -66,19 +68,25 @@ class LinkedSources:
     #: expense, and for an approved one with no saved declaration.
     built: PurchaseDeclaration | None = None
     approved_type: DocumentType | None = None
+    #: An approval gave the record its side: linked Servicios and Bienes
+    #: follow the side its saved amounts state. An open draft's follow the
+    #: suggested side alone, and nothing suggested is saved.
+    side_saved: bool = False
 
 
 NO_SOURCES = LinkedSources()
+#: A draft whose approval is being written: it saves what its open review showed.
+ACCEPTING = LinkedSources(side_saved=True)
 #: An approved record. Tipo Id, Fecha pago and NCF modificado follow their
 #: source only while an open draft is reviewed; approval saves what was shown.
-APPROVED = LinkedSources(amounts_only=True)
+APPROVED = LinkedSources(amounts_only=True, side_saved=True)
 
 
 def links_of(state: str) -> LinkedSources:
     """The links of a draft in ``state`` before any review source is read.
     An approval writes what its open review showed while the draft is accepting."""
 
-    return NO_SOURCES if state in ("open", "accepting") else APPROVED
+    return {"open": NO_SOURCES, "accepting": ACCEPTING}.get(state, APPROVED)
 
 
 def _number(facts: BusinessFacts | None) -> str | None:
@@ -180,9 +188,10 @@ def inheritance_state(
         "rnc": id_type_of(facts),
         "original_ncf": linked.original_ncf,
     }
-    split = derived_amount(answered, facts) if answered is not None else None
+    side = _followed_side(declaration, overrides, linked) if purchase else None
+    split = dict(zip(AMOUNT_SIDES, side_amounts(side, facts, sources["net_amount"]), strict=True))
     overrides = held_apart(facts, declaration.form, overrides)
-    from_lines = purchase and line_split(facts, sources["net_amount"]) is not None
+    from_lines = side == "mixed" and any(split.values())
     typed = _typed_side(declaration, overrides) if purchase else None
     result = {}
     for target, (form, source) in INHERITANCE.items():
@@ -198,7 +207,7 @@ def inheritance_state(
             and source not in _MONEY_SOURCES | linked.corrected_sources
         ):
             continue
-        expected = getattr(split, target) if target in AMOUNT_SIDES else sources[source]
+        expected = split[target] if target in AMOUNT_SIDES else sources[source]
         if target in AMOUNT_SIDES:
             source = "receipt_lines" if from_lines else source
             if typed not in (None, target):
@@ -212,6 +221,25 @@ def inheritance_state(
             paired_with=tuple(side for side in AMOUNT_SIDES if side != target) if target in AMOUNT_SIDES else (),
         )
     return result
+
+
+def _followed_side(
+    declaration: PurchaseDeclaration, overrides: tuple[str, ...] | None, linked: LinkedSources
+) -> AmountSide | None:
+    """The side linked Servicios and Bienes follow: the one suggested to an
+    open review, or from its approval on the one the record saved. None
+    leaves both blank. ``overrides`` is the record's own, None when it was
+    saved before overrides were recorded."""
+
+    suggested = linked.suggestions.amount_side
+    if suggested is not None:
+        return suggested.value
+    if not linked.side_saved:
+        return None
+    saved = saved_side(declaration)
+    if saved is None and linked.amounts_only and overrides is None:
+        return legacy_side(declaration)
+    return saved
 
 
 def _typed_side(

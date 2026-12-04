@@ -22,10 +22,10 @@ pytestmark = fiscal.pytestmark
 LAST = "last_choice"
 
 
-def _receipt(service, context, number: int) -> tuple:  # noqa: ANN001
+def _receipt(service, context, number: int, **printed) -> tuple:  # noqa: ANN001, ANN003
     """An unreviewed receipt of the one supplier, under its own comprobante."""
 
-    read = fiscal.colmado(ncf=f"B01000003{number:02d}", total=f"{1180 + number}.00")
+    read = fiscal.colmado(ncf=f"B01000003{number:02d}", total=f"{1180 + number}.00", **printed)
     return fiscal.receipt_draft(service, context, read, "DOP")
 
 
@@ -48,10 +48,10 @@ def _remembered(service, context, **purchase) -> None:  # noqa: ANN001, ANN003
     _choose(service, context, earlier, **purchase)
 
 
-def _ready(service, context, number: int) -> tuple:  # noqa: ANN001
+def _ready(service, context, number: int, **printed) -> tuple:  # noqa: ANN001, ANN003
     """A fresh receipt reviewed to approvable, and its dossier."""
 
-    draft, version = _receipt(service, context, number)
+    draft, version = _receipt(service, context, number, **printed)
     fiscal.reviewed(service, context, draft, version)
     return draft, service.dossier(context, draft)
 
@@ -82,6 +82,7 @@ def test_single_approval_saves_the_shown_values_with_their_source(actions):  # n
     assert shown.declaration_suggestions.model_dump() == {
         "category": {"value": "02", "source": LAST},
         "payment_method": {"value": "03", "source": LAST},
+        "amount_side": None,
     }
 
     outcome = _approve(
@@ -234,7 +235,7 @@ def test_an_unconfirmed_tipo_de_gasto_reads_blank_and_takes_the_suggestion(actio
 def test_the_606_line_carries_the_saved_codes(actions):  # noqa: ANN001
     service, context = actions
     _remembered(service, context, category="02", payment_method="03")
-    draft, shown = _ready(service, context, 2)
+    draft, shown = _ready(service, context, 2, receipt_kind="services")
     outcome = _approve(
         service, context, draft, shown.version, shown.declaration_suggestions
     )

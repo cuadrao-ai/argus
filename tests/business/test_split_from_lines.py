@@ -1,6 +1,6 @@
-"""A mixed receipt splits Servicios and Bienes from its own lines when they
-add up to the net; any other receipt keeps the Tipo de gasto rule (#2690,
-part b)."""
+"""A receipt read as mixed splits Servicios and Bienes from its own lines
+when they add up; when they do not, both sides stay blank for a person
+(#2690, part b)."""
 
 from uuid import UUID, uuid4
 
@@ -15,7 +15,7 @@ from argus.domain.business.purchase_review import line_split, mixed_lines
 from argus.domain.business.receipt_amounts import read_lines
 from argus.domain.ingestion.documents.models import ReceiptDetails
 
-from tests.business.split_cases import DAY, RNC, declared, receipt, sides
+from tests.business.split_cases import DAY, RNC, declared, following, receipt, sides
 
 SOURCE = UUID(int=1)
 LINKS = ["services_amount", "goods_amount"]
@@ -30,14 +30,19 @@ def with_lines(facts: BusinessFacts, *lines: tuple[str, str, str | None]) -> Bus
     )
 
 
+#: The reader called the receipt mixed.
+READ_MIXED = following("mixed")
+
+
 def shown(facts: BusinessFacts, category: str = "09") -> dict:
-    return sides(facts, declared(facts, category=category, payment_method="01"), ())
+    return sides(facts, declared(facts, category=category, payment_method="01"), (), READ_MIXED)
 
 
-def tipo_de_gasto_rule(facts: BusinessFacts, category: str = "09") -> dict:
-    """What the same receipt shows with no lines: the #2307 rule."""
+def asked(facts: BusinessFacts) -> bool:
+    """Whether the lines could not split the receipt: both sides are blank."""
 
-    return shown(facts.model_copy(update={"lines": BusinessFacts().lines}), category)
+    result = shown(facts)
+    return (result["services_amount"], result["goods_amount"], result["billed"]) == (None, None, "0.00")
 
 
 #: 900 before ITBIS, 162 of ITBIS: 300 of labor and 600 of parts.
@@ -61,14 +66,13 @@ def test_labeled_lines_that_add_up_split_the_net(category):
 def test_the_split_shows_before_anyone_answers_the_tipo_de_gasto():
     from argus.domain.business.purchase_review import declaration_from_facts
 
-    fresh = sides(MIXED, declaration_from_facts(MIXED, None), None)
+    fresh = sides(MIXED, declaration_from_facts(MIXED, None), None, READ_MIXED)
     assert (fresh["services_amount"], fresh["goods_amount"]) == ("300.00", "600.00")
 
 
-def test_lines_that_do_not_add_up_keep_the_tipo_de_gasto_rule():
+def test_lines_that_do_not_add_up_split_nothing():
     off = with_lines(NET_900, ("service", "300.00", "18"), ("good", "599.99", "18"))
-    assert shown(off) == tipo_de_gasto_rule(off)
-    assert shown(off)["goods_amount"] == "900.00"
+    assert asked(off)
 
 
 def test_lines_printed_with_itbis_reconcile_before_itbis():
@@ -81,9 +85,14 @@ def test_lines_printed_with_itbis_reconcile_before_itbis():
     assert result["links"]["goods_amount"][0] == "receipt_lines"
 
 
-def test_lines_printed_with_itbis_need_every_rate():
+def test_lines_printed_with_itbis_and_a_missing_rate_split_by_share():
+    # With a rate missing the exact split is unknown. The lines add up to the
+    # total, so each kind takes its share of the net: 354 of 954 of 900.00.
     facts = with_lines(receipt("954.00", "54.00"), ("service", "354.00", "18"), ("good", "600.00", None))
-    assert shown(facts) == tipo_de_gasto_rule(facts)
+    result = shown(facts)
+    assert (result["services_amount"], result["goods_amount"], result["billed"]) == (
+        "333.96", "566.04", "900.00",
+    )
 
 
 def test_lines_with_itbis_round_once_and_still_add_up_to_the_net():
@@ -109,22 +118,23 @@ def test_lines_net_of_the_discount_split_the_net_after_discount():
     )
 
 
-def test_a_discount_no_line_carries_keeps_the_tipo_de_gasto_rule():
+def test_a_discount_no_line_carries_splits_nothing():
     # The lines add up to the Subtotal, not to the net after the discount:
     # nothing says which kind the discount came off.
     discounted = receipt("1062.00", "162.00", subtotal="1000.00", discount="100.00")
     facts = with_lines(discounted, ("service", "400.00", "18"), ("good", "600.00", "18"))
-    assert shown(facts) == tipo_de_gasto_rule(facts)
-    assert shown(facts)["goods_amount"] == "900.00"
+    assert asked(facts)
 
 
-def test_a_corrected_net_the_lines_no_longer_match_goes_back_to_the_rule():
+def test_a_corrected_net_the_lines_no_longer_match_splits_nothing():
     corrected = MIXED.model_copy(update={"net_amount": Known(value="880", origin="member_set", source_ids=(SOURCE,))})
-    assert shown(corrected) == tipo_de_gasto_rule(corrected)
+    assert asked(corrected)
 
 
 def test_the_606_line_of_a_split_receipt_validates():
-    declaration = inherit_amounts(MIXED, declared(MIXED, category="09", payment_method="01"), ())
+    declaration = inherit_amounts(
+        MIXED, declared(MIXED, category="09", payment_method="01"), (), READ_MIXED
+    )
     record = FiscalRecord(
         activity_id=str(uuid4()),
         activity_revision=1,
@@ -144,11 +154,15 @@ def test_the_606_line_of_a_split_receipt_validates():
 
 
 def test_a_typed_side_over_the_lines_leaves_the_rest_of_the_net_linked():
-    start = inherit_amounts(MIXED, declared(MIXED, category="09", payment_method="01"), ())
+    start = inherit_amounts(
+        MIXED, declared(MIXED, category="09", payment_method="01"), (), READ_MIXED
+    )
     edited = start.model_copy(update={"services_amount": "200.00"})
-    overrides = inheritance_overrides(MIXED, start, edited, (), written=("services_amount",))
+    overrides = inheritance_overrides(
+        MIXED, start, edited, (), written=("services_amount",), linked=READ_MIXED
+    )
 
-    result = sides(MIXED, edited, overrides)
+    result = sides(MIXED, edited, overrides, READ_MIXED)
     assert (result["services_amount"], result["goods_amount"]) == ("200.00", "700.00")
     assert result["links"] == {
         "services_amount": ["receipt_lines", "300.00", False, ["goods_amount"]],
@@ -185,13 +199,13 @@ def test_a_mixed_read_keeps_its_lines_as_a_fact():
     ],
     ids=["one unlabeled line", "a line with no amount", "an unreadable amount", "goods only", "one line", "no lines"],
 )
-def test_any_other_read_keeps_no_lines_so_the_tipo_de_gasto_decides(items):
+def test_any_other_read_keeps_no_lines(items):
     fact = read_lines(details(*items), SOURCE)
     assert (fact.state, fact.value) == ("unknown", None)
     assert read_lines(None, SOURCE).state == "unknown"
 
 
-def test_one_unlabeled_line_keeps_the_tipo_de_gasto_rule():
+def test_one_unlabeled_line_splits_nothing():
     facts = NET_900.model_copy(update={"lines": read_lines(details(LABOR, {**PARTS, "kind": None}), SOURCE)})
-    assert shown(facts) == tipo_de_gasto_rule(facts)
+    assert asked(facts)
     assert mixed_lines([("service", "300", "18"), (None, "600", "18")]) is None

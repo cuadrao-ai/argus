@@ -99,7 +99,11 @@ def test_an_expense_approved_with_no_saved_line_reads_the_one_its_facts_state(ac
         ("fiscal_fact_required", "category")
     }
 
-    edited = after_approval.declared(service, context, draft_id, view.version, category="02")
+    # A record approved with no line has no saved side, and nothing suggests
+    # one after approval: the person types it with the Tipo de gasto.
+    edited = after_approval.declared(
+        service, context, draft_id, view.version, category="02", services_amount="1000.00"
+    )
     assert edited.outcome == "applied", edited
     saved = service.dossier(context, draft_id)
     kept = {"category", "services_amount"}
@@ -133,7 +137,9 @@ def test_archiving_the_paying_account_keeps_the_forma_de_pago_its_facts_state(ac
         ("fiscal_fact_required", "category")
     }
 
-    edited = after_approval.declared(service, context, draft_id, view.version, category="02")
+    edited = after_approval.declared(
+        service, context, draft_id, view.version, category="02", services_amount="1000.00"
+    )
     assert edited.outcome == "applied", edited
     assert service.dossier(context, draft_id).history[-1].after_dgii.payment_method == "01"
     manifest, row = after_approval.row_606(service, context)
