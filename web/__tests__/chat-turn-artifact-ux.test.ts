@@ -8,7 +8,6 @@ import {
 } from "../lib/chat-action-ownership";
 import {
   confirmationRowKey,
-  confirmationStatusAllowsActions,
 } from "../components/chat/confirmation-display";
 import { visibleComposerResponseActions } from "../lib/chat-recovery-display";
 import type { ChatActionOption } from "../components/chat/types";
@@ -161,86 +160,6 @@ describe("chat turn artifact UX", () => {
     ]);
   });
 
-  test("confirmation cards share the premium artifact shell and avoid stale action duplication", () => {
-    const card = readFileSync(
-      join(root, "components/chat/StrategyConfirmationCard.tsx"),
-      "utf-8",
-    );
-    const message = readFileSync(
-      join(root, "components/chat/ChatMessage.tsx"),
-      "utf-8",
-    );
-    // The card's view model is shared with Copy, so its composition is
-    // asserted where it now lives (#509).
-    const viewModel = readFileSync(
-      join(root, "lib/confirmation-card-view-model.ts"),
-      "utf-8",
-    );
-
-    expect(card).toContain("artifactStatusToneClassName");
-    expect(card).not.toContain("const confirmationToneClasses");
-    expect(card).toContain("confirmationDisplayState");
-    expect(card).toContain("font-display text-[18px]");
-    expect(card).not.toContain("{confirmation.summary}");
-    expect(card).toContain("text-[#505a63] dark:text-[#8d969e]");
-    expect(card).toContain("activeActions.length > 0");
-    expect(message).toContain("disabled={turnInFlight}");
-    expect(card).toContain("disabled={disabled}");
-    expect(card).toContain("confirmation.confirmation_state === \"active\"");
-    expect(card).toContain("confirmationCardViewModel");
-    expect(viewModel).toContain("confirmationAssetTitle");
-    expect(viewModel).toContain("confirmationAssumptionDisplay({");
-    expect(viewModel).toContain("assetClass: confirmation.asset_class");
-    expect(card).not.toContain("confirmation.rows.slice(0, 3)");
-    expect(card).not.toContain("sm:grid-cols-3");
-    expect(card).not.toContain("opacity-70");
-  });
-
-  test("confirmation status icons reflect status semantics, not localized labels", () => {
-    const card = readFileSync(
-      join(root, "components/chat/StrategyConfirmationCard.tsx"),
-      "utf-8",
-    );
-
-    expect(card).toContain("CONFIRMATION_STATUS_ICON_STATE");
-    expect(card).toContain("satisfies Record<StrategyConfirmationStatus, ConfirmationStatusIconState>");
-    expect(card).toContain("function confirmationStatusIcon(");
-    expect(card).toContain("TERMINAL_CONFIRMATION_STATUSES");
-    expect(card).toContain("!TERMINAL_CONFIRMATION_STATUSES.has(status)");
-    expect(card).toContain("data-confirmation-status={displayState.status}");
-    expect(card).not.toContain('if (status === "editing")');
-    expect(card).toContain("editing: { icon: Pencil, isSpinning: false }");
-    expect(card).toContain("ready_to_run: { icon: Play, isSpinning: false }");
-    expect(card).toContain("request_sent: { icon: Send, isSpinning: false }");
-    expect(card).toContain("could_not_run: { icon: TriangleAlert, isSpinning: false }");
-    expect(card).toContain("run_complete: { icon: CheckCircle2, isSpinning: false }");
-    expect(card).toContain("updated: { icon: RefreshCw, isSpinning: false }");
-  });
-
-  test("confirmation actions are gated by semantic status, not stale action arrays", () => {
-    expect(confirmationStatusAllowsActions("ready_to_run")).toBe(true);
-    expect(confirmationStatusAllowsActions("needs_change")).toBe(true);
-    expect(confirmationStatusAllowsActions("updated")).toBe(true);
-    expect(confirmationStatusAllowsActions("running")).toBe(false);
-    expect(confirmationStatusAllowsActions("request_sent")).toBe(false);
-    expect(confirmationStatusAllowsActions("run_complete")).toBe(false);
-    expect(confirmationStatusAllowsActions("could_not_run")).toBe(false);
-    expect(confirmationStatusAllowsActions("draft_canceled")).toBe(false);
-    expect(confirmationStatusAllowsActions("not_completed")).toBe(false);
-
-    const card = readFileSync(
-      join(root, "components/chat/StrategyConfirmationCard.tsx"),
-      "utf-8",
-    );
-    const chat = readFileSync(
-      join(root, "components/chat/chat-message-projection.ts"),
-      "utf-8",
-    );
-
-    expect(card).toContain("confirmationStatusAllowsActions(displayState.status)");
-    expect(chat).toContain("confirmationStatusAllowsActions(status)");
-  });
-
   test("confirmation row identity uses structured keys instead of translated labels", () => {
     expect(
       confirmationRowKey({
@@ -333,39 +252,6 @@ describe("chat turn artifact UX", () => {
     expect(chat).toContain("failedActionRetryActionFromMetadata(finalPayload)");
     expect(chat).toContain("retryLastTurnActionFromMetadata(finalPayload");
     expect(chat).not.toContain("Please retry in a moment");
-  });
-
-  test("async job cards only promise retry when the turn has a retry action", () => {
-    const card = readFileSync(
-      join(root, "components/chat/BacktestJobCard.tsx"),
-      "utf-8",
-    );
-    const message = readFileSync(
-      join(root, "components/chat/ChatMessage.tsx"),
-      "utf-8",
-    );
-
-    expect(card).toContain("canRetry?: boolean");
-    expect(card).toContain("backtestJobCardCopy(job, { canRetry })");
-    expect(card).toContain("artifactStatusToneClassName(copy.tone)");
-    expect(card).not.toContain("const toneClasses");
-    expect(message).toContain("canRetry={Boolean(retryAction)}");
-  });
-
-  test("result card keeps lifecycle completion neutral after save is retired", () => {
-    const card = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-
-    // Completion is passive muted text — never a success tone and no longer a
-    // button-shaped pill. The retired Strategy save state must not return.
-    expect(card).not.toContain('artifactStatusToneClassName("neutral")');
-    expect(card).toContain(
-      "Passive status, not an action: plain muted text",
-    );
-    expect(card).not.toContain('artifactStatusToneClassName("success")');
-    expect(card).toContain("view.hero.tone === \"positive\"");
   });
 
   test("assistant more menu hides internal message ids", () => {

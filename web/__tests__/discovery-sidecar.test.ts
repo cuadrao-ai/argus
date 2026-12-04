@@ -174,7 +174,8 @@ describe("hydrateMessagesFromApi discovery attach", () => {
       },
     ] as unknown as ApiMessage[];
     const { messages } = hydrateMessagesFromApi(items);
-    expect(messages[0]?.kind).not.toBe("strategy_confirmation");
+    expect(messages[0]?.kind).toBe("text");
+    expect(messages[0]?.content).toBe("");
     expect(messages[0]?.discovery?.candidates.map((c) => c.symbol)).toEqual([
       "CRWD",
     ]);

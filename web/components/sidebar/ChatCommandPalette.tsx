@@ -20,8 +20,6 @@ import {
 import { panelFailureIconClass } from "@/lib/failure-treatment";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { DecisionHistoryView } from "@/components/sidebar/command-palette/DecisionHistoryView";
-import { RunDossierView } from "@/components/sidebar/command-palette/RunDossierView";
 import CommandPaletteRowActions from "@/components/sidebar/command-palette/CommandPaletteRowActions";
 import pointerAffordances from "@/components/sidebar/pointerAffordances.module.css";
 import { useBusinessSearchPlacement } from "./command-palette/useBusinessSearchPlacement";
@@ -33,23 +31,12 @@ import { BottomSheet } from "@/components/ui/BottomSheet";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { useModalSurface } from "@/components/layout/useModalSurface";
 import { useSheetStack } from "@/components/ui/sheetStack";
-import { useRunDossierHistory } from "@/components/sidebar/command-palette/useRunDossierHistory";
 import { CommandPaletteFooter, useCommandPaletteShortcutLegend } from "@/components/sidebar/command-palette/CommandPaletteShortcutLegend";
 import { SearchHighlight } from "@/components/sidebar/SearchHighlight";
 import { searchQueryIsIndexable } from "@/lib/search-text";
 import { refreshCanonicalMutation } from "@/lib/canonical-mutation-refresh";
 import {
-  commitDossierDecision,
-  DEFAULT_DOSSIER_PANE_STATE,
-  dossierCountsForHistory,
-  dossierPaneTransition,
-  openSelectedDossierConversation,
-  selectedDossierForPane,
-  type DossierPaneState,
-} from "@/lib/command-palette-dossier-integration";
-import {
   deleteConversation as apiDeleteConversation,
-  createEvidenceDecision,
   listHistory,
   patchConversation,
   searchGlobal,
@@ -80,10 +67,6 @@ import {
   commandPaletteTypeLabelKey,
   type CommandPaletteDisplayItem,
 } from "@/lib/command-palette-items";
-import type {
-  DecisionState as RunDossierDecisionState,
-  SearchDecisionAction,
-} from "@/lib/run-dossier-contract";
 import {
   isRecentRecallResponse,
   loadCommandPaletteRecentRecall,
@@ -111,7 +94,6 @@ type ChatCommandPaletteProps = {
     messageId?: string,
     openAtLeftOff?: boolean,
   ) => void;
-  onRetest: (conversationId: string, sourceRunId: string) => Promise<void> | void;
   /** Starts a new chat with the typed text when nothing matched. */
   onAsk?: (text: string) => void;
   turnInFlight?: boolean;
@@ -130,8 +112,7 @@ type DateDisplayGroup = {
 
 const SEARCH_DEBOUNCE_MS = 200;
 const RECENTS_SEARCH_SIGNATURE = JSON.stringify(["", false, null]);
-export const commandPaletteDossierPanelClassName = (view: DossierPaneState["view"]) =>
-  `flex w-full shrink-0 flex-col bg-black/[0.02] p-5 dark:bg-white/[0.02] md:h-auto md:max-h-none md:w-[44%] md:overflow-visible md:p-6 ${view === "history" ? "h-[68%] max-h-[68%] overflow-hidden" : "max-h-[42%] overflow-y-auto"}`;
+
 
 function formatRelativeDate(
   value: string,
@@ -250,7 +231,6 @@ function ChatCommandPaletteSurface({
   onClose,
   initialQuery = "",
   onOpenConversation,
-  onRetest,
   onAsk,
   turnInFlight = false,
   activeConversationId,
@@ -294,7 +274,6 @@ function ChatCommandPaletteSurface({
   const [showDeleteKeyboardHints, setShowDeleteKeyboardHints] =
     useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isSavingDecision, setIsSavingDecision] = useState(false);
   const { layoutMode, setLayoutMode, toggleLayout: toggleSavedLayout } = usePaletteLayoutMode();
   const { isBelowTablet, isBelowDesktop } = useResponsiveLayout();
   const paletteOverlayId = useId();
@@ -305,16 +284,12 @@ function ChatCommandPaletteSurface({
   const { scope: workspaceScope, scopedSearch, searchesRecords, remove: removeScope } = useWorkspaceSearchScope(workspaceSearch);
   const rowActionVariant = paletteRowActionVariant(isBelowDesktop);
   const shortcutLegend = useCommandPaletteShortcutLegend();
-  const [dossierPaneState, setDossierPaneState] = useState<DossierPaneState>(
-    DEFAULT_DOSSIER_PANE_STATE,
-  );
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const historyRequestIdRef = useRef(0);
   const ledgerBrowseRequestIdRef = useRef(0);
   const searchRequestIdRef = useRef(0);
   const canonicalMutationIdRef = useRef(0);
-  const decisionMutationInFlightRef = useRef(false);
   const searchSignatureRef = useRef(RECENTS_SEARCH_SIGNATURE);
   const isRecentsMode =
     query.trim() === "" &&
@@ -628,60 +603,6 @@ function ChatCommandPaletteSurface({
     groupedItems,
   );
   const selectedNavigationDisabled = commandPaletteConversationNavigationDisabled({ turnInFlight, activeConversationId, targetConversationId: selectedPreview?.conversationId ?? null });
-  const dossierContextKey = JSON.stringify([
-    query.trim(),
-    isLedgerMode,
-    decisionStateFilter,
-    selectedPreview?.source ?? null,
-    selectedPreview?.type ?? null,
-    selectedPreview?.id ?? null,
-    selectedPreview?.conversationId ?? null,
-  ]);
-  const history = useRunDossierHistory(
-    selectedPreview?.conversationId ?? "",
-    dossierContextKey,
-  );
-  const selectedDossier = selectedPreview?.dossier
-    ? selectedDossierForPane({
-        latestDossier: selectedPreview.dossier,
-        historyItems: history.items,
-        state: dossierPaneState,
-      })
-    : null;
-  const dossierCounts = dossierCountsForHistory({
-    history,
-    fallbackTotalRuns: selectedPreview?.totalRuns ?? 0,
-    fallbackDecidedRuns: selectedPreview?.decidedRuns ?? 0,
-  });
-
-  useEffect(() => {
-    setDossierPaneState((current) =>
-      dossierPaneTransition(current, {
-        type: "reset",
-        reason: "selection",
-      }),
-    );
-  }, [dossierContextKey]);
-
-  useEffect(() => {
-    if (
-      history.status !== "ready" ||
-      !dossierPaneState.historicalRunId ||
-      history.items.some(
-        (item) => item.run_id === dossierPaneState.historicalRunId,
-      )
-    ) {
-      return;
-    }
-    setDossierPaneState((current) =>
-      dossierPaneTransition(current, { type: "restore_latest" }),
-    );
-  }, [
-    dossierPaneState.historicalRunId,
-    history.items,
-    history.status,
-  ]);
-
   const refreshCanonicalSearch = useCallback(
     async (capturedSignature: string, mutationId: number) => {
       const [currentQuery, currentLedgerMode, currentDecisionState] =
@@ -766,50 +687,6 @@ function ChatCommandPaletteSurface({
     [refreshCanonicalSearch],
   );
 
-  const saveDecision = useCallback(
-    async (
-      selectedRunId: string,
-      action: SearchDecisionAction,
-      draft: { decision_state: RunDossierDecisionState; note: string },
-    ) => {
-      if (decisionMutationInFlightRef.current) {
-        throw new Error("A decision mutation is already in progress.");
-      }
-      decisionMutationInFlightRef.current = true;
-      const mutationId = ++canonicalMutationIdRef.current;
-      setIsSavingDecision(true);
-      try {
-        const reboundDossier = await commitDossierDecision({
-          selectedRunId,
-          mutate: async () => {
-            await createEvidenceDecision(action.evidence_artifact_id, draft);
-            if (mutationId !== canonicalMutationIdRef.current) {
-              throw new Error("Decision mutation context changed.");
-            }
-            onMutated?.();
-          },
-          refreshCanonicalSearch: () =>
-            refreshAfterCanonicalMutation(mutationId),
-          refreshLoadedHistory: async () => {
-            await history.refresh();
-            return history.getCurrentState();
-          },
-        });
-        if (mutationId !== canonicalMutationIdRef.current) return;
-        setDossierPaneState((current) => {
-          if (current.historicalRunId !== selectedRunId) return current;
-          return reboundDossier
-            ? current
-            : dossierPaneTransition(current, { type: "restore_latest" });
-        });
-      } finally {
-        decisionMutationInFlightRef.current = false;
-        setIsSavingDecision(false);
-      }
-    },
-    [history, onMutated, refreshAfterCanonicalMutation],
-  );
-
   const updateLocalTitle = useCallback(
     (conversationId: string, title: string) => {
       setRecentItems((current) =>
@@ -857,8 +734,7 @@ function ChatCommandPaletteSurface({
     if (
       (!trimmed && !isLedgerMode) ||
       !searchNextCursor ||
-      isLoadingMoreSearch ||
-      isSavingDecision
+      isLoadingMoreSearch
     )
       return;
 
@@ -1095,7 +971,6 @@ function ChatCommandPaletteSurface({
     onAsk,
     cancelRename,
     canManageConversation,
-    dossierPaneState,
     editingId,
     handleArchive,
     handleDelete,
@@ -1106,7 +981,6 @@ function ChatCommandPaletteSurface({
     pendingDeleteItem,
     selectedNavigationDisabled,
     selectedPreview,
-    setDossierPaneState,
     setPreviewItem,
     startRename,
     usesCommandKey: shortcutLegend.usesCommandKey,
@@ -1197,92 +1071,7 @@ function ChatCommandPaletteSurface({
                       )}
                     </p>
                   </div>
-                  {selectedPreview.dossier && selectedDossier ? (
-                    dossierPaneState.view === "history" ? (
-                      <DecisionHistoryView
-                        items={history.items}
-                        nextCursor={history.nextCursor}
-                        status={history.status}
-                        onBack={() =>
-                          setDossierPaneState((current) =>
-                            dossierPaneTransition(current, {
-                              type: "restore_latest",
-                            }),
-                          )
-                        }
-                        onLoadOlder={history.loadOlder}
-                        onRetry={history.retry}
-                        onSelectRun={(dossier) =>
-                          setDossierPaneState((current) =>
-                            dossierPaneTransition(current, {
-                              type: "select_run",
-                              runId: dossier.run_id,
-                            }),
-                          )
-                        }
-                      />
-                    ) : (
-                      <RunDossierView
-                        key={selectedDossier.run_id}
-                        dossier={selectedDossier}
-                        totalRuns={dossierCounts.totalRuns}
-                        decidedRuns={dossierCounts.decidedRuns}
-                        onBackToLatest={
-                          dossierPaneState.historicalRunId
-                            ? () =>
-                                setDossierPaneState((current) =>
-                                  dossierPaneTransition(current, {
-                                    type: "restore_latest",
-                                  }),
-                                )
-                            : undefined
-                        }
-                        onOpenHistory={() => {
-                          void history.open();
-                          setDossierPaneState((current) =>
-                            dossierPaneTransition(current, {
-                              type: "open_history",
-                            }),
-                          );
-                        }}
-                        openConversationDisabled={
-                          !selectedPreview.conversationId ||
-                          selectedNavigationDisabled
-                        }
-                        retestDisabled={turnInFlight}
-                        // The sheet pins this action in its footer, so the body
-                        // only carries it where nothing else does: the pane.
-                        onOpenConversation={
-                          isBelowDesktop
-                            ? undefined
-                            : () => {
-                                openSelectedDossierConversation({
-                                  conversationId: selectedPreview.conversationId,
-                                  dossier: selectedDossier,
-                                  navigationDisabled: selectedNavigationDisabled,
-                                  onOpenConversation: (
-                                    conversationId,
-                                    messageId,
-                                  ) => onOpenConversation(conversationId, messageId),
-                                  onClose,
-                                });
-                              }
-                        }
-                        onRetest={(sourceRunId) => {
-                          if (!selectedPreview.conversationId) return;
-                          return onRetest(
-                            selectedPreview.conversationId,
-                            sourceRunId,
-                          );
-                        }}
-                        onSaveDecision={(action, draft) =>
-                          saveDecision(selectedDossier.run_id, action, draft)
-                        }
-                      />
-                    )
-                  ) : selectedPreview.answerDossier ? (
-                    // A computed answer's dossier beside the run dossier; the
-                    // run dossier keeps precedence when the conversation has one.
+                  {selectedPreview.answerDossier ? (
                     <AnswerDossierView
                       key={selectedPreview.answerDossier.message_id}
                       dossier={selectedPreview.answerDossier}
@@ -1779,7 +1568,7 @@ function ChatCommandPaletteSurface({
                     errorLabel={workspaceSearch?.copy.loadMoreError}
                     failed={loadMoreFailed}
                     loading={isLoadingMoreSearch}
-                    disabled={isLoadingMoreSearch || isSavingDecision}
+                    disabled={isLoadingMoreSearch}
                     onLoadMore={() => void loadMoreSearch()}
                   />
                 )}
@@ -1788,7 +1577,7 @@ function ChatCommandPaletteSurface({
           </div>
 
           {effectiveLayoutMode === "expanded" && !isBelowDesktop && (
-            <div className={commandPaletteDossierPanelClassName(dossierPaneState.view)}>
+            <div className="flex max-h-[42%] w-full shrink-0 flex-col overflow-y-auto bg-black/[0.02] p-5 dark:bg-white/[0.02] md:h-auto md:max-h-none md:w-[44%] md:overflow-visible md:p-6">
               {workspaceDossier ?? dossierPaneContent}
             </div>
           )}
@@ -1800,20 +1589,7 @@ function ChatCommandPaletteSurface({
             preview={selectedPreview}
             navigationDisabled={selectedNavigationDisabled}
             onClose={() => setIsDossierSheetOpen(false)}
-            onOpenConversation={() => {
-              if (!selectedDossier) {
-                openSourceConversation(selectedPreview);
-                return;
-              }
-              openSelectedDossierConversation({
-                conversationId: selectedPreview.conversationId,
-                dossier: selectedDossier,
-                navigationDisabled: selectedNavigationDisabled,
-                onOpenConversation: (conversationId, messageId) =>
-                  onOpenConversation(conversationId, messageId),
-                onClose,
-              });
-            }}
+            onOpenConversation={() => openSourceConversation(selectedPreview)}
           >
             {dossierPaneContent}
           </CommandPaletteDossierSheet>

@@ -1,11 +1,6 @@
 "use client";
 
-import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
-import {
-  dossierPaneKeyboardAction,
-  dossierPaneTransition,
-  type DossierPaneState,
-} from "@/lib/command-palette-dossier-integration";
+import { useCallback, type RefObject } from "react";
 import {
   commandPaletteKeyboardAction,
   isEditableKeyboardTarget,
@@ -27,7 +22,6 @@ export function useCommandPaletteKeys<Item extends { canManageConversation?: boo
   onAsk,
   cancelRename,
   canManageConversation,
-  dossierPaneState,
   editingId,
   handleArchive,
   handleDelete,
@@ -38,7 +32,6 @@ export function useCommandPaletteKeys<Item extends { canManageConversation?: boo
   pendingDeleteItem,
   selectedNavigationDisabled,
   selectedPreview,
-  setDossierPaneState,
   setPreviewItem,
   startRename,
   usesCommandKey,
@@ -48,7 +41,6 @@ export function useCommandPaletteKeys<Item extends { canManageConversation?: boo
   onAsk?: (text: string) => void;
   cancelRename: () => void;
   canManageConversation: boolean;
-  dossierPaneState: DossierPaneState;
   editingId: string | null;
   handleArchive: (item: Item) => void | Promise<void>;
   handleDelete: (item: Item, viaKeyboard: boolean) => void;
@@ -62,7 +54,6 @@ export function useCommandPaletteKeys<Item extends { canManageConversation?: boo
   pendingDeleteItem: Item | null;
   selectedNavigationDisabled: boolean;
   selectedPreview: Item | null;
-  setDossierPaneState: Dispatch<SetStateAction<DossierPaneState>>;
   setPreviewItem: (item: Item) => void;
   startRename: (item: Item) => void;
   usesCommandKey: boolean;
@@ -91,26 +82,10 @@ export function useCommandPaletteKeys<Item extends { canManageConversation?: boo
         (isEditableKeyboardTarget(eventTarget) ||
           eventTarget.closest("button")),
     );
-    const dossierKeyboardAction = dossierPaneKeyboardAction({
-      key: event.key,
-      metaKey: event.metaKey,
-      ctrlKey: event.ctrlKey,
-      targetIsDossierControl,
-      targetIsEditable: targetIsEditableDossierControl,
-      state: dossierPaneState,
-    });
-    if (dossierKeyboardAction === "restore_latest") {
-      event.preventDefault();
-      setDossierPaneState((current) =>
-        dossierPaneTransition(current, { type: "restore_latest" }),
-      );
-      return;
-    }
-    if (dossierKeyboardAction === "suppress_navigation") {
-      event.preventDefault();
-      return;
-    }
-    if (dossierKeyboardAction === "allow_control") return;
+    if (
+      (/^[1-9]$/.test(event.key) && targetIsEditableDossierControl) ||
+      (event.key === "Enter" && targetIsDossierControl)
+    ) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (editingId) {
@@ -191,7 +166,6 @@ export function useCommandPaletteKeys<Item extends { canManageConversation?: boo
       askText,
       cancelRename,
       canManageConversation,
-      dossierPaneState,
       editingId,
       handleArchive,
       handleDelete,
@@ -203,7 +177,6 @@ export function useCommandPaletteKeys<Item extends { canManageConversation?: boo
       pendingDeleteItem,
       selectedNavigationDisabled,
       selectedPreview,
-      setDossierPaneState,
       setPreviewItem,
       startRename,
       usesCommandKey,

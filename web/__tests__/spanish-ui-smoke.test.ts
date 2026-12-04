@@ -186,9 +186,6 @@ describe("Spanish UI Smoke Harness", () => {
     const chatSource = fs.readFileSync(path.join(webRoot, "components/chat/ChatInput.tsx"), "utf-8");
     expect(chatSource).toContain("chat.message_empty");
 
-    const backtestSource = fs.readFileSync(path.join(webRoot, "lib/backtest-job-card-copy.ts"), "utf-8");
-    expect(backtestSource).toContain("chat.backtest_job.queued_title");
-
     const confirmationSource = fs.readFileSync(
       path.join(webRoot, "components/chat/confirmation-display.ts"),
       "utf-8",
@@ -224,23 +221,6 @@ describe("Spanish UI Smoke Harness", () => {
     expect(recentsSource).toContain('["pinned", true]');
     expect(sidebarSource).toContain("{group.isPinned &&");
     expect(sidebarSource).not.toContain('group.label === t("chat.history.pinned",');
-  });
-
-  test("Confirmation cards do not use translated display labels as state", () => {
-    const cardSource = fs.readFileSync(
-      path.join(webRoot, "components/chat/StrategyConfirmationCard.tsx"),
-      "utf-8",
-    );
-    const historySource = fs.readFileSync(
-      path.join(webRoot, "components/chat/artifact-history.ts"),
-      "utf-8",
-    );
-    const jobSource = fs.readFileSync(path.join(webRoot, "lib/chat-backtest-jobs.ts"), "utf-8");
-
-    expect(cardSource).not.toContain("row.label.toLowerCase()");
-    expect(cardSource).not.toContain('normalizedLabel === "running"');
-    expect(historySource).not.toContain('new Set(["Running", "Request sent"])');
-    expect(jobSource).not.toContain('new Set(["Running", "Request sent"])');
   });
 
   test("English and Spanish locales should have identical keys", () => {
