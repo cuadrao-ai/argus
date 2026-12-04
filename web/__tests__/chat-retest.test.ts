@@ -214,18 +214,8 @@ describe("retest receipt projection", () => {
     );
   });
 
-  test("reload renders the receipt, never the old generated prompt", () => {
-    const { messages } = hydrateMessagesFromApi([userActionMessage()]);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0].kind).toBe("action");
-    expect(messages[0].retestReceipt?.sourceRunId).toBe("run-42");
-    expect(messages[0].retestReceipt?.period?.effectiveDateRange).toEqual({
-      start: "2024-01-01",
-      end: "2026-06-30",
-    });
-    expect(messages[0].content).not.toContain("Test this exact supported setup");
-    expect(messages[0].selectedAction?.labelKey).toBe(RETEST_ACTION_LABEL_KEY);
+  test("reload omits the retired Retest row and its generated prompt", () => {
+    expect(hydrateMessagesFromApi([userActionMessage()]).messages).toEqual([]);
   });
 
   test("a terminal response settles optimistic presentation without inventing facts", () => {
@@ -367,54 +357,5 @@ describe("retest failure recovery", () => {
     expect(
       retryLastTurnChatActionFromAction(rendered[1].actions?.[0])?.type,
     ).toBe("retest_run");
-  });
-
-  test("a retried receipt turn stays a single visible receipt", () => {
-    const { messages } = hydrateMessagesFromApi([
-      userActionMessage(),
-      {
-        id: "assistant-failed-1",
-        conversation_id: "conversation-1",
-        role: "assistant",
-        content: "Something went wrong. Your conversation is saved. Please try again.",
-        created_at: "2026-07-31T00:00:01Z",
-        metadata: {
-          // Server-side reconciliation retires the failure once the retry
-          // lands an authoritative artifact in the same segment.
-          agent_runtime_failure_superseded: true,
-          recovery: { code: "runtime_failure", retryable: true },
-        },
-      } as ApiMessage,
-      userActionMessage({ id: "user-retest-2" }),
-      {
-        id: "assistant-confirmation-1",
-        conversation_id: "conversation-1",
-        role: "assistant",
-        content: "Ready to test buy-and-hold for GLD over the last year.",
-        created_at: "2026-07-31T00:00:02Z",
-        metadata: {
-          confirmation_card: {
-            confirmation_id: "confirmation-1",
-            confirmation_state: "active",
-            status: "ready_to_run",
-            title: "GLD buy and hold",            rows: [{ key: "assets", label: "Assets", value: "GLD" }],
-            actions: [],
-          },
-        },
-      } as ApiMessage,
-    ]);
-
-    // One receipt survives the replay. Since #318 the transcript keeps the
-    // original user row and aliases the replay id, so Omnisearch can still
-    // focus the projected row.
-    const receipts = messages.filter((message) => message.retestReceipt);
-    expect(receipts).toHaveLength(1);
-    expect(receipts[0].id).toBe("user-retest-1");
-    expect(receipts[0].transcriptAnchorIds).toContain("user-retest-2");
-    expect(messages.map((message) => message.id)).toEqual([
-      "user-retest-1",
-      "assistant-confirmation-1",
-    ]);
-    expect(messages.at(-1)?.kind).toBe("strategy_confirmation");
   });
 });

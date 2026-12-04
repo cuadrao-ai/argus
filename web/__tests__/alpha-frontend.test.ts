@@ -2,10 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import i18next from "i18next";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { I18nextProvider } from "react-i18next";
 
 import {
   ChatStreamError,
@@ -16,33 +12,10 @@ import {
 } from "../lib/argus-api";
 import { commandPaletteRequestIsCurrent } from "../lib/command-palette-items";
 import { effectivePaletteLayout } from "../components/sidebar/command-palette/paletteLayout";
-import ChatMessage from "../components/chat/ChatMessage";
 import { standaloneStreamStatusVisible } from "../components/chat/chat-message-projection";
 import type { Message } from "../components/chat/types";
-import en from "../public/locales/en/common.json";
 
 const root = join(import.meta.dir, "..");
-
-async function renderConfirmationMessage(kind?: string, active = true) {
-  const i18n = i18next.createInstance();
-  await i18n.init({ lng: "en", fallbackLng: false, resources: { en: { translation: en } } });
-  const message = {
-    id: "confirmation-message", role: "ai", kind: "strategy_confirmation",
-    confirmation: {
-      ...(kind === undefined ? {} : { kind }),
-      confirmation_id: "confirmation-1",
-      confirmation_state: active ? "active" : "superseded",
-      title: "AAPL", status: active ? "ready_to_run" : "updated",
-      statusLabel: active ? "Ready to run" : "Updated",
-      rows: [{ key: "assets", label: "Assets", value: "AAPL" }],
-      actions: [{ id: "run-backtest", type: "run_backtest", label: "Run backtest",
-        payload: { confirmation_id: "confirmation-1" } }],
-    },
-  } as unknown as Message;
-  return renderToStaticMarkup(createElement(
-    I18nextProvider, { i18n }, createElement(ChatMessage, { message }),
-  ));
-}
 
 function readChatImplementationSource(): string {
   return [
@@ -293,28 +266,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(message).not.toContain("navigator.clipboard.writeText");
   });
 
-  test("chat result messages preserve assistant explanation next to card", () => {
-    const chat = readChatImplementationSource();
-    const message = readFileSync(
-      join(root, "components/chat/ChatMessage.tsx"),
-      "utf-8",
-    );
-
-    expect(chat).toContain("content: message.content");
-    // The card's gate is the shared settled-result check, which owns the kind test.
-    expect(message).toContain("isSettledStrategyResult(message)");
-    expect(
-      readFileSync(join(root, "lib/chat-result-message.ts"), "utf-8"),
-    ).toContain('message.kind === "strategy_result"');
-    expect(message).toContain("const displayContent = getDisplayContent()");
-    expect(message).toContain("displayContent &&");
-    expect(message).toContain("<StrategyResultCard");
-    expect(message).toContain("result={message.result}");
-    expect(message.indexOf("<StrategyResultCard")).toBeLessThan(
-      message.indexOf("displayContent &&"),
-    );
-  });
-
   test("failed-action retry stays a structured footer action and message menus close on focus loss", () => {
     const chat = readChatImplementationSource();
     const message = readFileSync(
@@ -430,204 +381,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(chat).toContain("finalActions: finalTextActions");
   });
 
-  test("result cards render a separate trust strip and compact assumption details", () => {
-    const card = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-    const en = readFileSync(
-      join(root, "public/locales/en/common.json"),
-      "utf-8",
-    );
-
-    expect(card).toContain("TrustRail");
-    expect(card).toContain("ExecutionDetails");
-    expect(card).toContain("view.details");
-    expect(card).toContain("result_trust_strip");
-    expect(card).toContain("Result trust context");
-    expect(card).not.toContain("result.assumptions.map");
-    expect(en).toContain(
-      "Historical simulation · No fees/slippage · Not advice",
-    );
-  });
-
-  test("result readouts use a structured editorial treatment", () => {
-    const message = readFileSync(
-      join(root, "components/chat/ChatMessage.tsx"),
-      "utf-8",
-    );
-    const css = readFileSync(join(root, "app/globals.css"), "utf-8");
-    const en = JSON.parse(
-      readFileSync(join(root, "public/locales/en/common.json"), "utf-8"),
-    );
-    const es = JSON.parse(
-      readFileSync(join(root, "public/locales/es-419/common.json"), "utf-8"),
-    );
-
-    expect(message).toContain("function ResultReadout");
-    // Issue #249: the accessible section name is the localized label.
-    expect(message).toContain("aria-label={label}");
-    expect(message).toContain(
-      'label={t("chat.result_readout.quick_take", "Quick take")}',
-    );
-    expect(message).toContain(
-      '<div className="argus-result-section-label">{label}</div>',
-    );
-    expect(en.chat.result_readout.quick_take).toBe("Quick take");
-    expect(es.chat.result_readout.quick_take).toBe("Lectura rápida");
-    expect(css).toContain(".argus-result-readout::before");
-    expect(css).toContain("text-wrap: pretty");
-    expect(css).not.toContain("argus-result-readout shadow");
-  });
-
-  test("result breakdowns render as a distinct fact-grounded surface", () => {
-    const message = readFileSync(
-      join(root, "components/chat/ChatMessage.tsx"),
-      "utf-8",
-    );
-    const chat = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
-    const css = readFileSync(join(root, "app/globals.css"), "utf-8");
-
-    expect(message).toContain("function ResultBreakdown");
-    expect(message).toContain(
-      'ariaLabel={t("chat.result_breakdown.aria_label", "Result breakdown")}',
-    );
-    expect(message).toContain(
-      'label={t("chat.result_breakdown.label", "Breakdown")}',
-    );
-    expect(message).toContain("argus-result-section-label");
-    expect(message).toContain("{label}");
-    expect(message).not.toContain(
-      '<div className="argus-result-section-label">Breakdown</div>',
-    );
-    expect(message).toContain(
-      'message.contentPresentation === "result_breakdown" && displayContent.trim()',
-    );
-    expect(chat).toContain('action?.type === "show_breakdown"');
-    expect(chat).toContain("contentPresentation:");
-    expect(css).toContain(".argus-result-breakdown::before");
-    expect(css).toContain('content: ""');
-    expect(css).toContain("border-left");
-    expect(css).not.toContain("argus-result-breakdown shadow");
-  });
-
-  test("result card hides save by default while keeping explain and refine actions", () => {
-    const card = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-    const labelHelper = readFileSync(
-      join(root, "lib/result-card-display.ts"),
-      "utf-8",
-    );
-    const chart = readFileSync(
-      join(root, "components/chat/ResultEquityChart.tsx"),
-      "utf-8",
-    );
-    const chat = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
-
-    expect(card).toContain("<ResultEquityChart");
-    expect(card).toContain('presentation="heroDeltaEvidence"');
-    expect(card).toContain("appearanceOverride={appearance}");
-    expect(card).not.toContain("strategiesEnabled");
-    expect(card).not.toContain('action.type === "save_strategy"');
-    expect(labelHelper).toContain('"Explain result"');
-    expect(labelHelper).toContain('"Refine idea"');
-    expect(card).not.toContain("<Save");
-    expect(chat).not.toContain("handleSaveStrategyAction");
-    expect(chart).toContain("BaselineSeries");
-    expect(chart).toContain("createSeriesMarkers");
-    expect(chart).toContain("buildVisibleSeriesMarkers");
-    expect(chart).toContain("selectVisibleTradeMarkers");
-    expect(chart).toContain("subscribeVisibleLogicalRangeChange");
-    expect(chart).toContain("markersApi.setMarkers");
-    expect(chart).toContain("resultChartAttributionLabel(chart.attribution)");
-    expect(chart).toContain("attributionLogo: true");
-    expect(chart).not.toContain("attributionLogo: false");
-    expect(chart).toContain('data-testid="result-equity-chart-attribution"');
-    expect(chart).toContain("RESULT_CHART_ATTRIBUTION_URL");
-    expect(chart).toContain('from "@/lib/chart-attribution"');
-    const launchAttributionDebt =
-      "TO" +
-      "DO(launch): Provide correct TradingView attribution before launch.";
-    expect(chart).not.toContain(launchAttributionDebt);
-    expect(chart).toContain('const CHART_POSITIVE_COLOR = "#70a38d"');
-    expect(chart).toContain('const CHART_NEGATIVE_COLOR = "#b85c5c"');
-    expect(chart).toContain('const BUY_POSITIVE_MARKER_COLOR = "#70a38d"');
-    expect(chart).toContain('const SELL_NEGATIVE_MARKER_COLOR = "#b85c5c"');
-    expect(chart).not.toContain("#315d97");
-    expect(chart).not.toContain("#a98b2d");
-    expect(chart).toContain('data-testid="result-equity-chart"');
-    expect(chart).toContain("chartTimeLookupKey");
-  });
-
-  test("chat renders structured confirmation cards with card-scoped actions only", async () => {
-    const chat = readChatImplementationSource();
-    const message = readFileSync(
-      join(root, "components/chat/ChatMessage.tsx"),
-      "utf-8",
-    );
-    const api = readFileSync(join(root, "lib/argus-api.ts"), "utf-8");
-    const ownership = readFileSync(
-      join(root, "lib/chat-action-ownership.ts"),
-      "utf-8",
-    );
-
-    expect(api).toContain('event: "final"');
-    expect(chat).toContain('kind: "strategy_confirmation"');
-    expect(chat).toContain('latestAi?.kind === "strategy_confirmation"');
-    expect(ownership).toContain("isCardScopedAction");
-    expect(chat).toContain('from "@/lib/chat-action-ownership"');
-    expect(chat).toContain("hasActiveArtifactActionSet(messages)");
-    // Card-scoped actions never become conversational next-move rows; the row
-    // list is filtered per message and suppressed while a card owns actions.
-    expect(message).toContain("!actionHasCardScopedOwnership(action)");
-    expect(chat).toContain("!hasActiveArtifactActionSet(messages)");
-    expect(chat).not.toContain("setInputActions(confirmation.actions ?? [])");
-    expect(chat).not.toContain("visibleInputActions(inputActions).map");
-    expect(chat).not.toContain('event.event === "confirmation"');
-    expect(chat).not.toContain('event.event === "result"');
-    // The entrance motion belongs to the message that carries the actions now
-    // that the floating composer strip is gone.
-    expect(message).toContain("slide-in-from-bottom-2");
-    expect(message).toContain("<StrategyConfirmationCard");
-    const markup = await renderConfirmationMessage("backtest");
-    expect(markup).toContain("argus-confirmation-reveal");
-    expect(markup.match(/Run backtest/g)).toHaveLength(1);
-    expect(message).toContain("onAction={onAction}");
-  });
-
-  test("artifact cards use compositor-safe reveal motion with a reduced-motion opt out", () => {
-    const css = readFileSync(join(root, "app/globals.css"), "utf-8");
-    const resultCard = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-    const confirmationCard = readFileSync(
-      join(root, "components/chat/StrategyConfirmationCard.tsx"),
-      "utf-8",
-    );
-
-    expect(resultCard).toContain("argus-card-reveal");
-    expect(resultCard).toContain("argus-result-reveal-positive");
-    expect(resultCard).toContain("argus-result-reveal-caution");
-    expect(confirmationCard).toContain("argus-card-reveal");
-    expect(confirmationCard).toContain("argus-confirmation-reveal");
-    expect(css).toContain(".argus-card-reveal");
-    expect(css).toContain("will-change: transform, opacity, border-color;");
-    expect(css).toContain("translate3d(0, 10px, 0)");
-    expect(css).toContain("translate3d(0, 12px, 0)");
-    expect(css).toContain("transform: translate3d(0, 0, 0) scale(1);");
-    expect(css).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(css).toContain("animation: none;");
-  });
-
   test("next moves hide whenever any active card owns the conversation's actions", () => {
     const chat = readChatImplementationSource();
 
@@ -662,46 +415,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(chat).toContain("nextMovesEnabled={nextMovesEnabled}");
     expect(chat).toContain("turnInFlight={turnInFlight}");
     expect(chat).not.toContain("const composerActions =");
-  });
-
-  test("chat supersedes older confirmation cards when a newer draft appears", () => {
-    const chat = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
-    const artifactHistory = readFileSync(
-      join(root, "components/chat/artifact-history.ts"),
-      "utf-8",
-    );
-    const card = readFileSync(
-      join(root, "components/chat/StrategyConfirmationCard.tsx"),
-      "utf-8",
-    );
-    const types = readFileSync(join(root, "components/chat/types.ts"), "utf-8");
-    // Row localization moved into the view model the card and Copy share (#509).
-    const viewModel = readFileSync(
-      join(root, "lib/confirmation-card-view-model.ts"),
-      "utf-8",
-    );
-
-    expect(types).toContain(
-      'confirmation_state?: "active" | "superseded" | "cancelled"',
-    );
-    expect(types).toContain("confirmation_id?: string");
-    expect(chat).toContain("normalizeConfirmationHistory");
-    expect(chat).toContain('from "./artifact-history"');
-    expect(artifactHistory).toContain("supersedePriorConfirmations");
-    expect(artifactHistory).toContain("function isTerminalConfirmation");
-    expect(card).toContain("confirmationStatusFromPayload");
-    expect(card).toContain("confirmationStatusLabelKey");
-    expect(viewModel).toContain("confirmationRowKey(row)");
-    expect(card).toContain("function confirmationDisplayState");
-    expect(card).not.toContain("row.label.toLowerCase()");
-    expect(viewModel).not.toContain("row.label.toLowerCase()");
-    expect(card).not.toContain('normalizedLabel === "running"');
-    expect(viewModel).toContain(
-      't("chat.confirmation.selected_asset", "Selected asset")',
-    );
   });
 
   test("chat supersedes active confirmations when a later turn asks for recovery", () => {
@@ -1093,47 +806,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(chat).toContain("shouldAutoScrollRef.current");
   });
 
-  test("chat hydrates persisted structured cards from message metadata", () => {
-    const chat = readChatImplementationSource();
-    const api = readFileSync(join(root, "lib/argus-api.ts"), "utf-8");
-    const artifactHistory = readFileSync(
-      join(root, "components/chat/artifact-history.ts"),
-      "utf-8",
-    );
-
-    expect(api).toContain("artifact_presentation_kind?");
-    expect(chat).toContain("metadata.confirmation_card");
-    expect(chat).toContain("metadata.result_card");
-    expect(chat).toContain("isBreakdownActionMetadata(metadata)");
-    expect(artifactHistory).toContain('chatAction.type === "show_breakdown"');
-    expect(chat).toContain("resultCardFromConversationCard");
-  });
-
-  test("result actions carry canonical run and conversation context", () => {
-    const chat = readChatImplementationSource();
-    const resultActions = readFileSync(
-      join(root, "lib/chat-result-actions.ts"),
-      "utf-8",
-    );
-
-    expect(chat).toContain("hydrateResultActions");
-    expect(resultActions).toContain("hydrateResultActions");
-    expect(resultActions).toContain("runId: run.id");
-    expect(resultActions).toContain("strategyId: run.strategy_id ?? null");
-    expect(resultActions).toContain(
-      "conversationId: run.conversation_id ?? undefined",
-    );
-    expect(chat).toContain("metadata.result_conversation_id");
-    expect(chat).toContain("resultActionContextFromMetadata(metadata, card)");
-    expect(chat).toContain("assetClassOrUndefined(factBank?.asset_class)");
-    expect(chat).not.toContain('template: "",\n        assetClass: "equity"');
-    expect(resultActions).toContain("resultActionRequiresRunContext");
-    expect(resultActions).toContain(
-      "hasResultActionContext(context.runId, context.conversationId)",
-    );
-    expect(resultActions).toContain('presentation: "result"');
-  });
-
   test("artifact actions stay attached to historical cards", () => {
     const chat = readChatImplementationSource();
 
@@ -1143,33 +815,6 @@ describe("Argus Alpha frontend contract", () => {
     );
     expect(chat).toContain("message.result.actions");
     expect(chat).toContain("message.confirmation.actions");
-  });
-
-  test.each([undefined, "backtest"])("only active recognized confirmation kind %p renders Run", async (kind) => {
-    expect(await renderConfirmationMessage(kind)).toContain("Run backtest");
-    expect(await renderConfirmationMessage(kind, false)).not.toContain("Run backtest");
-    expect(await renderConfirmationMessage("future_calculation")).not.toContain("Run backtest");
-  });
-
-  test("result cards render only active artifact scoped actions", () => {
-    const card = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-    const resultActions = readFileSync(
-      join(root, "lib/chat-result-actions.ts"),
-      "utf-8",
-    );
-    expect(card).toContain('action.type === "show_breakdown"');
-    expect(card).toContain('action.type === "refine_strategy"');
-    expect(card).not.toContain('action.type === "save_strategy"');
-    expect(card).toContain("isVisibleResultAction");
-    expect(resultActions).toContain("VISIBLE_RESULT_ACTION_TYPES");
-    expect(resultActions).toContain("isVisibleResultAction");
-    expect(card).not.toContain("...resultActions.filter(");
-    expect(resultActions).not.toContain("next_experiment");
-    expect(resultActions).not.toContain("try_next");
-    expect(resultActions).not.toContain('"save_strategy"');
   });
 
   test("legacy saved strategy metadata remains read-safe without a write action", () => {
@@ -1186,17 +831,11 @@ describe("Argus Alpha frontend contract", () => {
   test("saved result state is not inferred from plain result strategy linkage", () => {
     const chat = readChatImplementationSource();
 
-    const metadataHelper = chat.slice(
-      chat.indexOf("function savedStrategyIdFromMetadata"),
-      chat.indexOf("function savedStrategyIdFromFinalPayload"),
-    );
     const finalPayloadHelper = chat.slice(
       chat.indexOf("function savedStrategyIdFromFinalPayload"),
       chat.indexOf("function resultRunIdFromFinalPayload"),
     );
 
-    expect(metadataHelper).toContain("saved_strategy_id");
-    expect(metadataHelper).not.toContain("result_strategy_id");
     expect(finalPayloadHelper).toContain("saved_strategy_id");
     expect(finalPayloadHelper).not.toContain("result_strategy_id");
   });
@@ -1237,7 +876,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(message).not.toContain("absolute -left-12");
     expect(message).toContain("chat.copy_success");
     expect(message).toContain("chat.copy_failed");
-    expect(message).toContain('message.kind === "strategy_confirmation"');
     expect(chat).toContain("onToast={showToast}");
     expect(chat).toContain("paddingBottom: 190 + dailyCap.height");
     expect(chat).toContain('className="h-28"');
@@ -1360,13 +998,6 @@ describe("Argus Alpha frontend contract", () => {
       join(root, "lib/command-palette-items.ts"),
       "utf-8",
     );
-    const dossier = readFileSync(
-      join(
-        root,
-        "components/sidebar/command-palette/RunDossierView.tsx",
-      ),
-      "utf-8",
-    );
     const api = ["lib/argus-api.ts", "lib/conversation-surface-api.ts"].map((file) => readFileSync(join(root, file), "utf-8")).join("\n");
 
     expect(palette).toContain("includeLedgerGroups: true");
@@ -1390,9 +1021,7 @@ describe("Argus Alpha frontend contract", () => {
     expect(adapter).toContain("export function commandPaletteStatusLabelKey");
     expect(adapter).toContain("export function commandPaletteStatusFallback");
     expect(adapter).not.toContain("commandPalettePreviewFields");
-    expect(palette).toContain("<RunDossierView");
-    expect(dossier).toContain("formatRunDossierSetup");
-    expect(dossier).toContain("formatRunDossierMetrics");
+    expect(palette).toContain("<AnswerDossierView");
     expect(palette).toContain("const activateItem = useCallback");
     expect(palette).not.toContain('item.activation === "select_preview"');
     expect(palette).toContain("onMouseEnter={() => setPreviewItem(item)}");
@@ -1476,109 +1105,6 @@ describe("Argus Alpha frontend contract", () => {
 
     expect(palette).toContain("<SearchHighlight");
     expect(palette).not.toContain("function highlightText");
-  });
-
-  test("result cards expose typed decision capture without prose parsing", () => {
-    const card = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-    const api = readFileSync(join(root, "lib/argus-api.ts"), "utf-8");
-    const decisionsApi = readFileSync(join(root, "lib/decisions-api.ts"), "utf-8");
-    const affordance = readFileSync(
-      join(root, "components/chat/DecisionAffordance.tsx"),
-      "utf-8",
-    );
-
-    expect(api).toContain("export async function createEvidenceDecision");
-    expect(api).toContain("decision_state: DecisionState");
-    // One affordance owns capture; the route follows the typed attachment.
-    expect(decisionsApi).toContain("export async function saveDecision");
-    expect(decisionsApi).toContain("export async function createMessageDecision");
-    expect(decisionsApi).toContain('attachment.kind === "evidence_artifact"');
-    expect(affordance).toContain("await saveDecision(attachment, {");
-    expect(card).toContain('kind: "evidence_artifact", artifactId: result.evidenceArtifactId');
-    expect(card).toContain("setSavedDecisionState(decision.decision_state)");
-    expect(card).not.toContain("createEvidenceDecision");
-    expect(affordance).toContain("decisionChipClassName");
-    expect(affordance).toContain("border-[#5ba897]/18 bg-transparent");
-    expect(affordance).toContain("draft.selectedState === state");
-    expect(affordance).toContain("DECISION_NOTE_MAX_LENGTH");
-    expect(affordance).toContain("nextDecisionNoteValue(");
-    expect(affordance).not.toContain("maxLength={DECISION_NOTE_MAX_LENGTH}");
-  });
-
-  test("omnisearch dossier verbs reuse ordinary send and owner-checked decision paths", () => {
-    const chat = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
-    const palette = readFileSync(
-      join(root, "components/sidebar/ChatCommandPalette.tsx"),
-      "utf-8",
-    );
-    const contract = readFileSync(
-      join(root, "lib/run-dossier-contract.ts"),
-      "utf-8",
-    );
-
-    expect(contract).toContain('type: "retest_run"');
-    expect(contract).toContain(
-      'window_policy: "preserve_start_ending_latest_available"',
-    );
-    expect(contract).toContain('contract_version: "argus_retest_run/v2"');
-    expect(contract).not.toContain('contract_version: "argus_retest_run/v1"');
-    // The typed envelope carries no client-authoritative setup.
-    expect(contract).not.toContain("canonical_setup");
-    expect(contract).not.toContain("send_text");
-    expect(contract).toContain('type: "decision"');
-    expect(palette).toContain("createEvidenceDecision");
-    expect(palette).toContain("onRetest");
-    expect(palette).toContain("canonicalMutationIdRef");
-    expect(palette).toContain("searchRequestIdRef");
-    expect(palette).toContain("includeLedgerGroups: true");
-    const omnisearchActions = readFileSync(
-      join(root, "components/chat/omnisearch-actions.ts"),
-      "utf-8",
-    );
-    expect(chat).toContain("omnisearchActionHandlers(() => ({");
-    expect(chat).toContain("onRetest={omnisearch.retest}");
-    expect(omnisearchActions).toContain(
-      "await deps.loadConversation(conversationId, undefined, true)",
-    );
-    expect(omnisearchActions).toContain(
-      "if (!deps.isSourceConversationReady(conversationId)) return",
-    );
-    expect(omnisearchActions).toContain("void deps.send(action.label, action)");
-    expect(palette).not.toContain("run_backtest");
-  });
-
-  test("omnisearch disables Retest while another turn owns the stream", () => {
-    const chat = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
-    const palette = readFileSync(
-      join(root, "components/sidebar/ChatCommandPalette.tsx"),
-      "utf-8",
-    );
-    const dossier = readFileSync(
-      join(
-        root,
-        "components/sidebar/command-palette/RunDossierView.tsx",
-      ),
-      "utf-8",
-    );
-
-    expect(chat).toContain("turnInFlight={turnInFlight}");
-    expect(palette).toContain("turnInFlight?: boolean");
-    expect(palette).toContain("retestDisabled={turnInFlight}");
-    expect(dossier).toContain(
-      "retestButtonDisabled = retestDisabled || retestUnavailable",
-    );
-    expect(dossier).toContain("disabled={retestButtonDisabled}");
-    expect(dossier).toContain("disabled:cursor-not-allowed");
-    expect(dossier).toContain("disabled:opacity-50");
   });
 
   test("omnisearch preserves the active turn when its conversation is selected", () => {
@@ -1919,7 +1445,7 @@ describe("Argus Alpha frontend contract", () => {
     );
     const canonicalRefresh = palette.slice(
       palette.indexOf("const refreshCanonicalSearch"),
-      palette.indexOf("const saveDecision"),
+      palette.indexOf("const updateLocalTitle"),
     );
 
     expect(canonicalRefresh).toContain("historyRequestIdRef.current += 1");
@@ -1935,10 +1461,6 @@ describe("Argus Alpha frontend contract", () => {
   test("omnisearch canon pins keyboard, error truth, debounce, and mobile controls", () => {
     const palette = readFileSync(
       join(root, "components/sidebar/ChatCommandPalette.tsx"),
-      "utf-8",
-    );
-    const dossierIntegration = readFileSync(
-      join(root, "lib/command-palette-dossier-integration.ts"),
       "utf-8",
     );
     const initialHistoryFetch = palette.slice(
@@ -1966,13 +1488,8 @@ describe("Argus Alpha frontend contract", () => {
     );
     const refreshCanonicalSearch = palette.slice(
       palette.indexOf("const refreshCanonicalSearch"),
-      palette.indexOf("const saveDecision"),
-    );
-    const saveDecision = palette.slice(
-      palette.indexOf("const saveDecision"),
       palette.indexOf("const updateLocalTitle"),
     );
-
     expect(palette).toContain("const SEARCH_DEBOUNCE_MS = 200");
     expect(palette).toContain("searchQueryIsIndexable");
     expect(palette).toContain("command_palette.keep_typing");
@@ -2016,7 +1533,6 @@ describe("Argus Alpha frontend contract", () => {
       "const requestId = ++searchRequestIdRef.current",
     );
     expect(loadMore).toContain("commandPaletteRequestIsCurrent");
-    expect(loadMore).toContain("isSavingDecision");
     expect(loadMore).not.toContain("setReadError");
     expect(loadMore).toContain("setIsLoadingMoreSearch(false)");
     expect(refreshCanonicalSearch).toContain("setIsLoadingMoreSearch(false)");
@@ -2033,27 +1549,9 @@ describe("Argus Alpha frontend contract", () => {
     ).toBeLessThan(
       refreshCanonicalSearch.indexOf("++searchRequestIdRef.current"),
     );
-    expect(saveDecision.indexOf("await createEvidenceDecision")).toBeLessThan(
-      saveDecision.indexOf("onMutated?.()"),
-    );
-    expect(saveDecision.indexOf("onMutated?.()")).toBeLessThan(
-      saveDecision.indexOf("refreshCanonicalSearch:"),
-    );
-    expect(saveDecision).toContain("refreshLoadedHistory:");
-    expect(dossierIntegration).toMatch(
-      /Promise\.all\(\[\s*refreshCanonicalSearch\(\),\s*refreshLoadedHistory\(\),\s*\]\)/,
-    );
-    expect(saveDecision).not.toContain("setDecisionDraft");
-    expect(
-      saveDecision.slice(
-        saveDecision.indexOf("refreshCanonicalSearch:"),
-      ),
-    ).not.toContain("setDecisionSaveFailed(true)");
     expect(refreshCanonicalSearch).toContain(': currentQuery');
     expect(refreshCanonicalSearch).toContain('? "search"');
     expect(refreshCanonicalSearch).toContain(': "history"');
-    expect(saveDecision).not.toContain("capturedSignature");
-    expect(saveDecision).not.toContain("const currentSignature");
     expect(refreshCanonicalSearch).toContain(
       "JSON.parse(capturedSignature)",
     );
@@ -2066,7 +1564,7 @@ describe("Argus Alpha frontend contract", () => {
     expect(refreshCanonicalSearch).toContain("currentQuery,");
     expect(refreshCanonicalSearch).toContain("currentLedgerMode,");
     expect(palette).toContain(
-      "disabled={isLoadingMoreSearch || isSavingDecision}",
+      "disabled={isLoadingMoreSearch}",
     );
     expect(palette).toContain("command_palette.read_error");
     expect(palette).toContain("command_palette.try_searching");
@@ -2144,7 +1642,7 @@ describe("Argus Alpha frontend contract", () => {
     );
     const refreshAfterMutation = palette.slice(
       palette.indexOf("const refreshAfterCanonicalMutation"),
-      palette.indexOf("const saveDecision"),
+      palette.indexOf("const updateLocalTitle"),
     );
 
     expect(confirmDelete).toContain(

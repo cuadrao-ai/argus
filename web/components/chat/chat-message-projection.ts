@@ -1,8 +1,6 @@
-import { answerAssumptionsFromMetadata, toolCardsFromMetadata, hasUnavailableToolCards } from "@/lib/tool-result-card";
+import { answerAssumptionsFromMetadata, hasUnavailableToolCards, toolCardsFromMetadata } from "@/lib/tool-result-card";
 import {
-  resultCardFromConversationCard,
   type ApiMessage,
-  type AssetClass,
   type ChatActionRequest,
   type BacktestJobResponse,
 } from "@/lib/argus-api";
@@ -20,9 +18,6 @@ import {
   decisionStateFromValue,
 } from "@/lib/decision-contract";
 import { continuedFromMetadata } from "@/lib/computation-contract";
-import { resultReadoutContentFromMetadata } from "@/lib/result-readout-content";
-import { resultReadoutFacts } from "@/lib/result-readout-facts";
-import { pendingArtifactCardFromPayload } from "@/lib/pending-artifact-card";
 import {
   nextExperimentRowsFromMetadata,
   nextExperimentsSourceRunIdFromMetadata,
@@ -31,30 +26,21 @@ import { nextStepsFromMetadata } from "@/lib/chat-next-steps";
 import {
   applyHydratedBacktestJobTruth,
   backtestJobCardAwaitsPolling,
-  backtestJobMessageFromApi,
   RESEARCH_JOB_SCOPE,
   toolJobsFromMetadata,
 } from "@/lib/chat-backtest-jobs";
-import { retestReceiptFromMetadata } from "@/lib/chat-retest";
-import { projectPendingBreakdowns } from "@/lib/pending-result-breakdown";
+import { RETEST_ACTION_TYPE, retestReceiptFromMetadata } from "@/lib/chat-retest";
 import { retireSupersededFailures } from "@/lib/chat-retry-action-history";
 import {
   hydrateTextMessageFromApi,
   precedingUserMessageForRetryableRecovery,
-  isHydratableResultCard,
   recordOrNull,
   retryRequestMessageForAssistant,
-  strategyPathContextFromMetadata,
-  stringArrayOrNull,
   stringOrNull,
 } from "@/lib/chat-message-hydration";
 import {
   normalizeDurableRetryActionHistory,
 } from "@/lib/chat-retry-actions";
-import {
-  hydrateResultActions,
-} from "@/lib/chat-result-actions";
-import { retainCanonicalResultProjectionOwners } from "@/lib/chat-result-projection-ownership";
 import {
   type RecoveryDisplay,
   visibleComposerResponseActions,
@@ -86,7 +72,6 @@ import {
   confirmationActionEffectsFromApi,
   consumedResultActionsFromApi,
   hiddenSaveActionMessageIdsFromApi,
-  isBreakdownActionMetadata,
   isStaleConfirmationActionRejectionCode,
   normalizeConfirmationHistory,
   settleOpenConfirmationsAfterTextFinal,
@@ -210,31 +195,6 @@ export function consumeConfirmationActionOnMessages(
   return effect ? applyConfirmationActionEffects(messages, [effect]) : messages;
 }
 
-function assetClassOrUndefined(value: unknown): AssetClass | undefined {
-  return value === "crypto" || value === "equity" || value === "currency_pair"
-    ? value
-    : undefined;
-}
-
-function resultActionContextFromMetadata(
-  metadata: Record<string, unknown>,
-  card: ReturnType<typeof resultCardFromConversationCard>,
-) {
-  const factBank = recordOrNull(metadata.result_fact_bank);
-  const configSnapshot = recordOrNull(factBank?.config_snapshot);
-  return {
-    symbols: card.symbols ?? stringArrayOrNull(factBank?.symbols) ?? [],
-    template: stringOrNull(configSnapshot?.template),
-    assetClass: assetClassOrUndefined(factBank?.asset_class),
-  };
-}
-
-function savedStrategyIdFromMetadata(
-  metadata: Record<string, unknown>,
-): string | null {
-  return stringOrNull(metadata.saved_strategy_id);
-}
-
 export function savedStrategyIdFromFinalPayload(
   payload: Record<string, unknown>,
 ): string | null {
@@ -354,29 +314,54 @@ export function markComposerActionsInactive(messages: Message[]): Message[] {
   });
 }
 
+// Saved history predates typed presentation. Exclude legacy investing rows
+// before reading their prose or using them as a retry/recovery text source.
+function isRetiredInvestingRow({ metadata }: ApiMessage): boolean {
+  if (!metadata) return false;
+  const action = recordOrNull(metadata.chat_action)?.type ?? metadata.chat_action;
+  const intent = recordOrNull(metadata.response_intent)?.kind;
+  return metadata.artifact_presentation_kind != null ||
+    metadata.result_card != null ||
+    metadata.run != null ||
+    (metadata.result_fact_bank != null && (intent == null || intent === "result")) ||
+    metadata.backtest_job != null ||
+    (metadata.confirmation_card != null && !discoverySidecarFromMetadata(metadata)) ||
+    metadata.result_breakdown_source != null ||
+    intent === "artifact_assumptions" ||
+    intent === "result_breakdown" ||
+    action === "show_breakdown" ||
+    action === "save_strategy" ||
+    action === "run_backtest" ||
+    action === "refine_strategy" ||
+    action === RETEST_ACTION_TYPE ||
+    (metadata.result_run_id != null && metadata.conversation_mode === "result_review");
+}
+
 export function hydrateMessagesFromApi(
-  items: ApiMessage[],
+  savedItems: ApiMessage[],
 ): HydratedMessages {
+  const items = savedItems.filter((message) => !isRetiredInvestingRow(message)).map((message) =>
+    // A discovery answer can carry stale confirmation metadata. Keep its
+    // public structured rows, but not private legacy confirmation prose.
+    message.metadata?.confirmation_card != null ? { ...message, content: "" } : message,
+  );
   const consumedResultActions = consumedResultActionsFromApi(items);
   const confirmationActionEffects = confirmationActionEffectsFromApi(items);
   const hiddenMessageIds = new Set([
     ...hiddenSaveActionMessageIdsFromApi(items),
     ...confirmationActionEffects.hiddenMessageIds,
   ]);
-  const messages: Message[] = retainCanonicalResultProjectionOwners(items)
+  const messages: Message[] = items
     .filter((message) => !hiddenMessageIds.has(message.id))
     .map((message) => {
       const metadata = message.metadata ?? {};
-      const toolResultCards = message.role !== "user" ? toolCardsFromMetadata(metadata) : undefined;
+      const toolResultCards = message.role === "user" ? undefined
+        : toolCardsFromMetadata(metadata)?.filter((card) => card.card_type !== "backtest");
       const hasUnavailableToolResults = message.role !== "user" && hasUnavailableToolCards(metadata);
-      const toolJobs = message.role !== "user" ? toolJobsFromMetadata(metadata) : undefined;
+      const toolJobs = message.role === "user" ? undefined
+        : toolJobsFromMetadata(metadata).filter((call) => call.tool_name !== "backtest");
       const answerAssumptions = message.role !== "user" ? answerAssumptionsFromMetadata(metadata) : null;
-      const isBreakdown = message.role !== "user" && (metadata.artifact_presentation_kind === "breakdown" || isBreakdownActionMetadata(metadata));
       const chatAction = metadata.chat_action as ChatActionOption | undefined;
-      const confirmation = pendingArtifactCardFromPayload(metadata.confirmation_card);
-      const projectedJob =
-        message.role === "user" ? backtestJobMessageFromApi(message) : null;
-      if (projectedJob) return projectedJob;
       if (
         message.role === "user" &&
         chatAction &&
@@ -390,128 +375,11 @@ export function hydrateMessagesFromApi(
           ...(retestReceipt ? { retestReceipt } : {}),
         };
       }
-      if (
-        message.role !== "user" &&
-        !isBreakdown &&
-        isHydratableResultCard(metadata.result_card)
-      ) {
-        const runId = String(
-          metadata.result_run_id ?? metadata.latest_run_id ?? "",
-        );
-        const conversationId =
-          typeof metadata.result_conversation_id === "string"
-            ? metadata.result_conversation_id
-            : message.conversation_id;
-        const resultStrategyId = stringOrNull(metadata.result_strategy_id);
-        const savedStrategyId = savedStrategyIdFromMetadata(metadata);
-        const factBank = recordOrNull(metadata.result_fact_bank);
-        const configSnapshot = recordOrNull(factBank?.config_snapshot);
-        const card = resultCardFromConversationCard(metadata.result_card, {
-          id: runId,
-          strategy_id: resultStrategyId,
-          benchmark_symbol:
-            stringOrNull(factBank?.benchmark_symbol) ?? undefined,
-          config_snapshot: configSnapshot ?? undefined,
-          metrics: recordOrNull(factBank?.metrics) as import("@/lib/argus-api").BacktestRun["metrics"] | undefined,
-          figures: recordOrNull(factBank?.figures) ?? undefined,
-          symbols: stringArrayOrNull(factBank?.symbols) ?? undefined,
-        });
-        const context = resultActionContextFromMetadata(metadata, card);
-        const actions = hydrateResultActions(card.actions ?? [], {
-          runId: card.runId,
-          strategyId: card.strategyId,
-          conversationId,
-          strategyName: card.strategyName,
-          symbols: context.symbols,
-          template: context.template ?? undefined,
-          assetClass: context.assetClass,
-        });
-        return {
-          id: message.id,
-          role: "ai",
-          kind: "strategy_result",
-          toolResultCards, hasUnavailableToolResults, toolJobs,
-          content: undefined,
-          result: {
-            ...card,
-            readoutContent: resultReadoutContentFromMetadata(metadata, card.readoutContent),
-            symbols: context.symbols,
-            template: context.template ?? undefined,
-            assetClass: context.assetClass,
-            savedStrategyId,
-            actions,
-          },
-          actions,
-          nextExperiments:
-            nextExperimentRowsFromMetadata(metadata) ?? undefined,
-          savedStrategyId,
-          memoryRecalls: memoryRecallsFromMetadata(metadata) ?? undefined,
-        };
-      }
-      if (
-        message.role !== "user" &&
-        metadata.artifact_presentation_kind === "result"
-      ) {
-        return {
-          id: message.id,
-          role: "ai",
-          kind: "text",
-          contentPresentation: "result_readout",
-          toolResultCards, hasUnavailableToolResults, toolJobs,
-          resultReadoutFacts: resultReadoutFacts(metadata.result_fact_bank),
-          resultReadoutContent: resultReadoutContentFromMetadata(metadata),
-        };
-      }
-      const jobMessage = backtestJobMessageFromApi(message);
-      if (jobMessage) return { ...jobMessage, toolResultCards, hasUnavailableToolResults, toolJobs };
-      if (
-        message.role !== "user" &&
-        confirmation &&
-        Array.isArray(confirmation.rows) &&
-        // A discovery answer owns its message: if confirmation chrome ever
-        // co-arrives, the rows the user asked for must not silently drop.
-        !discoverySidecarFromMetadata(metadata)
-      ) {
-        return {
-          id: message.id,
-          role: "ai",
-          kind: "strategy_confirmation",
-          toolResultCards, hasUnavailableToolResults, toolJobs,
-          content: message.content,
-          confirmation,
-          strategyPathContext: strategyPathContextFromMetadata(
-            metadata,
-            message.id,
-          ),
-          actions: confirmation.actions ?? [],
-          // Researched peer adds ride the ordinary Try-next surface below
-          // the card's turn (research rail, spec section 6).
-          nextExperiments:
-            nextExperimentRowsFromMetadata(metadata) ?? undefined,
-        };
-      }
       const hydratedText = { ...hydrateTextMessageFromApi(message, {
         retryRequestMessage:
           retryRequestMessageForAssistant(items, message) ??
           precedingUserMessageForRetryableRecovery(items, message),
-        contentPresentation:
-          isBreakdown
-            ? "result_breakdown"
-            : undefined,
-      }), toolJobs, ...(answerAssumptions ? { answerAssumptions } : {}) };
-      if (isBreakdown) {
-        return {
-          ...hydratedText,
-          content: undefined,
-          resultBreakdownJobId: stringOrNull(metadata.backtest_job_id) ?? undefined,
-          researchSources: researchSourcesFromMetadata(metadata),
-          researchDegradedCode: researchDegradedCodeFromMetadata(metadata),
-          recoveryDisplay: hydratedText.recoveryDisplay?.kind === "result_breakdown" ? hydratedText.recoveryDisplay : {
-            kind: "result_breakdown" as const,
-            facts: resultReadoutFacts(metadata.result_fact_bank),
-          },
-        };
-      }
+      }), toolResultCards, hasUnavailableToolResults, toolJobs, ...(answerAssumptions ? { answerAssumptions } : {}) };
       if (message.role !== "user") {
         const discovery = discoverySidecarFromMetadata(metadata);
         const researchSources = researchSourcesFromMetadata(metadata);
@@ -584,9 +452,7 @@ export function hydrateMessagesFromApi(
       ),
     ),
   );
-  const completedBreakdownJobs = new Set(normalized.flatMap((message) => message.resultBreakdownJobId ? [message.resultBreakdownJobId] : []));
-  const retained = normalized.filter((message) => !message.backtestJob || !completedBreakdownJobs.has(message.backtestJob.id));
-  const reconciled = projectPendingBreakdowns(items, reconcileToolJobMessages(retained));
+  const reconciled = reconcileToolJobMessages(normalized);
   return { messages: reconciled, inputActions: latestInputActions(reconciled) };
 }
 

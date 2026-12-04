@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import i18next, { createInstance } from "i18next";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { I18nextProvider } from "react-i18next";
-import StrategyConfirmationCard from "../components/chat/StrategyConfirmationCard";
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
 import {
@@ -69,25 +65,6 @@ describe("typed artifact assumptions", () => {
       clarification: { prompt_source: "llm_generated" },
     });
     expect(display?.kind).toBe("artifact_assumptions");
-  });
-
-  test("the rendered Spanish confirmation cannot use retained assumption prose", async () => {
-    const poison = "PRIVATE_ENGLISH_ASSUMPTION_MUST_NEVER_RENDER";
-    const i18n = createInstance();
-    await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } } });
-    const markup = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
-      createElement(StrategyConfirmationCard, { confirmation: {
-        title: "AAPL", summary: poison,
-        status: "ready_to_run", statusLabel: "Ready to run",
-        strategy_type: "dca_accumulation", asset_class: "equity",
-        rows: [{ key: "assets", label: "Assets", value: "AAPL" }],
-        display_facts: displayFacts, assumptions: [poison], actions: [],
-      } }),
-    ));
-    expect(markup).not.toContain(poison);
-    expect(markup).toContain("Sin comisiones");
-    expect(markup).toContain("Sin deslizamiento");
-    expect(markup).toContain("SPY");
   });
 
   test("the live stream delivers a nonempty localized successful answer", async () => {

@@ -1854,7 +1854,6 @@ function ChatInterfaceContent() {
 
   const {
     handleAddConfirmationPeer,
-    handleDirectEditConfirmation,
   } = confirmationSupersedingHandlers(() => ({
     activeConversationId: () => activeConversationIdRef.current,
     // Through the ref: the undo toast outlives its render.
@@ -2142,7 +2141,6 @@ function ChatInterfaceContent() {
               setSearchOverlayOpen(false);
               void loadConversation(convId, messageId, openAtLeftOff);
             }}
-            onRetest={omnisearch.retest}
             onAsk={omnisearch.ask}
             turnInFlight={turnInFlight}
             activeConversationId={conversationId}
@@ -2301,7 +2299,6 @@ function ChatInterfaceContent() {
                           <ChatMessage
                             message={msg}
                             onAction={handleAction}
-                            onDirectEdit={handleDirectEditConfirmation}
                             onToolRecompute={(card, changes) => handleToolRecompute(msg.id, card, changes)}
                             onOpenConversation={(id) => { void loadConversation(id); }}
                             onFeedback={(type, context, rating) => {
@@ -2311,7 +2308,6 @@ function ChatInterfaceContent() {
                             isLatest={isLatestAi} latestMessageId={messages.at(-1)?.id}
                             isStreaming={isWorkingMessage}
                             conversationId={conversationId}
-                            memoryProposalEnabled={memoryChrome.proposalEnabled}
                             nextMovesEnabled={nextMovesEnabled}
                             turnInFlight={turnInFlight}
                             canSaveDecision={canSaveDecision}
