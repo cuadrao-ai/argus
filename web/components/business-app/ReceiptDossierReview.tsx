@@ -28,6 +28,7 @@ import { useRecordTray } from "./record-tray";
 import { useDossierAnnotations } from "./dossier/useDossierAnnotations";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
 import { useBusinessCache } from "./read-cache-context";
+import { DOCUMENT_REMOVED, RECORD_SAVED, useWorkspaceChanged } from "./workspace-changes";
 
 const DGII_FIELDS = ["dgii-fields"];
 
@@ -135,7 +136,8 @@ export default function ReceiptDossierReview(props: DossierReviewProps) {
 export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, notice, readLanded, tabs: { tab, picked, setTab } }: DossierReviewProps & { tabs: DossierTabs }) {
   const { t } = useTranslation();
   const primaryKeys = usePrimaryKeys();
-  const { source, reload, records, openPanel, guardPanel, panel, chosen } = useBusiness();
+  const { source, records, openPanel, guardPanel, panel, chosen } = useBusiness();
+  const changed = useWorkspaceChanged();
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
@@ -254,7 +256,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const rowName = (row: SaveRow) => dossierRowLabel(t, row, dossier);
   const autosave = useReviewAutosave({
     source, draftId, dossier, fields, label: rowName,
-    onSaved: (next) => { setDossier(next); reload(); },
+    onSaved: (next) => { setDossier(next); changed(RECORD_SAVED); },
     onLost: (reference) => {
       setProblem({ text: t("business.dossier.unavailable", "This record isn't available with your current access."), reference });
       cache.forget(["dossier", draftId]);
@@ -295,7 +297,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     setProblem(null);
     try {
       setDossier(await source.settleRemainder(draftId, dossier.version, randomId()));
-      reload();
+      changed(RECORD_SAVED);
     } catch (error) {
       setProblem({ text: t("business.dossier.settle_failed", "The rest could not be marked as handled. Check the current record before trying again."), reference: referenceCode(error) });
     } finally {
@@ -340,7 +342,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       const next = await source.approveDraft(draftId, dossier.version, sent.key, approval, options);
       setDossier(next);
       setOperation(next.approval_result?.status === "outcome_unknown" ? { kind: "uncertain", version: dossier.version } : { kind: "idle" });
-      reload();
+      changed(RECORD_SAVED);
       return next;
     } catch (error) {
       const { code, status } = error as { code?: string; status?: number };
@@ -404,7 +406,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     }
   };
 
-  const captureDialog = <ManualCaptureDialog key="capture" isOpen={captureOpen} target={captureTarget} revision={captureRevision} onClose={() => setCaptureOpen(false)} onPending={setCapturePending} onRetained={setCaptureRetained} onUnavailable={() => { setUnavailable(true); setDossier(null); }} onSaved={(saved) => { setDossier(saved); setCaptureOpen(false); setUnavailable(false); reload(); }} />;
+  const captureDialog = <ManualCaptureDialog key="capture" isOpen={captureOpen} target={captureTarget} revision={captureRevision} onClose={() => setCaptureOpen(false)} onPending={setCapturePending} onRetained={setCaptureRetained} onUnavailable={() => { setUnavailable(true); setDossier(null); }} onSaved={(saved) => { setDossier(saved); setCaptureOpen(false); setUnavailable(false); changed(["lists", "notes", "record"]); }} />;
   const captureRecovery = businessTypedNotesAvailable(records.workspace) && captureRetained && !captureOpen ? <button type="button" className={`${secondaryButtonClass} mb-4`} disabled={dirty || fiscalDirty || noteDirty} onClick={() => setCaptureOpen(true)}>{capturePending ? t("business.capture.reopen", "Reopen unconfirmed note") : t("business.capture.reopen_retained", "Reopen retained note")}</button> : null;
   const leavingDialog = leaving ? <ConfirmDialog
     isOpen
@@ -592,8 +594,8 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       busy={busy || holdsEdits || capturePending || captureOpen}
       onBack={duplicateCompare.back}
       onBusyChange={setDuplicateBusy}
-      onChanged={(next) => { setDossier(next); duplicateCompare.settled(); reload(); }}
-      onDeleted={() => { reload(); openPanel({ kind: "inbox" }); }}
+      onChanged={(next) => { setDossier(next); duplicateCompare.settled(); changed(RECORD_SAVED); }}
+      onDeleted={() => { changed(DOCUMENT_REMOVED); openPanel({ kind: "inbox" }); }}
       head={{ ...head, status: <DossierStatus label={dossier.bandeja_group?.label} /> }}
     />
   </ContentFade>{captureDialog}{leavingDialog}</>);
@@ -672,7 +674,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
           <ReceiptReviewQuestions questions={dossier.questions} />
           <ReceiptReadPurchases dossier={dossier} busy={settling || busy} onSettle={canApprove ? settle : undefined} />
         </> },
-        { key: "fiscal", content: <FiscalDeclarationEditor key={`${dossier.draft_id}-${dossier.version}`} dossier={dossier} fields={fields} disabled={busy || dirty || capturePending || captureOpen || markBusy || settling || deletion.busy} reviewFiscal={source.reviewFiscal} previewLinks={source.previewAmounts} montosCalculated={amountsPreview?.dgii_calculated} onBusy={setFiscalBusy} onDirty={trackFiscalEdits} onChanged={(value) => { setDossier(value); reload(); }} /> },
+        { key: "fiscal", content: <FiscalDeclarationEditor key={`${dossier.draft_id}-${dossier.version}`} dossier={dossier} fields={fields} disabled={busy || dirty || capturePending || captureOpen || markBusy || settling || deletion.busy} reviewFiscal={source.reviewFiscal} previewLinks={source.previewAmounts} montosCalculated={amountsPreview?.dgii_calculated} onBusy={setFiscalBusy} onDirty={trackFiscalEdits} onChanged={(value) => { setDossier(value); changed(RECORD_SAVED); }} /> },
         { key: "detalles", content: <DossierDetails entryVisit={entry.visit} dossier={dossier} detailsCard={detailsCard} selectedSupportingSourceId={viewed?.source_id} receiptLimits={records.workspace?.receipt_limits} busy={annotations.busy || annotationBlocked}
           onSaveNote={annotations.onSaveNote} onNoteDirty={setNoteDirty} onAppend={annotations.onAppend} onUnlink={removeFile} onRestore={annotations.onRestore}
           viewableFiles={viewableFiles} onViewFile={sourceId => { pickFile(sourceId); if (!tray || tray.narrow) setTab("documento"); }} /> },

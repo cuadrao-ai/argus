@@ -96,3 +96,23 @@ test("a failed file waits for its retry and is not resent by the next pick", asy
   expect(sent).toEqual(["falla.txt", "otra.txt"]);
   expect(queue.snapshot().map((item) => item.status)).toEqual(["failed", "saved"]);
 });
+
+test("the queue says once that a batch is in, after its last file, and says nothing when no file was saved", async () => {
+  const { queue, release } = heldUploads();
+  let drained = 0;
+  queue.setOnDrained(() => { drained += 1; });
+  choose(queue, [file("held-uno.txt"), file("dos.txt"), file("tres.txt")], "inbox");
+  await settle();
+  expect(drained).toBe(0);
+  release("held-uno.txt");
+  await settle();
+  expect(drained).toBe(1);
+
+  const failing = new ReceiptUploadQueue(async () => { throw new TypeError("Failed to fetch"); }, () => undefined);
+  let failedDrains = 0;
+  failing.setOnDrained(() => { failedDrains += 1; });
+  choose(failing, [file("cuatro.txt")], "inbox");
+  await settle();
+  expect(failing.snapshot()[0].status).toBe("failed");
+  expect(failedDrains).toBe(0);
+});

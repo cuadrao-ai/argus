@@ -337,12 +337,20 @@ def record_dispatch_preparation(
     *,
     scope: OwnerScope,
 ) -> None:
-    """Record the owner binding and attempt using the service's database scope."""
+    """Record the owner binding and attempt using the service's database scope.
+    ``read_refusal`` owns which drafts a read may be dispatched for."""
     from uuid import UUID
 
     from argus.domain.business.transactions import GrantImportStore
+    from argus.domain.ingestion.documents.read_scope import read_refusal
     from argus.domain.owner_scope import space_id
 
+    if space_id(scope) is None and (
+        refused := read_refusal(
+            scope, service.get(user_id=user_id, connection_id=connection_id, scope=scope)
+        )
+    ):
+        raise DocumentServiceError(refused)
     if space_id(scope) is not None and (
         service.business_actions is not None or service.business_preparation_required
     ):
@@ -378,6 +386,25 @@ def release_unstarted(
     except Exception as release_error:  # noqa: BLE001
         raise error from release_error
     raise error
+
+
+async def queued_after_dispatch(
+    service: DocumentsService, user_id: str, connection_id: str
+) -> bool | None:
+    """Whether the read is on its way once its dispatch settled:
+    ``release_unstarted`` puts a read that could not start back to saved.
+    None when the draft cannot be read."""
+
+    try:
+        draft = await asyncio.to_thread(
+            service.store.draft, user_id=user_id, connection_id=connection_id
+        )
+    except Exception as error:  # noqa: BLE001
+        logger.warning(
+            "document_saved_state_unread failure_mode={}", type(error).__name__
+        )
+        return None
+    return draft is not None and draft.status != "saved"
 
 
 def document_problem(request: Request, error: Exception) -> HTTPException:

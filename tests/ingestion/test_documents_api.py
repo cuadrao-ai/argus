@@ -1,16 +1,18 @@
-"""Upload through reviewed acceptance, with real preparation and a scripted provider response."""
+"""A saved Personal draft through reviewed acceptance, with real preparation and a
+scripted provider response. The draft is saved at the service: no route saves one."""
 
 from pathlib import Path
-from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
 from argus.api.documents import documents_service
 
-from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
+from tests.ingestion.conftest import ALICE, BOB, bearer
+from tests.personal_documents_support import prepare_personal, save_personal
 
 DOCUMENTS = "/api/v1/financial-documents"
 IMPORTS = "/api/v1/financial-imports"
+BUSINESS_RECEIPTS = "/api/v1/business/receipts"
 
 
 @pytest.fixture
@@ -57,37 +59,24 @@ def extraction(client, monkeypatch):
     return invoke
 
 
-def upload(client, token=ALICE, **headers):
-    return client.post(
-        DOCUMENTS,
-        content=(
-            Path(__file__).parents[1] / "document_extraction_fixtures/receipt-dop.png"
-        ).read_bytes(),
-        headers={
-            **bearer(token),
-            "Content-Type": "image/png",
-            "X-Extraction-Consent": "true",
-            **headers,
-        },
-    )
-
-
-def test_upload_review_accept_and_duplicate_remain_one_activity(client, extraction):
+def test_save_review_accept_and_duplicate_remain_one_activity(
+    client, extraction, identities
+):
+    alice = identities[ALICE]["id"]
     account = client.post(
         "/api/v1/financial-accounts",
         json={"type": "checking", "currency": "DOP", "nickname": "Personal"},
         headers={**bearer(ALICE), "Idempotency-Key": str(uuid4())},
     ).json()
-    result = upload(client)
-    assert result.status_code == 200, result.text
-    assert result.json()["status"] == "queued"
+    result = save_personal(client, alice)
+    assert result.status == "queued"
     prepared = client.get(
-        f"{DOCUMENTS}/{result.json()['connection_id']}", headers=bearer(ALICE)
+        f"{DOCUMENTS}/{result.connection_id}", headers=bearer(ALICE)
     ).json()
     assert len(prepared["preparation"]["candidates"]) == 1
-    duplicate = upload(client)
-    assert duplicate.json()["replayed"] is True
-    assert duplicate.json()["connection_id"] == result.json()["connection_id"]
+    duplicate = save_personal(client, alice)
+    assert duplicate.replayed is True
+    assert duplicate.connection_id == result.connection_id
     assert extraction.await_count == 1
     current = client.get(
         f"/api/v1/financial-accounts/{account['id']}", headers=bearer(ALICE)
@@ -125,31 +114,20 @@ def test_upload_review_accept_and_duplicate_remain_one_activity(client, extracti
     assert client.get(IMPORTS, headers=bearer(ALICE)).json()["items"] == []
 
 
-def test_uploads_and_resume_are_owner_scoped(client, extraction):
-    first = upload(client).json()
+def test_drafts_are_owner_scoped(client, extraction, identities):
+    first = save_personal(client, identities[ALICE]["id"])
     assert client.get(IMPORTS, headers=bearer(BOB)).json()["items"] == []
-    other = client.post(
-        f"{DOCUMENTS}/{first['connection_id']}/resume", headers=bearer(BOB)
-    )
+    other = client.get(f"{DOCUMENTS}/{first.connection_id}", headers=bearer(BOB))
     assert other.status_code == 404
-    second = upload(client, BOB)
-    assert second.status_code == 200, second.text
-    assert second.json()["connection_id"] != first["connection_id"]
-    assert upload(client, ANONYMOUS_TOKEN).status_code == 401
+    second = save_personal(client, identities[BOB]["id"])
+    assert second.connection_id != first.connection_id
     assert extraction.await_count == 2
 
 
-def test_upload_without_consent_saves_and_rejects_bad_media_before_extraction(
-    client, extraction
-):
-    assert upload(client, **{"X-Extraction-Consent": "false"}).json()["status"] == "saved"
-    assert upload(client, **{"Content-Type": "text/html"}).status_code == 415
+def test_a_draft_saved_without_consent_is_not_read(client, extraction, identities):
+    saved = save_personal(client, identities[ALICE]["id"], consent=False)
+    assert saved.status == "saved"
     assert extraction.await_count == 0
-
-
-def test_document_flag_hides_route_before_auth(client, monkeypatch):
-    monkeypatch.setenv("ARGUS_DOCUMENT_EXTRACTION_ENABLED", "false")
-    assert client.post(DOCUMENTS, content=b"x").status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -221,7 +199,7 @@ def test_bad_document_settings_fail_closed_without_darkening_connectors(
                 f"/api/v1/financial-connections/{uuid4()}/disconnect",
                 headers=bearer(ALICE),
             )
-            documents = client.post(DOCUMENTS, content=b"%PDF-1.4")
+            documents = client.post(BUSINESS_RECEIPTS, content=b"%PDF-1.4")
             assert ingestion_hub() is not None
     finally:
         logger.remove(sink)
@@ -252,42 +230,13 @@ def test_invalid_document_settings_warn_once_per_process(monkeypatch):
     assert sum("settings are invalid" in line for line in lines) == 1
 
 
-def test_upload_answers_are_never_cached(client, extraction):
-    saved = upload(client)
-    assert saved.status_code == 200
-    assert saved.headers["cache-control"] == "no-store"
-    refused = client.post(
-        DOCUMENTS,
-        content=b"plain",
-        headers={**bearer(ALICE), "Content-Type": "application/zip"},
-    )
-    assert refused.status_code == 415
-    assert refused.headers["cache-control"] == "no-store"
-
-
-def test_upload_size_is_bounded_before_extraction(client, extraction):
-    from argus.domain.ingestion.gmail.attachments import MAX_ATTACHMENT_BYTES
-
-    response = client.post(
-        DOCUMENTS,
-        content=b"x" * (MAX_ATTACHMENT_BYTES + 1),
-        headers={
-            **bearer(ALICE),
-            "Content-Type": "image/png",
-            "X-Extraction-Consent": "true",
-        },
-    )
-    assert response.status_code == 413
-    assert extraction.await_count == 0
-
-
-def test_source_reopen_failure_and_explicit_recovery(client, extraction):
+def test_source_reopen_failure_and_explicit_recovery(client, extraction, identities):
     from argus.domain.ingestion.documents.models import DocumentExtractionError
 
+    alice = identities[ALICE]["id"]
     original = extraction.return_value
     extraction.side_effect = DocumentExtractionError("missing_vision_model")
-    captured = upload(client).json()
-    connection = captured["connection_id"]
+    connection = save_personal(client, alice).connection_id
     draft = client.get(f"{DOCUMENTS}/{connection}", headers=bearer(ALICE))
     assert draft.json()["status"] == "needs_attention"
     assert draft.headers["cache-control"] == "no-store"
@@ -320,19 +269,12 @@ def test_source_reopen_failure_and_explicit_recovery(client, extraction):
         client.get(f"{DOCUMENTS}/{connection}/source", headers=bearer(BOB)).status_code
         == 404
     )
-    duplicate = upload(client).json()
-    assert (
-        duplicate["connection_id"] == connection
-        and duplicate["status"] == "needs_attention"
-    )
+    duplicate = save_personal(client, alice)
+    assert (duplicate.connection_id, duplicate.status) == (connection, "needs_attention")
     assert extraction.await_count == 1
     extraction.side_effect = None
     extraction.return_value = original
-    recovered = client.post(
-        f"{DOCUMENTS}/{connection}/prepare",
-        headers={**bearer(ALICE), "X-Extraction-Consent": "true"},
-    )
-    assert recovered.status_code == 200
+    prepare_personal(client, alice, connection)
     completed = client.get(f"{DOCUMENTS}/{connection}", headers=bearer(ALICE)).json()
     assert completed["status"] == "review_ready"
     assert completed["connection_id"] == connection
@@ -340,45 +282,6 @@ def test_source_reopen_failure_and_explicit_recovery(client, extraction):
     assert extraction.await_count == 2
     listing = client.get(DOCUMENTS, headers=bearer(ALICE)).json()
     assert len(listing["items"]) == 1 and "preparation" not in listing["items"][0]
-
-
-def test_capture_keeps_destination_before_preparation(client, extraction):
-    import json
-
-    proposal = {
-        "requested_plan": "Trip",
-        "split_method": "equal",
-        "participant_ids": ["one", "two"],
-    }
-    captured = upload(
-        client,
-        **{"X-Extraction-Consent": "false", "X-Document-Proposal": json.dumps(proposal)},
-    ).json()
-    draft = client.get(
-        f"{DOCUMENTS}/{captured['connection_id']}", headers=bearer(ALICE)
-    ).json()
-    assert draft["status"] == "saved" and draft["preparation"] is None
-    assert draft["proposal"]["requested_plan"] == proposal["requested_plan"]
-    assert draft["proposal"]["participant_ids"] == proposal["participant_ids"]
-    extraction.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    ("header", "expected"),
-    [
-        (quote("Ñame recibo.png"), "Ñame recibo.png"),
-        ("Ñame recibo.png".encode(), "Ñame recibo.png"),
-        ("Ñ 50%20off.pdf".encode(), "Ñ 50%20off.pdf"),
-    ],
-    ids=["percent-encoded", "raw utf-8", "raw utf-8 keeps its percent"],
-)
-def test_the_filename_header_is_utf8(client, extraction, header, expected):
-    saved = upload(client, **{"X-Document-Filename": header})
-    assert saved.status_code == 200, saved.text
-    draft = client.get(
-        f"{DOCUMENTS}/{saved.json()['connection_id']}", headers=bearer(ALICE)
-    ).json()
-    assert draft["filename"] == expected
 
 
 @pytest.mark.parametrize("field", ["issue_date_printed", "buyer_rnc", "buyer_name"])
@@ -389,9 +292,5 @@ def test_read_fields_a_draft_returns_are_in_the_contract(client, field, contract
     assert field in ReceiptDetails().model_dump(mode="json")
     documented = (Path(__file__).parents[2] / contract).read_text(encoding="utf-8")
     assert f"`{field}`" in documented or f"receipt.{field}`" in documented
-    paths = client.app.openapi()["paths"]
-    for method, path in (
-        ("get", f"{DOCUMENTS}/{{connection_id}}"),
-        ("patch", f"{DOCUMENTS}/{{connection_id}}/proposal"),
-    ):
-        assert f"`{field}`" in paths[path][method]["description"]
+    draft = client.app.openapi()["paths"][f"{DOCUMENTS}/{{connection_id}}"]["get"]
+    assert f"`{field}`" in draft["description"]

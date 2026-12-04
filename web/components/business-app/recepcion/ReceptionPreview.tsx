@@ -15,6 +15,7 @@ import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { useReceivingChannels } from "../business-context";
 import { RECEPTION_VIEW_PARAM, useBusiness } from "../BusinessWorkspace";
+import { RECORD_SAVED, useWorkspaceChanged } from "../workspace-changes";
 import { followedReceipts } from "../BusinessReviewShortcuts";
 import ReceiptReadingControl from "../ReceiptReadingControl";
 import { loadFailure, type LoadFailure } from "../bandeja-sources";
@@ -97,6 +98,7 @@ function ReceptionWorkspace() {
   const locale = resolveLanguage({ device: i18n.resolvedLanguage ?? i18n.language });
   const word = (key: string) => t(`business.reception_preview.${key}`);
   const { source, userId, records, chosen, panel, openPanel, followReceiptList, revision, refresh, reload, retrySources } = useBusiness();
+  const changed = useWorkspaceChanged();
   const { isBelowTablet: phone } = useResponsiveLayout();
   const scope = `${chosen?.space_id ?? "own"}:${chosen?.grant_id ?? chosen?.role ?? "unknown"}`;
   const [returnPosition] = useState(() => { const saved = dossierReturns.get(source); return saved?.scope === scope ? saved : undefined; });
@@ -236,7 +238,7 @@ function ReceptionWorkspace() {
   const allSelected = pageListos.length > 0 && pageListos.every(row => selectedIds.includes(row.rowId));
   const approval = useListosApproval({
     send: source.approveListos,
-    reload,
+    approved: () => changed(RECORD_SAVED),
     select: setSelectedIds,
     settled: () => requestAnimationFrame(() => list.current?.focus({ preventScroll: true })),
   });
