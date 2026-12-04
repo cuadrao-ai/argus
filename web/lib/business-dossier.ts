@@ -1,6 +1,7 @@
 import type { BandejaGroup, BusinessAccount, DocumentDeleteAccess, ReceiptAttention, ReceiptSummary } from "./business-api";
 import type { DgiiDeclaration, SalePayment, SuggestedField, SuggestionSource } from "./business-dgii";
 import type { PersonName, PersonShown } from "./person-name";
+import { z } from "zod";
 
 export type BusinessFact<T> =
   | { state: "known"; value: T; origin: "extracted" | "qr_decoded" | "owner_stated" | "member_set" | "matched" | "default"; verified: boolean; source_ids: string[] }
@@ -160,6 +161,12 @@ export function readBusinessDossier(value: unknown): BusinessDossier {
   return { ...body, review_note: readReviewNote(body.review_note) };
 }
 
+/** What a linked field follows, the `InheritedValue.field` enum in docs/api/openapi.yaml. A test pins the two lists equal. */
+export const INHERITED_SOURCES = ["net_amount", "itbis", "legal_tip", "occurred_on", "rnc", "original_ncf", "receipt_lines", "net_amount_remainder"] as const;
+/** One linked field as the server sends it, on a dossier, an amounts preview and a Registros row. */
+export const inheritedValueSchema = z.object({ field: z.enum(INHERITED_SOURCES), value: z.string().nullable(), inherited: z.boolean(), paired_with: z.array(z.string()).readonly() });
+export type InheritedValue = z.infer<typeof inheritedValueSchema>;
+
 export const REVIEW_FLAG_CODES = ["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch"] as const;
 export type ReviewFlagCode = (typeof REVIEW_FLAG_CODES)[number];
 /** A read value to check again. The Listo rule decides whether the owner may accept over it. */
@@ -225,7 +232,7 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   note_kind?: "credit" | "debit" | null;
   /** The declaration fields that always follow their source: the server drops a write to one, so its row is read-only. */
   source_owned_fields?: readonly string[];
-  inheritance?: Record<string, { field: "net_amount" | "itbis" | "legal_tip" | "occurred_on" | "rnc" | "original_ncf" | "receipt_lines" | "net_amount_remainder"; value: string | null; inherited: boolean; paired_with: readonly string[] }>;
+  inheritance?: Record<string, InheritedValue>;
   current_note?: string | null;
   note_edit_available?: boolean;
   supporting_append_available?: boolean;
