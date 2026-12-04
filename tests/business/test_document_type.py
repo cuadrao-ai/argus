@@ -286,7 +286,7 @@ def test_a_listed_receipt_type_is_editable_by_preparers_while_open_and_owners_af
     summary = {"id": str(uuid4()), "document_type": "recibo"}
     monkeypatch.setattr(
         "argus.api.business_receipt_activity.project",
-        lambda context, views: [business_drafts.draft_overlay(summary, [row])],
+        lambda context, views, **_: [business_drafts.draft_overlay(summary, [row])],
     )
     context = SimpleNamespace(
         service=SimpleNamespace(

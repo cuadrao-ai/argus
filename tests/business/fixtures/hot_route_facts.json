@@ -1,0 +1,1804 @@
+{
+ "approve": {
+  "approval": [
+   "recorded",
+   1
+  ],
+  "counterparty": [
+   "known",
+   "FERRETERIA 16",
+   "extracted"
+  ],
+  "delete_available": true,
+  "group": [
+   null,
+   null
+  ],
+  "inbox_counts": {
+   "bandeja_attention_count": 10,
+   "bandeja_eliminados_count": 6,
+   "bandeja_listo_count": 10,
+   "confirmed_count": 19,
+   "dismissed_count": 6,
+   "pending_review_count": 20,
+   "por_igualar_count": null,
+   "presentation": "unread",
+   "reading_count": 0,
+   "ready_to_review_count": 20,
+   "unread_count": 13
+  },
+  "listo_gaps": [],
+  "restore_available": false,
+  "title": "FERRETERIA 16",
+  "version": 3
+ },
+ "delete": {
+  "deleted": true,
+  "inbox_counts": {
+   "bandeja_attention_count": 10,
+   "bandeja_eliminados_count": 7,
+   "bandeja_listo_count": 9,
+   "confirmed_count": 19,
+   "dismissed_count": 7,
+   "pending_review_count": 19,
+   "por_igualar_count": null,
+   "presentation": "unread",
+   "reading_count": 0,
+   "ready_to_review_count": 19,
+   "unread_count": 12
+  },
+  "purge_at": true,
+  "registros_count": null
+ },
+ "detail": {
+  "accepted": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1005.05",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": false,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1005.05",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    null,
+    null,
+    "accepted",
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": true,
+   "merchant": "FERRETERIA 5",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-06",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "confirmed",
+   "title": "FERRETERIA 5",
+   "version": 3
+  },
+  "accepted_deleted": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1010.1",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": false,
+   "deleted": true,
+   "document_type": "recibo",
+   "document_type_editable": null,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1010.10",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "eliminados",
+    null,
+    null,
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": false,
+   "merchant": "FERRETERIA 10",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-11",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": true,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "dismissed",
+   "title": "FERRETERIA 10",
+   "version": 4
+  },
+  "accepted_restored": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1011.11",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": false,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1011.11",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    null,
+    null,
+    "accepted",
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": true,
+   "merchant": "FERRETERIA 11",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-12",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "confirmed",
+   "title": "FERRETERIA 11",
+   "version": 5
+  },
+  "accepted_sale": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1007.07",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": false,
+   "deleted": false,
+   "document_type": "venta",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1007.07",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    null,
+    null,
+    "accepted",
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": true,
+   "merchant": "FERRETERIA 7",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-08",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "confirmed",
+   "title": "FERRETERIA 7",
+   "version": 4
+  },
+  "accepted_usd": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1006.06",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "USD",
+   "delete_available": false,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1006.06",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    null,
+    null,
+    "accepted",
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": true,
+   "merchant": "FERRETERIA 6",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-07",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "confirmed",
+   "title": "FERRETERIA 6",
+   "version": 3
+  },
+  "credit_note": {
+   "activity": [
+    "ready",
+    true
+   ],
+   "amount": "1002.02",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": true
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": true,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1002.02",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "attention",
+    "credit_note",
+    "needs_attention",
+    1
+   ],
+   "group_names_its_draft": true,
+   "has_expense": false,
+   "merchant": "FERRETERIA 2",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-03",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "review_ready",
+   "title": "FERRETERIA 2",
+   "version": 1
+  },
+  "deleted": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1008.08",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": false,
+   "deleted": true,
+   "document_type": "recibo",
+   "document_type_editable": null,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1008.08",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "eliminados",
+    null,
+    null,
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": false,
+   "merchant": "FERRETERIA 8",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-09",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": true,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "dismissed",
+   "title": "FERRETERIA 8",
+   "version": 2
+  },
+  "no_ncf": {
+   "activity": [
+    "ready",
+    true
+   ],
+   "amount": "1004.04",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": true
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": true,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1004.04",
+   "fiscal_known": true,
+   "fiscal_value": null,
+   "group": [
+    "attention",
+    "missing_ncf",
+    "needs_attention",
+    1
+   ],
+   "group_names_its_draft": true,
+   "has_expense": false,
+   "merchant": "FERRETERIA 4",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-05",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "review_ready",
+   "title": "FERRETERIA 4",
+   "version": 1
+  },
+  "october": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1014.14",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": false,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1014.14",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    null,
+    null,
+    "accepted",
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": true,
+   "merchant": "FERRETERIA 14",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-10-15",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "confirmed",
+   "title": "FERRETERIA 14",
+   "version": 3
+  },
+  "personal": {
+   "activity": [
+    "inactive",
+    false
+   ],
+   "amount": "1012.12",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": false
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": false,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1012.12",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    null,
+    null,
+    "accepted",
+    null
+   ],
+   "group_names_its_draft": false,
+   "has_expense": true,
+   "merchant": "FERRETERIA 12",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-13",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "confirmed",
+   "title": "FERRETERIA 12",
+   "version": 4
+  },
+  "purchase": {
+   "activity": [
+    "ready",
+    true
+   ],
+   "amount": "1015.15",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": true
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": true,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1015.15",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "attention",
+    "duplicate",
+    "needs_attention",
+    1
+   ],
+   "group_names_its_draft": true,
+   "has_expense": false,
+   "merchant": "FERRETERIA 15",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-16",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "review_ready",
+   "title": "FERRETERIA 15",
+   "version": 1
+  },
+  "repeat": {
+   "activity": [
+    "ready",
+    true
+   ],
+   "amount": "1013.13",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": true
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": true,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1013.13",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "listo",
+    null,
+    "ready",
+    1
+   ],
+   "group_names_its_draft": true,
+   "has_expense": false,
+   "merchant": "FERRETERIA 13",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-14",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "review_ready",
+   "title": "FERRETERIA 13",
+   "version": 1
+  },
+  "restored": {
+   "activity": [
+    "ready",
+    true
+   ],
+   "amount": "1009.09",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": true
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": true,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1009.09",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "listo",
+    null,
+    "ready",
+    3
+   ],
+   "group_names_its_draft": true,
+   "has_expense": false,
+   "merchant": "FERRETERIA 9",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-10",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "review_ready",
+   "title": "FERRETERIA 9",
+   "version": 3
+  },
+  "sale": {
+   "activity": [
+    "ready",
+    true
+   ],
+   "amount": "1003.03",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": true
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "DOP",
+   "delete_available": true,
+   "deleted": false,
+   "document_type": "venta",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1003.03",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "listo",
+    null,
+    "ready",
+    2
+   ],
+   "group_names_its_draft": true,
+   "has_expense": false,
+   "merchant": "FERRETERIA 3",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-04",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "review_ready",
+   "title": "FERRETERIA 3",
+   "version": 2
+  },
+  "usd": {
+   "activity": [
+    "ready",
+    true
+   ],
+   "amount": "1001.01",
+   "attention": null,
+   "bandeja": {
+    "con_problema": false,
+    "leyendo": false,
+    "por_revisar": true
+   },
+   "capabilities": [
+    "approve",
+    "prepare",
+    "read"
+   ],
+   "channel": "web",
+   "currency": "USD",
+   "delete_available": true,
+   "deleted": false,
+   "document_type": "recibo",
+   "document_type_editable": true,
+   "due_on": null,
+   "email_original": false,
+   "enterable": false,
+   "error_code": null,
+   "evidence_total": "1001.01",
+   "fiscal_known": true,
+   "fiscal_value": "ncf",
+   "group": [
+    "listo",
+    null,
+    "ready",
+    1
+   ],
+   "group_names_its_draft": true,
+   "has_expense": false,
+   "merchant": "FERRETERIA 1",
+   "missing_fields": [
+    "account_id",
+    "amount",
+    "currency",
+    "occurred_on"
+   ],
+   "occurred_on": "2026-11-02",
+   "personal_editable": true,
+   "preparable": false,
+   "preview_media_type": "image/jpeg",
+   "read_pending": false,
+   "replayed": false,
+   "restore_available": false,
+   "sent_by": "member",
+   "space_name": true,
+   "status": "review_ready",
+   "title": "FERRETERIA 1",
+   "version": 1
+  }
+ },
+ "list_after_seen": {
+  "bandeja_attention_count": 10,
+  "bandeja_eliminados_count": 6,
+  "bandeja_listo_count": 11,
+  "confirmed_count": 18,
+  "dismissed_count": 6,
+  "pending_review_count": 21,
+  "por_igualar_count": null,
+  "presentation": "unread",
+  "reading_count": 0,
+  "ready_to_review_count": 21,
+  "unread_count": 14
+ },
+ "list_all": {
+  "counts": {
+   "bandeja_attention_count": 10,
+   "bandeja_eliminados_count": 6,
+   "bandeja_listo_count": 11,
+   "confirmed_count": 18,
+   "dismissed_count": 6,
+   "pending_review_count": 21,
+   "por_igualar_count": null,
+   "presentation": "unread",
+   "reading_count": 0,
+   "ready_to_review_count": 21,
+   "unread_count": 21
+  },
+  "rows": [
+   [
+    "accepted0",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted1",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted2",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_deleted0",
+    "dismissed",
+    "eliminados",
+    null,
+    "inactive",
+    false,
+    false,
+    true
+   ],
+   [
+    "accepted_deleted1",
+    "dismissed",
+    "eliminados",
+    null,
+    "inactive",
+    false,
+    false,
+    true
+   ],
+   [
+    "accepted_deleted2",
+    "dismissed",
+    "eliminados",
+    null,
+    "inactive",
+    false,
+    false,
+    true
+   ],
+   [
+    "accepted_restored0",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_restored1",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_restored2",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_sale0",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_sale1",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_sale2",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_usd0",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_usd1",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "accepted_usd2",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "credit_note0",
+    "review_ready",
+    "attention",
+    "credit_note",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "credit_note1",
+    "review_ready",
+    "attention",
+    "credit_note",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "credit_note2",
+    "review_ready",
+    "attention",
+    "credit_note",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "deleted0",
+    "dismissed",
+    "eliminados",
+    null,
+    "inactive",
+    false,
+    false,
+    true
+   ],
+   [
+    "deleted1",
+    "dismissed",
+    "eliminados",
+    null,
+    "inactive",
+    false,
+    false,
+    true
+   ],
+   [
+    "deleted2",
+    "dismissed",
+    "eliminados",
+    null,
+    "inactive",
+    false,
+    false,
+    true
+   ],
+   [
+    "no_ncf0",
+    "review_ready",
+    "attention",
+    "missing_ncf",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "no_ncf1",
+    "review_ready",
+    "attention",
+    "missing_ncf",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "no_ncf2",
+    "review_ready",
+    "attention",
+    "missing_ncf",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "october0",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "october1",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "october2",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "personal0",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "personal1",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "personal2",
+    "confirmed",
+    null,
+    null,
+    "inactive",
+    false,
+    false,
+    false
+   ],
+   [
+    "purchase0",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "purchase1",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "purchase2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "repeat0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "repeat1",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "repeat2",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "restored0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "restored1",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "restored2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "sale0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "sale1",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "sale2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "usd0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "usd1",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "usd2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ]
+  ]
+ },
+ "list_inbox": {
+  "counts": {
+   "bandeja_attention_count": 10,
+   "bandeja_eliminados_count": 6,
+   "bandeja_listo_count": 11,
+   "confirmed_count": 18,
+   "dismissed_count": 6,
+   "pending_review_count": 21,
+   "por_igualar_count": null,
+   "presentation": "unread",
+   "reading_count": 0,
+   "ready_to_review_count": 21,
+   "unread_count": 21
+  },
+  "rows": [
+   [
+    "credit_note0",
+    "review_ready",
+    "attention",
+    "credit_note",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "credit_note1",
+    "review_ready",
+    "attention",
+    "credit_note",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "credit_note2",
+    "review_ready",
+    "attention",
+    "credit_note",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "no_ncf0",
+    "review_ready",
+    "attention",
+    "missing_ncf",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "no_ncf1",
+    "review_ready",
+    "attention",
+    "missing_ncf",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "no_ncf2",
+    "review_ready",
+    "attention",
+    "missing_ncf",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "purchase0",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "purchase1",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "purchase2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "repeat0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "repeat1",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "repeat2",
+    "review_ready",
+    "attention",
+    "duplicate",
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "restored0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "restored1",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "restored2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "sale0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "sale1",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "sale2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "usd0",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "usd1",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ],
+   [
+    "usd2",
+    "review_ready",
+    "listo",
+    null,
+    "ready",
+    true,
+    true,
+    false
+   ]
+  ]
+ },
+ "mark_seen": {
+  "accepted": [
+   "inactive",
+   false,
+   true
+  ],
+  "accepted_deleted": [
+   "inactive",
+   false,
+   true
+  ],
+  "accepted_restored": [
+   "inactive",
+   false,
+   true
+  ],
+  "accepted_sale": [
+   "inactive",
+   false,
+   true
+  ],
+  "accepted_usd": [
+   "inactive",
+   false,
+   true
+  ],
+  "credit_note": [
+   "ready",
+   false,
+   true
+  ],
+  "deleted": [
+   "inactive",
+   false,
+   true
+  ],
+  "no_ncf": [
+   "ready",
+   false,
+   true
+  ],
+  "october": [
+   "inactive",
+   false,
+   true
+  ],
+  "personal": [
+   "inactive",
+   false,
+   true
+  ],
+  "purchase": [
+   "ready",
+   false,
+   true
+  ],
+  "repeat": [
+   "ready",
+   false,
+   true
+  ],
+  "restored": [
+   "ready",
+   false,
+   true
+  ],
+  "sale": [
+   "ready",
+   false,
+   true
+  ],
+  "usd": [
+   "ready",
+   false,
+   true
+  ]
+ },
+ "overview": {
+  "bandeja_attention_count": 10,
+  "bandeja_listo_count": 11,
+  "fiscal_totals": [
+   {
+    "amount": "6139.38",
+    "count": 6,
+    "currency": "DOP"
+   },
+   {
+    "amount": "3063.63",
+    "count": 3,
+    "currency": "USD"
+   }
+  ],
+  "outside_period_count": 3,
+  "outside_period_latest_on": "2026-10-18",
+  "por_igualar_count": null,
+  "ready_to_review_count": 21,
+  "totals": [
+   {
+    "amount": "6139.38",
+    "count": 6,
+    "currency": "DOP"
+   },
+   {
+    "amount": "3063.63",
+    "count": 3,
+    "currency": "USD"
+   }
+  ],
+  "without_fiscal_totals": []
+ },
+ "review": {
+  "approval": [
+   null,
+   null
+  ],
+  "counterparty": [
+   "known",
+   "FERRETERIA REVISADA",
+   "member_set"
+  ],
+  "delete_available": true,
+  "group": [
+   "attention",
+   "duplicate"
+  ],
+  "listo_gaps": [
+   "duplicate"
+  ],
+  "restore_available": false,
+  "title": "FERRETERIA REVISADA",
+  "version": 2
+ },
+ "upload": {
+  "activity": [
+   "reading",
+   false
+  ],
+  "amount": null,
+  "attention": null,
+  "bandeja": {
+   "con_problema": false,
+   "leyendo": true,
+   "por_revisar": false
+  },
+  "channel": "web",
+  "currency": null,
+  "delete_available": false,
+  "document_type": "recibo",
+  "document_type_editable": null,
+  "due_on": null,
+  "email_original": false,
+  "enterable": false,
+  "error_code": null,
+  "fiscal_known": null,
+  "fiscal_value": null,
+  "group": [
+   "reading",
+   "reading"
+  ],
+  "merchant": null,
+  "missing_fields": null,
+  "occurred_on": null,
+  "personal_editable": null,
+  "preparable": false,
+  "preview_media_type": "image/jpeg",
+  "read_pending": true,
+  "replayed": false,
+  "restore_available": false,
+  "status": "queued",
+  "title": "recibo.png",
+  "version": null
+ }
+}
