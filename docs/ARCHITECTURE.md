@@ -342,15 +342,23 @@ the screens. No screen keeps its own copy of server data between visits.
   page, and the language where the answer depends on it.
 - **Clearing.** The cache keeps nothing once the browser session changes (sign
   out, another account). It empties when the workspace loses access to a
-  Business or shows a closed one. Every write ends in the workspace's `reload`,
-  which drops what every Business kept before the write, since a write can
-  finish after a switch. A write keeps its own answer after that drop.
+  Business or shows a closed one. A write ends in the workspace's `changed`,
+  which names what it changed (`lists`, `totals`, `record`, `notes` or `setup`,
+  `web/components/business-app/workspace-changes.ts`), so only the reads that
+  show those facts ask again (#2633). A change to the Business itself and a
+  retry after a failure end in `reload`, which reads the whole workspace again.
+  Both drop what every Business kept before the write, since a write can
+  finish after a switch. A write keeps its own answer after that drop. A saved
+  upload announces nothing; the upload queue announces `lists` and `setup` once
+  it drains.
 - **Freshness.** A screen shown again draws what it kept at once and asks the
   server again quietly; the answer replaces what it drew. The Bandeja follows
   the receipts change check instead: once a check has answered since its rows
   were read, and the list version it holds is still theirs, it is not read
-  again. A write made on kept data wins over a read that was already out.
-  Kept money and statuses are never final: the backend's answer replaces them,
+  again. A write that names `lists` runs that check at once and drops a check
+  that began before it; the check runs every 5 s while files upload, as while
+  a read runs (`useReceiptInboxRefresh.ts`). A write made on kept data wins
+  over a read that was already out. Kept money and statuses are never final: the backend's answer replaces them,
   and a failed answer shows the screen's usual failure.
 - **Off features.** A switched-off feature reads nothing and draws nothing it
   kept.
@@ -1038,10 +1046,14 @@ Canonical state store.
 
 ### Database connections
 
-The API and the document worker reach Postgres through the Supabase pooler in
-transaction mode (port 6543). The pooler lends a server connection for one
-transaction and takes it back at commit, so the next transaction on the same
-client connection can run on another server connection.
+The API and the document worker are correct behind the Supabase pooler in
+transaction mode (port 6543) and in session mode (port 5432). The hosted
+`DATABASE_URL` is meant to name the transaction pooler
+(`scripts/ops/staging_env_manifest.json`); switching a service is a port
+change on `DATABASE_URL`, and so is switching it back. The pooler in
+transaction mode lends a server connection for one transaction and takes it
+back at commit, so the next transaction on the same client connection can run
+on another server connection.
 
 - **One owner of every number.** `src/argus/domain/connection_budget.py` holds
   the pooler's server connection and client limits, the share kept for
@@ -1060,9 +1072,20 @@ client connection can run on another server connection.
   `tests/test_pool_construction.py` fails on any other way to open a
   connection or set a pool size.
 - **No session state.** App SQL sets only transaction-scoped settings
-  (`SET LOCAL`, `set_config(..., true)`), takes only `pg_advisory_xact_lock`,
+  (`SET LOCAL`, `set_config(..., true)`), takes only transaction-scoped
+  advisory locks (`pg_advisory_xact_lock`, `pg_advisory_xact_lock_shared`),
   and never uses `LISTEN`, `NOTIFY`, temporary tables or held cursors.
   `tests/test_session_state_guard.py` enforces it.
+- **The Business lock.** `lock_owner` in
+  `src/argus/domain/business/transactions.py` takes one advisory lock per
+  Business (`financial_import:<owner>`). Every write, the export freeze and
+  the month close take it alone. `reading` takes it shared and makes the
+  transaction read only in the same statement, so reads
+  of one Business run together and a shared holder cannot write (#2697). A
+  `reading` outside a request that proved the caller's authority, or under a
+  grant with an end time, is a `transaction`. The document worker holds the
+  lock only in short transactions, never while it waits on the provider or
+  storage. `tests/test_business_owner_lock_postgres.py` proves both.
 - **The identity pool.** The per-request identity read and the legacy History
   readers borrow from `CappedReadPool`. Each borrow is one read-only
   transaction that sets its own statement timeout, because the pooler drops a
@@ -1631,6 +1654,20 @@ live-provider/Render-Workflow evidence.
 The release manifest records the profile hash, environment fingerprints,
 deployed service SHAs, and full real-user Spanish signup-to-evidence-to-decision-
 to-recall canary evidence for that same candidate.
+
+## Picture conversion
+
+Every picture decode and encode (a person's photo, the Business logo, a
+Business picture upload and its crop) goes through `converted` in
+`src/argus/domain/profile_images/images.py`. It refuses to run on the event
+loop, so the routes run it on a worker thread, and at most `CONVERSIONS` (2)
+run at once in one API process. A conversion that waits more than
+`CONVERSION_WAIT_SECONDS` (2) for a slot answers 503
+`profile_image_storage_unavailable` and logs `picture_conversions_busy`
+(#2680). A Business picture upload or save checks access in a short
+transaction, converts with no database connection held, then checks access
+again in the transaction that stores the result
+(`src/argus/domain/business/workspace_postgres.py`, #2685).
 
 ## Person photos at API start
 

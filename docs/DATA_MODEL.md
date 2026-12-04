@@ -907,9 +907,8 @@ remain immutable; message reads project the current lifecycle row into
   `recoverable_failed`.
 - Candidates use `created_at ASC, outcome_precedence ASC, id ASC`, with failure
   precedence 0 and completed precedence 1. The first candidate wins and becomes
-  `assistant_message_id`; its status becomes `reconciled_outcome`. Checkpointer
-  state may corroborate that message but cannot prove a terminal user-visible
-  outcome alone. With no qualifying message, the row becomes `abandoned` with
+  `assistant_message_id`; its status becomes `reconciled_outcome`. No
+  checkpointer state takes part. With no qualifying message, the row becomes `abandoned` with
   `failure_code = turn_abandoned`.
 - For `abandoned`, the read-time projection belongs to the accepted user message
   whose `id = turn_id`. It overlays terminal lifecycle, `turn_abandoned`
@@ -4890,10 +4889,10 @@ These live tables exist in the migrations but have no section above yet. The bas
 
 | Table | Area | Created in `supabase/migrations_archive/` |
 | --- | --- | --- |
-| `checkpoint_migrations` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:6` |
-| `checkpoints` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:10` |
-| `checkpoint_blobs` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:21` |
-| `checkpoint_writes` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:31` |
+| `checkpoint_migrations` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:6` |
+| `checkpoints` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:10` |
+| `checkpoint_blobs` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:21` |
+| `checkpoint_writes` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:31` |
 | `argus_memory_vectors` | Personalization memory recall index | `20260807120000_add_memory_semantic_recall_index.sql:9` |
 | `financial_expectations` | Connected plan | `20260929150000_connected_plan.sql:1` |
 | `financial_plan_selections` | Connected plan | `20260929150000_connected_plan.sql:9` |
