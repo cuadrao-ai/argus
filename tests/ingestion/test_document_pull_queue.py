@@ -50,7 +50,7 @@ from argus.domain.ingestion.documents.service import (
 )
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.ingestion.sink import SubmitResult
-from argus.domain.owner_scope import PERSONAL
+from argus.domain.owner_scope import PERSONAL, OwnerScope
 from argus.llm import openrouter
 from loguru import logger
 
@@ -65,6 +65,7 @@ rig = support.rig
 jobs_env = api.jobs_env
 jobs_client = api.jobs_client
 reader = api.reader
+owner = api.owner
 reads_finish_inside_the_request = api.reads_finish_inside_the_request
 
 OWNER = "owner"
@@ -145,7 +146,12 @@ def worker_env(monkeypatch):
     monkeypatch.setattr(document_worker, "POLL_SECONDS", 0.01)
 
 
-async def waiting(service: DocumentsService, jobs: PreparationJobs, count: int = 1):
+async def waiting(
+    service: DocumentsService,
+    jobs: PreparationJobs,
+    count: int = 1,
+    scope: OwnerScope = PERSONAL,
+):
     connections = []
     for _ in range(count):
         connection = await service.upload(
@@ -154,7 +160,7 @@ async def waiting(service: DocumentsService, jobs: PreparationJobs, count: int =
             filename="receipt.pdf",
             media_type="application/pdf",
             consent=True,
-            scope=PERSONAL,
+            scope=scope,
         )
         jobs.start(user_id=OWNER, connection_id=connection.connection_id)
         connections.append(connection.connection_id)
@@ -199,12 +205,8 @@ async def test_a_read_that_cannot_start_waits_saved_and_a_started_one_stays_queu
         )
     ).connection_id
 
-    def refused(*_: Any, **__: Any) -> None:
-        raise DocumentServiceError("business_preparation_binding_conflict")
-
-    monkeypatch.setattr(PreparationJobs, "start", refused)
     for connection in (started, unstarted, unstarted):
-        with pytest.raises(DocumentServiceError, match="binding_conflict"):
+        with pytest.raises(DocumentServiceError, match="document_reading_not_allowed"):
             await dispatch_preparation(service, OWNER, connection, scope=PERSONAL)
 
     assert read(service, started).status == "queued", "its recorded attempt reads it"
@@ -212,7 +214,7 @@ async def test_a_read_that_cannot_start_waits_saved_and_a_started_one_stays_queu
     assert (released.status, released.consent, released.error_code) == (
         "saved",
         False,
-        "business_preparation_binding_conflict",
+        "document_reading_not_allowed",
     )
 
 
@@ -246,15 +248,11 @@ async def test_a_failed_release_keeps_the_original_error_and_chains_the_release(
     service, jobs, _, _ = pull
     [connection] = await waiting(service, jobs)
 
-    def not_started(*_: Any, **__: Any) -> None:
-        raise ValueError("read could not start")
-
     def release_broke(*_: Any, **__: Any) -> None:
         raise RuntimeError("release broke")
 
-    monkeypatch.setattr(PreparationJobs, "start", not_started)
     monkeypatch.setattr(DocumentsService, "release_queued", release_broke)
-    with pytest.raises(ValueError, match="read could not start") as raised:
+    with pytest.raises(DocumentServiceError, match="document_reading_not_allowed") as raised:
         await dispatch_preparation(service, OWNER, connection, scope=PERSONAL)
     assert isinstance(raised.value.__cause__, RuntimeError)
     assert str(raised.value.__cause__) == "release broke"
@@ -392,13 +390,14 @@ async def test_a_saved_read_replays_through_the_queue_with_no_provider_call(pull
 @pytest.mark.asyncio
 async def test_an_edit_while_waiting_gets_a_fresh_attempt_from_the_sweep(pull):
     service, jobs, clock, extractor = pull
-    [connection] = await waiting(service, jobs)
+    scope = support.reading_business(service)
+    [connection] = await waiting(service, jobs, scope=scope)
     stale = attempt(service, connection).attempt_id
     service.update_proposal(
         user_id=OWNER,
-        scope=PERSONAL,
+        scope=scope,
         connection_id=connection,
-        version=read(service, connection).version,
+        version=service.get(user_id=OWNER, connection_id=connection, scope=scope).version,
         proposal=DraftProposal(requested_plan="Trip"),
     )
     assert service.store.pull(now=clock(), cap=3) is None, "that attempt cannot claim"
@@ -637,10 +636,10 @@ async def test_a_pull_failure_leaves_the_worker_running(rig, worker_env) -> None
     await running
 
 
-def test_an_api_upload_is_read_through_the_workers_pull(jobs_client, monkeypatch):
+def test_a_recorded_read_goes_through_the_workers_pull(jobs_client, owner, monkeypatch):
     provider = api.Provider("succeed")
     api.install(monkeypatch, provider)
-    connection = api.upload(jobs_client)
+    connection = api.upload(jobs_client, owner)
 
     api.wait_for(
         lambda: api.document(jobs_client, connection)["status"] == "review_ready"
@@ -650,21 +649,18 @@ def test_an_api_upload_is_read_through_the_workers_pull(jobs_client, monkeypatch
     assert job.dispatched_at is not None, "a pull took the attempt"
 
 
-def test_the_owner_retry_in_the_api_goes_through_the_queue_too(
-    jobs_client, monkeypatch
-):
+def test_the_owner_retry_goes_through_the_queue_too(jobs_client, owner, monkeypatch):
     provider = api.Provider("succeed")
     api.install(monkeypatch, provider)
-    connection = api.upload(jobs_client)
+    connection = api.upload(jobs_client, owner)
     api.wait_for(
         lambda: api.document(jobs_client, connection)["status"] == "review_ready"
     )
     service = documents_service()
-    owner = service.store.owner(connection_id=connection)
     draft = service.store.draft(user_id=owner, connection_id=connection)
     service._update(owner, draft, status="needs_attention", error_code="anything")
 
-    assert api.retry_with_consent(jobs_client, connection).status_code == 200
+    api.retry_with_consent(jobs_client, owner, connection)
 
     api.wait_for(
         lambda: api.document(jobs_client, connection)["status"] == "review_ready"

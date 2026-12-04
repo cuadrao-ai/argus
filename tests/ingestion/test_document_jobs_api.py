@@ -28,6 +28,7 @@ from argus.domain.ingestion.documents.jobs import (
     MAX_ATTEMPTS,
     PreparationJobs,
 )
+from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.owner_scope import PERSONAL
 from fastapi.testclient import TestClient
@@ -35,6 +36,7 @@ from fastapi.testclient import TestClient
 from tests.document_extractor_support import admit
 from tests.ingestion import test_document_jobs_recharge as support
 from tests.ingestion.conftest import ALICE, bearer
+from tests.personal_documents_support import prepare_personal, save_personal
 
 rig = support.rig
 
@@ -164,19 +166,16 @@ def wait_for(predicate, timeout: float = 5.0) -> None:
         time.sleep(0.01)
 
 
-def upload(client) -> str:
-    response = client.post(
-        DOCUMENTS,
-        content=RECEIPT.read_bytes(),
-        headers={
-            **bearer(ALICE),
-            "Content-Type": "image/png",
-            "X-Extraction-Consent": "true",
-        },
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "queued"
-    return response.json()["connection_id"]
+@pytest.fixture
+def owner(identities) -> str:
+    return identities[ALICE]["id"]
+
+
+def upload(client, owner: str) -> str:
+    """A queued Personal draft with its attempt recorded, left for the worker."""
+    saved = save_personal(client, owner, read=False)
+    assert saved.status == "queued"
+    return saved.connection_id
 
 
 def document(client, connection: str) -> dict:
@@ -229,11 +228,8 @@ def gate(jobs_client, monkeypatch):
         holder["gate"].release.set()
 
 
-def retry_with_consent(client, connection: str, consent: bool = True):
-    headers = (
-        {**bearer(ALICE), "X-Extraction-Consent": "true"} if consent else bearer(ALICE)
-    )
-    return client.post(f"{DOCUMENTS}/{connection}/resume", headers=headers)
+def retry_with_consent(client, owner: str, connection: str, consent: bool = True):
+    return prepare_personal(client, owner, connection, consent=consent, read=False)
 
 
 def stale_attempts(reader: DocumentWorker):
@@ -241,12 +237,12 @@ def stale_attempts(reader: DocumentWorker):
 
 
 def test_kill_before_the_provider_marker_recovers_with_one_provider_call(
-    jobs_client, reader, gate, monkeypatch
+    jobs_client, reader, gate, monkeypatch, owner
 ):
     provider = Provider("succeed")
     clock = install(monkeypatch, provider)
     held = gate()
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     wait_for(lambda: held.entered == 1)
     assert document(jobs_client, connection)["status"] == "preparing"
     assert job(connection).provider_call_started_at is None
@@ -272,11 +268,11 @@ def test_kill_before_the_provider_marker_recovers_with_one_provider_call(
 
 
 def test_a_read_cut_off_after_the_provider_marker_is_read_once_more(
-    jobs_client, reader, monkeypatch
+    jobs_client, reader, monkeypatch, owner
 ):
     provider = Provider("hang", "succeed")
     install(monkeypatch, provider)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     wait_for(lambda: provider.calls == 1)
     assert job(connection).provider_call_started_at is not None
     [running] = stale_attempts(reader)
@@ -290,10 +286,10 @@ def test_a_read_cut_off_after_the_provider_marker_is_read_once_more(
     assert len(imports(jobs_client)) == 1
 
 
-def test_both_completions_of_one_receipt_save_once(jobs_client, reader, monkeypatch):
+def test_both_completions_of_one_receipt_save_once(jobs_client, reader, monkeypatch, owner):
     provider = Provider("hang", "succeed")
     clock = install(monkeypatch, provider)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     wait_for(lambda: provider.calls == 1)
     assert job(connection).provider_call_started_at is not None
 
@@ -314,10 +310,10 @@ def test_both_completions_of_one_receipt_save_once(jobs_client, reader, monkeypa
     assert len(imports(jobs_client)) == 1
 
 
-def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(jobs_client, reader, monkeypatch):
+def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(jobs_client, reader, monkeypatch, owner):
     provider = Provider("hang", "hang", "succeed")
     install(monkeypatch, provider)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     for call in (1, 2):
         wait_for(lambda call=call: provider.calls == call)
         wait_for(lambda: len(stale_attempts(reader)) == 1)
@@ -331,12 +327,11 @@ def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(jobs_client, read
     assert provider.calls == 2, "one paid rerun, then the owner decides"
     assert (job(connection).attempt, job(connection).reruns) == (2, 1)
 
-    refused = retry_with_consent(jobs_client, connection, consent=False)
-    assert refused.status_code == 422
-    assert refused.json()["code"] == "document_extraction_consent_required"
+    with pytest.raises(DocumentServiceError, match="document_extraction_consent_required"):
+        retry_with_consent(jobs_client, owner, connection, consent=False)
     assert provider.calls == 2
 
-    assert retry_with_consent(jobs_client, connection).status_code == 200
+    retry_with_consent(jobs_client, owner, connection)
     wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
     assert provider.calls == 3
     assert job(connection).attempt == 1, "an owner retry starts a new preparation"
@@ -344,12 +339,12 @@ def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(jobs_client, read
 
 
 def test_cancelled_worker_before_the_marker_recovers_on_the_next_sweep(
-    jobs_client, reader, gate, monkeypatch
+    jobs_client, reader, gate, monkeypatch, owner
 ):
     provider = Provider("succeed")
     install(monkeypatch, provider)
     held = gate()
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     wait_for(lambda: held.entered == 1)
     [worker] = stale_attempts(reader)
 
@@ -360,10 +355,10 @@ def test_cancelled_worker_before_the_marker_recovers_on_the_next_sweep(
     assert len(imports(jobs_client)) == 1
 
 
-def test_reported_provider_failure_is_not_retried_automatically(jobs_client, monkeypatch):
+def test_reported_provider_failure_is_not_retried_automatically(jobs_client, monkeypatch, owner):
     provider = Provider("fail", "succeed")
     install(monkeypatch, provider)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     wait_for(lambda: document(jobs_client, connection)["status"] == "needs_attention")
     assert document(jobs_client, connection)["error_code"] == (
         "extraction_provider_failed"
@@ -372,15 +367,15 @@ def test_reported_provider_failure_is_not_retried_automatically(jobs_client, mon
     assert provider.calls == 1
     assert job(connection).retry is False
 
-    assert retry_with_consent(jobs_client, connection).status_code == 200
+    retry_with_consent(jobs_client, owner, connection)
     wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
     assert provider.calls == 2
 
 
-def test_a_timed_out_read_is_read_once_more_and_shown_as_one(jobs_client, monkeypatch):
+def test_a_timed_out_read_is_read_once_more_and_shown_as_one(jobs_client, monkeypatch, owner):
     provider = Provider("timeout", "succeed")
     install(monkeypatch, provider)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
     assert document(jobs_client, connection)["error_code"] is None
     assert provider.calls == 2
@@ -389,11 +384,11 @@ def test_a_timed_out_read_is_read_once_more_and_shown_as_one(jobs_client, monkey
 
 
 def test_a_second_timeout_waits_in_the_queue_and_the_worker_reads_it_again(
-    jobs_client, monkeypatch
+    jobs_client, monkeypatch, owner
 ):
     provider = Provider("timeout", "timeout", "succeed")
     clock = install(monkeypatch, provider)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     wait_for(lambda: job(connection).not_before is not None)
     waiting = document(jobs_client, connection)
     assert (waiting["status"], waiting["error_code"]) == ("queued", None)
@@ -408,12 +403,12 @@ def test_a_second_timeout_waits_in_the_queue_and_the_worker_reads_it_again(
 
 
 def test_attempts_dying_before_the_marker_stop_at_the_bound(
-    jobs_client, gate, monkeypatch
+    jobs_client, gate, monkeypatch, owner
 ):
     provider = Provider("succeed")
     clock = install(monkeypatch, provider)
     held = gate(blocked=MAX_ATTEMPTS)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         wait_for(lambda attempt=attempt: held.entered == attempt)
         clock.offset += DISPATCH_WINDOW + timedelta(seconds=1)
@@ -426,7 +421,7 @@ def test_attempts_dying_before_the_marker_stop_at_the_bound(
     assert provider.calls == 0
 
     held.release.set()
-    assert retry_with_consent(jobs_client, connection).status_code == 200
+    retry_with_consent(jobs_client, owner, connection)
     wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
     assert provider.calls == 1
 
@@ -441,7 +436,7 @@ def running_app(gateway) -> Iterator[TestClient]:
 
 
 def test_the_api_starts_no_document_worker_and_no_sweep(
-    jobs_env, ingestion_env, gateway, monkeypatch
+    jobs_env, ingestion_env, gateway, monkeypatch, owner
 ):
     """The API records a read and nothing in it ever reads: no worker starts,
     no sweep runs and the attempt waits on its row for the worker command."""
@@ -462,7 +457,7 @@ def test_the_api_starts_no_document_worker_and_no_sweep(
     with running_app(gateway) as client:
         provider = Provider("succeed")
         install(monkeypatch, provider)
-        connection = upload(client)
+        connection = upload(client, owner)
         time.sleep(0.2)
         assert document(client, connection)["status"] == "queued"
         assert job(connection).dispatched_at is None, "no puller took it"
@@ -483,14 +478,14 @@ def test_only_the_worker_command_imports_the_reader():
 
 
 def test_a_stopping_worker_lets_a_read_in_flight_finish_inside_the_drain(
-    jobs_env, ingestion_env, gateway, monkeypatch
+    jobs_env, ingestion_env, gateway, monkeypatch, owner
 ):
     monkeypatch.setenv("ARGUS_DOCUMENT_JOBS_DRAIN_SECONDS", "5")
     with running_app(gateway) as client, document_worker_on(client):
         provider = Provider("hang")
         install(monkeypatch, provider)
         service = documents_service()
-        connection = upload(client)
+        connection = upload(client, owner)
         wait_for(lambda: provider.calls == 1)
         user = service.store.owner(connection_id=connection)
         threading.Timer(0.3, provider.release.set).start()
@@ -502,14 +497,14 @@ def test_a_stopping_worker_lets_a_read_in_flight_finish_inside_the_drain(
 
 
 def test_a_stopping_worker_cancels_a_read_past_the_drain_for_the_next_boot_to_rerun(
-    jobs_env, ingestion_env, gateway, monkeypatch
+    jobs_env, ingestion_env, gateway, monkeypatch, owner
 ):
     monkeypatch.setenv("ARGUS_DOCUMENT_JOBS_DRAIN_SECONDS", "0.05")
     with running_app(gateway) as client, document_worker_on(client):
         provider = Provider("hang", "succeed")
         install(monkeypatch, provider)
         service = documents_service()
-        connection = upload(client)
+        connection = upload(client, owner)
         wait_for(lambda: provider.calls == 1)
         user = service.store.owner(connection_id=connection)
 
@@ -551,12 +546,12 @@ def puller_settings(**changes):  # noqa: ANN003, ANN201
     return DocumentJobSettings(**{"sweep_seconds": 3600, "drain_seconds": 5, **changes})
 
 
-async def read_by_the_next_boot(service, connection: str) -> None:  # noqa: ANN001
+async def read_by_the_next_boot(service, connection: str, scope=PERSONAL) -> None:  # noqa: ANN001
     stop = asyncio.Event()
     running = asyncio.create_task(DocumentWorker(service, puller_settings()).run(stop))
     try:
         for _ in range(500):
-            draft = service.get(user_id="owner", connection_id=connection, scope=PERSONAL)
+            draft = service.get(user_id="owner", connection_id=connection, scope=scope)
             if draft.status == "review_ready":
                 break
             await asyncio.sleep(0.01)
@@ -574,7 +569,8 @@ async def test_a_stop_joins_a_running_sweep_and_leaves_its_read_to_the_next_boot
     monkeypatch.setenv("CUADRAO_DOCUMENT_EXTRACTION_ENABLED", "true")
     monkeypatch.setattr(reading, "POLL_SECONDS", 0.01)
     entered, release, _ = paused_sweep
-    connection = await support.queued(service)
+    scope = support.reading_business(service)
+    connection = await support.queued(service, scope)
     # Past the window the upload's own start had, so the sweep requeues it.
     clock.now += DISPATCH_WINDOW + timedelta(seconds=1)
     stop = asyncio.Event()
@@ -591,7 +587,7 @@ async def test_a_stop_joins_a_running_sweep_and_leaves_its_read_to_the_next_boot
     job = service.store.job(user_id="owner", connection_id=connection)
     assert (job.attempt, job.dispatched_at) == (1, None)
 
-    await read_by_the_next_boot(service, connection)
+    await read_by_the_next_boot(service, connection, scope=scope)
     assert extractor.calls == 1
 
 
@@ -646,15 +642,16 @@ async def test_a_read_queued_while_no_worker_runs_waits_for_the_next_boot(
     stop = asyncio.Event()
     stop.set()
     await DocumentWorker(service, puller_settings()).run(stop)
-    connection = await support.queued(service)
+    scope = support.reading_business(service)
+    connection = await support.queued(service, scope)
 
-    await dispatch_preparation(service, "owner", connection, scope=PERSONAL)
+    await dispatch_preparation(service, "owner", connection, scope=scope)
     await asyncio.sleep(0.05)
     assert extractor.calls == 0, "the dispatch records the read and never reads it"
     job = service.store.job(user_id="owner", connection_id=connection)
     assert (job.attempt, job.dispatched_at) == (1, None), "it waits on its row"
 
-    await read_by_the_next_boot(service, connection)
+    await read_by_the_next_boot(service, connection, scope=scope)
     assert extractor.calls == 1
 
 
@@ -675,20 +672,19 @@ def test_only_a_puller_reads_a_receipt():
     ]
     channels = {
         "src/argus/api/routers/business.py",
-        "src/argus/api/routers/financial_documents.py",
         "src/argus/api/email_intake.py",
         "src/argus/api/whatsapp.py",
     }
     assert all("dispatch_preparation(" in (root / name).read_text() for name in channels)
 
 
-def test_no_setting_turns_the_queue_off(jobs_client, monkeypatch):
+def test_no_setting_turns_the_queue_off(jobs_client, monkeypatch, owner):
     for name in ("CUADRAO_DOCUMENT_JOBS_ENABLED", "CUADRAO_DOCUMENT_JOBS_PULL_ENABLED"):
         monkeypatch.setenv(name, "false")
         monkeypatch.setenv(name.replace("CUADRAO_", "ARGUS_"), "false")
     provider = Provider("succeed")
     install(monkeypatch, provider)
-    connection = upload(jobs_client)
+    connection = upload(jobs_client, owner)
     assert job(connection).attempt == 1, "the read is an attempt on the row"
     wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
     assert provider.calls == 1

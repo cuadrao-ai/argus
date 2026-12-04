@@ -16,6 +16,7 @@ from argus.domain.business.authority import (
     Authorization,
     BusinessAuthority,
     authorize,
+    proven,
 )
 from argus.domain.business.contracts.authority import Capability
 from argus.domain.business.contracts.recovery import SenderLease
@@ -55,13 +56,16 @@ def check_lease(
         raise ActionError("permission_denied", "business_sender_lease_lost")
 
 
-def lock_owner(connection: Connection, owner_id: str) -> None:
+def lock_owner(connection: Connection, owner_id: str, *, read_only: bool = False) -> None:
     """Hold the Business's one owner lock until the transaction ends. Every
     write of the owner's records takes it, and so does the export that
-    freezes them, so a write and a freeze never interleave."""
+    freezes them, so a write and a freeze never interleave. ``read_only``
+    makes the transaction read only in the same statement: no extra round
+    trip, and the setting ends with the transaction, never on the connection."""
 
     connection.execute(
-        "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        "select pg_advisory_xact_lock(hashtextextended(%s, 0))"
+        + (", set_config('transaction_read_only', 'on', true)" if read_only else ""),
         (f"financial_import:{owner_id}",),
     )
 
@@ -73,6 +77,11 @@ def transaction(
     capability: Capability = "read",
     lease: SenderLease | None = None,
 ) -> Iterator[ActionTransaction]:
+    """Proves the caller's authority at the start, under share locks on the
+    grant and the space that hold until the commit, so no revocation lands in
+    between. Only an end time can pass meanwhile: a grant with one is proved
+    again before the commit."""
+
     with authority.pool.connection() as connection, connection.transaction():
         lock_owner(connection, context.owner_id)
         live = authorize(connection, context.actor, context.grant_id)
@@ -86,7 +95,32 @@ def transaction(
         )
         if lease is not None:
             check_lease(connection, context, lease)
-        authorize(connection, context.actor, context.grant_id).require(capability)
+        if live.expires:
+            authorize(connection, context.actor, context.grant_id).require(capability)
+
+
+@contextmanager
+def reading(
+    authority: BusinessAuthority, context: ActionContext
+) -> Iterator[ActionTransaction]:
+    """A read. In a request that already proved the caller's authority it
+    trusts that proof, as the request's answer already does, and the database
+    refuses any write in it. Elsewhere, and for a grant with an end time, it
+    is a ``transaction``."""
+
+    live = proven(context.actor, context.grant_id)
+    if live is None or live.expires:
+        with transaction(authority, context) as tx:
+            yield tx
+        return
+    if live.context.owner_id != context.owner_id:
+        raise ActionError("not_found", "business_record_not_found")
+    live.require("read")
+    with authority.pool.connection() as connection, connection.transaction():
+        lock_owner(connection, context.owner_id, read_only=True)
+        yield ActionTransaction(
+            connection, live, _PostgresTx(connection, context.owner_id, context.scope)
+        )
 
 
 LegacyAction = Literal["receipt_upload", "receipt_review", "receipt_confirm"]
@@ -129,6 +163,13 @@ class GrantImportStore:
                     sorted(legacy.changed_events) + sorted(legacy.changed_connections),
                     self.request_key,
                 )
+
+    @contextmanager
+    def reading(self, user_id: str, *, scope: OwnerScope) -> Iterator[_PostgresTx]:
+        if user_id != self.context.owner_id or scope != self.context.scope:
+            raise ActionError("not_found", "business_record_not_found")
+        with reading(self.authority, self.context) as tx:
+            yield _PostgresTx(tx.connection, tx.context.owner_id, tx.context.scope)
 
 
 def record_legacy_action(
