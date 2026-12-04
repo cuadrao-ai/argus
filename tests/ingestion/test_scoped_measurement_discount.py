@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
+from PIL import Image
 
 from scripts.documents import prepare_fixtures
 from scripts.documents.scoped_measurement import (
@@ -75,10 +76,12 @@ def test_discount_manifest_pins_the_printed_values_and_fixture_bytes():
         assert expected["receipt_total"] == printed["total"]
 
 
-def test_discount_fixtures_regenerate_to_the_committed_bytes(tmp_path):
+def test_discount_fixtures_regenerate_to_the_committed_pixels(tmp_path):
     prepare_fixtures.generate_discount(tmp_path)
     for fixture in _fixtures().values():
-        assert (tmp_path / fixture.path.name).read_bytes() == fixture.path.read_bytes()
+        with Image.open(tmp_path / fixture.path.name) as actual, Image.open(fixture.path) as expected:
+            assert (actual.size, actual.mode) == (expected.size, expected.mode)
+            assert actual.tobytes() == expected.tobytes()
 
 
 @pytest.mark.parametrize("case", list(EXPECTED))

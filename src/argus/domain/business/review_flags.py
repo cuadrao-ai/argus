@@ -9,7 +9,7 @@ still refuses the ``confirm`` ones.
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from typing import Literal
 
 from argus.domain.business.contracts.dgii import (
@@ -29,6 +29,7 @@ from argus.domain.business.purchase_review import (
     amount_parts,
     discount,
     exact_amount_text,
+    exact_money,
     net_amount,
 )
 from argus.domain.business.rnc_registry import RncRegistry, UnknownRncRegistry
@@ -105,10 +106,7 @@ def _amounts_result(
     if facts.fiscal is None or total is None:
         return "unchecked"
     itbis = _known(facts.fiscal.itbis)
-    with localcontext() as context:
-        # The 40-character Amount permits both large integers and tiny fractions
-        # in one receipt. Keep all places plus a carry when combining them.
-        context.prec = max(context.prec, 82)
+    with exact_money():
         net = net_amount(facts, declaration)
         if net.amount is None:
             return "unchecked"

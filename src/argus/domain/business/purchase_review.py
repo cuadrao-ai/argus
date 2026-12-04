@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from decimal import Decimal
+from contextlib import AbstractContextManager
+from decimal import Context, Decimal, getcontext, localcontext
 from typing import get_args
 
 from argus.domain.business.contracts.dgii import (
@@ -252,6 +253,16 @@ def exact_amount_text(value: Decimal) -> str:
     return format(value, f".{max(2, -value.as_tuple().exponent)}f")
 
 
+def exact_money() -> AbstractContextManager[Context]:
+    """A Decimal context that adds and subtracts Amounts without rounding. The
+    40-character Amount permits both large integers and tiny fractions in one
+    receipt, so keep all places plus a carry; only money text rounds."""
+
+    context = getcontext().copy()
+    context.prec = max(context.prec, 82)
+    return localcontext(context)
+
+
 AMOUNT_PARTS = ("itbis", "legal_tip", "selective_tax", "other_taxes")
 
 
@@ -315,7 +326,8 @@ def net_amount(
     calculated = None
     if total is not None:
         parts = amount_parts(facts, declaration, itbis=itbis, legal_tip=legal_tip)
-        calculated = exact_amount_text(Decimal(total) - sum(parts) + discount(facts))
+        with exact_money():
+            calculated = exact_amount_text(Decimal(total) - sum(parts) + discount(facts))
     if isinstance(stated, Known):
         return NetAmount(
             amount=stated.value,
@@ -342,7 +354,8 @@ def net_after_discount(
     taken = discount(facts)
     if subtotal is None or not taken:
         return subtotal
-    return exact_amount_text(Decimal(subtotal) - taken)
+    with exact_money():
+        return exact_amount_text(Decimal(subtotal) - taken)
 
 
 def derived_amount(

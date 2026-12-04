@@ -216,3 +216,25 @@ def test_correcting_the_discount_clears_the_difference():
     )
     assert (fixed.discount.value, fixed.discount.origin) == ("100", "member_set")
     assert amounts_check(fixed).model_dump() == ADDS_UP
+
+
+LONG_DISCOUNT = "99.98500000000000000000000000000000001"
+
+
+def test_a_long_discount_keeps_every_place_until_the_money_boundary():
+    facts = receipt("1062.01499999999999999999999999999999999", "162", "1000", discount=LONG_DISCOUNT)
+    assert net_after_discount(facts) == "900.01499999999999999999999999999999999"
+    shown = montos(facts)
+    assert (shown["check"], shown["goods"], shown["linked"], shown["billed"]) == (
+        ADDS_UP, "900.01", (None, "900.01"), "900.01",
+    )
+    parts = read_fiscal({"business": {"facts": facts.model_dump(mode="json")}}, "DOP", total_minor=106201)
+    assert parts.net_amount_minor == 90001
+
+
+def test_a_calculated_subtotal_adds_a_long_discount_back_exactly():
+    facts = receipt("1062", "162", discount=LONG_DISCOUNT)
+    subtotal = net_amount(facts)
+    assert (subtotal.amount, subtotal.source) == ("999.98500000000000000000000000000000001", "calculated")
+    assert net_after_discount(facts) == "900.00000000000000000000000000000000000"
+    assert amounts_check(facts).model_dump() == ADDS_UP
