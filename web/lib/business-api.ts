@@ -7,7 +7,7 @@ import { apiFailure, apiFetch, apiFetchIfChanged, businessFetch, CUADRAO_API_BAS
 import type { ArgusLanguage } from "./language-features";
 import type { PersonName } from "./person-name";
 import type { SentBy } from "./sent-by";
-import { LISTO_GAPS, readBusinessDossier, type BusinessApprovalAction, type BusinessDossier, type BusinessDuplicateDecision, type BusinessFactPatch, type BusinessMontosReview, type BusinessRecordContext, type ListoGap, type RecordReadiness, type ShownSuggestions } from "./business-dossier";
+import { inheritedValueSchema, LISTO_GAPS, readBusinessDossier, type BusinessApprovalAction, type BusinessDossier, type BusinessDuplicateDecision, type BusinessFactPatch, type BusinessMontosReview, type BusinessRecordContext, type ListoGap, type RecordReadiness, type ShownSuggestions } from "./business-dossier";
 import type { DgiiDeclaration } from "./business-dgii";
 import { onBusinessReadFailure, onSessionEnded } from "./failure-screen";
 import { getChosenGrant } from "./business-grant";
@@ -942,8 +942,7 @@ export async function reviewBusinessMontos(draftId: string, version: number, mon
 type AmountInput = { state: "known"; value: string } | { state: "unknown"; value: null };
 /** A draft to preview: typed main amounts, and the unsaved fiscal form with the links it holds apart and puts back. */
 export type BusinessAmountsPreviewInput = Partial<Record<"amount" | "itbis" | "net_amount" | "legal_tip" | "discount", AmountInput>> & { declaration?: DgiiDeclaration; override_inherited?: string[]; restore_inherited?: string[] };
-const inheritedSchema = z.object({ field: z.enum(["net_amount", "itbis", "legal_tip", "occurred_on", "rnc", "original_ncf", "receipt_lines", "net_amount_remainder"]), value: z.string().nullable(), inherited: z.boolean(), paired_with: z.array(z.string()) });
-const amountsPreviewSchema = z.object({ net_amount: z.object({ amount: z.string().nullable(), source: z.enum(["read", "calculated", "edited"]).nullable(), calculated: z.string().nullable().optional() }), mismatch: z.object({ code: z.literal("amounts_mismatch"), difference: z.string() }).nullable(), inheritance: z.record(z.string(), inheritedSchema), dgii_calculated: z.object({ billed_amount: z.string(), itbis_advance: z.string().nullable() }).nullable().optional() });
+export const amountsPreviewSchema = z.object({ net_amount: z.object({ amount: z.string().nullable(), source: z.enum(["read", "calculated", "edited"]).nullable(), calculated: z.string().nullable().optional() }), mismatch: z.object({ code: z.literal("amounts_mismatch"), difference: z.string() }).nullable(), inheritance: z.record(z.string(), inheritedValueSchema), dgii_calculated: z.object({ billed_amount: z.string(), itbis_advance: z.string().nullable() }).nullable().optional() });
 export type BusinessAmountsPreview = z.infer<typeof amountsPreviewSchema>;
 export async function previewBusinessAmounts(draftId: string, version: number, amounts: BusinessAmountsPreviewInput): Promise<BusinessAmountsPreview> {
   return amountsPreviewSchema.parse(await apiFetch<unknown>(`/business/drafts/${encodeURIComponent(draftId)}/amounts-preview`, { businessRead: "resource", method: "POST", body: JSON.stringify({ version, ...amounts }) }));

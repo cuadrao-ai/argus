@@ -1,0 +1,749 @@
+{
+ "query": {
+  "presentation": {
+   "order": [
+    "counterparty_id",
+    "counterparty",
+    "date",
+    "expense_type",
+    "net_amount",
+    "itbis_amount",
+    "gross_amount",
+    "stage",
+    "fiscal_number",
+    "note",
+    "attachment",
+    "payment_form"
+   ],
+   "hidden": [
+    "counterparty",
+    "fiscal_number",
+    "note",
+    "attachment",
+    "payment_form"
+   ],
+   "density": 48
+  },
+  "columns": [
+   {
+    "key": "counterparty_id",
+    "label_key": "business.transactions.columns.rnc_cedula",
+    "shown": true,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "counterparty",
+    "label_key": "business.terms.counterparty_purchase",
+    "shown": false,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "date",
+    "label_key": "business.transactions.columns.fecha",
+    "shown": true,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "expense_type",
+    "label_key": "business.dossier.placeholder.expense_type",
+    "shown": true,
+    "families": [
+     "purchase"
+    ]
+   },
+   {
+    "key": "net_amount",
+    "label_key": "business.terms.net_amount",
+    "shown": true,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "itbis_amount",
+    "label_key": "business.terms.itbis",
+    "shown": true,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "gross_amount",
+    "label_key": "business.terms.total",
+    "shown": true,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "stage",
+    "label_key": "business.transactions.layout.column_state",
+    "shown": true,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "fiscal_number",
+    "label_key": "business.transactions.columns.ncf",
+    "shown": false,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "note",
+    "label_key": "business.transactions.columns.notas",
+    "shown": false,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "attachment",
+    "label_key": "business.transactions.layout.column_attachment",
+    "shown": false,
+    "families": [
+     "sale",
+     "purchase"
+    ]
+   },
+   {
+    "key": "payment_form",
+    "label_key": "business.dossier.placeholder.payment_form",
+    "shown": false,
+    "families": [
+     "purchase"
+    ]
+   }
+  ],
+  "items": [
+   {
+    "missing": [
+     "expense_type_missing",
+     "payment_method_missing"
+    ],
+    "reasons": {
+     "expense_type_missing": {
+      "field": "category",
+      "words": "business.transactions.layout.workflow.missing.expense_type_missing"
+     },
+     "payment_method_missing": {
+      "field": "payment_method",
+      "words": "business.transactions.layout.workflow.missing.payment_method_missing"
+     }
+    },
+    "can_edit_note": true,
+    "can_append_supporting": true,
+    "annotation_unavailable_reason": null,
+    "attachment_sources": [
+     {
+      "source_id": "0c620762-0900-4411-9359-e7dece0e9ffe",
+      "receipt_id": "cef83870-497e-4aee-beb9-97fdb88004db",
+      "filename": "recibo.jpg",
+      "media_type": "image/jpeg",
+      "source_available": true,
+      "download_available": true
+     }
+    ],
+    "row_id": "draft:18ef1d82-32a4-4b10-88cc-e7c8bc28db70",
+    "draft_id": "18ef1d82-32a4-4b10-88cc-e7c8bc28db70",
+    "linked_activity_ids": [
+     "2a7cf087-ed46-42da-8a8e-19f74b60d61e"
+    ],
+    "revision": 4,
+    "report_date": "2026-12-04",
+    "date_basis": "document_issue",
+    "family": "purchase",
+    "ready": false,
+    "missing_fields": [
+     "expense_type",
+     "payment_form"
+    ],
+    "stage": "needs_fiscal_data",
+    "fiscal_data": "missing",
+    "export_missing": "expense_type_missing",
+    "export_missing_several": true,
+    "export_line": false,
+    "technical_state": null,
+    "workflow_blockers": [],
+    "currency": "DOP",
+    "gross_amount": "1180",
+    "net_amount": "1000.00",
+    "net_amount_source": "calculated",
+    "amounts_difference": null,
+    "inheritance": {
+     "goods_amount": {
+      "field": "net_amount",
+      "value": "1000.00",
+      "inherited": true,
+      "paired_with": [
+       "services_amount"
+      ]
+     },
+     "itbis": {
+      "field": "itbis",
+      "value": "180",
+      "inherited": true,
+      "paired_with": []
+     },
+     "legal_tip": {
+      "field": "legal_tip",
+      "value": null,
+      "inherited": true,
+      "paired_with": []
+     },
+     "services_amount": {
+      "field": "net_amount",
+      "value": null,
+      "inherited": true,
+      "paired_with": [
+       "goods_amount"
+      ]
+     }
+    },
+    "itbis_amount": "180",
+    "goods_amount": "1000.00",
+    "services_amount": null,
+    "recorded_amount": "1180.00",
+    "recorded_currency": "DOP",
+    "proposed_amount": null,
+    "money_kind": "expense",
+    "money_effect": "known",
+    "adjustment_effect": null,
+    "title": "Colmado Madera 6",
+    "counterparty": "Colmado Madera 6",
+    "counterparty_key": "199990021",
+    "category_key": "uncategorized",
+    "funding_key": "owner_funds",
+    "funding_label": null,
+    "funding_kind": "owner_funds",
+    "has_document": true,
+    "attachment_count": 1,
+    "personal": false,
+    "include_606": null,
+    "dgii_606": {
+     "expense_type": null,
+     "payment_form": null
+    },
+    "document_kind": "unknown",
+    "fiscal_classification": "B01",
+    "fiscal_number": "B0100000403",
+    "note": null,
+    "attachment_filenames": [
+     "recibo.jpg"
+    ],
+    "document_identifiers": [
+     "B0100000403"
+    ],
+    "settlement_status": null,
+    "dependency_fingerprint": "a0f070caf6d62d9f74de8f6a4c8a7117ab282bdc5a4a67eb60a0dc232ded7465"
+   },
+   {
+    "missing": [
+     "expense_type_missing",
+     "payment_method_missing",
+     "billed_amount_zero"
+    ],
+    "reasons": {
+     "expense_type_missing": {
+      "field": "category",
+      "words": "business.transactions.layout.workflow.missing.expense_type_missing"
+     },
+     "payment_method_missing": {
+      "field": "payment_method",
+      "words": "business.transactions.layout.workflow.missing.payment_method_missing"
+     },
+     "billed_amount_zero": {
+      "field": "billed_amount",
+      "words": "business.transactions.layout.workflow.missing.billed_amount_zero"
+     }
+    },
+    "can_edit_note": true,
+    "can_append_supporting": true,
+    "annotation_unavailable_reason": null,
+    "attachment_sources": [
+     {
+      "source_id": "351d3826-9068-4be3-a1a0-59bc3525de77",
+      "receipt_id": "48ff5513-28fe-495c-8f47-bab23d0c1b3f",
+      "filename": "recibo.jpg",
+      "media_type": "image/jpeg",
+      "source_available": true,
+      "download_available": true
+     }
+    ],
+    "row_id": "draft:b3785099-e3b6-48a3-86d4-c231ec9b2170",
+    "draft_id": "b3785099-e3b6-48a3-86d4-c231ec9b2170",
+    "linked_activity_ids": [
+     "64a9ba1e-7fe3-4947-8d0d-aae027f331ae"
+    ],
+    "revision": 4,
+    "report_date": "2026-12-04",
+    "date_basis": "document_issue",
+    "family": "purchase",
+    "ready": false,
+    "missing_fields": [
+     "expense_type",
+     "net_amount",
+     "payment_form"
+    ],
+    "stage": "needs_fiscal_data",
+    "fiscal_data": "missing",
+    "export_missing": "expense_type_missing",
+    "export_missing_several": true,
+    "export_line": false,
+    "technical_state": null,
+    "workflow_blockers": [],
+    "currency": "DOP",
+    "gross_amount": "1180",
+    "net_amount": "1000.00",
+    "net_amount_source": "calculated",
+    "amounts_difference": null,
+    "inheritance": {
+     "goods_amount": {
+      "field": "net_amount",
+      "value": null,
+      "inherited": true,
+      "paired_with": [
+       "services_amount"
+      ]
+     },
+     "itbis": {
+      "field": "itbis",
+      "value": "180",
+      "inherited": true,
+      "paired_with": []
+     },
+     "legal_tip": {
+      "field": "legal_tip",
+      "value": null,
+      "inherited": true,
+      "paired_with": []
+     },
+     "services_amount": {
+      "field": "net_amount",
+      "value": null,
+      "inherited": true,
+      "paired_with": [
+       "goods_amount"
+      ]
+     }
+    },
+    "itbis_amount": "180",
+    "goods_amount": null,
+    "services_amount": null,
+    "recorded_amount": "1180.00",
+    "recorded_currency": "DOP",
+    "proposed_amount": null,
+    "money_kind": "expense",
+    "money_effect": "known",
+    "adjustment_effect": null,
+    "title": "Colmado Paz 7",
+    "counterparty": "Colmado Paz 7",
+    "counterparty_key": "199990021",
+    "category_key": "uncategorized",
+    "funding_key": "owner_funds",
+    "funding_label": null,
+    "funding_kind": "owner_funds",
+    "has_document": true,
+    "attachment_count": 1,
+    "personal": false,
+    "include_606": null,
+    "dgii_606": {
+     "expense_type": null,
+     "payment_form": null
+    },
+    "document_kind": "unknown",
+    "fiscal_classification": "B01",
+    "fiscal_number": "B0100000404",
+    "note": null,
+    "attachment_filenames": [
+     "recibo.jpg"
+    ],
+    "document_identifiers": [
+     "B0100000404"
+    ],
+    "settlement_status": null,
+    "dependency_fingerprint": "b17088dd70b76ef3aa02c694772b60fd3b415bbdc05e12637a5d1a8a9437c1fd"
+   },
+   {
+    "missing": [
+     "expense_type_missing",
+     "payment_method_missing"
+    ],
+    "reasons": {
+     "expense_type_missing": {
+      "field": "category",
+      "words": "business.transactions.layout.workflow.missing.expense_type_missing"
+     },
+     "payment_method_missing": {
+      "field": "payment_method",
+      "words": "business.transactions.layout.workflow.missing.payment_method_missing"
+     }
+    },
+    "can_edit_note": true,
+    "can_append_supporting": true,
+    "annotation_unavailable_reason": null,
+    "attachment_sources": [
+     {
+      "source_id": "21a8e19a-e2be-4313-8312-726a5cc31211",
+      "receipt_id": "449c978a-12a4-40f6-a94a-3bd3ef72bbb8",
+      "filename": "recibo.jpg",
+      "media_type": "image/jpeg",
+      "source_available": true,
+      "download_available": true
+     }
+    ],
+    "row_id": "draft:df08027d-fe54-4453-854e-160c7c8dd41c",
+    "draft_id": "df08027d-fe54-4453-854e-160c7c8dd41c",
+    "linked_activity_ids": [
+     "60a8accb-e946-4a01-a082-8a9b44f393cc"
+    ],
+    "revision": 7,
+    "report_date": "2026-12-04",
+    "date_basis": "document_issue",
+    "family": "purchase",
+    "ready": false,
+    "missing_fields": [
+     "expense_type",
+     "payment_form"
+    ],
+    "stage": "needs_fiscal_data",
+    "fiscal_data": "missing",
+    "export_missing": "expense_type_missing",
+    "export_missing_several": true,
+    "export_line": false,
+    "technical_state": null,
+    "workflow_blockers": [],
+    "currency": "DOP",
+    "gross_amount": "1180",
+    "net_amount": "1000.00",
+    "net_amount_source": "calculated",
+    "amounts_difference": null,
+    "inheritance": {
+     "goods_amount": {
+      "field": "net_amount_remainder",
+      "value": "700.00",
+      "inherited": true,
+      "paired_with": [
+       "services_amount"
+      ]
+     },
+     "itbis": {
+      "field": "itbis",
+      "value": "180",
+      "inherited": true,
+      "paired_with": []
+     },
+     "legal_tip": {
+      "field": "legal_tip",
+      "value": null,
+      "inherited": true,
+      "paired_with": []
+     },
+     "services_amount": {
+      "field": "receipt_lines",
+      "value": "300.00",
+      "inherited": false,
+      "paired_with": [
+       "goods_amount"
+      ]
+     }
+    },
+    "itbis_amount": "180",
+    "goods_amount": "700.00",
+    "services_amount": "300.00",
+    "recorded_amount": "1180.00",
+    "recorded_currency": "DOP",
+    "proposed_amount": null,
+    "money_kind": "expense",
+    "money_effect": "known",
+    "adjustment_effect": null,
+    "title": "Colmado Dávila 5",
+    "counterparty": "Colmado Dávila 5",
+    "counterparty_key": "199990021",
+    "category_key": "uncategorized",
+    "funding_key": "owner_funds",
+    "funding_label": null,
+    "funding_kind": "owner_funds",
+    "has_document": true,
+    "attachment_count": 1,
+    "personal": false,
+    "include_606": null,
+    "dgii_606": {
+     "expense_type": null,
+     "payment_form": null
+    },
+    "document_kind": "unknown",
+    "fiscal_classification": "B01",
+    "fiscal_number": "B0100000402",
+    "note": null,
+    "attachment_filenames": [
+     "recibo.jpg"
+    ],
+    "document_identifiers": [
+     "B0100000402"
+    ],
+    "settlement_status": null,
+    "dependency_fingerprint": "060582b92d2c205a33176016b9fc8fd6078af276eb9f18341106281f521a0cd7"
+   }
+  ],
+  "overview": {
+   "needs_review": 0,
+   "ready_for_export": 0,
+   "needs_fiscal_data": 3,
+   "not_ready": 3,
+   "exported": 0,
+   "export_lines": 0
+  },
+  "effective_sort": "date_desc",
+  "sort_unavailable_reason": null,
+  "matching_count": 3,
+  "page": 1,
+  "page_size": 25,
+  "page_count": 1,
+  "totals": [
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "recorded_activity_amount",
+    "matching_count": 3,
+    "known_amount_minor": 354000,
+    "unknown_count": 0,
+    "unsupported_count": 0,
+    "complete": true,
+    "amount_minor": 354000,
+    "known_amount": "3540.00",
+    "amount": "3540.00"
+   },
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "document_gross_amount",
+    "matching_count": 3,
+    "known_amount_minor": 354000,
+    "unknown_count": 0,
+    "unsupported_count": 0,
+    "complete": true,
+    "amount_minor": 354000,
+    "known_amount": "3540.00",
+    "amount": "3540.00"
+   },
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "document_net_amount",
+    "matching_count": 3,
+    "known_amount_minor": 300000,
+    "unknown_count": 0,
+    "unsupported_count": 0,
+    "complete": true,
+    "amount_minor": 300000,
+    "known_amount": "3000.00",
+    "amount": "3000.00"
+   },
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "document_family_amount",
+    "matching_count": 3,
+    "known_amount_minor": 354000,
+    "unknown_count": 0,
+    "unsupported_count": 0,
+    "complete": true,
+    "amount_minor": 354000,
+    "known_amount": "3540.00",
+    "amount": "3540.00"
+   },
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "document_net_family_amount",
+    "matching_count": 3,
+    "known_amount_minor": 300000,
+    "unknown_count": 0,
+    "unsupported_count": 0,
+    "complete": true,
+    "amount_minor": 300000,
+    "known_amount": "3000.00",
+    "amount": "3000.00"
+   }
+  ],
+  "fiscal_totals": [
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "goods",
+    "applicable_count": 3,
+    "populated_count": 2,
+    "known_amount_minor": 170000,
+    "unknown_count": 1,
+    "unsupported_count": 0,
+    "complete": false,
+    "amount_minor": null,
+    "known_amount": "1700.00",
+    "amount": null
+   },
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "itbis",
+    "applicable_count": 3,
+    "populated_count": 3,
+    "known_amount_minor": 54000,
+    "unknown_count": 0,
+    "unsupported_count": 0,
+    "complete": true,
+    "amount_minor": 54000,
+    "known_amount": "540.00",
+    "amount": "540.00"
+   },
+   {
+    "currency": "DOP",
+    "kind": "expense",
+    "basis": "services",
+    "applicable_count": 3,
+    "populated_count": 1,
+    "known_amount_minor": 30000,
+    "unknown_count": 2,
+    "unsupported_count": 0,
+    "complete": false,
+    "amount_minor": null,
+    "known_amount": "300.00",
+    "amount": null
+   }
+  ],
+  "fingerprint": "63e03008fd9f0a25b67e560d797b0f67198a48dca1ea2cf8dc596dd9eb373329",
+  "captured_at": "2026-12-04T14:21:57.821323Z",
+  "resolved_period": {
+   "from_date": null,
+   "to_date": null,
+   "calendar": "America/Santo_Domingo"
+  },
+  "excluded_unknown_dates": 0,
+  "excluded_personal": {
+   "income": 0,
+   "expense": 0
+  },
+  "counterparties": [
+   {
+    "key": "199990021",
+    "labels": [
+     "Colmado Madera 6"
+    ]
+   }
+  ],
+  "categories": [
+   "uncategorized"
+  ],
+  "expense_types": [
+   {
+    "code": "01",
+    "label": "Gastos de personal"
+   },
+   {
+    "code": "02",
+    "label": "Gastos por trabajos, suministros y servicios"
+   },
+   {
+    "code": "03",
+    "label": "Arrendamientos"
+   },
+   {
+    "code": "04",
+    "label": "Gastos de activos fijo"
+   },
+   {
+    "code": "05",
+    "label": "Gastos de representación"
+   },
+   {
+    "code": "06",
+    "label": "Otras deducciones admitidas"
+   },
+   {
+    "code": "07",
+    "label": "Gastos financieros"
+   },
+   {
+    "code": "08",
+    "label": "Gastos extraordinarios"
+   },
+   {
+    "code": "09",
+    "label": "Compras y gastos que formarán parte del costo de venta"
+   },
+   {
+    "code": "10",
+    "label": "Adquisiciones de activos"
+   },
+   {
+    "code": "11",
+    "label": "Gastos de seguros"
+   }
+  ],
+  "coverage_notes": [
+   "records_only_evidence_separate",
+   "legal_cancellation_coverage_unavailable",
+   "source_document_subtype_may_be_unknown",
+   "counterparty_identity_requires_explicit_tax_id"
+  ]
+ },
+ "amounts_preview": {
+  "net_amount": {
+   "amount": "1000.00",
+   "source": "calculated",
+   "calculated": "1000.00"
+  },
+  "mismatch": null,
+  "inheritance": {
+   "goods_amount": {
+    "field": "net_amount_remainder",
+    "value": "700.00",
+    "inherited": true,
+    "paired_with": [
+     "services_amount"
+    ]
+   },
+   "itbis": {
+    "field": "itbis",
+    "value": "180",
+    "inherited": true,
+    "paired_with": []
+   },
+   "legal_tip": {
+    "field": "legal_tip",
+    "value": null,
+    "inherited": true,
+    "paired_with": []
+   },
+   "services_amount": {
+    "field": "receipt_lines",
+    "value": "300.00",
+    "inherited": false,
+    "paired_with": [
+     "goods_amount"
+    ]
+   }
+  },
+  "dgii_calculated": {
+   "billed_amount": "1000.00",
+   "itbis_advance": "180.00"
+  }
+ }
+}
