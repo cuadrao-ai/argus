@@ -1,6 +1,6 @@
 """Captures on real Postgres: different files of one owner are written
 together, the same bytes are written by one capture at a time and stay one
-document, and an erase waits for a capture in flight."""
+document of one type, and an erase waits for a capture in flight."""
 
 from __future__ import annotations
 
@@ -9,7 +9,10 @@ import threading
 
 import pytest
 from argus.domain.ingestion.documents.objects import owner_prefix
-from argus.domain.ingestion.documents.service import DocumentsService
+from argus.domain.ingestion.documents.service import (
+    DocumentServiceError,
+    DocumentsService,
+)
 from argus.domain.owner_scope import PERSONAL
 from faker import Faker
 
@@ -24,13 +27,16 @@ def _pdf() -> bytes:
     return b"%PDF-1.4\n" + fake.binary(length=64)
 
 
-async def _send(service: DocumentsService, user: str, content: bytes):
+async def _send(
+    service: DocumentsService, user: str, content: bytes, document_type=None
+):
     return await service.upload(
         user_id=user,
         content=content,
         filename=fake.file_name(extension="pdf"),
         media_type="application/pdf",
         scope=PERSONAL,
+        document_type=document_type,
     )
 
 
@@ -114,6 +120,35 @@ async def test_the_same_bytes_at_once_are_one_document_written_one_at_a_time(
     assert puts.most_per_path == 1
     assert _documents(rig) == 1
     assert len(sources._paths(rig["pool"], owner_prefix(rig["owner"]))) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_same_bytes_sent_as_a_sale_and_a_purchase_at_once_keep_one_type(
+    rig: dict, monkeypatch
+) -> None:
+    service, owner, content = rig["service"], rig["owner"], _pdf()
+    capture = service.store.capture
+    both = threading.Barrier(2)
+
+    def together(**kwargs):  # noqa: ANN003, ANN202
+        both.wait(10)
+        return capture(**kwargs)
+
+    monkeypatch.setattr(service.store, "capture", together)
+    results = await asyncio.gather(
+        *(_send(service, owner, content, kind) for kind in ("venta", "recibo")),
+        return_exceptions=True,
+    )
+    refused = [item for item in results if isinstance(item, DocumentServiceError)]
+    saved = [item for item in results if not isinstance(item, BaseException)]
+    assert [error.code for error in refused] == ["document_type_conflict"], results
+    assert len(saved) == 1
+    kept = service.get(
+        user_id=owner, connection_id=saved[0].connection_id, scope=PERSONAL
+    )
+    assert kept.document_type == ("venta", "recibo")[results.index(saved[0])]
+    assert _documents(rig) == 1
+    assert len(sources._paths(rig["pool"], owner_prefix(owner))) == 1
 
 
 @pytest.mark.asyncio

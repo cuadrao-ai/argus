@@ -32,9 +32,9 @@ from argus.domain.ingestion.documents.breaker import (
     ask_breaker,
 )
 from argus.domain.ingestion.documents.config import (
+    CAPTURES_AT_ONCE,
     MAX_PROVIDER_CALLS,
     PROVIDER_CALLS_PER_READ,
-    load_document_extraction_settings,
 )
 from argus.domain.ingestion.documents.failures import (
     READS_PAUSED,
@@ -70,6 +70,7 @@ from argus.domain.ingestion.documents.storage_text import clean_extracted_text
 from argus.domain.ingestion.documents.store import (
     CaptureHook,
     DocumentStore,
+    DocumentTypeConflict,
     download_source,
 )
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
@@ -225,13 +226,12 @@ class DocumentsService:
         business_preparation_required: bool = False,
         read_budget: ReadBudget | None = None,
         read_breaker: ReadBreaker | None = None,
+        captures_at_once: int = CAPTURES_AT_ONCE,
     ) -> None:
         self.hub, self.store, self.extractor = hub, store, extractor
         # Captures this process runs at once. The store guards the data: one
         # file's bytes and row are written by one capture at a time.
-        self._capture_slot = asyncio.Semaphore(
-            load_document_extraction_settings().captures_at_once
-        )
+        self._capture_slot = asyncio.Semaphore(captures_at_once)
         self.business_actions = business_actions
         # The owner's stored receipt-reading setting: the only consent for a
         # Business read, asked again at the moment of each read.
@@ -541,14 +541,6 @@ class DocumentsService:
                 raise DocumentServiceError("document_unavailable") from None
             connection = self._connection(user_id, error.existing_id, scope=scope)
             replayed = True
-            stored = self.store.draft(user_id=user_id, connection_id=connection.id)
-            if (
-                document_type is not None
-                and stored is not None
-                and stored.document_type is not None
-                and stored.document_type != document_type
-            ):
-                raise DocumentServiceError("document_type_conflict") from None
         queue_read = consent and not defer_capture
         draft = DocumentDraft(
             connection_id=connection.id,
@@ -575,6 +567,8 @@ class DocumentsService:
             raise DocumentServiceError(
                 "document_storage_unavailable", retryable=True
             ) from None
+        except DocumentTypeConflict:
+            raise DocumentServiceError("document_type_conflict") from None
         if not captured:
             raise DocumentServiceError("document_disconnected")
         return self.outcome(

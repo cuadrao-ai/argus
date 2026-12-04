@@ -7614,14 +7614,19 @@ accounts every route answers 404 `financial_connections_unavailable`. Plaid,
 Gmail, Shortcuts and `GET /api/v1/financial-connections` keep their own gates.
 
 Capture validation and source persistence run in a worker thread. One process
-runs at most `CUADRAO_DOCUMENT_CAPTURES_AT_ONCE` captures at once, from every
-person and channel; the next waits without an error. Request cancellation waits
+runs at most four captures at once, from every person and channel, and never
+more than its Business pool holds less one: a capture keeps a connection while
+its bytes go to storage. That is four in transaction mode and two in session
+mode (`captures_at_once` in `src/argus/domain/ingestion/documents/config.py`).
+The next capture waits without an error. Request cancellation waits
 for an active capture to settle before releasing its slot. On Postgres a
 capture holds its own file alone and the owner's stored files shared, so
 different files are written together, the same bytes are written by one capture
 at a time, and an erase of the owner's files waits for the captures in flight.
 The same bytes sent twice at once make one document; the later answer is the
-replay. EML upload, preparation
+replay. The store that holds the file decides the type conflict, so the same
+bytes sent at once as a sale and as a purchase keep the first type saved and
+the other answers `409` `document_type_conflict`. EML upload, preparation
 and received-message intake share the existing 20,000,000-pixel image cap across
 all image attachments in one email. Dimensions are checked before full decoding;
 an aggregate overflow is `document_email_limit`, before any source is saved.

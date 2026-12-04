@@ -30,7 +30,11 @@ from argus.domain.ingestion.documents.objects import (
     source_path,
     verify_content,
 )
-from argus.domain.ingestion.documents.store import CaptureHook, download_source
+from argus.domain.ingestion.documents.store import (
+    CaptureHook,
+    download_source,
+    keep_named_type,
+)
 
 _LIVE_DOCUMENTS = (
     "public.financial_document_extractions d "
@@ -257,13 +261,14 @@ class PostgresDocumentStore:
             if not self._live(connection, user_id, connection_id):
                 self._forget(connection, user_id, connection_id)
                 return False
-            connection.execute(
+            kept = connection.execute(
                 "insert into public.financial_document_extractions "
                 "(connection_id,user_id,draft,created_at) values (%s,%s,%s,%s) "
                 "on conflict (connection_id) do update set "
                 "draft=coalesce(financial_document_extractions.draft, case "
                 "when financial_document_extractions.batch is not null then "
-                'excluded.draft || \'{"status":"review_ready"}\'::jsonb else excluded.draft end)',
+                'excluded.draft || \'{"status":"review_ready"}\'::jsonb else excluded.draft end) '
+                "returning draft->>'document_type'",
                 (
                     connection_id,
                     user_id,
@@ -274,7 +279,8 @@ class PostgresDocumentStore:
                     ),
                     draft.created_at,
                 ),
-            )
+            ).fetchone()
+            keep_named_type(kept[0], draft.document_type)
             connection.execute(
                 "update public.financial_document_extractions set "
                 "source_bucket=%s,source_path=%s,source_media_type=%s,"

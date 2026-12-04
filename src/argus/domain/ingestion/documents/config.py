@@ -40,7 +40,9 @@ _MAX_PAGES = 8
 _UPLOADS_PER_MINUTE = 360
 # The web sends four files at once; the rest is room for a second tab.
 _UPLOADS_IN_FLIGHT = 6
-_CAPTURES_AT_ONCE = 4
+# Files one process saves at once, from every person and channel. Each save
+# holds a worker thread.
+CAPTURES_AT_ONCE = 4
 _RECOGNIZED_OFF = frozenset({"0", "false", "no", "off"})
 _warned_flags: set[str] = set()
 _warned_invalid = False
@@ -87,15 +89,14 @@ class DocumentExtractionSettings(BaseSettings):
         le=64,
         validation_alias=setting_aliases("DOCUMENT_UPLOADS_IN_FLIGHT"),
     )
-    # Files one process saves at once, from every person and channel. Each save
-    # holds a worker thread, and a database connection while its bytes go to
-    # storage, so this stays under the Business pool.
-    captures_at_once: int = Field(
-        default=_CAPTURES_AT_ONCE,
-        ge=1,
-        le=16,
-        validation_alias="CUADRAO_DOCUMENT_CAPTURES_AT_ONCE",
-    )
+
+
+def captures_at_once(pool_connections: int) -> int:
+    """Saves at once over a store that borrows from a pool this big. A save
+    holds one connection while its bytes go to storage, so one stays free for
+    every other request, and one save always runs."""
+
+    return max(1, min(CAPTURES_AT_ONCE, pool_connections - 1))
 
 
 def _disabled_document_extraction_settings() -> DocumentExtractionSettings:
@@ -105,7 +106,6 @@ def _disabled_document_extraction_settings() -> DocumentExtractionSettings:
         max_pages=_MAX_PAGES,
         uploads_per_minute=_UPLOADS_PER_MINUTE,
         uploads_in_flight=_UPLOADS_IN_FLIGHT,
-        captures_at_once=_CAPTURES_AT_ONCE,
     )
 
 
