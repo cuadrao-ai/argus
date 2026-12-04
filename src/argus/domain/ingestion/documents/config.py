@@ -36,8 +36,11 @@ SOURCE_MEDIA_TYPES = {
     "message/rfc822": "eml",
 }
 _MAX_PAGES = 8
-_UPLOADS_PER_MINUTE = 60
-_UPLOADS_IN_FLIGHT = 3
+# A 300-file batch fits in one minute with room for retries.
+_UPLOADS_PER_MINUTE = 360
+# The web sends four files at once; the rest is room for a second tab.
+_UPLOADS_IN_FLIGHT = 6
+_CAPTURES_AT_ONCE = 4
 _RECOGNIZED_OFF = frozenset({"0", "false", "no", "off"})
 _warned_flags: set[str] = set()
 _warned_invalid = False
@@ -84,6 +87,15 @@ class DocumentExtractionSettings(BaseSettings):
         le=64,
         validation_alias=setting_aliases("DOCUMENT_UPLOADS_IN_FLIGHT"),
     )
+    # Files one process saves at once, from every person and channel. Each save
+    # holds a worker thread, and a database connection while its bytes go to
+    # storage, so this stays under the Business pool.
+    captures_at_once: int = Field(
+        default=_CAPTURES_AT_ONCE,
+        ge=1,
+        le=16,
+        validation_alias="CUADRAO_DOCUMENT_CAPTURES_AT_ONCE",
+    )
 
 
 def _disabled_document_extraction_settings() -> DocumentExtractionSettings:
@@ -93,6 +105,7 @@ def _disabled_document_extraction_settings() -> DocumentExtractionSettings:
         max_pages=_MAX_PAGES,
         uploads_per_minute=_UPLOADS_PER_MINUTE,
         uploads_in_flight=_UPLOADS_IN_FLIGHT,
+        captures_at_once=_CAPTURES_AT_ONCE,
     )
 
 

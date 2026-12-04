@@ -41,12 +41,25 @@ _LIVE_DOCUMENTS = (
 
 
 def lock_sources(connection, user_id: str) -> None:
-    """Hold the owner's stored-object lock until the transaction ends. A write
-    or an erase of the owner's source objects takes it."""
+    """Hold the owner's stored-object lock alone until the transaction ends.
+    An erase of the owner's source objects takes it, and so does every write
+    that is not a capture."""
 
     connection.execute(
         "select pg_advisory_xact_lock(hashtextextended(%s,0))",
         (f"document_sources:{user_id}",),
+    )
+
+
+def lock_source(connection, user_id: str, path: str) -> None:
+    """Hold one object alone and the owner's lock shared until the transaction
+    ends, in one round trip. Captures of different files run together; an
+    erase, which takes the owner's lock alone, waits for them and they for it."""
+
+    connection.execute(
+        "select pg_advisory_xact_lock_shared(hashtextextended(%s,0)),"
+        " pg_advisory_xact_lock(hashtextextended(%s,0))",
+        (f"document_sources:{user_id}", f"document_source:{path}"),
     )
 
 
@@ -118,9 +131,14 @@ class PostgresDocumentStore:
         )
 
     @contextmanager
-    def _locked(self, user_id: str) -> Iterator:
+    def _locked(self, user_id: str, path: str | None = None) -> Iterator:
+        """The owner's objects held alone, or with ``path`` only that object."""
+
         with self._pool.connection() as connection, connection.transaction():
-            lock_sources(connection, user_id)
+            if path is None:
+                lock_sources(connection, user_id)
+            else:
+                lock_source(connection, user_id, path)
             yield connection
 
     @staticmethod
@@ -235,7 +253,7 @@ class PostgresDocumentStore:
         path = source_path(user_id=user_id, sha256=digest)
         # Commit the reference before the external write so disconnect can find
         # a copy left by a process crash. Availability stays false until upload.
-        with self._locked(user_id) as connection:
+        with self._locked(user_id, path) as connection:
             if not self._live(connection, user_id, connection_id):
                 self._forget(connection, user_id, connection_id)
                 return False
@@ -271,7 +289,7 @@ class PostgresDocumentStore:
                     connection_id,
                 ),
             )
-        with self._locked(user_id) as connection:
+        with self._locked(user_id, path) as connection:
             if not self._live(connection, user_id, connection_id):
                 self._forget(connection, user_id, connection_id)
                 return False

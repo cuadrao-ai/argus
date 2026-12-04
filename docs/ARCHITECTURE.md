@@ -778,7 +778,8 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   next step belongs to the person, as the web design says. A second model is out
   of scope until it has its own receipt scorecard.
 - **Concurrency and budget unchanged.** The worker keeps 3 reads at a time
-  (`max_reads=3`), and uploads keep 3 in flight. A worker that pulls a read
+  (`max_reads=3`). Uploads have their own limits, in
+  `src/argus/domain/ingestion/documents/config.py`. A worker that pulls a read
   while the breaker is open puts it straight back in the queue, so the breaker
   sits in front of those shared read slots. An idle worker does not read the
   breaker.

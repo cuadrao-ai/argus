@@ -34,6 +34,7 @@ from argus.domain.ingestion.documents.breaker import (
 from argus.domain.ingestion.documents.config import (
     MAX_PROVIDER_CALLS,
     PROVIDER_CALLS_PER_READ,
+    load_document_extraction_settings,
 )
 from argus.domain.ingestion.documents.failures import (
     READS_PAUSED,
@@ -226,8 +227,11 @@ class DocumentsService:
         read_breaker: ReadBreaker | None = None,
     ) -> None:
         self.hub, self.store, self.extractor = hub, store, extractor
-        # One bounded decode/capture at a time on this app-owned service.
-        self._capture_slot = asyncio.Semaphore(1)
+        # Captures this process runs at once. The store guards the data: one
+        # file's bytes and row are written by one capture at a time.
+        self._capture_slot = asyncio.Semaphore(
+            load_document_extraction_settings().captures_at_once
+        )
         self.business_actions = business_actions
         # The owner's stored receipt-reading setting: the only consent for a
         # Business read, asked again at the moment of each read.

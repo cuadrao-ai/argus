@@ -8,7 +8,7 @@ import { I18nextProvider } from "react-i18next";
 import { BusinessContext, type BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import ReceiptIntakeDialog from "@/components/business-app/ReceiptIntakeDialog";
 import PanelErrorBoundary from "@/components/business-app/PanelErrorBoundary";
-import { ReceiptUploadQueue } from "@/components/business-app/receipt-upload-queue";
+import { ReceiptUploadQueue, UPLOAD_LANES } from "@/components/business-app/receipt-upload-queue";
 import type { ReceiptSummary } from "@/lib/business-api";
 import spanish from "@/public/locales/es-419/common.json";
 
@@ -88,12 +88,13 @@ function drop(files: File[]) {
   }
 }
 
-test("a file added by picker or drop while another uploads starts at once, shows En cola, omits the wait warning, and stays across a rerender", async () => {
-  let releaseA!: (receipt: ReceiptSummary) => void;
+test("a file added by picker or drop while every lane uploads shows En cola, omits the wait warning, stays across a rerender, and goes when a lane frees", async () => {
+  const busy = ["a.txt", ...Array.from({ length: UPLOAD_LANES - 1 }, (_, index) => `lleno-${index + 1}.txt`)];
+  const release = new Map<string, (receipt: ReceiptSummary) => void>();
   const order: string[] = [];
   const queue = new ReceiptUploadQueue(async (candidate) => {
     order.push(candidate.name);
-    if (candidate.name === "a.txt") await new Promise<ReceiptSummary>((resolve) => { releaseA = resolve; });
+    if (busy.includes(candidate.name)) await new Promise<ReceiptSummary>((resolve) => { release.set(candidate.name, resolve); });
     return savedReceipt(candidate.name);
   }, () => undefined);
   let page = await mount(queue);
@@ -102,6 +103,8 @@ test("a file added by picker or drop while another uploads starts at once, shows
     await act(async () => { choose([file("a.txt")]); });
     assert.equal([...surface().querySelectorAll("button")].some((button) => /Guardar/.test(button.textContent ?? "")), false, "there is no save button to press");
     assert.equal(queue.snapshot()[0]?.status, "uploading", "a chosen file starts uploading on its own");
+    await act(async () => { choose(busy.slice(1).map(file)); });
+    assert.deepEqual(queue.snapshot().map((item) => item.status), Array(UPLOAD_LANES).fill("uploading"), "the next files take the free lanes at once");
     await act(async () => { choose([file("b.txt")]); });
     await act(async () => { drop([file("c.txt")]); });
     const shown = surface().textContent ?? "";
@@ -117,12 +120,15 @@ test("a file added by picker or drop while another uploads starts at once, shows
     assert.match(again, /b\.txt/);
     assert.match(again, /c\.txt/);
     assert.match(again, /En cola/);
-    releaseA(savedReceipt("a.txt"));
-    for (let turn = 0; order.length < 3 && turn < 20; turn += 1) {
+    for (const name of busy) release.get(name)!(savedReceipt(name));
+    for (let turn = 0; order.length < busy.length + 2 && turn < 20; turn += 1) {
       await act(async () => { await Promise.resolve(); });
     }
-    assert.deepEqual(order, ["a.txt", "b.txt", "c.txt"]);
-    assert.deepEqual(queue.snapshot().map((item) => item.status), ["saved", "saved", "saved"]);
+    assert.deepEqual(order, [...busy, "b.txt", "c.txt"]);
+    for (let turn = 0; queue.uploading && turn < 20; turn += 1) {
+      await act(async () => { await Promise.resolve(); });
+    }
+    assert.deepEqual(queue.snapshot().map((item) => item.status), Array(busy.length + 2).fill("saved"));
   } finally {
     await page.unmount();
   }

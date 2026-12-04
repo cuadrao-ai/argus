@@ -50,10 +50,10 @@ function receiptsOf(items: readonly { receipt: ReceiptSummary }[]): ReceiptSumma
 }
 
 /**
- * A batch read for attention: files that need the owner first, then the one
+ * A batch read for attention: files that need the owner first, then the ones
  * uploading, then the ones waiting, then the saved ones. The share and time
- * left cover the bytes still to send at the current file's rate, and are null
- * until a byte is measured. `saved` and `deleted` are files, one row each;
+ * left cover the bytes still to send at the rate of the files in flight
+ * together, and are null until a byte is measured. `saved` and `deleted` are files, one row each;
  * `savedReceipts` and `deletedReceipts` are the documents they became, which
  * the panel counts and the review list read.
  */
@@ -72,7 +72,7 @@ export function uploadBatchView(
   const sending = active.reduce((sum, item) => sum + (item.status === "uploading" && item.bytes ? item.bytes.sent : 0), 0);
   const total = bytesOf([...active, ...waiting, ...completed]);
   const done = bytesOf(completed) + sending;
-  const rate = active.flatMap((item) => (item.status === "uploading" && item.bytes?.bytesPerSecond ? [item.bytes.bytesPerSecond] : []))[0] ?? null;
+  const rate = active.reduce((sum, item) => sum + (item.status === "uploading" ? item.bytes?.bytesPerSecond ?? 0 : 0), 0) || null;
   const remaining = total - done;
   const busy = active.length > 0 || waiting.length > 0;
   const targets = new Set(entries.map(item => item.target));
@@ -82,10 +82,12 @@ export function uploadBatchView(
     if (item.grant === entries[0]?.grant && targets.has(item.target)) tried.add(item.key);
   }
   const next = active[0] ?? waiting[0];
-  const position = tried.size + (next && !tried.has(next.key) ? 1 : 0);
+  // The first file not yet finished: with several in flight the count never runs ahead of what is done.
+  const finished = tried.size - active.length;
+  const position = finished + (active.length > 0 || (next && !tried.has(next.key)) ? 1 : 0);
   const progress = busy ? { position, total: new Set([...tried, ...waiting.map(item => item.key)]).size } : null;
-  const bytes = active[0]?.bytes;
-  const fileShare = progress ? (position - 1 + (bytes?.total ? Math.min(1, bytes.sent / bytes.total) : 0)) / progress.total : 0;
+  const sentShares = active.reduce((sum, item) => sum + (item.status === "uploading" && item.bytes?.total ? Math.min(1, item.bytes.sent / item.bytes.total) : 0), 0);
+  const fileShare = progress ? (finished + sentShares) / progress.total : 0;
   const savedReceipts = receiptsOf(saved);
   const first = attention[0] ?? active[0] ?? waiting[0] ?? saved[0];
   const state: "uploading" | "failed" | "saved" | "idle" = progress ? "uploading" : attention.length ? "failed" : savedReceipts.length ? "saved" : "idle";

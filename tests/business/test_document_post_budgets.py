@@ -9,6 +9,9 @@ import threading
 
 import pytest
 from argus.api.documents import _in_flight, _minute, documents_service
+from argus.domain.ingestion.documents.config import (
+    load_document_extraction_settings,
+)
 
 from tests.business.conftest import ALICE, BOB
 from tests.business.test_business_api import RECEIPT, Owner, started
@@ -40,10 +43,12 @@ def _post_budget(owner: Owner, path: str, **headers: str):
     return owner.post(path, **headers)
 
 
-def test_sixty_uploads_a_minute_pass_and_the_sixty_first_waits(alice: Owner):
+def test_a_minute_of_uploads_fits_a_300_file_batch_and_the_next_one_waits(alice: Owner):
     _minute.reset()
-    uploaded = [_post_budget(alice, "/receipts") for _ in range(60)]
-    assert [item.status_code for item in uploaded] == [200] * 60, uploaded[-1].text
+    limit = load_document_extraction_settings().uploads_per_minute
+    assert limit >= 300
+    uploaded = [_post_budget(alice, "/receipts") for _ in range(limit)]
+    assert [item.status_code for item in uploaded] == [200] * limit, uploaded[-1].text
     refused = _post_budget(alice, "/receipts")
     assert refused.status_code == 429
     assert refused.json()["code"] == "document_rate_limited"
@@ -77,11 +82,15 @@ def test_prepare_and_the_reading_toggle_keep_their_own_minute_budgets(alice: Own
     assert alice.upload().status_code == 200
 
 
-def test_a_fourth_upload_in_flight_waits_while_another_person_passes(
+def test_an_upload_past_the_in_flight_limit_waits_while_another_person_passes(
     alice: Owner, bob: Owner, monkeypatch: pytest.MonkeyPatch
 ):
-    """Three of one person's uploads are in flight; the fourth is told to wait a
-    second and nobody else is, so a burst from one phone never fills the API."""
+    """One person's uploads fill the in-flight limit, which holds the web's four
+    at once; the next is told to wait a second and nobody else is, so a burst
+    from one phone never fills the API."""
+
+    limit = load_document_extraction_settings().uploads_in_flight
+    assert limit >= 4
 
     _minute.reset()
     _in_flight.reset()
@@ -90,10 +99,10 @@ def test_a_fourth_upload_in_flight_waits_while_another_person_passes(
     original = documents.upload
     release = threading.Event()
     started = threading.Semaphore(0)
-    holds = iter(range(3))
+    holds = iter(range(limit))
 
     async def held(**kwargs):  # noqa: ANN003, ANN202
-        # Only three are held, so a gate that lets a fourth in fails the
+        # Only the limit is held, so a gate that lets one more in fails the
         # assertion below instead of hanging the test.
         if kwargs["user_id"] == alice.person and next(holds, None) is not None:
             started.release()
@@ -104,24 +113,24 @@ def test_a_fourth_upload_in_flight_waits_while_another_person_passes(
     answers: list = []
     senders = [
         threading.Thread(target=lambda: answers.append(alice.upload(consent=False)))
-        for _ in range(3)
+        for _ in range(limit)
     ]
     for sender in senders:
         sender.start()
     try:
         for _ in senders:
             assert started.acquire(timeout=10)
-        fourth = alice.upload(consent=False)
-        assert fourth.status_code == 429, fourth.text
-        assert fourth.headers["Retry-After"] == "1"
-        assert fourth.json()["code"] == "document_rate_limited"
+        extra = alice.upload(consent=False)
+        assert extra.status_code == 429, extra.text
+        assert extra.headers["Retry-After"] == "1"
+        assert extra.json()["code"] == "document_rate_limited"
         other = bob.upload(consent=False)
         assert other.status_code == 200, other.text
     finally:
         release.set()
         for sender in senders:
             sender.join(timeout=10)
-    assert [item.status_code for item in answers] == [200] * 3
+    assert [item.status_code for item in answers] == [200] * limit
     assert alice.upload(consent=False).status_code == 200
 
 

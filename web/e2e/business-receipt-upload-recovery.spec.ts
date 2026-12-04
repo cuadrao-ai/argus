@@ -19,12 +19,14 @@ async function openIntake(page: Page, reading = false) {
     if (path === "receipts" && request.method() === "POST") {
       attempts.push({ key: request.headers()["idempotency-key"], consent: request.headers()["x-extraction-consent"], bytes: request.postDataBuffer() ?? Buffer.alloc(0), documentType: request.headers()["x-document-type"] });
       const filename = decodeURIComponent(request.headers()["x-document-filename"] ?? "");
+      // Several requests are in flight at once: each answer names the attempt it belongs to.
+      const attempt = attempts.length;
       if (state.limitOnce === filename) {
         state.limitOnce = undefined;
         return route.fulfill({ status: 429, headers: { "Retry-After": "2", "Access-Control-Expose-Headers": "Retry-After" }, json: { code: "document_rate_limited", detail: "Wait before uploading another document." } });
       }
       await state.beforeReply?.(filename);
-      if (state.status === 201) return route.fulfill({ status: 201, json: { id: `receipt-${attempts.length}`, channel: "web", filename, media_type: "image/jpeg", size_bytes: 1, received_at: "2026-10-19T12:00:00Z", status: "saved", error_code: null, attention: null, preparable: true, enterable: true, expense_id: null, merchant: null, occurred_on: null, amount: null, currency: null, category_id: null, account_id: null } });
+      if (state.status === 201) return route.fulfill({ status: 201, json: { id: `receipt-${attempt}`, channel: "web", filename, media_type: "image/jpeg", size_bytes: 1, received_at: "2026-10-19T12:00:00Z", status: "saved", error_code: null, attention: null, preparable: true, enterable: true, expense_id: null, merchant: null, occurred_on: null, amount: null, currency: null, category_id: null, account_id: null } });
       return route.fulfill({ status: state.status, json: { code: state.status === 415 ? "document_media_type_unsupported" : "invalid_document", detail: "PRIVATE_VALIDATION_DETAIL" } });
     }
     if (path === "space") return route.fulfill({ json: { id: "fixture-space", name: "Negocio de prueba" } });
@@ -85,7 +87,8 @@ for (const width of [1280, 390]) {
       const { dialog, attempts, state } = await openIntake(page);
       state.status = 201;
       const held = new Map<number, () => void>();
-      const gates = new Map([3, 13].map(index => [`run-${index}.jpg`, new Promise<void>(resolve => held.set(index, resolve))]));
+      // The first four files fill the lanes and are held, so the rest wait in line.
+      const gates = new Map([1, 2, 3, 4].map(index => [`run-${index}.jpg`, new Promise<void>(resolve => held.set(index, resolve))]));
       state.beforeReply = async filename => { await gates.get(filename); };
       const files = Array.from({ length: 13 }, (_, index) => ({
         name: `run-${index + 1}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(`synthetic receipt ${index + 1}`),
@@ -93,17 +96,17 @@ for (const width of [1280, 390]) {
       await dialog.locator('input[type="file"]').first().setInputFiles(files);
       const island = page.getByTestId("receipt-upload-island");
       try {
-        await expect.poll(() => attempts.length).toBe(3);
+        await expect.poll(() => attempts.length).toBe(4);
         await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
-        await expect.poll(() => island.getAttribute("aria-label")).toBe("Subiendo 3 de 13");
+        await expect.poll(() => island.getAttribute("aria-label")).toBe("Subiendo 1 de 13");
         await island.click();
         await expect(dialog.getByTestId("receipt-upload-saved-fold")).toHaveCount(0);
-        held.get(3)!();
+        for (const index of [1, 2, 3]) held.get(index)!();
 
         await expect.poll(() => attempts.length).toBe(13);
         await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
         await expect.poll(() => island.getAttribute("aria-label")).toBe("Subiendo 13 de 13");
-        held.get(13)!();
+        held.get(4)!();
         await expect.poll(() => island.getAttribute("aria-label")).toBe("13 subidos");
         await page.screenshot({ path: testInfo.outputPath(`receipt-upload-whole-run-${width}.png`) });
       } finally {
@@ -117,7 +120,8 @@ for (const width of [1280, 390]) {
       state.limitOnce = "recibo-6.jpg";
       const files = Array.from({ length: 9 }, (_, index) => ({ name: `recibo-${index + 1}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(`synthetic receipt ${index + 1}`) }));
       await dialog.locator('input[type="file"]').first().setInputFiles(files);
-      await expect(dialog.getByTestId("receipt-upload-summary")).toContainText("Subiendo 6 de 9…");
+      // The other files save while the limited one waits, so it is the ninth still going.
+      await expect(dialog.getByTestId("receipt-upload-summary")).toContainText("Subiendo 9 de 9…");
       // With files listed the zone is one line; only a screen that can take a drop asks for one.
       await expect(dialog.getByTestId("intake-drop-zone")).toContainText(width < 720 ? "Sube tus documentos" : "Arrastra más archivos aquí");
       await page.screenshot({ path: testInfo.outputPath(`receipt-upload-limit-${width}.png`) });

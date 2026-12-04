@@ -1021,6 +1021,9 @@ failed wins over saved.
 
 - The words are 14px, medium, with tabular digits. The ring and the check are
   `#2f5a49`, and `#8fcbb0` in dark.
+- Up to four files go up at once (`UPLOAD_LANES` in `receipt-upload-queue.ts`).
+  The first number is the first file not yet finished, so it never runs ahead
+  of what is done. The ring adds the sent part of every file in flight.
 - The total counts each file once, also after a retry. The saved count is
   documents, so the same bytes under two file names count once. The failed
   count is the files that failed plus the files the queue refused.

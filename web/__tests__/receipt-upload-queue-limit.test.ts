@@ -44,7 +44,7 @@ test("a 429 then a 201 ends saved and the person never sees a failed state", asy
   expect(seen.get(item.key)).toEqual(["queued", "uploading", "saved"]);
 });
 
-test("seventy files with every fourth answer a 429 all end saved, none dropped, in order", async () => {
+test("seventy files with every fourth answer a 429 all end saved once each, none dropped, listed in arrival order", async () => {
   const names = Array.from({ length: 70 }, (_, index) => `recibo-${String(index + 1).padStart(2, "0")}.txt`);
   let attempt = 0;
   const saved: string[] = [];
@@ -57,7 +57,8 @@ test("seventy files with every fourth answer a 429 all end saved, none dropped, 
   const seen = watchStatuses(queue);
   queue.add(names.map(file), limits, "inbox");
   await queue.save("inbox", true);
-  expect(saved).toEqual(names);
+  expect([...saved].sort()).toEqual(names);
+  expect(queue.snapshot().map((item) => item.file.name)).toEqual(names);
   expect(queue.snapshot().map((item) => item.status)).toEqual(Array(70).fill("saved"));
   expect(queue.unfinished).toBe(false);
   expect([...seen.values()].every((trail) => !trail.includes("failed"))).toBe(true);

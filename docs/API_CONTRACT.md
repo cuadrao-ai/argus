@@ -7574,14 +7574,26 @@ OCR tools, successful extraction or candidate sink. Existing
 registered-owner/accounts/ingestion/document feature gates remain. The model
 stays `ARGUS_VISION_MODEL`; no fallback or retry is implied by capture or recovery.
 
-A person may start `CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE` (60) uploads a minute
-and five prepare, resume or retry calls a minute, counted in process memory; the
-next one answers `429 document_rate_limited` with `Retry-After`. A person may
-also have `CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT` (3) uploads in flight at once;
-the next one answers `429 document_rate_limited` with `Retry-After: 1` before
-its body is read. The web client keeps the file and sends it again after the
-wait; a capture is never refused for either limit. There is no daily upload
-cap: uploading is cheap, and the Business read budget below guards the reads.
+Each person has three counts a minute, kept in process memory by
+`require_document_context` in `src/argus/api/documents.py`. The next call past
+a count answers `429 document_rate_limited` with `Retry-After`.
+
+- **Uploads:** `CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE` a minute, so a 300-file
+  batch fits in one minute. Every other POST behind the same gate shares this
+  count: adding an account, rebinding a receipt's preparation and the email
+  receiving writes.
+- **Prepare:** five a minute, shared by every POST whose path ends in
+  `/prepare`, `/resume` or `/retry`.
+- **The receipt-reading setting:** five changes a minute, counted on its own.
+
+A person may also have `CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT` calls of the
+upload count in flight at once; the next one answers `429
+document_rate_limited` with `Retry-After: 1` before its body is read. The web
+client sends four files at once, keeps a refused file and sends it again after
+the wait; a capture is never refused for either limit. The default of each
+setting has one owner, `src/argus/domain/ingestion/documents/config.py`. There
+is no daily upload cap: uploading is cheap, and the Business read budget below
+guards the reads.
 
 `ARGUS_DOCUMENT_EXTRACTION_ENABLED` is the document gate, default off. It
 accepts the same true values as the other default-off surfaces (`1`, `true`,
@@ -7600,9 +7612,15 @@ no preparation job starts and no model can be called. Without financial
 accounts every route answers 404 `financial_connections_unavailable`. Plaid,
 Gmail, Shortcuts and `GET /api/v1/financial-connections` keep their own gates.
 
-Capture validation and source persistence run in a worker thread, with one
-active capture per app-owned document service. Request cancellation waits for
-an active capture to settle before releasing that slot. EML upload, preparation
+Capture validation and source persistence run in a worker thread. One process
+runs at most `CUADRAO_DOCUMENT_CAPTURES_AT_ONCE` captures at once, from every
+person and channel; the next waits without an error. Request cancellation waits
+for an active capture to settle before releasing its slot. On Postgres a
+capture holds its own file alone and the owner's stored files shared, so
+different files are written together, the same bytes are written by one capture
+at a time, and an erase of the owner's files waits for the captures in flight.
+The same bytes sent twice at once make one document; the later answer is the
+replay. EML upload, preparation
 and received-message intake share the existing 20,000,000-pixel image cap across
 all image attachments in one email. Dimensions are checked before full decoding;
 an aggregate overflow is `document_email_limit`, before any source is saved.

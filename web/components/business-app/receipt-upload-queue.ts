@@ -3,7 +3,7 @@ import { enteredIn } from "@/lib/business-grant";
 import { classifyFailure, type FailureClass } from "@/lib/failure-screen";
 import { randomId } from "@/lib/random-id";
 import { receiptFileWithType } from "./receipt-file";
-import { runFifo } from "./receipt-upload-fifo";
+import { runLanes, type Lanes } from "./receipt-upload-lanes";
 
 /** Where a captured receipt goes next: its review, or the composer. */
 export type IntakeTarget = "inbox" | "composer";
@@ -47,6 +47,11 @@ export function uploadSecondsLeft(sent: number, total: number, elapsedMs: number
 function bytesPerSecond(sent: number, elapsedMs: number): number | null {
   return elapsedMs < 1_000 || sent <= 0 ? null : (sent * 1_000) / elapsedMs;
 }
+/**
+ * Files in flight at once. The server allows one person a few more
+ * (`CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT`); a 429 past either limit is waited out.
+ */
+export const UPLOAD_LANES = 4;
 /** The wait after a 429 that names no Retry-After. */
 const UPLOAD_LIMIT_FALLBACK_MS = 5_000;
 
@@ -68,18 +73,20 @@ function rejectionFor(file: File, limits: ReceiptLimits): UploadRejection | null
 
 /**
  * Owned by one mounted business workspace, including while its dialog is
- * hidden. One drain sends files one at a time in arrival order, whatever
- * their target: every queued file, and every failed file whose retry was
- * asked for. It ends only when nothing waits, so a file added or retried
- * while it runs is never left behind. Each file keeps one upload key, so a
- * retry never saves it twice, and one file's failure never blocks its
- * siblings. The upload limit (429) is not a failure: the drain waits out
- * Retry-After and sends the same file again.
+ * hidden. One drain sends up to `UPLOAD_LANES` files at once, started in
+ * arrival order, whatever their target: every queued file, and every failed
+ * file whose retry was asked for. The list keeps arrival order whichever
+ * file is saved first. The drain ends only when nothing waits, so a file
+ * added or retried while it runs is never left behind. Each file keeps one
+ * upload key, so a retry never saves it twice, and one file's failure never
+ * blocks its siblings. The upload limit (429) is not a failure: that file
+ * waits out Retry-After and goes again while the others keep sending.
  */
 export class ReceiptUploadQueue {
   private items: readonly ReceiptUpload[] = [];
   private listeners = new Set<() => void>();
   private running = false;
+  private lanes: Lanes | null = null;
   /** Each Business's distinct receipts in this drain, independent of its panel rows. */
   private runReceipts = new Map<string | null, Map<string, boolean>>();
   private attempted = new Map<string, Pick<ReceiptUpload, "key" | "target" | "grant">>();
@@ -189,7 +196,7 @@ export class ReceiptUploadQueue {
     this.publish(this.items.filter((item) => !own(item) || isUnfinishedUpload(item) || (keepRejected && item.status === "rejected")));
   }
 
-  /** A file that waits, failed or was refused leaves the list, during a drain too; the one being sent stays. */
+  /** A file that waits, failed or was refused leaves the list, during a drain too; one being sent stays. */
   remove(key: string) {
     if (this.items.some((item) => item.key === key && item.status === "uploading")) return;
     this.asked.delete(key);
@@ -213,12 +220,17 @@ export class ReceiptUploadQueue {
   }
 
   private async drain() {
-    if (this.running || !this.items.some(this.waiting)) return;
+    if (this.running) {
+      this.lanes?.wake();
+      return;
+    }
+    if (!this.items.some(this.waiting)) return;
     this.running = true;
     this.attempted.clear();
     this.runReceipts.clear();
     try {
-      await runFifo(
+      this.lanes = runLanes(
+        UPLOAD_LANES,
         () => this.items.find(this.waiting),
         async (item) => {
           const consent = this.asked.get(item.key) ?? false;
@@ -263,7 +275,9 @@ export class ReceiptUploadQueue {
           this.onSaved(receipt, item);
         },
       );
+      await this.lanes.idle;
     } finally {
+      this.lanes = null;
       this.running = false;
       this.attempted.clear();
       this.publish([...this.items]);
