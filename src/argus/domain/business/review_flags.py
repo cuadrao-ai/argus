@@ -96,8 +96,8 @@ def _amounts_result(
     facts: BusinessFacts, declaration: DgiiDeclaration | None
 ) -> Literal["unchecked", "adds_up"] | ReviewFlag:
     """Whether the Total is the Subtotal less its discount plus its taxes and
-    tip: the one owner
-    of the ``amounts_mismatch`` flag and of the dossier's Montos check. It
+    tip: the one owner of the ``amounts_mismatch`` flag and of the dossier's
+    Montos check. It
     answers ``unchecked`` for a record with no fiscal facts, without a Total
     or a Subtotal, and while an unknown ITBIS leaves a gap it could close."""
 
