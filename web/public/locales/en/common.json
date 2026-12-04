@@ -2166,7 +2166,9 @@
     },
     "terms": {
       "calculated_hint": "Calculated: Total − ITBIS",
+      "calculated_hint_with_discount": "Calculated: Total − ITBIS + Discount",
       "calculated_hint_with_tip": "Calculated: Total − ITBIS − legal tip",
+      "calculated_hint_with_tip_and_discount": "Calculated: Total − ITBIS − legal tip + Discount",
       "counterparty": "Counterparty",
       "counterparty_purchase": "Supplier",
       "counterparty_sale": "Customer",
@@ -2174,6 +2176,7 @@
       "currency_missing": "Currency missing",
       "difference": "Difference {{amount}}",
       "difference_unavailable": "Checked when you save.",
+      "discount": "Discount",
       "inherited_from": "From {{field}}",
       "itbis": "ITBIS",
       "legal_tip": "Legal tip",
@@ -2183,7 +2186,9 @@
       "net_card_sales": "Sales before ITBIS",
       "total": "Total",
       "total_adds_up": "Subtotal + ITBIS = total",
+      "total_adds_up_with_discount": "Subtotal − Discount + ITBIS = total",
       "total_adds_up_with_tip": "Subtotal + ITBIS + legal tip = total",
+      "total_adds_up_with_tip_and_discount": "Subtotal − Discount + ITBIS + tip = total",
       "total_review": "Total (with ITBIS)"
     },
     "transactions": {
@@ -2622,6 +2627,7 @@
         "source": {
           "itbis": "Comes from Amounts",
           "net_amount": "Comes from the subtotal",
+          "net_amount_less_discount": "From Subtotal − Discount",
           "occurred_on": "Inherited from the date",
           "rnc": "Comes from the number"
         }

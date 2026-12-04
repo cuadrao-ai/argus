@@ -47,7 +47,7 @@ import ReceiptFactEditor from "./ReceiptFactEditor";
 import ReceiptOwnerChoices, { shownSuggestions, type ChoicePick, type ChoicesView, type ReportChoice } from "./ReceiptOwnerChoices";
 import ReceiptRowSave from "./ReceiptRowSave";
 import ReceiptReviewDone from "./ReceiptReviewDone";
-import { READ_FACT_ROWS, type ReviewRow } from "./receipt-fact-rows";
+import { isMontosRow, READ_FACT_ROWS, type ReviewRow } from "./receipt-fact-rows";
 import { changesRecord, useReviewAutosave, useReviewRows, type SaveRow } from "./receipt-review-save";
 import { dossierProblems, dossierRowLabel, type DossierProblem } from "./dossier-attention";
 import ReceiptReviewQuestions from "./ReceiptReviewQuestions";
@@ -517,12 +517,12 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const mayEdit = (row: ReviewRow) => {
     if (row === "category" || row === "payment_method" || row === "income_type" || row === "sale_payment") return answersEditable;
     return dossier.editable_fields?.includes(row) === true && (row !== "document_type" || dossier.document_type_editable === true)
-      && ((row !== "net_amount" && row !== "legal_tip") || Boolean(source.reviewMontos));
+      && (!isMontosRow(row) || Boolean(source.reviewMontos));
   };
   const rowEdit = (row: ReviewRow, editor?: ReactNode): RowEdit => {
     const open = rows.rows[row];
     const edit = open?.edit;
-    const facts = edit?.change.write === "facts" ? edit.change.facts : edit?.change.write === "montos" ? { net_amount: edit.change.montos.net_amount, legal_tip: edit.change.montos.legal_tip } : row === "net_amount" && dossier.net_amount?.amount != null ? { net_amount: { state: "known" as const, value: dossier.net_amount.amount } } : {};
+    const facts = edit?.change.write === "facts" ? edit.change.facts : edit?.change.write === "montos" ? { net_amount: edit.change.montos.net_amount, legal_tip: edit.change.montos.legal_tip, discount: edit.change.montos.discount } : row === "net_amount" && dossier.net_amount?.amount != null ? { net_amount: { state: "known" as const, value: dossier.net_amount.amount } } : {};
     const fiscal = row === "rnc" || row === "fiscal_number" || row === "itbis" ? fiscalEdit[row] : null;
     const typed = edit?.change.write === "fiscal" && fiscal ? edit.change.fiscal[fiscal.name] ?? "" : fiscal?.value;
     const save = autosave.saves[row];
@@ -547,7 +547,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
           yearToCheck={dossier.year_to_check === true}
           accounts={accounts}
           disabled={!mutable || saving}
-          onChange={(patch, invalid) => rows.hold(row, { change: row === "net_amount" || row === "legal_tip" ? { write: "montos", montos: { [row]: patch[row] } } : { write: "facts", facts: { ...facts, ...patch } }, invalid: row === "amount" && !patch.amount ? edit?.invalid ?? false : invalid })}
+          onChange={(patch, invalid) => rows.hold(row, { change: isMontosRow(row) ? { write: "montos", montos: { [row]: patch[row] } } : { write: "facts", facts: { ...facts, ...patch } }, invalid: row === "amount" && !patch.amount ? edit?.invalid ?? false : invalid })}
           onFiscalChange={(value, invalid) => { if (fiscal) rows.hold(row, { change: { write: "fiscal", fiscal: { [fiscal.name]: value || null } }, invalid }); }}
           onDocumentTypeChange={(documentType) => rows.hold(row, { change: { write: "type", documentType }, invalid: false })}
         />
