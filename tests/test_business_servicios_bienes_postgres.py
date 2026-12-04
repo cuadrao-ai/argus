@@ -216,15 +216,16 @@ def test_an_accepted_record_keeps_its_saved_amounts_and_follows_its_own_side(act
     service, context = actions
     draft, _ = links._fresh(service, context, 13)
     _review(service, context, draft, purchase=PurchaseReview(category="02", payment_method="01"))
-    # What the old rule stored for Tipo 02: Servicios linked, nobody typed it.
+    approved = fiscal.approve(service, context, draft, service.dossier(context, draft).version)
+    assert approved.outcome == "applied", approved
+    # What the old rule saved at the approval for Tipo 02: Servicios linked,
+    # typed by nobody.
     with service.authority.pool.connection() as db, db.transaction():
         db.execute(
             "update public.financial_import_events set resolution=jsonb_set("
             "resolution,'{business,dgii,services_amount}','\"1000.00\"') where id=%s",
             (draft,),
         )
-    approved = fiscal.approve(service, context, draft, service.dossier(context, draft).version)
-    assert approved.outcome == "applied", approved
     before = service.dossier(context, draft)
     assert (before.dgii.services_amount, before.dgii.goods_amount) == ("1000.00", None)
 
