@@ -418,7 +418,7 @@ same steps and differ only in the door they pass.
    and none is cached, the token is refused with `401`. `SupabaseGateway.from_env`
    builds the verifier from `SUPABASE_URL` and logs the expected issuer at startup.
 2. **Account facts.** `read_account_facts` in `src/argus/api/request_identity.py`
-   reads every account fact in one statement on the warm history pool: the
+   reads every account fact in one statement on the warm identity pool: the
    `auth.users` row (email, metadata, anonymous, `deleted_at`, `banned_until`),
    a live `auth.sessions` row for the token's session and user (`not_after` not
    passed), an account placeholder, a deletion run in flight, the
@@ -1035,6 +1035,47 @@ Canonical state store.
   assistant message; no run)
 - Archived / deleted records
 - Feedback records
+
+### Database connections
+
+The API and the document worker reach Postgres through the Supabase pooler in
+transaction mode (port 6543). The pooler lends a server connection for one
+transaction and takes it back at commit, so the next transaction on the same
+client connection can run on another server connection.
+
+- **One owner of every number.** `src/argus/domain/connection_budget.py` holds
+  the pooler's server connection and client limits, the share kept for
+  session-mode tools, and each pool's size, warm minimum, borrow timeout,
+  lifetime and idle time. `budget_for` reads the pooler mode from the
+  `DATABASE_URL` port. In transaction mode one deploy generation's pools sum to
+  the server connections left after the session-mode share. In session mode
+  (port 5432 or a direct connection) each client pins a server connection, so
+  both generations of a deploy fit at once. The worker takes what the API
+  leaves. `tests/test_connection_budget.py` checks the arithmetic, so the port
+  change is safe in either direction.
+- **One way to connect.** `TimedConnectionPool` and `connect` in
+  `src/argus/domain/db_timing.py` build every pool and every single
+  connection. They turn off prepared statements (`prepare_threshold=None`),
+  which the pooler cannot keep across transactions, and set TCP keepalives.
+  `tests/test_pool_construction.py` fails on any other way to open a
+  connection or set a pool size.
+- **No session state.** App SQL sets only transaction-scoped settings
+  (`SET LOCAL`, `set_config(..., true)`), takes only `pg_advisory_xact_lock`,
+  and never uses `LISTEN`, `NOTIFY`, temporary tables or held cursors.
+  `tests/test_session_state_guard.py` enforces it.
+- **The identity pool.** The per-request identity read and the legacy History
+  readers borrow from `CappedReadPool`. Each borrow is one read-only
+  transaction that sets its own statement timeout, because the pooler drops a
+  connection's startup options. The transaction start, the timeout and the
+  read travel in one round trip.
+- **Session-mode tools.** The migration tool, the production migration gate
+  and the DGII import keep session state or a session lock, so they use port
+  5432. The migration tool and the DGII import refuse port 6543.
+  `ARGUS_WORKFLOW_DATABASE_URL`, read before `DATABASE_URL` by the worker, must
+  not be set on the worker services.
+
+`tests/test_transaction_pooler_postgres.py` runs the pools through a local
+pooler in transaction mode when `CUADRAO_DISPOSABLE_POOLER_URL` names one.
 
 ### Market Data Cache
 

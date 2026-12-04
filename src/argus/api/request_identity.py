@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
 
-import psycopg
 from fastapi import Request
 from loguru import logger
 
@@ -21,11 +20,10 @@ from argus.api.access_tokens import TokenRefused, UserId, VerifiedToken
 from argus.api.account_access import AdmissionPolicy, AllowlistEntry, admits, standing
 from argus.api.server_timing import AUTH_DB, AUTH_VERIFY, timed
 from argus.domain.business.memberships import admits_email_sql
+from argus.domain.db_timing import ConnectionLost
 
 if TYPE_CHECKING:
     from argus.domain.supabase_gateway import SupabaseGateway
-
-_ACQUIRE_TIMEOUT_SECONDS = 2.0
 
 # A deletion run keeps its user_id only while it is in flight (the table's
 # check constraint), so a row for this user is a run in flight.
@@ -250,24 +248,21 @@ def read_one_row(
     The pool does not test a connection before it hands it out. When the
     server has closed the held connection, the read runs once more on a new
     one. A timeout or a query error on a live connection is raised as is."""
-    with pool.connection(timeout=_ACQUIRE_TIMEOUT_SECONDS) as connection:
-        try:
-            return _first_row(connection, query, params)
-        except psycopg.OperationalError as exc:
-            if not connection.broken:
-                raise
-            error_name = type(exc).__name__
-    logger.warning(
-        "Session pool connection was closed ({}); reading once more on a new one",
-        error_name,
-    )
-    with pool.connection(timeout=_ACQUIRE_TIMEOUT_SECONDS) as connection:
-        return _first_row(connection, query, params)
+    try:
+        with pool.connection() as connection:
+            cursor = _execute(connection, query, params)
+    except ConnectionLost as lost:
+        logger.warning(
+            "Session pool connection was closed ({}); reading once more on a new one",
+            type(lost.__cause__).__name__,
+        )
+        with pool.connection() as connection:
+            cursor = _execute(connection, query, params)
+    # The pool sends the read as the borrow ends, so the row is read after it.
+    return cursor.fetchone()
 
 
-def _first_row(
-    connection: Any, query: str, params: tuple[Any, ...]
-) -> tuple[Any, ...] | None:
-    with connection.cursor() as cursor:
-        cursor.execute(query, params)
-        return cursor.fetchone()
+def _execute(connection: Any, query: str, params: tuple[Any, ...]) -> Any:
+    cursor = connection.cursor()
+    cursor.execute(query, params)
+    return cursor

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from argus.api import app_setup, financial_accounts, personalization_memory
 from argus.api import state as api_state
+from argus.domain.connection_budget import budget_for
 from fastapi import FastAPI
 
 
@@ -19,8 +20,8 @@ async def test_lifespan_starts_pool_before_memory_and_shares_with_invites_and_de
 
     pools = []
 
-    def open_pool(*args, **kwargs):
-        pool = Mock(max_size=kwargs["max_size"])
+    def open_pool(_database_url, budget):
+        pool = Mock(max_size=budget.max_size)
         pools.append(pool)
         return pool
 
@@ -74,7 +75,7 @@ async def test_lifespan_starts_pool_before_memory_and_shares_with_invites_and_de
             assert households.households_service() is None
         assert account_deletion_runtime.deletion_pool(api_state.DATABASE_URL) is pool
         assert len(pools) == 1
-        assert pool.max_size == 3
+        assert pool.max_size == budget_for(api_state.DATABASE_URL).business.max_size
         assert (
             financial_accounts.financial_accounts_service() is not None
         ) == accounts_enabled

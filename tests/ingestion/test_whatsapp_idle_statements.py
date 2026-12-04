@@ -257,9 +257,11 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     clock, pool = Clock(monkeypatch), EmptyPool()
     handlers = {}
     monkeypatch.setattr(clock.loop, "add_signal_handler", handlers.__setitem__)
-    monkeypatch.setattr(document_worker, "require_database_url", lambda: "fake")
     monkeypatch.setattr(
-        document_worker, "ConnectionPool", lambda *args, **kwargs: nullcontext(pool)
+        document_worker, "require_database_url", lambda: "postgresql://synthetic.invalid/fake"
+    )
+    monkeypatch.setattr(
+        document_worker, "TimedConnectionPool", lambda *args, **kwargs: nullcontext(pool)
     )
     monkeypatch.setattr(
         document_worker, "storage_source_objects", objects.InMemorySourceObjects

@@ -16,7 +16,7 @@ from argus.api.business import (
 )
 from argus.api.routers import business, business_logo
 from argus.domain.business.scope import BusinessScope
-from argus.domain.connection_budget import BUSINESS_POOL_MAX
+from argus.domain.connection_budget import TRANSACTION
 from argus.domain.owner_scope import BusinessSpace
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -30,9 +30,9 @@ from tests.profile_images.pictures import png
 async def test_stalled_logo_uploads_leave_the_same_pool_available_to_business_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    slots = BoundedSemaphore(BUSINESS_POOL_MAX)
+    slots = BoundedSemaphore(TRANSACTION.business.max_size)
     release = asyncio.Event()
-    stalled = [asyncio.Event() for _ in range(BUSINESS_POOL_MAX)]
+    stalled = [asyncio.Event() for _ in range(TRANSACTION.business.max_size)]
     finished: set[int] = set()
     management_acquires: list[int] = []
     connection = Mock()
@@ -118,7 +118,7 @@ async def test_stalled_logo_uploads_leave_the_same_pool_available_to_business_re
                     headers={"content-type": "image/png"},
                 )
             )
-            for index in range(BUSINESS_POOL_MAX)
+            for index in range(TRANSACTION.business.max_size)
         ]
         try:
             await asyncio.wait_for(
@@ -135,12 +135,12 @@ async def test_stalled_logo_uploads_leave_the_same_pool_available_to_business_re
             results = await asyncio.wait_for(asyncio.gather(*uploads), timeout=3)
 
     assert all(result.status_code == 200 for result in results)
-    assert len(management_acquires) == BUSINESS_POOL_MAX
+    assert len(management_acquires) == TRANSACTION.business.max_size
     assert all(management_acquires)
-    assert images.replace.call_count == BUSINESS_POOL_MAX
+    assert images.replace.call_count == TRANSACTION.business.max_size
     for call in images.replace.call_args_list:
         assert call.args[1:] == (content, "image/png")
     # Every slot must be returned, including the management transaction lifetimes.
     with ExitStack() as stack:
-        for _ in range(BUSINESS_POOL_MAX):
+        for _ in range(TRANSACTION.business.max_size):
             stack.enter_context(pool.connection())

@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
+from urllib.parse import parse_qs, urlsplit
 
 _IDENT_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.")
 _TIMEOUT = re.compile(r"^[0-9]+(ms|s|min|h)$")
@@ -27,6 +28,9 @@ _SIZE_UNIT = {"B": 1, "KB": 1024, "MB": 1024 * 1024, "GB": 1024**3}
 _KEPT_LENGTHS = frozenset({9, 11})
 _ELEVEN_KEY_BASE = 10**10
 _COPY_CHUNK = 1 << 20
+# The pooler's transaction mode lends each transaction another server connection.
+_TRANSACTION_POOLER_PORT = 6543
+_CONNINFO_PORT = re.compile(r"(?:^|\s)port\s*=\s*'?([^\s']*)")
 _CSV_ENTRY = re.compile(r"RNC_Contribuyentes_Actualizado_.*\.csv", re.IGNORECASE)
 _TXT_ENTRY = "DGII_RNC.TXT"
 _TXT_PIPES = 10
@@ -945,16 +949,7 @@ def _apply_load(database_url: str, result: ParseResult, config: LoadConfig) -> N
 def _psql(database_url: str, script: str) -> str:
     try:
         completed = subprocess.run(
-            [
-                "psql",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-X",
-                "-q",
-                "-t",
-                "-A",
-                database_url,
-            ],
+            _psql_argv(database_url),
             input=script,
             text=True,
             capture_output=True,
@@ -965,6 +960,33 @@ def _psql(database_url: str, script: str) -> str:
     if completed.returncode != 0:
         raise RncImportError(_psql_failure(completed.stderr, database_url))
     return _redact(completed.stdout, database_url)
+
+
+def _psql_argv(database_url: str) -> list[str]:
+    """The scripts set a session timeout and load across many statements, so
+    they need one server connection: never the transaction pooler."""
+
+    ports = _ports(database_url) or {_port(os.environ.get("PGPORT", ""))}
+    if _TRANSACTION_POOLER_PORT in ports:
+        raise RncImportError(
+            "refusing port 6543: the load needs a session connection (port 5432)"
+        )
+    return ["psql", "-v", "ON_ERROR_STOP=1", "-X", "-q", "-t", "-A", database_url]
+
+
+def _ports(database_url: str) -> set[int | None]:
+    if "://" not in database_url:
+        return {_port(value) for value in _CONNINFO_PORT.findall(database_url)}
+    parts = urlsplit(database_url)
+    named = parse_qs(parts.query).get("port", [])
+    hosts = parts.netloc.rpartition("@")[2].split(",")
+    return {_port(host.rpartition(":")[2]) for host in hosts if ":" in host} | {
+        _port(value) for value in named
+    }
+
+
+def _port(value: str) -> int | None:
+    return int(value) if value.isdigit() else None
 
 
 def _psql_failure(stderr: str, database_url: str) -> str:
@@ -989,16 +1011,7 @@ def _write_copy(stdin, header: bytes, payload_path: str, stop=None) -> None:
 def _psql_copy(database_url: str, header: str, payload_path: str) -> str:
     try:
         completed = subprocess.Popen(
-            [
-                "psql",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-X",
-                "-q",
-                "-t",
-                "-A",
-                database_url,
-            ],
+            _psql_argv(database_url),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

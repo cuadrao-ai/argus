@@ -68,16 +68,16 @@ class _ExplainPool:
         self.plans: list[dict[str, Any]] = []
 
     @contextmanager
-    def connection(self, *, timeout: float):
-        assert timeout == 2.0
+    def connection(self, timeout: float | None = None):
+        assert timeout is None
         with psycopg.connect(DSN, autocommit=True) as connection:
             yield _ExplainConnection(connection, self.plans)
 
 
 class _DirectPool:
     @contextmanager
-    def connection(self, *, timeout: float):
-        assert timeout == 2.0
+    def connection(self, timeout: float | None = None):
+        assert timeout is None
         with psycopg.connect(DSN, autocommit=True) as connection:
             yield connection
 
