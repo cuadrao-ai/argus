@@ -6,11 +6,11 @@ keeps the reason and the retry it had before."""
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 import httpx
 import pytest
+from argus.domain.business import ledger
 from argus.domain.ingestion.documents.config import DocumentExtractionSettings
 from argus.domain.ingestion.documents.dgii_qr import parse_dgii_url
 from argus.domain.ingestion.documents.extractor import DocumentExtractor
@@ -106,7 +106,7 @@ def test_a_cut_off_read_with_a_qr_becomes_a_draft_with_what_the_qr_stated(
     cut_off,  # noqa: ANN001
     faker,  # noqa: ANN001
 ) -> None:
-    issued = date.today()
+    issued = ledger.today()
     qr = parse_dgii_url(timbre_url(faker, issued=issued))
     receipt = _upload(cut_off, qr_page_png(qr.url)).json()["id"]
 
@@ -139,7 +139,7 @@ def test_an_answer_a_filter_ended_is_not_a_cut_off_and_keeps_its_retry(
     faker,  # noqa: ANN001
 ) -> None:
     cut_off.finish = "content_filter"
-    qr = parse_dgii_url(timbre_url(faker, issued=date.today()))
+    qr = parse_dgii_url(timbre_url(faker, issued=ledger.today()))
     receipt = _upload(cut_off, qr_page_png(qr.url)).json()["id"]
 
     row = _row(cut_off, receipt)
