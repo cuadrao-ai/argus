@@ -90,7 +90,6 @@ def idle(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         "CUADRAO_DOCUMENT_EXTRACTION_ENABLED": "true",
         "CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS": "60",
         "CUADRAO_DOCUMENT_JOBS_SWEEP_SECONDS": "30",
-        "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS": "3600",
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -283,9 +282,10 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     )
     for interval, counts in ((5, five_minutes), (60, hour)):
         held_resumes = {5: 1, 60: 6}[interval] if intake else 0
-        hourly_expiry = 1
+        # One purge pass at start; the next is a day away.
+        purge_pass = 1
         expected = (
-            {"cleanup": 3, "held": held_resumes + hourly_expiry, "reactions": hourly_expiry}
+            {"cleanup": 3, "held": held_resumes + purge_pass, "reactions": 1}
             if intake
             else {}
         )

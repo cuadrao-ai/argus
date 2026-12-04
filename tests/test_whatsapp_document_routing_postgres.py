@@ -557,11 +557,11 @@ async def test_resend_after_assigned_business_loses_eligibility_reuses_the_recei
                 "update public.whatsapp_held_files set held_at=%s where id=%s",
                 (webhook.clock.now - PURGE_AFTER - timedelta(seconds=1), second.id),
             )
-        expiry = HeldFileExpiry(webhook.pool, docs.store.objects, clock=webhook.clock)
+        expiry = HeldFileExpiry(webhook.pool, docs.store.objects)
         for _ in range(2):
-            expiry.tick()
+            expiry.run(webhook.clock.now)
             assert await held_count() == 0
-            webhook.clock.now += timedelta(hours=1)
+            webhook.clock.now += timedelta(days=1)
         assert (
             docs.store.draft(user_id=webhook.owner, connection_id=second.connection_id)
             is None

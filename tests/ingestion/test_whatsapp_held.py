@@ -258,7 +258,7 @@ async def test_partial_erasure_cannot_assign_and_retry_finishes(rig, monkeypatch
 def test_intake_off_expiry_issues_no_query(monkeypatch):
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
     pool = Mock()
-    HeldFileExpiry(pool, Mock()).tick()
+    HeldFileExpiry(pool, Mock()).run(datetime.now(timezone.utc))
     pool.connection.assert_not_called()
 
 
@@ -311,7 +311,7 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
         monkeypatch.setattr(
             document_worker,
             "HeldFileExpiry",
-            lambda *a, **k: SimpleNamespace(tick=lambda: None),
+            lambda *a, **k: SimpleNamespace(run=lambda now: {}),
         )
         from argus.domain.business.read_budget import READ_BUDGET_REFUSALS
 

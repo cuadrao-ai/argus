@@ -252,8 +252,6 @@ services:
         value: "5"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
         value: "3"
-      - key: CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS
-        value: "3600"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_PROD
@@ -505,8 +503,6 @@ services:
         value: "60"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
         value: "3"
-      - key: CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS
-        value: "3600"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_STG

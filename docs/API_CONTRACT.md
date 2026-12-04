@@ -8156,10 +8156,12 @@ answer 404 `business_document_purged`.
 The database part runs in one transaction and records the purge with the
 stored objects still to erase. The objects are then erased; when Storage fails,
 the record keeps them and the next expiry run finishes the erase. The expiry
-is a step of the documents worker's sweep loop. It runs at most once every
-`CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS` (default 3600; 0 turns it off) with
-extraction on or off. Each run finishes left-over erases, then purges deleted
-documents older than 7 days in batches of 25, at most 500 per run.
+is a step of the documents worker's purge pass, which runs the document purges
+at most once a day, with extraction on or off. The cadence is the default of
+`purge_every_seconds` in `src/argus/domain/ingestion/documents/config.py`.
+`CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS` overrides it, 0 turns the pass off,
+and no hosted file sets it. Each run finishes left-over erases, then purges
+deleted documents older than 7 days in batches of 25, at most 500 per run.
 
 ### Business guide cards
 

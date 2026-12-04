@@ -212,10 +212,11 @@ class DocumentJobSettings(BaseSettings):
         le=300,
         validation_alias=setting_aliases("DOCUMENT_JOBS_DRAIN_SECONDS"),
     )
-    # How often the sweep loop also purges documents past their days in
-    # Eliminados and finishes erases left over. 0 turns the expiry off.
+    # How often the worker's upkeep runs the document purges in one pass:
+    # documents past their days in Eliminados and held WhatsApp files nobody
+    # assigned. This default is the one place the cadence lives. 0 turns both off.
     purge_every_seconds: float = Field(
-        default=3600.0,
+        default=86400.0,
         ge=0,
         le=86400,
         validation_alias=setting_aliases("DOCUMENT_PURGE_EVERY_SECONDS"),

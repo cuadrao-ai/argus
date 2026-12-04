@@ -1182,14 +1182,6 @@
           }
         },
         {
-          "name": "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS",
-          "kind": "plain",
-          "value": "3600",
-          "production": {
-            "value": "3600"
-          }
-        },
-        {
           "name": "CUADRAO_INGESTION_SECRET_KEY",
           "kind": "secret",
           "keep_current": true,

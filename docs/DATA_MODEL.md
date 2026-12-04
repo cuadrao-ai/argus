@@ -3455,8 +3455,8 @@ users SELECT only with `user_id = auth.uid()`. Client writes are revoked.
 The existing account-deletion source step erases the owner's objects before
 auth deletion; the new rows then cascade. No new deletion step is introduced.
 
-The partial `(held_at, id)` index selects live rows for hourly expiry inside
-the existing worker upkeep. `PURGE_AFTER` remains the only retention age.
+The partial `(held_at, id)` index selects live rows for the daily expiry inside
+the worker's purge pass. `PURGE_AFTER` remains the only retention age.
 
 The bell's notice for these files keeps one read mark per person (migration
 `20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`
@@ -3713,7 +3713,7 @@ document or custody copy names it, a prefix with all objects under it.
 The 7-day window is `PURGE_AFTER` in the deletion contract; the marker `at`
 is its one stored fact. Partial indexes `financial_import_events_deleted_idx`
 and `financial_document_extractions_deleted_idx` cover only rows with a
-deletion marker, so the hourly expiry query reads deleted documents only.
+deletion marker, so the daily expiry query reads deleted documents only.
 
 A purge runs in one transaction under the owner lock. It writes the purge row
 first, then deletes the drafts, the draft's own message sources and the upload
