@@ -2,17 +2,20 @@ from dataclasses import replace
 from uuid import UUID
 
 import pytest
+from argus.domain.business.actions.facts import reviewed_amount_facts
 from argus.domain.business.amount_inheritance import inherit_amounts, inheritance_state
 from argus.domain.business.contracts.dgii import PurchaseReview, SalePaymentSplit
 from argus.domain.business.contracts.facts import (
     BusinessFacts,
     FiscalFacts,
     Known,
+    MontosReview,
     Unknown,
 )
 from argus.domain.business.dgii_columns import COLUMNS
 from argus.domain.business.dgii_export import line_values
 from argus.domain.business.dgii_validation import purchase_calculated, record_issues
+from argus.domain.business.month_close import read_fiscal
 from argus.domain.business.purchase_review import (
     apply_payment_split,
     apply_purchase,
@@ -197,3 +200,19 @@ def test_the_606_line_takes_the_net_and_validates(expense_type, column):
     assert record_issues(record, {}, filer_identity="199990013") == []
     columns = [name for name, _ in COLUMNS["606"]]
     assert line_values(record)[columns.index(column)] == "900.00"
+
+
+@pytest.mark.parametrize("subtotal", ["1000", None])
+def test_the_month_counts_the_net_after_discount(subtotal):
+    facts = receipt("1062", "162", subtotal, discount="100")
+    parts = read_fiscal({"business": {"facts": facts.model_dump(mode="json")}}, "DOP", total_minor=106200)
+    assert parts.net_amount_minor == 90000
+
+
+def test_correcting_the_discount_clears_the_difference():
+    misread = receipt("1062", "162", "1000", discount="190")
+    fixed = reviewed_amount_facts(
+        misread, MontosReview(discount={"state": "known", "value": "100"}), (UUID(int=2),), origin="member_set"
+    )
+    assert (fixed.discount.value, fixed.discount.origin) == ("100", "member_set")
+    assert amounts_check(fixed).model_dump() == ADDS_UP
