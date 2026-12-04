@@ -204,7 +204,7 @@ def unreviewed_days(
     if isinstance(store, GrantImportStore):
         from argus.domain.business.actions.captures import awaiting_note_arrivals
 
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             days += [
                 (draft_close_day(None, at), currency or None)
                 for at, currency in awaiting_note_arrivals(tx)

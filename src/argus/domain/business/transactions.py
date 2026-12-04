@@ -58,14 +58,19 @@ def check_lease(
 
 def lock_owner(connection: Connection, owner_id: str, *, read_only: bool = False) -> None:
     """Hold the Business's one owner lock until the transaction ends. Every
-    write of the owner's records takes it, and so does the export that
-    freezes them, so a write and a freeze never interleave. ``read_only``
-    makes the transaction read only in the same statement: no extra round
-    trip, and the setting ends with the transaction, never on the connection."""
+    write of the owner's records takes it alone, and so does the export that
+    freezes them, so no two writes and no write and a freeze interleave.
+    ``read_only`` shares it with other reads and makes the transaction read
+    only in the same statement, so a holder of the shared lock cannot write.
+    A write waits for the reads in flight, and Postgres queues a read asked
+    after a waiting write behind it, so writes do not starve. The setting
+    ends with the transaction, never on the connection."""
 
     connection.execute(
-        "select pg_advisory_xact_lock(hashtextextended(%s, 0))"
-        + (", set_config('transaction_read_only', 'on', true)" if read_only else ""),
+        "select pg_advisory_xact_lock_shared(hashtextextended(%s, 0)),"
+        " set_config('transaction_read_only', 'on', true)"
+        if read_only
+        else "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
         (f"financial_import:{owner_id}",),
     )
 
@@ -104,9 +109,9 @@ def reading(
     authority: BusinessAuthority, context: ActionContext
 ) -> Iterator[ActionTransaction]:
     """A read. In a request that already proved the caller's authority it
-    trusts that proof, as the request's answer already does, and the database
-    refuses any write in it. Elsewhere, and for a grant with an end time, it
-    is a ``transaction``."""
+    trusts that proof, as the request's answer already does, shares the
+    owner lock with other reads, and the database refuses any write in it.
+    Elsewhere, and for a grant with an end time, it is a ``transaction``."""
 
     live = proven(context.actor, context.grant_id)
     if live is None or live.expires:
