@@ -3,6 +3,7 @@ links and the calculated 606 amounts the dossier shows once that same draft is
 saved."""
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from argus.domain.business.contracts.amounts import AmountsPreviewRequest
@@ -58,7 +59,7 @@ def _draft(shown, typed: dict):  # noqa: ANN001, ANN202
 def test_the_preview_shows_the_links_the_saved_draft_shows(actions, drafts):  # noqa: ANN001
     service, context = actions
     links._remembered(service, context, category="09", payment_method="01")
-    draft, shown = links._fresh(service, context)
+    draft, shown = links._fresh(service, context, receipt_kind="goods")
     assert shown.inheritance["goods_amount"].value is not None
 
     for typed, held, put_back in drafts:
@@ -100,7 +101,7 @@ def test_the_preview_shows_the_links_the_saved_draft_shows(actions, drafts):  # 
 def test_the_previewed_links_are_the_owners_own(actions):  # noqa: ANN001
     service, context = actions
     links._remembered(service, context, category="09", payment_method="01")
-    draft, shown = links._fresh(service, context)
+    draft, shown = links._fresh(service, context, receipt_kind="goods")
 
     def preview(typed: dict, held: tuple = (), put_back: tuple = ()):  # noqa: ANN202
         return service.preview_amounts(
@@ -115,8 +116,17 @@ def test_the_previewed_links_are_the_owners_own(actions):  # noqa: ANN001
         ).inheritance
 
     split = preview({"goods_amount": "400.00"}, ("goods_amount",))
-    assert (split["goods_amount"].inherited, split["services_amount"].inherited) == (False, False)
+    assert (split["goods_amount"].inherited, split["services_amount"].inherited) == (False, True)
     assert split["goods_amount"].value == shown.inheritance["goods_amount"].value
+    rest = split["services_amount"]
+    assert (rest.field, Decimal(rest.value) + 400) == (
+        "net_amount_remainder", Decimal(shown.inheritance["goods_amount"].value),
+    )
+
+    both = preview(
+        {"goods_amount": "400.00", "services_amount": "500.00"}, ("goods_amount", "services_amount")
+    )
+    assert (both["goods_amount"].inherited, both["services_amount"].inherited) == (False, False)
 
     back = preview({"services_amount": "600.00"}, ("services_amount",), ("goods_amount",))
     assert (back["goods_amount"].inherited, back["services_amount"].inherited) == (True, True)

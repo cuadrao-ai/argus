@@ -63,6 +63,29 @@ describe("approving sends only the suggestions on screen", () => {
     } finally { await page.close(); }
   });
 
+  test("the suggested side goes with the approval, with the answers on screen or without them", async () => {
+    const side = { value: "goods", source: "reading" } as const;
+    const withSide = (fixture: BusinessDataSource): Partial<BusinessDataSource> => ({
+      dossier: async (draft) => { const dossier = await fixture.dossier(draft); return { ...dossier, declaration_suggestions: { ...dossier.declaration_suggestions, amount_side: side } }; },
+    });
+    const { dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
+    for (const failed of [false, true]) {
+      const sent: unknown[] = [];
+      const page = await mount((fixture) => ({
+        ...withSide(fixture),
+        approveDraft: async (id, version, key, action, options) => { sent.push(options?.suggestions); return fixture.approveDraft(id, version, key, action, { ...options, suggestions: undefined }); },
+        ...(failed ? { dgiiFields: async () => { throw new Error("tax fields unavailable"); } } : {}),
+      }));
+      try {
+        await page.open({ kind: "draft", draftId: dossierFixtureIds.fiscal }, () => Boolean(page.host.querySelector(failed ? '[data-testid="receipt-facts-choices"] [role="alert"]' : '[data-fact="category"] button')));
+        await page.act(async () => button(page.host, "Aceptar").click());
+        await page.wait(() => sent.length === 1);
+        const answers = failed ? {} : { category: { value: "02", source: "last_choice" }, payment_method: { value: "03", source: "last_choice" } };
+        assert.deepEqual(sent, [{ ...answers, amount_side: side }]);
+      } finally { await page.act(async () => page.root.unmount()); }
+    }
+  });
+
   test("a choice the person changed sends no suggestion for it", async () => {
     const sent: unknown[] = [];
     const page = await setup("fiscal", () => undefined, (fixture) => ({

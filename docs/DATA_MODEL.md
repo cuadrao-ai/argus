@@ -4201,6 +4201,11 @@ Montos adds `facts.net_amount`, `facts.legal_tip` and `facts.discount` to the
 existing resolution and immutable revision JSON. These are provenance-bearing
 facts: read subtotal or human net edit, read service charge with tip as an
 absence-only fallback, and the read discount or a person's edit of it.
+`facts.lines` joins them for a receipt whose read printed both goods and
+services: a known fact holding each line's `kind`, `amount` and `itbis_rate`,
+from which Servicios and Bienes split when the receipt reads as mixed. It is
+unknown for every other receipt, and a record saved before it existed reads as
+unknown.
 Gross `facts.amount` and recorded money are unchanged. The existing declaration
 JSON may carry a fiscal ITBIS override. `resolution.business.fiscal_overrides`
 records which fields no longer inherit from their source; null denotes older records
@@ -4480,7 +4485,13 @@ printed issue date. A new read can also retain `payment_form` and
 `expense_type` on the receipt: the DGII Forma de pago (`01` to `07`) and Tipo
 de gasto (`01` to `11`) codes, each null when the reader read none. The
 Business dossier reads them from the batch to suggest a blank 606 answer;
-nothing copies them onto the draft. Payment
+nothing copies them onto the draft. A new read also retains `receipt_kind` on
+the receipt (`goods`, `services`, `mixed` or `unknown`), the reader's kind of
+the whole purchase. The dossier reads it from the batch to suggest the side of
+Servicios and Bienes; a batch saved before it has no key and suggests none.
+The side itself has no column and no key: an approval saves it as the
+declaration's `services_amount` and `goods_amount`, and the last side a person
+typed for an RNC is read from `fiscal_overrides` and those amounts. Payment
 status is evidence only: an unpaid read still projects its purchase, and the
 Business draft keeps the amount unverified. Older saved batches keep their stored
 candidates and are not backfilled or automatically prepared again. Valid observations can project

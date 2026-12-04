@@ -32,8 +32,8 @@ def _last_revision(service, context, draft):  # noqa: ANN001, ANN202
     ("answer", "changed"),
     [
         ({"payment_method": "04"}, {"payment_method"}),
-        # The amount moves to the side its Tipo de gasto names.
-        ({"category": "02"}, {"category", "services_amount"}),
+        # The Tipo de gasto moves no amount.
+        ({"category": "02"}, {"category"}),
     ],
 )
 def test_a_first_fiscal_save_starts_from_the_declaration_the_review_showed(  # noqa: ANN001

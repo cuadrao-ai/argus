@@ -68,10 +68,14 @@ class Declaration(BaseModel):
 ExpenseType = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"]
 PaymentForm = Literal["01", "02", "03", "04", "05", "06", "07"]
 IsrWithholding = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09"]
-#: Servicios y suministros, alquiler, gastos financieros, seguros.
-SERVICE_EXPENSE_TYPES = frozenset({"02", "03", "07", "11"})
-#: The 606 answers a person gives one by one, which the server may suggest.
-SuggestedField = Literal["category", "payment_method"]
+#: Where a purchase's net goes on the 606: Bienes, Servicios, or both by the
+#: receipt's lines.
+AmountSide = Literal["goods", "services", "mixed"]
+#: The 606 answers the server may suggest.
+SuggestedField = Literal["category", "payment_method", "amount_side"]
+#: The suggested answers a declaration saves under their own name. The side
+#: is saved as the amounts it gives.
+SuggestedAnswer = Literal["category", "payment_method"]
 #: Where a suggested 606 answer came from: the last one a person gave for this
 #: RNC in this Business, what the receipt shows, or the AI reading's pick.
 SuggestionSource = Literal["last_choice", "receipt", "reading"]
@@ -91,14 +95,25 @@ class PaymentFormSuggestion(BaseModel):
     source: SuggestionSource
 
 
+class AmountSideSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: AmountSide
+    source: SuggestionSource
+
+
 class DeclarationSuggestions(BaseModel):
     """One suggestion per 606 answer a person gives, under the declaration's
-    own field name. Null where the server has none or the draft has its own."""
+    own field name. Null where the server has none or the draft has its own.
+
+    ``amount_side`` is the side Servicios and Bienes follow while linked. A
+    person answers it by typing an amount, which holds that side apart."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     category: ExpenseTypeSuggestion | None = None
     payment_method: PaymentFormSuggestion | None = None
+    amount_side: AmountSideSuggestion | None = None
 
 
 class PurchaseDeclaration(Declaration):
@@ -124,7 +139,7 @@ class PurchaseDeclaration(Declaration):
     #: change to that answer drops its source; nobody writes one by hand, so
     #: a write's own value (null included) is replaced by the stored one.
     suggestion_sources: Annotated[
-        dict[SuggestedField, SuggestionSource],
+        dict[SuggestedAnswer, SuggestionSource],
         BeforeValidator(lambda value: {} if value is None else value),
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
 

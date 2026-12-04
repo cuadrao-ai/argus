@@ -51,7 +51,10 @@ def test_preview_warns_while_typing_a_net_the_total_cannot_hold_with_itbis_unkno
 def _linked(facts):
     """What an open expense's review reads: remembered answers beside the declaration its facts state."""
 
-    return replace(links.suggested(category="09", payment_method="01"), built=declaration_from_facts(facts, None))
+    return replace(
+        links.suggested(category="09", payment_method="01", amount_side="goods"),
+        built=declaration_from_facts(facts, None),
+    )
 
 
 def _preview(*, typed: dict, held: tuple = (), put_back: tuple = (), overrides: tuple | None = None):
@@ -66,11 +69,12 @@ def _preview(*, typed: dict, held: tuple = (), put_back: tuple = (), overrides: 
 
 
 @pytest.mark.parametrize(("change", "linked"), [
-    ({"typed": {"goods_amount": "400.00"}, "held": ("goods_amount",)}, {"goods_amount": False, "services_amount": False, "paid_on": True, "itbis": True, "id_type": True}),
+    ({"typed": {"goods_amount": "400.00"}, "held": ("goods_amount",)}, {"goods_amount": False, "services_amount": True, "paid_on": True, "itbis": True, "id_type": True}),
+    ({"typed": {"goods_amount": "400.00", "services_amount": "500.00"}, "held": ("goods_amount", "services_amount")}, {"goods_amount": False, "services_amount": False}),
     ({"typed": {"services_amount": "600.00"}, "held": ("services_amount",), "put_back": ("goods_amount",)}, {"goods_amount": True, "services_amount": True}),
     ({"typed": {}, "put_back": ("services_amount",), "overrides": ("goods_amount", "services_amount")}, {"goods_amount": True, "services_amount": True}),
     ({"typed": {"paid_on": links.DAY.replace(day=20)}, "held": ("paid_on",)}, {"paid_on": False, "goods_amount": True, "services_amount": True}),
-], ids=["one side typed", "one side restored beside the other typed", "a saved split restored", "fecha pago typed"])
+], ids=["one side typed", "both sides typed", "one side restored beside the other typed", "a saved split restored", "fecha pago typed"])
 def test_preview_links_follow_the_drafts_overrides_and_restores(change, linked):
     previewed = _preview(**change)
     assert {name: previewed[name].inherited for name in linked} == linked
@@ -121,3 +125,8 @@ def test_preview_of_amounts_alone_shows_the_links_follow_the_typed_amount():
         linked,
     )
     assert (result.inheritance["itbis"].value, result.inheritance["itbis"].inherited) == ("200", True)
+
+
+def test_preview_shows_the_other_side_as_the_rest_of_the_net_while_one_is_typed():
+    services = _preview(typed={"goods_amount": "400.00"}, held=("goods_amount",))["services_amount"]
+    assert (services.field, services.value, services.inherited) == ("net_amount_remainder", "600.00", True)

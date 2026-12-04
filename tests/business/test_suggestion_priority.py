@@ -1,6 +1,6 @@
 """Each 606 answer the server suggests names its best source: the receipt
 before the last choice for Forma de pago, the last choice before the reader's
-pick for Tipo de gasto."""
+pick for Tipo de gasto and for the side of Servicios and Bienes."""
 
 import pytest
 from argus.domain.business.actions.dossier import best_suggestion
@@ -17,6 +17,11 @@ from argus.domain.business.actions.dossier import best_suggestion
         ("category", "03", "02", {"value": "02", "source": "last_choice"}),
         ("category", None, "02", {"value": "02", "source": "last_choice"}),
         ("category", None, None, None),
+        ("amount_side", "services", None, {"value": "services", "source": "reading"}),
+        ("amount_side", "services", "goods", {"value": "goods", "source": "last_choice"}),
+        ("amount_side", "mixed", "goods", {"value": "goods", "source": "last_choice"}),
+        ("amount_side", None, "goods", {"value": "goods", "source": "last_choice"}),
+        ("amount_side", None, None, None),
     ],
 )
 def test_each_answer_takes_its_best_source(field, read, remembered, offered):

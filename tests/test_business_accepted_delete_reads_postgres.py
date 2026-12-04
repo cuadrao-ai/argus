@@ -24,7 +24,7 @@ pytestmark = _local_supabase
 
 def _record(world, kind, ncf):
     if kind == "expense":
-        draft, _ = _recorded(world, kind, ncf)
+        draft, _ = _recorded(world, kind, ncf, **approvals.SIDE)
         _declare(world, draft, category="02", payment_method="01")
     else:
         draft, _ = _recorded(

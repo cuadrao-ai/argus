@@ -35,7 +35,9 @@ NCF = "B0100000071"
 @pytest.fixture
 def purchase(world):
     _fiscal_profile(world)
-    draft, _ = _recorded(world, "expense", NCF, category="02", payment_method="01")
+    draft, _ = _recorded(
+        world, "expense", NCF, category="02", payment_method="01", **approvals.SIDE
+    )
     return draft, _get(world, f"/business/drafts/{draft}/dossier").json()
 
 

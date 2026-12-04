@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2] / "tests/document_extraction_fixtures"
 DISCOUNT_ROOT = Path(__file__).resolve().parents[2] / "tests/fixtures/receipt-discount"
+LINES_ROOT = Path(__file__).resolve().parents[2] / "tests/fixtures/receipt-lines"
 
 
 def write_pdf(path: Path, pages: list[list[str]]) -> None:
@@ -69,10 +70,20 @@ def render_lines(lines: list[str]) -> Image.Image:
     return image
 
 
-def generate_discount(output: Path) -> None:
+def generate_rendered(root: Path, output: Path) -> None:
+    """Render the one-page receipts ``root`` lists in its synthetic source."""
+
     output.mkdir(parents=True, exist_ok=True)
-    for sample in json.loads((DISCOUNT_ROOT / "synthetic-source.json").read_text()):
+    for sample in json.loads((root / "synthetic-source.json").read_text()):
         render_lines(sample["pages"][0]).save(output / sample["file"])
+
+
+def generate_discount(output: Path) -> None:
+    generate_rendered(DISCOUNT_ROOT, output)
+
+
+def generate_lines(output: Path) -> None:
+    generate_rendered(LINES_ROOT, output)
 
 
 def generate(output: Path) -> None:
@@ -111,8 +122,15 @@ if __name__ == "__main__":
         action="store_true",
         help="Render the discount receipts for the live measurement instead.",
     )
+    parser.add_argument(
+        "--lines",
+        action="store_true",
+        help="Render the goods-and-services receipts for the live measurement instead.",
+    )
     args = parser.parse_args()
     if args.discount:
         generate_discount(args.output if args.output != ROOT else DISCOUNT_ROOT)
+    elif args.lines:
+        generate_lines(args.output if args.output != ROOT else LINES_ROOT)
     else:
         generate(args.output)

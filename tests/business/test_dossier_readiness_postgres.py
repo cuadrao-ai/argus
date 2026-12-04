@@ -48,10 +48,13 @@ def test_the_dossier_reports_the_same_missing_data_as_registros(actions) -> None
         assert opened["reasons"] == reason_fields(opened["listo_gaps"])
         view = approved(service, context, draft, version)
         drafts.append(draft)
-    assert declared(service, context, draft, view.version, category="02").outcome == "applied"
+    answered = declared(
+        service, context, draft, view.version, category="02", services_amount="1000.00"
+    )
+    assert answered.outcome == "applied"
     rows = read_report(service.authority, context, ReportRequest()).items
     by_draft = {row.draft_id: list(row.missing) for row in rows}
-    assert "expense_type_missing" in by_draft[str(drafts[0])]
+    assert {"expense_type_missing", "billed_amount_zero"} <= set(by_draft[str(drafts[0])])
     assert by_draft[str(drafts[1])] == []
     for draft in drafts:
         dossier = service.dossier(context, draft).model_dump(mode="json")

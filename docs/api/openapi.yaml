@@ -10275,9 +10275,10 @@ paths:
         buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
         `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
         the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
-        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
-        the existing resume pass can queue it on the next Santo Domingo day while intake is
-        ready.
+        none. `receipt_kind` (`goods`, `services`, `mixed` or `unknown`) is the reader's kind
+        of the whole purchase. A held WhatsApp draft refused by its daily cap stays saved
+        with `error_code=whatsapp_held_read_budget_day`; the existing resume pass can queue
+        it on the next Santo Domingo day while intake is ready.
       parameters:
       - name: connection_id
         in: path
@@ -15976,6 +15977,25 @@ components:
       - goals
       - pools
       - replayed
+    AmountSideSuggestion:
+      properties:
+        value:
+          type: string
+          enum:
+          - goods
+          - services
+          - mixed
+        source:
+          type: string
+          enum:
+          - last_choice
+          - receipt
+          - reading
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - source
     AmountsCheck:
       properties:
         state:
@@ -18417,6 +18437,12 @@ components:
             state: unknown
             verified: false
             source_ids: []
+        lines:
+          $ref: '#/components/schemas/Fact_tuple_ReceiptLine__________'
+          default:
+            state: unknown
+            verified: false
+            source_ids: []
         currency:
           $ref: '#/components/schemas/Fact_Annotated_str__StringConstraints__'
           default:
@@ -20726,11 +20752,20 @@ components:
           anyOf:
           - $ref: '#/components/schemas/PaymentFormSuggestion'
           - type: 'null'
+        amount_side:
+          anyOf:
+          - $ref: '#/components/schemas/AmountSideSuggestion'
+          - type: 'null'
       additionalProperties: false
       type: object
       description: 'One suggestion per 606 answer a person gives, under the declaration''s
 
-        own field name. Null where the server has none or the draft has its own.'
+        own field name. Null where the server has none or the draft has its own.
+
+
+        ``amount_side`` is the side Servicios and Bienes follow while linked. A
+
+        person answers it by typing an amount, which holds that side apart.'
     DefaultAppearance:
       properties:
         kind:
@@ -22826,6 +22861,17 @@ components:
         propertyName: state
         mapping:
           known: '#/components/schemas/Known_str_'
+          owner_does_not_know: '#/components/schemas/OwnerDoesNotKnow'
+          unknown: '#/components/schemas/Unknown'
+    Fact_tuple_ReceiptLine__________:
+      oneOf:
+      - $ref: '#/components/schemas/Known_tuple_ReceiptLine__________'
+      - $ref: '#/components/schemas/Unknown'
+      - $ref: '#/components/schemas/OwnerDoesNotKnow'
+      discriminator:
+        propertyName: state
+        mapping:
+          known: '#/components/schemas/Known_tuple_ReceiptLine__________'
           owner_does_not_know: '#/components/schemas/OwnerDoesNotKnow'
           unknown: '#/components/schemas/Unknown'
     FeedbackRequest:
@@ -24977,6 +25023,8 @@ components:
           - occurred_on
           - rnc
           - original_ncf
+          - receipt_lines
+          - net_amount_remainder
         value:
           anyOf:
           - type: string
@@ -25956,6 +26004,39 @@ components:
           default: known
         value:
           type: string
+        origin:
+          type: string
+          enum:
+          - extracted
+          - qr_decoded
+          - owner_stated
+          - member_set
+          - matched
+          - default
+        verified:
+          type: boolean
+          default: false
+        source_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - origin
+      - source_ids
+    Known_tuple_ReceiptLine__________:
+      properties:
+        state:
+          type: string
+          const: known
+          default: known
+        value:
+          items:
+            $ref: '#/components/schemas/ReceiptLine'
+          type: array
         origin:
           type: string
           enum:
@@ -30296,6 +30377,31 @@ components:
       required:
       - max_bytes
       - media_types
+    ReceiptLine:
+      properties:
+        kind:
+          type: string
+          enum:
+          - good
+          - service
+        amount:
+          type: string
+          maxLength: 40
+          pattern: ^(?:0|[1-9]\d*)(?:\.\d+)?$
+        itbis_rate:
+          anyOf:
+          - type: string
+            enum:
+            - '18'
+            - '16'
+            - exento
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - amount
+      description: One printed line of a receipt, as the read left it.
     ReceiptPage:
       properties:
         items:

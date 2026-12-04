@@ -653,6 +653,7 @@ def test_purchase_review_save_applies_payment_withholding_and_the_base(actions):
                 itbis_withheld="18.40",
                 income_withholding_type="02",
                 income_withheld="10.15",
+                goods_amount="996.90",
             ),
         ),
         str(uuid4()),

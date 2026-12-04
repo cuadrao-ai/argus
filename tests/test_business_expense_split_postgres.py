@@ -1,7 +1,8 @@
-"""Over the actions service on Postgres: the services or goods amount a Tipo de
-gasto pick worked out moves with every later change to what it was worked out
-from, in either order, so the 606 line agrees with the total. An amount a
-person typed never moves, and a real conflict still holds the line."""
+"""Over the actions service on Postgres: the services or goods amount the
+suggested side worked out moves with every later change to what it was worked
+out from, in either order, so the 606 line agrees with the total. The Tipo de
+gasto moves nothing. An amount a person typed never moves, and a real conflict
+still holds the line."""
 
 from __future__ import annotations
 
@@ -114,12 +115,16 @@ class Draft:
         return view.dgii.services_amount, view.dgii.goods_amount
 
 
-def drafted(service, context, ncf="B0100000061", **money) -> Draft:  # noqa: ANN001, ANN003
+def drafted(service, context, ncf="B0100000061", *, side: str | None = "goods", **money) -> Draft:  # noqa: ANN001, ANN003
     """A reviewed draft, 300.00 DOP and ITBIS 0.00 unless told otherwise, on a
-    business account, with a blank declaration."""
+    business account, with a blank declaration. ``side`` is the side a person
+    last typed for its supplier on an earlier, still open receipt: the one
+    source of a side a typed purchase has. None leaves it with no source."""
 
     set_profile(service.authority, context, dgii.filer_change(FILER), "rnc")
     funding = records.account_funding(dgii.cash_account(service, context))
+    if side is not None:
+        records.remembered_side(service, context, funding, side, "B0100000060")
     draft_id, _ = records.captured(
         service,
         context,
@@ -148,6 +153,8 @@ class Case:
     #: The 606 line's services and goods amounts and its ITBIS; None when held.
     line: tuple[str, str, str] | None
     issues: tuple[tuple[str, str], ...] = ()
+    #: The side last typed for the supplier.
+    side: str = "goods"
 
 
 def step(name: str, *args: object, **kwargs: object) -> Callable[[Draft], None]:
@@ -155,9 +162,10 @@ def step(name: str, *args: object, **kwargs: object) -> Callable[[Draft], None]:
 
 
 CASES = {
-    "services_pick_then_total_and_itbis": Case(
-        (step("pick", "02"), step("total", "700.00"), step("itbis", "100.00")),
+    "services_then_total_and_itbis": Case(
+        (step("pick", "09"), step("total", "700.00"), step("itbis", "100.00")),
         ("600.00", "", "100.00"),
+        side="services",
     ),
     "goods_pick_then_total_and_itbis": Case(
         (step("pick", "09"), step("total", "700.00"), step("itbis", "100.00")),
@@ -178,10 +186,11 @@ CASES = {
     "itbis_changed_back": Case(
         (step("pick", "02"), step("itbis", "50.00"), step("itbis", "0.00")),
         ("300.00", "", "0.00"),
+        side="services",
     ),
-    "tipo_changed_moves_the_side": Case(
+    "tipo_changed_keeps_the_side": Case(
         (step("pick", "09"), step("pick", "02")),
-        ("300.00", "", "0.00"),
+        ("", "300.00", "0.00"),
     ),
     "tipo_changed_back": Case(
         (step("pick", "09"), step("pick", "02"), step("pick", "09")),
@@ -212,6 +221,7 @@ CASES = {
     "tip_written_after_the_pick": Case(
         (step("pick", "02"), step("tip", "20.00")),
         ("280.00", "", "0.00"),
+        side="services",
     ),
     "mixed_split_a_person_typed_agrees": Case(
         (
@@ -231,7 +241,15 @@ CASES = {
     ),
     "a_typed_amount_the_rule_would_also_give_stays": Case(
         (
-            step("typed", goods_amount="300.00"),
+            step("settled", goods_amount="300.00"),
+            step("pick", "09"),
+            step("total", "700.00"),
+        ),
+        ("400.00", "300.00", "0.00"),
+    ),
+    "both_typed_amounts_stay_against_a_corrected_total": Case(
+        (
+            step("settled", services_amount="0.00", goods_amount="300.00"),
             step("pick", "09"),
             step("total", "700.00"),
         ),
@@ -258,7 +276,7 @@ CASES = {
 def test_the_606_line_after_each_order_of_edits(actions, name):  # noqa: ANN001
     service, context, _ = actions
     case = CASES[name]
-    draft = drafted(service, context)
+    draft = drafted(service, context, side=case.side)
     for edit in case.steps:
         edit(draft)
     draft.settled(payment_method="01")
@@ -295,7 +313,7 @@ def test_an_amount_edit_on_an_approved_record_updates_the_606_line(actions):  # 
 
 def test_a_606_write_on_an_approved_record_still_moves_the_amount(actions):  # noqa: ANN001
     service, context, _ = actions
-    draft = drafted(service, context)
+    draft = drafted(service, context, side="services")
     draft.pick("02")
     draft.settled(payment_method="01")
     records.approved(service, context, draft.id, draft.view.version)
@@ -333,22 +351,32 @@ def test_a_replay_of_the_same_key_moves_nothing(actions):  # noqa: ANN001
     assert draft.split == (None, "600.00")
 
 
-def test_a_pick_before_the_total_fills_when_a_person_gives_it(actions):  # noqa: ANN001
+def test_a_side_before_the_total_fills_when_a_person_gives_it(actions):  # noqa: ANN001
     service, context, _ = actions
-    set_profile(service.authority, context, dgii.filer_change(FILER), "rnc")
-    capture = service.capture(context, CaptureNote(text="PRÁCTICA compra"), str(uuid4()))
-    draft = Draft(service, context, capture.draft_id)
-    draft.pick("09")
+    draft = drafted(service, context)
+    draft.fact("amount", state="owner_does_not_know")
     assert draft.split == (None, None)
 
     draft.total("700.00")
     assert draft.split == (None, "700.00")
 
-    draft.fact("amount", state="owner_does_not_know")
+
+@pytest.mark.parametrize("category", ["09", "02"])
+def test_a_tipo_de_gasto_with_no_side_source_fills_nothing(actions, category):  # noqa: ANN001
+    service, context, _ = actions
+    draft = drafted(service, context, side=None)
+
+    draft.pick(category)
+    draft.total("700.00")
+
     assert draft.split == (None, None)
+    draft.settled(payment_method="01")
+    row, issues = closed(draft)
+    assert row is None
+    assert ("fiscal_billed_amount_must_be_positive", "billed_amount") in issues
 
 
-def test_a_pick_before_the_read_fills_when_the_read_gives_the_total(prepared):  # noqa: ANN001
+def test_a_tipo_de_gasto_picked_before_a_read_with_no_kind_fills_nothing(prepared):  # noqa: ANN001
     service, context, *_ = prepared
     capture = service.capture(context, CaptureNote(text="PRÁCTICA compra"), str(uuid4()))
     draft = Draft(service, context, capture.draft_id)
@@ -359,19 +387,21 @@ def test_a_pick_before_the_read_fills_when_the_read_gives_the_total(prepared):  
     read = reading.finish(prepared)
 
     assert read.outcome == "applied", read
-    assert draft.split == (None, "250.50")
+    assert draft.view.facts.amount.value == "250.5"
+    assert draft.split == (None, None)
 
 
-def test_a_pick_taken_back_empties_the_amount_and_a_new_pick_refills_it(actions):  # noqa: ANN001
+def test_the_tipo_de_gasto_never_moves_the_amount(actions):  # noqa: ANN001
     service, context, _ = actions
     draft = drafted(service, context)
     draft.pick("09")
+    assert draft.split == (None, "300.00")
 
     draft.pick(None)
-    assert draft.split == (None, None)
+    assert draft.split == (None, "300.00")
 
     draft.pick("02")
-    assert draft.split == ("300.00", None)
+    assert draft.split == (None, "300.00")
 
 
 def test_a_person_clears_the_amount_and_it_stays_clear_until_restore(actions):  # noqa: ANN001
@@ -406,4 +436,5 @@ def test_a_retyped_draft_forgets_the_amount_was_worked_out(actions):  # noqa: AN
     draft.settled(category="09", goods_amount="300.00")
     draft.total("700.00")
 
-    assert draft.split == (None, "300.00")
+    # The typed side stays the person's; the other side is the rest of the net.
+    assert draft.split == ("400.00", "300.00")

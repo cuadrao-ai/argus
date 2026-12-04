@@ -22,7 +22,13 @@ from tests.business.test_fiscal_links import DAY, read, suggested
 
 FORMS = ("01", "02", "03", "04", "05", "06", "07")
 #: Each suggestion differs from every account's Forma de pago, and pays later.
-SUGGESTIONS = ({}, {"category": "09"}, {"payment_method": "04"}, {"category": "09", "payment_method": "04"})
+SUGGESTIONS = (
+    {},
+    {"category": "09"},
+    {"payment_method": "04"},
+    {"amount_side": "goods"},
+    {"category": "09", "payment_method": "04", "amount_side": "goods"},
+)
 ACCOUNTS = (None, "cash", "checking", "credit_card")
 ACCOUNT_FORM = {None: None, "cash": "01", "checking": "02", "credit_card": "03"}
 FACTS = read()
@@ -113,7 +119,7 @@ def test_a_review_shows_each_answer_from_its_first_source(shape):
     assert shown.paid_on == (
         DAY if "paid_on" not in cleared and shape.resolved_form in PAID_AT_PURCHASE else None
     )
-    assert shown.goods_amount == ("1000.00" if "category" in offered else None)
+    assert shown.goods_amount == ("1000.00" if "amount_side" in offered else None)
     assert shown.itbis == "180.00"
 
 
@@ -127,7 +133,12 @@ def test_an_approval_saves_the_line_shown_with_each_suggestion_taken(shape):
         "category": offered.get("category"),
         "payment_method": shape.resolved_form,
     }
-    taken = {name for name in offered if getattr(shape.stored, name, None) is None}
+    # The side is saved as its amount; it has no answer or source of its own.
+    taken = {
+        name
+        for name in offered
+        if name != "amount_side" and getattr(shape.stored, name, None) is None
+    }
     assert approved.suggestion_sources == dict.fromkeys(taken, "last_choice")
 
 

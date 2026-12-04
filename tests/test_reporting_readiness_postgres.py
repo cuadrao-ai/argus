@@ -64,7 +64,8 @@ def readiness_records(actions):
             version = edited.version
         view = approved(service, context, draft, version)
         result = declared(
-            service, context, draft, view.version, category="02", payment_method="01"
+            service, context, draft, view.version,
+            category="02", payment_method="01", services_amount="1000.00",
         )
         assert result.outcome == "applied", result
         purchased.append((draft, view.approval_result.activity_id))
