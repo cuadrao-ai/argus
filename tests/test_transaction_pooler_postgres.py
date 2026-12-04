@@ -4,7 +4,8 @@ defaults break.
 Two clients take turns, so each statement lands on a server connection the
 other client used: a prepared statement is then missing or already there.
 Runs only with ``CUADRAO_DISPOSABLE_POOLER_URL``: a throwaway local pooler in
-transaction mode, such as the local stack's ``[db.pooler]``. Never a hosted one.
+transaction mode, never a hosted one. CI's database job starts the local stack
+with ``SUPABASE_DB_POOLER_ENABLED=true`` and sets it, so the gate runs these.
 """
 
 from __future__ import annotations

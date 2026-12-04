@@ -747,7 +747,7 @@ def test_an_admin_row_repairs_the_profile_once(
     world: _World,
     key: SigningKey,
     through_postgrest: SimpleNamespace,
-    statements: Counter[str],
+    round_trips: Counter[str],
 ) -> None:
     person = world.person(allowlist="admin", admin=False)
     token = key.sign(sub=str(person), session_id=str(world.session(person)))
@@ -762,10 +762,10 @@ def test_an_admin_row_repairs_the_profile_once(
     assert through_postgrest.postgrest["PATCH"] == 1
 
     through_postgrest.postgrest.clear()
-    statements.clear()
+    round_trips.clear()
     second = client.get("/api/v1/auth/session", headers=headers)
 
     assert second.status_code == 200, second.text
     assert second.json()["user"]["is_admin"] is True
     assert through_postgrest.postgrest == Counter()
-    assert statements == Counter(sql=1)
+    assert round_trips == Counter(database=1)
