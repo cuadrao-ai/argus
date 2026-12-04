@@ -106,7 +106,12 @@ def recorded(world, ncf):  # noqa: ANN001, ANN201, F811
     )
     assert approved.status_code == 200, approved.text
     done = write(
-        world, draft, approved.json()["version"], category="02", payment_method="01"
+        world,
+        draft,
+        approved.json()["version"],
+        category="02",
+        payment_method="01",
+        services_amount="1000.00",
     )
     assert done.status_code == 200, done.text
     return draft, done.json()["version"]

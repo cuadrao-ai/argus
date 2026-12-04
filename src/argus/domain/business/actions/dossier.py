@@ -15,7 +15,7 @@ from argus.domain.business.actions.duplicate_comparison import (
     duplicate_revisions,
 )
 from argus.domain.business.actions.facts import facts_of
-from argus.domain.business.actions.fiscal import last_choice, repeated_comprobantes
+from argus.domain.business.actions.fiscal import last_choices, repeated_comprobantes
 from argus.domain.business.actions.marks import draft_marks, fiscal_inclusion_available
 from argus.domain.business.actions.refunds import refund_candidates
 from argus.domain.business.amount_inheritance import (
@@ -551,11 +551,10 @@ def offered_suggestions(
         field for field in get_args(SuggestedField) if _takes_suggestion(purchase, field)
     )
     read = _read_answers(tx, draft_id)
+    remembered = last_choices(tx, draft_id, blank)
     return DeclarationSuggestions.model_validate(
         {
-            field: best_suggestion(
-                field, read.get(field), lambda field=field: last_choice(tx, draft_id, field)
-            )
+            field: best_suggestion(field, read.get(field), lambda field=field: remembered.get(field))
             for field in blank
         }
     )

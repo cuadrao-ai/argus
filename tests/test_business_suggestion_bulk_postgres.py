@@ -38,6 +38,7 @@ def test_a_list_approval_fills_blank_answers_and_keeps_a_typed_one(rig) -> None:
         rig, listos._named(rig, receipt), {"purchase": {"payment_method": "01"}}
     )
     assert typed["declaration_suggestions"] == {
+        "amount_side": None,
         "category": {"value": "02", "source": "last_choice"},
         "payment_method": None,
     }
@@ -48,6 +49,7 @@ def test_a_list_approval_fills_blank_answers_and_keeps_a_typed_one(rig) -> None:
     approved = _dossier(rig, item)
     assert _saved(approved) == ("02", "01", {"category": "last_choice"})
     assert approved["declaration_suggestions"] == {
+        "amount_side": None,
         "category": None,
         "payment_method": None,
     }

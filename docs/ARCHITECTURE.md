@@ -843,7 +843,7 @@ Each fact has one owner:
 | Fact | Owner |
 | --- | --- |
 | The reader's kind of the receipt (`goods`, `services`, `mixed`, `unknown`) | `ReceiptDetails.receipt_kind` in the stored read |
-| The side a person last typed for a supplier | `last_choice` in `actions/fiscal.py`, from `fiscal_overrides` and the saved amounts |
+| The side a person last typed for a supplier | `last_choices` in `actions/fiscal.py`, from `fiscal_overrides` and the saved amounts |
 | The suggested side and its source order (`last_choice`, then `reading`) | `best_suggestion` and `_SUGGESTION_SOURCES` in `actions/dossier.py`, shown as `declaration_suggestions.amount_side` |
 | The side a record follows | `_followed_side` in `amount_inheritance.py`: the suggestion on an open review, the saved amounts from the approval on |
 | Servicios and Bienes for a side | `purchase_review.side_amounts` |

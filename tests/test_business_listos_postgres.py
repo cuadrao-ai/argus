@@ -452,6 +452,7 @@ def test_a_record_with_no_comprobante_says_so_and_takes_no_606(  # noqa: ANN201
     assert _counts(rig) == (0, 1)
     assert dossier["declaration_editable"] is False
     assert dossier["declaration_suggestions"] == {
+        "amount_side": None,
         "category": None,
         "payment_method": None,
     }

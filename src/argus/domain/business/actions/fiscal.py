@@ -117,36 +117,47 @@ _LAST_CHOICE: dict[SuggestedField, tuple[str, tuple[str, ...]]] = {
 }
 
 
-def last_choice(tx, draft_id, field: SuggestedField) -> str | None:
-    """The answer a person last gave for this draft's RNC in this Business.
-    The only reader of that memory. Nothing stores it: it reaches the 606 only
-    when a person writes it on the draft, or for the side when an approval
-    saves the amounts it gives."""
+def last_choices(
+    tx, draft_id, fields: Sequence[SuggestedField]
+) -> dict[SuggestedField, str]:
+    """The answer a person last gave for this draft's RNC in this Business,
+    for each of ``fields`` that has one, in one statement. The only reader of
+    that memory. Nothing stores it: it reaches the 606 only when a person
+    writes it on the draft, or for the side when an approval saves the amounts
+    it gives."""
 
-    value, dated_by = _LAST_CHOICE[field]
-    changed = " or ".join(
-        f"(r.after_dgii->>'{name}') is distinct from (r.before_dgii->>'{name}')"
-        for name in dated_by
-    )
+    if not fields:
+        return {}
+
+    def newest(field: SuggestedField) -> str:
+        value, dated_by = _LAST_CHOICE[field]
+        changed = " or ".join(
+            f"(r.after_dgii->>'{name}') is distinct from (r.before_dgii->>'{name}')"
+            for name in dated_by
+        )
+        return (
+            f"(select '{field}' as field,{value} as value"
+            " from public.financial_import_events me"
+            " join public.financial_import_events other"
+            " on other.owner_space_id=me.owner_space_id and other.business_rnc=me.business_rnc"
+            " left join lateral ("
+            "   select r.created_at as chosen_at from public.business_draft_revisions r"
+            "   where r.space_id=other.owner_space_id and r.draft_id=other.id"
+            f"   and ({changed})"
+            "   order by r.version desc limit 1"
+            " ) choice on true"
+            " where me.id=%s and me.owner_space_id=%s and other.id<>me.id"
+            " and other.state in ('open','accepting','accepted')"
+            f" and {_DGII}->>'form'='606'"
+            f" and {value} is not null"
+            " order by choice.chosen_at desc nulls last,other.id limit 1)"
+        )
+
     rows = tx.rows(
-        f"select {value} as value"
-        " from public.financial_import_events me"
-        " join public.financial_import_events other"
-        " on other.owner_space_id=me.owner_space_id and other.business_rnc=me.business_rnc"
-        " left join lateral ("
-        "   select r.created_at as chosen_at from public.business_draft_revisions r"
-        "   where r.space_id=other.owner_space_id and r.draft_id=other.id"
-        f"   and ({changed})"
-        "   order by r.version desc limit 1"
-        " ) choice on true"
-        " where me.id=%s and me.owner_space_id=%s and other.id<>me.id"
-        " and other.state in ('open','accepting','accepted')"
-        f" and {_DGII}->>'form'='606'"
-        f" and {value} is not null"
-        " order by choice.chosen_at desc nulls last,other.id limit 1",
-        (draft_id, tx.context.actor.space_id),
+        " union all ".join(newest(field) for field in fields),
+        (draft_id, tx.context.actor.space_id) * len(fields),
     )
-    return rows[0]["value"] if rows else None
+    return {row["field"]: row["value"] for row in rows}
 
 
 # The database's copy of the rules below: one accepting or accepted sale per

@@ -9,6 +9,7 @@ import pytest
 
 from tests.test_business_approve_unpaid_postgres import (
     BUYER_OR_SUPPLIER,
+    SIDE,
     _declaration,
     _get,
     _recorded,
@@ -87,7 +88,7 @@ def test_an_accepted_sale_counts_its_two_missing_until_they_are_filled(world) ->
 
 
 def test_an_accepted_purchase_still_counts_its_two_missing(world) -> None:  # noqa: ANN001
-    _recorded(world, "expense", "B0100000032")
+    _recorded(world, "expense", "B0100000032", **SIDE)
 
     assert _standing(world, "purchase") == (
         (False, ("expense_type_missing", "payment_method_missing")),

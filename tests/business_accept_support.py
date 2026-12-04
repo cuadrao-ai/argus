@@ -94,7 +94,13 @@ def accept(client, url: str, *, json: dict, headers: dict):  # noqa: ANN001, ANN
         side = _side(shown) if json.get("action") == "record_expense" else {}
         _NAMED.setdefault(request, (shown.get("listo_gaps"), side))
     gaps, side = _NAMED[request]
-    body = {**json, **side, **({"accept_gaps": gaps} if gaps else {})}
+    # The side joins the suggestions the caller already sends back.
+    sent = {**side.get("suggestions", {}), **(json.get("suggestions") or {})}
+    body = {
+        **json,
+        **({"suggestions": sent} if sent else {}),
+        **({"accept_gaps": gaps} if gaps else {}),
+    }
     return client.post(url, json=body, headers=headers)
 
 
