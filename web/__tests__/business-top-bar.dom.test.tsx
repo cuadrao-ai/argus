@@ -146,9 +146,11 @@ describe("the Business top bar on a desktop", () => {
   });
 
   for (const status of [429, 503]) {
-    test(`session recovery stops a ${status} upload retry and the file behind it`, async () => {
+    test(`session recovery stops every lane's ${status} upload retry and the files behind them`, async () => {
       const { observeBrowserAuth } = await import("@/lib/browser-auth-generation");
       const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+      const { UPLOAD_LANES } = await import("@/components/business-app/receipt-upload-queue");
+      const inFlight = Array.from({ length: UPLOAD_LANES }, (_, lane) => `lane-${lane}.jpg`);
       observeBrowserAuth("test-upload-owner");
       const [receipt] = await createFixtureBusinessDataSource().receipts("inbox");
       const reply = Promise.withResolvers<typeof receipt>();
@@ -161,7 +163,7 @@ describe("the Business top bar on a desktop", () => {
           ensureSpace: async () => ({ id: "fixture-space", name: "Mi negocio" }),
           uploadReceipt: async (file) => {
             sent.push(file.name);
-            return sent.length === 1 ? reply.promise : receipt;
+            return sent.length <= UPLOAD_LANES ? reply.promise : receipt;
           },
         } });
         await page.ready();
@@ -173,19 +175,19 @@ describe("the Business top bar on a desktop", () => {
         const input = picker();
         assert.ok(input);
         const transfer = new DataTransfer();
-        for (const name of ["first.jpg", "waiting.jpg"]) transfer.items.add(new File([name], name, { type: "image/jpeg" }));
+        for (const name of [...inFlight, "waiting-0.jpg", "waiting-1.jpg"]) transfer.items.add(new File([name], name, { type: "image/jpeg" }));
         await page.act(async () => {
           input.files = transfer.files;
           input.dispatchEvent(new Event("change", { bubbles: true }));
         });
-        assert.deepEqual(sent, ["first.jpg"]);
+        assert.deepEqual(sent, inFlight, "every lane is sending and two files wait behind them");
         await page.act(async () => { reply.reject(Object.assign(new Error("try again"), { status, retryAfterMs: 250 })); });
 
         observeBrowserAuth(null);
         await page.unmount();
         observeBrowserAuth("test-upload-owner");
         await new Promise((resolve) => setTimeout(resolve, status === 429 ? 300 : 2_100));
-        assert.deepEqual(sent, ["first.jpg"]);
+        assert.deepEqual(sent, inFlight, "no lane sent its retry and no waiting file was sent");
       } finally {
         await page?.unmount();
         observeBrowserAuth(null);
