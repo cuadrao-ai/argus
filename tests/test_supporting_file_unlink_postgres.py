@@ -122,7 +122,7 @@ def _paths(service, receipt_id) -> list[str]:
 
 
 def _expiry(service, objects) -> DocumentExpiry:
-    return DocumentExpiry(service.authority.pool, objects, every=timedelta(hours=1))
+    return DocumentExpiry(service.authority.pool, objects)
 
 
 def test_unlink_takes_the_file_off_the_record_and_history_names_it(actions, documents):

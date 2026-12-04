@@ -813,7 +813,6 @@
   "tests/test_research_ledger_migration.py": 0.002542,
   "tests/test_research_ledger_postgres.py": 0.000591,
   "tests/test_research_spine_cleanup.py": 0.002955,
-  "tests/test_resume_account_deletions.py": 0.012195,
   "tests/test_retention_purge_contract_postgres.py": 0.000834,
   "tests/test_retention_purges_are_wired.py": 0.016889,
   "tests/test_retired_runtime_residue.py": 6.111699,

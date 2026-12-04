@@ -258,7 +258,7 @@ async def test_partial_erasure_cannot_assign_and_retry_finishes(rig, monkeypatch
 def test_intake_off_expiry_issues_no_query(monkeypatch):
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
     pool = Mock()
-    HeldFileExpiry(pool, Mock()).tick()
+    HeldFileExpiry(pool, Mock()).run(datetime.now(timezone.utc))
     pool.connection.assert_not_called()
 
 
@@ -306,12 +306,13 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
         document_worker, "TimedConnectionPool", lambda *a, **k: nullcontext(pool)
     )
     monkeypatch.setattr(document_worker, "storage_source_objects", InMemorySourceObjects)
+    monkeypatch.setattr(document_worker, "service_role_client", Mock)
     monkeypatch.setattr(document_job, "_clock", clock.now)
     if before:
         monkeypatch.setattr(
             document_worker,
             "HeldFileExpiry",
-            lambda *a, **k: SimpleNamespace(tick=lambda: None),
+            lambda *a, **k: SimpleNamespace(run=lambda now: {}),
         )
         from argus.domain.business.read_budget import READ_BUDGET_REFUSALS
 
@@ -337,7 +338,8 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
     # Each hour: reply cleanup and reaction expiry, then one reply and one reaction due check a minute.
     expected = 4 + 120 * int(outbound) if intake_on else 0
     assert whatsapp == expected + 7 * int(intake_on and not before)
-    assert sum(pool.statements.values()) == 324 + expected + int(intake_on and not before)
+    # 3: the purge pass's idle look for deletion runs, reminders and closed Businesses.
+    assert sum(pool.statements.values()) == 324 + 3 + expected + int(intake_on and not before)
 
 
 @pytest.mark.asyncio

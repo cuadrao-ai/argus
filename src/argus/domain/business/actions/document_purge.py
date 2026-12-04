@@ -15,7 +15,7 @@ the record and changes nothing."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -327,26 +327,11 @@ def erase(pool: Any, objects: SourceObjects | None, space_id: UUID) -> int:
 
 class DocumentExpiry:
     """Purges documents deleted ``PURGE_AFTER`` ago and supporting files
-    unlinked that long ago, and finishes erases left over. The documents worker's sweep loop calls ``tick`` every 30 seconds;
-    it runs at most once per ``every``."""
+    unlinked that long ago, and finishes erases left over. The documents
+    worker's purge pass is its only schedule."""
 
-    def __init__(
-        self,
-        pool: Any,
-        objects: SourceObjects | None,
-        *,
-        every: timedelta,
-        clock: Any = lambda: datetime.now(timezone.utc),
-    ) -> None:
-        self.pool, self.objects, self.every, self.clock = pool, objects, every, clock
-        self._next: datetime | None = None
-
-    def tick(self) -> None:
-        now = self.clock()
-        if self.every <= timedelta(0) or (self._next is not None and now < self._next):
-            return
-        self._next = now + self.every
-        self.run(now)
+    def __init__(self, pool: Any, objects: SourceObjects | None) -> None:
+        self.pool, self.objects = pool, objects
 
     def run(self, now: datetime) -> dict[str, int]:
         result = dict(purged=0, skipped=0, failed=0, left=0)
@@ -390,8 +375,6 @@ class DocumentExpiry:
                     db, space_id=space, owner_id=owner, source_id=source, now=now
                 ),
             )
-        if any(result.values()):
-            logger.info("Document expiry run {}", result)
         return result
 
     def _due_supporting(self, now: datetime) -> list[tuple[UUID, str, UUID]]:

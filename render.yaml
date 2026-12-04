@@ -240,6 +240,10 @@ services:
     envVars:
       - key: APP_ENV
         sync: false
+      - key: CUADRAO_ANALYTICS_DELETION_ENABLED
+        sync: false
+      - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
+        sync: false
       - key: CUADRAO_BUSINESS_READS_PER_DAY
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
@@ -252,11 +256,15 @@ services:
         value: "5"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
         value: "3"
-      - key: CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS
-        value: "3600"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_PROD
+        sync: false
+      - key: CUADRAO_POSTHOG_DELETION_API_KEY
+        sync: false
+      - key: CUADRAO_POSTHOG_DELETION_HOST
+        sync: false
+      - key: CUADRAO_POSTHOG_DELETION_PROJECT_ID
         sync: false
       - key: CUADRAO_VISION_MODEL
         sync: false
@@ -493,6 +501,10 @@ services:
     envVars:
       - key: APP_ENV
         sync: false
+      - key: CUADRAO_ANALYTICS_DELETION_ENABLED
+        sync: false
+      - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
+        sync: false
       - key: CUADRAO_BUSINESS_READS_PER_DAY
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
@@ -505,11 +517,15 @@ services:
         value: "60"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
         value: "3"
-      - key: CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS
-        value: "3600"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_STG
+        sync: false
+      - key: CUADRAO_POSTHOG_DELETION_API_KEY
+        sync: false
+      - key: CUADRAO_POSTHOG_DELETION_HOST
+        sync: false
+      - key: CUADRAO_POSTHOG_DELETION_PROJECT_ID
         sync: false
       - key: CUADRAO_VISION_MODEL
         sync: false

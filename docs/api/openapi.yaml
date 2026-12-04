@@ -28,8 +28,8 @@ paths:
                 $ref: '#/components/schemas/AccountDeletionResponse'
         '202':
           description: '`in_progress`: the run is open and the account locked, but a step
-            hasn''t finished (`pending`). A retry of this route, or the operator-run sweep,
-            resumes it.'
+            hasn''t finished (`pending`). A retry of this route, or the documents worker''s
+            daily purge pass, resumes it.'
           content:
             application/json:
               schema:

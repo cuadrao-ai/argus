@@ -270,7 +270,7 @@ def test_expiry_old_new_objects_and_second_run(desk, monkeypatch):
     desk.now += PURGE_AFTER + timedelta(seconds=1)
     newer = upload(desk)
     worker_without_transport(monkeypatch)
-    HeldFileExpiry(desk.pool, desk.objects, clock=lambda: desk.now).tick()
+    HeldFileExpiry(desk.pool, desk.objects).run(desk.now)
     assert (
         desk.service.store.draft(user_id=desk.owner, connection_id=old.connection_id)
         is None

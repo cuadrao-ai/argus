@@ -150,11 +150,15 @@ def standalone_apple(pool: Any) -> Any | None:
 
 def build_service(
     *,
-    database_url: str,
     supabase_client: Any,
+    database_url: str | None = None,
+    pool: Any | None = None,
     revoker: Any | None = None,
     apple: Any | None = None,
 ) -> Any:
+    """Over ``pool`` when the caller owns one (the documents worker), else over
+    the process business pool for ``database_url``."""
+
     from argus.domain.account_deletion.auth_admin import SupabaseAuthAdmin
     from argus.domain.account_deletion.service import AccountDeletionService
     from argus.domain.ingestion.documents.objects import SupabaseSourceObjects
@@ -167,7 +171,8 @@ def build_service(
         fake_analytics_allowed,
     )
 
-    pool = deletion_pool(database_url)
+    if pool is None:
+        pool = deletion_pool(database_url)
     try:
         # Only for the key check: with no key, an unreadable token is never
         # treated as unrecoverable; it stays pending and alerts.

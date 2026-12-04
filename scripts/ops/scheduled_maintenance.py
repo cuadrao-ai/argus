@@ -33,10 +33,9 @@ class JobOutcome:
         return {"name": self.name, "exit_code": self.exit_code, "error": self.error}
 
 
-def maintenance_jobs(
-    *, guest_limit: int, deletion_limit: int = 25
-) -> tuple[MaintenanceJob, ...]:
-    """Retention first: it has a documented deadline."""
+def maintenance_jobs(*, guest_limit: int) -> tuple[MaintenanceJob, ...]:
+    """The documents worker runs every purge and the account deletion
+    retries; none of them is a job here."""
     return (
         MaintenanceJob(
             name="guest_workspace_retention",
@@ -44,14 +43,6 @@ def maintenance_jobs(
                 "scripts/ops/cleanup_expired_guest_workspaces.py",
                 "--limit",
                 str(guest_limit),
-            ),
-        ),
-        MaintenanceJob(
-            name="account_deletion_resume",
-            argv=(
-                "scripts/ops/resume_account_deletions.py",
-                "--limit",
-                str(deletion_limit),
             ),
         ),
     )
@@ -111,18 +102,12 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Run the scheduled Argus retention and reconciliation jobs.",
     )
     parser.add_argument("--guest-limit", type=int, default=25, choices=range(1, 101))
-    parser.add_argument("--deletion-limit", type=int, default=25, choices=range(1, 101))
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    outcomes = run_maintenance(
-        maintenance_jobs(
-            guest_limit=args.guest_limit,
-            deletion_limit=args.deletion_limit,
-        )
-    )
+    outcomes = run_maintenance(maintenance_jobs(guest_limit=args.guest_limit))
     summary = summarize(outcomes)
     print(json.dumps(summary, sort_keys=True), flush=True)
     # A silent zero here would make the retention windows in DATA_MODEL.md look

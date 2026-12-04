@@ -253,9 +253,7 @@ def test_accepted_document_purge_removes_its_money_and_revisions(actions, reason
     deleted = deleting._act(client, target, "delete")
     assert deleted.status_code == 200, deleted.text
     marker = service.dossier(owner, target).deleted
-    expiry = DocumentExpiry(
-        service.authority.pool, source_objects(), every=timedelta(hours=1)
-    )
+    expiry = DocumentExpiry(service.authority.pool, source_objects())
     if reason == "owner":
         purged = deleting._act(client, target, "purge")
         assert purged.status_code == 200, purged.text

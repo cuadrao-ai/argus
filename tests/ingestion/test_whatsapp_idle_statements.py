@@ -90,7 +90,6 @@ def idle(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         "CUADRAO_DOCUMENT_EXTRACTION_ENABLED": "true",
         "CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS": "60",
         "CUADRAO_DOCUMENT_JOBS_SWEEP_SECONDS": "30",
-        "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS": "3600",
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -266,6 +265,7 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     monkeypatch.setattr(
         document_worker, "storage_source_objects", objects.InMemorySourceObjects
     )
+    monkeypatch.setattr(document_worker, "service_role_client", Mock)
     monkeypatch.setattr(document_job, "_clock", clock.now)
     worker = asyncio.create_task(document_worker.serve())
     try:
@@ -283,14 +283,21 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     )
     for interval, counts in ((5, five_minutes), (60, hour)):
         held_resumes = {5: 1, 60: 6}[interval] if intake else 0
-        hourly_expiry = 1
+        # One purge pass at start; the next is a day away.
+        purge_pass = 1
+        # Idle, the pass asks for deletion runs to resume, day-23 reminders to
+        # queue and closed Businesses past their window: one statement each.
+        erasures_and_closed_businesses = 3 * purge_pass
         expected = (
-            {"cleanup": 3, "held": held_resumes + hourly_expiry, "reactions": hourly_expiry}
+            {"cleanup": 3, "held": held_resumes + purge_pass, "reactions": 1}
             if intake
             else {}
         )
         if due:
             expected["due"] = interval
             expected["reactions"] += interval
-        assert counts.pop("documents") == {5: 44, 60: 324}[interval] - held_resumes
+        assert (
+            counts.pop("documents")
+            == {5: 44, 60: 324}[interval] - held_resumes + erasures_and_closed_businesses
+        )
         assert counts == expected

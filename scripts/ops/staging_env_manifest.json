@@ -1131,6 +1131,26 @@
           }
         },
         {
+          "name": "CUADRAO_ANALYTICS_DELETION_ENABLED",
+          "kind": "plain",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "copy_from": "CUADRAO_ANALYTICS_DELETION_ENABLED",
+            "service": "api"
+          }
+        },
+        {
+          "name": "CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "copy_from": "CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD",
+            "service": "api"
+          }
+        },
+        {
           "name": "CUADRAO_BUSINESS_READS_PER_DAY",
           "kind": "plain",
           "keep_current": true,
@@ -1182,14 +1202,6 @@
           }
         },
         {
-          "name": "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS",
-          "kind": "plain",
-          "value": "3600",
-          "production": {
-            "value": "3600"
-          }
-        },
-        {
           "name": "CUADRAO_INGESTION_SECRET_KEY",
           "kind": "secret",
           "keep_current": true,
@@ -1212,6 +1224,36 @@
           "kind": "secret",
           "production": {
             "not_set": true
+          }
+        },
+        {
+          "name": "CUADRAO_POSTHOG_DELETION_API_KEY",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "copy_from": "CUADRAO_POSTHOG_DELETION_API_KEY",
+            "service": "api"
+          }
+        },
+        {
+          "name": "CUADRAO_POSTHOG_DELETION_HOST",
+          "kind": "plain",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "copy_from": "CUADRAO_POSTHOG_DELETION_HOST",
+            "service": "api"
+          }
+        },
+        {
+          "name": "CUADRAO_POSTHOG_DELETION_PROJECT_ID",
+          "kind": "plain",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "copy_from": "CUADRAO_POSTHOG_DELETION_PROJECT_ID",
+            "service": "api"
           }
         },
         {

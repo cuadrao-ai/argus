@@ -1,6 +1,6 @@
 """Day-30 purge through the existing sweep with synthetic PostgreSQL and bytes."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -248,6 +248,58 @@ def test_failed_object_delete_retains_retry_plan_and_sweep_finishes(custody, mon
     monkeypatch.setattr(w["objects"], "remove", remove)
     assert service.resume_pending(idle_seconds=0)["done"] == 1
     assert w["objects"].rows == {}
+
+
+def test_the_worker_pass_purges_at_day_thirty_and_retries_the_erasure_a_day_later(
+    custody, monkeypatch
+):
+    from workflows.document_worker import purges
+
+    w = custody
+    remove = remover(w, monkeypatch)
+    deletion.close(w)
+    clock = [datetime.now(timezone.utc)]
+    daily = purges(
+        w["pool"],
+        w["objects"],
+        lambda: deletion.command(w),
+        every=timedelta(days=1),
+        clock=lambda: clock[0],
+    )
+
+    def run_status():
+        with w["pool"].connection() as db:
+            row = db.execute(
+                "select status from argus_private.business_purge_runs where space_id=%s",
+                (w["space"],),
+            ).fetchone()
+        return row and row[0]
+
+    expiry(w, days=29)
+    before = graph._snapshot(w)
+    daily.tick()
+    assert graph._snapshot(w) == before and run_status() is None
+
+    expiry(w)
+    due = graph._snapshot(w)
+    daily.tick()
+    assert graph._snapshot(w) == due, "the pass already ran today"
+
+    monkeypatch.setattr(
+        w["objects"],
+        "remove",
+        lambda path: (_ for _ in ()).throw(RuntimeError("storage unavailable")),
+    )
+    clock[0] += timedelta(days=1)
+    daily.tick()
+    assert run_status() == "data_deleted" and len(w["objects"].rows) == 2
+
+    monkeypatch.setattr(w["objects"], "remove", remove)
+    daily.tick()
+    assert len(w["objects"].rows) == 2, "the retry waits for the next day's pass"
+    clock[0] += timedelta(days=1)
+    daily.tick()
+    assert run_status() == "done" and w["objects"].rows == {}
 
 
 def test_before_deadline_and_active_business_are_untouched(custody, monkeypatch):

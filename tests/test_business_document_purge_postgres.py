@@ -179,7 +179,7 @@ def test_purge_needs_a_deleted_document_and_approval_permission(
 def test_expiry_purges_on_day_seven_and_a_restore_before_keeps_it(actions, prepared):
     service, context, cid, draft_id, web, client, target = _deleted(actions, prepared)
     at = _marker(web, cid).at
-    expiry = DocumentExpiry(service.authority.pool, source_objects(), every=timedelta(hours=1))
+    expiry = DocumentExpiry(service.authority.pool, source_objects())
 
     # A run purges every due document in the database, so each check reads
     # this document's own rows rather than the run's totals.
@@ -232,7 +232,7 @@ def test_a_failed_erase_is_finished_by_the_next_run(actions, live_objects):
     assert all(shared_objects.get(path) for path in paths)
     assert cid not in {row["id"] for row in receipt_summaries(web, "all")}
 
-    run = DocumentExpiry(service.authority.pool, shared_objects, every=timedelta(hours=1))
+    run = DocumentExpiry(service.authority.pool, shared_objects)
     assert run.run(_marker_free_now())["left"] == 0
 
     assert all(shared_objects.get(path) is None for path in paths)
@@ -382,7 +382,7 @@ def test_the_button_and_the_expiry_racing_end_in_one_purge(actions):
 
     service, context, cid, draft_id, web, client, target = _deleted(actions, False)
     at = _marker(web, cid).at
-    expiry = DocumentExpiry(service.authority.pool, source_objects(), every=timedelta(hours=1))
+    expiry = DocumentExpiry(service.authority.pool, source_objects())
     with ThreadPoolExecutor(max_workers=2) as pool:
         pressed = pool.submit(deleting._act, client, target, "purge")
         expired = pool.submit(expiry.run, at + PURGE_AFTER)

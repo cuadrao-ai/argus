@@ -11,7 +11,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -539,24 +539,16 @@ def charge_read(
 
 
 class HeldFileExpiry:
-    def __init__(
-        self,
-        pool: Any,
-        objects: Any,
-        *,
-        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-    ) -> None:
-        self.files = PostgresHeldFiles(PostgresDocumentStore(pool, objects))
-        self.clock = clock
-        self._next: datetime | None = None
+    """Expires the held files nobody assigned in ``PURGE_AFTER``. The documents
+    worker's purge pass is its only schedule."""
 
-    def tick(self) -> None:
+    def __init__(self, pool: Any, objects: Any) -> None:
+        self.files = PostgresHeldFiles(PostgresDocumentStore(pool, objects))
+
+    def run(self, now: datetime) -> dict[str, int]:
+        result = dict(expired=0, failed=0)
         if not load_whatsapp_settings().intake_enabled:
-            return
-        now = self.clock()
-        if self._next is not None and now < self._next:
-            return
-        self._next = now + timedelta(hours=1)
+            return result
         with self.files.pool.connection() as db:
             due = db.execute(
                 "select id::text,user_id::text from public.whatsapp_held_files where state='held' and held_at<=%s order by held_at,id",
@@ -564,9 +556,11 @@ class HeldFileExpiry:
             ).fetchall()
         for held_id, user in due:
             try:
-                self.files.expire(held_id, now, user)
+                result["expired"] += bool(self.files.expire(held_id, now, user))
             except Exception as error:
+                result["failed"] += 1
                 logger.warning(
-                    "Document upkeep held expiry failed; retry next hour",
+                    "Held file expiry failed; the next purge pass retries it",
                     failure_mode=type(error).__name__,
                 )
+        return result
