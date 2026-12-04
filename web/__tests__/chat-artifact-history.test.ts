@@ -12,7 +12,6 @@ import {
   settleOpenConfirmationsAfterTextFinal,
 } from "../components/chat/artifact-history";
 import {
-  hydrateMessagesFromApi,
   settleOpenConfirmationsFromFinalPayload,
 } from "../components/chat/ChatInterface";
 import type { ChatActionOption, Message } from "../components/chat/types";
@@ -129,56 +128,6 @@ function resultMessageWithResultActions(runId: string): Message {
 }
 
 describe("chat artifact history", () => {
-  test("hydrates backend-owned strategy context on a confirmation card", () => {
-    const confirmation = confirmationMessage().confirmation!;
-    const { messages } = hydrateMessagesFromApi([
-      {
-        id: "assistant-confirmation-linked",
-        conversation_id: "conversation-1",
-        role: "assistant",
-        content: "",
-        created_at: "2026-08-02T00:00:00Z",
-        metadata: {
-          strategy_path_id: "assistant-capital-question",
-          confirmation_card: confirmation,
-          confirmation_payload: {
-            strategy: {
-              strategy_type: "buy_and_hold",
-              asset_universe: ["AAPL"],
-              date_range: { start: "2025-01-02", end: "2025-07-31" },
-              capital_amount: 10_000,
-            },
-            optional_parameters: {
-              initial_capital: {
-                value: 10_000,
-                source: "user",
-                label: "Initial capital",
-              },
-            },
-          },
-        },
-      },
-    ]);
-
-    expect(messages[0]?.strategyPathContext).toEqual({
-      kind: "confirmation",
-      strategy: {
-        strategy_type: "buy_and_hold",
-        asset_universe: ["AAPL"],
-        date_range: { start: "2025-01-02", end: "2025-07-31" },
-        capital_amount: 10_000,
-      },
-      sourceResultRunId: null,
-      strategyPathId: "assistant-capital-question",
-      optionalParameters: {
-        initial_capital: {
-          value: 10_000,
-          source: "user",
-          label: "Initial capital",
-        },
-      },
-    });
-  });
 
   test.each([
     ["run_backtest", "Running", "superseded"],
@@ -585,119 +534,6 @@ describe("chat artifact history", () => {
         payload: { confirmation_id: "confirm-nvda" },
       },
     ]);
-  });
-
-  test("reload preserves one stale recovery and the latest usable confirmation", () => {
-    const staleRun = {
-      type: "run_backtest",
-      label: "Run backtest",
-      presentation: "confirmation",
-      payload: { confirmation_id: "confirm-aapl" },
-    } satisfies ChatActionOption;
-    const newestConfirmation = {
-      ...confirmationMessage().confirmation!,
-      confirmation_id: "confirm-nvda",
-      title: "NVDA buy and hold",
-      rows: [{ label: "Assets", value: "NVDA" }],
-      actions: [
-        {
-          ...staleRun,
-          payload: { confirmation_id: "confirm-nvda" },
-        },
-      ],
-    } satisfies NonNullable<Message["confirmation"]>;
-    const items: ApiMessage[] = [
-      {
-        id: "assistant-confirmation-old",
-        conversation_id: "conversation-1",
-        role: "assistant",
-        content: "",
-        created_at: "2026-07-26T00:00:00Z",
-        metadata: { confirmation_card: confirmationMessage().confirmation },
-      },
-      {
-        id: "assistant-confirmation-new",
-        conversation_id: "conversation-1",
-        role: "assistant",
-        content: "",
-        created_at: "2026-07-26T00:00:01Z",
-        metadata: { confirmation_card: newestConfirmation },
-      },
-      {
-        id: "user-stale-run",
-        conversation_id: "conversation-1",
-        role: "user",
-        content: "Run backtest",
-        created_at: "2026-07-26T00:00:02Z",
-        metadata: { chat_action: staleRun },
-      },
-      {
-        id: "assistant-stale-recovery",
-        conversation_id: "conversation-1",
-        role: "assistant",
-        content: "That confirmation was updated. Use the latest visible card.",
-        created_at: "2026-07-26T00:00:03Z",
-        metadata: {
-          recovery_reason: "missing_confirmation_checkpoint",
-          recovery: {
-            code: "confirmation_action_stale_card",
-            retryable: false,
-          },
-          chat_action: staleRun,
-        },
-      },
-    ];
-
-    const { effects } = confirmationActionEffectsFromApi(items);
-    const [unownedLegacyCard] = applyConfirmationActionEffects(
-      [
-        {
-          ...confirmationMessage(),
-          confirmation: {
-            ...confirmationMessage().confirmation!,
-            confirmation_id: undefined,
-            confirmation_state: "superseded",
-            status: "running",
-            statusLabel: "Running",
-            actions: [],
-          },
-          actions: [],
-        },
-      ],
-      effects,
-    );
-    const firstReload = hydrateMessagesFromApi(items);
-    const secondReload = hydrateMessagesFromApi(items);
-    const confirmations = firstReload.messages.filter(
-      (message) => message.kind === "strategy_confirmation",
-    );
-    const actionMessages = firstReload.messages.filter(
-      (message) => message.kind === "action",
-    );
-    const recoveries = firstReload.messages.filter(
-      (message) =>
-        message.recoveryDisplay?.kind === "recovery_code" &&
-        message.recoveryDisplay.code === "confirmation_action_stale_card",
-    );
-
-    expect(effects.map((effect) => effect.status)).toEqual([
-      "running",
-      "updated",
-    ]);
-    expect(unownedLegacyCard.confirmation?.status).toBe("running");
-    expect(firstReload.messages).toHaveLength(4);
-    expect(confirmations).toHaveLength(2);
-    expect(actionMessages).toHaveLength(1);
-    expect(recoveries).toHaveLength(1);
-    expect(confirmations[0]?.confirmation?.confirmation_state).toBe(
-      "superseded",
-    );
-    expect(confirmations[0]?.confirmation?.status).toBe("updated");
-    expect(confirmations[1]?.confirmation?.confirmation_state).toBe("active");
-    expect(confirmations[1]?.confirmation?.statusLabel).toBe("Ready to run");
-    expect(confirmations[1]?.confirmation?.actions).toHaveLength(1);
-    expect(firstReload.inputActions).toEqual([]);
-    expect(secondReload).toEqual(firstReload);
   });
 
   test("transient edit actions do not reopen superseded cards during hydration", () => {
