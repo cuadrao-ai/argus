@@ -354,6 +354,19 @@ the screens. No screen keeps its own copy of server data between visits.
   and a failed answer shows the screen's usual failure.
 - **Off features.** A switched-off feature reads nothing and draws nothing it
   kept.
+- **The dossier works from the rows it holds (#2676).** A prepared Bandeja row
+  already names its draft, version and seen cursor (`bandeja_group`,
+  `activity`), so opening it reads the dossier and the preview together and no
+  record detail. A row being read, or with no draft, still opens through
+  `GET /business/receipts/{id}`. Once a record is on screen, the next and the
+  previous record's dossier go into this cache and their previews into
+  `web/lib/receipt-preview-cache.ts`, which keeps previews in memory for the
+  browser session, since a stored file never changes under its id. The jump
+  card lists the run from the rows the workspace holds. Aceptar y siguiente
+  opens the next waiting row at once and lets the approval finish in
+  `dossier/background-accepts.ts`; the rows keep the server's label until the
+  change check brings its answer, and an approval the server did not record is
+  named on the open record with a way back to it.
 
 # 6. Backend API Architecture
 
@@ -838,7 +851,11 @@ A fiscal row has no pencil when `source_owned_fields` names it. NCF modificado
 shows when `note_kind` is set, and the refund question when it is `credit` on
 a purchase. The Total shows its check on `amounts_check.state` `adds_up`, and
 the difference on `difference`. The Subtotal shows ƒ while `net_amount.source`
-is `calculated`, and the way back to it once the source is `edited`. A
+is `calculated`, and the way back to it once the source is `edited`. Descuento
+shows between Subtotal and ITBIS only while `facts.discount` has a value, as a
+negative amount, and is edited like Propina legal. The server owns its math:
+`net_amount` adds it back to a calculated Subtotal, `amounts_check` subtracts it,
+and Monto facturado follows `net_after_discount`. A
 purchase's Datos fiscales shows Total facturado and ITBIS por adelantar from
 `dgii_calculated`, each with ƒ and no pencil. A sale, whose `dgii_calculated`
 is null, shows neither.

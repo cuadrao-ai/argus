@@ -43,7 +43,7 @@ from argus.domain.business.fiscal_identity import (
     valid_foreign_id,
 )
 from argus.domain.business.missing_reasons import DETAIL_MISSING, REASONS, registered
-from argus.domain.business.purchase_review import net_amount
+from argus.domain.business.purchase_review import net_after_discount, net_amount
 from argus.domain.business.receipts import record_title
 from argus.domain.business.reporting_columns import missing_columns
 from argus.domain.business.reporting_query import DgiiChoice, Purchase606, ReportRecord
@@ -276,7 +276,7 @@ def project(
         workflow_blockers=blocked,
         currency=currency,
         gross_amount=gross,
-        net_amount=net.amount,
+        net_amount=net_after_discount(facts, declaration, total=gross),
         net_amount_source=net.source,
         amounts_difference=mismatch.difference if mismatch else None,
         inheritance=inheritance_state(facts, declaration, approved.fiscal_overrides, APPROVED),

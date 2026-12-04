@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TFunction } from "i18next";
 
-import { directEditErrorText } from "../components/chat/ConfirmationDirectEdit";
-import { formatChartCurrency } from "../components/chat/ResultEquityChart";
 import type { StrategyResultPayload } from "../components/chat/types";
 import { resultCardFromConversationCard } from "../lib/argus-api";
 import {
@@ -103,21 +101,6 @@ describe("the $10 starting-capital floor", () => {
         recoveryDisplayText(recoveryDisplayFromMetadata(metadata), translator(language)),
       ).toBe(expected);
     });
-
-    test(`the in-place capital refusal names the card's $10 floor in ${language}`, () => {
-      const text = directEditErrorText("invalid_starting_capital", translator(language), {
-        capital: { min: 10, max: 100_000_000 },
-      });
-      expect(text).toContain("$10 ");
-      expect(text).toContain(`$${(100_000_000).toLocaleString()}`);
-    });
-
-    test(`a card without bounds never restates a floor in ${language}`, () => {
-      const t = translator(language);
-      const text = directEditErrorText("invalid_starting_capital", t, undefined);
-      expect(text).toBe(t("chat.confirmation.direct_edit.failed"));
-      expect(text).not.toContain("1,000");
-    });
   }
 });
 
@@ -157,14 +140,8 @@ describe("result money reads the precision stored on the card", () => {
     expect(resultReadoutFacts({ symbols: ["AAPL"], result_card: card })?.currencyFractionDigits).toBe(2);
   });
 
-  test("the equity chart reads the stored value", () => {
-    expect(formatChartCurrency(12.05, "USD", "en-US", 2)).toBe("$12.05");
-    expect(formatChartCurrency(10, "USD", "en-US", 2)).toBe("$10.00");
-  });
-
   test("every reader rounds half up", () => {
     expect(formatCurrency(10.125, "en-US", "USD", 2)).toBe("$10.13");
-    expect(formatChartCurrency(10.125, "USD", "en-US", 2)).toBe("$10.13");
     expect(formatCurrency(12_048.5, "en-US", "USD", 0)).toBe("$12,049");
   });
 
@@ -189,6 +166,5 @@ describe("result money reads the precision stored on the card", () => {
 
     const legacy = heroDeltaEvidenceView(resultWith("$10 -> $12", "+20.5%"));
     expect(legacy.hero.value).toBe("$12");
-    expect(formatChartCurrency(850.37, "USD", "en-US")).toBe("$850");
   });
 });

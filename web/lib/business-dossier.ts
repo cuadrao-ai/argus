@@ -50,6 +50,7 @@ export type BusinessFacts = {
   amount: BusinessFact<string>;
   net_amount?: BusinessFact<string>;
   legal_tip?: BusinessFact<string>;
+  discount?: BusinessFact<string>;
   currency: BusinessFact<string>;
   occurred_on: BusinessFact<string>;
   counterparty: BusinessFact<string>;
@@ -71,7 +72,7 @@ export const BUSINESS_FISCAL_FIELDS: BusinessFiscalField[] = ["rnc", "ncf", "ecf
 export type BusinessFactField = Exclude<keyof BusinessFacts, "fiscal">;
 export type BusinessFactInput<T> = { state: "known"; value: T } | { state: "unknown" | "owner_does_not_know"; value: null };
 export type BusinessFactPatch = { [K in BusinessFactField]?: BusinessFactInput<NonNullable<NonNullable<BusinessFacts[K]>["value"]>> };
-export type BusinessMontosReview = { net_amount?: BusinessFactInput<string>; legal_tip?: BusinessFactInput<string>; restore_inherited?: string[]; override_inherited?: string[] };
+export type BusinessMontosReview = { net_amount?: BusinessFactInput<string>; legal_tip?: BusinessFactInput<string>; discount?: BusinessFactInput<string>; restore_inherited?: string[]; override_inherited?: string[] };
 /** Who acted and who granted their access, each named live by the server (`PersonName`). */
 export type BusinessActor = PersonName & { actor_id: string; actor_kind: "owner_via_agent" | "member" | "extractor"; grant_id: string; issuer_id: string; issuer_display_name: string | null; issuer_email?: string | null; issuer_shown_as: PersonShown };
 

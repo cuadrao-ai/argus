@@ -49,6 +49,8 @@ test("a Bandeja refresh that started before an approval never overwrites the cou
   const capabilities: ("read" | "prepare" | "approve")[] = ["read", "prepare", "approve"];
   let receipts: ReceiptDetail[] = ["Uno", "Dos", "Tres"].map((merchant) => ({
     ...template, id: `rcpt-${merchant}`, title: merchant, merchant, draft_id: `draft-${merchant}`, version: 2, missing_fields: [],
+    // The row names its own draft, as the server's Bandeja group does.
+    bandeja_group: { ...template.bandeja_group!, draft_id: `draft-${merchant}`, version: 2 },
     record_context: { ...template.record_context!, capabilities },
   }));
   const dossiers = new Map<string, BusinessDossier>(receipts.map((item) => [item.draft_id!, {

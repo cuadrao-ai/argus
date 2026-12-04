@@ -191,25 +191,6 @@
       "announce_needs_input": "{{title}} necesita tu respuesta.",
       "announce_new_activity": "{{title}} ya está lista."
     },
-    "research_job": {
-      "queued": {
-        "title": "Investigación en espera",
-        "body": "Cuadrao está preparando una mirada más profunda. Puedes seguir conversando; la respuesta aparecerá aquí."
-      },
-      "running": {
-        "title": "Investigando",
-        "body": "Cuadrao está leyendo datos financieros y fuentes para esta pregunta. La respuesta aparecerá aquí."
-      },
-      "succeeded": {
-        "title": "Investigación lista",
-        "body": "La respuesta completa está abajo.",
-        "status": "Listo"
-      },
-      "failed": {
-        "title": "La investigación no terminó",
-        "body": "Cuadrao no pudo completar esta investigación. Pregunta de nuevo, o prueba la idea directamente."
-      }
-    },
     "error_offline": "Cuadrao no puede conectarse con su servicio en este momento. Revisa tu conexión e inténtalo de nuevo en un momento.",
     "error_load": "No se pudo abrir esta conversación. Inténtalo de nuevo.",
     "opening_app": "Cargando Cuadrao",
@@ -357,8 +338,7 @@
           "day_one": "aproximadamente {{formattedCount}} día",
           "day_other": "aproximadamente {{formattedCount}} días"
         }
-      },
-      "updated_duration": "Duración actualizada: {{duration}}"
+      }
     },
     "result_readout": {
       "quick_take": "Lectura rápida",
@@ -416,10 +396,6 @@
       "sources_panel_close": "Cerrar fuentes",
       "sources_panel_external_link_new_tab": "Se abre en una pestaña nueva"
     },
-    "result_breakdown": {
-      "aria_label": "Desglose del resultado",
-      "label": "Desglose"
-    },
     "result_followup": {
       "headings": {
         "general": "Qué pasó",
@@ -454,14 +430,11 @@
         "ask_supported": "Pregunta por un dato disponible del resultado"
       }
     },
-    "result_trust_strip": "Simulación histórica · Sin comisiones/deslizamiento · No es asesoría",
-    "result_trust_strip_label": "Contexto de confianza del resultado",
     "asset_class": {
       "equity": "Acciones",
       "crypto": "Cripto",
       "currency_pair": "Par de divisas"
     },
-    "view_details": "Ver detalles",
     "new_chat_ready": "Nuevo chat listo. ¿Qué idea deberíamos probar?",
     "resume_prompt": "Reanudando \"{{title}}\". ¿Qué te gustaría explorar ahora?",
     "try_new_strategy": "Probar una nueva estrategia",
@@ -501,7 +474,6 @@
     "copy_failed": "No se pudo copiar",
     "report_issue": "Reportar problema",
     "rename_failed": "No se pudo renombrar este chat. Inténtalo de nuevo.",
-    "simulation_complete": "Simulación completa",
     "activity_rail": {
       "result": "Resultado",
       "aria_label": "Actividad de la conversación",
@@ -513,35 +485,17 @@
     "backtest_job": {
       "queued_title": "Backtest en cola",
       "queued_status": "En cola",
-      "queued_body": "Cuadrao ya tiene la solicitud y empezará pronto.",
-      "queued_detail": "Puedes salir de este chat y volver; el progreso queda guardado.",
       "running_title": "Backtest en ejecución",
       "running_status": "Ejecutando",
-      "running_body": "Cuadrao está calculando el resultado en segundo plano.",
-      "running_detail": "Puedes salir de este chat y volver; el progreso queda guardado.",
       "succeeded_title": "Backtest terminado",
       "succeeded_status": "Resultado listo",
-      "succeeded_body": "El resultado está listo. Cuadrao está cargando la tarjeta guardada.",
-      "succeeded_detail": "El resultado completado reemplazará esta tarjeta de progreso.",
       "failed_title": "El backtest no pudo terminar",
       "failed_status": "No se pudo ejecutar",
-      "failed_body": "La ejecución se detuvo antes de que Cuadrao pudiera guardar un resultado. Ajusta la idea si hace falta e inténtalo otra vez.",
-      "failed_retryable_body": "La ejecución se detuvo antes de que Cuadrao pudiera guardar un resultado. Puedes reintentar esta idea desde la confirmación más reciente.",
-      "failed_detail": "La conversación está guardada y este estado seguirá aquí.",
       "expired_title": "Backtest no completado",
-      "expired_status": "No completado",
-      "expired_body": "Esta ejecución no se completó. Inicia un backtest nuevo cuando quieras.",
-      "expired_detail": "Cuadrao no seguirá mostrando un estado de ejecución para este trabajo."
+      "expired_status": "No completado"
     },
     "result_card": {
-      "ending_value": "Valor final",
-      "total_return": "Rendimiento total",
-      "contribution_return": "Retorno sobre aportes",
-      "compared_with_benchmark": "Comparado con referencia",
-      "compared_with_symbol": "Comparado con {{symbol}}",
-      "worst_drop": "Peor caída",
       "explain_result": "Explicar resultado",
-      "refine_idea": "Ajustar idea",
       "add_decision": "Agregar decisión",
       "decision": "Decisión: {{state}}",
       "decision_note_placeholder": "Nota opcional para tu yo futuro",
@@ -553,18 +507,6 @@
         "rejected": "Rechazada",
         "revisit_later": "Revisar luego"
       },
-      "unavailable": "No disponible",
-      "return_unavailable": "rendimiento no disponible",
-      "change": "cambio",
-      "gain": "ganancia",
-      "loss": "pérdida",
-      "total_return_suffix": "rendimiento total",
-      "contribution_return_suffix": "retorno sobre aportes",
-      "benchmark_unavailable": "Referencia no disponible",
-      "percentage_points": "{{value}} puntos porcentuales",
-      "in_line_with": "En línea con {{symbol}}",
-      "beat_by": "Superó por {{value}}",
-      "lagged_by": "Quedó por debajo por {{value}}",
       "details": {
         "starting_capital": "Capital inicial",
         "peak_value": "Valor máximo",
@@ -593,13 +535,7 @@
       }
     },
     "result_chart": {
-      "markers": {
-        "entry": "Comprar",
-        "exit": "Vender"
-      },
       "range": {
-        "group_label": "Rango del gráfico",
-        "details": "Detalles del rango",
         "presets": {
           "1D": "1D",
           "1W": "1S",
@@ -609,24 +545,8 @@
           "1Y": "1A",
           "ALL": "Todo"
         },
-        "custom": "Personalizado",
-        "custom_heading": "Rango personalizado",
-        "apply": "Aplicar",
-        "cancel": "Cancelar",
-        "reset": "Restablecer",
-        "start_date": "Fecha de inicio",
-        "end_date": "Fecha de fin",
-        "error_missing_date": "Elige una fecha de inicio y una de fin.",
-        "error_start_after_end": "La fecha de inicio debe ser anterior a la fecha de fin.",
-        "error_insufficient_observations": "Ese rango necesita al menos dos observaciones.",
-        "visible_period": "Período visible: {{start}} al {{end}}.",
-        "peak_label": "Valor visible más alto",
-        "low_label": "Valor visible más bajo",
         "event_count_one": "{{count}} operación ejecutada mostrada en este rango.",
-        "event_count_other": "{{count}} operaciones ejecutadas mostradas en este rango.",
-        "no_events": "No hay operaciones ejecutadas mostradas en este rango.",
-        "event_sampling": "Mostrando {{shown}} de {{total}} eventos disponibles.",
-        "marker_cap": "Cuadrao guardó {{included}} de {{total}} grupos de operaciones ejecutadas para este resultado."
+        "event_count_other": "{{count}} operaciones ejecutadas mostradas en este rango."
       }
     },
     "strategy_type": {
@@ -675,9 +595,6 @@
     "confirmation": {
       "asset_count_one": "{{count}} activo",
       "asset_count_other": "{{count}} activos",
-      "selected_asset": "Activo seleccionado",
-      "period_adjustment": "Ajusté el período de la prueba a {{period}} porque cada activo y la referencia necesitan un rango de datos compartido.",
-      "period_adjustment_limited_by": "Ajusté el período de la prueba a {{period}} porque Cuadrao solo tiene precios de {{symbol}} desde el {{date}}.",
       "undo": "Deshacer",
       "peer_add_failed": "No se pudo cambiar esa prueba. La tarjeta no cambió.",
       "status": {
@@ -715,60 +632,9 @@
         "benchmark": "Referencia: {{symbol}}",
         "modeled_costs": "Costos modelados: comisión de {{fee}} bps + deslizamiento de {{slippage}} bps"
       },
-      "cost_editor": {
-        "fee_label": "Comisión % por operación",
-        "slippage_label": "Deslizamiento % por operación",
-        "invalid": "Ingresa porcentajes de 0 o más (deslizamiento hasta {{max}}%)."
-      },
       "direct_edit": {
-        "edit_capital": "Editar capital",
-        "edit_contribution": "Editar aporte",
-        "edit_dates": "Editar fechas",
-        "capital_label": "Capital inicial",
-        "contribution_label": "Aporte",
-        "start_label": "Fecha de inicio",
-        "end_label": "Fecha de fin",
-        "apply": "Aplicar",
-        "cancel": "Cancelar",
-        "invalid_capital": "Ingresa un monto mayor que cero.",
-        "invalid_dates": "Elige una fecha de inicio igual o anterior a la fecha de fin.",
-        "failed": "Ese cambio no se aplicó. La tarjeta quedó igual.",
-        "edit_costs": "Editar costos",
-        "errors": {
-          "invalid_starting_capital": "El capital inicial debe estar entre {{min}} y {{max}}.",
-          "future_end_date": "Elige una fecha de fin igual o anterior a hoy.",
-          "invalid_chronological_date_range": "Elige una fecha de inicio anterior a la fecha de fin.",
-          "provider_history_start": "Los datos de esta prueba comienzan después; elige una fecha de inicio igual o posterior a {{min}}.",
-          "no_common_data": "Estos activos no comparten datos suficientes para ese período.",
-          "invalid_contribution": "Cada aporte debe estar entre {{min}} y {{max}}.",
-          "confirmation_changed": "Otro cambio llegó al mismo tiempo. Intenta de nuevo.",
-          "invalid_seed": "El capital inicial debe estar entre {{min}} y {{max}}.",
-          "dca_needs_money": "Define un capital inicial, un aporte, o ambos.",
-          "dca_contribution_zero": "Sin aporte esto es comprar y mantener el capital inicial. Agrega un aporte, o pruébalo como comprar y mantener.",
-          "contribution_period_exceeds_window": "Ese período no cabe en las fechas de la prueba. Elige un período más corto o un rango de fechas más largo."
-        },
-        "edit_money": "Editar montos",
-        "starting_capital_label": "Capital inicial",
-        "period_label": "Cada cuánto"
+        "edit_contribution": "Editar aporte"
       },
-      "edit_disclosure": {
-        "unapplied": "No pude cambiar {{targets}}; el resto quedó aplicado abajo.",
-        "targets": {
-          "asset": "los activos",
-          "benchmark": "el benchmark",
-          "cadence": "el período del aporte",
-          "capital": "el capital inicial",
-          "date_window": "las fechas",
-          "fees": "las comisiones",
-          "recurring_contribution": "el aporte",
-          "slippage": "el deslizamiento",
-          "strategy_family": "la estrategia",
-          "timeframe": "el intervalo",
-          "generic": "esa parte",
-          "starting_capital": "el capital inicial"
-        }
-      },
-      "benchmark_adjustment": "{{target}} no está disponible en nuestro proveedor de datos, así que la comparación es contra {{benchmark}}.",
       "contribution_periods": {
         "daily": "cada día",
         "weekly": "cada semana",
@@ -820,21 +686,9 @@
       "recall_hide": "Ocultar",
       "recall_note": "Decisiones guardadas que confirmaste. Adminístralas en Controles de datos.",
       "private_on": "Chat privado: activado",
-      "private_off": "Chat privado",
-      "proposal_title": "¿Recordar esta decisión guardada?",
-      "proposal_benefit": "Cuadrao guardaría “{{label}}” para que puedas revisarla y compararla después. Puedes verla o quitarla cuando quieras en Controles de datos.",
-      "proposal_confirm": "Recordar",
-      "proposal_decline": "No, gracias",
-      "proposal_error": "No se pudo actualizar la memoria. Intenta de nuevo.",
-      "proposal_saved": "Guardado en memoria. Adminístralo en Controles de datos, en Personalización."
+      "private_off": "Chat privado"
     },
     "send_busy": "Cuadrao todavía está terminando el mensaje anterior. Inténtalo en un momento.",
-    "copy_card": {
-      "assets": "Activos",
-      "period": "Período",
-      "assumptions": "Supuestos",
-      "assistant_explanation": "Explicación del asistente"
-    },
     "tools": {
       "backtest": {
         "title": "Prueba histórica: {{asset_universe}}",
@@ -1284,14 +1138,8 @@
     "retest_current_data": "Volver a probar con datos actuales",
     "retest_tooltip": "Reutiliza esta configuración con los datos más recientes.",
     "retest_already_current": "Ya está al día",
-    "retest_no_new_data": "No hay datos de mercado nuevos desde esta ejecución.",
-    "retest_available_dates": "Usar fechas disponibles",
-    "retest_repaired_period": "Volver a probar del {{start}} al {{end}}.",
-    "retest_unavailable": "No se puede volver a probar",
-    "retest_timeframe_unavailable": "El intervalo de esta ejecución no está disponible para este mercado.",
     "retry_load_more": "Intentar cargar más",
     "retry_search": "Intentar la búsqueda de nuevo",
-    "save_decision": "Guardar decisión",
     "search_placeholder": "Buscar en Cuadrao...",
     "select_preview": "Selecciona un resultado para ver sus detalles.",
     "show_full_note": "Mostrar nota completa",
@@ -2166,7 +2014,9 @@
     },
     "terms": {
       "calculated_hint": "Calculado: Total − ITBIS",
+      "calculated_hint_with_discount": "Calculado: Total − ITBIS + Descuento",
       "calculated_hint_with_tip": "Calculado: Total − ITBIS − propina",
+      "calculated_hint_with_tip_and_discount": "Calculado: Total − ITBIS − propina + Descuento",
       "counterparty": "Contraparte",
       "counterparty_purchase": "Emisor",
       "counterparty_sale": "Cliente",
@@ -2174,6 +2024,7 @@
       "currency_missing": "Falta la moneda",
       "difference": "Diferencia {{amount}}",
       "difference_unavailable": "Se revisa al guardar.",
+      "discount": "Descuento",
       "inherited_from": "Viene de {{field}}",
       "itbis": "ITBIS",
       "legal_tip": "Propina legal",
@@ -2183,7 +2034,9 @@
       "net_card_sales": "Ventas sin ITBIS",
       "total": "Total",
       "total_adds_up": "Subtotal + ITBIS = total",
+      "total_adds_up_with_discount": "Subtotal − Descuento + ITBIS = total",
       "total_adds_up_with_tip": "Subtotal + ITBIS + propina = total",
+      "total_adds_up_with_tip_and_discount": "Subtotal − Descuento + ITBIS + propina = total",
       "total_review": "Total (con ITBIS)"
     },
     "transactions": {
@@ -2622,6 +2475,7 @@
         "source": {
           "itbis": "Sale de Montos",
           "net_amount": "Sale del subtotal",
+          "net_amount_less_discount": "Sale de Subtotal − Descuento",
           "occurred_on": "Heredado de la fecha",
           "rnc": "Sale del número"
         }

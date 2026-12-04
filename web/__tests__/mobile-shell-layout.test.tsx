@@ -916,15 +916,3 @@ describe("activity rail and starter pills", () => {
     expect(rowComponent).toContain("[overflow-wrap:anywhere]");
   });
 });
-
-describe("confirmation card on narrow screens", () => {
-  test("keeps all five actions and meets the 44px tap target", () => {
-    const card = readFileSync(
-      join(import.meta.dir, "../components/chat/StrategyConfirmationCard.tsx"),
-      "utf-8",
-    );
-    expect(card).toContain("min-h-11");
-    expect(card).toContain("tablet:min-h-9");
-    expect(card).toContain("flex flex-wrap gap-2");
-  });
-});

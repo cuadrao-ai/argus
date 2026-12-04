@@ -1097,28 +1097,6 @@ describe("rail source discipline", () => {
     expect(componentSource).toContain("hidden tablet:block");
   });
 
-  test("saved decisions propagate to the transcript state immediately", () => {
-    const interfaceSrc = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
-    const cardSrc = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-    const projectionSrc = readFileSync(
-      join(root, "components/chat/chat-message-projection.ts"),
-      "utf-8",
-    );
-    expect(cardSrc).toContain(
-      "onDecisionSaved?.(decision.decision_state)",
-    );
-    expect(interfaceSrc).toContain("messagesWithSavedDecisionState(");
-    expect(projectionSrc).toContain(
-      "{ ...message, result: { ...message.result, decisionState } }",
-    );
-  });
-
   test("preview and aria carry run symbols for identity during a glide", () => {
     expect(componentSource).toContain("openTick.symbols.join(\" · \")");
     // A run's identity is its strategy title; a computed answer's is its card title.

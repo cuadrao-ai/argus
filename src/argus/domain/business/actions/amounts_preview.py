@@ -27,6 +27,7 @@ from argus.domain.business.contracts.dgii import (
     PurchaseReview,
 )
 from argus.domain.business.contracts.facts import (
+    HUMAN_AMOUNT_FIELDS,
     BusinessFactPatch,
     BusinessFacts,
     BusinessResolution,
@@ -112,8 +113,9 @@ def preview_amounts(resolution: BusinessResolution, request: AmountsPreviewReque
             fiscal=FiscalInput(rnc=fiscal.rnc.value if fiscal else None, ncf=(fiscal.ecf.value or fiscal.ncf.value) if fiscal else None, itbis=request.itbis.value),
             declaration=declaration or apply_purchase(None, PurchaseReview()),
         ), source_ids, "member_set")
-    if request.net_amount is not None or request.legal_tip is not None:
-        after = reviewed_amount_facts(after, MontosReview(net_amount=request.net_amount, legal_tip=request.legal_tip), source_ids, origin="member_set")
+    montos = {name: getattr(request, name) for name in HUMAN_AMOUNT_FIELDS if getattr(request, name) is not None}
+    if montos:
+        after = reviewed_amount_facts(after, MontosReview(**montos), source_ids, origin="member_set")
     declaration = inherit_amounts(after, declaration, overrides, linked)
     inheritance, calculated = previewed_declaration(resolution, request, after, sources or _fixed(linked))
     return AmountsPreview(

@@ -55,6 +55,7 @@ export function dossierRowLabel(t: TFunction, row: SaveRow | "ncf" | "ecf", doss
     case "net_amount": return t("business.dossier.row.subtotal");
     case "itbis": return t("business.terms.itbis");
     case "legal_tip": return t("business.terms.legal_tip");
+    case "discount": return t("business.terms.discount");
     case "amount": return t("business.terms.total");
     case "currency": return t("business.dossier.field.currency");
     case "document_type": return t("business.dossier.type_label");
@@ -79,7 +80,7 @@ function amountComparison(flag: ReviewFlag, dossier: Standing, t: TFunction, cur
 }
 
 function rowSection(row: ReviewRow, t: TFunction, general: string): string {
-  if (["amount", "net_amount", "itbis", "legal_tip", "currency"].includes(row)) return t("business.terms.montos_title");
+  if (["amount", "net_amount", "itbis", "legal_tip", "discount", "currency"].includes(row)) return t("business.terms.montos_title");
   if (["rnc", "fiscal_number", "counterparty", "occurred_on", "kind", "funding", "document_type"].includes(row)) return t("business.dossier.card.comprobante");
   return general;
 }

@@ -7,7 +7,7 @@ import { ReceiptShortcutRegistration, receiptNavigationActions, receiptPlace } f
 import ReceiptSeenBoundary from "./ReceiptSeenBoundary";
 import type { ReceiptDetail } from "@/lib/business-api";
 
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { CircleAlert, Loader2, RotateCcw, StickyNote } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { factsRevision, readReviewNote, type BusinessDossier, type ListoGap } from "@/lib/business-dossier";
@@ -21,6 +21,10 @@ import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare, type RowEdit } from "./dossier/DossierParts";
 import { recordForm } from "./dossier/fiscal-rows";
 import { useJumpRows } from "./dossier/jump-rows";
+import { readDossier, useNeighborPrefetch, useReadEpoch } from "./dossier/dossier-reads";
+import { acceptInBackground, acceptStillOut, forgetBackgroundAccept, useAcceptOut } from "./dossier/background-accepts";
+import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
+import { useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions, type BusinessCaptureInput } from "@/lib/business-api";
 import ManualCaptureDialog from "./ManualCaptureDialog";
 import { randomId } from "@/lib/random-id";
@@ -47,7 +51,7 @@ import ReceiptFactEditor from "./ReceiptFactEditor";
 import ReceiptOwnerChoices, { shownSuggestions, type ChoicePick, type ChoicesView, type ReportChoice } from "./ReceiptOwnerChoices";
 import ReceiptRowSave from "./ReceiptRowSave";
 import ReceiptReviewDone from "./ReceiptReviewDone";
-import { READ_FACT_ROWS, type ReviewRow } from "./receipt-fact-rows";
+import { isMontosRow, READ_FACT_ROWS, type ReviewRow } from "./receipt-fact-rows";
 import { changesRecord, useReviewAutosave, useReviewRows, type SaveRow } from "./receipt-review-save";
 import { dossierProblems, dossierRowLabel, type DossierProblem } from "./dossier-attention";
 import ReceiptReviewQuestions from "./ReceiptReviewQuestions";
@@ -59,7 +63,7 @@ import { DeleteDocumentMenuItem, RestoreDocumentButton, useDocumentDelete } from
 import ReceiptReviewFooter, { KEY_HINT_CLASS, MenuItem, ReceiptMoreMenu, usePrimaryKeys } from "./ReceiptReviewFooter";
 import { formatMoney, UNKNOWN_VALUE } from "./business-format";
 import { recordsCurrencySchema } from "@/lib/business-reports-api";
-import { bandejaReceipts, handTitleFocus, nextBandejaReceipt } from "./bandeja-order";
+import { bandejaReceipts, handTitleFocus } from "./bandeja-order";
 import { primaryButtonClass, secondaryButtonClass } from "./business-ui";
 import { SURFACE_CARD } from "./foundation/surfaces";
 import { showToast } from "./foundation/toasts";
@@ -232,9 +236,12 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   };
   const onLoadFailed = useEffectEvent(loadFailed);
   const shown = useShownRecord(draftId);
+  const epoch = useReadEpoch();
+  // An open joins a read of this record already out, as when a prefetch of it has not answered yet.
+  const read = useEffectEvent(() => readDossier(source, draftId, epoch));
   useEffect(() => {
     let cancelled = false;
-    source.dossier(draftId).then((next) => { if (!cancelled) setDossier((shown) => newerDossier(shown, next, pendingFiscalEdits.current)); }).catch((error: unknown) => {
+    read().then((next) => { if (!cancelled) setDossier((shown) => newerDossier(shown, next, pendingFiscalEdits.current)); }).catch((error: unknown) => {
       if (cancelled) return;
       if ((error as { code?: string }).code === "draft_not_prepared") {
         if (onUnprepared) onUnprepared();
@@ -271,10 +278,18 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const holdsEdits = dirty || fiscalDirty || noteDirty || captureRetained;
   const refreshing = checking === "refresh";
 
-  const annotationBlocked = markBusy || dirty || fiscalDirty || fiscalBusy || autosave.busy || autosave.failed || duplicateBusy || checking !== null || capturePending || captureOpen || settling || deletion.busy || operation.kind !== "idle";
+  // An approval Aceptar y siguiente sent from this record is still out: nothing here may accept or edit it again, so
+  // every write's guard below includes it.
+  const acceptOut = useAcceptOut(draftId);
+  const annotationBlocked = markBusy || dirty || fiscalDirty || fiscalBusy || autosave.busy || autosave.failed || duplicateBusy || checking !== null || capturePending || captureOpen || settling || deletion.busy || operation.kind !== "idle" || acceptOut;
   const annotations = useDossierAnnotations(dossier, annotationBlocked, setDossier, loadFailed,
     error => setProblem({ text: t("business.dossier.supporting.restore_error"), reference: referenceCode(error) }));
   const jumpList = useJumpRows(receiptIds);
+  const heldRows = useHeldRows();
+  useNeighborPrefetch(receipt?.id, receiptIds, dossier !== null);
+  // Open, this record's own dossier says where it stands, so the line about its approval goes.
+  useEffect(() => { forgetBackgroundAccept(draftId); }, [draftId, acceptOut]);
+  const acceptFailures = useAcceptFailureNotice(draftId);
 
   const receiptId = receipt?.id;
   useEffect(() => {
@@ -326,17 +341,30 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     } finally { setChecking(null); }
   };
 
+  // The approval answered while its record was open again: the record shows what the server now says.
+  const acceptWasOut = useRef(acceptOut);
+  const acceptAnswered = useEffectEvent(() => { void refresh(); });
+  useEffect(() => {
+    if (acceptWasOut.current && !acceptOut) acceptAnswered();
+    acceptWasOut.current = acceptOut;
+  }, [acceptOut]);
+
+  const approvalHeld = () => !dossier?.approval_action || annotations.busy || inFlight.current || duplicateBusy || fiscalBusy || holdsEdits || autosave.busy || autosave.failed || operation.kind !== "idle" || acceptOut;
+  const approvalBody = (request: ApprovalSend, current: BusinessDossier) => {
+    const approval = current.approval_action!;
+    const options = { acceptGaps: request.acceptGaps, suggestions: approval === "record_expense" ? request.suggestions : undefined };
+    return { approval, options, body: JSON.stringify({ draftId, version: current.version, action: approval, ...options }) };
+  };
+
   const approveRecord = async (request: ApprovalSend): Promise<BusinessDossier | null> => {
-    const approval = dossier?.approval_action;
-    if (!dossier || !approval || annotations.busy || inFlight.current || duplicateBusy || fiscalBusy || holdsEdits || autosave.busy || autosave.failed || operation.kind !== "idle") return null;
+    if (!dossier || approvalHeld()) return null;
     inFlight.current = true;
     setOperation({ kind: "approving" });
     setProblem(null);
     setDuplicate(null);
     try {
       const previous = approvalKey.current;
-      const options = { acceptGaps: request.acceptGaps, suggestions: approval === "record_expense" ? request.suggestions : undefined };
-      const body = JSON.stringify({ draftId, version: dossier.version, action: approval, ...options });
+      const { approval, options, body } = approvalBody(request, dossier);
       const sent = previous?.body === body ? previous : { body, key: randomId() };
       approvalKey.current = sent;
       const next = await source.approveDraft(draftId, dossier.version, sent.key, approval, options);
@@ -386,20 +414,39 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     openPanel({ kind: "receipt", receiptId, ...(reviewList ? { list: origin?.list, reviewList } : {}) });
   };
 
+  /**
+   * The receipt row after this one in the list on screen that still waits: in the Bandeja the change check keeps, not
+   * an email's own document, and not being accepted from here or accepted before the change check says so.
+   */
+  const nextWaiting = (): string | null => {
+    if (!receipt || !reviewList) return null;
+    const held = heldRows();
+    const waiting = records.inbox ? new Set(bandejaReceipts(records.inbox).map((item) => item.id)) : null;
+    const after = reviewList.receiptIds.slice(reviewList.receiptIds.indexOf(receipt.id) + 1);
+    const accepted = (draftId: string | null | undefined) => acceptStillOut(draftId) || (draftId ? cache.kept<BusinessDossier>(["dossier", draftId])?.review_state === "accepted" : false);
+    return after.find((id) => (waiting ? waiting.has(id) : !held.get(id)?.email_original) && !accepted(held.get(id)?.bandeja_group?.draft_id)) ?? null;
+  };
+
   const approveAndNext = async (request: ApprovalSend) => {
     // Only a record opened from a list moves on: the list is where the next one comes from.
-    if (!receipt || !reviewList) return;
-    const seen = reviewList.receiptIds.map(id => ({ id }));
+    if (!receipt || !reviewList || !dossier || approvalHeld()) return;
+    const next = nextWaiting();
+    if (next) {
+      // The next record opens now; the approval finishes on its own, and the lists show what the server answers.
+      const { approval, options } = approvalBody(request, dossier);
+      const version = dossier.version;
+      acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded) => {
+        changed(RECORD_SAVED);
+        if (recorded) cache.put(["dossier", draftId], recorded);
+      });
+      openReceipt(next);
+      return;
+    }
     setAdvancing(true);
     try {
       const approved = await approveRecord(request);
       if (approved?.approval_result?.status !== "recorded" || !pageOpen.current) return;
-      const fresh = await source.receipts("inbox").catch(() => null);
-      if (!pageOpen.current) return;
-      const freshById = new Map(fresh?.map(item => [item.id, item]));
-      const next = nextBandejaReceipt(receipt.id, seen, reviewList.receiptIds.flatMap(id => freshById.get(id) ?? []));
-      if (next) openReceipt(next);
-      else if (fresh && !bandejaReceipts(fresh).some((item) => item.id !== receipt.id)) setFinished(true);
+      if (records.inbox && !bandejaReceipts(records.inbox).some((item) => item.id !== receipt.id)) setFinished(true);
       else openPanel({ kind: "inbox" });
     } finally {
       setAdvancing(false);
@@ -438,13 +485,13 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // The server names the approve action; without one there is nothing this screen may approve.
   const supportedKind = Boolean(dossier.approval_action);
   const settled = !dossier.deleted && !annotations.busy && !duplicateBusy && !capturePending && !captureOpen && !fiscalBusy && !markBusy && !settling && !deletion.busy && operation.kind === "idle" && dossier.approval_result?.status !== "outcome_unknown";
-  const mutable = settled && !fiscalDirty && !refreshing;
+  const mutable = settled && !fiscalDirty && !refreshing && !acceptOut;
   const canPrepare = dossier.capabilities.includes("prepare");
   const canApprove = dossier.capabilities.includes("approve");
   const line = approvalLine(canApprove, canPrepare);
   const viewableFiles = annotations.readFile ? files.filter(file => dossier.retained_source_ids.includes(file.source_id) && receiptFilePurpose(chosen, file.preview_media_type)) : [];
   const viewed = pickedFile === undefined ? viewableFiles[0] : viewableFiles.find(file => file.source_id === pickedFile);
-  const busy = annotations.busy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving";
+  const busy = annotations.busy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving" || acceptOut;
   const saveHolds = autosave.busy || autosave.failed || holdsEdits;
   const reviewing = dossier.review_state === "open" && !dossier.deleted;
   const canReviewApproval = reviewing && mutable && !saveHolds && checking === null;
@@ -475,6 +522,9 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     if (gaps.length) setApprovalCheck({ dossier, origin: "dossier", next, gaps, confirmable: dossier.confirmable ?? [] });
     else approve({ next });
   };
+  // The next record opens under the pointer in the frame of the click, so a double click's second click would accept a
+  // record the person never saw. Only the first click of a run accepts.
+  const acceptClick = (event: MouseEvent, accept: () => void) => { if (event.detail <= 1) accept(); };
   const currentCheck = approvalCheck?.dossier === dossier && canApprove && canReviewApproval ? approvalCheck : null;
   const everyGapConfirmable = currentCheck?.gaps.every((gap) => currentCheck.confirmable.includes(gap));
   const canAcceptGaps = approvable && everyGapConfirmable;
@@ -517,12 +567,12 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const mayEdit = (row: ReviewRow) => {
     if (row === "category" || row === "payment_method" || row === "income_type" || row === "sale_payment") return answersEditable;
     return dossier.editable_fields?.includes(row) === true && (row !== "document_type" || dossier.document_type_editable === true)
-      && ((row !== "net_amount" && row !== "legal_tip") || Boolean(source.reviewMontos));
+      && (!isMontosRow(row) || Boolean(source.reviewMontos));
   };
   const rowEdit = (row: ReviewRow, editor?: ReactNode): RowEdit => {
     const open = rows.rows[row];
     const edit = open?.edit;
-    const facts = edit?.change.write === "facts" ? edit.change.facts : edit?.change.write === "montos" ? { net_amount: edit.change.montos.net_amount, legal_tip: edit.change.montos.legal_tip } : row === "net_amount" && dossier.net_amount?.amount != null ? { net_amount: { state: "known" as const, value: dossier.net_amount.amount } } : {};
+    const facts = edit?.change.write === "facts" ? edit.change.facts : edit?.change.write === "montos" ? { net_amount: edit.change.montos.net_amount, legal_tip: edit.change.montos.legal_tip, discount: edit.change.montos.discount } : row === "net_amount" && dossier.net_amount?.amount != null ? { net_amount: { state: "known" as const, value: dossier.net_amount.amount } } : {};
     const fiscal = row === "rnc" || row === "fiscal_number" || row === "itbis" ? fiscalEdit[row] : null;
     const typed = edit?.change.write === "fiscal" && fiscal ? edit.change.fiscal[fiscal.name] ?? "" : fiscal?.value;
     const save = autosave.saves[row];
@@ -547,7 +597,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
           yearToCheck={dossier.year_to_check === true}
           accounts={accounts}
           disabled={!mutable || saving}
-          onChange={(patch, invalid) => rows.hold(row, { change: row === "net_amount" || row === "legal_tip" ? { write: "montos", montos: { [row]: patch[row] } } : { write: "facts", facts: { ...facts, ...patch } }, invalid: row === "amount" && !patch.amount ? edit?.invalid ?? false : invalid })}
+          onChange={(patch, invalid) => rows.hold(row, { change: isMontosRow(row) ? { write: "montos", montos: { [row]: patch[row] } } : { write: "facts", facts: { ...facts, ...patch } }, invalid: row === "amount" && !patch.amount ? edit?.invalid ?? false : invalid })}
           onFiscalChange={(value, invalid) => { if (fiscal) rows.hold(row, { change: { write: "fiscal", fiscal: { [fiscal.name]: value || null } }, invalid }); }}
           onDocumentTypeChange={(documentType) => rows.hold(row, { change: { write: "type", documentType }, invalid: false })}
         />
@@ -602,8 +652,9 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // An unsettled action keeps its way out in view, not only behind Más.
   const unsettled = !approval && (dossier.approval_result?.status === "failed" || operation.kind === "uncertain" || dossier.approval_result?.status === "outcome_unknown" || dossier.review_state === "accepting");
   // What an action or a refetch answered is the record's, not General's: the footer acts from every tab.
-  const notices = notice || problem || duplicate || unsettled ? <>
+  const notices = notice || acceptFailures || problem || duplicate || unsettled ? <>
     {notice}
+    {acceptFailures}
     {problem ? <div role="alert" className="text-[15px] leading-[22px] text-[#9e2f39] dark:text-[#ec9aa0]"><p className="flex items-start gap-2"><CircleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />{problem.text}</p>{problem.reference ? <ReferenceCode reference={problem.reference} /> : null}</div> : null}
     {duplicate ? <div role="alert" data-testid="dossier-duplicate" className={SURFACE_CARD}><p className="text-[15px] leading-[22px] text-[#172b26] dark:text-white">{t("business.dossier.duplicate_recorded", "You already recorded this fiscal receipt.")}</p>{duplicate.recordId ? <button type="button" className={`${secondaryButtonClass} mt-3`} onClick={() => openPanel({ kind: "draft", draftId: duplicate.recordId as string })}>{t("business.dossier.see_recorded", "See the recorded one")}</button> : null}</div> : null}
     {unsettled ? <div className={SURFACE_CARD}>
@@ -710,10 +761,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
         actions={<>
           {dossier.restore_available ? <RestoreDocumentButton id={draftId} onRestored={() => void refresh()} target={receipt ? { kind: "receipt", receiptId: receipt.id, list: "inbox" } : { kind: "draft", draftId, list: "inbox" }} /> : null}
           {!recorded && !dossier.deleted && canApprove ? hasNext ? <>
-            <button type="button" ref={acceptButton} aria-busy={operation.kind === "approving" && !advancing} className={`${secondaryButtonClass} whitespace-nowrap`} aria-describedby={acceptAria} disabled={!canRequestApproval} onClick={() => requestApproval()}>{operation.kind === "approving" && !advancing ? accepting : approvalLabel}</button>
-            <button type="button" data-review-primary="" aria-busy={operation.kind === "approving" && advancing} className={`${primaryButtonClass} ${KEY_HINT_CLASS} whitespace-nowrap`} data-keys={primaryKeys} aria-describedby={acceptAria} aria-keyshortcuts="Meta+Enter Control+Enter" disabled={!canRequestApproval} onClick={() => requestApproval(true)}>{operation.kind === "approving" && advancing ? accepting : t("business.dossier.approve_next", "Approve and next")}</button>
+            <button type="button" ref={acceptButton} aria-busy={operation.kind === "approving" && !advancing} className={`${secondaryButtonClass} whitespace-nowrap`} aria-describedby={acceptAria} disabled={!canRequestApproval} onClick={(event) => acceptClick(event, () => requestApproval())}>{operation.kind === "approving" && !advancing ? accepting : approvalLabel}</button>
+            <button type="button" data-review-primary="" aria-busy={operation.kind === "approving" && advancing} className={`${primaryButtonClass} ${KEY_HINT_CLASS} whitespace-nowrap`} data-keys={primaryKeys} aria-describedby={acceptAria} aria-keyshortcuts="Meta+Enter Control+Enter" disabled={!canRequestApproval} onClick={(event) => acceptClick(event, () => requestApproval(true))}>{operation.kind === "approving" && advancing ? accepting : t("business.dossier.approve_next", "Approve and next")}</button>
           </> : (
-            <button type="button" ref={acceptButton} data-review-primary="" aria-busy={operation.kind === "approving"} className={`${primaryButtonClass} ${KEY_HINT_CLASS} whitespace-nowrap`} data-keys={primaryKeys} aria-describedby={acceptAria} aria-keyshortcuts="Meta+Enter Control+Enter" disabled={!canRequestApproval} onClick={() => requestApproval(leavesRun)}>{operation.kind === "approving" ? accepting : approvalLabel}</button>
+            <button type="button" ref={acceptButton} data-review-primary="" aria-busy={operation.kind === "approving"} className={`${primaryButtonClass} ${KEY_HINT_CLASS} whitespace-nowrap`} data-keys={primaryKeys} aria-describedby={acceptAria} aria-keyshortcuts="Meta+Enter Control+Enter" disabled={!canRequestApproval} onClick={(event) => acceptClick(event, () => requestApproval(leavesRun))}>{operation.kind === "approving" ? accepting : approvalLabel}</button>
           ) : null}
         </>}
       />}

@@ -222,7 +222,7 @@ class FiscalFacts(Contract):
 
 #: Facts only a person reviews. No model reads them: the dossier and the
 #: read context both drop them on the way to a model.
-HUMAN_AMOUNT_FIELDS = ("net_amount", "legal_tip")
+HUMAN_AMOUNT_FIELDS = ("net_amount", "legal_tip", "discount")
 
 
 class BusinessFacts(Contract):
@@ -230,6 +230,7 @@ class BusinessFacts(Contract):
     amount: Fact[Amount] = Unknown()
     net_amount: Fact[Amount] = Unknown()
     legal_tip: Fact[Amount] = Unknown()
+    discount: Fact[Amount] = Unknown()
     currency: Fact[Currency] = Unknown()
     occurred_on: Fact[date] = Unknown()
     counterparty: Fact[str] = Unknown()
@@ -347,12 +348,13 @@ DueOnInput = Annotated[KnownInput[DueDate] | UnknownInput, Field(discriminator="
 class MontosReview(Contract):
     net_amount: FactInput[Amount] | None = None
     legal_tip: FactInput[Amount] | None = None
+    discount: FactInput[Amount] | None = None
     override_inherited: tuple[str, ...] = ()
     restore_inherited: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def has_change(self) -> MontosReview:
-        if self.net_amount is None and self.legal_tip is None and not (
+        if all(getattr(self, name) is None for name in HUMAN_AMOUNT_FIELDS) and not (
             self.override_inherited or self.restore_inherited
         ):
             raise ValueError("supply an amount or an inheritance change")

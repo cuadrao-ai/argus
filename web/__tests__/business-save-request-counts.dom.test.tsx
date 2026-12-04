@@ -62,6 +62,8 @@ async function business({ note = false }: { note?: boolean } = {}) {
   // Uno arrived since the person last looked; Dos and Tres were seen.
   let receipts: ReceiptDetail[] = ["Uno", "Dos", "Tres"].map((merchant) => ({
     ...template, id: `rcpt-${merchant}`, title: merchant, merchant, draft_id: `draft-${merchant}`, version: 2, missing_fields: [],
+    // The row names its own draft, as the server's Bandeja group does.
+    bandeja_group: { ...template.bandeja_group!, draft_id: `draft-${merchant}`, version: 2 },
     record_context: { ...template.record_context!, capabilities },
     activity: { state: "ready", unread: merchant === "Uno", completion_cursor: merchant.repeat(16) },
   }));

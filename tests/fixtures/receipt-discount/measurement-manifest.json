@@ -1,0 +1,56 @@
+{
+  "status": "NOT_RUN",
+  "model": "google/gemini-3.8-flash",
+  "calls": 3,
+  "concurrency": 1,
+  "retries": 0,
+  "max_output_tokens_per_call": 16000,
+  "timeout_seconds_per_call": 180,
+  "baseline_scorecard": "docs/reports/evidence/cuadrao-receipt-extraction-20261011/live-measurement.json",
+  "fixture_paths_relative_to": "repository root",
+  "pass_bar": "discount correct on every case here, and the docs/reports/evidence/cuadrao-receipt-payment-truth-1212/pending-measurement-manifest.json run shows no check worse than the baseline scorecard",
+  "fixtures": [
+    {
+      "id": "discount-only",
+      "path": "tests/fixtures/receipt-discount/discount-only.png",
+      "sha256": "2c66af5f25742debce1b278715615eac2f37e10df8601172d4fc612c90b3f699",
+      "kind": "receipt-amounts",
+      "expected": {
+        "readable": true,
+        "complete": true,
+        "subtotal": "1000.00",
+        "discount": "100.00",
+        "legal_tip": null,
+        "receipt_total": "1062.00"
+      }
+    },
+    {
+      "id": "discount-and-legal-tip",
+      "path": "tests/fixtures/receipt-discount/discount-and-legal-tip.png",
+      "sha256": "f342008c61c689f3c376d0599b2741e2f84eabcc53bfeb896736457e1c26a539",
+      "kind": "receipt-amounts",
+      "expected": {
+        "readable": true,
+        "complete": true,
+        "subtotal": "1000.00",
+        "discount": "100.00",
+        "legal_tip": "90.00",
+        "receipt_total": "1152.00"
+      }
+    },
+    {
+      "id": "ecf-net-amounts",
+      "path": "tests/fixtures/receipt-discount/ecf-net-amounts.png",
+      "sha256": "91601879499e823f95ec1d95e42d50743b3d4f299ef5e377b589ba0ae87bdb7f",
+      "kind": "receipt-amounts",
+      "expected": {
+        "readable": true,
+        "complete": true,
+        "subtotal": "900.00",
+        "discount": null,
+        "legal_tip": null,
+        "receipt_total": "1062.00"
+      }
+    }
+  ]
+}

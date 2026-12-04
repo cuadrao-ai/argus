@@ -20,7 +20,7 @@ from argus.domain.business.purchase_review import (
     apply_payment_split,
     derived_amount,
     id_type_of,
-    net_amount,
+    net_after_discount,
     stated_tip,
     take_suggestions,
 )
@@ -168,7 +168,7 @@ def inheritance_state(
         else None
     )
     sources = {
-        "net_amount": net_amount(facts, declaration).amount,
+        "net_amount": net_after_discount(facts, declaration),
         "itbis": tax.value if isinstance(tax, Known) else None,
         "legal_tip": facts.legal_tip.value if isinstance(facts.legal_tip, Known) else None,
         "occurred_on": day if reader_date_reason(day) is None else None,

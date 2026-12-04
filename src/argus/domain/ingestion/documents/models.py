@@ -126,6 +126,13 @@ class ReceiptDetails(_Frozen):
     estimated_tax: str | None = Field(default=None, max_length=80)
     service: str | None = Field(default=None, max_length=80)
     tip: str | None = Field(default=None, max_length=80)
+    discount: str | None = Field(
+        default=None,
+        max_length=80,
+        description="Unverified discount amount printed on the receipt, next to a "
+        'Descuento or Discount label, as positive decimal text. Null if no discount is '
+        "printed or it is unreadable. Never calculate it from items, a subtotal or a total.",
+    )
     total: str | None = Field(default=None, max_length=80)
     rnc: str | None = Field(
         default=None,

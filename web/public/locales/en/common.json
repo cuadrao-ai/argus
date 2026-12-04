@@ -191,25 +191,6 @@
       "announce_needs_input": "{{title}} needs your input.",
       "announce_new_activity": "{{title}} is ready."
     },
-    "research_job": {
-      "queued": {
-        "title": "Research queued",
-        "body": "Cuadrao is lining up a deeper look. You can keep chatting; the answer will appear here."
-      },
-      "running": {
-        "title": "Researching",
-        "body": "Cuadrao is reading financial data and sources for this one. The answer will appear here."
-      },
-      "succeeded": {
-        "title": "Research ready",
-        "body": "The full answer is below.",
-        "status": "Ready"
-      },
-      "failed": {
-        "title": "Research didn't finish",
-        "body": "Cuadrao couldn't complete this research run. Ask again, or test the idea directly."
-      }
-    },
     "error_offline": "Cuadrao can’t reach its service right now. Check your connection and try again in a moment.",
     "error_load": "Couldn’t load this conversation. Try again.",
     "opening_app": "Opening Cuadrao",
@@ -357,8 +338,7 @@
           "day_one": "about {{formattedCount}} day",
           "day_other": "about {{formattedCount}} days"
         }
-      },
-      "updated_duration": "Updated span: {{duration}}"
+      }
     },
     "result_readout": {
       "quick_take": "Quick take",
@@ -416,10 +396,6 @@
       "sources_panel_close": "Close sources",
       "sources_panel_external_link_new_tab": "Opens in a new tab"
     },
-    "result_breakdown": {
-      "aria_label": "Result breakdown",
-      "label": "Breakdown"
-    },
     "result_followup": {
       "headings": {
         "general": "What happened",
@@ -454,14 +430,11 @@
         "ask_supported": "Ask about an available result fact"
       }
     },
-    "result_trust_strip": "Historical simulation · No fees/slippage · Not advice",
-    "result_trust_strip_label": "Result trust context",
     "asset_class": {
       "equity": "Stocks",
       "crypto": "Crypto",
       "currency_pair": "Currency Pair"
     },
-    "view_details": "View details",
     "new_chat_ready": "New chat ready. What idea should we test?",
     "resume_prompt": "Resuming \"{{title}}\". What would you like to explore next?",
     "try_new_strategy": "Try a new strategy",
@@ -501,7 +474,6 @@
     "copy_failed": "Copy failed",
     "report_issue": "Report Issue",
     "rename_failed": "Could not rename this chat. Try again.",
-    "simulation_complete": "Simulation Complete",
     "activity_rail": {
       "result": "Result",
       "aria_label": "Conversation activity",
@@ -513,35 +485,17 @@
     "backtest_job": {
       "queued_title": "Backtest queued",
       "queued_status": "Queued",
-      "queued_body": "Cuadrao has the request and will start shortly.",
-      "queued_detail": "You can leave this chat and come back; progress is saved.",
       "running_title": "Backtest running",
       "running_status": "Running",
-      "running_body": "Cuadrao is calculating the result in the background.",
-      "running_detail": "You can leave this chat and come back; progress is saved.",
       "succeeded_title": "Backtest finished",
       "succeeded_status": "Result ready",
-      "succeeded_body": "The result is ready. Cuadrao is loading the saved card.",
-      "succeeded_detail": "The completed result will replace this progress card.",
       "failed_title": "Backtest could not finish",
       "failed_status": "Could not run",
-      "failed_body": "The run stopped before Cuadrao could save a result. Adjust the idea if needed and try again.",
-      "failed_retryable_body": "The run stopped before Cuadrao could save a result. You can retry this idea from the latest confirmation.",
-      "failed_detail": "The conversation is saved, and this status will stay here.",
       "expired_title": "Backtest not completed",
-      "expired_status": "Not completed",
-      "expired_body": "This run did not complete. Start a fresh backtest when you are ready.",
-      "expired_detail": "Cuadrao will not keep showing a running state for this job."
+      "expired_status": "Not completed"
     },
     "result_card": {
-      "ending_value": "Ending value",
-      "total_return": "Total return",
-      "contribution_return": "Return on contributions",
-      "compared_with_benchmark": "Compared with benchmark",
-      "compared_with_symbol": "Compared with {{symbol}}",
-      "worst_drop": "Worst drop",
       "explain_result": "Explain result",
-      "refine_idea": "Refine idea",
       "add_decision": "Add decision",
       "decision": "Decision: {{state}}",
       "decision_note_placeholder": "Optional note for future you",
@@ -553,18 +507,6 @@
         "rejected": "Rejected",
         "revisit_later": "Revisit later"
       },
-      "unavailable": "Unavailable",
-      "return_unavailable": "return unavailable",
-      "change": "change",
-      "gain": "gain",
-      "loss": "loss",
-      "total_return_suffix": "total return",
-      "contribution_return_suffix": "return on contributions",
-      "benchmark_unavailable": "Benchmark unavailable",
-      "percentage_points": "{{value}} percentage points",
-      "in_line_with": "In line with {{symbol}}",
-      "beat_by": "Beat by {{value}}",
-      "lagged_by": "Lagged by {{value}}",
       "details": {
         "starting_capital": "Starting capital",
         "peak_value": "Peak value",
@@ -593,13 +535,7 @@
       }
     },
     "result_chart": {
-      "markers": {
-        "entry": "Buy",
-        "exit": "Sell"
-      },
       "range": {
-        "group_label": "Chart range",
-        "details": "Range details",
         "presets": {
           "1D": "1D",
           "1W": "1W",
@@ -609,24 +545,8 @@
           "1Y": "1Y",
           "ALL": "All"
         },
-        "custom": "Custom",
-        "custom_heading": "Custom range",
-        "apply": "Apply",
-        "cancel": "Cancel",
-        "reset": "Reset",
-        "start_date": "Start date",
-        "end_date": "End date",
-        "error_missing_date": "Choose a start and end date.",
-        "error_start_after_end": "Start date must be before end date.",
-        "error_insufficient_observations": "That range needs at least two observations.",
-        "visible_period": "Visible period: {{start}} to {{end}}.",
-        "peak_label": "Highest visible value",
-        "low_label": "Lowest visible value",
         "event_count_one": "{{count}} displayed executed-fill event in this range.",
-        "event_count_other": "{{count}} displayed executed-fill events in this range.",
-        "no_events": "No displayed executed-fill events in this range.",
-        "event_sampling": "Showing {{shown}} of {{total}} supplied events.",
-        "marker_cap": "Cuadrao stored {{included}} of {{total}} executed-fill groups for this result."
+        "event_count_other": "{{count}} displayed executed-fill events in this range."
       }
     },
     "strategy_type": {
@@ -675,9 +595,6 @@
     "confirmation": {
       "asset_count_one": "{{count}} asset",
       "asset_count_other": "{{count}} assets",
-      "selected_asset": "Selected asset",
-      "period_adjustment": "I adjusted the test period to {{period}} because every asset and the benchmark need a shared data window.",
-      "period_adjustment_limited_by": "I adjusted the test period to {{period}} because Cuadrao has price data for {{symbol}} only from {{date}}.",
       "undo": "Undo",
       "peer_add_failed": "Couldn't change that test. The card is unchanged.",
       "status": {
@@ -715,60 +632,9 @@
         "benchmark": "Benchmark: {{symbol}}",
         "modeled_costs": "Modeled costs: {{fee}} bps fee + {{slippage}} bps slippage"
       },
-      "cost_editor": {
-        "fee_label": "Fee % per trade",
-        "slippage_label": "Slippage % per trade",
-        "invalid": "Enter percentages of 0 or more (slippage up to {{max}}%)."
-      },
       "direct_edit": {
-        "edit_capital": "Edit capital",
-        "edit_contribution": "Edit contribution",
-        "edit_dates": "Edit dates",
-        "capital_label": "Starting capital",
-        "contribution_label": "Contribution",
-        "start_label": "Start date",
-        "end_label": "End date",
-        "apply": "Apply",
-        "cancel": "Cancel",
-        "invalid_capital": "Enter an amount above zero.",
-        "invalid_dates": "Pick a start date on or before the end date.",
-        "failed": "That change did not go through. The card is unchanged.",
-        "edit_costs": "Edit costs",
-        "errors": {
-          "invalid_starting_capital": "Starting capital must be between {{min}} and {{max}}.",
-          "future_end_date": "Pick an end date on or before today.",
-          "invalid_chronological_date_range": "Pick a start date before the end date.",
-          "provider_history_start": "Data for this test starts later; pick a start date on or after {{min}}.",
-          "no_common_data": "These assets do not share enough data for that window.",
-          "invalid_contribution": "Each contribution must be between {{min}} and {{max}}.",
-          "confirmation_changed": "Another change landed at the same time. Try again.",
-          "invalid_seed": "Starting capital must be between {{min}} and {{max}}.",
-          "dca_needs_money": "Set a starting capital, a contribution, or both.",
-          "dca_contribution_zero": "With no contribution this is a buy and hold of the starting capital. Add a contribution, or test it as buy and hold.",
-          "contribution_period_exceeds_window": "That period does not fit inside the tested dates. Pick a shorter period or a longer date range."
-        },
-        "edit_money": "Edit amounts",
-        "starting_capital_label": "Starting capital",
-        "period_label": "How often"
+        "edit_contribution": "Edit contribution"
       },
-      "edit_disclosure": {
-        "unapplied": "I could not change {{targets}}; the rest is applied below.",
-        "targets": {
-          "asset": "the assets",
-          "benchmark": "the benchmark",
-          "cadence": "the contribution period",
-          "capital": "the starting capital",
-          "date_window": "the dates",
-          "fees": "the fees",
-          "recurring_contribution": "the contribution",
-          "slippage": "the slippage",
-          "strategy_family": "the strategy",
-          "timeframe": "the timeframe",
-          "generic": "that part",
-          "starting_capital": "the starting capital"
-        }
-      },
-      "benchmark_adjustment": "{{target}} isn't available from our data provider, so this compares against {{benchmark}} instead.",
       "contribution_periods": {
         "daily": "daily",
         "weekly": "weekly",
@@ -820,21 +686,9 @@
       "recall_hide": "Hide",
       "recall_note": "Saved decisions you confirmed. Manage them in Data Controls.",
       "private_on": "Private chat: on",
-      "private_off": "Private chat",
-      "proposal_title": "Remember this saved decision?",
-      "proposal_benefit": "Cuadrao would keep “{{label}}” so you can revisit and compare it later. You can inspect or remove it any time in Data Controls.",
-      "proposal_confirm": "Remember",
-      "proposal_decline": "No thanks",
-      "proposal_error": "Could not update memory. Try again.",
-      "proposal_saved": "Saved to memory. Manage it in Data Controls under Personalization."
+      "private_off": "Private chat"
     },
     "send_busy": "Cuadrao is still finishing the last message. Try again in a moment.",
-    "copy_card": {
-      "assets": "Assets",
-      "period": "Period",
-      "assumptions": "Assumptions",
-      "assistant_explanation": "Assistant explanation"
-    },
     "tools": {
       "backtest": {
         "title": "Backtest: {{asset_universe}}",
@@ -1284,14 +1138,8 @@
     "retest_current_data": "Retest with current data",
     "retest_tooltip": "Reuse this setup with the latest data.",
     "retest_already_current": "Already up to date",
-    "retest_no_new_data": "No new market data is available since this run.",
-    "retest_available_dates": "Use available dates",
-    "retest_repaired_period": "Retest from {{start}} through {{end}}.",
-    "retest_unavailable": "Retest unavailable",
-    "retest_timeframe_unavailable": "This run’s timeframe is not available for this market.",
     "retry_load_more": "Try loading more",
     "retry_search": "Try searching again",
-    "save_decision": "Save decision",
     "search_placeholder": "Search Cuadrao...",
     "select_preview": "Select a result to preview its details.",
     "show_full_note": "Show full note",
@@ -2166,7 +2014,9 @@
     },
     "terms": {
       "calculated_hint": "Calculated: Total − ITBIS",
+      "calculated_hint_with_discount": "Calculated: Total − ITBIS + Discount",
       "calculated_hint_with_tip": "Calculated: Total − ITBIS − legal tip",
+      "calculated_hint_with_tip_and_discount": "Calculated: Total − ITBIS − legal tip + Discount",
       "counterparty": "Counterparty",
       "counterparty_purchase": "Supplier",
       "counterparty_sale": "Customer",
@@ -2174,6 +2024,7 @@
       "currency_missing": "Currency missing",
       "difference": "Difference {{amount}}",
       "difference_unavailable": "Checked when you save.",
+      "discount": "Discount",
       "inherited_from": "From {{field}}",
       "itbis": "ITBIS",
       "legal_tip": "Legal tip",
@@ -2183,7 +2034,9 @@
       "net_card_sales": "Sales before ITBIS",
       "total": "Total",
       "total_adds_up": "Subtotal + ITBIS = total",
+      "total_adds_up_with_discount": "Subtotal − Discount + ITBIS = total",
       "total_adds_up_with_tip": "Subtotal + ITBIS + legal tip = total",
+      "total_adds_up_with_tip_and_discount": "Subtotal − Discount + ITBIS + tip = total",
       "total_review": "Total (with ITBIS)"
     },
     "transactions": {
@@ -2622,6 +2475,7 @@
         "source": {
           "itbis": "Comes from Amounts",
           "net_amount": "Comes from the subtotal",
+          "net_amount_less_discount": "From Subtotal − Discount",
           "occurred_on": "Inherited from the date",
           "rnc": "Comes from the number"
         }

@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from argus.domain.business.amount_inheritance import INHERITANCE, same_value
 from argus.domain.business.contracts.actions import ReviewCommand, ReviewDraft
 from argus.domain.business.contracts.dgii import SalePaymentForm
-from argus.domain.business.contracts.facts import FiscalFacts
+from argus.domain.business.contracts.facts import HUMAN_AMOUNT_FIELDS, FiscalFacts
 
 if TYPE_CHECKING:
     from argus.domain.business.contracts.dossier import DraftRevision, WebActionSource
@@ -96,7 +96,7 @@ def _reviewed_facts(revision: "DraftRevision", request: ReviewDraft) -> tuple[st
     fiscal fact, so only a changed one counts."""
     names = set(request.facts.model_fields_set) if request.facts is not None else set()
     if request.montos is not None:
-        names.update(name for name in ("net_amount", "legal_tip") if getattr(request.montos, name) is not None)
+        names.update(name for name in HUMAN_AMOUNT_FIELDS if getattr(request.montos, name) is not None)
     fiscal = {name for name in FiscalFacts.model_fields if name != "include_606"} if request.dgii is not None else set()
 
     def fact(facts: "BusinessFacts | None", name: str) -> object:

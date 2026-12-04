@@ -11,10 +11,18 @@ from tests.business.test_amount_due_review import _prepare, _stored
 from tests.test_business_attachment_preparation import checked  # noqa: F401
 
 
-@pytest.mark.parametrize("field", ["itbis", "subtotal", "service", "tip"])
+@pytest.mark.parametrize("field", ["itbis", "subtotal", "service", "tip", "discount"])
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [("1,180.00", None), ("0538.50", "538.5"), ("garbage", None), ("0.00", "0")],
+    [
+        ("1,180.00", None),
+        ("0538.50", "538.5"),
+        ("garbage", None),
+        ("0.00", "0"),
+        ("100.00", "100"),
+        ("-100.00", None),
+        (None, None),
+    ],
 )
 def test_model_amount_handoff_saves_a_reviewable_draft(
     checked, monkeypatch, field, raw, expected  # noqa: F811
@@ -36,7 +44,11 @@ def test_model_amount_handoff_saves_a_reviewable_draft(
     fact = (
         facts.fiscal.itbis
         if field == "itbis"
-        else facts.net_amount if field == "subtotal" else facts.legal_tip
+        else (
+            facts.net_amount
+            if field == "subtotal"
+            else facts.discount if field == "discount" else facts.legal_tip
+        )
     )
     assert fact.state == ("unknown" if expected is None else "known")
     assert fact.value == expected

@@ -339,6 +339,7 @@ EditableField = FactField | Literal[
     "itbis",
     "net_amount",
     "legal_tip",
+    "discount",
     "modified_ncf",
 ]
 

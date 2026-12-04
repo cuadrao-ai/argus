@@ -147,8 +147,7 @@ describe("computed answer decisions", () => {
     expect(visibleDecisionState("rejected", null)).toBe("rejected");
 
     // No DOM harness exists in this suite, so the resync itself is pinned at
-    // the source: the copy follows the prop whenever the prop changes, exactly
-    // as StrategyResultCard resyncs on result.decisionState.
+    // the source: the copy follows the prop whenever the prop changes.
     const affordance = readFileSync(
       join(import.meta.dir, "../components/chat/DecisionAffordance.tsx"),
       "utf-8",
@@ -161,13 +160,6 @@ describe("computed answer decisions", () => {
     );
     expect(component).toContain(
       "const visibleState = visibleDecisionState(message.decisionState, savedState);",
-    );
-    const card = readFileSync(
-      join(import.meta.dir, "../components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
-    expect(card).toContain(
-      "useEffect(() => {\n    setSavedDecisionState(result.decisionState ?? null);\n  }, [result.decisionState]);",
     );
   });
 

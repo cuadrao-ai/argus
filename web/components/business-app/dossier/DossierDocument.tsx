@@ -15,9 +15,23 @@ import { useReceiptSource, type ReceiptSourceState, type ReadReceiptFile } from 
 import compareStyles from "./compare.module.css";
 import styles from "./dossier.module.css";
 
-const ReceiptImageZoom = lazy(() => import("../ReceiptImageZoom"));
+type Viewer = typeof import("../ReceiptImageZoom").default;
+/** The viewer once its code is here: drawn directly, it never suspends, so the original shows the frame its bytes land. */
+let loadedViewer: Viewer | null = null;
+const loadViewer = () => import("../ReceiptImageZoom").then((module) => { loadedViewer = module.default; return module; });
+const LazyViewer = lazy(loadViewer);
+/** A record about to open loads the viewer's code beside its reads, so the original never waits for it after them. */
+export function preloadImageViewer(): void {
+  if (!loadedViewer) void loadViewer().catch(() => undefined);
+}
 
 export type DossierFile = Pick<ReceiptSummary, "id" | "preview_media_type" | "filename" | "email_delivery_ids"> & { channel?: RecordOrigin["channel"]; supporting?: boolean };
+
+function ImageViewer(props: Parameters<Viewer>[0]) {
+  // Chosen once, so a viewer that mounted lazily is never swapped for the loaded one under the person's zoom.
+  const [Shown] = useState(() => loadedViewer ?? LazyViewer);
+  return <Shown {...props} />;
+}
 
 function FilePreview({ file, current, reload, reading, openOriginal }: {
   file: DossierFile; current: ReceiptSourceState; openOriginal?: () => void; reload: () => void; reading: boolean;
@@ -31,7 +45,7 @@ function FilePreview({ file, current, reload, reading, openOriginal }: {
         <button type="button" className={`${secondaryButtonClass} mt-3`} onClick={reload}><RotateCcw className="h-4 w-4" aria-hidden="true" />{t("business.dossier.retry_source", "Try opening again")}</button>
       </div>
     ) : current.kind === "loading" ? <DelayedSourceWell />
-      : current.kind === "ready" ? <Suspense fallback={<DelayedSourceWell />}><ReceiptImageZoom original={openOriginal} reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={current.blob.type === "application/pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
+      : current.kind === "ready" ? <Suspense fallback={<DelayedSourceWell />}><ImageViewer original={openOriginal} reading={reading} src={current.url} blob={current.blob} sourceId={current.sourceId} pdf={current.blob.type === "application/pdf"} alt={file.supporting ? file.filename ?? t("business.document_delete.unnamed") : t("business.review.source", "Original receipt")} /></Suspense>
       : <p className={styles.note}>{t("business.dossier.download_source", "Download the original to read this file.")}</p>}
   </>;
 }

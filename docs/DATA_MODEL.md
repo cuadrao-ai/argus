@@ -4198,9 +4198,10 @@ declaration, a person's fiscal save or an approval, it is the declaration the
 review showed. To read the declaration stored before a revision, read
 `after_dgii` of the revision before it.
 
-Montos adds `facts.net_amount` and `facts.legal_tip` to the existing resolution
-and immutable revision JSON. These are provenance-bearing facts: read subtotal
-or human net edit, and read service charge with tip as an absence-only fallback.
+Montos adds `facts.net_amount`, `facts.legal_tip` and `facts.discount` to the
+existing resolution and immutable revision JSON. These are provenance-bearing
+facts: read subtotal or human net edit, read service charge with tip as an
+absence-only fallback, and the read discount or a person's edit of it.
 Gross `facts.amount` and recorded money are unchanged. The existing declaration
 JSON may carry a fiscal ITBIS override. `resolution.business.fiscal_overrides`
 records which fields no longer inherit from their source; null denotes older records

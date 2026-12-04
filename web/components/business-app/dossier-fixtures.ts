@@ -232,7 +232,7 @@ export function createDossierFixtures(accounts: BusinessAccount[]) {
   const declarationEditable = (draft: BusinessDossier) => factsEditable(draft) && draft.facts.kind.value !== "income";
   const editableFields = (draft: BusinessDossier): EditableDossierField[] => {
     if (!factsEditable(draft)) return [];
-    const fields: EditableDossierField[] = ["kind", "amount", "occurred_on", "counterparty", "funding", "business_share", "receipt_state", "category_id", "rnc", "fiscal_number", "itbis", "net_amount", "legal_tip", "document_type", "due_on", "modified_ncf"];
+    const fields: EditableDossierField[] = ["kind", "amount", "occurred_on", "counterparty", "funding", "business_share", "receipt_state", "category_id", "rnc", "fiscal_number", "itbis", "net_amount", "legal_tip", "discount", "document_type", "due_on", "modified_ncf"];
     if (draft.review_state === "open" || (draft.facts.kind.value === "expense" && draft.dgii?.actual_refund === true)) fields.push("actual_refund");
     if (draft.review_state === "open" || draft.facts.funding.value?.kind !== "business_account") fields.push("currency");
     return fields;
@@ -498,7 +498,7 @@ export function createDossierFixtures(accounts: BusinessAccount[]) {
       return id;
     },
     dossier: async (id: string) => id === dossierFixtureIds.unprepared ? fail(409, "draft_not_prepared") : get(id),
-    reviewMontos: async (id: string, version: number, montos: BusinessMontosReview, key: string) => reviewFacts(id, version, { net_amount: montos.net_amount, legal_tip: montos.legal_tip }, key),
+    reviewMontos: async (id: string, version: number, montos: BusinessMontosReview, key: string) => reviewFacts(id, version, { net_amount: montos.net_amount, legal_tip: montos.legal_tip, discount: montos.discount }, key),
     reviewDraft: async (id: string, version: number, patch: BusinessFactPatch, key: string) => reviewFacts(id, version, patch, key),
     setDocumentType: async (id: string, version: number, documentType: "recibo" | "venta") => {
       const current = get(id);

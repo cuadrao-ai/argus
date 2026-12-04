@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import type { BusinessAmountsPreview, BusinessAmountsPreviewInput } from "@/lib/business-api";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import type { BusinessDataSource } from "./business-data";
+import { isMontosRow } from "./receipt-fact-rows";
 import type { useReviewRows } from "./receipt-review-save";
 
 export function useAmountsPreview(dossier: BusinessDossier | null, rows: ReturnType<typeof useReviewRows>["rows"], ask: BusinessDataSource["previewAmounts"]) {
   const input: BusinessAmountsPreviewInput = {};
   let invalid = false;
-  for (const field of ["amount", "itbis", "net_amount", "legal_tip"] as const) {
+  for (const field of ["amount", "itbis", "net_amount", "legal_tip", "discount"] as const) {
     const edit = rows[field]?.edit;
     if (!edit) continue;
     invalid ||= edit.invalid;
@@ -16,7 +17,7 @@ export function useAmountsPreview(dossier: BusinessDossier | null, rows: ReturnT
     else if (field === "amount" && change.write === "facts") {
       const fact = change.facts.amount;
       if (fact) input.amount = fact.state === "known" ? fact : { state: "unknown", value: null };
-    } else if ((field === "net_amount" || field === "legal_tip") && change.write === "montos") {
+    } else if (isMontosRow(field) && change.write === "montos") {
       const fact = change.montos[field];
       if (fact) input[field] = fact.state === "known" ? fact : { state: "unknown", value: null };
     }
