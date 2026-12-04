@@ -44,8 +44,9 @@ def project(
     person = str(context.scope.actor_id or context.scope.person_id)
     business = str(context.scope.owner.space_id)
     if isinstance(store, GrantImportStore):
-        # Not a ``reading``: the sender check locks the sender rows.
-        with transaction(store.authority, store.context) as tx:
+        # Marking a receipt seen writes; the list alone only reads.
+        opened = transaction if acknowledge_id else reading
+        with opened(store.authority, store.context) as tx:
             ids = [UUID(view["id"]) for view in views]
             rows = tx.rows(
                 "select d.connection_id,d.draft,r.completion_cursor from public.financial_document_extractions d"
@@ -204,7 +205,7 @@ def unreviewed_days(
     if isinstance(store, GrantImportStore):
         from argus.domain.business.actions.captures import awaiting_note_arrivals
 
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             days += [
                 (draft_close_day(None, at), currency or None)
                 for at, currency in awaiting_note_arrivals(tx)

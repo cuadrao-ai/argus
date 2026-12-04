@@ -651,9 +651,8 @@ Candidates are ordered by
 `outcome_precedence = 0` for `recoverable_failed` and `1` for `completed`; the
 first candidate wins and its id becomes `assistant_message_id`. This preserves
 the terminal-failure guard for equal timestamps. The winning message status
-becomes `reconciled_outcome`. LangGraph/checkpointer state may locate and
-corroborate one qualifying durable message, but checkpoint status alone is not
-proof of a user-visible terminal outcome. With no qualifying message, the row
+becomes `reconciled_outcome`. No checkpointer state takes part: the API opens
+none since #2677. With no qualifying message, the row
 transitions directly to `abandoned`, sets `failure_code` to `turn_abandoned`,
 and adds retryable typed recovery.
 
@@ -1234,8 +1233,7 @@ was rewritten. User messages created by action chips may store
 after reload. Action chip requests and
 persisted `chat_action` metadata should preserve `label` plus `labelKey` so
 localized transcript chips survive reload. Clients use these fields to hydrate
-cards and actions after reload. Runtime execution still validates against the
-LangGraph checkpoint first. A runnable confirmation card must include
+cards and actions after reload. A runnable confirmation card must include
 `confirmation_id` and `confirmation_state`; only the latest active confirmation
 can execute. Older legacy cards without that identity are transcript history
 and cannot execute. Confirmation cards should include stable
@@ -2256,14 +2254,15 @@ The canonical backtest config used by the engine for execution and reproducibili
   in-place `direct-edit` endpoint, and a retest card. Every layer reads the two
   constants: the run-time validator, the confirm-stage launch envelope, the
   card's `capabilities.edit_constraints.capital`, the capability contract's
-  `initial_capital` range, and this endpoint's 422 detail. The web editor shows
-  only the bounds the card carries.
+  `initial_capital` range, and this endpoint's 422 detail. The web editor was
+  removed in #2694.
 - The `unsupported_starting_capital` recovery offers the nearest accepted
   amount: the minimum for an amount under it, the maximum for one over it.
 - **Retired result money display:** backend result-card generation and its money
-  formatter were removed in #2001. Retained web result cards still read their
-  stored `currency_fraction_digits` and `profit`; the web formatter continues to
-  use `web/argus_display_contract/result_display_policy.json` until the chat-shell
+  formatter were removed in #2001. The web result card was removed in #2694, and
+  the web drops stored investing rows from the transcript. The formatters
+  `web/lib/argus-api.ts` still calls read `web/lib/result-money.ts`, which uses
+  `web/argus_display_contract/result_display_policy.json` until the chat-shell
   retirement. Business search and receipt amounts do not use this policy.
 
 ### DCA / Recurring-Buy Capital Semantics
@@ -3346,6 +3345,8 @@ The reply stays the `GET /me` document with the fresh `photo_url` and
 413 `image_too_large`, 422 `image_invalid` (see `context.reason`:
 `undecodable`, `too_small`, `animated`, `too_many_pixels` or `invalid_crop`),
 or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
+An API process converts at most two pictures at once; a picture that waits
+more than 2 s for a slot also answers 503 `profile_image_storage_unavailable`.
 
 ## `DELETE /me/photo`
 
@@ -7558,7 +7559,7 @@ grant. The same connection ID reopens the draft from Chat or Plan. These are
 backend contracts under implementation in the default-off lane, not hosted or
 native availability claims.
 
-No route saves or reads a Personal document. `POST /api/v1/financial-documents`,
+No route saves a Personal document or asks for its read. `POST /api/v1/financial-documents`,
 `POST /financial-documents/{connection_id}/prepare`, its `/resume` and
 `PATCH /financial-documents/{connection_id}/proposal` are retired; the three
 `GET` routes below remain, read-only. A read is dispatched only for a Business,
@@ -7670,12 +7671,12 @@ during account deletion.
 The existing document checkpoint owns retained source, preparation lifecycle and
 prepared evidence. Owner-authorized draft and source reads support close/reopen.
 Queued intent is durable. A process interruption leaves recoverable work.
-Explicit prepare or resume recovers from retained source; completed preparation
+Explicit prepare recovers from retained source; completed preparation
 is replayed without another model call. Identical owner/file captures reuse
 the same draft.
 
-There is one read path and no setting turns it off. Capture and `/prepare` or
-`/resume` record one attempt before responding and leave the draft `queued` on
+There is one read path and no setting turns it off. Capture and `/prepare`
+record one attempt before responding and leave the draft `queued` on
 its row. The API never reads it: `python -m workflows.document_worker` is the
 only reader, and it takes the oldest waiting attempt from the database; two
 workers never take one attempt. At most
@@ -7708,7 +7709,7 @@ worker, once at start and every `CUADRAO_DOCUMENT_JOBS_SWEEP_SECONDS` (default
   attempt's lease, so a receipt is saved once, and delivered once, however many
   attempts complete.
 
-Only the owner's `/prepare` or `/resume` with `X-Extraction-Consent: true`
+Only `/prepare` with `X-Extraction-Consent: true`
 starts a new paid attempt from `needs_attention`. A superseded attempt's late
 result is refused. Workers coordinate through the database, so one attempt is
 taken once. Settings are `CUADRAO_DOCUMENT_JOBS_MAX_READS`,
@@ -7717,7 +7718,7 @@ taken once. Settings are `CUADRAO_DOCUMENT_JOBS_MAX_READS`,
 `CUADRAO_DOCUMENT_JOBS_PULL_ENABLED` and `CUADRAO_DOCUMENT_JOBS_WORKFLOW_TASK`
 no longer exist. Design: `docs/specs/lanes/cuadrao-document-preparation-jobs.md`.
 
-`/prepare` or `/resume` of a saved preparation returns the draft to `queued`
+`/prepare` of a saved preparation returns the draft to `queued`
 until a puller replays it. A stopping worker (SIGTERM on a deploy or a restart)
 takes no new read, waits for a sweep already running, and gives reads in flight
 `CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: one provider call at its
@@ -8262,7 +8263,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 
 `POST /business/receipts/{receipt_id}/read` takes `{completion_cursor}` and returns current activity under the caller's live read grant. Only the current server cursor advances that person's boundary. A stale cursor leaves newer content unread. Seeing is separate for each person and Business. GET, opening a panel and seen mutations never change financial records or list ordering. Automatic web acknowledgement requires hydrated saved or ready content intersecting the visible, focused record viewport. Explicit mark read is also supported.
 
-The web discovers arrivals every 15 seconds while Inbox is visible and polls every 5 seconds while reading is known. Hidden and unmounted views stop polling. Requests are scoped to the selected Business. One row marker shows a reading ring or an unread dot. The sidebar badge and collapsed icon share the server projection.
+The web discovers arrivals every 15 seconds while Inbox is visible and polls every 5 seconds while reading is known or files upload. Hidden and unmounted views stop polling. Requests are scoped to the selected Business. One row marker shows a reading ring or an unread dot. The sidebar badge and collapsed icon share the server projection.
 
 ### Business bank matching (default-off)
 
@@ -9009,8 +9010,9 @@ sales use the Business plus NCF regardless of buyer identity and keep
 `fiscal_duplicate_document`. Printed identifier spaces
 or hyphens and NCF letter case normalize for identity without changing sources.
 
-Montos uses `purchase_review.net_amount` for the dossier, fiscal defaults,
-Registros, month close and exports. `BusinessFacts.amount` remains the gross
+Montos uses `purchase_review.net_amount` for the dossier's Subtotal and the
+export archive's Subtotal column; fiscal defaults, Registros and month close
+take `net_after_discount`, below. `BusinessFacts.amount` remains the gross
 amount paid. The dossier adds `net_amount: {amount, source, calculated}`.
 `amount` is an exact decimal string or null. `source` is `read`, `calculated`,
 `edited`, or null when the total is unknown. A known `facts.net_amount` retains
@@ -9215,9 +9217,10 @@ A purchase refund belongs to the 606 and requires its original purchase link.
 
 `amounts_mismatch` is a warning review flag with `field: amount`, `confirm:
 false`, `computed_sum`, `difference` and `includes_extra_charges`. The exact
-decimal sum adds the net amount and the same `AMOUNT_PARTS` components.
-The signed difference is gross minus that sum. The boolean is true when a
-nonzero tip, selective tax or other tax contributes to the sum. With ITBIS known it appears when
+decimal sum adds the net amount less `facts.discount` and the same
+`AMOUNT_PARTS` components. The signed difference is gross minus that sum. The
+boolean is true when a discount, or a nonzero tip, selective tax or other tax,
+contributes to the sum. With ITBIS known it appears when
 the absolute difference exceeds 0.01. With ITBIS unknown that part counts as
 zero, and it appears only when the difference is below -0.01: ITBIS is never
 negative, so it cannot close that gap. It is recomputed for every read and revision. The
@@ -10855,8 +10858,8 @@ accept path recorded.
   app keeps no change marks, derives the version from the answer itself and
   sends `due_at: null`. The version is read before the page is built: a write
   that lands in between shows as a change on the next check. The web checks
-  every 15 s (5 s while a receipt is being read), and at `due_at` when that
-  comes first, never from a hidden tab, and backs off after failures. Bandeja,
+  every 15 s (5 s while a receipt is being read or files upload), at once after
+  a save that changed the lists, and at `due_at` when that comes first, never from a hidden tab, and backs off after failures. Bandeja,
   Registros and an open record that is still reading follow that one check.
   The web counts a change whenever it takes a version other than the one it
   held, also from its own list read. A screen's rows stand for the count when

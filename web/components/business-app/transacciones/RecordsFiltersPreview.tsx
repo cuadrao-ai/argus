@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Banknote, Paperclip, Tag, Users, X, type LucideIcon } from "lucide-react";
 import MoneyInput from "@/components/money/MoneyInput";
 import { FilterFrame, FilterPanel, type FilterOpening, type FilterPanelHandle } from "../foundation/FilterPanel";
+import { dgiiOptionLabel } from "../receipt-fact-presentation";
 import RecordsFilterSelection from "./RecordsFilterSelection";
 import { activeFilterGroups, emptyPreviewFilters, FILTER_GROUPS, validPreviewAmount, type FilterGroup, type ActiveFilterGroup, type PreviewFilters } from "./records-filter-preview-model";
 import { SAMPLE_EXPENSE_TYPES } from "./records-results-preview";
@@ -19,6 +20,12 @@ const COUNTERPARTIES = ["Estación Ruta 3", "Nube Hosting", "Comedor Doña Ana"]
 const filterGroupLabel = (t: Translate, group: ActiveFilterGroup, family: RecordFamily) => group === "expense_type" ? t("business.dossier.placeholder.expense_type") : group === "counterparty" ? counterpartyTerm(t, family) : t(`business.transactions.layout.filters.groups.${group}`);
 const expenseTypeValues = (types: readonly DgiiChoice[]) => [...types.map((choice) => choice.code), "missing"];
 
+function expenseTypeLabel(t: Translate, value: string, types?: readonly DgiiChoice[]): string {
+  if (value === "missing") return t("business.dossier.standing.missing");
+  const defaultValue = types?.find((choice) => choice.code === value)?.label ?? value;
+  return dgiiOptionLabel(t, "category", value, { defaultValue });
+}
+
 function FilterEditor({ opening, initial, apply, catalogues, offered, family }: { opening: FilterOpening<FilterGroup>; offered?: readonly string[]; family: RecordFamily; catalogues?: ReportFilterCatalogues; initial: PreviewFilters; apply: (next: PreviewFilters) => void }) {
   const { t } = useTransaccionesWords();
   const [draft, setDraft] = useState(initial);
@@ -30,7 +37,7 @@ function FilterEditor({ opening, initial, apply, catalogues, offered, family }: 
   const expenseTypes = catalogues?.expense_types ?? SAMPLE_EXPENSE_TYPES;
   const labelFor = (kind: "counterparty" | "expense_type", value: string): string => {
     if (kind === "counterparty") return catalogues?.counterparties.find((choice) => choice.key === value)?.labels[0] ?? value;
-    return value === "missing" ? t("business.dossier.standing.missing") : t(`business.dgii.option.category.${value}`, { defaultValue: expenseTypes.find((choice) => choice.code === value)?.label ?? value });
+    return expenseTypeLabel(t, value, expenseTypes);
   };
   const selection = (kind: "counterparty" | "expense_type", values: string[]) => <RecordsFilterSelection options={values.map((value) => ({ value, label: labelFor(kind, value) }))} selected={draft[kind]} query={query} onChange={(selected) => setDraft({ ...draft, [kind]: selected })} />;
   const active = activeFilterGroups(draft);
@@ -64,7 +71,7 @@ export default function RecordsFiltersPreview({ options, value: filters, onChang
     if (group === "counterparty") return String(filters.counterparty.length);
     if (group === "attachment") return word(`attachment.${filters.attachment}`);
     if (group === "amount") return [filters.amount.currency, filters.amount.min ? `${word("amount.min")} ${filters.amount.min}` : "", filters.amount.max ? `${word("amount.max")} ${filters.amount.max}` : ""].filter(Boolean).join(" · ");
-    return filters.expense_type.map((value) => value === "missing" ? t("business.dossier.standing.missing") : t(`business.dgii.option.category.${value}`, { defaultValue: catalogues?.expense_types.find((choice) => choice.code === value)?.label ?? value })).join(", ");
+    return filters.expense_type.map((value) => expenseTypeLabel(t, value, catalogues?.expense_types)).join(", ");
   };
   return <>
     <FilterPanel ref={panel} count={active.length} height={320}>{(opening) => <FilterEditor opening={opening} offered={offered} family={family} catalogues={catalogues} initial={filters} apply={setFilters} />}</FilterPanel>

@@ -172,7 +172,9 @@ def senders(monkeypatch):  # noqa: ANN001, ANN201
 
     asked: list[str] = []
 
-    def read(connection: object, space_id: str, draft_ids: list[str]) -> dict:
+    def read(
+        connection: object, space_id: str, draft_ids: list[str], *, hold: bool
+    ) -> dict:
         asked.extend(draft_ids)
         return dict.fromkeys(draft_ids, "new")
 
@@ -202,6 +204,7 @@ def _read_standing(draft: DraftStanding, **more: object) -> DraftStanding:
     )
     tx = SimpleNamespace(
         connection=None,
+        read_only=False,
         context=SimpleNamespace(actor=SimpleNamespace(space_id=uuid4())),
     )
     return listos.draft_standings(tx, [event], **more)[event.id]

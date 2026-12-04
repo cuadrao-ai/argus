@@ -299,9 +299,11 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
     clock, pool = Clock(monkeypatch), EmptyPool()
     handlers = {}
     monkeypatch.setattr(clock.loop, "add_signal_handler", handlers.__setitem__)
-    monkeypatch.setattr(document_worker, "require_database_url", lambda: "fake")
     monkeypatch.setattr(
-        document_worker, "ConnectionPool", lambda *a, **k: nullcontext(pool)
+        document_worker, "require_database_url", lambda: "postgresql://synthetic.invalid/fake"
+    )
+    monkeypatch.setattr(
+        document_worker, "TimedConnectionPool", lambda *a, **k: nullcontext(pool)
     )
     monkeypatch.setattr(document_worker, "storage_source_objects", InMemorySourceObjects)
     monkeypatch.setattr(document_job, "_clock", clock.now)

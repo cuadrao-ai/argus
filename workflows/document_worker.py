@@ -19,7 +19,8 @@ from datetime import timedelta
 from functools import partial
 
 from argus.domain.business.actions.document_purge import DocumentExpiry
-from argus.domain.connection_budget import worker_pool_max
+from argus.domain.connection_budget import budget_for
+from argus.domain.db_timing import TimedConnectionPool
 from argus.domain.ingestion.documents.config import load_document_job_settings
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
@@ -34,7 +35,6 @@ from argus.domain.ingestion.whatsapp.reply_groups_postgres import PostgresReplyG
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
 from loguru import logger
-from psycopg_pool import ConnectionPool
 
 from workflows.document_job import postgres_documents_service, storage_source_objects
 from workflows.proof import require_database_url
@@ -65,11 +65,9 @@ async def serve() -> None:
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, stop.set)
-    with ConnectionPool(
-        require_database_url(),
-        min_size=0,
-        max_size=worker_pool_max(settings.max_reads),
-        kwargs={"prepare_threshold": None},
+    database_url = require_database_url()
+    with TimedConnectionPool(
+        database_url, budget_for(database_url).worker(settings.max_reads)
     ) as pool:
         objects = storage_source_objects()
         service = postgres_documents_service(pool, objects)

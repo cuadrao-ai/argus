@@ -7,8 +7,6 @@ from uuid import UUID
 
 from psycopg.rows import dict_row
 
-_ACQUIRE_TIMEOUT_SECONDS = 2.0
-
 
 class RunDossierCursorError(ValueError):
     """Raised when a dossier cursor no longer names an eligible owned run."""
@@ -221,7 +219,7 @@ class PostgresRunDossierReader:
             "cursor_run_id": cursor_run_uuid,
             "limit": limit,
         }
-        with self.pool.connection(timeout=_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        with self.pool.connection() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 if cursor_completed_at is not None:
                     cursor.execute(_CURSOR_PIVOT_SQL, params)

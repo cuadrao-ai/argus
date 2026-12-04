@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
-import psycopg
 import pytest
 from argus.api import dependencies
 from argus.api import state as api_state
@@ -27,6 +26,7 @@ from argus.api.request_identity import (
 )
 from argus.api.schemas import User
 from argus.domain.brand import BRAND_NAME
+from argus.domain.db_timing import ConnectionLost
 from argus.domain.supabase_gateway import profile_repair
 from faker import Faker
 from fastapi import Depends, FastAPI, Request
@@ -438,7 +438,7 @@ def test_the_deletion_door_refuses_a_missing_token(wired: SimpleNamespace) -> No
 
 
 class _TimeoutPool:
-    def connection(self, *, timeout: float) -> Any:
+    def connection(self, timeout: float | None = None) -> Any:
         raise TimeoutError("pool acquisition timed out")
 
 
@@ -447,16 +447,15 @@ class _ClosedPool:
         self.checkouts = 0
 
     @contextmanager
-    def connection(self, *, timeout: float) -> Any:
+    def connection(self, timeout: float | None = None) -> Any:
         self.checkouts += 1
         yield SimpleNamespace(broken=True, cursor=self._cursor)
 
-    @contextmanager
     def _cursor(self) -> Any:
         def execute(*_: Any) -> None:
-            raise psycopg.OperationalError("server closed the connection unexpectedly")
+            raise ConnectionLost("server closed the connection unexpectedly")
 
-        yield SimpleNamespace(execute=execute)
+        return SimpleNamespace(execute=execute)
 
 
 @pytest.mark.parametrize("pool", [_TimeoutPool, _ClosedPool])
