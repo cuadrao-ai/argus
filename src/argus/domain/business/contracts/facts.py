@@ -222,7 +222,7 @@ class FiscalFacts(Contract):
 
 #: Facts only a person reviews. No model reads them: the dossier and the
 #: read context both drop them on the way to a model.
-HUMAN_AMOUNT_FIELDS = ("net_amount", "legal_tip")
+HUMAN_AMOUNT_FIELDS = ("net_amount", "legal_tip", "discount")
 
 
 class BusinessFacts(Contract):
@@ -230,6 +230,7 @@ class BusinessFacts(Contract):
     amount: Fact[Amount] = Unknown()
     net_amount: Fact[Amount] = Unknown()
     legal_tip: Fact[Amount] = Unknown()
+    discount: Fact[Amount] = Unknown()
     currency: Fact[Currency] = Unknown()
     occurred_on: Fact[date] = Unknown()
     counterparty: Fact[str] = Unknown()
