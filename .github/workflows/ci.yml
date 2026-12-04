@@ -361,6 +361,10 @@ jobs:
           bunx playwright test --config e2e/business-clutter.playwright.config.ts
           bunx playwright test --config e2e/business-spanish-default.playwright.config.ts
 
+      # The dossier's paint times are measured on a production build, one test at a time (#2676).
+      - name: Verify the dossier opens, moves and accepts without waiting
+        run: cd web && bunx playwright test --config e2e/dossier-instant.playwright.config.ts
+
       - name: Retain receipt upload browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

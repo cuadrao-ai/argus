@@ -354,6 +354,19 @@ the screens. No screen keeps its own copy of server data between visits.
   and a failed answer shows the screen's usual failure.
 - **Off features.** A switched-off feature reads nothing and draws nothing it
   kept.
+- **The dossier works from the rows it holds (#2676).** A prepared Bandeja row
+  already names its draft, version and seen cursor (`bandeja_group`,
+  `activity`), so opening it reads the dossier and the preview together and no
+  record detail. A row being read, or with no draft, still opens through
+  `GET /business/receipts/{id}`. Once a record is on screen, the next and the
+  previous record's dossier go into this cache and their previews into
+  `web/lib/receipt-preview-cache.ts`, which keeps previews in memory for the
+  browser session, since a stored file never changes under its id. The jump
+  card lists the run from the rows the workspace holds. Aceptar y siguiente
+  opens the next waiting row at once and lets the approval finish in
+  `dossier/background-accepts.ts`; the rows keep the server's label until the
+  change check brings its answer, and an approval the server did not record is
+  named on the open record with a way back to it.
 
 # 6. Backend API Architecture
 
