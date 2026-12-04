@@ -1942,9 +1942,10 @@ the other side too holds both apart. Servicios and Bienes start from what was
 bought, never from the Tipo de gasto: first the side the person last typed for
 that supplier, then the reader's kind of the receipt. Goods put the whole net
 in Bienes and services put it in Servicios, with the link icon and the tooltip
-"Sale de Montos". A receipt read as both goods and services starts from its
-own lines when those add up to the net or to the total, each side with the
-same icon and tooltip. With no source, or lines that do not add up, both sides
+"Sale del subtotal", or "Sale de Subtotal − Descuento" when the receipt has a
+discount. A receipt read as both goods and services starts from its own lines
+when those add up to the net or to the total, each side with the link icon and
+the tooltip "Sale de Montos". With no source, or lines that do not add up, both sides
 stay blank for the person to type one. An accepted record with both blank
 shows the existing reason "Falta el monto de servicios o bienes" wherever
 Registros and the record list what it still needs.

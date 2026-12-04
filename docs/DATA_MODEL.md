@@ -4201,8 +4201,8 @@ Montos adds `facts.net_amount`, `facts.legal_tip` and `facts.discount` to the
 existing resolution and immutable revision JSON. These are provenance-bearing
 facts: read subtotal or human net edit, read service charge with tip as an
 absence-only fallback, and the read discount or a person's edit of it.
-`facts.lines` joins them for a receipt whose read printed both goods and
-services: a known fact holding each line's `kind`, `amount` and `itbis_rate`,
+`facts.lines` joins them for a receipt whose read gave every line a kind and
+an amount and found both goods and services: a known fact holding each line's `kind`, `amount` and `itbis_rate`,
 from which Servicios and Bienes split when the receipt reads as mixed. It is
 unknown for every other receipt, and a record saved before it existed reads as
 unknown.

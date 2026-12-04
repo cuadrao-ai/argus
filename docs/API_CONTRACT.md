@@ -7582,7 +7582,7 @@ a count answers `429 document_rate_limited` with `Retry-After`.
 - **Uploads:** `CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE` a minute, so a 300-file
   batch fits in one minute. Every other POST behind the same gate shares this
   count: adding an account, rebinding a receipt's preparation and the email
-  receiving writes.
+  receiving POSTs but a delivery retry, which counts as a prepare.
 - **Prepare:** five a minute, shared by every POST whose path ends in
   `/prepare`, `/resume` or `/retry`.
 - **The receipt-reading setting:** five changes a minute, counted on its own.
@@ -9149,7 +9149,8 @@ to their rule. Their sum must equal the net amount before export.
 The rule for the two sides is `purchase_review.side_amounts`, from the side
 the record follows. An open review follows `declaration_suggestions.amount_side`;
 with none, both sides are null. Nothing suggested is saved on an open draft:
-its stored declaration holds only the sides a person typed. The approval
+its stored declaration holds only the sides a person typed and, beside one
+typed side, the `net_amount_remainder` on the other. The approval
 saves the amounts its review showed. From then on the record follows the side
 its saved amounts state (`purchase_review.saved_side`), so a corrected net
 moves on that side and a record approved before this rule keeps its amounts.
@@ -9166,7 +9167,7 @@ amount and both kinds are present (`purchase_review.mixed_lines`).
 before ITBIS when they add up to the net after discount to the cent: as
 printed, or with each line's ITBIS taken out when every line states its rate.
 When they do not, `purchase_review.share_split` applies only if the lines add
-up to the receipt's total (lines printed with ITBIS and no rate): Servicios is
+up to the receipt's total (lines printed with ITBIS, with a rate or not): Servicios is
 the net times the services' share of the lines, rounded to the cent, and
 Bienes is the net less Servicios. `field` is `receipt_lines` for both. A
 `mixed` receipt whose lines do neither leaves both sides null, as with no
@@ -9221,7 +9222,7 @@ dossier and Registros carry an `inheritance` entry for the amounts alone, and
 the 606 and 607 export the saved declaration as saved: no export or snapshot
 recomputes a linked value. A declaration saved before `fiscal_overrides` was
 recorded (null) keeps the fill its export has always had: a blank `itbis` or
-`legal_tip` from the approved facts, never a side, and a blank `paid_on` from `occurred_on` when the
+`legal_tip`, or a 607 `billed_amount`, from the approved facts, never a 606 side, and a blank `paid_on` from `occurred_on` when the
 stored bill mark is `Factura pagada`.
 
 An accepted expense can have no saved declaration. The
