@@ -68,10 +68,6 @@ class Declaration(BaseModel):
 ExpenseType = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"]
 PaymentForm = Literal["01", "02", "03", "04", "05", "06", "07"]
 IsrWithholding = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09"]
-#: Servicios y suministros, alquiler, gastos financieros, seguros. Only an
-#: approved record saved before overrides were recorded reads it, to keep the
-#: fill its export has always had (``purchase_review.legacy_side``).
-SERVICE_EXPENSE_TYPES = frozenset({"02", "03", "07", "11"})
 #: Where a purchase's net goes on the 606: Bienes, Servicios, or both by the
 #: receipt's lines.
 AmountSide = Literal["goods", "services", "mixed"]

@@ -20,7 +20,6 @@ from argus.domain.business.purchase_review import (
     AMOUNT_SIDES,
     apply_payment_split,
     id_type_of,
-    legacy_side,
     net_after_discount,
     remaining_amount,
     saved_side,
@@ -188,7 +187,7 @@ def inheritance_state(
         "rnc": id_type_of(facts),
         "original_ncf": linked.original_ncf,
     }
-    side = _followed_side(declaration, overrides, linked) if purchase else None
+    side = _followed_side(declaration, linked) if purchase else None
     split = dict(zip(AMOUNT_SIDES, side_amounts(side, facts, sources["net_amount"]), strict=True))
     overrides = held_apart(facts, declaration.form, overrides)
     from_lines = side == "mixed" and any(split.values())
@@ -223,23 +222,15 @@ def inheritance_state(
     return result
 
 
-def _followed_side(
-    declaration: PurchaseDeclaration, overrides: tuple[str, ...] | None, linked: LinkedSources
-) -> AmountSide | None:
+def _followed_side(declaration: PurchaseDeclaration, linked: LinkedSources) -> AmountSide | None:
     """The side linked Servicios and Bienes follow: the one suggested to an
     open review, or from its approval on the one the record saved. None
-    leaves both blank. ``overrides`` is the record's own, None when it was
-    saved before overrides were recorded."""
+    leaves both blank."""
 
     suggested = linked.suggestions.amount_side
     if suggested is not None:
         return suggested.value
-    if not linked.side_saved:
-        return None
-    saved = saved_side(declaration)
-    if saved is None and linked.amounts_only and overrides is None:
-        return legacy_side(declaration)
-    return saved
+    return saved_side(declaration) if linked.side_saved else None
 
 
 def _typed_side(
@@ -291,8 +282,9 @@ def saved_declaration(
 ) -> DgiiDeclaration | None:
     """The declaration an approved record reports: the saved one, as saved.
     One saved before overrides were recorded keeps the fill its export has
-    always had: each blank amount from the approved facts, and the Fecha pago
-    of a bill read as paid from its date.
+    always had: a blank ITBIS or Propina legal from the approved facts, and
+    the Fecha pago of a bill read as paid from its date. A blank Servicios or
+    Bienes stays blank: no saved side, no amount.
 
     A purchase saved with no Tipo Id takes the one its RNC states: no person
     can give it. With no saved line, a purchase uses ``built`` and a sale

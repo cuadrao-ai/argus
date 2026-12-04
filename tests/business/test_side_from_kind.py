@@ -201,20 +201,14 @@ def test_an_approved_side_follows_a_corrected_net_on_the_side_it_saved():
     assert amounts(sides(corrected, saved, (), APPROVED)) == (None, "1100.00")
 
 
-def test_an_approved_record_saved_blank_stays_blank_whatever_its_tipo_de_gasto():
-    blank = declared(PLAIN, category="02", payment_method="01")
-
-    assert amounts(sides(PLAIN, blank, (), APPROVED)) == (None, None)
-
-
-@pytest.mark.parametrize(
-    ("category", "expected"),
-    [("02", ("1000.00", None)), ("09", (None, "1000.00"))],
-)
-def test_a_record_approved_before_overrides_keeps_the_fill_its_export_had(category, expected):
+@pytest.mark.parametrize("category", EVERY_TIPO)
+@pytest.mark.parametrize("overrides", [(), None], ids=["overrides recorded", "saved before overrides"])
+def test_an_accepted_record_with_no_side_amounts_is_missing_them(category, overrides):
     blank = declared(PLAIN, category=category, payment_method="01")
-    filled = saved_declaration(PLAIN, blank, None, None)
 
-    assert (filled.services_amount, filled.goods_amount) == expected
-    # An open draft of the same age gets no such fill.
-    assert amounts(sides(PLAIN, blank, None, replace(NO_SOURCES))) == (None, None)
+    assert amounts(sides(PLAIN, blank, overrides, APPROVED)) == (None, None)
+    exported = saved_declaration(PLAIN, blank, overrides, None)
+    assert (exported.services_amount, exported.goods_amount) == (None, None)
+    assert unanswered(replace(record(PLAIN, exported), fiscal_overrides=overrides)) == (
+        "billed_amount_zero",
+    )

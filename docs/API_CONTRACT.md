@@ -9128,9 +9128,8 @@ its stored declaration holds only the sides a person typed. The approval
 saves the amounts its review showed. From then on the record follows the side
 its saved amounts state (`purchase_review.saved_side`), so a corrected net
 moves on that side and a record approved before this rule keeps its amounts.
-The Tipo de gasto picks no side. The one exception is an approved record saved
-with neither amount before `fiscal_overrides` existed: its export keeps the
-fill it has always had (`purchase_review.legacy_side`).
+The Tipo de gasto picks no side, for any record. An approved record saved
+with neither amount reads `billed_amount_zero` until a person types one.
 `goods` and `services` put the whole net after discount on that side. `mixed`
 splits it by the receipt's lines. A receipt whose read printed both goods and
 services carries `facts.lines`: each line's `kind` (`good` or `service`),
@@ -9196,8 +9195,8 @@ draft is open. An approval saves what the review showed. After that the
 dossier and Registros carry an `inheritance` entry for the amounts alone, and
 the 606 and 607 export the saved declaration as saved: no export or snapshot
 recomputes a linked value. A declaration saved before `fiscal_overrides` was
-recorded (null) keeps the fill its export has always had: each blank amount
-from the approved facts, and a blank `paid_on` from `occurred_on` when the
+recorded (null) keeps the fill its export has always had: a blank `itbis` or
+`legal_tip` from the approved facts, never a side, and a blank `paid_on` from `occurred_on` when the
 stored bill mark is `Factura pagada`.
 
 An accepted expense can have no saved declaration. The

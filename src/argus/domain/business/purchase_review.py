@@ -7,7 +7,6 @@ from typing import get_args
 
 from argus.domain.business.contracts.dgii import (
     MONEY_LIMIT,
-    SERVICE_EXPENSE_TYPES,
     AmountSide,
     DeclarationSuggestions,
     DgiiDeclaration,
@@ -432,17 +431,6 @@ def saved_side(declaration: PurchaseDeclaration) -> AmountSide | None:
     if services and goods:
         return "mixed"
     return "services" if services else "goods" if goods else None
-
-
-def legacy_side(declaration: PurchaseDeclaration) -> AmountSide | None:
-    """The side the Tipo de gasto gave an approved record saved with neither
-    amount, before overrides were recorded: the fill its export has always
-    had. No other record takes a side from its Tipo de gasto."""
-
-    category = _confirmed_type(declaration)
-    if category is None:
-        return None
-    return "services" if category in SERVICE_EXPENSE_TYPES else "goods"
 
 
 def share_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None:
