@@ -1208,11 +1208,20 @@ One pass resumes at most 25 runs and purges at most 25 Businesses. The worker
 logs one `Purge pass` line per pass. Its `erasures_and_closed_businesses`
 counts are `resumed`/`done`/`pending`/`failed`/`busy`: `pending` is a step
 still owed and `busy` a run another pass or request holds right now (left
-alone). The worker does each step only with the settings it holds. PostHog
+alone). `mail_sent` and `mail_failed` count the closed-Business mail the pass
+tried to deliver, the day-23 reminder among it. The worker does each step only
+with the settings it holds. PostHog
 deletion needs `CUADRAO_ANALYTICS_DELETION_ENABLED` and the three
 `CUADRAO_POSTHOG_DELETION_*` settings. The day-23 reminder needs
-`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`; without it the reminder is not sent
-and the day-30 purge still runs. To revoke, the worker also needs
+`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD` and `CUADRAO_APP_ORIGIN`. Without
+either, or when the send fails, the reminder is not sent: the worker logs a
+`Close mail not sent` error that names the missing setting or the failure,
+counts it in `mail_failed`, and the day-30 purge still runs on its date. A
+reminder whose first send failed is not retried once 23 hours have passed, so
+with one pass a day it is normally tried once. `tests/business/test_purge_pass_settings.py`
+follows the code from the worker's deletion step and fails when `render.yaml`
+or the environment manifest gives a worker fewer of these settings than its
+API holds. To revoke, the worker also needs
 `CUADRAO_INGESTION_SECRET_KEY`, the `PLAID_*` keys and the `CUADRAO_APPLE_*`
 keys. Without a setting, its step stays pending, never done, until the person
 retries through the API.

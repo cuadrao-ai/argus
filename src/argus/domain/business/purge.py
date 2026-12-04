@@ -72,8 +72,12 @@ class PostgresBusinessPurge:
 
         # Day 23: each closed Business's owner is reminded once, with the
         # reopen path, before day 30 removes it.
-        for reminded in enqueue_purge_reminders(self.connections):
+        # A reminder that cannot be sent is logged and counted by the delivery;
+        # it never moves the day-30 deadline the owner was promised at close.
+        deliveries = [
             deliver_close_mail(self.connections, reminded)
+            for reminded in enqueue_purge_reminders(self.connections)
+        ]
         with self.connections.connection() as db:
             candidates = db.execute(
                 "select space_id::text from ("
@@ -82,7 +86,15 @@ class PostgresBusinessPurge:
                 ") q group by space_id order by min(since),space_id limit %s",
                 (lifecycle.REOPEN_WINDOW, limit),
             ).fetchall()
-        result = dict(resumed=0, done=0, pending=0, failed=0, busy=0)
+        result = dict(
+            resumed=0,
+            done=0,
+            pending=0,
+            failed=0,
+            busy=0,
+            mail_sent=sum(delivery.sent for delivery in deliveries),
+            mail_failed=sum(delivery.failed for delivery in deliveries),
+        )
         for (space,) in candidates:
             try:
                 self.purge(space_id=space)

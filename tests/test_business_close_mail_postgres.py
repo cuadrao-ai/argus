@@ -3,9 +3,14 @@
 from email.header import decode_header, make_header
 
 import pytest
-from argus.domain.business.close_mail import deliver_close_mail, render_close_mail
+from argus.domain.business.close_mail import (
+    Delivery,
+    deliver_close_mail,
+    render_close_mail,
+)
 from argus.domain.business.custody_graph import retained_dependencies
 from argus.domain.business.lifecycle import PostgresBusinessLifecycle
+from loguru import logger
 
 from tests import test_business_lifecycle_postgres as lifecycle
 from tests import test_financial_accounts_postgres as shared
@@ -62,7 +67,7 @@ def test_failed_delivery_retries_same_provider_key_and_freezes_original_payload(
     original = dict(provider.messages)
     monkeypatch.setenv("CUADRAO_EMAIL_ASSET_ORIGIN", "https://other-images.example.test")
     provider.lose_response = False
-    assert deliver_close_mail(pool, space.id) == 1
+    assert deliver_close_mail(pool, space.id).sent == 1
     assert provider.messages == original
     assert len(provider.attempts) == 2 and len(set(provider.attempts)) == 1
     with pool.connection() as db:
@@ -70,7 +75,7 @@ def test_failed_delivery_retries_same_provider_key_and_freezes_original_payload(
             "update public.business_close_mail_outbox set sent_at=null,first_attempt_at=clock_timestamp()-interval '24 hours' where space_id=%s",
             (space.id,),
         )
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
     assert len(provider.attempts) == 2
 
 
@@ -86,7 +91,7 @@ def test_reopen_suppresses_unsent_close_and_new_close_has_new_notification(
         owner_id=people["owner"], space_id=space.id, idempotency_key="reopen"
     )
     monkeypatch.setenv(resend_email.SMTP_PASSWORD_ENV, "synthetic-only")
-    assert deliver_close_mail(pool, space.id) == 1
+    assert deliver_close_mail(pool, space.id).sent == 1
     close(world, "close-again")
     assert len(provider.messages) == 2
     with pool.connection() as db:
@@ -363,8 +368,8 @@ def test_reduced_policy_never_reserves_renders_or_transports_a_held_kind(
         pytest.fail("Held mail reached rendering")
 
     monkeypatch.setattr(close_mail, "render_close_mail", forbidden_render)
-    assert deliver_close_mail(pool, space.id) == 0
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
     assert not provider.messages and not provider.attempts
     with pool.connection() as db:
         assert db.execute(
@@ -389,7 +394,7 @@ def test_reduced_policy_blocks_a_previously_frozen_kind(
             "update public.business_close_mail_outbox set first_attempt_at=clock_timestamp(),payload=%s where id=%s",
             (Jsonb(payload), mail_id),
         )
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
     assert not provider.messages and not provider.attempts
     with pool.connection() as db:
         assert db.execute(
@@ -413,8 +418,8 @@ def test_approved_policy_dispatches_the_matching_fake_payload_once(
 
     if locale == "en":
         monkeypatch.setattr(close_mail, "render_close_mail", localized)
-    assert deliver_close_mail(pool, space.id) == 1
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 1
+    assert deliver_close_mail(pool, space.id).sent == 0
     assert len(provider.messages) == 1 and len(provider.attempts) == 1
     payload = render_close_mail(context, kind=kind, locale=locale)
     message = next(iter(provider.messages.values()))
@@ -448,7 +453,7 @@ def test_approved_kind_retries_keep_the_original_payload_and_provider_key(
 
     monkeypatch.setattr(close_mail.resend_email, "send_resend_email", observe)
     provider.lose_response = True
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
     monkeypatch.setenv("CUADRAO_APP_ORIGIN", "https://changed.example.test")
     with pool.connection() as db:
         db.execute(
@@ -456,7 +461,7 @@ def test_approved_kind_retries_keep_the_original_payload_and_provider_key(
             (mail_id,),
         )
     provider.lose_response = False
-    assert deliver_close_mail(pool, space.id) == 1
+    assert deliver_close_mail(pool, space.id).sent == 1
     assert len(outgoing) == 2 and outgoing[0] == outgoing[1]
     assert len(provider.messages) == 1
     assert len(provider.attempts) == 2 and len(set(provider.attempts)) == 1
@@ -482,7 +487,7 @@ def test_stale_approved_kind_is_suppressed_before_fake_transport(
             )
         else:
             db.execute("update public.spaces set closed_at=null where id=%s", (space.id,))
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
     assert not provider.messages and not provider.attempts
     with pool.connection() as db:
         assert db.execute(
@@ -498,16 +503,28 @@ def test_approved_kind_stops_ambiguous_retries_after_23_hours(
     pool, space, _, _, _ = world
     mail_id, _ = _prepare_event(world, provider, monkeypatch, kind)
     provider.lose_response = True
-    assert deliver_close_mail(pool, space.id) == 0
+    records = []
+    sink = logger.add(lambda message: records.append(message.record), level="ERROR")
+    try:
+        assert deliver_close_mail(pool, space.id) == Delivery(sent=0, failed=1)
+        assert len(provider.attempts) == 1
+        with pool.connection() as db:
+            db.execute(
+                "update public.business_close_mail_outbox set first_attempt_at=clock_timestamp()-interval '23 hours' where id=%s",
+                (mail_id,),
+            )
+        provider.lose_response = False
+        assert deliver_close_mail(pool, space.id) == Delivery(sent=0, failed=1)
+    finally:
+        logger.remove(sink)
     assert len(provider.attempts) == 1
-    with pool.connection() as db:
-        db.execute(
-            "update public.business_close_mail_outbox set first_attempt_at=clock_timestamp()-interval '23 hours' where id=%s",
-            (mail_id,),
-        )
-    provider.lose_response = False
-    assert deliver_close_mail(pool, space.id) == 0
-    assert len(provider.attempts) == 1
+    assert [(r["message"], r["extra"]) for r in records] == [
+        ("Close mail not sent: the send failed", {"kind": kind, "failure_mode": "OSError"}),
+        (
+            "Close mail not sent: its retry window closed; it is not retried",
+            {"kind": kind},
+        ),
+    ]
     with pool.connection() as db:
         assert db.execute(
             "select uncertain_at is not null,sent_at from public.business_close_mail_outbox where id=%s",
@@ -526,7 +543,7 @@ def test_owner_notice_is_suppressed_if_the_current_owner_changes(
             "update public.spaces set current_owner_id=%s where id=%s",
             (people["other"], space.id),
         )
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
     assert not provider.messages and not provider.attempts
     with pool.connection() as db:
         assert db.execute(
@@ -554,7 +571,7 @@ def test_unreachable_recipient_is_suppressed_before_fake_transport(
             + " where id=(select recipient_id from public.business_close_mail_outbox where id=%s)",
             (mail_id,),
         )
-    assert deliver_close_mail(pool, space.id) == 0
+    assert deliver_close_mail(pool, space.id).sent == 0
     assert not provider.messages and not provider.attempts
     with pool.connection() as db:
         assert db.execute(

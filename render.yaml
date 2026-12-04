@@ -244,6 +244,8 @@ services:
         sync: false
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
         sync: false
+      - key: CUADRAO_APP_ORIGIN
+        sync: false
       - key: CUADRAO_BUSINESS_READS_PER_DAY
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_MONTH
@@ -504,6 +506,8 @@ services:
       - key: CUADRAO_ANALYTICS_DELETION_ENABLED
         sync: false
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
+        sync: false
+      - key: CUADRAO_APP_ORIGIN
         sync: false
       - key: CUADRAO_BUSINESS_READS_PER_DAY
         sync: false

@@ -1151,6 +1151,16 @@
           }
         },
         {
+          "name": "CUADRAO_APP_ORIGIN",
+          "kind": "plain",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "copy_from": "CUADRAO_APP_ORIGIN",
+            "service": "api"
+          }
+        },
+        {
           "name": "CUADRAO_BUSINESS_READS_PER_DAY",
           "kind": "plain",
           "keep_current": true,

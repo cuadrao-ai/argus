@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
+from argus.domain import resend_email
 from argus.domain.business.contracts.actions import (
     ApproveExpense,
     ApproveIncome,
@@ -16,6 +17,8 @@ from argus.domain.business.purge import (
     BusinessPurgePending,
     PostgresBusinessPurge,
 )
+from argus.domain.resend_email import SMTP_PASSWORD_ENV
+from loguru import logger
 
 from tests import test_business_account_deletion_postgres as deletion
 from tests import test_business_custody_graph_postgres as graph
@@ -27,6 +30,16 @@ actions = graph.actions
 prepared = graph.prepared
 custody = graph.custody
 pytestmark = [graph.pytestmark, pytest.mark.owner_acts]
+#: What a sweep reports when it finds nothing to do.
+IDLE = dict(
+    resumed=0,
+    done=0,
+    pending=0,
+    failed=0,
+    busy=0,
+    mail_sent=0,
+    mail_failed=0,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -143,7 +156,7 @@ def test_existing_sweep_purges_complete_expired_graph_and_originals(
         scope = PostgresBusinessCustodyGraph._scope(db, w["space"], w["old"], lock=False)
     expiry(w)
     outcome = deletion.command(w).resume_pending(idle_seconds=0)
-    assert outcome == dict(resumed=1, done=1, pending=0, failed=0, busy=0)
+    assert outcome == {**IDLE, **dict(resumed=1, done=1)}
     assert not w["objects"].rows
     with w["pool"].connection() as db:
         assert (
@@ -302,6 +315,74 @@ def test_the_worker_pass_purges_at_day_thirty_and_retries_the_erasure_a_day_late
     assert run_status() == "done" and w["objects"].rows == {}
 
 
+@pytest.mark.parametrize("missing", ["CUADRAO_APP_ORIGIN", SMTP_PASSWORD_ENV])
+def test_a_reminder_that_cannot_be_sent_is_logged_and_counted_and_day_thirty_still_purges(
+    custody, monkeypatch, missing
+):
+    from workflows.document_worker import purges
+
+    w = custody
+    remover(w, monkeypatch)
+    monkeypatch.setattr(
+        resend_email.smtplib,
+        "SMTP_SSL",
+        lambda *a, **k: pytest.fail("no mail can go out with a setting missing"),
+    )
+    monkeypatch.setenv(SMTP_PASSWORD_ENV, "synthetic-only")
+    monkeypatch.setenv("CUADRAO_APP_ORIGIN", "https://app.example.test")
+    monkeypatch.delenv("ARGUS_APP_ORIGIN", raising=False)
+    monkeypatch.delenv(missing)
+    with w["pool"].connection() as db:
+        db.execute(
+            "update auth.users set email_confirmed_at=now() where id=%s", (w["old"],)
+        )
+    deletion.close(w)
+    with w["pool"].connection() as db:
+        # Only the reminder waits: the close's own notices are not this test's.
+        db.execute(
+            "delete from public.business_close_mail_outbox where space_id=%s",
+            (w["space"],),
+        )
+    clock = [datetime.now(timezone.utc)]
+    daily = purges(
+        w["pool"],
+        w["objects"],
+        lambda: deletion.command(w),
+        every=timedelta(days=1),
+        clock=lambda: clock[0],
+    )
+    records = []
+    sink = logger.add(lambda message: records.append(message.record), level="INFO")
+    try:
+        expiry(w, days=24)
+        daily.tick()
+        reminder_day = list(records)
+        records.clear()
+        expiry(w)
+        clock[0] += timedelta(days=1)
+        daily.tick()
+    finally:
+        logger.remove(sink)
+
+    unsent = [r for r in reminder_day if r["message"].startswith("Close mail not sent")]
+    assert [(r["level"].name, r["extra"]["setting"]) for r in unsent] == [
+        ("ERROR", missing)
+    ]
+    assert "synthetic-only" not in str(reminder_day)
+    (passed,) = [r for r in reminder_day if r["message"].startswith("Purge pass")]
+    assert "'mail_sent': 0, 'mail_failed': 1" in passed["message"]
+    with w["pool"].connection() as db:
+        assert db.execute(
+            "select status from argus_private.business_purge_runs where space_id=%s",
+            (w["space"],),
+        ).fetchone() == ("done",)
+        assert not db.execute(
+            "select 1 from public.spaces where id=%s", (w["space"],)
+        ).fetchone()
+    (passed,) = [r for r in records if r["message"].startswith("Purge pass")]
+    assert "'done': 1" in passed["message"]
+
+
 def test_before_deadline_and_active_business_are_untouched(custody, monkeypatch):
     w = custody
     remover(w, monkeypatch)
@@ -439,7 +520,7 @@ def test_two_sweeps_do_not_run_the_same_storage_plan_together(custody, monkeypat
         first = executor.submit(purge.sweep)
         try:
             assert entered.wait(5)
-            assert purge.sweep() == dict(resumed=0, done=0, pending=0, failed=0, busy=1)
+            assert purge.sweep() == {**IDLE, **dict(busy=1)}
         finally:
             release.set()
         assert first.result(timeout=10)["done"] == 1

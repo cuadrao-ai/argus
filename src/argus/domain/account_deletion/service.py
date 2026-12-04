@@ -479,7 +479,7 @@ class AccountDeletionService:
                     (self._clock(), uid),
                 )
         for key, value in self._business_purge.sweep(limit=limit).items():
-            result[key] += value
+            result[key] = result.get(key, 0) + value
         return result
 
     # -- operator only -------------------------------------------------------------
