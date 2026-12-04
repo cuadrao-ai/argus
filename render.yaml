@@ -112,10 +112,6 @@ services:
         value: "false"
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         value: "true"
-      - key: CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT
-        value: "3"
-      - key: CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE
-        value: "60"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_INVOICING_ENABLED
@@ -344,10 +340,6 @@ services:
         value: "false"
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         value: "true"
-      - key: CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT
-        value: "3"
-      - key: CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE
-        value: "60"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
         value: "true"
       - key: CUADRAO_FISCAL_SANDBOX_API_TOKEN

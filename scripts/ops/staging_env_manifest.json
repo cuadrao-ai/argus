@@ -177,22 +177,6 @@
           }
         },
         {
-          "name": "CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT",
-          "kind": "plain",
-          "value": "3",
-          "production": {
-            "value": "3"
-          }
-        },
-        {
-          "name": "CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE",
-          "kind": "plain",
-          "value": "60",
-          "production": {
-            "value": "60"
-          }
-        },
-        {
           "name": "CUADRAO_ECF_CHECKS_PANEL_ENABLED",
           "kind": "plain",
           "value": "true",

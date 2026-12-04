@@ -70,7 +70,7 @@ function saved(id: string, filename: string): ReceiptSummary {
 
 const text = () => document.body.textContent ?? "";
 
-test("nine files under the upload limit wait out Retry-After, retry the same file and all save", async () => {
+test("nine files under the upload limit: the limited file waits out Retry-After while the others save, then retries itself and all save", async () => {
   const requests: { filename: string; key: string | null; at: number }[] = [];
   let limitedOnce = false;
   let limited!: () => void;
@@ -123,16 +123,21 @@ test("nine files under the upload limit wait out Retry-After, retry the same fil
     assert.equal([...document.querySelectorAll("button")].some((button) => /Guardar/.test(button.textContent ?? "")), false, "there is no save button to press");
     await act(async () => { await sawLimit; });
 
-    assert.match(text(), /Subiendo 6 de 9…/);
+    assert.match(text(), /Subiendo 9 de 9…/, "eight are saved; the limited one is the last still going");
     assert.equal(text().includes("No pudimos leer el recibo"), false, "the limit is never shown as an unreadable receipt");
     assert.equal(queue.snapshot().some((item) => item.status === "failed"), false);
+    assert.deepEqual(
+      queue.snapshot().map((item) => item.status),
+      names.map((name) => (name === "recibo-6.jpg" ? "uploading" : "saved")),
+      "the other lanes kept sending while the limited file waits",
+    );
 
     for (let turn = 0; queue.uploading && turn < 60; turn += 1) {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     }
     assert.equal(queue.uploading, false, "the drain finished on its own");
     assert.deepEqual(queue.snapshot().map((item) => item.status), Array(9).fill("saved"));
-    assert.deepEqual(requests.map((item) => item.filename), [...names.slice(0, 6), ...names.slice(5)]);
+    assert.deepEqual(requests.map((item) => item.filename), [...names, "recibo-6.jpg"]);
     const [first, retry] = requests.filter((item) => item.filename === "recibo-6.jpg");
     assert.equal(retry.key, first.key, "the retry reuses the upload key, so it never saves twice");
     assert.ok(retry.at - first.at >= 1000, `waited ${retry.at - first.at}ms for Retry-After: 1`);

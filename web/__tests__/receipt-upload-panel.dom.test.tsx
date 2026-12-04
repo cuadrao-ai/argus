@@ -9,7 +9,7 @@ import { BusinessContext, type BusinessContextValue } from "@/components/busines
 import { BusinessConsentTestProvider } from "@/components/business-app/business-consent-context";
 import { primaryButtonClass } from "@/components/business-app/business-ui";
 import ReceiptIntakeDialog from "@/components/business-app/ReceiptIntakeDialog";
-import { ReceiptUploadQueue, type DocumentType } from "@/components/business-app/receipt-upload-queue";
+import { ReceiptUploadQueue, UPLOAD_LANES, type DocumentType } from "@/components/business-app/receipt-upload-queue";
 import type { ReceiptReading, ReceiptSummary } from "@/lib/business-api";
 import spanish from "@/public/locales/es-419/common.json";
 
@@ -22,6 +22,8 @@ const savedReceipt = (id: string, extra: Partial<ReceiptSummary> = {}): ReceiptS
   attention: null, preparable: true, enterable: true, expense_id: null,
   merchant: null, occurred_on: null, amount: null, currency: null, category_id: null, account_id: null, ...extra,
 });
+/** Files that fill every lane but the first, so the files behind them wait in line. */
+const fillers = Array.from({ length: UPLOAD_LANES - 1 }, (_, index) => `lleno-${index + 1}.jpg`);
 const reading = (extra: Partial<ReceiptReading> = {}): ReceiptReading => ({ scope_version: 1, enabled: true, available: true, can_change: true, disclosure: "Permiso del negocio para leer sus documentos.", disclosure_token: "a".repeat(64), route: null, consented_at: null, revoked_at: null, ...extra });
 
 const clock = { real: Date.now, now: 0 };
@@ -124,14 +126,14 @@ test("a pasted file uploads like a chosen one", async () => {
   assert.deepEqual(page.attempts.map((attempt) => attempt.name), ["pegado.jpg"]);
 });
 
-test("a row shows each stage the queue reports: problems first, then the one sending, then the ones in line", async () => {
+test("a row shows each stage the queue reports: problems first, then the ones sending, then the ones in line", async () => {
   const page = await mount();
-  await page.choose(photo("a.jpg"), photo("b.jpg"), photo("c.jpg"), photo("pesado.jpg", 10 * MB + 1));
-  assert.deepEqual(page.rows().map((row) => row.dataset.stage), ["rejected", "starting", "waiting", "waiting"]);
+  await page.choose(photo("a.jpg"), ...fillers.map((name) => photo(name)), photo("b.jpg"), photo("c.jpg"), photo("pesado.jpg", 10 * MB + 1));
+  assert.deepEqual(page.rows().map((row) => row.dataset.stage), ["rejected", ...Array(UPLOAD_LANES).fill("starting"), "waiting", "waiting"]);
   assert.match(page.row("pesado.jpg")?.textContent ?? "", /Pesa más de 10 MB\. Usa una foto o un PDF más pequeño\./);
   assert.match(page.row("b.jpg")?.textContent ?? "", /En cola/);
-  assert.match(page.text(), /Subiendo 1 de 3…/);
-  assert.match(page.text(), /4 archivos/);
+  assert.match(page.text(), new RegExp(`Subiendo 1 de ${UPLOAD_LANES + 2}…`), "nothing is finished yet");
+  assert.match(page.text(), new RegExp(`${UPLOAD_LANES + 3} archivos`));
 
   const bar = () => page.row("a.jpg")?.querySelector('[role="progressbar"]');
   const total = () => document.querySelector('[data-testid="receipt-upload-summary-bar"] [role="progressbar"]');
@@ -156,42 +158,49 @@ test("a row shows each stage the queue reports: problems first, then the one sen
   assert.match(fold().textContent ?? "", /1 guardado/);
   assert.equal(fold().querySelector("button")?.getAttribute("aria-expanded"), "false", "saved files fold away");
   assert.ok(page.row("a.jpg") === undefined);
-  assert.equal(page.row("b.jpg")?.dataset.stage, "starting");
+  assert.equal(page.row("b.jpg")?.dataset.stage, "starting", "the freed lane takes the next file in line");
+  assert.equal(page.row("c.jpg")?.dataset.stage, "waiting");
 
-  await page.report(page.attempts[1], 60, 100);
-  await page.settle(() => page.attempts[1].fail(new TypeError("Failed to fetch")));
+  const b = page.attempts[UPLOAD_LANES];
+  await page.report(b, 60, 100);
+  await page.settle(() => b.fail(new TypeError("Failed to fetch")));
   assert.equal(page.row("b.jpg")?.dataset.stage, "stopped");
   assert.equal(page.row("b.jpg")?.querySelector('[role="img"]')?.getAttribute("aria-label"), "Se detuvo en 60%", "the bar stays where the bytes really got");
   assert.equal(page.row("b.jpg")?.querySelector<HTMLElement>('[role="img"] i')?.style.width, "60%");
   assert.match(page.row("b.jpg")?.querySelector('[role="alert"]')?.textContent ?? "", /Se perdió la conexión\. Se reintenta solo al volver\./);
-  assert.deepEqual(page.rows().map((row) => row.dataset.stage), ["stopped", "rejected", "starting"], "the next file goes on");
+  assert.deepEqual(page.rows().map((row) => row.dataset.stage), ["stopped", "rejected", ...Array(UPLOAD_LANES).fill("starting")], "the next file goes on");
+  assert.equal(page.row("c.jpg")?.dataset.stage, "starting");
 
-  await page.settle(() => page.attempts[2].finish(savedReceipt("c", { replayed: true })));
+  await page.settle(() => {
+    page.attempts.slice(1, UPLOAD_LANES).forEach((attempt) => attempt.finish(savedReceipt(attempt.name)));
+    page.attempts[UPLOAD_LANES + 1].finish(savedReceipt("c", { replayed: true }));
+  });
   await page.click(page.button("Reintentar b.jpg"));
   assert.equal(page.row("b.jpg")?.dataset.stage, "starting", "a retry starts from nothing");
   assert.equal(page.row("b.jpg")?.querySelector('[role="progressbar"]')?.hasAttribute("aria-valuenow"), false);
-  assert.equal(page.attempts[3].key, page.attempts[1].key, "with the same upload key");
-  await page.settle(() => page.attempts[3].finish(savedReceipt("b")));
-  assert.match(fold().textContent ?? "", /3 guardados/);
+  const retried = page.attempts[UPLOAD_LANES + 2];
+  assert.equal(retried.key, b.key, "with the same upload key");
+  await page.settle(() => retried.finish(savedReceipt("b")));
+  assert.match(fold().textContent ?? "", new RegExp(`${UPLOAD_LANES + 2} guardados`));
   await page.click(fold().querySelector("button"));
   assert.match(page.row("c.jpg")?.textContent ?? "", /Ya estaba guardado\./);
   assert.match(page.row("a.jpg")?.textContent ?? "", /Guardado/);
-  assert.match(page.text(), /3 guardados · 1 sin subir/);
+  assert.match(page.text(), new RegExp(`${UPLOAD_LANES + 2} guardados · 1 sin subir`));
 });
 
 test("the X shows only on a file that waits, stopped or was refused, and takes a waiting file out during the upload", async () => {
   const page = await mount();
-  await page.choose(photo("a.jpg"), photo("b.jpg"), photo("c.jpg"), photo("pesado.jpg", 10 * MB + 1));
+  await page.choose(photo("a.jpg"), ...fillers.map((name) => photo(name)), photo("b.jpg"), photo("c.jpg"), photo("pesado.jpg", 10 * MB + 1));
   const remove = (name: string) => page.button(`Quitar ${name} de esta lista`);
-  assert.deepEqual(["a.jpg", "b.jpg", "c.jpg", "pesado.jpg"].map((name) => Boolean(remove(name))), [false, true, true, true]);
+  assert.deepEqual(["a.jpg", ...fillers, "b.jpg", "c.jpg", "pesado.jpg"].map((name) => Boolean(remove(name))), [false, ...fillers.map(() => false), true, true, true]);
   await page.click(remove("b.jpg"));
   await page.click(remove("pesado.jpg"));
   assert.ok(page.row("b.jpg") === undefined);
   await page.settle(() => page.attempts[0].finish(savedReceipt("a")));
-  assert.deepEqual(page.attempts.map((attempt) => attempt.name), ["a.jpg", "c.jpg"], "the removed file is never sent");
+  assert.deepEqual(page.attempts.map((attempt) => attempt.name), ["a.jpg", ...fillers, "c.jpg"], "the removed file is never sent");
   await page.click(document.querySelector<HTMLElement>('[data-testid="receipt-upload-saved-fold"] button'));
   assert.ok(remove("a.jpg") === undefined, "a saved file has no X");
-  await page.settle(() => page.attempts[1].fail(new TypeError("Failed to fetch")));
+  await page.settle(() => page.attempts[UPLOAD_LANES].fail(new TypeError("Failed to fetch")));
   assert.ok(remove("c.jpg"), "a stopped file can leave");
 });
 

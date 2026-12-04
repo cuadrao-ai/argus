@@ -32,12 +32,15 @@ function heldUploads() {
   return { queue, sent, status, release: (name: string) => held.get(name)?.() };
 }
 
-test("a file picked in Agregar while a composer upload runs uploads once that one ends", async () => {
+test("a file picked in Agregar while a composer upload runs takes a free lane at once", async () => {
   const { queue, sent, status, release } = heldUploads();
   choose(queue, [file("held-chat.txt")], "composer");
   await settle();
   choose(queue, [file("factura.txt")], "inbox");
-  expect(status()["factura.txt"]).toBe("queued");
+  expect(status()["factura.txt"]).toBe("uploading");
+  await settle();
+  expect(status()["factura.txt"]).toBe("saved");
+  expect(status()["held-chat.txt"]).toBe("uploading");
   release("held-chat.txt");
   await settle();
   expect(sent).toEqual(["held-chat.txt", "factura.txt"]);
@@ -58,7 +61,7 @@ test("a later pick in Agregar does not leave an earlier waiting file behind", as
   expect(Object.values(status()).every((value) => value === "saved")).toBe(true);
 });
 
-test("a retry tapped in Agregar while a composer upload runs goes once that one ends", async () => {
+test("a retry tapped in Agregar while a composer upload runs takes a free lane at once", async () => {
   let failOnce = true;
   const held = new Map<string, () => void>();
   const sent: string[] = [];
@@ -74,7 +77,10 @@ test("a retry tapped in Agregar while a composer upload runs goes once that one 
   await settle();
   const failed = queue.snapshot().find((item) => item.status === "failed")!;
   queue.retry(failed.key);
-  expect(queue.retryWaiting(failed.key)).toBe(true);
+  expect(queue.retryWaiting(failed.key)).toBe(false);
+  expect(sent).toEqual(["falla.txt", "held-chat.txt", "falla.txt"]);
+  await settle();
+  expect(queue.snapshot().find((item) => item.key === failed.key)?.status).toBe("saved");
   held.get("held-chat.txt")?.();
   await settle();
   expect(sent).toEqual(["falla.txt", "held-chat.txt", "falla.txt"]);
