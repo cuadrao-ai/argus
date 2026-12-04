@@ -8,7 +8,7 @@
   "timeout_seconds_per_call": 180,
   "baseline_scorecard": "docs/reports/evidence/cuadrao-receipt-extraction-20261011/live-measurement.json",
   "fixture_paths_relative_to": "repository root",
-  "pass_bar": "every line's kind, amount and ITBIS rate correct on the two mixed cases, Servicios and Bienes equal to the expected 606 amounts on every case (null on the goods-only control), and the docs/reports/evidence/cuadrao-receipt-payment-truth-1212/pending-measurement-manifest.json and tests/fixtures/receipt-discount/measurement-manifest.json runs show no check worse than the baseline scorecard",
+  "pass_bar": "every line's kind, amount and ITBIS rate correct on the two mixed cases, the kind of each receipt correct, Servicios and Bienes as production's side selector gives them equal to the expected 606 amounts on every case (the whole net in Bienes on the goods-only control), and the docs/reports/evidence/cuadrao-receipt-payment-truth-1212/pending-measurement-manifest.json and tests/fixtures/receipt-discount/measurement-manifest.json runs show no check worse than the baseline scorecard",
   "fixtures": [
     {
       "id": "mixed-goods-and-services",
@@ -18,6 +18,7 @@
       "expected": {
         "readable": true,
         "complete": true,
+        "receipt_kind": "mixed",
         "subtotal": "900.00",
         "discount": null,
         "receipt_total": "1062.00",
@@ -45,6 +46,7 @@
       "expected": {
         "readable": true,
         "complete": true,
+        "receipt_kind": "mixed",
         "subtotal": "900.00",
         "discount": null,
         "receipt_total": "954.00",
@@ -72,6 +74,7 @@
       "expected": {
         "readable": true,
         "complete": true,
+        "receipt_kind": "goods",
         "subtotal": "900.00",
         "discount": null,
         "receipt_total": "1062.00",
@@ -88,7 +91,7 @@
           }
         ],
         "services_amount": null,
-        "goods_amount": null
+        "goods_amount": "900.00"
       }
     }
   ]

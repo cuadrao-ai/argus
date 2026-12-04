@@ -17,10 +17,19 @@ from pathlib import Path
 from urllib.parse import quote
 from uuid import UUID
 
-from argus.domain.business.contracts.facts import BusinessFacts
-from argus.domain.business.purchase_review import line_split, net_after_discount
-from argus.domain.business.receipt_amounts import read_amount_facts, read_lines
-from argus.domain.ingestion.documents.models import ExtractionBatch
+from argus.domain.business.contracts.facts import BusinessFacts, Known
+from argus.domain.business.purchase_review import (
+    net_after_discount,
+    read_side,
+    side_amounts,
+)
+from argus.domain.business.receipt_amounts import (
+    read_amount,
+    read_amount_facts,
+    read_lines,
+)
+from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
+from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
 from argus.llm.openrouter_key_policy import resolve_openrouter_api_key
 from argus.llm.openrouter_retention import openrouter_provider_policy
 from argus.llm.openrouter_tasks import OPENROUTER_PROFILES
@@ -473,19 +482,38 @@ def _receipt_amounts_actual(batch: ExtractionBatch) -> dict:
 _MEASURED_SOURCE = UUID(int=1)
 
 
+def _read_facts(receipt: ReceiptDetails | None) -> BusinessFacts:
+    """The facts a read gives a draft that the side selector reads: its
+    total, its stated amounts, its ITBIS and its lines, each by its owner."""
+
+    facts = {
+        **read_amount_facts(receipt, _MEASURED_SOURCE),
+        "lines": read_lines(receipt, _MEASURED_SOURCE),
+    }
+    if receipt is None:
+        return BusinessFacts(**facts)
+    total = read_amount(receipt.total)
+    if total is not None:
+        facts["amount"] = Known(
+            value=total, origin="extracted", source_ids=(_MEASURED_SOURCE,)
+        )
+    facts["fiscal"] = fiscal_facts_from_receipt(receipt, source_id=_MEASURED_SOURCE)
+    return BusinessFacts(**facts)
+
+
 def _receipt_lines_actual(batch: ExtractionBatch) -> dict:
-    """Each printed line as read, and the Servicios and Bienes its lines give
-    when they add up to the net: null when they cannot split the read."""
+    """Each printed line and the kind as read, and the Servicios and Bienes
+    production gives that read: the side its kind names, through the one
+    selector. Null where the record would be asked."""
 
     receipt = batch.receipt
-    facts = BusinessFacts(
-        **read_amount_facts(receipt, _MEASURED_SOURCE),
-        lines=read_lines(receipt, _MEASURED_SOURCE),
-    )
-    split = line_split(facts, net_after_discount(facts))
+    kind = None if receipt is None else receipt.receipt_kind
+    facts = _read_facts(receipt)
+    services, goods = side_amounts(read_side(kind), facts, net_after_discount(facts))
     return {
         "readable": batch.readable is True,
         "complete": batch.complete is True,
+        "receipt_kind": kind,
         "subtotal": None if receipt is None else receipt.subtotal,
         "discount": None if receipt is None else receipt.discount,
         "receipt_total": None if receipt is None else receipt.total,
@@ -493,8 +521,8 @@ def _receipt_lines_actual(batch: ExtractionBatch) -> dict:
             {"kind": item.kind, "amount": item.total, "itbis_rate": item.itbis_rate}
             for item in (() if receipt is None else receipt.items)
         ],
-        "services_amount": None if split is None else split[0],
-        "goods_amount": None if split is None else split[1],
+        "services_amount": services,
+        "goods_amount": goods,
     }
 
 
