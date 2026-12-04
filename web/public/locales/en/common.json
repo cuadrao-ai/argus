@@ -1883,7 +1883,6 @@
       "profile_load_failed": "We couldn't load the name and RNC."
     },
     "activity": {
-      "all_channels": "Document reading is managed for your Business across email, WhatsApp and uploads.",
       "error": "Document reading could not be updated. Try again.",
       "off_notice": "Automatic reading is off.",
       "owner_only": "Your documents are saved unread. The Business owner can turn reading on.",

@@ -847,7 +847,7 @@ The panel shows one state at a time. All keys below are under
 | Setup needed | The icon, `intro_title` and `intro_body`. An info box with "Completa el RNC y activa la lectura automática en un negocio" (`setup_title`) and `setup_body`. A numbered list of two steps: "Agrega el RNC o la cédula" and "Activar lectura de documentos", the titles of the setup steps `fiscal_identity` and `receipt_reading` | Primary "Configurar negocio" (`business.switcher.settings`), which closes the panel and opens Negocio on Perfil |
 | Waiting | The code, as described below | "Cancelar" (`cancel`) |
 | Expired | A box with "El código venció" (`expired_title`) and `expired_body`. From the tablet stop up, the QR code faded under a clock. "Este mensaje ya no sirve." (`expired_message`) over the message, struck through, with no copy button | Primary "Obtener otro código" (`new_code`) and "Cancelar" |
-| Linked | A box with "Número vinculado" (`number`) and "Número que termina en {{last4}}" (`linked`). A note on document reading (`business.activity.all_channels`) | Secondary "Desvincular número" (`unlink`) |
+| Linked | A box with "Número vinculado" (`number`) and "Número que termina en {{last4}}" (`linked`) | Secondary "Desvincular número" (`unlink`) |
 
 **Setup needed.** The person has no Business that can receive. A Business can
 receive when the person has `prepare` in it, it has an RNC or a cédula, and
