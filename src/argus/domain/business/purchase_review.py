@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from decimal import Decimal
+from contextlib import AbstractContextManager
+from decimal import Context, Decimal, getcontext, localcontext
 from typing import get_args
 
 from argus.domain.business.contracts.dgii import (
@@ -252,6 +253,16 @@ def exact_amount_text(value: Decimal) -> str:
     return format(value, f".{max(2, -value.as_tuple().exponent)}f")
 
 
+def exact_money() -> AbstractContextManager[Context]:
+    """A Decimal context that adds and subtracts Amounts without rounding. The
+    40-character Amount permits both large integers and tiny fractions in one
+    receipt, so keep all places plus a carry; only money text rounds."""
+
+    context = getcontext().copy()
+    context.prec = max(context.prec, 82)
+    return localcontext(context)
+
+
 AMOUNT_PARTS = ("itbis", "legal_tip", "selective_tax", "other_taxes")
 
 
@@ -263,6 +274,14 @@ def stated_tip(facts: BusinessFacts) -> str | None:
     if isinstance(facts.legal_tip, Known):
         return facts.legal_tip.value
     return "0" if facts.legal_tip.origin is not None else None
+
+
+def discount(facts: BusinessFacts | None) -> Decimal:
+    """The discount Montos states: the amount read or typed, or zero."""
+
+    if facts is not None and isinstance(facts.discount, Known):
+        return Decimal(facts.discount.value)
+    return Decimal(0)
 
 
 def amount_parts(
@@ -294,8 +313,10 @@ def net_amount(
     itbis: str | None = None,
     legal_tip: str | None = None,
 ) -> NetAmount:
-    """The document's net amount, beside the one the server calculates from
-    the total and its parts. Raw components support legacy minor-unit callers."""
+    """The document's Subtotal, beside the one the server calculates from the
+    total and its parts. A calculated Subtotal adds the discount back, so it
+    is the amount printed before it. Raw components support legacy
+    minor-unit callers."""
     stated = None
     if facts is not None:
         stated = facts.net_amount
@@ -305,7 +326,8 @@ def net_amount(
     calculated = None
     if total is not None:
         parts = amount_parts(facts, declaration, itbis=itbis, legal_tip=legal_tip)
-        calculated = exact_amount_text(Decimal(total) - sum(parts))
+        with exact_money():
+            calculated = exact_amount_text(Decimal(total) - sum(parts) + discount(facts))
     if isinstance(stated, Known):
         return NetAmount(
             amount=stated.value,
@@ -319,18 +341,35 @@ def net_amount(
     )
 
 
+def net_after_discount(
+    facts: BusinessFacts | None = None,
+    declaration: DgiiDeclaration | None = None,
+    *,
+    total: str | None = None,
+) -> str | None:
+    """The amount the record billed before its taxes and tip: the Subtotal
+    less the discount. Monto facturado, the month's net and Registros take it."""
+
+    subtotal = net_amount(facts, declaration, total=total).amount
+    taken = discount(facts)
+    if subtotal is None or not taken:
+        return subtotal
+    with exact_money():
+        return exact_amount_text(Decimal(subtotal) - taken)
+
+
 def derived_amount(
     declaration: PurchaseDeclaration,
     amount: BusinessFacts | str | None,
     itbis: str | None = None,
 ) -> PurchaseDeclaration:
     category = _confirmed_type(declaration)
-    result = (
-        net_amount(amount, declaration)
+    net = (
+        net_after_discount(amount, declaration)
         if isinstance(amount, BusinessFacts)
-        else net_amount(declaration=declaration, total=amount, itbis=itbis)
+        else net_amount(declaration=declaration, total=amount, itbis=itbis).amount
     )
-    base = Decimal(result.amount) if result.amount is not None else None
+    base = Decimal(net) if net is not None else None
     value = money_text(base) if category is not None and base is not None and 0 <= base < MONEY_LIMIT else None
     if value is not None and Decimal(value) >= MONEY_LIMIT:
         value = None

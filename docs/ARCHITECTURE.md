@@ -838,7 +838,11 @@ A fiscal row has no pencil when `source_owned_fields` names it. NCF modificado
 shows when `note_kind` is set, and the refund question when it is `credit` on
 a purchase. The Total shows its check on `amounts_check.state` `adds_up`, and
 the difference on `difference`. The Subtotal shows ƒ while `net_amount.source`
-is `calculated`, and the way back to it once the source is `edited`. A
+is `calculated`, and the way back to it once the source is `edited`. Descuento
+shows between Subtotal and ITBIS only while `facts.discount` has a value, as a
+negative amount, and is edited like Propina legal. The server owns its math:
+`net_amount` adds it back to a calculated Subtotal, `amounts_check` subtracts it,
+and Monto facturado follows `net_after_discount`. A
 purchase's Datos fiscales shows Total facturado and ITBIS por adelantar from
 `dgii_calculated`, each with ƒ and no pencil. A sale, whose `dgii_calculated`
 is null, shows neither.

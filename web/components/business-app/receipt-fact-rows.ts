@@ -24,6 +24,11 @@ export function doubtfulFields(dossier: Pick<BusinessDossier, "review_flags" | "
   return new Set([...flagged, ...disputed].filter((field) => field !== RNC_STATUS_ROW));
 }
 
+/** The Montos amounts a person reviews through `montos`, the server's `HUMAN_AMOUNT_FIELDS`. */
+export const MONTOS_ROWS = ["net_amount", "legal_tip", "discount"] as const;
+export type MontosRow = (typeof MONTOS_ROWS)[number];
+export const isMontosRow = (row: string): row is MontosRow => (MONTOS_ROWS as readonly string[]).includes(row);
+
 export const RECORD_FIELDS: readonly BusinessFactField[] = ["kind", "counterparty", "occurred_on", "amount", "currency", "category_id", "funding", "business_share", "receipt_state"];
 
 /** Where the form shows each field: the activity section, the fiscal section (which opens with the receipt state), then how it was paid. The ledger category stays off a Business record: its 606 tipo de gasto is the one classification shown. So does the business share: the Personal switch is its one control. */

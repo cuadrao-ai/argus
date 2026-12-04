@@ -2166,7 +2166,9 @@
     },
     "terms": {
       "calculated_hint": "Calculado: Total − ITBIS",
+      "calculated_hint_with_discount": "Calculado: Total − ITBIS + Descuento",
       "calculated_hint_with_tip": "Calculado: Total − ITBIS − propina",
+      "calculated_hint_with_tip_and_discount": "Calculado: Total − ITBIS − propina + Descuento",
       "counterparty": "Contraparte",
       "counterparty_purchase": "Emisor",
       "counterparty_sale": "Cliente",
@@ -2174,6 +2176,7 @@
       "currency_missing": "Falta la moneda",
       "difference": "Diferencia {{amount}}",
       "difference_unavailable": "Se revisa al guardar.",
+      "discount": "Descuento",
       "inherited_from": "Viene de {{field}}",
       "itbis": "ITBIS",
       "legal_tip": "Propina legal",
@@ -2183,7 +2186,9 @@
       "net_card_sales": "Ventas sin ITBIS",
       "total": "Total",
       "total_adds_up": "Subtotal + ITBIS = total",
+      "total_adds_up_with_discount": "Subtotal − Descuento + ITBIS = total",
       "total_adds_up_with_tip": "Subtotal + ITBIS + propina = total",
+      "total_adds_up_with_tip_and_discount": "Subtotal − Descuento + ITBIS + propina = total",
       "total_review": "Total (con ITBIS)"
     },
     "transactions": {
@@ -2622,6 +2627,7 @@
         "source": {
           "itbis": "Sale de Montos",
           "net_amount": "Sale del subtotal",
+          "net_amount_less_discount": "Sale de Subtotal − Descuento",
           "occurred_on": "Heredado de la fecha",
           "rnc": "Sale del número"
         }

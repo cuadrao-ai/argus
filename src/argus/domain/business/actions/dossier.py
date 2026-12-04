@@ -581,7 +581,7 @@ def _editable_fields(
     facts: BusinessFacts,
 ) -> tuple[EditableField, ...]:
     fields: tuple[EditableField, ...] = (
-        "business_share", "receipt_state", "rnc", "itbis", "net_amount", "legal_tip", "due_on"
+        "business_share", "receipt_state", "rnc", "itbis", "net_amount", "legal_tip", "discount", "due_on"
     )
     if event.state == "open" or (
         isinstance(resolution.dgii, PurchaseDeclaration)

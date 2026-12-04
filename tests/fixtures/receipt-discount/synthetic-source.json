@@ -1,0 +1,50 @@
+[
+  {
+    "id": "discount-only",
+    "file": "discount-only.png",
+    "pages": [
+      [
+        "FICTICIO / SYNTHETIC - NO ES UN COMPROBANTE REAL",
+        "Colmado Sol de Papel   RNC 101000019",
+        "Fecha 2026-10-12",
+        "NCF B0100000123",
+        "Subtotal 1,000.00",
+        "Descuento 100.00",
+        "ITBIS 162.00",
+        "Total 1,062.00"
+      ]
+    ]
+  },
+  {
+    "id": "discount-and-legal-tip",
+    "file": "discount-and-legal-tip.png",
+    "pages": [
+      [
+        "FICTICIO / SYNTHETIC - NO ES UN COMPROBANTE REAL",
+        "Colmado Sol de Papel   RNC 101000019",
+        "Fecha 2026-10-12",
+        "NCF B0100000124",
+        "Subtotal 1,000.00",
+        "Descuento 100.00",
+        "ITBIS 162.00",
+        "Propina legal 90.00",
+        "Total 1,152.00"
+      ]
+    ]
+  },
+  {
+    "id": "ecf-net-amounts",
+    "file": "ecf-net-amounts.png",
+    "pages": [
+      [
+        "FICTICIO / SYNTHETIC - NO ES UN COMPROBANTE REAL",
+        "Colmado Sol de Papel   RNC 101000019",
+        "Fecha 2026-10-12",
+        "e-NCF E310000000125",
+        "Subtotal 900.00",
+        "ITBIS 162.00",
+        "Total 1,062.00"
+      ]
+    ]
+  }
+]

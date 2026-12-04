@@ -33,6 +33,7 @@ def read_amount_facts(
     raw = {
         "net_amount": receipt.subtotal if receipt else None,
         "legal_tip": (receipt.service if receipt.service is not None else receipt.tip) if receipt else None,
+        "discount": receipt.discount if receipt else None,
     }
     facts = {}
     for name, value in raw.items():
