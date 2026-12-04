@@ -4,14 +4,20 @@ grant with an end time is proved again before its transaction commits."""
 
 from __future__ import annotations
 
+from contextvars import copy_context
 from time import sleep
 
 import pytest
-from argus.domain.business.authority import ActionError, request_authority
+from argus.domain.business.authority import (
+    ActionError,
+    BusinessAuthority,
+    request_authority,
+)
 from argus.domain.business.contracts.actions import ReviewDraft
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.transactions import reading, transaction
 from psycopg.errors import ReadOnlySqlTransaction
+from psycopg_pool import ConnectionPool
 
 from tests import test_business_actions_postgres as actions_support
 from tests import test_financial_accounts_postgres as shared
@@ -66,6 +72,21 @@ def test_a_new_request_proves_again(actions) -> None:  # noqa: ANN001
         service.record_context(context)
 
 
+def test_work_that_outlives_its_request_proves_authority_again(actions) -> None:  # noqa: ANN001
+    """Work started in a request carries its context, as ``create_task``,
+    ``to_thread`` and background tasks do. Once the request ends, that work
+    proves authority again and keeps no proof it makes."""
+
+    service, context, grant = actions
+    with request_authority():
+        service.record_context(context)
+        leaked = copy_context()
+    leaked.run(service.record_context, context)
+    _set_grant(service, grant, "revoked_at=now()")
+    with pytest.raises(ActionError, match="business_record_not_found"):
+        leaked.run(service.record_context, context)
+
+
 def test_a_trusted_read_cannot_write(actions) -> None:  # noqa: ANN001
     service, context, _ = actions
     with request_authority():
@@ -98,3 +119,33 @@ def test_a_read_proves_a_grant_with_an_end_time_again(actions) -> None:  # noqa:
         sleep(1.2)
         with pytest.raises(ActionError, match="business_record_not_found"):
             service.record_context(context)
+
+
+def test_a_trusted_read_leaves_no_read_only_state_on_its_connection(actions) -> None:  # noqa: ANN001
+    """The database transaction is read only, never the pooled connection, so
+    the next transaction on that same connection writes."""
+
+    _, context, _ = actions
+    update = "update public.spaces set name=name where id=%s"
+    with ConnectionPool(shared.DSN, min_size=1, max_size=1) as pool:
+        authority = BusinessAuthority(pool)
+        with request_authority():
+            with transaction(authority, context):
+                pass
+            with reading(authority, context) as tx:
+                assert tx.rows("show transaction_read_only") == [
+                    {"transaction_read_only": "on"}
+                ]
+                assert tx.connection.read_only is None
+            with pytest.raises(ReadOnlySqlTransaction), reading(
+                authority, context
+            ) as tx:
+                tx.rows(update, (context.actor.space_id,))
+            with transaction(authority, context, "prepare") as tx:
+                assert tx.rows("show transaction_read_only") == [
+                    {"transaction_read_only": "off"}
+                ]
+                tx.rows(update, (context.actor.space_id,))
+        with pool.connection() as connection:
+            assert connection.read_only is None
+            assert connection.execute("show transaction_read_only").fetchone() == ("off",)

@@ -425,10 +425,10 @@ def lock_timing():
     lock = transactions.lock_owner
     line = request_access.access_line
 
-    def timed_lock(connection, owner_id: str) -> None:  # noqa: ANN001
+    def timed_lock(connection, owner_id: str, **kwargs) -> None:  # noqa: ANN001, ANN003
         started = perf_counter()
         try:
-            lock(connection, owner_id)
+            lock(connection, owner_id, **kwargs)
         finally:
             timings = db_timing._current.get()
             if timings is not None:

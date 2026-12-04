@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from psycopg import Connection
-from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -57,13 +56,16 @@ def check_lease(
         raise ActionError("permission_denied", "business_sender_lease_lost")
 
 
-def lock_owner(connection: Connection, owner_id: str) -> None:
+def lock_owner(connection: Connection, owner_id: str, *, read_only: bool = False) -> None:
     """Hold the Business's one owner lock until the transaction ends. Every
     write of the owner's records takes it, and so does the export that
-    freezes them, so a write and a freeze never interleave."""
+    freezes them, so a write and a freeze never interleave. ``read_only``
+    makes the transaction read only in the same statement: no extra round
+    trip, and the setting ends with the transaction, never on the connection."""
 
     connection.execute(
-        "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        "select pg_advisory_xact_lock(hashtextextended(%s, 0))"
+        + (", set_config('transaction_read_only', 'on', true)" if read_only else ""),
         (f"financial_import:{owner_id}",),
     )
 
@@ -114,19 +116,11 @@ def reading(
     if live.context.owner_id != context.owner_id:
         raise ActionError("not_found", "business_record_not_found")
     live.require("read")
-    with authority.pool.connection() as connection:
-        connection.read_only = True
-        try:
-            with connection.transaction():
-                lock_owner(connection, context.owner_id)
-                yield ActionTransaction(
-                    connection,
-                    live,
-                    _PostgresTx(connection, context.owner_id, context.scope),
-                )
-        finally:
-            if connection.info.transaction_status == TransactionStatus.IDLE:
-                connection.read_only = None
+    with authority.pool.connection() as connection, connection.transaction():
+        lock_owner(connection, context.owner_id, read_only=True)
+        yield ActionTransaction(
+            connection, live, _PostgresTx(connection, context.owner_id, context.scope)
+        )
 
 
 LegacyAction = Literal["receipt_upload", "receipt_review", "receipt_confirm"]

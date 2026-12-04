@@ -86,22 +86,44 @@ class Authorization:
 
 ProofKey = tuple[UUID, str, UUID, UUID | None]
 
-#: The authority each caller proved in this request, by actor and grant.
-#: Unset outside a request, so workers prove it in every transaction.
-_request_proofs: ContextVar[dict[ProofKey, Authorization] | None] = ContextVar(
+
+class _RequestProofs:
+    """The authority each caller proved in one request, by actor and grant.
+    A task or thread that copied the request's context still holds this
+    object after the request ends, so ending it drops every proof and keeps
+    none made later: that work proves authority in every transaction."""
+
+    def __init__(self) -> None:
+        self._by_key: dict[ProofKey, Authorization] | None = {}
+
+    def get(self, key: ProofKey) -> Authorization | None:
+        return None if self._by_key is None else self._by_key.get(key)
+
+    def keep(self, key: ProofKey, proof: Authorization) -> None:
+        if self._by_key is not None:
+            self._by_key[key] = proof
+
+    def end(self) -> None:
+        self._by_key = None
+
+
+#: Unset outside a request, so workers prove authority in every transaction.
+_request_proofs: ContextVar[_RequestProofs | None] = ContextVar(
     "business_request_proofs", default=None
 )
 
 
 @contextmanager
 def request_authority() -> Iterator[None]:
-    """One request, which keeps each authority it proves: a ``reading`` in it
-    trusts that proof, and a ``transaction`` proves it again."""
+    """One request, which keeps each authority it proves until it ends: a
+    ``reading`` in it trusts that proof, and a ``transaction`` proves it again."""
 
-    token = _request_proofs.set({})
+    proofs = _RequestProofs()
+    token = _request_proofs.set(proofs)
     try:
         yield
     finally:
+        proofs.end()
         _request_proofs.reset(token)
 
 
@@ -179,8 +201,8 @@ def authorize(
     )
     proofs = _request_proofs.get()
     if proofs is not None:
-        proofs[_proof_key(actor, grant_id)] = proof
-        proofs[_proof_key(actor, row["id"])] = proof
+        proofs.keep(_proof_key(actor, grant_id), proof)
+        proofs.keep(_proof_key(actor, row["id"]), proof)
     return proof
 
 
