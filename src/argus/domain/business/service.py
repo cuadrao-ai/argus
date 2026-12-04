@@ -163,13 +163,13 @@ class BusinessService:
         Business's, or ``only`` when it is one."""
 
         from argus.domain.business.annotations import supporting_uploads
-        from argus.domain.business.transactions import GrantImportStore, transaction
+        from argus.domain.business.transactions import GrantImportStore, reading
 
         store = self.imports.store
         # The in-memory app keeps no supporting files.
         if not isinstance(store, GrantImportStore):
             return frozenset()
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             return supporting_uploads(tx.rows, tx.context.actor.space_id, only)
 
     def _require_receipt(self, receipt_id: str) -> None:
@@ -181,7 +181,7 @@ class BusinessService:
 
     def receipts(self, scope: BusinessScope) -> list[Receipt]:
         person = scope.person_id
-        events = self.imports.list(
+        events = self.imports.receipt_events(
             user_id=person, states=RECEIPT_EVENT_STATES, scope=scope.owner
         )
         whatsapp = self.captured(person)
@@ -202,8 +202,11 @@ class BusinessService:
 
     def receipt(self, scope: BusinessScope, receipt_id: str) -> Receipt:
         self._require_receipt(receipt_id)
-        events = self.imports.list(
-            user_id=scope.person_id, states=RECEIPT_EVENT_STATES, scope=scope.owner
+        events = self.imports.receipt_events(
+            user_id=scope.person_id,
+            states=RECEIPT_EVENT_STATES,
+            scope=scope.owner,
+            connection_id=receipt_id,
         )
         return self._compose(scope, receipt_id, events, self.captured(scope.person_id))
 

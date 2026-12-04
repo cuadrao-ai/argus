@@ -17,7 +17,8 @@ from argus.domain.business.receipt_activity import (
     inbox_counts,
     project_activity,
 )
-from argus.domain.business.transactions import GrantImportStore, transaction
+from argus.domain.business.record_origin import UploadIntake
+from argus.domain.business.transactions import GrantImportStore, reading, transaction
 
 
 def _stamp(draft: dict, view: dict) -> str | None:
@@ -36,12 +37,14 @@ def project(
     *,
     acknowledge_id: str | None = None,
     cursor: str | None = None,
+    intake: UploadIntake | None = None,
 ) -> list[dict]:
     documents = context.service.documents
     store = context.service.imports.store
     person = str(context.scope.actor_id or context.scope.person_id)
     business = str(context.scope.owner.space_id)
     if isinstance(store, GrantImportStore):
+        # Not a ``reading``: the sender check locks the sender rows.
         with transaction(store.authority, store.context) as tx:
             ids = [UUID(view["id"]) for view in views]
             rows = tx.rows(
@@ -54,7 +57,7 @@ def project(
             )
             from argus.api.business_drafts import draft_overlay, linked_drafts
 
-            drafts = linked_drafts(tx, [view["id"] for view in views])
+            drafts = linked_drafts(tx, [view["id"] for view in views], intake)
             views = [
                 draft_overlay(view, drafts.get(view["id"], []))
                 for view in views
@@ -156,7 +159,7 @@ def inbox(
     if isinstance(store, GrantImportStore):
         from argus.domain.business.actions.captures import awaiting_notes, deleted_notes
 
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             notes, accepting_notes = awaiting_notes(tx)
             eliminated_notes = deleted_notes(tx)
         from argus.domain.business.bank.service import bank_matching_on

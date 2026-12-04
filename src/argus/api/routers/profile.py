@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from loguru import logger
 from pydantic import ValidationError
 
@@ -26,8 +26,8 @@ from argus.api.profile_images import (
     image_dimension_description,
     image_max_mib,
     image_problem,
+    image_upload,
     pictures,
-    read_image_upload,
     require_profile_images,
     storage_problem,
 )
@@ -212,13 +212,16 @@ _PHOTO_RESPONSES = {
     description=f"Replace the profile photo with raw picture bytes (at most {image_max_mib()}). "
     f"The server renders a {image_rules.SIZE} px WebP without metadata and returns the GET /me document.",
 )
-async def put_my_photo(
+def put_my_photo(
     request: Request,
     user: User = Depends(current_user),  # noqa: B008
+    upload: tuple[str, bytes] | HTTPException = Depends(image_upload),  # noqa: B008
     crop: str | None = None,
 ) -> UserResponse:
     images = require_profile_images(request)
-    media_type, content = await read_image_upload(request)
+    if isinstance(upload, HTTPException):
+        raise upload
+    media_type, content = upload
     try:
         images.replace(person(user.id), content, media_type, image_crop(request, crop))
     except InvalidImage as error:

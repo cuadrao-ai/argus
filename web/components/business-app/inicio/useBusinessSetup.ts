@@ -5,6 +5,7 @@ import type { BusinessSetupStep } from "@/lib/business-setup-api";
 import { useBusiness } from "../BusinessWorkspace";
 import { canManageBusiness } from "../business-ui";
 import { useBusinessCache } from "../read-cache-context";
+import { useWorkspaceChangeCount } from "../workspace-changes";
 
 const SETUP = ["setup"];
 
@@ -17,6 +18,7 @@ type Loaded = { business: string; steps: readonly BusinessSetupStep[] | null };
  */
 export function useBusinessSetup(): readonly BusinessSetupStep[] | null {
   const { source, chosen, revision } = useBusiness();
+  const changed = useWorkspaceChangeCount("setup");
   const allowed = canManageBusiness(chosen);
   const business = `${chosen?.space_id ?? "none"}:${chosen?.grant_id ?? "own"}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -30,7 +32,7 @@ export function useBusinessSetup(): readonly BusinessSetupStep[] | null {
       () => { if (!controller.signal.aborted) setLoaded({ business, steps: null }); },
     );
     return () => controller.abort();
-  }, [allowed, source, business, revision, cache]);
+  }, [allowed, source, business, revision, changed, cache]);
   if (!allowed || !source.setup) return null;
   return loaded?.business === business ? loaded.steps : cache.kept<readonly BusinessSetupStep[]>(SETUP) ?? null;
 }

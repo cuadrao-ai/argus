@@ -7,14 +7,15 @@ import type { ListoApproval, ListoItem } from "@/lib/business-api";
 
 type Options = {
   send: (items: readonly ListoItem[], key: string) => Promise<{ results: ListoApproval[] }>;
-  reload: () => void;
+  /** Runs once the approvals answered, with the records they changed. */
+  approved: () => void;
   /** Failed rows stay selected; nothing else does. */
   select: (rowIds: string[]) => void;
   settled: () => void;
 };
 
 /** Asking, sending and what came back for one approval of Listos rows. Only the confirm sends. */
-export function useListosApproval({ send, reload, select, settled }: Options) {
+export function useListosApproval({ send, approved, select, settled }: Options) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState<readonly ListoTarget[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +35,7 @@ export function useListosApproval({ send, reload, select, settled }: Options) {
     setFailed(remaining);
     setAttempted(total);
     select(remaining.map(failure => failure.target.rowId));
-    reload();
+    approved();
     if (!remaining.length) showToast({ kind: "success", text: t("business.reception_preview.placeholder.approved", { count: result.applied.length }) });
     settled();
   };

@@ -131,6 +131,27 @@ class ReconciliationService(Recording):
             observed = tx.observations_of([event.id for event in events])
             return [self._view(e, observed.get(e.id, []), context) for e in events]
 
+    def receipt_events(
+        self,
+        *,
+        user_id: str,
+        states: tuple[str, ...],
+        scope: OwnerScope,
+        connection_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """``list`` as a receipt's review reads it: every event, or one
+        document's, with no money context, which no receipt reads."""
+
+        with self.store.reading(user_id, scope=scope) as tx:
+            context = _ViewContext(tx.links(), {}, [], lambda _account_id: False)
+            events = (
+                tx.events(states)
+                if connection_id is None
+                else tx.receipt_events(states, connection_id)
+            )
+            observed = tx.observations_of([event.id for event in events])
+            return [self._view(e, observed.get(e.id, []), context) for e in events]
+
     def detail(self, *, user_id: str, event_id: str, scope: OwnerScope) -> dict[str, Any]:
         activities = current_activities(
             self.money.accounts.list_accounts(user_id=user_id, scope=scope)

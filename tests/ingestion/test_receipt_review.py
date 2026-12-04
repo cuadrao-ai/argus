@@ -2,7 +2,6 @@
 
 from datetime import datetime, timezone
 from decimal import Decimal
-from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -20,10 +19,9 @@ from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.money_schemas import MoneyRequest
 
 from tests.ingestion.conftest import ALICE, bearer
+from tests.personal_documents_support import save_personal
 
-DOCUMENTS = "/api/v1/financial-documents"
 IMPORTS = "/api/v1/financial-imports"
-RECEIPT = Path(__file__).parents[1] / "document_extraction_fixtures/receipt-dop.png"
 
 PURCHASE = {
     "page": 1,
@@ -75,18 +73,8 @@ def _extract(monkeypatch, observations, receipt=DETAILS):
     )
 
 
-def _upload(client, consent="true"):
-    response = client.post(
-        DOCUMENTS,
-        content=RECEIPT.read_bytes(),
-        headers={
-            **bearer(ALICE),
-            "Content-Type": "image/png",
-            "X-Extraction-Consent": consent,
-        },
-    )
-    assert response.status_code == 200, response.text
-    return response.json()["connection_id"]
+def _upload(client, identities, consent=True):
+    return save_personal(client, identities[ALICE]["id"], consent=consent).connection_id
 
 
 def _review(identities, receipt_id):
@@ -153,7 +141,7 @@ def test_line_items_make_one_purchase_at_the_receipt_total(
     client, monkeypatch, identities
 ):
     _extract(monkeypatch, [PURCHASE])
-    receipt_id = _upload(client)
+    receipt_id = _upload(client, identities)
     review = _review(identities, receipt_id)
     assert (review.status, review.blocker, review.missing) == (
         "review_ready",
@@ -176,7 +164,7 @@ def test_line_items_reported_as_purchases_are_ambiguous(client, monkeypatch, ide
         {**PURCHASE, "row": 3, "amount": "1180.00"},
     ]
     _extract(monkeypatch, rows)
-    receipt_id = _upload(client)
+    receipt_id = _upload(client, identities)
     review = _review(identities, receipt_id)
     assert client.get(IMPORTS, headers=bearer(ALICE)).json()["items"] == []
     assert (review.status, review.error_code, review.blocker) == (
@@ -198,7 +186,7 @@ def test_one_row_that_disagrees_with_the_receipt_is_ambiguous(
     client, monkeypatch, identities, mismatch
 ):
     _extract(monkeypatch, [{**PURCHASE, **mismatch}])
-    receipt_id = _upload(client)
+    receipt_id = _upload(client, identities)
     review = _review(identities, receipt_id)
     assert client.get(IMPORTS, headers=bearer(ALICE)).json()["items"] == []
     assert review.evidence["issues"] == ["receipt_purchase_ambiguous"]
@@ -221,7 +209,7 @@ def test_a_receipt_with_two_activity_rows_has_several_purchases(
         "merchant": "Banco",
     }
     _extract(monkeypatch, [PURCHASE, notice])
-    receipt_id = _upload(client)
+    receipt_id = _upload(client, identities)
     assert len(client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]) == 2
     review = _review(identities, receipt_id)
     assert (review.blocker, review.error_code, review.fields) == (
@@ -233,7 +221,7 @@ def test_a_receipt_with_two_activity_rows_has_several_purchases(
 
 def test_saved_without_consent_is_not_prepared(client, monkeypatch, identities):
     _extract(monkeypatch, [PURCHASE])
-    receipt_id = _upload(client, consent="false")
+    receipt_id = _upload(client, identities, consent=False)
     review = _review(identities, receipt_id)
     assert (review.status, review.blocker, review.evidence, review.fields) == (
         "saved",
@@ -247,7 +235,7 @@ def test_review_corrects_and_confirms_without_rewriting_evidence(
     client, monkeypatch, identities
 ):
     _extract(monkeypatch, [PURCHASE])
-    receipt_id = _upload(client)
+    receipt_id = _upload(client, identities)
     review = _review(identities, receipt_id)
     assert review.expense_id is None
 
@@ -286,7 +274,7 @@ def test_review_corrects_and_confirms_without_rewriting_evidence(
 
 def test_a_statement_row_is_not_a_receipt(client, monkeypatch, identities):
     _extract(monkeypatch, [PURCHASE], receipt=None)
-    statement_id = _upload(client)
+    statement_id = _upload(client, identities)
     event = _only_import(client)
     event = _resolve(
         client, event["id"], event["version"], {"account_id": _account(client)}
@@ -326,7 +314,7 @@ def test_activity_recorded_by_hand_has_a_receipt_only_once_linked(
     assert _receipt_ids(identities, [manual]) == {}
 
     _extract(monkeypatch, [PURCHASE])
-    receipt_id = _upload(client)
+    receipt_id = _upload(client, identities)
     event = _only_import(client)
     linked = client.post(
         f"{IMPORTS}/{event['id']}/link-activity",
@@ -349,7 +337,7 @@ def test_dismissed_duplicate_stops_blocking_review_and_restore_brings_it_back(
     from dataclasses import replace
 
     _extract(monkeypatch, [PURCHASE])
-    receipt_id = _upload(client)
+    receipt_id = _upload(client, identities)
     service = documents_service()
     user = identities[ALICE]["id"]
     original = _review(identities, receipt_id)

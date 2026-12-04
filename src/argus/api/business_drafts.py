@@ -25,7 +25,6 @@ from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.ingestion import IngestionContext, require_ingestion_context
 from argus.domain.business.actions import BusinessActions
-from argus.domain.business.actions.dossier import record_context
 from argus.domain.business.actions.marks import (
     MARKER_COLUMNS,
     MARKER_JOIN,
@@ -70,6 +69,7 @@ from argus.domain.business.service import BusinessService
 from argus.domain.business.transactions import (
     GrantImportStore,
     LegacyAction,
+    reading,
     record_legacy_action,
     transaction,
 )
@@ -400,9 +400,12 @@ def require_legacy_receipt_write(context: BusinessContext, receipt_id: str) -> N
                 raise ActionError("invalid_input", "business_action_required")
 
 
-def linked_drafts(tx, connection_ids: list[str]) -> dict[str, list[dict]]:  # noqa: ANN001
+def linked_drafts(
+    tx, connection_ids: list[str], intake: UploadIntake | None = None  # noqa: ANN001
+) -> dict[str, list[dict]]:
     """The bridge drafts each receipt is linked to, one query for all of them.
-    A row's ``attention`` is its duplicate warning while nobody settled it."""
+    A row's ``attention`` is its duplicate warning while nobody settled it.
+    ``intake``: the Business's arrivals when the caller already read them."""
 
     if not connection_ids:
         return {}
@@ -431,7 +434,7 @@ def linked_drafts(tx, connection_ids: list[str]) -> dict[str, list[dict]]:  # no
     )
     found: dict[str, list[dict]] = {}
     markers = marker_people(tx, rows)
-    arrivals = draft_arrivals(tx, list({row["id"] for row in rows}))
+    arrivals = draft_arrivals(tx, list({row["id"] for row in rows}), intake)
     for row in rows:
         row["arrival"] = arrivals.get(row["id"])
         if not duplicate_warning(
@@ -552,7 +555,7 @@ def _named_deletions(context: BusinessContext, views: list[dict]) -> list[dict]:
     found = {}
     store = context.service.imports.store
     if isinstance(store, GrantImportStore):
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             found = people(
                 tx.connection,
                 tx.authorization,
@@ -564,7 +567,9 @@ def _named_deletions(context: BusinessContext, views: list[dict]) -> list[dict]:
     ]
 
 
-def bridged(context: BusinessContext, summaries: list[dict]) -> list[dict]:
+def bridged(
+    context: BusinessContext, summaries: list[dict], intake: UploadIntake | None = None
+) -> list[dict]:
     """Every receipt view the API returns passes here: with the hosted bridge,
     a linked draft owns the receipt's state."""
 
@@ -572,7 +577,7 @@ def bridged(context: BusinessContext, summaries: list[dict]) -> list[dict]:
 
     if not summaries:
         return summaries
-    views = _named_deletions(context, project(context, summaries))
+    views = _named_deletions(context, project(context, summaries, intake=intake))
     can_delete = "approve" in (
         context.record_context.capabilities if context.record_context else ()
     )
@@ -615,14 +620,23 @@ def bridged(context: BusinessContext, summaries: list[dict]) -> list[dict]:
 def _receipt_views(
     context: BusinessContext, receipts: list[Receipt], *, detail: bool = False
 ) -> list[dict]:
-    from argus.api.email_intake import email_receipt_flags
-
     if not receipts:
         return []
+    return bridged(context, *_origin_views(context, receipts, detail=detail))
+
+
+def _origin_views(
+    context: BusinessContext, receipts: list[Receipt], *, detail: bool
+) -> tuple[list[dict], UploadIntake]:
+    """Each receipt as its upload arrived, before a draft overlays it, and the
+    Business's arrivals it was read with."""
+
+    from argus.api.email_intake import email_receipt_flags
+
     uploads = [OriginUpload.model_validate(receipt.draft) for receipt in receipts]
     store = context.service.imports.store
     if isinstance(store, GrantImportStore):
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             intake = UploadIntake.stored(tx)
             origins = record_origins(tx, uploads, intake)
     else:
@@ -638,7 +652,7 @@ def _receipt_views(
             receipt = replace(receipt, email_delivery_ids=delivery_ids, email_original=original)
         origin = origins[receipt.id]
         views.append(receipt.detail(origin) if detail else receipt.summary(origin))
-    return bridged(context, views)
+    return views, intake
 
 
 def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:
@@ -777,7 +791,7 @@ def _with_records(context: BusinessContext, expenses: list[dict]) -> list[dict]:
     store = context.service.imports.store
     if not isinstance(store, GrantImportStore) or not expenses:
         return expenses
-    with transaction(store.authority, store.context) as tx:
+    with reading(store.authority, store.context) as tx:
         found = linked_records(tx, [item["id"] for item in expenses])
     return [
         {
@@ -880,14 +894,24 @@ def updates_with_drafts(context: BusinessContext) -> list[dict]:
 
 def receipt_detail(context: BusinessContext, receipt) -> dict:
     [detail] = _receipt_views(context, [receipt], detail=True)
-    store = context.service.imports.store
-    if isinstance(store, GrantImportStore):
-        with transaction(store.authority, store.context) as tx:
-            detail["record_context"] = record_context(tx).model_dump(mode="json")
-        return detail
+    # The request read its record context when it bound the caller's grant.
     if context.record_context is not None:
         detail["record_context"] = context.record_context.model_dump(mode="json")
     return detail
+
+
+def seen_activity(
+    context: BusinessContext, receipt: Receipt, receipt_id: str, cursor: str
+) -> dict:
+    """Mark the receipt seen for the content its detail showed, read from its
+    own row: its activity, as the detail projects it."""
+
+    from argus.api.business_receipt_activity import project
+
+    views, intake = _origin_views(context, [receipt], detail=True)
+    return project(
+        context, views, acknowledge_id=receipt_id, cursor=cursor, intake=intake
+    )[0]["activity"]
 
 
 def with_review_note(

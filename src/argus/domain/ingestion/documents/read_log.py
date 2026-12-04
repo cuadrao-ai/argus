@@ -1,14 +1,45 @@
-"""The one log line of a take of a read: how its last provider call finished,
-what its calls cost and how long they took, under the document's id. A take
-that failed and a take that read the document log the same fields, so no cost
-is logged without its document. A read the queue takes again logs one line
-for each take, each with its own calls."""
+"""The log lines of a read, under the document's id. One line per take of a
+read: how its last provider call finished, what its calls cost and how long
+they took. A take that failed and a take that read the document log the same
+fields, so no cost is logged without its document. A read the queue takes
+again logs one line for each take, each with its own calls. Then one line when
+the read can no longer continue on its own: where the time went since the
+read was asked for."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from loguru import logger
+
+_MS = timedelta(milliseconds=1)
+# Each gap runs from the moment before it to its own, so they add up to
+# ``saved_to_ready``.
+GAPS = (
+    "saved_to_pulled",
+    "pulled_to_provider_start",
+    "provider_ms",
+    "provider_end_to_ready",
+)
+
+
+@dataclass(frozen=True)
+class ReadTimes:
+    """The moments one read passed, on the hub clock. ``saved`` is when the
+    read was asked for: the upload, for the read an upload starts. ``pulled``
+    is when a worker took its last take, ``sent`` and ``answered`` bound that
+    take's provider call. None is a moment the read never reached."""
+
+    saved: datetime
+    pulled: datetime | None = None
+    sent: datetime | None = None
+    answered: datetime | None = None
+
+
+def elapsed_ms(start: datetime, end: datetime) -> int:
+    return (end - start) // _MS
 
 
 def _total(values: list[object]) -> float | int | None:
@@ -61,3 +92,31 @@ def log_read(
         event = "document_take_failed"
     text = " ".join(f"{name}={value}" for name, value in fields.items())
     logger.bind(**fields).log("INFO" if code is None else "WARNING", f"{event} {text}")
+
+
+def log_ready(
+    connection_id: str,
+    times: ReadTimes,
+    ready: datetime,
+    *,
+    attempt: int,
+    code: str | None = None,
+) -> None:
+    """Log the end of a read at ``ready``: read, or failed on ``code``. Every
+    moment is counted in whole ms from ``saved``, so the gaps add up exactly.
+    A gap next to a moment the read never reached is None."""
+    moments = (times.saved, times.pulled, times.sent, times.answered, ready)
+    at = [None if moment is None else elapsed_ms(times.saved, moment) for moment in moments]
+    fields = {
+        "connection_id": connection_id,
+        "outcome": "read" if code is None else "failed",
+        **({} if code is None else {"code": code}),
+        "attempt": attempt,
+        **{
+            gap: None if start is None or end is None else end - start
+            for gap, start, end in zip(GAPS, at[:-1], at[1:], strict=True)
+        },
+        "saved_to_ready": at[-1],
+    }
+    text = " ".join(f"{name}={value}" for name, value in fields.items())
+    logger.bind(**fields).info(f"document_ready {text}")

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -72,10 +75,67 @@ class Authorization:
     provenance: ActorProvenance
     capabilities: frozenset[Capability]
     permissions: frozenset[Permission]
+    #: The grant has an end time, so a transaction that began under it checks
+    #: it again before it commits.
+    expires: bool = False
 
     def require(self, capability: Permission) -> None:
         if capability not in self.permissions:
             raise ActionError("permission_denied", "business_permission_denied")
+
+
+ProofKey = tuple[UUID, str, UUID, UUID | None]
+
+
+class _RequestProofs:
+    """The authority each caller proved in one request, by actor and grant.
+    A task or thread that copied the request's context still holds this
+    object after the request ends, so ending it drops every proof and keeps
+    none made later: that work proves authority in every transaction."""
+
+    def __init__(self) -> None:
+        self._by_key: dict[ProofKey, Authorization] | None = {}
+
+    def get(self, key: ProofKey) -> Authorization | None:
+        return None if self._by_key is None else self._by_key.get(key)
+
+    def keep(self, key: ProofKey, proof: Authorization) -> None:
+        if self._by_key is not None:
+            self._by_key[key] = proof
+
+    def end(self) -> None:
+        self._by_key = None
+
+
+#: Unset outside a request, so workers prove authority in every transaction.
+_request_proofs: ContextVar[_RequestProofs | None] = ContextVar(
+    "business_request_proofs", default=None
+)
+
+
+@contextmanager
+def request_authority() -> Iterator[None]:
+    """One request, which keeps each authority it proves until it ends: a
+    ``reading`` in it trusts that proof, and a ``transaction`` proves it again."""
+
+    proofs = _RequestProofs()
+    token = _request_proofs.set(proofs)
+    try:
+        yield
+    finally:
+        proofs.end()
+        _request_proofs.reset(token)
+
+
+def _proof_key(actor: TrustedActor, grant_id: UUID | None) -> ProofKey:
+    return (actor.actor_id, actor.actor_kind, actor.space_id, grant_id)
+
+
+def proven(actor: TrustedActor, grant_id: UUID | None) -> Authorization | None:
+    """This request's proof for the actor through the grant, if it made one."""
+
+    proofs = _request_proofs.get()
+    return None if proofs is None else proofs.get(_proof_key(actor, grant_id))
 
 
 def authorize(
@@ -89,6 +149,7 @@ def authorize(
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             """select g.id, g.issuer_id, g.capabilities, g.business_role,
+                g.expires_at is not null as expires,
                 s.created_by::text as owner_id, s.current_owner_id::text, s.name, s.country
             from public.business_client_grants g
             join public.spaces s on s.id=g.space_id
@@ -126,7 +187,7 @@ def authorize(
         row["country"],
     )
     permissions = context.permissions
-    return Authorization(
+    proof = Authorization(
         context=context,
         provenance=ActorProvenance(
             actor_id=actor.actor_id,
@@ -136,7 +197,13 @@ def authorize(
         ),
         capabilities=permissions & {"read", "prepare", "approve"},
         permissions=permissions,
+        expires=row["expires"],
     )
+    proofs = _request_proofs.get()
+    if proofs is not None:
+        proofs.keep(_proof_key(actor, grant_id), proof)
+        proofs.keep(_proof_key(actor, row["id"]), proof)
+    return proof
 
 
 class BusinessAuthority:

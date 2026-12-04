@@ -85,10 +85,15 @@ export class ReceiptUploadQueue {
   private attempted = new Map<string, Pick<ReceiptUpload, "key" | "target" | "grant">>();
   /** Files asked to upload and not yet taken by the drain, with the consent they were asked with. */
   private asked = new Map<string, boolean>();
+  /** A file was saved since the queue last stood still. */
+  private savedSinceIdle = false;
+  private onDrained = () => {};
 
   constructor(private upload: Upload, private onSaved: (receipt: ReceiptSummary, origin: UploadOrigin) => void) {}
 
   setOnSaved(listener: (receipt: ReceiptSummary, origin: UploadOrigin) => void) { this.onSaved = listener; }
+  /** Runs once the queue stands still after saving at least one file: what the batch changed is read once, here. */
+  setOnDrained(listener: () => void) { this.onDrained = listener; }
 
   snapshot = () => this.items;
   subscribe = (listener: () => void) => {
@@ -254,6 +259,7 @@ export class ReceiptUploadQueue {
           receipts.set(receipt.id, !receipt.deleted);
           this.runReceipts.set(item.grant, receipts);
           this.replace({ ...attempt, status: "saved", receipt, savedAt: Date.now() });
+          this.savedSinceIdle = true;
           this.onSaved(receipt, item);
         },
       );
@@ -264,6 +270,10 @@ export class ReceiptUploadQueue {
     }
     // Something asked to upload in the moment between the last file and the end of the drain still goes.
     if (this.items.some(this.waiting)) await this.drain();
+    else if (this.savedSinceIdle) {
+      this.savedSinceIdle = false;
+      this.onDrained();
+    }
   }
 
   private async uploadPastLimits(item: UploadFile, consent: boolean, onProgress: (sent: number, total: number, startedAt: number) => void): Promise<ReceiptSummary> {

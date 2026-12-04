@@ -15,6 +15,7 @@ import { randomId } from "@/lib/random-id";
 import type { ReceiptSummary } from "@/lib/business-api";
 import { counterpartyTerm, documentFamily, type RecordFamily } from "@/lib/counterparty-term";
 import { useBusiness, type BusinessPanelState } from "./BusinessWorkspace";
+import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
 import { formatDay, formatMoney, todayIso } from "./business-format";
 import { resolveLanguage } from "@/lib/language-features";
 import { secondaryButtonClass, quietButtonClass } from "./business-ui";
@@ -79,7 +80,8 @@ function DeleteFacts({ target, withState = true }: { target: DeleteDocumentTarge
 
 export function useDocumentDelete(target: DeleteDocumentTarget | null, { initialPreview = false, onClose, onView }: { initialPreview?: boolean; onClose?: () => void; onView?: () => void } = {}) {
   const { t } = useTranslation();
-  const { source, reload, openPanel } = useBusiness();
+  const { source, openPanel } = useBusiness();
+  const changed = useWorkspaceChanged();
   const [mode, setMode] = useState<"dialog" | "preview" | null>(initialPreview ? "preview" : null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -99,11 +101,11 @@ export function useDocumentDelete(target: DeleteDocumentTarget | null, { initial
       try {
         await restore(id, randomId());
         if (getChosenGrant() !== grant) return;
-        reload();
+        changed(DOCUMENT_REMOVED);
         showToast({ kind: "success", text: t("business.document_delete.restored_in_records") });
       } catch {
         if (getChosenGrant() !== grant) return;
-        reload();
+        changed(DOCUMENT_REMOVED);
         openPanel({ kind: "inbox", view: "eliminados" });
       }
     };
@@ -123,7 +125,7 @@ export function useDocumentDelete(target: DeleteDocumentTarget | null, { initial
       request.current = null;
       setMode(null);
       onClose?.();
-      reload();
+      changed(DOCUMENT_REMOVED);
       openPanel(accepted ? { kind: "transactions", deletedDraftId: command.id } : { kind: "inbox" });
       if (accepted) confirmRecordDelete(command.id, answer.purge_at, grant);
     } catch (error) {
@@ -155,7 +157,8 @@ function purgedBefore(error: unknown): boolean {
 
 export function RestoreDocumentButton({ id, target, onRestored, className = secondaryButtonClass }: { id: string; target: BusinessPanelState; onRestored?: () => void; className?: string }) {
   const { t } = useTranslation();
-  const { source, reload, openPanel, chosen } = useBusiness();
+  const { source, openPanel, chosen } = useBusiness();
+  const changed = useWorkspaceChanged();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const key = useRef<string | null>(null);
@@ -169,7 +172,7 @@ export function RestoreDocumentButton({ id, target, onRestored, className = seco
     try {
       const answer = await source.restoreDocument(id, key.current);
       key.current = null;
-      reload();
+      changed(DOCUMENT_REMOVED);
       onRestored?.();
       const accepted = answer.registros_count != null;
       const restoredTarget: BusinessPanelState = accepted && (target.kind === "receipt" || target.kind === "draft")
@@ -184,7 +187,7 @@ export function RestoreDocumentButton({ id, target, onRestored, className = seco
       if (purgedBefore(error)) {
         key.current = null;
         showToast({ kind: "info", text: t("business.document_delete.purged_already") });
-        reload();
+        changed(DOCUMENT_REMOVED);
       } else setFailure(referenceCode(error));
     } finally { inFlight.current = false; setBusy(false); }
   };
@@ -195,7 +198,8 @@ export function RestoreDocumentButton({ id, target, onRestored, className = seco
 /** "Eliminar definitivamente" in Eliminados: the owner confirms, the server purges, and there is no undo. */
 export function PurgeDocumentButton({ target, className }: { target: DeleteDocumentTarget; className: string }) {
   const { t } = useTranslation();
-  const { source, reload, chosen } = useBusiness();
+  const { source, chosen } = useBusiness();
+  const changed = useWorkspaceChanged();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -212,7 +216,7 @@ export function PurgeDocumentButton({ target, className }: { target: DeleteDocum
       await source.purgeDocument(target.id, key.current);
       key.current = null;
       setOpen(false);
-      reload();
+      changed(DOCUMENT_REMOVED);
       showToast({ kind: "success", text: t("business.document_delete.purged") });
     } catch (error) {
       setFailure(referenceCode(error));

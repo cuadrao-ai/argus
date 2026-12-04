@@ -64,6 +64,7 @@ from argus.domain.business.roles import Permission
 from argus.domain.business.transactions import (
     ActionTransaction,
     GrantImportStore,
+    reading,
     transaction,
 )
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
@@ -296,7 +297,7 @@ class BusinessActions:
         )
 
     def record_context(self, context: ActionContext) -> RecordContext:
-        with transaction(self.authority, context) as tx:
+        with reading(self.authority, context) as tx:
             return views.record_context(tx)
 
     def read_context(self, context: ActionContext) -> dict:
