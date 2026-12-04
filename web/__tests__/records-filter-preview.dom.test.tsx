@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { activeFilterGroups, emptyPreviewFilters, validPreviewAmount, type PreviewFilters } from "@/components/business-app/transacciones/records-filter-preview-model";
+import type { ReportFilterCatalogues } from "@/components/business-app/transacciones/RecordsFiltersPreview";
 import recordedAnswer from "@/test-fixtures/records-default-report-answer.json";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
 
@@ -15,7 +16,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 let cleanup = async () => {};
 afterEach(async () => { await cleanup(); (await import("@/components/layout/overlayStack")).resetOverlayStack(); document.body.innerHTML = ""; });
 
-async function mount(kind: "filters" | "date" | "toolbar", width = 1440, initialFilters = emptyPreviewFilters("DOP"), family: "purchase" | "sale" = "purchase") {
+async function mount(kind: "filters" | "date" | "toolbar", width = 1440, initialFilters = emptyPreviewFilters("DOP"), family: "purchase" | "sale" = "purchase", catalogues?: ReportFilterCatalogues) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 844 });
   const { act, useState } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -29,7 +30,7 @@ async function mount(kind: "filters" | "date" | "toolbar", width = 1440, initial
   function FilterHarness() {
     const [value, setValue] = useState<PreviewFilters>(initialFilters);
     const recordKind = "gasto";
-    return <><Filters options={null} family={family} value={value} onChange={setValue} /><output data-testid="applied-record-kind">{recordKind}</output><output data-testid="applied-filters">{JSON.stringify(value)}</output></>;
+    return <><Filters options={null} family={family} catalogues={catalogues} value={value} onChange={setValue} /><output data-testid="applied-record-kind">{recordKind}</output><output data-testid="applied-filters">{JSON.stringify(value)}</output></>;
   }
   function ToolbarHarness() {
     const [record, setRecord] = useState<{ query: string; kind: "gasto" | "venta" }>({ query: "", kind: "gasto" });
@@ -350,4 +351,15 @@ for (const width of [1440, 390]) test(`purchases offer four groups and the compl
   const labels = [...document.querySelectorAll("label")].map((label) => label.textContent);
   assert.equal(recordedAnswer.expense_types.length, 11);
   assert.deepEqual(labels, ["Seleccionar todo", ...recordedAnswer.expense_types.map((choice) => choice.label), "Falta"]);
+});
+
+test("the expense picker and chip keep the catalogue label for an untranslated code", async () => {
+  const choice = { code: "99", label: "Gasto de prueba" };
+  const page = await mount("filters", 1440, emptyPreviewFilters("DOP"), "purchase", { counterparties: [], expense_types: [choice] });
+  await page.click(page.button("Filtros"));
+  await page.click(page.button("Tipo de gasto"));
+  await page.click([...document.querySelectorAll("label")].find((label) => label.textContent === choice.label));
+  await page.click(page.button("Aplicar"));
+  const chip = page.host.querySelector('[data-testid="records-preview-filter-chips"] button');
+  assert.equal(chip?.textContent, `Tipo de gasto · ${choice.label}`);
 });

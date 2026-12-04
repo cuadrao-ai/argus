@@ -49,9 +49,11 @@ export function presentFiscalFact(key: BusinessFiscalField, facts: BusinessFacts
 
 type Translate = (key: string, options: { defaultValue: string }) => string;
 
-/** A DGII option as the fiscal editor's select names it: its locale label, or the bare code where the locale has none. */
-export function dgiiOptionLabel(t: Translate, field: string, code: string): string {
-  return t(`business.dgii.option.${field}.${code}`, { defaultValue: code }) || code;
+/** The fiscal editor falls back to the bare code. Filters supply their catalogue default
+ * and display the translator's result, including an empty label for a missing key. */
+export function dgiiOptionLabel(t: Translate, field: string, code: string, options?: { defaultValue: string }): string {
+  const label = t(`business.dgii.option.${field}.${code}`, options ?? { defaultValue: code });
+  return options ? label : label || code;
 }
 
 /** A DGII declaration value as the fiscal editor shows it at rest, with `unknown` for a value nobody gave. */
