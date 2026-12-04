@@ -21,6 +21,7 @@ from argus.api.dependencies import (
     validation_problem_body,
 )
 from argus.api.request_access import RequestAccessLogMiddleware
+from argus.domain.business.authority import request_authority
 from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
@@ -55,27 +56,6 @@ async def lifespan(app: FastAPI):
     validate_startup_configuration()
     validate_hosted_openrouter_configuration()
     validate_whatsapp_startup(webhook=True)
-    checkpointer_cm = None
-    if api_state.CHECKPOINTER_MODE == "postgres":
-        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-        checkpointer_cm = AsyncPostgresSaver.from_conn_string(
-            api_state.DATABASE_URL,
-            serde=api_state.build_agent_runtime_checkpoint_serde(),
-        )
-        checkpointer = await checkpointer_cm.__aenter__()
-        await checkpointer.setup()
-    else:
-        if api_state.PERSISTENCE_MODE == "supabase":
-            logger.info(
-                "Using Supabase product persistence with memory LangGraph checkpointer",
-                checkpointer_mode=api_state.CHECKPOINTER_MODE,
-            )
-        checkpointer = api_state.build_agent_runtime_checkpointer()
-
-    app.state.agent_runtime_checkpointer = checkpointer
-    app.state.agent_runtime_checkpointer_cm = checkpointer_cm
-    app.state.agent_runtime_workflow = None
     from argus.api.financial_accounts import (
         start_financial_accounts,
         stop_financial_accounts,
@@ -122,8 +102,6 @@ async def lifespan(app: FastAPI):
             stop_bank_matching(app)
             stop_profile_images(app)
             await stop_fiscal(app)
-            if checkpointer_cm is not None:
-                await checkpointer_cm.__aexit__(None, None, None)
 
 
 async def http_exception_handler(request: Request, exc: HTTPException):  # type: ignore[no-untyped-def]
@@ -191,7 +169,22 @@ async def validation_exception_handler(  # type: ignore[no-untyped-def]
     return JSONResponse(body, status_code=422, headers=headers)
 
 
+class BusinessRequestAuthorityMiddleware:
+    """Each request proves the caller's Business authority once for its reads."""
+
+    def __init__(self, app) -> None:  # noqa: ANN001
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        with request_authority():
+            await self.app(scope, receive, send)
+
+
 def add_core_middleware_and_handlers(app: FastAPI) -> None:
+    app.add_middleware(BusinessRequestAuthorityMiddleware)
     app.add_middleware(AppleCaptureFlagGateMiddleware)
     app.middleware("http")(request_id_middleware)
     app.add_middleware(

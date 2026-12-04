@@ -32,12 +32,15 @@ function heldUploads() {
   return { queue, sent, status, release: (name: string) => held.get(name)?.() };
 }
 
-test("a file picked in Agregar while a composer upload runs uploads once that one ends", async () => {
+test("a file picked in Agregar while a composer upload runs takes a free lane at once", async () => {
   const { queue, sent, status, release } = heldUploads();
   choose(queue, [file("held-chat.txt")], "composer");
   await settle();
   choose(queue, [file("factura.txt")], "inbox");
-  expect(status()["factura.txt"]).toBe("queued");
+  expect(status()["factura.txt"]).toBe("uploading");
+  await settle();
+  expect(status()["factura.txt"]).toBe("saved");
+  expect(status()["held-chat.txt"]).toBe("uploading");
   release("held-chat.txt");
   await settle();
   expect(sent).toEqual(["held-chat.txt", "factura.txt"]);
@@ -58,7 +61,7 @@ test("a later pick in Agregar does not leave an earlier waiting file behind", as
   expect(Object.values(status()).every((value) => value === "saved")).toBe(true);
 });
 
-test("a retry tapped in Agregar while a composer upload runs goes once that one ends", async () => {
+test("a retry tapped in Agregar while a composer upload runs takes a free lane at once", async () => {
   let failOnce = true;
   const held = new Map<string, () => void>();
   const sent: string[] = [];
@@ -74,7 +77,10 @@ test("a retry tapped in Agregar while a composer upload runs goes once that one 
   await settle();
   const failed = queue.snapshot().find((item) => item.status === "failed")!;
   queue.retry(failed.key);
-  expect(queue.retryWaiting(failed.key)).toBe(true);
+  expect(queue.retryWaiting(failed.key)).toBe(false);
+  expect(sent).toEqual(["falla.txt", "held-chat.txt", "falla.txt"]);
+  await settle();
+  expect(queue.snapshot().find((item) => item.key === failed.key)?.status).toBe("saved");
   held.get("held-chat.txt")?.();
   await settle();
   expect(sent).toEqual(["falla.txt", "held-chat.txt", "falla.txt"]);
@@ -95,4 +101,24 @@ test("a failed file waits for its retry and is not resent by the next pick", asy
   await settle();
   expect(sent).toEqual(["falla.txt", "otra.txt"]);
   expect(queue.snapshot().map((item) => item.status)).toEqual(["failed", "saved"]);
+});
+
+test("the queue says once that a batch is in, after its last file, and says nothing when no file was saved", async () => {
+  const { queue, release } = heldUploads();
+  let drained = 0;
+  queue.setOnDrained(() => { drained += 1; });
+  choose(queue, [file("held-uno.txt"), file("dos.txt"), file("tres.txt")], "inbox");
+  await settle();
+  expect(drained).toBe(0);
+  release("held-uno.txt");
+  await settle();
+  expect(drained).toBe(1);
+
+  const failing = new ReceiptUploadQueue(async () => { throw new TypeError("Failed to fetch"); }, () => undefined);
+  let failedDrains = 0;
+  failing.setOnDrained(() => { failedDrains += 1; });
+  choose(failing, [file("cuatro.txt")], "inbox");
+  await settle();
+  expect(failing.snapshot()[0].status).toBe("failed");
+  expect(failedDrains).toBe(0);
 });

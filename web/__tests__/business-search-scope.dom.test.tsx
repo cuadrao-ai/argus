@@ -54,7 +54,7 @@ async function mount(list: SearchableList | null, search: () => Promise<Business
     return (
       <ChatWorkspaceProvider value={workspace}>
         <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Buscar</button>
-        {open ? <ChatCommandPalette onClose={() => setOpen(false)} onOpenConversation={() => undefined} onRetest={() => undefined} activeConversationId={null} /> : null}
+        {open ? <ChatCommandPalette onClose={() => setOpen(false)} onOpenConversation={() => undefined} activeConversationId={null} /> : null}
       </ChatWorkspaceProvider>
     );
   }

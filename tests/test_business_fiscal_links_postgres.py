@@ -80,13 +80,17 @@ def test_a_fresh_read_opens_with_the_whole_606_line(actions, one_clock):  # noqa
     service, context = actions
     _remembered(service, context, category="02", payment_method="03")
 
-    draft, _ = _receipt(service, context, 2)
+    draft, _ = _receipt(service, context, 2, receipt_kind="goods")
     shown = service.dossier(context, draft)
 
     assert shown.dgii is not None
     line = shown.dgii
     assert (line.id_type, line.itbis, line.paid_on) == ("1", "180.00", one_clock)
-    assert (line.services_amount, line.goods_amount) == ("1000.00", None)
+    # The side is what the reader saw bought, whatever Tipo de gasto is suggested.
+    assert (line.services_amount, line.goods_amount) == (None, "1000.00")
+    assert shown.declaration_suggestions.amount_side.model_dump() == {
+        "value": "goods", "source": "reading",
+    }
     # The two answers stay suggestions until a person confirms or approves.
     assert (line.category, line.payment_method) == (None, None)
     assert shown.declaration_suggestions.category.value == "02"
@@ -111,7 +115,7 @@ def test_a_fresh_read_with_no_suggestion_leaves_only_the_persons_fields_blank(ac
 def test_approval_saves_what_the_review_showed(actions, one_clock):  # noqa: ANN001
     service, context = actions
     _remembered(service, context, category="09", payment_method="01")
-    draft, shown = _fresh(service, context)
+    draft, shown = _fresh(service, context, receipt_kind="goods")
 
     outcome = service.approve(
         context,

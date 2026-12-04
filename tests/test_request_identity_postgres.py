@@ -36,6 +36,8 @@ from argus.domain.business.spaces import PostgresSpaceStore
 from faker import Faker
 from fastapi.testclient import TestClient
 from loguru import logger
+from psycopg._pipeline_base import BasePipeline
+from psycopg.pq import PipelineStatus
 
 from tests.access_token_support import ISSUER, KeySetServer, SigningKey, verifier_for
 from tests.test_account_access import (
@@ -82,9 +84,9 @@ class _CountingPool:
         self.statements = 0
 
     @contextmanager
-    def connection(self, *, timeout: float) -> Iterator[Any]:
+    def connection(self, timeout: float | None = None) -> Iterator[Any]:
         self.checkouts += 1
-        with self._pool.connection(timeout=timeout) as connection:
+        with self._pool.connection(timeout) as connection:
             yield _CountingConnection(connection, self)
 
 
@@ -96,10 +98,8 @@ class _CountingConnection:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._connection, name)
 
-    @contextmanager
-    def cursor(self) -> Iterator[Any]:
-        with self._connection.cursor() as cursor:
-            yield _CountingCursor(cursor, self._pool)
+    def cursor(self) -> Any:
+        return _CountingCursor(self._connection.cursor(), self._pool)
 
 
 class _CountingCursor:
@@ -512,7 +512,7 @@ def warnings() -> Iterator[list[str]]:
 
 
 def _backend_pid(pool: Any) -> int:
-    with pool.connection(timeout=2.0) as connection:
+    with pool.connection() as connection:
         return connection.execute("select pg_backend_pid()").fetchone()[0]
 
 
@@ -554,15 +554,67 @@ def test_a_query_that_fails_on_a_live_connection_runs_once(
 
 
 @pytest.fixture
-def statements(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
+def pool_without_startup_options(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """The identity pool behind a pooler that drops startup options, as the
+    local transaction pooler does."""
+    from argus.domain import db_timing, postgres_history_reader
+
+    connect = db_timing._TimedConnection.connect.__func__
+
+    def without_options(cls: Any, conninfo: str = "", **kwargs: Any) -> Any:
+        kwargs.pop("options", None)
+        return connect(cls, conninfo, **kwargs)
+
+    monkeypatch.setattr(
+        db_timing._TimedConnection, "connect", classmethod(without_options)
+    )
+    postgres_history_reader.history_reader_for_database_url.cache_clear()
+    reader = postgres_history_reader.history_reader_for_database_url(DSN)
+    try:
+        yield reader.pool
+    finally:
+        reader.pool.close()
+        postgres_history_reader.history_reader_for_database_url.cache_clear()
+
+
+def test_the_statement_cap_holds_when_the_pooler_drops_startup_options(
+    pool_without_startup_options: Any,
+) -> None:
+    from argus.domain.connection_budget import IDENTITY_STATEMENT_TIMEOUT_MS
+
+    pool = pool_without_startup_options
+    cap = f"{IDENTITY_STATEMENT_TIMEOUT_MS // 1000}s"
+
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        read_one_row(pool, "select pg_sleep(%s)", (IDENTITY_STATEMENT_TIMEOUT_MS / 400,))
+    assert read_one_row(pool, "select current_setting('statement_timeout')", ()) == (cap,)
+    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+        read_one_row(pool, "create table public.identity_write_probe (id int)", ())
+    server_session = pool.getconn()
+    try:
+        assert server_session.execute("show statement_timeout").fetchone() == ("0",)
+    finally:
+        pool.putconn(server_session)
+
+
+@pytest.fixture
+def round_trips(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
+    """A statement sent alone and a synced pipeline each wait for the server once."""
     seen: Counter[str] = Counter()
     execute = psycopg.Cursor.execute
+    enqueue_sync = BasePipeline._enqueue_sync
 
     def counted(cursor: Any, query: Any, params: Any = None, **kwargs: Any) -> Any:
-        seen["sql"] += 1
+        if cursor.connection.pgconn.pipeline_status == PipelineStatus.OFF:
+            seen["database"] += 1
         return execute(cursor, query, params, **kwargs)
 
+    def synced(pipeline: Any) -> None:
+        seen["database"] += 1
+        enqueue_sync(pipeline)
+
     monkeypatch.setattr(psycopg.Cursor, "execute", counted)
+    monkeypatch.setattr(BasePipeline, "_enqueue_sync", synced)
     return seen
 
 
@@ -600,7 +652,7 @@ def test_a_steady_signed_in_request_is_one_database_round_trip(
     key: SigningKey,
     business: SimpleNamespace,
     gateway_refusing_http: KeySetServer,
-    statements: Counter[str],
+    round_trips: Counter[str],
     monkeypatch: pytest.MonkeyPatch,
     admitted_by: str,
 ) -> None:
@@ -614,11 +666,11 @@ def test_a_steady_signed_in_request_is_one_database_round_trip(
     email = world.email(person)
     client = TestClient(app)
     headers = {"Authorization": f"Bearer {token}"}
-    statements.clear()
+    round_trips.clear()
 
     response = client.get("/api/v1/auth/session", headers=headers)
 
-    assert statements == Counter(sql=1)
+    assert round_trips == Counter(database=1)
     assert response.status_code == 200, response.text
     assert response.json()["user"]["id"] == str(person)
     assert response.json()["user"]["email"] == email
@@ -695,7 +747,7 @@ def test_an_admin_row_repairs_the_profile_once(
     world: _World,
     key: SigningKey,
     through_postgrest: SimpleNamespace,
-    statements: Counter[str],
+    round_trips: Counter[str],
 ) -> None:
     person = world.person(allowlist="admin", admin=False)
     token = key.sign(sub=str(person), session_id=str(world.session(person)))
@@ -710,10 +762,10 @@ def test_an_admin_row_repairs_the_profile_once(
     assert through_postgrest.postgrest["PATCH"] == 1
 
     through_postgrest.postgrest.clear()
-    statements.clear()
+    round_trips.clear()
     second = client.get("/api/v1/auth/session", headers=headers)
 
     assert second.status_code == 200, second.text
     assert second.json()["user"]["is_admin"] is True
     assert through_postgrest.postgrest == Counter()
-    assert statements == Counter(sql=1)
+    assert round_trips == Counter(database=1)

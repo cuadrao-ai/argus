@@ -71,27 +71,24 @@ async def read_queued(service: DocumentsService, user_id: str, connection_id: st
 async def refused_while_another_records(
     service: DocumentsService, user_id: str, connection_id: str
 ) -> None:
-    """Two dispatches of one queued Personal receipt, interleaved: the refused
-    one reads what it needs to release it, the authorized one records its
-    attempt, then the refused one writes its release."""
+    """A dispatch of a queued Personal receipt that is not held is refused.
+    Interleaved with a recorded attempt: the refused dispatch reads what it
+    needs to release the receipt, the attempt is recorded, then the refused
+    dispatch writes its release."""
     from argus.api.documents import dispatch_preparation
 
-    authorized = PreparationJobs(service).start
+    record = PreparationJobs(service).start
     writes = service.store.update
-
-    def refused(*_: Any, **__: Any) -> None:
-        raise DocumentServiceError("business_preparation_binding_conflict")
 
     with pytest.MonkeyPatch.context() as patch:
 
-        def authorized_records_then_write(**kwargs: Any) -> bool:
+        def record_then_write(**kwargs: Any) -> bool:
             patch.setattr(service.store, "update", writes)
-            authorized(user_id=user_id, connection_id=connection_id)
+            record(user_id=user_id, connection_id=connection_id)
             return writes(**kwargs)
 
-        patch.setattr(PreparationJobs, "start", refused)
-        patch.setattr(service.store, "update", authorized_records_then_write)
-        with pytest.raises(DocumentServiceError, match="binding_conflict"):
+        patch.setattr(service.store, "update", record_then_write)
+        with pytest.raises(DocumentServiceError, match="document_reading_not_allowed"):
             await dispatch_preparation(service, user_id, connection_id, scope=PERSONAL)
 
 
@@ -138,7 +135,6 @@ def read_inside_each_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     has its receipt read as its dispatch returns. No worker or sweep runs."""
     from argus.api import documents as api_documents
     from argus.api.routers import business as routers_business
-    from argus.api.routers import financial_documents as routers_financial_documents
     from fastapi import FastAPI
 
     recorded = api_documents.dispatch_preparation
@@ -157,7 +153,7 @@ def read_inside_each_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
         else:
             later.append((service, user_id, connection_id))
 
-    for module in (api_documents, routers_business, routers_financial_documents):
+    for module in (api_documents, routers_business):
         monkeypatch.setattr(module, "dispatch_preparation", dispatch_and_read)
 
     served = FastAPI.__call__

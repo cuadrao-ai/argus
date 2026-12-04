@@ -36,8 +36,13 @@ SOURCE_MEDIA_TYPES = {
     "message/rfc822": "eml",
 }
 _MAX_PAGES = 8
-_UPLOADS_PER_MINUTE = 60
-_UPLOADS_IN_FLIGHT = 3
+# A 300-file batch fits in one minute with room for retries.
+_UPLOADS_PER_MINUTE = 360
+# The web sends four files at once; the rest is room for a second tab.
+_UPLOADS_IN_FLIGHT = 6
+# Files one process saves at once, from every person and channel. Each save
+# holds a worker thread.
+CAPTURES_AT_ONCE = 4
 _RECOGNIZED_OFF = frozenset({"0", "false", "no", "off"})
 _warned_flags: set[str] = set()
 _warned_invalid = False
@@ -84,6 +89,14 @@ class DocumentExtractionSettings(BaseSettings):
         le=64,
         validation_alias=setting_aliases("DOCUMENT_UPLOADS_IN_FLIGHT"),
     )
+
+
+def captures_at_once(pool_connections: int) -> int:
+    """Saves at once over a store that borrows from a pool this big. A save
+    holds one connection while its bytes go to storage, so one stays free for
+    every other request, and one save always runs."""
+
+    return max(1, min(CAPTURES_AT_ONCE, pool_connections - 1))
 
 
 def _disabled_document_extraction_settings() -> DocumentExtractionSettings:
@@ -212,10 +225,11 @@ class DocumentJobSettings(BaseSettings):
         le=300,
         validation_alias=setting_aliases("DOCUMENT_JOBS_DRAIN_SECONDS"),
     )
-    # How often the sweep loop also purges documents past their days in
-    # Eliminados and finishes erases left over. 0 turns the expiry off.
+    # How often the worker's upkeep runs the document purges in one pass:
+    # documents past their days in Eliminados and held WhatsApp files nobody
+    # assigned. This default is the one place the cadence lives. 0 turns both off.
     purge_every_seconds: float = Field(
-        default=3600.0,
+        default=86400.0,
         ge=0,
         le=86400,
         validation_alias=setting_aliases("DOCUMENT_PURGE_EVERY_SECONDS"),

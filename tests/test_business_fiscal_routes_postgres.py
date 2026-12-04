@@ -237,7 +237,11 @@ def test_review_write_path_from_capture_to_the_606_line(world) -> None:  # noqa:
         draft,
         {
             "version": recorded["version"],
-            "purchase": {"category": "02", "payment_method": "01"},
+            "purchase": {
+                "category": "02",
+                "payment_method": "01",
+                "services_amount": "1000.00",
+            },
         },
         alice.headers,
     )
@@ -306,8 +310,9 @@ def test_review_write_path_from_capture_to_the_606_line(world) -> None:  # noqa:
 
 def test_an_edit_after_the_tipo_de_gasto_reaches_the_606_line(world) -> None:  # noqa: ANN001
     """Each edit as the dossier sends it, the ITBIS row with the declaration the
-    last answer carried. The total and the ITBIS change after the pick, and the
-    606 line agrees with no word from the owner."""
+    last answer carried. The owner typed Bienes for this supplier before, so
+    the purchase follows that side. The total and the ITBIS change after the
+    pick, and the 606 line agrees with no word from the owner."""
 
     client, alice = world.client, world.alice
     profile = client.patch(
@@ -321,6 +326,14 @@ def test_an_edit_after_the_tipo_de_gasto_reaches_the_606_line(world) -> None:  #
         headers={**alice.headers, "Idempotency-Key": str(uuid4())},
     )
     assert profile.status_code == 200, profile.text
+    earlier, shown = _purchase_draft(world)
+    typed = _review(
+        world,
+        earlier,
+        {"version": shown["version"], "purchase": {"goods_amount": "1000.00"}},
+        alice.headers,
+    )
+    assert typed.status_code == 200, typed.text
     note = _note(world, alice, "Pagué 300 en Ferretería Prueba")
     assert note.status_code == 200, note.text
     draft = note.json()["draft_id"]

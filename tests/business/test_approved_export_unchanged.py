@@ -115,10 +115,10 @@ CASES = [
     ),
     # Saved before overrides were recorded: the export has always filled its blanks.
     pytest.param(
-        PURCHASE, {**SAVED, "itbis": None, "goods_amount": None}, None, None,
+        PURCHASE, {**SAVED, "itbis": None}, None, None,
         "199990021|1|09|B0100000001||20260903|||1000.00|1000.00|180.00|0.00|||180.00|||0.00|||||01",
         f"199990021,1,{COSTO},B0100000001,,202609,03,,,,1000.00,1000.00,180.00,0.00,,,180.00,,,0.00,,,,,{EFECTIVO}",
-        id="old save with blank montos",
+        id="old save with a blank itbis",
     ),
     pytest.param(
         PURCHASE,

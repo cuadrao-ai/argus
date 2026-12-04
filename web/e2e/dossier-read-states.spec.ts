@@ -75,6 +75,25 @@ for (const state of ["reading", "held", "failed"] as const) {
   }
 }
 
+for (const width of [390, 1440]) test(`a failed read's delete button shows its whole trash icon at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
+  const base = await createFixtureBusinessDataSource().receipt("rcpt-blurry");
+  const receipt: ReceiptDetail = {
+    ...base, draft_id: null, merchant: null, title: file, filename: file, status: "needs_attention", attention: "unreadable",
+    error_code: "unreadable", enterable: false, preparable: false, read_pending: false, delete_available: true, activity: null,
+    bandeja: { por_revisar: false, con_problema: true, leyendo: false },
+    bandeja_group: { group: "attention", reason: "unreadable", label: "cant_read", draft_id: null, version: null },
+  };
+  await installReceiptBusiness(page, ([resource, id, action]) => resource === "receipts" && id === receipt.id && !action ? Promise.resolve(receipt) : undefined);
+  await page.goto(`/biz?receipt=${receipt.id}`);
+  const remove = page.getByRole("button", { name: "Eliminar documento", exact: true });
+  await expect(remove).toBeVisible();
+  const icon = await remove.locator("svg").boundingBox();
+  expect(icon && { width: Math.round(icon.width), height: Math.round(icon.height) }).toEqual({ width: 16, height: 16 });
+  if (width === 390) expect(await remove.boundingBox().then(box => box && Math.round(box.width))).toBe(44);
+  await page.screenshot({ path: testInfo.outputPath(`dossier-failed-delete-${width}.png`), animations: "disabled" });
+});
+
 test("an owner can recover an interrupted read with an expired preparation grant", async ({ page }, testInfo) => {
   const prepared = await createFixtureBusinessDataSource().receipt("rcpt-ferreteria");
   const receipt: ReceiptDetail = {

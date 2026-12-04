@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from loguru import logger
-from psycopg import connect
 from pydantic import ValidationError
 
 from argus.api import state as api_state
@@ -27,8 +26,8 @@ from argus.api.profile_images import (
     image_dimension_description,
     image_max_mib,
     image_problem,
+    image_upload,
     pictures,
-    read_image_upload,
     require_profile_images,
     storage_problem,
 )
@@ -40,6 +39,7 @@ from argus.api.schemas import (
     UserResponse,
 )
 from argus.domain.apple_sign_in.identity import LinkedAppleIdentity, linked_apple_identity
+from argus.domain.postgres_history_reader import history_reader_for_database_url
 from argus.domain.profile_images import (
     InvalidImage,
     ProfileImageStorageUnavailable,
@@ -83,11 +83,8 @@ def _apple_identity(request: Request, user_id: str) -> LinkedAppleIdentity | Non
     try:
         if not api_state.DATABASE_URL:
             raise RuntimeError("identity_storage_unconfigured")
-        with connect(
-            api_state.DATABASE_URL,
-            connect_timeout=2,
-            options="-c statement_timeout=2000 -c default_transaction_read_only=on",
-        ) as connection:
+        pool = history_reader_for_database_url(api_state.DATABASE_URL).pool
+        with pool.connection() as connection:
             return linked_apple_identity(connection, user_id)
     except Exception:
         raise problem(
@@ -215,13 +212,16 @@ _PHOTO_RESPONSES = {
     description=f"Replace the profile photo with raw picture bytes (at most {image_max_mib()}). "
     f"The server renders a {image_rules.SIZE} px WebP without metadata and returns the GET /me document.",
 )
-async def put_my_photo(
+def put_my_photo(
     request: Request,
     user: User = Depends(current_user),  # noqa: B008
+    upload: tuple[str, bytes] | HTTPException = Depends(image_upload),  # noqa: B008
     crop: str | None = None,
 ) -> UserResponse:
     images = require_profile_images(request)
-    media_type, content = await read_image_upload(request)
+    if isinstance(upload, HTTPException):
+        raise upload
+    media_type, content = upload
     try:
         images.replace(person(user.id), content, media_type, image_crop(request, crop))
     except InvalidImage as error:

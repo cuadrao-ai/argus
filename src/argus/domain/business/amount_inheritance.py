@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from argus.domain.business.accepted_dates import reader_date_reason
 from argus.domain.business.contracts.dgii import (
+    AmountSide,
     DeclarationSuggestions,
     DgiiDeclaration,
     PurchaseDeclaration,
@@ -18,9 +19,11 @@ from argus.domain.business.fiscal_identity import credit_note
 from argus.domain.business.purchase_review import (
     AMOUNT_SIDES,
     apply_payment_split,
-    derived_amount,
     id_type_of,
-    net_amount,
+    net_after_discount,
+    remaining_amount,
+    saved_side,
+    side_amounts,
     stated_tip,
     take_suggestions,
 )
@@ -40,6 +43,9 @@ INHERITANCE = {
 #: General owns a purchase's Tipo Id.
 SOURCE_OWNED = frozenset({"id_type", "legal_tip"})
 _MONEY_SOURCES = frozenset({"net_amount", "itbis", "legal_tip"})
+#: What Servicios or Bienes follows instead of the net: the receipt's lines, or
+#: the net less the paired side a person typed.
+_SIDE_SOURCES = frozenset({"receipt_lines", "net_amount_remainder"})
 #: Forma de pago codes that pay at the purchase: Fecha pago is the receipt's date.
 PAID_AT_PURCHASE = frozenset({"01", "02", "03", "07"})
 PAID_BILL_MARK = "Factura pagada"
@@ -61,19 +67,25 @@ class LinkedSources:
     #: expense, and for an approved one with no saved declaration.
     built: PurchaseDeclaration | None = None
     approved_type: DocumentType | None = None
+    #: An approval gave the record its side: linked Servicios and Bienes
+    #: follow the side its saved amounts state. An open draft's follow the
+    #: suggested side alone, and nothing suggested is saved.
+    side_saved: bool = False
 
 
 NO_SOURCES = LinkedSources()
+#: A draft whose approval is being written: it saves what its open review showed.
+ACCEPTING = LinkedSources(side_saved=True)
 #: An approved record. Tipo Id, Fecha pago and NCF modificado follow their
 #: source only while an open draft is reviewed; approval saves what was shown.
-APPROVED = LinkedSources(amounts_only=True)
+APPROVED = LinkedSources(amounts_only=True, side_saved=True)
 
 
 def links_of(state: str) -> LinkedSources:
     """The links of a draft in ``state`` before any review source is read.
     An approval writes what its open review showed while the draft is accepting."""
 
-    return NO_SOURCES if state in ("open", "accepting") else APPROVED
+    return {"open": NO_SOURCES, "accepting": ACCEPTING}.get(state, APPROVED)
 
 
 def _number(facts: BusinessFacts | None) -> str | None:
@@ -168,15 +180,18 @@ def inheritance_state(
         else None
     )
     sources = {
-        "net_amount": net_amount(facts, declaration).amount,
+        "net_amount": net_after_discount(facts, declaration),
         "itbis": tax.value if isinstance(tax, Known) else None,
         "legal_tip": facts.legal_tip.value if isinstance(facts.legal_tip, Known) else None,
         "occurred_on": day if reader_date_reason(day) is None else None,
         "rnc": id_type_of(facts),
         "original_ncf": linked.original_ncf,
     }
-    split = derived_amount(answered, facts) if answered is not None else None
+    side = _followed_side(declaration, linked) if purchase else None
+    split = dict(zip(AMOUNT_SIDES, side_amounts(side, facts, sources["net_amount"]), strict=True))
     overrides = held_apart(facts, declaration.form, overrides)
+    from_lines = side == "mixed" and any(split.values())
+    typed = _typed_side(declaration, overrides) if purchase else None
     result = {}
     for target, (form, source) in INHERITANCE.items():
         if form is not None and declaration.form != form:
@@ -191,7 +206,12 @@ def inheritance_state(
             and source not in _MONEY_SOURCES | linked.corrected_sources
         ):
             continue
-        expected = getattr(split, target) if target in AMOUNT_SIDES else sources[source]
+        expected = split[target] if target in AMOUNT_SIDES else sources[source]
+        if target in AMOUNT_SIDES:
+            source = "receipt_lines" if from_lines else source
+            if typed not in (None, target):
+                source = "net_amount_remainder"
+                expected = remaining_amount(sources["net_amount"], getattr(declaration, typed))
         current = getattr(declaration, target)
         result[target] = InheritedValue(
             field=source,
@@ -200,6 +220,30 @@ def inheritance_state(
             paired_with=tuple(side for side in AMOUNT_SIDES if side != target) if target in AMOUNT_SIDES else (),
         )
     return result
+
+
+def _followed_side(declaration: PurchaseDeclaration, linked: LinkedSources) -> AmountSide | None:
+    """The side linked Servicios and Bienes follow: the one suggested to an
+    open review, or from its approval on the one the record saved. None
+    leaves both blank."""
+
+    suggested = linked.suggestions.amount_side
+    if suggested is not None:
+        return suggested.value
+    return saved_side(declaration) if linked.side_saved else None
+
+
+def _typed_side(
+    declaration: PurchaseDeclaration, overrides: tuple[str, ...] | None
+) -> str | None:
+    """The one side of Servicios and Bienes a person typed an amount on while
+    the other still follows: that other side is the rest of the net. None when
+    both follow, both are held apart, or the held side was cleared."""
+
+    held = [side for side in AMOUNT_SIDES if side in (overrides or ())]
+    if len(held) != 1 or getattr(declaration, held[0]) is None:
+        return None
+    return held[0]
 
 
 def inherit_amounts(
@@ -217,7 +261,7 @@ def inherit_amounts(
         if not state.inherited:
             continue
         value: object = state.value
-        if value is not None and state.field in _MONEY_SOURCES:
+        if value is not None and state.field in _MONEY_SOURCES | _SIDE_SOURCES:
             amount = Decimal(state.value)
             rounded = money_text(amount)
             value = rounded if 0 <= amount and Decimal(rounded) < MONEY_LIMIT else None
@@ -238,8 +282,9 @@ def saved_declaration(
 ) -> DgiiDeclaration | None:
     """The declaration an approved record reports: the saved one, as saved.
     One saved before overrides were recorded keeps the fill its export has
-    always had: each blank amount from the approved facts, and the Fecha pago
-    of a bill read as paid from its date.
+    always had: a blank ITBIS or Propina legal from the approved facts, and
+    the Fecha pago of a bill read as paid from its date. A blank Servicios or
+    Bienes stays blank: no saved side, no amount.
 
     A purchase saved with no Tipo Id takes the one its RNC states: no person
     can give it. With no saved line, a purchase uses ``built`` and a sale
@@ -365,8 +410,6 @@ def inheritance_overrides(
                 and (stored is None or not same_value(name, getattr(declared, name), getattr(stored, name)))
             ):
                 overrides.add(name)
-    if overrides.intersection(AMOUNT_SIDES):
-        overrides.update(AMOUNT_SIDES)
     if set(restore).intersection(AMOUNT_SIDES):
         overrides.difference_update(AMOUNT_SIDES)
     overrides.difference_update(restore)

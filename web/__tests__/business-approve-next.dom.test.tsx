@@ -33,9 +33,9 @@ type Options = {
   refuse?: Refusal | null;
   /** A 200 whose approval did not record. */
   unrecorded?: "failed" | "outcome_unknown";
-  /** Holds the approval or the Bandeja read that follows it until release(). */
-  hold?: "approval" | "bandeja" | "next-receipt";
-  nextUnavailable?: "receipt" | "dossier";
+  /** Holds the approval, a Bandeja read or the next record's dossier until release(). */
+  hold?: "approval" | "bandeja" | "next-dossier";
+  nextUnavailable?: "dossier";
   bandejaFails?: boolean;
 };
 
@@ -54,7 +54,9 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
   const BusinessPanel = (await import("@/components/business-app/BusinessPanel")).default;
   const BusinessSidebarNav = (await import("@/components/business-app/BusinessSidebarNav")).default;
   const { setChosenGrant } = await import("@/lib/business-grant");
+  const { clearBackgroundAccepts } = await import("@/components/business-app/dossier/background-accepts");
   setChosenGrant(null);
+  clearBackgroundAccepts();
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
 
@@ -71,6 +73,8 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
     email_original: merchant === null,
     draft_id: merchant === null ? null : `draft-${id}`,
     version: 2,
+    // The row names the draft an approval takes, as the server's Bandeja group does.
+    bandeja_group: merchant === null ? null : { ...template.bandeja_group!, draft_id: `draft-${id}`, version: 2 },
     missing_fields: [],
     record_context: { ...template.record_context!, capabilities },
   }));
@@ -84,6 +88,9 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
   const approvals: [string, number, string][] = [];
   let pageReads = 0;
   let bandejaReads = 0;
+  let receiptReads = 0;
+  const dossierReads: string[] = [];
+  const sourceReads: string[] = [];
   let release = () => undefined as void;
   const held = new Promise<void>((resolve) => { release = resolve; });
   const counts = () => {
@@ -106,13 +113,16 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
       return { items: (view === "all" ? receipts : pending()) as ReceiptSummary[], activity: counts() };
     },
     receipt: async (id: string) => {
-      if (id === "rcpt-dos") {
-        if (hold === "next-receipt") await held;
-        if (nextUnavailable === "receipt") throw Object.assign(new Error("unavailable"), { status: 503 });
-      }
+      receiptReads += 1;
       return structuredClone(receipts.find((item) => item.id === id)!);
     },
+    receiptSource: async (id: string, options?: { purpose?: string }) => {
+      sourceReads.push(`${id}:${options?.purpose ?? "source"}`);
+      return fixture.receiptSource(id, options as never);
+    },
     dossier: async (id: string) => {
+      dossierReads.push(id);
+      if (id === "draft-rcpt-dos" && hold === "next-dossier") await held;
       if (id === "draft-rcpt-dos" && nextUnavailable === "dossier") throw Object.assign(new Error("unavailable"), { status: 503 });
       return structuredClone(dossiers.get(id)!);
     },
@@ -182,6 +192,9 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
     act, root, host, settle, open, click, button, badge, heading, approvals,
     pageReads: () => pageReads,
     bandejaReads: () => bandejaReads,
+    receiptReads: () => receiptReads,
+    dossierReads,
+    sourceReads,
     panel: () => api!.panel,
     workspace: () => api!,
     release: async () => {
@@ -190,6 +203,9 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
     },
   };
 }
+
+/** A run of receipts with no email of their own between them. */
+const RUN = ["rcpt-uno", "rcpt-dos", "rcpt-tres"];
 
 /** The record a panel shows, whatever list it was opened from. */
 const opened = (panel: unknown) => { const { kind, receiptId } = panel as { kind: string; receiptId?: string }; return { kind, receiptId }; };
@@ -307,7 +323,7 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     await page.act(async () => page.root.unmount());
   });
 
-  for (const nextUnavailable of ["receipt", "dossier"] as const) {
+  for (const nextUnavailable of ["dossier"] as const) {
     test(`an unavailable next ${nextUnavailable} never hands focus to a later receipt`, async () => {
       const page = await mount({ nextUnavailable });
       await page.open("rcpt-uno");
@@ -321,7 +337,7 @@ describe("Aceptar y siguiente on the receipt review page", () => {
   }
 
   test("leaving the next receipt while it loads never hands focus to a later page", async () => {
-    const page = await mount({ hold: "next-receipt" });
+    const page = await mount({ hold: "next-dossier" });
     await page.open("rcpt-uno");
     await page.click("Aceptar y siguiente", () => (page.panel() as { receiptId?: string }).receiptId === "rcpt-dos");
     assert.equal(page.heading(), null, "the intended receipt is still loading");
@@ -352,56 +368,91 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     await page.act(async () => page.root.unmount());
   });
 
-  test("a refused approval stays on the receipt with the existing error", async () => {
-    const page = await mount({ refuse: { status: 409, code: "unresolved_facts" } });
+  /** The line a background approval leaves on the record now open, naming the one it was for. */
+  const acceptFailed = (page: Awaited<ReturnType<typeof mount>>) => page.host.querySelector<HTMLElement>('[data-testid="accept-failed"]');
+
+  test("a refused approval moves on at once, then names the record with the existing line and leads back to it", async () => {
+    const page = await mount({ refuse: { status: 409, code: "unresolved_facts" }, hold: "approval" });
     await page.open("rcpt-uno");
-    await page.click("Aceptar y siguiente", () => page.host.querySelector('[data-testid="panel"] [role="alert"]') !== null);
-    await page.settle(() => false);
+    await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+    assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-dos" }, "the next record opened before the server answered");
+    assert.ok(acceptFailed(page) === null, "nothing is said while the approval is out");
+    await page.release();
+    await page.settle(() => acceptFailed(page) !== null);
+    const notice = acceptFailed(page)!;
+    assert.equal(notice.querySelector("p")?.textContent, "Uno", "the line names the record it was for");
+    assert.ok(notice.textContent?.includes("La aceptación no terminó. Consulta el registro actual antes de realizar otra acción."));
+    assert.ok(notice.querySelector('[data-testid="error-reference"]'), "a refusal shows its reference");
+    assert.equal(page.badge(), "3", "the count stays the server's");
+    const back = [...notice.querySelectorAll("button")].find((button) => button.textContent === "Abrir registro");
+    assert.ok(back, "the line leads back to the record");
+    await page.act(async () => back.click());
+    await page.settle(() => page.heading() === "Uno" && acceptFailed(page) === null);
     assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-uno" });
-    assert.equal(page.host.querySelector('[data-testid="panel"] [role="alert"] p')?.textContent, "Resuelve los datos pendientes antes de aceptar.");
-    assert.ok(page.host.querySelector('[data-testid="panel"] [role="alert"] [data-testid="error-reference"]'), "a refusal shows its reference");
-    assert.equal(page.badge(), "3");
+    assert.ok(acceptFailed(page) === null, "the record's own dossier says where it stands");
     await page.act(async () => page.root.unmount());
   });
 
-  test("an approval whose outcome is unknown stays on the receipt", async () => {
+  test("an approval whose outcome is unknown says so on the next record", async () => {
     const page = await mount({ refuse: { status: 503, code: "unavailable" } });
     await page.open("rcpt-uno");
-    await page.click("Aceptar y siguiente", () => page.host.querySelector('[data-testid="panel"] [role="alert"]') !== null);
-    await page.settle(() => false);
-    assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-uno" });
-    assert.equal(page.host.querySelector('[data-testid="panel"] [role="alert"] p')?.textContent, "Todavía no se conoce el resultado de la acción. Consulta el estado guardado antes de realizar otra acción.");
+    await page.click("Aceptar y siguiente", () => acceptFailed(page) !== null);
+    assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-dos" });
+    assert.ok(acceptFailed(page)?.textContent?.includes("Todavía no se conoce el resultado de la acción. Consulta el estado guardado antes de realizar otra acción."));
     await page.act(async () => page.root.unmount());
   });
 
-  test("a 200 whose approval failed stays on the receipt and reads nothing more", async () => {
-    const page = await mount({ unrecorded: "failed" });
-    await page.open("rcpt-uno");
-    await page.click("Aceptar y siguiente", () => page.host.querySelector('[data-testid="panel"] [role="alert"]') !== null);
-    await page.settle(() => false);
-    assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-uno" });
-    assert.equal(page.host.querySelector('[data-testid="panel"] [role="alert"]')?.textContent, "La aceptación no terminó. Consulta el registro actual antes de realizar otra acción.");
-    assert.equal(page.bandejaReads(), 0);
-    await page.act(async () => page.root.unmount());
-  });
+  for (const unrecorded of ["failed", "outcome_unknown"] as const) {
+    test(`a 200 whose approval is ${unrecorded} says so on the next record and reads no list to pick it`, async () => {
+      const page = await mount({ unrecorded });
+      await page.open("rcpt-uno");
+      await page.click("Aceptar y siguiente", () => acceptFailed(page) !== null);
+      assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-dos" });
+      assert.ok(acceptFailed(page)?.textContent?.includes(unrecorded === "failed" ? "La aceptación no terminó." : "Todavía no se conoce el resultado"));
+      assert.equal(page.bandejaReads(), 0);
+      await page.act(async () => page.root.unmount());
+    });
+  }
 
-  test("a 200 whose outcome is unknown stays on the receipt and reads nothing more", async () => {
-    const page = await mount({ unrecorded: "outcome_unknown" });
-    await page.open("rcpt-uno");
-    await page.click("Aceptar y siguiente", () => (page.host.textContent ?? "").includes("Todavía no se conoce el resultado"));
-    await page.settle(() => false);
-    assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-uno" });
-    assert.equal(page.bandejaReads(), 0);
-    await page.act(async () => page.root.unmount());
-  });
-
-  test("when the Bandeja cannot be read after a recorded approval, the Bandeja opens", async () => {
+  test("Aceptar y siguiente reads neither the Bandeja nor the next receipt to open it", async () => {
     const page = await mount({ bandejaFails: true });
     await page.open("rcpt-uno");
-    await page.click("Aceptar y siguiente", () => page.panel().kind === "inbox");
-    assert.deepEqual(page.panel(), { kind: "inbox" });
+    const receiptReads = page.receiptReads();
+    await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+    assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-dos" });
     assert.equal(page.approvals.length, 1);
-    assert.equal(page.bandejaReads(), 1);
+    assert.equal(page.bandejaReads(), 0);
+    assert.equal(page.receiptReads(), receiptReads, "the list row already names the next record's draft");
+    await page.act(async () => page.root.unmount());
+  });
+
+  test("a double click on Aceptar y siguiente accepts only the record the person saw, not the one that opens under it", async () => {
+    const page = await mount({ hold: "approval" });
+    await page.open("rcpt-uno", RUN);
+    const first = page.button("Aceptar y siguiente");
+    assert.ok(first, "Aceptar y siguiente is on the page");
+    await page.act(async () => first.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    assert.equal(page.heading(), "Dos", "the next record opened in the frame of the first click");
+    const second = page.button("Aceptar y siguiente");
+    assert.ok(second, "the next record's own button is under the pointer");
+    await page.act(async () => second.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+    await page.release();
+    assert.deepEqual(page.approvals.map(([draft]) => draft), ["draft-rcpt-uno"]);
+    assert.equal(page.heading(), "Dos");
+    await page.act(async () => page.root.unmount());
+  });
+
+  test("a record whose approval is still out cannot be accepted again from its own dossier", async () => {
+    const page = await mount({ hold: "approval" });
+    await page.open("rcpt-uno");
+    await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+    await page.open("rcpt-uno");
+    assert.ok(page.button("Aceptar")?.disabled, "Aceptar waits for the approval already sent");
+    assert.equal(page.approvals.length, 1);
+    await page.release();
+    await page.settle(() => page.button("Aceptar") === null);
+    assert.ok(page.button("Aceptar") === null, "the recorded record has no accept button");
+    assert.equal(page.approvals.length, 1);
     await page.act(async () => page.root.unmount());
   });
 
@@ -427,13 +478,14 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     await page.act(async () => page.root.unmount());
   });
 
-  test("switching Business while the Bandeja read is pending opens no receipt from the old Business", async () => {
-    const page = await mount({ hold: "bandeja" });
+  test("a refused approval from one Business is never said in another", async () => {
+    const page = await mount({ refuse: { status: 409, code: "unresolved_facts" }, hold: "approval" });
     await page.open("rcpt-uno");
-    await page.click("Aceptar y siguiente", () => page.bandejaReads() === 1);
+    await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
     await page.act(async () => page.workspace().chooseBusiness("fixture-grant-client"));
     await page.release();
     assert.deepEqual(page.panel(), { kind: "overview" });
+    assert.ok(acceptFailed(page) === null, "the other Business shows no line from this one");
     await page.act(async () => page.root.unmount());
   });
 
@@ -444,5 +496,50 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     assert.ok(page.button("Aceptar y siguiente") === null);
     assert.ok(page.button("Aceptar") === null);
     await page.act(async () => page.root.unmount());
+  });
+});
+
+describe("opening and moving between records from the list on screen", () => {
+  test("a prepared row opens with its dossier and its preview asked together, and no receipt read", async () => {
+    const page = await mount();
+    try {
+      const receipts = page.receiptReads();
+      await page.open("rcpt-uno");
+      assert.equal(page.receiptReads(), receipts, "the row already names the draft, its version and the seen cursor");
+      assert.equal(page.dossierReads[0], "draft-rcpt-uno");
+      assert.equal(page.sourceReads[0], "rcpt-uno:preview", "the preview is asked beside the dossier, not after it");
+    } finally { await page.act(async () => page.root.unmount()); }
+  });
+
+  test("the next record shows from the dossier and preview read while the open one was on screen", async () => {
+    const page = await mount();
+    try {
+      await page.open("rcpt-uno", RUN);
+      await page.settle(() => page.dossierReads.includes("draft-rcpt-dos") && page.sourceReads.includes("rcpt-dos:preview"));
+      const reads = page.sourceReads.length;
+      const next = page.host.querySelector<HTMLButtonElement>('[data-testid="receipt-place"] button[aria-keyshortcuts*="ArrowDown"]');
+      assert.ok(next, "the next arrow is on the page");
+      await page.act(async () => next.click());
+      assert.equal(page.heading(), "Dos", "the next record is on screen in the same frame as the click");
+      assert.ok(page.host.querySelector('[data-testid="receipt-review-fields"] [data-fact="counterparty"]'), "its fields are drawn, not a loading frame");
+      await page.settle(() => false);
+      assert.equal(page.sourceReads.filter((read) => read === "rcpt-dos:preview").length, 1, "its preview is not downloaded again");
+      assert.ok(page.sourceReads.length >= reads);
+    } finally { await page.act(async () => page.root.unmount()); }
+  });
+
+  test("the jump card lists the run from the rows already held, without reading a list", async () => {
+    const page = await mount();
+    try {
+      await page.open("rcpt-uno", RUN);
+      const lists = page.pageReads();
+      const jump = page.host.querySelector<HTMLButtonElement>('[data-testid="dossier-jump"]');
+      assert.ok(jump, "the place opens the jump card");
+      await page.act(async () => jump.click());
+      const rows = [...page.host.querySelectorAll('[data-testid="dossier-jump-card"] [role="option"]')].map((row) => row.textContent);
+      assert.equal(rows.length, 3, "every receipt of the run is listed at once");
+      assert.ok(rows[0]?.includes("Uno"));
+      assert.equal(page.pageReads(), lists, "the card asked the server for nothing");
+    } finally { await page.act(async () => page.root.unmount()); }
   });
 });

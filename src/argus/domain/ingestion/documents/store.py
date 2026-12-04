@@ -37,6 +37,19 @@ from argus.domain.ingestion.documents.objects import (
 CaptureHook = Callable[[Any, str], None]
 
 
+class DocumentTypeConflict(Exception):
+    """A capture named the other type for bytes already saved."""
+
+
+def keep_named_type(stored: str | None, named: str | None) -> None:
+    """The same bytes keep a named type from the first save. A store calls
+    this inside the capture that holds the file, so two captures at once get
+    the answer they would get one after the other."""
+
+    if named is not None and stored is not None and stored != named:
+        raise DocumentTypeConflict
+
+
 class DocumentStore(Protocol):
     def get(self, *, user_id: str, connection_id: str) -> ExtractionBatch | None: ...
     def draft(self, *, user_id: str, connection_id: str) -> DocumentDraft | None: ...
@@ -277,7 +290,12 @@ class InMemoryDocumentStore:
             if not self._live(user_id, draft.connection_id):
                 return False
             key = (user_id, draft.connection_id)
-            if key not in self._drafts:
+            if key in self._drafts:
+                keep_named_type(
+                    DocumentDraft.model_validate_json(self._drafts[key]).document_type,
+                    draft.document_type,
+                )
+            else:
                 if key in self._rows:
                     draft = draft.model_copy(update={"status": "review_ready"})
                 path = source_path(

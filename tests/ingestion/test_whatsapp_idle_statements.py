@@ -90,7 +90,6 @@ def idle(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         "CUADRAO_DOCUMENT_EXTRACTION_ENABLED": "true",
         "CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS": "60",
         "CUADRAO_DOCUMENT_JOBS_SWEEP_SECONDS": "30",
-        "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS": "3600",
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -158,7 +157,6 @@ def stub_api_dependencies(
     monkeypatch.setattr(app_setup, "validate_startup_configuration", Mock())
     monkeypatch.setattr(app_setup, "validate_hosted_openrouter_configuration", Mock())
     monkeypatch.setattr(state, "PERSISTENCE_MODE", "supabase")
-    monkeypatch.setattr(state, "CHECKPOINTER_MODE", "memory")
     monkeypatch.setattr(ingestion, "start_ingestion", whatsapp.start_whatsapp)
     monkeypatch.setattr(
         ingestion, "stop_ingestion", lambda app: whatsapp.configure_whatsapp(None)
@@ -258,9 +256,11 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     clock, pool = Clock(monkeypatch), EmptyPool()
     handlers = {}
     monkeypatch.setattr(clock.loop, "add_signal_handler", handlers.__setitem__)
-    monkeypatch.setattr(document_worker, "require_database_url", lambda: "fake")
     monkeypatch.setattr(
-        document_worker, "ConnectionPool", lambda *args, **kwargs: nullcontext(pool)
+        document_worker, "require_database_url", lambda: "postgresql://synthetic.invalid/fake"
+    )
+    monkeypatch.setattr(
+        document_worker, "TimedConnectionPool", lambda *args, **kwargs: nullcontext(pool)
     )
     monkeypatch.setattr(
         document_worker, "storage_source_objects", objects.InMemorySourceObjects
@@ -282,9 +282,10 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     )
     for interval, counts in ((5, five_minutes), (60, hour)):
         held_resumes = {5: 1, 60: 6}[interval] if intake else 0
-        hourly_expiry = 1
+        # One purge pass at start; the next is a day away.
+        purge_pass = 1
         expected = (
-            {"cleanup": 3, "held": held_resumes + hourly_expiry, "reactions": hourly_expiry}
+            {"cleanup": 3, "held": held_resumes + purge_pass, "reactions": 1}
             if intake
             else {}
         )

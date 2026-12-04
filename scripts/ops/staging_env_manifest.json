@@ -37,14 +37,6 @@
           }
         },
         {
-          "name": "CUADRAO_CHECKPOINTER_MODE",
-          "kind": "plain",
-          "keep_current": true,
-          "production": {
-            "value": "postgres"
-          }
-        },
-        {
           "name": "CUADRAO_MOCK_AUTH",
           "kind": "plain",
           "keep_current": true,
@@ -182,22 +174,6 @@
           "value": "true",
           "production": {
             "value": "true"
-          }
-        },
-        {
-          "name": "CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT",
-          "kind": "plain",
-          "value": "3",
-          "production": {
-            "value": "3"
-          }
-        },
-        {
-          "name": "CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE",
-          "kind": "plain",
-          "value": "60",
-          "production": {
-            "value": "60"
           }
         },
         {
@@ -422,7 +398,7 @@
           "kind": "secret",
           "keep_current": true,
           "production": {
-            "enter": "the production database project (lgdhvepyrzbnscqssgqq) settings: the session pooler connection string"
+            "enter": "the production database project (lgdhvepyrzbnscqssgqq) settings: the transaction pooler connection string (port 6543)"
           },
           "local": {
             "copy_from": "SUPABASE_POSTGRES_SESSION_POOLER_URL"
@@ -894,6 +870,9 @@
           "name": "CUADRAO_BUSINESS_PILOT_ENABLED"
         },
         {
+          "name": "CUADRAO_CHECKPOINTER_MODE"
+        },
+        {
           "name": "SUPABASE_JWT_SECRET"
         }
       ],
@@ -1184,14 +1163,6 @@
           "value": "3",
           "production": {
             "value": "3"
-          }
-        },
-        {
-          "name": "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS",
-          "kind": "plain",
-          "value": "3600",
-          "production": {
-            "value": "3600"
           }
         },
         {

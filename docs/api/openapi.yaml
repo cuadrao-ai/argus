@@ -10264,93 +10264,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-    post:
-      tags:
-      - financial-accounts
-      - financial-documents
-      parameters:
-      - name: X-Document-Filename
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-      - name: X-Document-Proposal
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: string
-            maxLength: 8192
-          - type: 'null'
-      - name: X-Extraction-Consent
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DocumentResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-      requestBody:
-        required: true
-        content:
-          application/pdf:
-            schema:
-              type: string
-              format: binary
-          image/jpeg:
-            schema:
-              type: string
-              format: binary
-          image/png:
-            schema:
-              type: string
-              format: binary
-          text/plain:
-            schema:
-              type: string
-              format: binary
-          text/csv:
-            schema:
-              type: string
-              format: binary
-          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
-            schema:
-              type: string
-              format: binary
-          application/xml:
-            schema:
-              type: string
-              format: binary
-          text/xml:
-            schema:
-              type: string
-              format: binary
-          message/rfc822:
-            schema:
-              type: string
-              format: binary
   /api/v1/financial-documents/{connection_id}:
     get:
       tags:
@@ -10362,9 +10275,10 @@ paths:
         buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
         `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
         the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
-        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
-        the existing resume pass can queue it on the next Santo Domingo day while intake is
-        ready.
+        none. `receipt_kind` (`goods`, `services`, `mixed` or `unknown`) is the reader's kind
+        of the whole purchase. A held WhatsApp draft refused by its daily cap stays saved
+        with `error_code=whatsapp_held_read_budget_day`; the existing resume pass can queue
+        it on the next Santo Domingo day while intake is ready.
       parameters:
       - name: connection_id
         in: path
@@ -10379,132 +10293,6 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/financial-documents/{connection_id}/prepare:
-    post:
-      tags:
-      - financial-accounts
-      - financial-documents
-      parameters:
-      - name: connection_id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: X-Extraction-Consent
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DocumentResponse'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/financial-documents/{connection_id}/proposal:
-    patch:
-      tags:
-      - financial-accounts
-      - financial-documents
-      description: Returns the saved draft and its optional `preparation`. In `preparation.receipt`,
-        `issue_date_printed` (string or null) is the issue date exactly as the receipt prints
-        it, copied before it is interpreted, `buyer_rnc` (string or null) is the RNC of the
-        buyer as printed, and `buyer_name` (string or null) is the name of the buyer as printed.
-        `payment_form` (`01` to `07` or null) and `expense_type` (`01` to `11` or null) are
-        the DGII Forma de pago and Tipo de gasto codes the reader read; null means it read
-        none. A held WhatsApp draft refused by its daily cap stays saved with `error_code=whatsapp_held_read_budget_day`;
-        the existing resume pass can queue it on the next Santo Domingo day while intake is
-        ready.
-      parameters:
-      - name: connection_id
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ProposalUpdate'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
-        '500':
-          description: An unexpected server error occurred.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /api/v1/financial-documents/{connection_id}/resume:
-    post:
-      tags:
-      - financial-accounts
-      - financial-documents
-      parameters:
-      - name: connection_id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: X-Extraction-Consent
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DocumentResponse'
         '422':
           description: Validation Error
           content:
@@ -16189,6 +15977,25 @@ components:
       - goals
       - pools
       - replayed
+    AmountSideSuggestion:
+      properties:
+        value:
+          type: string
+          enum:
+          - goods
+          - services
+          - mixed
+        source:
+          type: string
+          enum:
+          - last_choice
+          - receipt
+          - reading
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - source
     AmountsCheck:
       properties:
         state:
@@ -16247,6 +16054,10 @@ components:
           - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
           - type: 'null'
         legal_tip:
+          anyOf:
+          - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
+          - type: 'null'
+        discount:
           anyOf:
           - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
           - type: 'null'
@@ -18357,6 +18168,7 @@ components:
               - itbis
               - net_amount
               - legal_tip
+              - discount
               - modified_ncf
           type: array
           default: []
@@ -18615,6 +18427,18 @@ components:
             source_ids: []
         legal_tip:
           $ref: '#/components/schemas/Fact_Annotated_str__StringConstraints__AfterValidator__'
+          default:
+            state: unknown
+            verified: false
+            source_ids: []
+        discount:
+          $ref: '#/components/schemas/Fact_Annotated_str__StringConstraints__AfterValidator__'
+          default:
+            state: unknown
+            verified: false
+            source_ids: []
+        lines:
+          $ref: '#/components/schemas/Fact_tuple_ReceiptLine__________'
           default:
             state: unknown
             verified: false
@@ -20928,11 +20752,20 @@ components:
           anyOf:
           - $ref: '#/components/schemas/PaymentFormSuggestion'
           - type: 'null'
+        amount_side:
+          anyOf:
+          - $ref: '#/components/schemas/AmountSideSuggestion'
+          - type: 'null'
       additionalProperties: false
       type: object
       description: 'One suggestion per 606 answer a person gives, under the declaration''s
 
-        own field name. Null where the server has none or the draft has its own.'
+        own field name. Null where the server has none or the draft has its own.
+
+
+        ``amount_side`` is the side Servicios and Bienes follow while linked. A
+
+        person answers it by typing an amount, which holds that side apart.'
     DefaultAppearance:
       properties:
         kind:
@@ -21381,30 +21214,6 @@ components:
       - ncf
       - ecf
       - due_on
-    DocumentResponse:
-      properties:
-        connection_id:
-          type: string
-        status:
-          type: string
-          enum:
-          - saved
-          - queued
-          - preparing
-          - review_ready
-          - needs_attention
-          - dismissed
-        replayed:
-          type: boolean
-        candidate_count:
-          type: integer
-      additionalProperties: false
-      type: object
-      required:
-      - connection_id
-      - status
-      - replayed
-      - candidate_count
     DossierApprovedCounted:
       properties:
         missing:
@@ -21706,6 +21515,7 @@ components:
               - itbis
               - net_amount
               - legal_tip
+              - discount
               - modified_ncf
           type: array
           default: []
@@ -21847,44 +21657,6 @@ components:
       - blockers
       - approval_available
       - inbox_counts
-    DraftProposal:
-      properties:
-        plan_ref:
-          anyOf:
-          - $ref: '#/components/schemas/PlanRef'
-          - type: 'null'
-        requested_plan:
-          anyOf:
-          - type: string
-            maxLength: 200
-          - type: 'null'
-        payer_id:
-          anyOf:
-          - type: string
-            maxLength: 100
-          - type: 'null'
-        participant_ids:
-          items:
-            type: string
-            maxLength: 100
-            minLength: 1
-          type: array
-          maxItems: 100
-          default: []
-        split_method:
-          type: string
-          enum:
-          - equal
-          - items
-          default: equal
-        item_assignments:
-          items:
-            $ref: '#/components/schemas/ItemAssignment'
-          type: array
-          maxItems: 300
-          default: []
-      additionalProperties: false
-      type: object
     DraftRevision:
       properties:
         draft_id:
@@ -23089,6 +22861,17 @@ components:
         propertyName: state
         mapping:
           known: '#/components/schemas/Known_str_'
+          owner_does_not_know: '#/components/schemas/OwnerDoesNotKnow'
+          unknown: '#/components/schemas/Unknown'
+    Fact_tuple_ReceiptLine__________:
+      oneOf:
+      - $ref: '#/components/schemas/Known_tuple_ReceiptLine__________'
+      - $ref: '#/components/schemas/Unknown'
+      - $ref: '#/components/schemas/OwnerDoesNotKnow'
+      discriminator:
+        propertyName: state
+        mapping:
+          known: '#/components/schemas/Known_tuple_ReceiptLine__________'
           owner_does_not_know: '#/components/schemas/OwnerDoesNotKnow'
           unknown: '#/components/schemas/Unknown'
     FeedbackRequest:
@@ -25240,6 +25023,8 @@ components:
           - occurred_on
           - rnc
           - original_ncf
+          - receipt_lines
+          - net_amount_remainder
         value:
           anyOf:
           - type: string
@@ -25736,24 +25521,6 @@ components:
       type: object
       required:
       - data
-    ItemAssignment:
-      properties:
-        item_id:
-          type: string
-          maxLength: 80
-          minLength: 1
-        participant_ids:
-          items:
-            type: string
-            maxLength: 100
-            minLength: 1
-          type: array
-          maxItems: 100
-      additionalProperties: false
-      type: object
-      required:
-      - item_id
-      - participant_ids
     KindNumbers:
       properties:
         sent:
@@ -26237,6 +26004,39 @@ components:
           default: known
         value:
           type: string
+        origin:
+          type: string
+          enum:
+          - extracted
+          - qr_decoded
+          - owner_stated
+          - member_set
+          - matched
+          - default
+        verified:
+          type: boolean
+          default: false
+        source_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - origin
+      - source_ids
+    Known_tuple_ReceiptLine__________:
+      properties:
+        state:
+          type: string
+          const: known
+          default: known
+        value:
+          items:
+            $ref: '#/components/schemas/ReceiptLine'
+          type: array
         origin:
           type: string
           enum:
@@ -27870,6 +27670,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
           - type: 'null'
+        discount:
+          anyOf:
+          - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
+          - type: 'null'
         override_inherited:
           items:
             type: string
@@ -29371,17 +29175,6 @@ components:
             - amplio
           - type: 'null'
       type: object
-    ProposalUpdate:
-      properties:
-        version:
-          type: integer
-        proposal:
-          $ref: '#/components/schemas/DraftProposal'
-      additionalProperties: false
-      type: object
-      required:
-      - version
-      - proposal
     ProviderReconciliationStatus:
       type: string
       enum:
@@ -30584,6 +30377,31 @@ components:
       required:
       - max_bytes
       - media_types
+    ReceiptLine:
+      properties:
+        kind:
+          type: string
+          enum:
+          - good
+          - service
+        amount:
+          type: string
+          maxLength: 40
+          pattern: ^(?:0|[1-9]\d*)(?:\.\d+)?$
+        itbis_rate:
+          anyOf:
+          - type: string
+            enum:
+            - '18'
+            - '16'
+            - exento
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - amount
+      description: One printed line of a receipt, as the read left it.
     ReceiptPage:
       properties:
         items:

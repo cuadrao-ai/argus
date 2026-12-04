@@ -57,6 +57,9 @@ EXPORT = {"start": "2026-09-01", "end": "2026-09-30"}
 ACTION = {"expense": "record_expense", "income": "record_income"}
 FORM = {"expense": "606", "income": "607"}
 KINDS = sorted(ACTION)
+#: The side a person types on a purchase no receipt was read for: the whole
+#: net of ``_reviewed``, 1,180.00 less 180.00 of ITBIS, as Servicios.
+SIDE = {"services_amount": "1000.00"}
 
 
 def _get(world, path: str, **params):  # noqa: ANN001, ANN202
@@ -359,7 +362,7 @@ def test_a_lost_acknowledgement_reuses_the_one_row(
 
 def test_an_unpaid_purchase_reads_everywhere_and_forma_de_pago_stays_blank(world) -> None:  # noqa: ANN001
     _fiscal_profile(world)
-    draft, recorded = _recorded(world, "expense", "B0100000021")
+    draft, recorded = _recorded(world, "expense", "B0100000021", **SIDE)
     activity = recorded["approval_result"]["activity_id"]
     assert recorded["dgii"]["id_type"] == "1"
     assert recorded["dgii"]["payment_method"] is None
@@ -445,8 +448,8 @@ def test_the_606_waits_for_the_last_missing_fact_of_the_month(world) -> None:  #
     lines."""
 
     _fiscal_profile(world)
-    first, _ = _recorded(world, "expense", "B0100000031")
-    second, _ = _recorded(world, "expense", "B0100000032")
+    first, _ = _recorded(world, "expense", "B0100000031", **SIDE)
+    second, _ = _recorded(world, "expense", "B0100000032", **SIDE)
 
     _declare(world, first, category="02", payment_method="01")
     assert _month(world)["dgii_forms"]["606"] == "needs_review"

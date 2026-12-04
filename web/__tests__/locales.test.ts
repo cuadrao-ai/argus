@@ -6,77 +6,21 @@ import es419 from "../public/locales/es-419/common.json";
 type LocaleTree = Record<string, unknown>;
 
 const dossierCopy = {
-  "command_palette.back_to_latest_run": {
-    en: "Back to latest run",
-    es419: "Volver a la ejecución más reciente",
-  },
-  "command_palette.back_to_run_details": {
-    en: "Back to run details",
-    es419: "Volver a los detalles de la ejecución",
-  },
-  "command_palette.decision_history": {
-    en: "Decision history",
-    es419: "Historial de decisiones",
-  },
-  "command_palette.decision_history_count": {
-    en: "{{decided}} of {{total}} decided",
-    es419: "{{decided}} de {{total}} con decisión",
-  },
   "command_palette.no_decision_saved": {
     en: "No decision saved",
     es419: "Sin decisión guardada",
-  },
-  "command_palette.add_decision_short": {
-    en: "Add decision",
-    es419: "Agregar decisión",
-  },
-  "command_palette.change_decision_short": {
-    en: "Edit",
-    es419: "Editar",
   },
   "command_palette.open_in_conversation": {
     en: "Open in conversation",
     es419: "Abrir en la conversación",
   },
-  "command_palette.load_older": {
-    en: "Load older",
-    es419: "Cargar anteriores",
-  },
-  "command_palette.decision_saved": {
-    en: "Saved",
-    es419: "Guardada",
-  },
-  "command_palette.decision_history_error": {
-    en: "Could not load decision history",
-    es419: "No se pudo cargar el historial de decisiones",
-  },
-  "command_palette.decision_history_retry": {
-    en: "Try again",
-    es419: "Intentar de nuevo",
-  },
-  "command_palette.decision_history_loading": {
-    en: "Loading decision history",
-    es419: "Cargando el historial de decisiones",
-  },
-  "command_palette.decision_history_loading_older": {
-    en: "Loading older decisions",
-    es419: "Cargando decisiones anteriores",
-  },
   "command_palette.decision_note_label": {
     en: "Decision note: ",
     es419: "Nota de decisión: ",
   },
-  "command_palette.decision_note_editor_label": {
-    en: "Decision note",
-    es419: "Nota de decisión",
-  },
   "command_palette.retest_current_data": {
     en: "Retest with current data",
     es419: "Volver a probar con datos actuales",
-  },
-  "command_palette.retest_tooltip": {
-    en: "Reuse this setup with the latest data.",
-    es419: "Reutiliza esta configuración con los datos más recientes.",
   },
   "command_palette.show_full_note": {
     en: "Show full note",

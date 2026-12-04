@@ -16,10 +16,33 @@ users = shared.users
 create = shared.create
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable database required")
+SUPPLIER = "199990021"
+
+
+def remembered_goods(service, context) -> None:  # noqa: ANN001
+    """A person typed Bienes for the supplier on an earlier, still open draft:
+    the side a later typed purchase of that supplier follows."""
+
+    earlier, version = create(service, context)
+    typed = service.review(
+        context,
+        earlier,
+        ReviewDraft(
+            version=version,
+            facts=BusinessFactPatch(amount={"state": "known", "value": "118"}, kind={"state": "known", "value": "expense"}),
+            dgii=FiscalReview(
+                fiscal=FiscalInput(rnc=SUPPLIER, ncf="B0100000009", itbis="18"),
+                declaration=apply_purchase(None, PurchaseReview(goods_amount="100.00")),
+            ),
+        ),
+        str(uuid4()),
+    )
+    assert typed.outcome == "applied", typed
 
 
 def test_amount_edits_and_split_restore_survive_reloading(actions):
     service, context, _ = actions
+    remembered_goods(service, context)
     draft, version = create(service, context)
 
     def review(**changes):
@@ -190,3 +213,31 @@ def test_amount_preview_requires_prepare(actions):
     with pytest.raises(ActionError) as denied:
         service.preview_amounts(context, draft, AmountsPreviewRequest(version=version))
     assert denied.value.result.outcome == "permission_denied"
+
+
+def test_a_discount_edit_keeps_the_606_net_and_never_reaches_a_model(actions):
+    service, context, _ = actions
+    remembered_goods(service, context)
+    draft, _ = create(service, context)
+
+    def review(**changes):
+        current = service.dossier(context, draft)
+        result = service.review(context, draft, ReviewDraft(version=current.version, **changes), str(uuid4()))
+        assert result.outcome == "applied", result
+        return service.dossier(context, draft)
+
+    review(
+        facts=BusinessFactPatch(amount={"state": "known", "value": "1062"}, kind={"state": "known", "value": "expense"}),
+        dgii=FiscalReview(
+            fiscal=FiscalInput(rnc="199990021", ncf="B0100000001", itbis="162"),
+            declaration=apply_purchase(None, PurchaseReview(category="09")),
+        ),
+    )
+    discounted = review(montos=MontosReview(discount={"state": "known", "value": "100"}))
+    assert "discount" in discounted.editable_fields
+    assert (discounted.facts.discount.value, discounted.facts.discount.origin) == ("100", "member_set")
+    assert (discounted.net_amount.amount, discounted.net_amount.source) == ("1000.00", "calculated")
+    assert discounted.amounts_check.state == "adds_up"
+    assert discounted.dgii.goods_amount == "900.00"
+    assert discounted.dgii_calculated.billed_amount == "900.00"
+    assert "discount" not in discounted.model_facing()["facts"]

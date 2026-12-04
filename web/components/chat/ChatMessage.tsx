@@ -4,12 +4,9 @@ import { useState, useRef, useEffect } from "react";
 import { ThumbsUp, ThumbsDown, MoreHorizontal, Copy, MessageSquareWarning, RotateCcw } from "lucide-react";
 import SafeMarkdown from "@/components/chat/SafeMarkdown";
 import { useTranslation } from "react-i18next";
-import StrategyResultCard from "./StrategyResultCard";
 import ToolResultCard from "./ToolResultCard";
 import { answerAssumptionsText, type ToolRecompute } from "@/lib/tool-result-card";
 import { ComputedAnswerDecision } from "./DecisionAffordance";
-import StrategyConfirmationCard from "./StrategyConfirmationCard";
-import BacktestJobCard from "./BacktestJobCard";
 import DiscoverySourcesPanel from "./DiscoverySourcesPanel";
 import { researchSourcesDisplay } from "@/lib/research-sources-display";
 import MemoryRecallNote from "./MemoryRecallNote";
@@ -26,7 +23,6 @@ import { messageNextSteps } from "@/lib/chat-next-steps";
 import {
   type ChatActionOption,
   type ChatMention,
-  type ConfirmationDirectEditPayload,
   Message,
 } from "./types";
 import type { DecisionState } from "@/lib/argus-api";
@@ -51,13 +47,8 @@ import {
 } from "@/lib/failure-treatment";
 import { COMPUTE_CLAIM_RETRY_IN_KEY } from "@/lib/compute-claim-error";
 import { useRetryAfterCountdown } from "@/lib/use-retry-after-countdown";
-import { isSettledStrategyResult } from "@/lib/chat-result-message";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { actionHasCardScopedOwnership } from "@/lib/chat-action-ownership";
-import { confirmationPeriodAdjustmentText } from "@/lib/confirmation-period-adjustment";
-import { confirmationBenchmarkAdjustmentText } from "@/lib/confirmation-benchmark-adjustment";
-import { confirmationEditDisclosureText } from "@/lib/confirmation-edit-disclosure";
-import { pendingArtifactCardFromPayload } from "@/lib/pending-artifact-card";
 import { discoveryEscalationCopyPlan } from "@/lib/chat-discovery-escalation";
 import { EntityToken } from "./entity-token";
 import { toolRecomputeEligible } from "@/lib/tool-result-recompute";
@@ -70,10 +61,6 @@ type ChatMessageProps = {
   onToolRecompute?: ToolRecompute;
   /** Opens another conversation: a continued result, or the chat it came from. */
   onOpenConversation?: (conversationId: string) => void;
-  onDirectEdit?: (
-    confirmationId: string,
-    edit: ConfirmationDirectEditPayload,
-  ) => Promise<void>;
   onFeedback?: (type: "bug" | "feature" | "general" | "rating", context: Record<string, unknown>, rating?: "positive" | "negative") => void;
   onToast?: (message: string, variant?: "neutral" | "error") => void;
   isLatest?: boolean;
@@ -83,7 +70,6 @@ type ChatMessageProps = {
   nextMovesEnabled?: boolean;
   turnInFlight?: boolean;
   canSaveDecision?: boolean;
-  memoryProposalEnabled?: boolean;
   onDecisionSaved?: (decisionState: DecisionState) => void;
 };
 
@@ -93,7 +79,6 @@ const retryIconButtonClass =
 export default function ChatMessage({
   message,
   onAction,
-  onDirectEdit,
   onToolRecompute,
   onOpenConversation,
   onFeedback,
@@ -105,14 +90,12 @@ export default function ChatMessage({
   nextMovesEnabled = true,
   turnInFlight = false,
   canSaveDecision = true,
-  memoryProposalEnabled = false,
   onDecisionSaved,
 }: ChatMessageProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language ?? "en";
   const { isBelowTablet } = useResponsiveLayout();
   const isUser = message.role === "user";
-  const confirmation = pendingArtifactCardFromPayload(message.confirmation);
   const [rating, setRating] = useState<"positive" | "negative" | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [showSources, setShowSources] = useState(false);
@@ -286,19 +269,6 @@ export default function ChatMessage({
       : t("chat.discovery_results.unsourced_line", {
           defaultValue: "From general knowledge, not a current search",
         });
-  const confirmationPeriodLeadIn = confirmationPeriodAdjustmentText(
-    confirmation?.period_adjustment,
-    (key, options) => t(key, options),
-    i18n.resolvedLanguage ?? i18n.language ?? "en",
-  );
-  const confirmationBenchmarkLeadIn = confirmationBenchmarkAdjustmentText(
-    confirmation?.benchmark_adjustment,
-    (key, options) => t(key, options),
-  );
-  const confirmationEditDisclosureLeadIn = confirmationEditDisclosureText(
-    confirmation?.edit_disclosure,
-    t,
-  );
 
   if (isUser && message.kind === "action") {
     const actionText =
@@ -364,77 +334,7 @@ export default function ChatMessage({
       )}
       <div className="flex max-w-[85%] flex-col">
         <div className="flex flex-col mt-1.5">
-          {isSettledStrategyResult(message) ? (
-            <div className="flex w-full max-w-[min(100%,660px)] flex-col gap-4">
-              <StrategyResultCard
-                result={message.result}
-                onAction={onAction}
-                canSaveDecision={canSaveDecision}
-                memoryProposalEnabled={memoryProposalEnabled}
-                onDecisionSaved={onDecisionSaved}
-              />
-              {displayContent && (
-                <ResultReadout
-                  content={displayContent}
-                  label={t("chat.result_readout.quick_take", "Quick take")}
-                />
-              )}
-            </div>
-          ) : message.kind === "backtest_job" && message.backtestJob &&
-            (message.contentPresentation !== "result_breakdown" || !isStreaming) ? (
-            <div className="w-full max-w-[min(100%,660px)]">
-              <BacktestJobCard
-                job={message.backtestJob}
-                canRetry={Boolean(retryAction)}
-                failureMessage={displayContent}
-                onRetry={
-                  retryAction ? () => onAction?.(retryAction) : undefined
-                }
-                retryLabel={retryAction ? actionLabel(retryAction) : undefined}
-              />
-            </div>
-          ) : message.kind === "strategy_confirmation" && confirmation?.kind === "backtest" ? (
-            <div className="flex w-full max-w-[min(100%,660px)] flex-col gap-3">
-              {confirmationPeriodLeadIn ? (
-                <p className="text-[15px] leading-[1.55] tracking-[0.2px] text-black/75 dark:text-white/75">
-                  {confirmationPeriodLeadIn}
-                </p>
-              ) : null}
-              {confirmationBenchmarkLeadIn ? (
-                <p className="text-[15px] leading-[1.55] tracking-[0.2px] text-black/75 dark:text-white/75">
-                  {confirmationBenchmarkLeadIn}
-                </p>
-              ) : null}
-              {confirmationEditDisclosureLeadIn ? (
-                <p
-                  data-testid="confirmation-edit-disclosure"
-                  className="text-[15px] leading-[1.55] tracking-[0.2px] text-black/75 dark:text-white/75"
-                >
-                  {confirmationEditDisclosureLeadIn}
-                </p>
-              ) : null}
-              <StrategyConfirmationCard
-                confirmation={confirmation}
-                disabled={turnInFlight}
-                onAction={onAction}
-                onDirectEdit={
-                  onDirectEdit && confirmation.confirmation_id
-                    ? (edit) =>
-                        onDirectEdit(confirmation.confirmation_id!, edit)
-                    : undefined
-                }
-              />
-            </div>
-          ) : message.contentPresentation === "result_readout" ? (
-            <ResultReadout content={displayContent} label={t("chat.result_readout.quick_take", "Quick take")} />
-          ) : message.contentPresentation === "result_breakdown" && displayContent.trim() ? (
-            <ResultBreakdown
-              ariaLabel={t("chat.result_breakdown.aria_label", "Result breakdown")}
-              content={displayContent}
-              label={t("chat.result_breakdown.label", "Breakdown")}
-              isWorking={Boolean(isStreaming)}
-            />
-          ) : !isUser && message.assistantRecoveryCode && !noticeUnderAnswer ? (
+          {!isUser && message.assistantRecoveryCode && !noticeUnderAnswer ? (
             // Infrastructure failure is visibly a failure: no result chrome,
             // no normal-answer bubble (issue #249).
             retryableNotice(displayContent)
@@ -472,11 +372,8 @@ export default function ChatMessage({
               {t("tools.compute.continued_from")}
             </button>
           ) : null}
-          {!isUser && message.toolJobs?.map((pending) => <div key={pending.call_id} className="mt-3 w-full max-w-[min(100%,660px)]">
-            <BacktestJobCard job={pending.job} canRetry={false} />
-          </div>)}
           {!isUser && message.hasUnavailableToolResults ? <p role="status" className="mt-3 text-sm text-black/60 dark:text-white/60">{t("tools.card.unavailable")}</p> : null}
-          {!isUser && message.toolResultCards?.filter((card) => !(card.card_type === "backtest" && message.result) && !message.toolJobs?.some((pending) => pending.artifact_id === card.artifact_id && pending.call_id === card.call_id)).map((card) => (
+          {!isUser && message.toolResultCards?.filter((card) => card.card_type !== "backtest" && !message.toolJobs?.some((pending) => pending.artifact_id === card.artifact_id && pending.call_id === card.call_id)).map((card) => (
             <div key={`${card.artifact_id}-${card.input_revision}`} className="mt-3 w-full max-w-[min(100%,660px)]">
               <ToolResultCard card={card} onRecompute={onToolRecompute} disabled={!toolRecomputeEligible(message.id, latestMessageId, turnInFlight || Boolean(isStreaming))} />
             </div>
@@ -852,48 +749,6 @@ function UserTurnRecovery({
         </Tooltip>
       ) : null}
     </div>
-  );
-}
-
-function ResultReadout({
-  content,
-  label,
-}: {
-  content: string;
-  label: string;
-}) {
-  return (
-    <section aria-label={label}>
-      <div className="argus-result-section-label">{label}</div>
-      <div className="argus-result-readout prose dark:prose-invert max-w-none">
-        <SafeMarkdown>
-          {content}
-        </SafeMarkdown>
-      </div>
-    </section>
-  );
-}
-
-function ResultBreakdown({
-  ariaLabel,
-  content,
-  label,
-  isWorking,
-}: {
-  ariaLabel: string;
-  content: string;
-  label: string;
-  isWorking: boolean;
-}) {
-  return (
-    <section aria-label={ariaLabel} aria-busy={isWorking || undefined}>
-      <div className="argus-result-section-label">{label}</div>
-      <div className="argus-result-breakdown prose dark:prose-invert max-w-none">
-        <SafeMarkdown>
-          {content}
-        </SafeMarkdown>
-      </div>
-    </section>
   );
 }
 

@@ -17,7 +17,8 @@ from argus.domain.business.receipt_activity import (
     inbox_counts,
     project_activity,
 )
-from argus.domain.business.transactions import GrantImportStore, transaction
+from argus.domain.business.record_origin import UploadIntake
+from argus.domain.business.transactions import GrantImportStore, reading, transaction
 
 
 def _stamp(draft: dict, view: dict) -> str | None:
@@ -36,13 +37,16 @@ def project(
     *,
     acknowledge_id: str | None = None,
     cursor: str | None = None,
+    intake: UploadIntake | None = None,
 ) -> list[dict]:
     documents = context.service.documents
     store = context.service.imports.store
     person = str(context.scope.actor_id or context.scope.person_id)
     business = str(context.scope.owner.space_id)
     if isinstance(store, GrantImportStore):
-        with transaction(store.authority, store.context) as tx:
+        # Marking a receipt seen writes; the list alone only reads.
+        opened = transaction if acknowledge_id else reading
+        with opened(store.authority, store.context) as tx:
             ids = [UUID(view["id"]) for view in views]
             rows = tx.rows(
                 "select d.connection_id,d.draft,r.completion_cursor from public.financial_document_extractions d"
@@ -54,7 +58,7 @@ def project(
             )
             from argus.api.business_drafts import draft_overlay, linked_drafts
 
-            drafts = linked_drafts(tx, [view["id"] for view in views])
+            drafts = linked_drafts(tx, [view["id"] for view in views], intake)
             views = [
                 draft_overlay(view, drafts.get(view["id"], []))
                 for view in views
@@ -156,7 +160,7 @@ def inbox(
     if isinstance(store, GrantImportStore):
         from argus.domain.business.actions.captures import awaiting_notes, deleted_notes
 
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             notes, accepting_notes = awaiting_notes(tx)
             eliminated_notes = deleted_notes(tx)
         from argus.domain.business.bank.service import bank_matching_on
@@ -201,7 +205,7 @@ def unreviewed_days(
     if isinstance(store, GrantImportStore):
         from argus.domain.business.actions.captures import awaiting_note_arrivals
 
-        with transaction(store.authority, store.context) as tx:
+        with reading(store.authority, store.context) as tx:
             days += [
                 (draft_close_day(None, at), currency or None)
                 for at, currency in awaiting_note_arrivals(tx)

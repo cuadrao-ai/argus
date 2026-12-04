@@ -8,6 +8,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2] / "tests/document_extraction_fixtures"
+DISCOUNT_ROOT = Path(__file__).resolve().parents[2] / "tests/fixtures/receipt-discount"
+LINES_ROOT = Path(__file__).resolve().parents[2] / "tests/fixtures/receipt-lines"
 
 
 def write_pdf(path: Path, pages: list[list[str]]) -> None:
@@ -53,6 +55,37 @@ def write_pdf(path: Path, pages: list[list[str]]) -> None:
     path.write_bytes(output)
 
 
+def render_lines(lines: list[str]) -> Image.Image:
+    image = Image.new("RGB", (1100, 700), (244, 241, 233))
+    # Embedded bitmap glyphs avoid host FreeType rasterization differences.
+    font = ImageFont.load_default_imagefont()
+    for index, line in enumerate(lines):
+        bounds = font.getbbox(line)
+        glyphs = Image.new("L", (bounds[2], bounds[3]))
+        ImageDraw.Draw(glyphs).text((0, 0), line, fill=255, font=font)
+        glyphs = glyphs.resize(
+            (glyphs.width * 3, glyphs.height * 3), Image.Resampling.NEAREST
+        )
+        image.paste((40, 40, 40), (35, 35 + index * 65), glyphs)
+    return image
+
+
+def generate_rendered(root: Path, output: Path) -> None:
+    """Render the one-page receipts ``root`` lists in its synthetic source."""
+
+    output.mkdir(parents=True, exist_ok=True)
+    for sample in json.loads((root / "synthetic-source.json").read_text()):
+        render_lines(sample["pages"][0]).save(output / sample["file"])
+
+
+def generate_discount(output: Path) -> None:
+    generate_rendered(DISCOUNT_ROOT, output)
+
+
+def generate_lines(output: Path) -> None:
+    generate_rendered(LINES_ROOT, output)
+
+
 def generate(output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     specification = json.loads((ROOT / "synthetic-source.json").read_text())
@@ -61,20 +94,9 @@ def generate(output: Path) -> None:
         if path.suffix == ".pdf":
             write_pdf(path, sample["pages"])
         else:
-            image = Image.new("RGB", (1100, 700), (244, 241, 233))
-            draw = ImageDraw.Draw(image)
-            # Embedded bitmap glyphs avoid host FreeType rasterization differences.
-            font = ImageFont.load_default_imagefont()
-            for index, line in enumerate(sample["pages"][0]):
-                bounds = font.getbbox(line)
-                glyphs = Image.new("L", (bounds[2], bounds[3]))
-                ImageDraw.Draw(glyphs).text((0, 0), line, fill=255, font=font)
-                glyphs = glyphs.resize(
-                    (glyphs.width * 3, glyphs.height * 3), Image.Resampling.NEAREST
-                )
-                image.paste((40, 40, 40), (35, 35 + index * 65), glyphs)
+            image = render_lines(sample["pages"][0])
             if sample["id"] == "unreadable":
-                draw.rectangle((30, 155, 1060, 640), fill=(80, 80, 80))
+                ImageDraw.Draw(image).rectangle((30, 155, 1060, 640), fill=(80, 80, 80))
             image.save(path)
     manifest_path = ROOT / "manifest.json"
     if manifest_path.exists() and output == ROOT:
@@ -95,4 +117,20 @@ def generate(output: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT)
-    generate(parser.parse_args().output)
+    parser.add_argument(
+        "--discount",
+        action="store_true",
+        help="Render the discount receipts for the live measurement instead.",
+    )
+    parser.add_argument(
+        "--lines",
+        action="store_true",
+        help="Render the goods-and-services receipts for the live measurement instead.",
+    )
+    args = parser.parse_args()
+    if args.discount:
+        generate_discount(args.output if args.output != ROOT else DISCOUNT_ROOT)
+    elif args.lines:
+        generate_lines(args.output if args.output != ROOT else LINES_ROOT)
+    else:
+        generate(args.output)

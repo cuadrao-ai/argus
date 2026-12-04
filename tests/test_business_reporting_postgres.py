@@ -606,7 +606,9 @@ def test_registros_judges_the_invoice_date_by_the_dominican_day(actions, monkeyp
     for day, ncf in (("2026-09-03", "B0100000031"), ("2026-09-04", "B0100000032")):
         draft, version = captured(service, context, ncf, funding, occurred_on=day)
         view = approved(service, context, draft, version)
-        outcome = declared(service, context, draft, view.version, category="02")
+        outcome = declared(
+            service, context, draft, view.version, category="02", services_amount="1000.00"
+        )
         assert outcome.outcome == "applied", outcome
         drafts[str(draft)] = day
     # 8:30 pm in Santo Domingo on the 3rd; the UTC date is already the 4th.
@@ -648,9 +650,9 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
         service, context, "B0100000031", account_funding(cash_account(service, context))
     )
     view = approved(service, context, complete, version)
-    assert declared(service, context, complete, view.version, category="02").outcome == (
-        "applied"
-    )
+    assert declared(
+        service, context, complete, view.version, category="02", services_amount="1000.00"
+    ).outcome == "applied"
     missing_ncf, _ = record_expense(service, context, owner_funds=True)
     shared.ready(service, context)
 

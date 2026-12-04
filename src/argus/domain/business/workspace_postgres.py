@@ -153,48 +153,66 @@ def save_workspace(
     key: str,
     objects: ProfileImageObjects | None = None,
 ) -> WorkspaceSnapshot:
+    """Save in one transaction; a chosen picture renders between two of them.
+
+    The render waits for a conversion slot and reads and writes storage, so no
+    connection is held for it. Every check then runs again where the save is
+    stored, since the Business may have changed meanwhile.
+    """
     payload = {"space_id": space_id, **command_payload(command)}
-    with pool.connection() as db, db.transaction():
-        _actor(db, actor_id)
-        require_manager(db, space_id, actor_id)
-        current = _read(db, actor_id, space_id)
-        if _previous(db, actor_id, "save", key, payload) is not None:
-            return current
-        if current.revision != command.expected_revision:
-            raise WorkspaceError("business_workspace_stale")
-        location_fields = (
-            command.details
-            and {"province", "municipality"} & command.details.model_fields_set
-        )
-        directory = (
-            read_locations(db) if current.country == "DO" and location_fields else None
-        )
-        details = merge_workspace_details(current.details, command, directory)
-        name = command.name or current.name
-        appearance = current.appearance
-        if "appearance" in command.model_fields_set:
-            appearance = command.appearance or DefaultAppearance()
-            if isinstance(appearance, ImageAppearance):
-                asset = _asset(db, space_id, appearance.asset_id)
-                if objects is None:
-                    raise ProfileImageStorageUnavailable("objects_unavailable")
-                render(objects, asset, appearance.crop)
-        if (
-            name != current.name
-            or details != current.details
-            or appearance != current.appearance
-        ):
-            db.execute(
-                "update public.spaces set name=%s,business_provided_details=%s,business_appearance=%s where id=%s",
-                (
-                    name,
-                    Jsonb(details.model_dump()),
-                    Jsonb(appearance.model_dump(mode="json")),
-                    space_id,
-                ),
+
+    def save(rendered: WorkspaceAsset | None) -> WorkspaceSnapshot | WorkspaceAsset:
+        """Save, or name the picture to render first with no connection held."""
+        with pool.connection() as db, db.transaction():
+            _actor(db, actor_id)
+            require_manager(db, space_id, actor_id)
+            current = _read(db, actor_id, space_id)
+            if _previous(db, actor_id, "save", key, payload) is not None:
+                return current
+            if current.revision != command.expected_revision:
+                raise WorkspaceError("business_workspace_stale")
+            location_fields = (
+                command.details
+                and {"province", "municipality"} & command.details.model_fields_set
             )
-        _remember(db, actor_id, "save", key, payload, space_id)
-        return _read(db, actor_id, space_id)
+            directory = (
+                read_locations(db)
+                if current.country == "DO" and location_fields
+                else None
+            )
+            details = merge_workspace_details(current.details, command, directory)
+            name = command.name or current.name
+            appearance = current.appearance
+            if "appearance" in command.model_fields_set:
+                appearance = command.appearance or DefaultAppearance()
+                if isinstance(appearance, ImageAppearance):
+                    asset = _asset(db, space_id, appearance.asset_id)
+                    if objects is None:
+                        raise ProfileImageStorageUnavailable("objects_unavailable")
+                    if asset != rendered:
+                        return asset
+            if (
+                name != current.name
+                or details != current.details
+                or appearance != current.appearance
+            ):
+                db.execute(
+                    "update public.spaces set name=%s,business_provided_details=%s,business_appearance=%s where id=%s",
+                    (
+                        name,
+                        Jsonb(details.model_dump()),
+                        Jsonb(appearance.model_dump(mode="json")),
+                        space_id,
+                    ),
+                )
+            _remember(db, actor_id, "save", key, payload, space_id)
+            return _read(db, actor_id, space_id)
+
+    outcome = save(None)
+    while isinstance(outcome, WorkspaceAsset):
+        render(objects, outcome, command.appearance.crop)
+        outcome = save(outcome)
+    return outcome
 
 
 def _asset(db: Connection, space_id: str, asset_id: str) -> WorkspaceAsset:
@@ -224,12 +242,20 @@ def upload_workspace_image(
     key: str,
     objects: ProfileImageObjects,
 ) -> WorkspaceAsset:
+    """Refuse a non-manager, convert with no connection held, then store.
+
+    Access is checked again where the picture is stored: a conversion can
+    outlast the person's role.
+    """
     with pool.connection() as db, db.transaction():
         _actor(db, actor_id)
         require_manager(db, space_id, actor_id)
-        stored, width, height = normalized_source(content, media_type)
-        digest = hashlib.sha256(stored).hexdigest()
-        payload = {"space_id": space_id, "sha256": digest}
+    stored, width, height = normalized_source(content, media_type)
+    digest = hashlib.sha256(stored).hexdigest()
+    payload = {"space_id": space_id, "sha256": digest}
+    with pool.connection() as db, db.transaction():
+        _actor(db, actor_id)
+        require_manager(db, space_id, actor_id)
         previous = _previous(db, actor_id, "upload", key, payload)
         row = db.execute(
             "select id::text from argus_private.business_workspace_assets where space_id=%s and sha256=%s",

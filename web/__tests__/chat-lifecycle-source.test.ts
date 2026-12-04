@@ -193,26 +193,6 @@ describe("chat archive/delete lifecycle source contract", () => {
     expect(deleted).toContain("onRestored?.()");
   });
 
-  test("persisted result cards are validated before structured hydration", () => {
-    const projection = readFileSync(
-      join(root, "components/chat/chat-message-projection.ts"),
-      "utf-8",
-    );
-    const hydration = readFileSync(join(root, "lib/chat-message-hydration.ts"), "utf-8");
-    const hydrateStart = projection.indexOf(
-      "export function hydrateMessagesFromApi(",
-    );
-    const hydrateBlock = projection.slice(hydrateStart);
-
-    expect(hydration).toContain("export function isHydratableResultCard(");
-    expect(hydrateBlock).toContain(
-      "isHydratableResultCard(metadata.result_card)",
-    );
-    expect(hydrateBlock).not.toContain(
-      "metadata.result_card &&\n        Array.isArray(metadata.result_card.rows)",
-    );
-  });
-
   test("header delete requires a selected chat and confirmation", () => {
     const chat = readFileSync(join(root, "components/chat/ChatInterface.tsx"), "utf-8");
     const shortcuts = readFileSync(join(root, "lib/keyboard-shortcuts.ts"), "utf-8");
@@ -384,42 +364,14 @@ describe("chat archive/delete lifecycle source contract", () => {
       join(root, "components/chat/ChatMessage.tsx"),
       "utf-8",
     );
-    const card = readFileSync(
-      join(root, "components/chat/StrategyResultCard.tsx"),
-      "utf-8",
-    );
     const cache = readFileSync(
       join(root, "lib/chat-transcript-session-cache.ts"),
       "utf-8",
     );
-    // The shared affordance calls onSaved only after the durable write
-    // succeeded, so the card's callback is the success slice.
-    const decisionSuccessStart = card.indexOf(
-      "onSaved: async (decision) => {",
-    );
-    const decisionSuccessEnd = card.indexOf(
-      "if (!memoryProposalEnabled) return;",
-      decisionSuccessStart,
-    );
-    const decisionSuccess = card.slice(
-      decisionSuccessStart,
-      decisionSuccessEnd,
-    );
-    expect(decisionSuccessStart).toBeGreaterThan(-1);
-    expect(decisionSuccessEnd).toBeGreaterThan(decisionSuccessStart);
-    expect(decisionSuccess).toContain(
-      "setSavedDecisionState(decision.decision_state)",
-    );
-    expect(decisionSuccess).toContain(
-      "onDecisionSaved?.(decision.decision_state)",
-    );
-    expect(decisionSuccess.indexOf("setSavedDecisionState")).toBeLessThan(
-      decisionSuccess.indexOf("onDecisionSaved?.("),
-    );
     expect(message).toContain(
       "onDecisionSaved?: (decisionState: DecisionState) => void",
     );
-    expect(message).toContain("onDecisionSaved={onDecisionSaved}");
+    expect(message).toContain("onDecisionSaved?.(decision.decision_state)");
     expect(chat).toContain("onDecisionSaved={(decisionState) =>");
     expect(chat).toContain(
       'invalidateTranscriptForMutation(conversationId, "durable_result_action")',

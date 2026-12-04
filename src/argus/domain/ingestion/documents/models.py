@@ -101,6 +101,18 @@ class ReceiptItem(_Frozen):
         "absent, unreadable or conflicting; never infer or adjust it to balance a receipt.",
     )
     suggested_category: str | None = Field(default=None, max_length=120)
+    kind: Literal["good", "service"] | None = Field(
+        default=None,
+        description="Unverified kind of the printed line: good for a physical product, "
+        "service for work, labor, a fee or a rental. Null if the line's own words do "
+        "not make it clear; never guess it from the merchant or the other lines.",
+    )
+    itbis_rate: Literal["18", "16", "exento"] | None = Field(
+        default=None,
+        description="Rate of ITBIS the printed line states, unverified: 18, 16 or exento. Read it "
+        "only when the line prints its rate or its ITBIS, or is marked exempt (E, "
+        "Exento). Null otherwise; never guess it or work it out from the receipt's totals.",
+    )
 
 
 class ReceiptDetails(_Frozen):
@@ -126,6 +138,13 @@ class ReceiptDetails(_Frozen):
     estimated_tax: str | None = Field(default=None, max_length=80)
     service: str | None = Field(default=None, max_length=80)
     tip: str | None = Field(default=None, max_length=80)
+    discount: str | None = Field(
+        default=None,
+        max_length=80,
+        description="Unverified discount amount printed on the receipt, next to a "
+        'Descuento or Discount label, as positive decimal text. Null if no discount is '
+        "printed or it is unreadable. Never calculate it from items, a subtotal or a total.",
+    )
     total: str | None = Field(default=None, max_length=80)
     rnc: str | None = Field(
         default=None,
@@ -181,6 +200,13 @@ class ReceiptDetails(_Frozen):
         description="DGII expense type code, only when the receipt alone makes it "
         f"obvious for nearly any buyer: {_code_list(EXPENSE_TYPES)}. Null in every "
         "other case; never a guess.",
+    )
+    receipt_kind: Literal["goods", "services", "mixed", "unknown"] = Field(
+        default="unknown",
+        description="Unverified kind of the whole purchase, judged from the store and any "
+        "visible lines: goods when it sells physical products, services when it bills "
+        "work, a fee, a rental or a utility, mixed when it bills both. unknown when "
+        "neither the store nor the lines make it clear; never guess.",
     )
 
     @field_validator("currency", mode="before")

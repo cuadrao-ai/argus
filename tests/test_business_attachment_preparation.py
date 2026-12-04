@@ -239,6 +239,24 @@ def test_existing_receipt_facts_are_never_silently_replaced(
         )
 
 
+def test_a_second_read_of_the_lines_keeps_the_first_and_asks_no_review():
+    from argus.domain.business.actions.mutations import _retain_or_fill
+
+    def lines(amount: str) -> dict:
+        return {
+            "state": "known",
+            "value": [{"kind": "service", "amount": amount, "itbis_rate": None}],
+            "origin": "extracted",
+            "source_ids": [str(uuid4())],
+            "verified": False,
+        }
+
+    first, second = lines("300"), lines("310")
+    assert _retain_or_fill(first, second, first_kept=True) == first
+    with pytest.raises(ActionError, match="receipt_requires_review"):
+        _retain_or_fill(first, second)
+
+
 @pytest.mark.parametrize("origin", ["owner_stated", "member_set", "matched"])
 def test_explicit_uncertainty_survives_a_known_extraction(origin):
     from argus.domain.business.actions.mutations import _retain_or_fill

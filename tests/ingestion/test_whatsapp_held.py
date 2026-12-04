@@ -258,7 +258,7 @@ async def test_partial_erasure_cannot_assign_and_retry_finishes(rig, monkeypatch
 def test_intake_off_expiry_issues_no_query(monkeypatch):
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
     pool = Mock()
-    HeldFileExpiry(pool, Mock()).tick()
+    HeldFileExpiry(pool, Mock()).run(datetime.now(timezone.utc))
     pool.connection.assert_not_called()
 
 
@@ -299,9 +299,11 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
     clock, pool = Clock(monkeypatch), EmptyPool()
     handlers = {}
     monkeypatch.setattr(clock.loop, "add_signal_handler", handlers.__setitem__)
-    monkeypatch.setattr(document_worker, "require_database_url", lambda: "fake")
     monkeypatch.setattr(
-        document_worker, "ConnectionPool", lambda *a, **k: nullcontext(pool)
+        document_worker, "require_database_url", lambda: "postgresql://synthetic.invalid/fake"
+    )
+    monkeypatch.setattr(
+        document_worker, "TimedConnectionPool", lambda *a, **k: nullcontext(pool)
     )
     monkeypatch.setattr(document_worker, "storage_source_objects", InMemorySourceObjects)
     monkeypatch.setattr(document_job, "_clock", clock.now)
@@ -309,7 +311,7 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
         monkeypatch.setattr(
             document_worker,
             "HeldFileExpiry",
-            lambda *a, **k: SimpleNamespace(tick=lambda: None),
+            lambda *a, **k: SimpleNamespace(run=lambda now: {}),
         )
         from argus.domain.business.read_budget import READ_BUDGET_REFUSALS
 

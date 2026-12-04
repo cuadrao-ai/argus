@@ -15,7 +15,7 @@ from argus.domain.business.actions.duplicate_comparison import (
     duplicate_revisions,
 )
 from argus.domain.business.actions.facts import facts_of
-from argus.domain.business.actions.fiscal import last_choice, repeated_comprobantes
+from argus.domain.business.actions.fiscal import last_choices, repeated_comprobantes
 from argus.domain.business.actions.marks import draft_marks, fiscal_inclusion_available
 from argus.domain.business.actions.refunds import refund_candidates
 from argus.domain.business.amount_inheritance import (
@@ -57,6 +57,7 @@ from argus.domain.business.contracts.dgii import (
     DeclarationSuggestions,
     DgiiDeclaration,
     PurchaseDeclaration,
+    SuggestedAnswer,
     SuggestedField,
     SuggestionSource,
 )
@@ -97,10 +98,12 @@ from argus.domain.business.people import (
     people,
 )
 from argus.domain.business.purchase_review import (
+    AMOUNT_SIDES,
     blank_answer,
     declaration_from_facts,
     net_amount,
     paying_account_type,
+    read_side,
     sale_payment,
     states_declaration,
     takes_payment_split,
@@ -401,7 +404,7 @@ def linked_original(
 
     if links_of(state) is APPROVED:
         return APPROVED
-    return LinkedSources(original_ncf=original_ncf(facts, declaration, _approved_facts(tx)))
+    return replace(links_of(state), original_ncf=original_ncf(facts, declaration, _approved_facts(tx)))
 
 
 def review_sources(
@@ -445,11 +448,16 @@ def review_sources(
     if shown is None:
         shown = offered_suggestions(tx, draft_id, stored) if offers else DeclarationSuggestions()
     elif any(
-        getattr(shown, field) is not None and not (offers and blank_answer(purchase, field))
+        getattr(shown, field) is not None and not (offers and _takes_suggestion(purchase, field))
         for field in get_args(SuggestedField)
     ):
         raise ActionError("invalid_input", "suggestion_stale")
-    return LinkedSources(shown, original_ncf(facts, stored, _approved_facts(tx)), built=built)
+    return replace(
+        links_of(state),
+        suggestions=shown,
+        original_ncf=original_ncf(facts, stored, _approved_facts(tx)),
+        built=built,
+    )
 
 
 def shown_bill_mark(resolution: BusinessResolution) -> str | None:
@@ -465,12 +473,22 @@ def shown_bill_mark(resolution: BusinessResolution) -> str | None:
 _SUGGESTION_SOURCES: dict[SuggestedField, tuple[SuggestionSource, ...]] = {
     "payment_method": ("receipt", "last_choice"),
     "category": ("last_choice", "reading"),
+    "amount_side": ("last_choice", "reading"),
 }
 #: The read's own name for each answer.
 _READ_FIELD: dict[SuggestedField, str] = {
     "payment_method": "payment_form",
     "category": "expense_type",
+    "amount_side": "receipt_kind",
 }
+
+
+def _takes_suggestion(purchase: PurchaseDeclaration | None, field: SuggestedField) -> bool:
+    """Whether the draft takes a suggestion for ``field``: its answer is
+    blank. The side always does, since a typed amount holds its own side
+    apart from the suggested one."""
+
+    return field == "amount_side" or blank_answer(purchase, field)
 
 
 def best_suggestion(
@@ -517,7 +535,8 @@ def _read_answers(tx: ActionTransaction, draft_id: UUID) -> Mapping[str, str | N
     read = newest_read(tx, draft_id, with_receipt=True)
     if read is None:
         return {}
-    return {field: read[1]["receipt"].get(name) for field, name in _READ_FIELD.items()}
+    answers = {field: read[1]["receipt"].get(name) for field, name in _READ_FIELD.items()}
+    return {**answers, "amount_side": read_side(answers["amount_side"])}
 
 
 def offered_suggestions(
@@ -529,14 +548,13 @@ def offered_suggestions(
 
     purchase = declaration if isinstance(declaration, PurchaseDeclaration) else None
     blank: tuple[SuggestedField, ...] = tuple(
-        field for field in get_args(SuggestedField) if blank_answer(purchase, field)
+        field for field in get_args(SuggestedField) if _takes_suggestion(purchase, field)
     )
-    read = _read_answers(tx, draft_id) if blank else {}
+    read = _read_answers(tx, draft_id)
+    remembered = last_choices(tx, draft_id, blank)
     return DeclarationSuggestions.model_validate(
         {
-            field: best_suggestion(
-                field, read.get(field), lambda field=field: last_choice(tx, draft_id, field)
-            )
+            field: best_suggestion(field, read.get(field), lambda field=field: remembered.get(field))
             for field in blank
         }
     )
@@ -556,13 +574,22 @@ def log_changed_suggestions(
     before = stored if isinstance(stored, PurchaseDeclaration) else None
     answered = {
         field: answer
-        for field in get_args(SuggestedField)
+        for field in get_args(SuggestedAnswer)
         if (answer := getattr(declared, field)) is not None
         and answer != getattr(before, field, None)
     }
-    if not answered:
+    typed = [
+        side
+        for side in AMOUNT_SIDES
+        if (amount := getattr(declared, side)) is not None
+        and amount != getattr(before, side, None)
+    ]
+    if not answered and not typed:
         return
     offered = offered_suggestions(tx, draft_id, before)
+    side = offered.amount_side
+    if typed and side is not None and typed != [f"{side.value}_amount"]:
+        logger.info("business_suggestion_changed field=amount_side source={}", side.source)
     for field, answer in answered.items():
         shown = getattr(offered, field)
         if shown is not None:
@@ -581,7 +608,7 @@ def _editable_fields(
     facts: BusinessFacts,
 ) -> tuple[EditableField, ...]:
     fields: tuple[EditableField, ...] = (
-        "business_share", "receipt_state", "rnc", "itbis", "net_amount", "legal_tip", "due_on"
+        "business_share", "receipt_state", "rnc", "itbis", "net_amount", "legal_tip", "discount", "due_on"
     )
     if event.state == "open" or (
         isinstance(resolution.dgii, PurchaseDeclaration)

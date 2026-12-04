@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createInstance } from "i18next";
-import { readFileSync } from "node:fs";
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
 import { resultReadoutFacts } from "../lib/result-readout-facts";
 import { resultBreakdownText, resultQuickTakeText } from "../lib/result-readout-display";
-import { resultCardFromRun } from "../lib/argus-api";
-import { resultCardViewModel } from "../lib/result-card-view-model";
-import { hydrateMessagesFromApi, messageStreamPresentation } from "../components/chat/chat-message-projection";
-import type { BacktestRun } from "../lib/argus-api";
-import { resultCardPlaygroundFixtures } from "../lib/result-card-playground-fixtures";
+import { hydrateMessagesFromApi } from "../components/chat/chat-message-projection";
 
 const originalProse = "PRIVATE ENGLISH PROSE MUST NEVER RENDER";
 const config = {
@@ -37,68 +32,6 @@ async function translator(language: string) {
 }
 
 describe("persisted result presentation (#531)", () => {
-  test.each(["en", "es-419"])("reads execution assumptions from the real persisted %s result shape", async (language) => {
-    const recorded = JSON.parse(readFileSync(new URL(
-      "../../docs/reports/evidence/411/browser/en-discovery-messages.json", import.meta.url,
-    ), "utf8"));
-    const result = hydrateMessagesFromApi(recorded.items).messages.find((message) => message.result)?.result;
-    expect(result).toBeDefined();
-    const t = await translator(language);
-    const view = resultCardViewModel(result!, { t, locale: language });
-    expect(view.evidence.details).toContainEqual({
-      label: t("chat.result_card.details.side"), value: t("chat.result_card.details.long_only"),
-    });
-    expect(view.evidence.details).toContainEqual({
-      label: t("chat.result_card.details.allocation"), value: t("chat.result_card.details.equal_weight"),
-    });
-  });
-
-  test.each(["en", "es-419"])("keeps typed execution assumptions in the %s card", async (language) => {
-    const t = await translator(language);
-    for (const costs of [undefined, bank.result_card.execution_costs]) {
-      const source = { ...bank, result_card: { assumptions: [originalProse], execution_costs: costs } };
-      const result = {
-        ...resultCardPlaygroundFixtures[0].result, assetClass: undefined, executionCosts: undefined,
-        symbols: bank.symbols, configSnapshot: config,
-        readoutFacts: resultReadoutFacts(source)!,
-      };
-      const view = resultCardViewModel(result, { t, locale: language });
-      expect(view.evidence.details).toContainEqual({
-        label: t("chat.result_card.details.side"), value: t("chat.result_card.details.long_only"),
-      });
-      expect(view.evidence.details).toContainEqual({
-        label: t("chat.result_card.details.allocation"), value: t("chat.result_card.details.equal_weight"),
-      });
-      expect(view.evidence.trustGroups.join(" · ")).toBe(costs
-        ? [t("chat.result_readout.historical_label"), t("chat.result_card.details.modeled_costs_value", {
-          fee: costs.fee_bps, slippage: costs.slippage_bps,
-        }), t("chat.result_readout.not_advice")].join(" · ")
-        : t("chat.result_trust_strip"));
-      expect(JSON.stringify(view)).not.toContain(originalProse);
-    }
-  });
-
-  test("never guesses side or allocation from retained prose or unknown typed values", async () => {
-    const t = await translator("es-419");
-    for (const configSnapshot of [{}, { side: "unknown", allocation_method: "unknown" }]) {
-      const view = resultCardViewModel({ ...resultCardPlaygroundFixtures[0].result, configSnapshot }, { t, locale: "es-419" });
-      expect(view.evidence.details.map((detail) => detail.label)).not.toContain(t("chat.result_card.details.side"));
-      expect(view.evidence.details.map((detail) => detail.label)).not.toContain(t("chat.result_card.details.allocation"));
-    }
-  });
-
-  test("incomplete modeled-cost evidence never claims no fees", async () => {
-    const t = await translator("es-419");
-    const result = {
-      ...resultCardPlaygroundFixtures[0].result, assetClass: undefined,
-      executionCosts: { fee_bps: bank.result_card.execution_costs.fee_bps },
-      readoutFacts: null,
-    };
-    expect(resultCardViewModel(result, { t, locale: "es-419" }).evidence.trustGroups).toEqual([
-      [t("chat.result_readout.historical_label"), t("chat.result_readout.not_advice")].join(" · "),
-    ]);
-  });
-
   test.each(["en", "es-419"])("voices the same typed DCA facts in %s", async (language) => {
     const t = await translator(language);
     const facts = resultReadoutFacts(bank);
@@ -151,16 +84,6 @@ describe("persisted result presentation (#531)", () => {
     expect(text).not.toContain(originalProse);
   });
 
-  test("legacy breakdown keeps its typed result facts after hydration", async () => {
-    const message = hydrateMessagesFromApi([{
-      id: "breakdown-language", conversation_id: "conversation-language", role: "assistant",
-      content: originalProse, created_at: "2025-12-31T17:00:00Z",
-      metadata: { chat_action: { type: "show_breakdown" }, result_fact_bank: bank },
-    }]).messages[0];
-    expect(message.content).toBeUndefined();
-    expect(message.recoveryDisplay).toEqual({ kind: "result_breakdown", facts: resultReadoutFacts(bank) });
-  });
-
   test.each([
     ["en", `The modeled fees were ${bank.result_card.execution_costs.fee_bps} bps.`],
     ["es-419", `Las comisiones modeladas fueron de ${bank.result_card.execution_costs.fee_bps} bps.`],
@@ -180,59 +103,5 @@ describe("persisted result presentation (#531)", () => {
     expect(message.content).toBe(answer);
     expect(message.contentPresentation).not.toBe("result_readout");
     expect(message.resultReadoutFacts).toBeUndefined();
-  });
-
-  test("a legacy result without card chrome renders the backend-classified typed facts", () => {
-    const message = hydrateMessagesFromApi([{
-      id: "result-no-card", conversation_id: "conversation-language", role: "assistant",
-      content: originalProse, created_at: "2025-12-31T17:00:00Z",
-      metadata: { result_fact_bank: bank, artifact_presentation_kind: "result" },
-    }]).messages[0];
-    expect(message.contentPresentation).toBe("result_readout");
-    expect(message.resultReadoutFacts).toEqual(resultReadoutFacts(bank));
-    expect(message.content).toBeUndefined();
-    expect(messageStreamPresentation([message], message, 0, false, false).isWorkingMessage).toBe(false);
-  });
-
-  test.each([null, undefined, "result"] as const)("uses the public presentation kind (%j), not an independent intent classifier", (kind) => {
-    const answer = "A voiced fact from the run.";
-    const message = hydrateMessagesFromApi([{
-      id: crypto.randomUUID(), conversation_id: crypto.randomUUID(), role: "assistant",
-      content: answer, created_at: new Date().toISOString(),
-      metadata: { result_fact_bank: bank, artifact_presentation_kind: kind },
-    }]).messages[0];
-    expect(message.contentPresentation).toBe(kind === "result" ? "result_readout" : undefined);
-    expect(message.content).toBe(kind === "result" ? undefined : answer);
-  });
-
-  test("live run and historical message carry the same language-neutral facts", async () => {
-    const card = {
-      title: originalProse, strategy_label: originalProse, status_label: originalProse,
-      date_range: { start: config.start_date, end: config.end_date, display: originalProse },
-      rows: [], assumptions: [originalProse], actions: [],
-      execution_costs: bank.result_card.execution_costs,
-    };
-    const run = { ...bank, id: "run-language", status: "completed", allocation_method: "equal_weight", conversation_result_card: card, created_at: "2025-12-31T17:00:00Z" } as BacktestRun;
-    const live = resultCardFromRun(run);
-    const historical = hydrateMessagesFromApi([{
-      id: "result-language", conversation_id: "conversation-language", role: "assistant",
-      content: originalProse, created_at: run.created_at,
-      metadata: { result_card: card, result_fact_bank: bank, result_run_id: run.id },
-    }]).messages[0];
-    expect(historical.result?.readoutFacts).toEqual(live.readoutFacts);
-    const view = resultCardViewModel(live, { t: await translator("es-419"), locale: "es-419" });
-    expect(JSON.stringify(view)).not.toContain(originalProse);
-  });
-
-  test("failed historical repair renders Spanish unavailable, never permanent working", async () => {
-    const message = hydrateMessagesFromApi([{
-      id: "missing-run", conversation_id: "conversation-language", role: "assistant",
-      content: "", created_at: "2025-12-31T17:00:00Z",
-      metadata: { conversation_mode: "result_review", result_run_id: "lost-run", result_fact_bank: {}, artifact_presentation_kind: "result" },
-    }]).messages[0];
-    const t = await translator("es-419");
-    expect(message.contentPresentation).toBe("result_readout");
-    expect(resultQuickTakeText(message.resultReadoutFacts, t, "es-419")).toBe(t("chat.result_readout.unavailable"));
-    expect(messageStreamPresentation([message], message, 0, false, false).isWorkingMessage).toBe(false);
   });
 });

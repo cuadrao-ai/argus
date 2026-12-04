@@ -7,6 +7,7 @@ import type { DgiiField, DgiiFields, PurchaseChoice, SuggestedField, SuggestionS
 import { quietButtonClass } from "./business-ui";
 import { DossierCard, DossierPickRow, DossierRow, DossierRows, type RowStatus } from "./dossier/DossierParts";
 import { recordForm } from "./dossier/fiscal-rows";
+import { dgiiOptionLabel } from "./receipt-fact-presentation";
 import type { SaleChoice } from "./receipt-fact-rows";
 
 type Choice = keyof PurchaseChoice;
@@ -38,13 +39,19 @@ function shownChoice({ dossier, fields, failed, readOnly }: ChoicesView, choice:
   return drawn ? { value: suggestion.value, source: suggestion.source, suggestion } : { value: "", source: null, suggestion: null };
 }
 
-/** The suggestions the rows show filled in: what the approve request carries so the approval saves them. */
+/**
+ * The suggestions on screen: what the approve request carries so the approval saves them.
+ * The rows show the two answers; Datos fiscales shows the suggested side as its amounts,
+ * with no list to load, so it goes whenever the server sent it.
+ */
 export function shownSuggestions(view: ChoicesView): ShownSuggestions | undefined {
-  const shown = CHOICES.flatMap((choice) => {
+  const shown: ShownSuggestions = Object.fromEntries(CHOICES.flatMap((choice) => {
     const { suggestion } = shownChoice(view, choice);
     return suggestion ? [[choice, suggestion] as const] : [];
-  });
-  return shown.length ? Object.fromEntries(shown) : undefined;
+  }));
+  const side = view.dossier.declaration_suggestions?.amount_side;
+  if (side) shown.amount_side = side;
+  return Object.keys(shown).length ? shown : undefined;
 }
 
 /** How one choice saves: absent for someone who cannot write the report's answers now. */
@@ -70,7 +77,7 @@ export default function ReceiptOwnerChoices({ dossier, fields, failed, readOnly 
   // The type names the report, not a declaration left from the other one.
   const form = recordForm(dossier);
   const sourceStatus = (from: SuggestionSource): RowStatus => ({ kind: from, text: t(`business.dossier.placeholder.suggestion_source.${from}`) });
-  const option = (field: string) => (code: string) => t(`business.dgii.option.${field}.${code}`, { defaultValue: code }) || code;
+  const option = (field: string) => (code: string) => dgiiOptionLabel(t, field, code);
   const purchase = (choice: Choice, label: string): Answer => {
     const { value, source } = shownChoice({ dossier, fields, failed, readOnly }, choice);
     return { row: choice, label, value, source, codes: catalogField(fields, choice)?.options ?? null, name: option(choice), suggested: dossier.declaration_suggestions?.[choice] };

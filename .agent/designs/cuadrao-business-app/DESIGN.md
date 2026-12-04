@@ -847,7 +847,7 @@ The panel shows one state at a time. All keys below are under
 | Setup needed | The icon, `intro_title` and `intro_body`. An info box with "Completa el RNC y activa la lectura automática en un negocio" (`setup_title`) and `setup_body`. A numbered list of two steps: "Agrega el RNC o la cédula" and "Activar lectura de documentos", the titles of the setup steps `fiscal_identity` and `receipt_reading` | Primary "Configurar negocio" (`business.switcher.settings`), which closes the panel and opens Negocio on Perfil |
 | Waiting | The code, as described below | "Cancelar" (`cancel`) |
 | Expired | A box with "El código venció" (`expired_title`) and `expired_body`. From the tablet stop up, the QR code faded under a clock. "Este mensaje ya no sirve." (`expired_message`) over the message, struck through, with no copy button | Primary "Obtener otro código" (`new_code`) and "Cancelar" |
-| Linked | A box with "Número vinculado" (`number`) and "Número que termina en {{last4}}" (`linked`). A note on document reading (`business.activity.all_channels`) | Secondary "Desvincular número" (`unlink`) |
+| Linked | A box with "Número vinculado" (`number`) and "Número que termina en {{last4}}" (`linked`) | Secondary "Desvincular número" (`unlink`) |
 
 **Setup needed.** The person has no Business that can receive. A Business can
 receive when the person has `prepare` in it, it has an RNC or a cédula, and
@@ -1021,6 +1021,9 @@ failed wins over saved.
 
 - The words are 14px, medium, with tabular digits. The ring and the check are
   `#2f5a49`, and `#8fcbb0` in dark.
+- Up to four files go up at once (`UPLOAD_LANES` in `receipt-upload-queue.ts`).
+  The first number is the first file not yet finished, so it never runs ahead
+  of what is done. The ring adds the sent part of every file in flight.
 - The total counts each file once, also after a retry. The saved count is
   documents, so the same bytes under two file names count once. The failed
   count is the files that failed plus the files the queue refused.
@@ -1931,11 +1934,28 @@ editable. An edit overrides the link and removes the icon. A field held apart
 shows a restore button in the status slot. Its tooltip is
 "Restaurar: " followed by the source value. Restore opens the row with the
 source value, and the check links the field again. Servicios and Bienes
-override and restore together.
+restore together. Typing one of them holds that one apart, and the other stays
+linked: it shows the rest of the net (Subtotal − Descuento, less the typed
+side) with the link icon and the tooltip "Sale de Montos". It is blank when
+the typed side is the whole net or more, so no amount is ever negative. Typing
+the other side too holds both apart. Servicios and Bienes start from what was
+bought, never from the Tipo de gasto: first the side the person last typed for
+that supplier, then the reader's kind of the receipt. Goods put the whole net
+in Bienes and services put it in Servicios, with the link icon and the tooltip
+"Sale del subtotal", or "Sale de Subtotal − Descuento" when the receipt has a
+discount. A receipt read as both goods and services starts from its own lines
+when those add up to the net or to the total, each side with the link icon and
+the tooltip "Sale de Montos". With no source, or lines that do not add up, both sides
+stay blank for the person to type one. An accepted record with both blank
+shows the existing reason "Falta el monto de servicios o bienes" wherever
+Registros and the record list what it still needs.
 
 **Calculated fields.** A calculated value shows ƒ in the status slot. The
 Subtotal in Montos shows it when the server calculated it from the Total. Its
-tooltip is "Calculado: Total − ITBIS". That row keeps its pencil, and a typed
+tooltip is "Calculado: Total − ITBIS", "Calculado: Total − ITBIS − propina"
+with a Propina legal, and "Calculado: Total − ITBIS + Descuento" or "Calculado:
+Total − ITBIS − propina + Descuento" with a Descuento: a calculated Subtotal
+adds the discount back. That row keeps its pencil, and a typed
 Subtotal replaces the calculation. A typed Subtotal shows the same restore
 button as a linked field held apart, with the same "Restaurar: " tooltip. The
 dossier has one restore control. In a purchase's Datos fiscales, Total
@@ -1954,9 +1974,17 @@ calculates them and no person may enter them. Their tooltips are
 - A sale shows Cliente in place of Emisor, and Reporte 607 in place of Reporte
   606: Tipo de ingreso and Forma de pago as pick rows. Forma de pago is one
   pick of the form the sale was paid in, never an amount for each form.
-- Montos: Subtotal, ITBIS, Propina legal when the receipt has one, and Total.
-  Amounts align right and carry no currency symbol. The currency is a picker in
-  the card heading, as its ISO code. The Total row carries the amounts check.
+- Montos: Subtotal, Descuento when the receipt has one, ITBIS, Propina legal
+  when the receipt has one, and Total. Descuento and Propina legal show only
+  when the reader read one or a person kept one: no empty row and no add
+  button. Descuento shows as a negative amount and is edited like Propina
+  legal. Amounts align right and carry no currency symbol. The currency is a
+  picker in the card heading, as its ISO code. The Total row carries the
+  amounts check: Subtotal − Descuento + ITBIS + Propina legal = Total, its
+  tooltip "Subtotal − Descuento + ITBIS = total" or "Subtotal − Descuento +
+  ITBIS + propina = total" with a Descuento. Monto facturado (Servicios or
+  Bienes) takes Subtotal − Descuento, its link tooltip "Sale de Subtotal −
+  Descuento"; Datos fiscales has no discount field.
 
 **Datos fiscales.** `FiscalDeclarationEditor.tsx` draws the declaration in
 cards, in the same row grid. `dossier/fiscal-rows.ts` owns which field goes in
@@ -2023,6 +2051,13 @@ the actions sit on the right.
   one primary Aceptar. ⌘↵, or Ctrl ↵ off Apple keyboards, runs the primary
   button. The verb is always "Aceptar", whatever the record is: an expense, an
   income or a refund.
+- "Aceptar y siguiente" opens the next waiting record at once and the approval
+  finishes behind it (#2676). Its row keeps the server's label until the
+  change check brings the answer. While the approval is out, that record takes
+  no accept and no edit. An approval the server did not record shows on the
+  open record with that record's name, its line
+  (`business.dossier.approval_failed`, or `business.dossier.outcome_unknown`)
+  and "Abrir registro" (`business.search.open_record`).
 - An accepted record has no accept button.
 - While a row holds an unsaved edit, the accept buttons are disabled and a
   line between Más and the buttons says which rows to save or cancel.
@@ -2144,6 +2179,8 @@ approved copy:
 ### Registros local preview: filters and table preferences
 
 In the development mock preview, phone Filters uses the full-height sheet: a group list opens one group editor, Back keeps the draft, Apply commits, and close/Escape discards. Navigation rows are buttons with chevrons; the desktop rail keeps tabs. Date format belongs in the input placeholder, with the message slot reserved for validation.
+
+Registros, Bandeja and Actividad share one Filtros frame (#2672): `FilterPanel` and `FilterFrame` in `web/components/business-app/foundation/FilterPanel.tsx` own the trigger, the desktop popover, the phone sheet, the section rail with icons and active dots, the section heading, the phone back button, and the footer with Limpiar filtros and Aplicar. Each screen gives only its sections, their content, its clear rule and its apply. No section has its own Limpiar, and Limpiar filtros is disabled when nothing is selected, on all three screens.
 
 Desktop preview table preferences are local memory only, including saved views. They do not invoke the production `/me` density persistence described above. The fixed Contraparte, Monto and Moneda columns are historical. The first shown column stays pinned. Columns can hide or move as long as each tab keeps one shown, as the [field dictionary](../../../docs/specs/field-dictionary.md#registros-columns) describes. Column movement preserves focus; Space grabs/drops, arrows move, and Escape cancels the grabbed order. A picked-up column has a full-row outline and tint plus a filled handle, in both themes. The instruction area keeps its height while showing pickup feedback. A visible drop marker shows the actual insertion edge. Changing columns or row height preserves the current page. Phone list composition does not change with desktop column preferences.
 

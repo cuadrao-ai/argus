@@ -291,7 +291,7 @@ def test_ready_for_the_606_follows_the_export_verdict(web) -> None:  # noqa: ANN
     from tests import test_business_approve_unpaid_postgres as unpaid
 
     _set_own_rnc(web)
-    draft, recorded = unpaid._recorded(web, "expense", "B0100000031")
+    draft, recorded = unpaid._recorded(web, "expense", "B0100000031", **unpaid.SIDE)
     activity = recorded["approval_result"]["activity_id"]
     unpaid._settle(web, activity, "pagado", "efectivo")
 

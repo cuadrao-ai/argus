@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useReducer, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useState, type ReactNode } from "react";
 import { AlertCircle, CircleAlert, Clock3, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
@@ -17,10 +17,13 @@ import { rebindAndPrepare } from "./receipt-rebind";
 import { useReceiptReadFollow } from "./receipt-read-follow";
 import type { DossierTab } from "./dossier-attention";
 import DossierDetails from "./dossier/DossierDetails";
-import DossierDocument from "./dossier/DossierDocument";
+import DossierDocument, { preloadImageViewer } from "./dossier/DossierDocument";
 import { DossierStatus } from "./dossier/DossierHeader";
 import { DossierBare } from "./dossier/DossierParts";
 import { useJumpRows } from "./dossier/jump-rows";
+import { rowRecord, useHeldRows } from "./dossier/held-rows";
+import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
+import { preloadReceiptPreview } from "./useReceiptSource";
 import ReceiptReviewFrame, { DossierLoading, useDossierTab } from "./ReceiptReviewFrame";
 import { RestoreDocumentButton, receiptDeleteTarget, useDocumentDelete } from "./DocumentDeleteControls";
 import { SURFACE_CARD } from "./foundation/surfaces";
@@ -31,6 +34,7 @@ import { useShownRecord } from "./useShownRecord";
 import type { BusinessExpenseDetail, ReceiptDetail } from "@/lib/business-api";
 import { useBusiness, type DossierDetailsCard } from "./BusinessWorkspace";
 import { useBusinessCache } from "./read-cache-context";
+import { useWorkspaceChangeCount, useWorkspaceChanged } from "./workspace-changes";
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, primaryButtonClass, quietButtonClass, secondaryButtonClass } from "./business-ui";
 import { expensePanel } from "./business-expense-target";
@@ -75,7 +79,9 @@ function LoadFailure({ reference, onRetry }: { reference: string; onRetry: () =>
 
 function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCard?: DossierDetailsCard }) {
   const { t } = useTranslation();
-  const { source, reload, openPanel, revision, panel, actions, chosen, records } = useBusiness();
+  const { source, openPanel, revision, panel, actions, chosen, records, userId } = useBusiness();
+  const changed = useWorkspaceChanged();
+  const recordChanged = useWorkspaceChangeCount("record");
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
   const receiptIds = reviewList?.receiptIds ?? [];
@@ -89,6 +95,14 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const [unprepared, setUnprepared] = useState(false);
   const tabs = useDossierTab(detailsCard);
   const jumpList = useJumpRows(receiptIds);
+  const acceptFailures = useAcceptFailureNotice(null);
+  // A prepared row opens its dossier straight from the list's own row: its draft, version and seen cursor are what the
+  // receipt read would only repeat. The row is the one held when the record opened; the dossier owns the record after.
+  const heldRows = useHeldRows();
+  const [openedRow] = useState(() => heldRows().get(receiptId));
+  const opened = rowRecord(openedRow);
+  const listed = useMemo(() => rowRecord(heldRows().get(receiptId)), [heldRows, receiptId]);
+  const direct = opened !== null && !unprepared;
   const canDelete = detail?.delete_available === true && chosen?.capabilities.includes("approve") === true && !!source.deleteDocument;
   const deletion = useDocumentDelete(canDelete && detail ? receiptDeleteTarget(detail, detail.bandeja_group?.label ? t(`business.bandeja.label.${detail.bandeja_group.label}`) : null, t("business.document_delete.unnamed")) : null, { initialPreview: origin?.confirmDelete === true });
   const retainReceipt = useCallback(() => setUnprepared(true), []);
@@ -116,7 +130,14 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       if (!readingNow(next)) setUnprepared(false);
     },
   });
+  // The original is asked for beside the dossier, not after it.
   useEffect(() => {
+    if (!direct || !openedRow) return;
+    preloadImageViewer();
+    void preloadReceiptPreview(source, userId, chosen, openedRow);
+  }, [direct, openedRow, source, userId, chosen]);
+  useEffect(() => {
+    if (direct) return;
     let cancelled = false;
     const controller = new AbortController();
     const read = begin();
@@ -133,11 +154,15 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       cancelled = true;
       controller.abort();
     };
-  }, [receiptId, source, revision, attempt, begin]);
+  }, [receiptId, source, revision, recordChanged, attempt, begin, direct]);
 
   const canPrepare = detail ? receiptReviewAccess(detail).canPrepare : false;
 
   const retry = () => { setView({ failure: null }); setAttempt((value) => value + 1); };
+  if (opened && direct) {
+    const record = listed?.draftId === opened.draftId ? listed : opened;
+    return <DossierReview tabs={tabs} detailsCard={detailsCard} draftId={opened.draftId} onUnprepared={retainReceipt} receipt={{ id: receiptId, activity: record.activity, draftVersion: record.version }} />;
+  }
   const openDraft = unprepared ? null : detail?.draft_id ?? null;
   // An open dossier stays mounted through a failed refetch: its rows hold what the person typed.
   if (failure !== null && !openDraft) {
@@ -194,6 +219,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       title={detail.title ?? t("business.document_delete.unnamed")}
       status={<DossierStatus label={detail.bandeja_group?.label} deleted={Boolean(detail.deleted)} />}
       place={place}
+      notices={acceptFailures}
       jump={place ? { title: origin?.list === "transactions" ? t("business.nav.transactions", "Transactions") : t("business.nav.inbox", "Inbox"), rows: jumpList.rows, onOpen: jumpList.load, onPick: busy ? () => {} : openReceipt } : null}
       tab={tabs.tab}
       onTab={tabs.setTab}
@@ -223,7 +249,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
       const next = await source.receipt(detail.id);
       if (read.lands()) setView({ landed: next });
       setUnprepared(false);
-      reload();
+      changed(["lists"]);
     } catch (error) {
       setProblem(
         (error as { code?: string }).code === "whatsapp_receipt_reading_off"
@@ -247,7 +273,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     try {
       await rebindAndPrepare(source, detail.id, (next) => { if (read.lands()) setView({ landed: next }); });
       setUnprepared(false);
-      reload();
+      changed(["lists"]);
     } catch {
       setProblem(t("business.review.rebind_failed", "We couldn't bind this receipt to your access. Check your permission and try again."));
     } finally {

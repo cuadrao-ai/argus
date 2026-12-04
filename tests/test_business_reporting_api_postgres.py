@@ -187,9 +187,9 @@ def test_dgii_export_formats_the_same_606_records_and_ignores_other_filters(
     funding = account_funding(cash_account(service, context))
     complete, version = captured(service, context, "B0100000031", funding)
     view = approved(service, context, complete, version)
-    assert declared(service, context, complete, view.version, category="02").outcome == (
-        "applied"
-    )
+    assert declared(
+        service, context, complete, view.version, category="02", services_amount="1000.00"
+    ).outcome == "applied"
     # With nothing pending the month prepares its 606; the file holds the same line.
     prepared, rows = handover_dgii(service, context, PERIOD)
     assert prepared["forms"]["606"]["status"] == "prepared_candidate"
@@ -635,7 +635,9 @@ def test_export_source_carries_rnc_registry_after_its_database_transaction(actio
         draft, version = captured(service, context, ncf, funding)
         view = approved(service, context, draft, version)
         assert (
-            declared(service, context, draft, view.version, category="02").outcome
+            declared(
+                service, context, draft, view.version, category="02", services_amount="1000.00"
+            ).outcome
             == "applied"
         )
     request = ReportRequestV2(filters={**PURCHASES, "period": SEPTEMBER})

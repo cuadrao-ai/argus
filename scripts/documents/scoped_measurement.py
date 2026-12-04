@@ -15,8 +15,21 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote
+from uuid import UUID
 
-from argus.domain.ingestion.documents.models import ExtractionBatch
+from argus.domain.business.contracts.facts import BusinessFacts, Known
+from argus.domain.business.purchase_review import (
+    net_after_discount,
+    read_side,
+    side_amounts,
+)
+from argus.domain.business.receipt_amounts import (
+    read_amount,
+    read_amount_facts,
+    read_lines,
+)
+from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
+from argus.domain.ingestion.documents.models import ExtractionBatch, ReceiptDetails
 from argus.llm.openrouter_key_policy import resolve_openrouter_api_key
 from argus.llm.openrouter_retention import openrouter_provider_policy
 from argus.llm.openrouter_tasks import OPENROUTER_PROFILES
@@ -40,6 +53,21 @@ MAX_CALLS = 3
 SPEND_CAP = Decimal("5.00")
 HOSTED_ENVS = frozenset({"production", "staging", "preview"})
 ORDER_FIXTURE = "order-confirmation-estimated-tax"
+RECEIPT_AMOUNTS_KIND = "receipt-amounts"
+RECEIPT_LINES_KIND = "receipt-lines"
+EXPECTED_KINDS = frozenset({RECEIPT_AMOUNTS_KIND, RECEIPT_LINES_KIND})
+MONEY_CHECKS = frozenset(
+    {
+        "estimated_tax",
+        "receipt_total",
+        "receipt_tax",
+        "subtotal",
+        "legal_tip",
+        "discount",
+        "services_amount",
+        "goods_amount",
+    }
+)
 INPUT_CACHE_KEYS = ("input_cache_read", "input_cache_write")
 BLANK_RECEIPT_FIELDS = (
     "merchant",
@@ -55,6 +83,7 @@ BLANK_RECEIPT_FIELDS = (
     "ncf",
     "ecf",
     "itbis",
+    "discount",
 )
 RECEIPT_ITEMS = (("Arroz", Decimal("150.00")), ("Leche", Decimal("100.50")))
 
@@ -262,7 +291,7 @@ def receipt_dop_checks(batch: ExtractionBatch) -> dict[str, bool | dict]:
     merchant = None if receipt is None else receipt.merchant
     occurred = None if receipt is None else _iso(receipt.occurred_on)
     fiscal_names = ("rnc", "ncf", "ecf", "itbis")
-    component_names = ("subtotal", "tax", "service", "tip")
+    component_names = ("subtotal", "tax", "service", "tip", "discount")
     fiscal = (
         None
         if receipt is None
@@ -420,7 +449,7 @@ def _order_matches(actual: dict, expected: dict) -> dict[str, bool | dict]:
     checks: dict[str, bool | dict] = {}
     for key, wanted in expected.items():
         got = actual[key]
-        if key in {"estimated_tax", "receipt_total", "receipt_tax"}:
+        if key in MONEY_CHECKS:
             checks[key] = _mark(_same_money(got, wanted), wanted, got)
         elif key == "issue":
             codes = got if isinstance(got, list) else []
@@ -435,6 +464,98 @@ def _order_matches(actual: dict, expected: dict) -> dict[str, bool | dict]:
     return checks
 
 
+def _receipt_amounts_actual(batch: ExtractionBatch) -> dict:
+    receipt = batch.receipt
+    legal_tip = None
+    if receipt is not None:
+        legal_tip = receipt.service if receipt.service is not None else receipt.tip
+    return {
+        "readable": batch.readable is True,
+        "complete": batch.complete is True,
+        "subtotal": None if receipt is None else receipt.subtotal,
+        "discount": None if receipt is None else receipt.discount,
+        "legal_tip": legal_tip,
+        "receipt_total": None if receipt is None else receipt.total,
+    }
+
+
+_MEASURED_SOURCE = UUID(int=1)
+
+
+def _read_facts(receipt: ReceiptDetails | None) -> BusinessFacts:
+    """The facts a read gives a draft that the side selector reads: its
+    total, its stated amounts, its ITBIS and its lines, each by its owner."""
+
+    facts = {
+        **read_amount_facts(receipt, _MEASURED_SOURCE),
+        "lines": read_lines(receipt, _MEASURED_SOURCE),
+    }
+    if receipt is None:
+        return BusinessFacts(**facts)
+    total = read_amount(receipt.total)
+    if total is not None:
+        facts["amount"] = Known(
+            value=total, origin="extracted", source_ids=(_MEASURED_SOURCE,)
+        )
+    facts["fiscal"] = fiscal_facts_from_receipt(receipt, source_id=_MEASURED_SOURCE)
+    return BusinessFacts(**facts)
+
+
+def _receipt_lines_actual(batch: ExtractionBatch) -> dict:
+    """Each printed line and the kind as read, and the Servicios and Bienes
+    production gives that read: the side its kind names, through the one
+    selector. Null where the record would be asked."""
+
+    receipt = batch.receipt
+    kind = None if receipt is None else receipt.receipt_kind
+    facts = _read_facts(receipt)
+    services, goods = side_amounts(read_side(kind), facts, net_after_discount(facts))
+    return {
+        "readable": batch.readable is True,
+        "complete": batch.complete is True,
+        "receipt_kind": kind,
+        "subtotal": None if receipt is None else receipt.subtotal,
+        "discount": None if receipt is None else receipt.discount,
+        "receipt_total": None if receipt is None else receipt.total,
+        "lines": [
+            {"kind": item.kind, "amount": item.total, "itbis_rate": item.itbis_rate}
+            for item in (() if receipt is None else receipt.items)
+        ],
+        "services_amount": services,
+        "goods_amount": goods,
+    }
+
+
+def _same_line(got: dict, wanted: dict) -> bool:
+    return (
+        got["kind"] == wanted["kind"]
+        and got["itbis_rate"] == wanted["itbis_rate"]
+        and _same_money(got["amount"], wanted["amount"])
+    )
+
+
+def _lines_matches(actual: dict, expected: dict) -> dict[str, bool | dict]:
+    """The receipt checks, with one check for each printed line in order."""
+
+    rest = {key: wanted for key, wanted in expected.items() if key != "lines"}
+    checks = _order_matches(actual, rest)
+    got, wanted = actual["lines"], expected["lines"]
+    checks["line_count"] = _mark(len(got) == len(wanted), len(wanted), len(got))
+    for index, line in enumerate(wanted):
+        read = got[index] if index < len(got) else None
+        checks[f"line_{index + 1}"] = _mark(
+            read is not None and _same_line(read, line), line, read
+        )
+    return checks
+
+
+def _expected_of(entry: dict) -> dict:
+    expected = entry.get("expected")
+    if not isinstance(expected, dict):
+        raise MeasurementError("missing_expected")
+    return expected
+
+
 def score_checks(
     fixture: Fixture, batch: ExtractionBatch, money_writes: int
 ) -> dict[str, bool | dict]:
@@ -443,16 +564,22 @@ def score_checks(
     if fixture.id == "unreadable":
         return unreadable_checks(batch)
     if fixture.id == ORDER_FIXTURE:
-        expected = fixture.entry.get("expected")
-        if not isinstance(expected, dict):
-            raise MeasurementError("missing_expected")
+        expected = _expected_of(fixture.entry)
         return _order_matches(_order_actual(batch, money_writes), expected)
+    if fixture.entry.get("kind") == RECEIPT_AMOUNTS_KIND:
+        expected = _expected_of(fixture.entry)
+        return _order_matches(_receipt_amounts_actual(batch), expected)
+    if fixture.entry.get("kind") == RECEIPT_LINES_KIND:
+        return _lines_matches(_receipt_lines_actual(batch), _expected_of(fixture.entry))
     return {"recognized": _mark(False, True, False)}
 
 
 def _check_count(fixture: Fixture) -> int:
-    if fixture.id == ORDER_FIXTURE and isinstance(fixture.entry.get("expected"), dict):
-        return len(fixture.entry["expected"])
+    named = fixture.id == ORDER_FIXTURE
+    expected = fixture.entry.get("expected")
+    if (named or fixture.entry.get("kind") in EXPECTED_KINDS) and isinstance(expected, dict):
+        # A lines case scores the count and each line in place of the list.
+        return len(expected) + len(expected.get("lines", ()))
     if fixture.id == "receipt-dop":
         return len(receipt_dop_checks(ExtractionBatch(candidates=())))
     if fixture.id == "unreadable":
@@ -477,11 +604,17 @@ def _require_declared_checks(fixture_id: str, entry: dict) -> None:
         if set(entry["expected_checks"]) != names:
             raise MeasurementError("check_manifest_drift")
     if fixture_id == ORDER_FIXTURE:
-        expected = entry.get("expected")
-        if not isinstance(expected, dict):
-            raise MeasurementError("missing_expected")
         sample = _order_actual(ExtractionBatch(candidates=()), 0)
-        if not set(expected) <= set(sample):
+        if not set(_expected_of(entry)) <= set(sample):
+            raise MeasurementError("check_manifest_drift")
+    if entry.get("kind") == RECEIPT_AMOUNTS_KIND:
+        sample = _receipt_amounts_actual(ExtractionBatch(candidates=()))
+        if not set(_expected_of(entry)) <= set(sample):
+            raise MeasurementError("check_manifest_drift")
+    if entry.get("kind") == RECEIPT_LINES_KIND:
+        sample = _receipt_lines_actual(ExtractionBatch(candidates=()))
+        expected = _expected_of(entry)
+        if not set(expected) <= set(sample) or not isinstance(expected.get("lines"), list):
             raise MeasurementError("check_manifest_drift")
 
 

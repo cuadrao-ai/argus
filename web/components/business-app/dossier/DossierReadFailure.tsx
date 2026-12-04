@@ -4,7 +4,7 @@ import { FileX2, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReceiptAttention } from "@/lib/business-api";
-import { dangerButtonClass } from "../business-ui";
+import { dangerButtonClass, dangerIconButtonClass } from "../business-ui";
 import { useRecordTray } from "../record-tray";
 import styles from "./dossier.module.css";
 
@@ -42,7 +42,7 @@ export function ReadStateDelete({ onClick, disabled }: { onClick: () => void; di
   const narrow = tray ? tray.narrow === true : true;
   const label = t("business.document_delete.menu");
   return <button type="button" title={narrow ? label : undefined} aria-label={label} disabled={disabled} onClick={onClick}
-    className={`${dangerButtonClass} ${narrow ? "w-11 px-0" : ""}`}>
+    className={narrow ? dangerIconButtonClass : dangerButtonClass}>
     <Trash2 size={16} aria-hidden="true" />{narrow ? null : label}
   </button>;
 }

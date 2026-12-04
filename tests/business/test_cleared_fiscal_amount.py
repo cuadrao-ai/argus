@@ -6,6 +6,7 @@ from argus.domain.business.amount_inheritance import (
     INHERITANCE,
     SOURCE_OWNED,
     inherit_amounts,
+    links_of,
 )
 from argus.domain.business.contracts.facts import Known
 from argus.domain.business.dgii_columns import COLUMNS
@@ -34,7 +35,7 @@ CASES = [
 
 
 def snapshot(form: str, cleared: str | None = None) -> FiscalRecord:
-    """A practice record paid at the purchase, with a legal tip, resolved the way the fiscal snapshot resolves it."""
+    """A practice record paid at the purchase, with a legal tip, resolved the way its approval saves it."""
 
     base = next(item for item in practice_records() if item.declaration.form == form)
     tip = Known(value="100", origin="member_set", source_ids=(UUID(int=1),))
@@ -50,7 +51,7 @@ def snapshot(form: str, cleared: str | None = None) -> FiscalRecord:
         base,
         amount=total,
         facts=facts,
-        declaration=inherit_amounts(facts, declaration, tuple(names)),
+        declaration=inherit_amounts(facts, declaration, tuple(names), links_of("accepting")),
         fiscal_overrides=tuple(names),
     )
 

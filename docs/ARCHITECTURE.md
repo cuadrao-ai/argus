@@ -342,18 +342,39 @@ the screens. No screen keeps its own copy of server data between visits.
   page, and the language where the answer depends on it.
 - **Clearing.** The cache keeps nothing once the browser session changes (sign
   out, another account). It empties when the workspace loses access to a
-  Business or shows a closed one. Every write ends in the workspace's `reload`,
-  which drops what every Business kept before the write, since a write can
-  finish after a switch. A write keeps its own answer after that drop.
+  Business or shows a closed one. A write ends in the workspace's `changed`,
+  which names what it changed (`lists`, `totals`, `record`, `notes` or `setup`,
+  `web/components/business-app/workspace-changes.ts`), so only the reads that
+  show those facts ask again (#2633). A change to the Business itself and a
+  retry after a failure end in `reload`, which reads the whole workspace again.
+  Both drop what every Business kept before the write, since a write can
+  finish after a switch. A write keeps its own answer after that drop. A saved
+  upload announces nothing; the upload queue announces `lists` and `setup` once
+  it drains.
 - **Freshness.** A screen shown again draws what it kept at once and asks the
   server again quietly; the answer replaces what it drew. The Bandeja follows
   the receipts change check instead: once a check has answered since its rows
   were read, and the list version it holds is still theirs, it is not read
-  again. A write made on kept data wins over a read that was already out.
-  Kept money and statuses are never final: the backend's answer replaces them,
+  again. A write that names `lists` runs that check at once and drops a check
+  that began before it; the check runs every 5 s while files upload, as while
+  a read runs (`useReceiptInboxRefresh.ts`). A write made on kept data wins
+  over a read that was already out. Kept money and statuses are never final: the backend's answer replaces them,
   and a failed answer shows the screen's usual failure.
 - **Off features.** A switched-off feature reads nothing and draws nothing it
   kept.
+- **The dossier works from the rows it holds (#2676).** A prepared Bandeja row
+  already names its draft, version and seen cursor (`bandeja_group`,
+  `activity`), so opening it reads the dossier and the preview together and no
+  record detail. A row being read, or with no draft, still opens through
+  `GET /business/receipts/{id}`. Once a record is on screen, the next and the
+  previous record's dossier go into this cache and their previews into
+  `web/lib/receipt-preview-cache.ts`, which keeps previews in memory for the
+  browser session, since a stored file never changes under its id. The jump
+  card lists the run from the rows the workspace holds. Aceptar y siguiente
+  opens the next waiting row at once and lets the approval finish in
+  `dossier/background-accepts.ts`; the rows keep the server's label until the
+  change check brings its answer, and an approval the server did not record is
+  named on the open record with a way back to it.
 
 # 6. Backend API Architecture
 
@@ -405,7 +426,7 @@ same steps and differ only in the door they pass.
    and none is cached, the token is refused with `401`. `SupabaseGateway.from_env`
    builds the verifier from `SUPABASE_URL` and logs the expected issuer at startup.
 2. **Account facts.** `read_account_facts` in `src/argus/api/request_identity.py`
-   reads every account fact in one statement on the warm history pool: the
+   reads every account fact in one statement on the warm identity pool: the
    `auth.users` row (email, metadata, anonymous, `deleted_at`, `banned_until`),
    a live `auth.sessions` row for the token's session and user (`not_after` not
    passed), an account placeholder, a deletion run in flight, the
@@ -465,7 +486,11 @@ the document worker takes it. The worker,
 `python -m workflows.document_worker` (`src/argus/domain/ingestion/documents/worker.py`),
 is the only reader, and it runs the sweep. The API records the read and never
 starts, imports or wakes a reader, so a burst of reads cannot hold up its
-health check.
+health check. A read is recorded only for a Business, or for a held WhatsApp
+file (`read_refusal` in `src/argus/domain/ingestion/documents/read_scope.py`,
+asked by every dispatch and by the sweep before a first attempt). Each is
+charged before the provider call: the Business read budget, or the held daily
+cap. No route saves a Personal document.
 
 **Year check.** The reader often writes the wrong year. An issue date is a year
 to check when the reader wrote it (origin `extracted`) and its year is not the
@@ -688,6 +713,25 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   A read with several takes logs one line for each, so the lines of one
   document add up to its cost. A call that timed out or got no answer reports
   no tokens and no cost, so those fields are empty.
+- **Upload to ready, per document (#2633).** The upload route logs one
+  `document_saved` line after its request line, with the same time split and
+  the document id: `duplicate=True` when the bytes were already saved (no new
+  read starts), and `queued=True` when its read is on its way once the
+  dispatch settled (a read that could not start goes back to saved and logs
+  `queued=False`). The worker logs one
+  `document_ready` line when a read can no longer continue on its own:
+  `outcome=read`, or `outcome=failed` with its `code`, the sweep's ends
+  included. A take the queue or the sweep takes again, and a read the budget
+  refused (`ReadResume` starts it again), log none yet. It carries the
+  `attempt` and four gaps in ms that add up to `saved_to_ready`:
+  `saved_to_pulled` (the queue, retry waits included),
+  `pulled_to_provider_start` (download and file preparation), `provider_ms`
+  (the read line's `duration_ms`) and `provider_end_to_ready` (the save).
+  "Saved" is the job's `asked_at` (the upload, for the read an upload starts)
+  and "pulled" its `dispatched_at`. A gap next to a step the read never
+  reached is empty. `scripts/ops/tap_to_ready_report.py` reads
+  `render logs -o json` on stdin and prints p50, p95 and max of each gap, the
+  upload and failure counts, and the batch time.
 - **Circuit breaker.** `breaker.py` owns the rules and
   `public.document_read_breaker` owns the state, one row. 5 failed provider
   calls inside `call_seconds` (3.5 minutes) stop all sends for 5 minutes. The
@@ -742,7 +786,8 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   next step belongs to the person, as the web design says. A second model is out
   of scope until it has its own receipt scorecard.
 - **Concurrency and budget unchanged.** The worker keeps 3 reads at a time
-  (`max_reads=3`), and uploads keep 3 in flight. A worker that pulls a read
+  (`max_reads=3`). Uploads have their own limits, in
+  `src/argus/domain/ingestion/documents/config.py`. A worker that pulls a read
   while the breaker is open puts it straight back in the queue, so the breaker
   sits in front of those shared read slots. An idle worker does not read the
   breaker.
@@ -776,7 +821,7 @@ The payload fields that the dossier screen reads:
 | `facts_editable` | Whether the caller may write to this record now: `prepare` on an open draft, `prepare` and `approve` on an accepted record. | `dossier` |
 | `editable_fields` | The fields the caller may change through review in the current state. Empty for a caller that is not a person. | `_editable_fields` in `actions/dossier.py` |
 | `declaration_editable`, `document_type_editable`, `payment_split_editable` | Whether the caller may write the 606 answers, the Compra or Venta type, and the 607 payment split. | `takes_purchase_declaration` and `takes_payment_split` in `purchase_review.py` |
-| `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given. | `review_sources` in `actions/dossier.py` |
+| `declaration_suggestions` | One suggestion, with its source, for each 606 answer the person has not given, and `amount_side`, the side Servicios and Bienes follow. | `review_sources` in `actions/dossier.py` |
 | `bandeja_group`, `listo_gaps`, `confirmable`, `missing`, `reasons` | The Bandeja label, ordered draft gaps and gaps a person may accept over. For accepted records, the dossier and Registros return the same ordered `missing` codes. Each code has a field and locale key in `reasons`. | `bandeja_group.RULE` and `listo_gaps`, `reporting_projection.readiness` through the reporting store, and `missing_reasons.REASONS` |
 | `review_flags`, `rnc_registry_status` | The checks on the amounts and numbers, and what the DGII register says of the RNC. | `review_flags.py`; `supplier_registry_read` in `actions/dossier.py` |
 | `amounts_check` | Whether Montos adds up: `adds_up`, `difference` with the amount left over, or `unchecked`. | `amounts_check` in `review_flags.py`, which the `amounts_mismatch` flag also reads |
@@ -792,6 +837,38 @@ route reads that same rule again inside its transaction. A linked value comes
 from `inheritance_state`, and the 606 and 607 export the saved declaration
 without recomputing a link. `dgii_calculated` and the 606 line both call
 `purchase_calculated`, so the two amounts match the line.
+
+Servicios and Bienes come from what was bought, never from the Tipo de gasto.
+Each fact has one owner:
+
+| Fact | Owner |
+| --- | --- |
+| The reader's kind of the receipt (`goods`, `services`, `mixed`, `unknown`) | `ReceiptDetails.receipt_kind` in the stored read |
+| The side a person last typed for a supplier | `last_choices` in `actions/fiscal.py`, from `fiscal_overrides` and the saved amounts |
+| The suggested side and its source order (`last_choice`, then `reading`) | `best_suggestion` and `_SUGGESTION_SOURCES` in `actions/dossier.py`, shown as `declaration_suggestions.amount_side` |
+| The side a record follows | `_followed_side` in `amount_inheritance.py`: the suggestion on an open review, the saved amounts from the approval on |
+| Servicios and Bienes for a side | `purchase_review.side_amounts` |
+| That a side is missing | `REQUIRED_ANSWERS` in `dgii_line.py` (`billed_amount_zero`) |
+
+Nothing suggested is saved on an open draft, so its stored declaration holds
+only typed sides and, beside one typed side, the rest of the net on the other.
+The approval saves the amounts its review showed, and a
+record follows the side of its saved amounts after that. `side_amounts` puts
+the whole net after discount on a `goods` or `services` side. For `mixed` it
+splits by the receipt's lines: `purchase_review.line_split` when they add up
+to the net, else `purchase_review.share_split` when they add up to the
+receipt's total, else nothing, which leaves both sides blank for a person.
+`line_split` reads `facts.lines`, which the handoff
+(`receipt_amounts.read_lines`, through `purchase_review.mixed_lines`) keeps
+only for a read where every line has a kind and an amount and both kinds are
+present. It accepts the lines only when their amounts before ITBIS add up to
+the net to the cent, as printed or, when every line states its rate, with the
+ITBIS taken out. The rate has no other use and the 606 gains no field. A read
+that fills an existing draft merges every fact `BusinessFacts` names, so a
+new read fact reaches that draft too. When a person holds one side apart with an
+amount, `inheritance_state` gives the other side
+`purchase_review.remaining_amount`: the net less the typed side, or blank
+when nothing is left.
 
 **The server enforces what it offers.** `editable_fields` and the `*_editable`
 flags describe what a write will accept. They are not the guard. Every write
@@ -815,7 +892,11 @@ A fiscal row has no pencil when `source_owned_fields` names it. NCF modificado
 shows when `note_kind` is set, and the refund question when it is `credit` on
 a purchase. The Total shows its check on `amounts_check.state` `adds_up`, and
 the difference on `difference`. The Subtotal shows ƒ while `net_amount.source`
-is `calculated`, and the way back to it once the source is `edited`. A
+is `calculated`, and the way back to it once the source is `edited`. Descuento
+shows between Subtotal and ITBIS only while `facts.discount` has a value, as a
+negative amount, and is edited like Propina legal. The server owns its math:
+`net_amount` adds it back to a calculated Subtotal, `amounts_check` subtracts it,
+and Monto facturado follows `net_after_discount`. A
 purchase's Datos fiscales shows Total facturado and ITBIS por adelantar from
 `dgii_calculated`, each with ƒ and no pencil. A sale, whose `dgii_calculated`
 is null, shows neither.
@@ -898,9 +979,24 @@ worker's sweep (`workflows/document_worker.py`) runs three WhatsApp passes.
 runs the pass that sends the one reply per forward, at most once a minute. It
 also cleans reply bookkeeping, at most once an hour. `HeldFileExpiry` in
 `src/argus/domain/ingestion/whatsapp/held.py` erases held files `PURGE_AFTER`
-after they arrived, at most once an hour. `ReadResume` in
+after they arrived. It runs in the worker's purge pass, at most once a day.
+`ReadResume` in
 `workflows/read_resume.py` also resumes held reads that the held read count
 refused, the next Santo Domingo day.
+
+**The document purges run in one pass, once a day.** `Purges` in
+`workflows/document_worker.py` is the only schedule they have. Each pass runs
+`DocumentExpiry` (documents 7 days in Eliminados and supporting files unlinked
+7 days ago) and `HeldFileExpiry` (held WhatsApp files nobody assigned in 7
+days). The cadence is the default of `purge_every_seconds` in
+`src/argus/domain/ingestion/documents/config.py` (86400 seconds). No hosted
+file declares it, and neither purge has an interval of its own. A purge that
+fails waits for the next pass. Each pass writes one `Purge pass` log line with
+the counts of both purges. The pace is held in the worker's memory, so a worker
+that restarts runs the pass again at start. The purges are idempotent. The
+closed-Business purge and the account deletion retries are not in this pass.
+An operator runs them by hand with `scripts/ops/scheduled_maintenance.py`
+(see PRIVATE_LAUNCH_RUNBOOK.md).
 
 **Off means gone.** `WhatsAppSettings` in
 `src/argus/domain/ingestion/whatsapp/config.py` owns the switch.
@@ -996,6 +1092,62 @@ Canonical state store.
 - Archived / deleted records
 - Feedback records
 
+### Database connections
+
+The API and the document worker are correct behind the Supabase pooler in
+transaction mode (port 6543) and in session mode (port 5432). The hosted
+`DATABASE_URL` is meant to name the transaction pooler
+(`scripts/ops/staging_env_manifest.json`); switching a service is a port
+change on `DATABASE_URL`, and so is switching it back. The pooler in
+transaction mode lends a server connection for one transaction and takes it
+back at commit, so the next transaction on the same client connection can run
+on another server connection.
+
+- **One owner of every number.** `src/argus/domain/connection_budget.py` holds
+  the pooler's server connection and client limits, the share kept for
+  session-mode tools, and each pool's size, warm minimum, borrow timeout,
+  lifetime and idle time. `budget_for` reads the pooler mode from the
+  `DATABASE_URL` port. In transaction mode one deploy generation's pools sum to
+  the server connections left after the session-mode share. In session mode
+  (port 5432 or a direct connection) each client pins a server connection, so
+  both generations of a deploy fit at once. The worker takes what the API
+  leaves. `tests/test_connection_budget.py` checks the arithmetic, so the port
+  change is safe in either direction.
+- **One way to connect.** `TimedConnectionPool` and `connect` in
+  `src/argus/domain/db_timing.py` build every pool and every single
+  connection. They turn off prepared statements (`prepare_threshold=None`),
+  which the pooler cannot keep across transactions, and set TCP keepalives.
+  `tests/test_pool_construction.py` fails on any other way to open a
+  connection or set a pool size.
+- **No session state.** App SQL sets only transaction-scoped settings
+  (`SET LOCAL`, `set_config(..., true)`), takes only transaction-scoped
+  advisory locks (`pg_advisory_xact_lock`, `pg_advisory_xact_lock_shared`),
+  and never uses `LISTEN`, `NOTIFY`, temporary tables or held cursors.
+  `tests/test_session_state_guard.py` enforces it.
+- **The Business lock.** `lock_owner` in
+  `src/argus/domain/business/transactions.py` takes one advisory lock per
+  Business (`financial_import:<owner>`). Every write, the export freeze and
+  the month close take it alone. `reading` takes it shared and makes the
+  transaction read only in the same statement, so reads
+  of one Business run together and a shared holder cannot write (#2697). A
+  `reading` outside a request that proved the caller's authority, or under a
+  grant with an end time, is a `transaction`. The document worker holds the
+  lock only in short transactions, never while it waits on the provider or
+  storage. `tests/test_business_owner_lock_postgres.py` proves both.
+- **The identity pool.** The per-request identity read and the legacy History
+  readers borrow from `CappedReadPool`. Each borrow is one read-only
+  transaction that sets its own statement timeout, because the pooler drops a
+  connection's startup options. The transaction start, the timeout and the
+  read travel in one round trip.
+- **Session-mode tools.** The migration tool, the production migration gate
+  and the DGII import keep session state or a session lock, so they use port
+  5432. The migration tool and the DGII import refuse port 6543.
+  `ARGUS_WORKFLOW_DATABASE_URL`, read before `DATABASE_URL` by the worker, must
+  not be set on the worker services.
+
+`tests/test_transaction_pooler_postgres.py` runs the pools through a local
+pooler in transaction mode when `CUADRAO_DISPOSABLE_POOLER_URL` names one.
+
 ### Market Data Cache
 
 Temporary performance state owned by Supabase first. It accelerates repeat
@@ -1019,8 +1171,7 @@ portfolio results, persistence, or quotas.
 ### AI Orchestrator (Stateless Per Request)
 
 Build prompt → call LLM → parse response → validate facts → route.
-- **Rule**: Orchestrator memory is reconstructed per turn from the LangGraph checkpointer (backed by Supabase `AsyncPostgresSaver` in production, `MemorySaver` in development).
-- No in-process session state is stored outside the checkpointer. `InMemorySessionManager` is not used.
+- **Rule**: The API opens no LangGraph checkpointer. The investing chat that used one was retired in #2001, and its checkpointer was removed after it. `InMemorySessionManager` is not used.
 - One LLM call per turn for intent classification. Downstream calls (explain, clarify, name suggestion) are permitted but do not reclassify intent.
 
 ### Execution Workflow (Stateless)
@@ -1169,14 +1320,20 @@ Each conversation is isolated.
 
 The agent runtime is a **LangGraph `StateGraph`** executing a pipeline of named stages. The graph is the execution contract. No routing logic exists outside the graph's conditional edge functions.
 
+This section describes the investing chat runtime retired in #2001. The API no
+longer opens its LangGraph checkpointer or reserves a database connection for
+it. The `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs` and
+`checkpoint_writes` tables remain in the database with no reader until a later
+cleanup drops them.
+
 ### Tool Stack
 
 | Tool | Role | Scope |
 |---|---|---|
 | **LangChain** (`langchain_openrouter`, `langchain_core`) | LLM call layer | `ChatOpenRouter`, `.with_structured_output()`, `.ainvoke()`, `SystemMessage`/`HumanMessage`/`AIMessage` types |
-| **LangGraph** (`langgraph.graph`, `langgraph.checkpoint`) | Graph execution layer | `StateGraph`, `checkpointer`, `astream_events()`, thread-scoped state |
+| **LangGraph** (`langgraph.graph`) | Graph execution layer | `StateGraph`, `astream_events()`, thread-scoped state |
 
-These responsibilities are absolute and do not cross. Routing is not implemented inside LangChain calls. Session persistence is not implemented outside the checkpointer.
+These responsibilities are absolute and do not cross. Routing is not implemented inside LangChain calls.
 
 ### Pipeline (Per Turn)
 
@@ -1207,9 +1364,6 @@ HTTP POST /api/v1/chat/stream (SSE)
     │                → streams explanation tokens.
     │
     └── [next_step]  LLM suggests follow-up actions. → streams next-step chips.
-    │
-    ▼
-[checkpointer] Persists WorkflowState to Supabase (AsyncPostgresSaver) or memory.
     │
     ▼
 SSE stream: done event with final payload
@@ -1337,7 +1491,7 @@ Derived state (missing fields, pending needs, field provenance) is computed fres
 ### Durable Chat-Turn Lifecycle Ownership
 
 Supabase owns the current durable lifecycle of every accepted non-backtest chat
-turn; LangGraph continues to own semantic runtime state through the checkpointer.
+turn.
 The lifecycle record answers whether accepted work is still running or reached
 a durable terminal outcome. Chat turns admitted under `chat.run_backtest` use
 the durable `backtest_jobs` lifecycle instead, so the two records do not compete
@@ -1549,6 +1703,20 @@ The release manifest records the profile hash, environment fingerprints,
 deployed service SHAs, and full real-user Spanish signup-to-evidence-to-decision-
 to-recall canary evidence for that same candidate.
 
+## Picture conversion
+
+Every picture decode and encode (a person's photo, the Business logo, a
+Business picture upload and its crop) goes through `converted` in
+`src/argus/domain/profile_images/images.py`. It refuses to run on the event
+loop, so the routes run it on a worker thread, and at most `CONVERSIONS` (2)
+run at once in one API process. A conversion that waits more than
+`CONVERSION_WAIT_SECONDS` (2) for a slot answers 503
+`profile_image_storage_unavailable` and logs `picture_conversions_busy`
+(#2680). A Business picture upload or save checks access in a short
+transaction, converts with no database connection held, then checks access
+again in the transaction that stores the result
+(`src/argus/domain/business/workspace_postgres.py`, #2685).
+
 ## Person photos at API start
 
 A person's photo is stored at `people/{user_id}/{sha256}.webp`.
@@ -1722,7 +1890,6 @@ When writing any code that touches `src/argus/agent_runtime/`, ask:
 2. **Does this store derived state in `TaskSnapshot`?** If yes, stop. Compute it fresh from `pending_strategy_summary` instead.
 3. **Does this add natural language strings to a stage file?** If yes, stop. The LLM generates the response; stage files orchestrate only.
 4. **Does this use `.invoke()` on the graph in production?** If yes, stop. Use `astream_events()` instead.
-5. **Does this write session state outside the checkpointer?** If yes, stop. The checkpointer is the only session store.
-6. **Does this add a second LLM call for intent classification?** If yes, stop. One classification call per turn.
+5. **Does this add a second LLM call for intent classification?** If yes, stop. One classification call per turn.
 
 If the answer to any of these is "yes", the change reintroduces the brittleness the runtime remediation exists to eliminate.

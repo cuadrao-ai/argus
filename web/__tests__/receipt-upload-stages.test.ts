@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "bun:test";
 import type { TFunction } from "i18next";
 import type { ReceiptSummary } from "@/lib/business-api";
-import { ReceiptUploadQueue, type ReceiptUpload } from "@/components/business-app/receipt-upload-queue";
+import { ReceiptUploadQueue, UPLOAD_LANES, type ReceiptUpload } from "@/components/business-app/receipt-upload-queue";
 import { uploadBatchView, uploadRemovable, uploadStage, uploadSummaryText, uploadTimeLeftText } from "@/components/business-app/receipt-upload-view";
 
 const limits = { max_bytes: 20, media_types: ["text/plain"] };
@@ -14,6 +14,8 @@ const savedReceipt = (id: string, extra: Partial<ReceiptSummary> = {}): ReceiptS
   merchant: null, occurred_on: null, amount: null, currency: null, category_id: null, account_id: null, ...extra,
 });
 const limited = () => Object.assign(new Error("document_rate_limited"), { status: 429, retryAfterMs: 1 });
+/** Files that fill every lane but the first, so the next file has to wait. */
+const fillers = (count = UPLOAD_LANES - 1) => Array.from({ length: count }, (_, index) => `lleno-${index + 1}.txt`);
 const settle = async (done: () => boolean) => { for (let turn = 0; turn < 200 && !done(); turn += 1) await new Promise((resolve) => setTimeout(resolve, 1)); };
 /** The words a key would print, as the key and its values: the tests read which line was chosen, not its copy. */
 const t = ((key: string, values?: Record<string, unknown>) => `${key}${values ? JSON.stringify(values) : ""}`) as unknown as TFunction;
@@ -37,8 +39,8 @@ function heldQueue() {
 
 test("a file walks waiting, starting with no number, sending at the share really sent, saving once every byte is sent, then saved", async () => {
   const { queue, attempts, start, stageOf } = heldQueue();
-  start("a.txt", "b.txt");
-  assert.deepEqual(stageOf("b.txt"), { kind: "waiting" });
+  start("a.txt", ...fillers(), "b.txt");
+  assert.deepEqual(stageOf("b.txt"), { kind: "waiting" }, "every lane is busy, so this file waits");
   assert.deepEqual(stageOf("a.txt"), { kind: "starting" }, "no byte is measured yet, so there is no number");
   attempts[0].progress(0, 100);
   assert.deepEqual(stageOf("a.txt"), { kind: "starting" }, "a report of nothing sent is still no number");
@@ -47,9 +49,11 @@ test("a file walks waiting, starting with no number, sending at the share really
   attempts[0].progress(100, 100);
   assert.deepEqual(stageOf("a.txt"), { kind: "saving" });
   attempts[0].finish(savedReceipt("a"));
-  await settle(() => attempts.length === 2);
+  await settle(() => attempts.length === UPLOAD_LANES + 1);
   assert.deepEqual(stageOf("a.txt"), { kind: "saved", replayed: false });
-  attempts[1].finish(savedReceipt("b", { replayed: true }));
+  assert.deepEqual(stageOf("b.txt"), { kind: "starting" }, "the freed lane takes the waiting file");
+  for (const attempt of attempts.slice(1, UPLOAD_LANES)) attempt.finish(savedReceipt(attempt.name));
+  attempts[UPLOAD_LANES].finish(savedReceipt("b", { replayed: true }));
   await settle(() => !queue.uploading);
   assert.deepEqual(stageOf("b.txt"), { kind: "saved", replayed: true });
 });
@@ -167,10 +171,10 @@ test("the connection coming back retries every file it stopped, each with its ow
   assert.equal(queue.uploading, false, "with nothing stopped by the connection it does nothing");
 });
 
-test("a waiting, stopped or refused file can leave the list during a drain; the one being sent and a saved one cannot", async () => {
+test("a waiting, stopped or refused file can leave the list during a drain; the ones being sent and a saved one cannot", async () => {
   const { queue, attempts, start } = heldQueue();
   queue.add([new File(["x".repeat(30)], "big.txt", { type: "text/plain" })], limits, "inbox");
-  start("a.txt", "b.txt", "c.txt");
+  start("a.txt", ...fillers(), "b.txt", "c.txt");
   const key = (name: string) => queue.snapshot().find((item) => item.file.name === name)!.key;
   const removable = (name: string) => { const item = queue.snapshot().find((entry) => entry.file.name === name)!; return uploadRemovable(uploadStage(item, queue.retryWaiting(item.key))); };
   assert.deepEqual(["big.txt", "a.txt", "b.txt"].map(removable), [true, false, true]);
@@ -179,14 +183,15 @@ test("a waiting, stopped or refused file can leave the list during a drain; the 
   queue.remove(key("b.txt"));
   queue.remove(key("big.txt"));
   attempts[0].finish(savedReceipt("a"));
-  await settle(() => attempts.length === 2);
-  assert.equal(attempts[1].name, "c.txt", "the removed file is never sent");
+  await settle(() => attempts.length === UPLOAD_LANES + 1);
+  assert.equal(attempts[UPLOAD_LANES].name, "c.txt", "the removed file is never sent");
   assert.equal(removable("a.txt"), false, "a saved file has no X");
-  attempts[1].fail(new TypeError("Failed to fetch"));
+  for (const attempt of attempts.slice(1, UPLOAD_LANES)) attempt.finish(savedReceipt(attempt.name));
+  attempts[UPLOAD_LANES].fail(new TypeError("Failed to fetch"));
   await settle(() => !queue.uploading);
   assert.equal(removable("c.txt"), true);
   queue.remove(key("c.txt"));
-  assert.deepEqual(queue.snapshot().map((item) => item.file.name), ["a.txt"]);
+  assert.deepEqual(queue.snapshot().map((item) => item.file.name), ["a.txt", ...fillers()]);
 });
 
 test("the panel and island share progress, and only the panel lists the full summary", async () => {
@@ -197,7 +202,7 @@ test("the panel and island share progress, and only the panel lists the full sum
   assert.equal(uploadSummaryText(t, view(), "panel"), 'business.intake.uploading_progress{"position":1,"total":2}');
   assert.equal(uploadSummaryText(t, view(), "island", queue.savedInRun(null)), 'business.intake.island_uploading{"position":1,"total":2}');
   attempts[0].finish(savedReceipt("a"));
-  await settle(() => attempts.length === 2);
+  await settle(() => queue.snapshot()[0].status === "saved");
   attempts[1].fail(new TypeError("Failed to fetch"));
   await settle(() => !queue.uploading);
   assert.equal(view().busy, false, "a stopped file that nobody retried is not busy");

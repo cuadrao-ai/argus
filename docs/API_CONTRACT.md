@@ -651,9 +651,8 @@ Candidates are ordered by
 `outcome_precedence = 0` for `recoverable_failed` and `1` for `completed`; the
 first candidate wins and its id becomes `assistant_message_id`. This preserves
 the terminal-failure guard for equal timestamps. The winning message status
-becomes `reconciled_outcome`. LangGraph/checkpointer state may locate and
-corroborate one qualifying durable message, but checkpoint status alone is not
-proof of a user-visible terminal outcome. With no qualifying message, the row
+becomes `reconciled_outcome`. No checkpointer state takes part: the API opens
+none since #2677. With no qualifying message, the row
 transitions directly to `abandoned`, sets `failure_code` to `turn_abandoned`,
 and adds retryable typed recovery.
 
@@ -1234,8 +1233,7 @@ was rewritten. User messages created by action chips may store
 after reload. Action chip requests and
 persisted `chat_action` metadata should preserve `label` plus `labelKey` so
 localized transcript chips survive reload. Clients use these fields to hydrate
-cards and actions after reload. Runtime execution still validates against the
-LangGraph checkpoint first. A runnable confirmation card must include
+cards and actions after reload. A runnable confirmation card must include
 `confirmation_id` and `confirmation_state`; only the latest active confirmation
 can execute. Older legacy cards without that identity are transcript history
 and cannot execute. Confirmation cards should include stable
@@ -2256,14 +2254,15 @@ The canonical backtest config used by the engine for execution and reproducibili
   in-place `direct-edit` endpoint, and a retest card. Every layer reads the two
   constants: the run-time validator, the confirm-stage launch envelope, the
   card's `capabilities.edit_constraints.capital`, the capability contract's
-  `initial_capital` range, and this endpoint's 422 detail. The web editor shows
-  only the bounds the card carries.
+  `initial_capital` range, and this endpoint's 422 detail. The web editor was
+  removed in #2694.
 - The `unsupported_starting_capital` recovery offers the nearest accepted
   amount: the minimum for an amount under it, the maximum for one over it.
 - **Retired result money display:** backend result-card generation and its money
-  formatter were removed in #2001. Retained web result cards still read their
-  stored `currency_fraction_digits` and `profit`; the web formatter continues to
-  use `web/argus_display_contract/result_display_policy.json` until the chat-shell
+  formatter were removed in #2001. The web result card was removed in #2694, and
+  the web drops stored investing rows from the transcript. The formatters
+  `web/lib/argus-api.ts` still calls read `web/lib/result-money.ts`, which uses
+  `web/argus_display_contract/result_display_policy.json` until the chat-shell
   retirement. Business search and receipt amounts do not use this policy.
 
 ### DCA / Recurring-Buy Capital Semantics
@@ -3346,6 +3345,8 @@ The reply stays the `GET /me` document with the fresh `photo_url` and
 413 `image_too_large`, 422 `image_invalid` (see `context.reason`:
 `undecodable`, `too_small`, `animated`, `too_many_pixels` or `invalid_crop`),
 or 503 `profile_images_unavailable` or `profile_image_storage_unavailable`.
+An API process converts at most two pictures at once; a picture that waits
+more than 2 s for a slot also answers 503 `profile_image_storage_unavailable`.
 
 ## `DELETE /me/photo`
 
@@ -7558,27 +7559,42 @@ grant. The same connection ID reopens the draft from Chat or Plan. These are
 backend contracts under implementation in the default-off lane, not hosted or
 native availability claims.
 
-`POST /api/v1/financial-documents` accepts bounded PDF, JPEG, PNG, TXT, CSV, XLSX, XML
-or EML bytes and an optional `X-Document-Filename`, percent-encoded UTF-8 (`encodeURIComponent`);
-raw UTF-8 is also accepted and undecodable bytes become replacement characters.
-Optional `X-Document-Proposal` is a bounded
-(8192-character) JSON `DraftProposal`, saved atomically with the source so a known
-Plan destination survives closing the app immediately after capture. It grants no
-Plan access or sharing. Capture does not require a model, provider key,
-OCR tools, successful extraction or candidate sink. Provider consent remains
-explicit: `X-Extraction-Consent: true` allows background preparation; capture
-without it remains saved. Existing registered-owner/accounts/ingestion/document
-feature gates remain. The model stays `ARGUS_VISION_MODEL`; no fallback or retry
-is implied by capture or recovery.
+No route saves a Personal document or asks for its read. `POST /api/v1/financial-documents`,
+`POST /financial-documents/{connection_id}/prepare`, its `/resume` and
+`PATCH /financial-documents/{connection_id}/proposal` are retired; the three
+`GET` routes below remain, read-only. A read is dispatched only for a Business,
+or for a held WhatsApp file. Each is charged before the provider call: the
+Business read budget, or the held daily cap. A dispatch for any other Personal
+draft is refused with `document_reading_not_allowed` and the draft stays saved.
 
-A person may start `CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE` (60) uploads a minute
-and five prepare, resume or retry calls a minute, counted in process memory; the
-next one answers `429 document_rate_limited` with `Retry-After`. A person may
-also have `CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT` (3) uploads in flight at once;
-the next one answers `429 document_rate_limited` with `Retry-After: 1` before
-its body is read. The web client keeps the file and sends it again after the
-wait; a capture is never refused for either limit. There is no daily upload
-cap: uploading is cheap, and the Business read budget below guards the reads.
+An upload (`POST /api/v1/business/receipts`) accepts bounded PDF, JPEG, PNG, TXT,
+CSV, XLSX, XML or EML bytes and an optional `X-Document-Filename`, percent-encoded
+UTF-8 (`encodeURIComponent`); raw UTF-8 is also accepted and undecodable bytes
+become replacement characters. Capture does not require a model, provider key,
+OCR tools, successful extraction or candidate sink. Existing
+registered-owner/accounts/ingestion/document feature gates remain. The model
+stays `ARGUS_VISION_MODEL`; no fallback or retry is implied by capture or recovery.
+
+Each person has three counts a minute, kept in process memory by
+`require_document_context` in `src/argus/api/documents.py`. The next call past
+a count answers `429 document_rate_limited` with `Retry-After`.
+
+- **Uploads:** `CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE` a minute, so a 300-file
+  batch fits in one minute. Every other POST behind the same gate shares this
+  count: adding an account, rebinding a receipt's preparation and the email
+  receiving POSTs but a delivery retry, which counts as a prepare.
+- **Prepare:** five a minute, shared by every POST whose path ends in
+  `/prepare`, `/resume` or `/retry`.
+- **The receipt-reading setting:** five changes a minute, counted on its own.
+
+A person may also have `CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT` calls of the
+upload count in flight at once; the next one answers `429
+document_rate_limited` with `Retry-After: 1` before its body is read. The web
+client sends four files at once, keeps a refused file and sends it again after
+the wait; a capture is never refused for either limit. The default of each
+setting has one owner, `src/argus/domain/ingestion/documents/config.py`. There
+is no daily upload cap: uploading is cheap, and the Business read budget below
+guards the reads.
 
 `ARGUS_DOCUMENT_EXTRACTION_ENABLED` is the document gate, default off. It
 accepts the same true values as the other default-off surfaces (`1`, `true`,
@@ -7586,8 +7602,8 @@ accepts the same true values as the other default-off surfaces (`1`, `true`,
 unrecognized value leaves the document surface off. A document setting that
 cannot be read, including a non-integer or out-of-range max-bytes value (0,
 negative, or above the 10 MiB cap), also leaves it off, with one warning per
-process. While the document surface is off, intake stops: upload, `prepare`,
-`resume` and `PATCH .../proposal` answer 404 `financial_connections_unavailable`
+process. While the document surface is off, intake stops: upload and `prepare`
+answer 404 `financial_connections_unavailable`
 with `Cache-Control: no-store` and no extraction runs; with preparation jobs on,
 a queued draft waits, unchanged, until extraction is back. What the owner already
 saved stays theirs: list, `GET /financial-documents/{connection_id}`, its
@@ -7597,22 +7613,30 @@ no preparation job starts and no model can be called. Without financial
 accounts every route answers 404 `financial_connections_unavailable`. Plaid,
 Gmail, Shortcuts and `GET /api/v1/financial-connections` keep their own gates.
 
-Capture validation and source persistence run in a worker thread, with one
-active capture per app-owned document service. Request cancellation waits for
-an active capture to settle before releasing that slot. EML upload, preparation
+Capture validation and source persistence run in a worker thread. One process
+runs at most four captures at once, from every person and channel, and never
+more than its Business pool holds less one: a capture keeps a connection while
+its bytes go to storage. That is four in transaction mode and two in session
+mode (`captures_at_once` in `src/argus/domain/ingestion/documents/config.py`).
+The next capture waits without an error. Request cancellation waits
+for an active capture to settle before releasing its slot. On Postgres a
+capture holds its own file alone and the owner's stored files shared, so
+different files are written together, the same bytes are written by one capture
+at a time, and an erase of the owner's files waits for the captures in flight.
+The same bytes sent twice at once make one document; the later answer is the
+replay. The store that holds the file decides the type conflict, so the same
+bytes sent at once as a sale and as a purchase keep the first type saved and
+the other answers `409` `document_type_conflict`. EML upload, preparation
 and received-message intake share the existing 20,000,000-pixel image cap across
 all image attachments in one email. Dimensions are checked before full decoding;
 an aggregate overflow is `document_email_limit`, before any source is saved.
 Existing per-image, byte, MIME depth/part and preparation page limits still apply.
 
-Capture responds with `{connection_id,status,replayed,candidate_count}`. Every
-upload answer, success or problem, is `Cache-Control: no-store`. The stored
+Every upload answer, success or problem, is `Cache-Control: no-store`. The stored
 filename drops control and format characters (bidi overrides included) and is
-at most 80 characters; an empty result is stored as `document`. `status`
+at most 80 characters; an empty result is stored as `document`. A draft's `status`
 is preparation state (`saved|queued|preparing|review_ready|needs_attention`), never
 an approval flag. Approval remains owned by reconciliation events on that connection.
-The response can be `queued` even when a puller finishes the read before the
-client reads it. Poll `GET /financial-documents/{connection_id}` for current state.
 
 Held WhatsApp files wait privately in the sender's Personal scope. Their
 `resolution.whatsapp_held` provenance marker excludes them from the collection
@@ -7642,6 +7666,11 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
   a read saved before they existed returns null for both. A Business dossier
   offers them in `declaration_suggestions` with the source `receipt` for Forma
   de pago and `reading` for Tipo de gasto.
+  `preparation.receipt.receipt_kind` (`goods`, `services`, `mixed` or
+  `unknown`) is the reader's kind of the whole purchase, judged from the store
+  and any visible lines. `unknown` means neither made it clear, and a read
+  saved before the field existed returns `unknown`. A Business dossier offers
+  it in `declaration_suggestions.amount_side` with the source `reading`.
 - `GET /financial-documents/{connection_id}/source` returns verified original
   bytes for PDF, text, CSV, XLSX, XML and EML. PNG/JPEG images return a rebuilt
   JPEG, made on first download if missing and reused on later downloads. The
@@ -7651,19 +7680,6 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
   return 422 `document_source_unavailable`. The API proxies private Storage
   bytes; no signed URL leaves the server. Another person's connection is 404.
   A Storage outage is a retryable 503 `document_storage_unavailable`.
-- `POST /financial-documents/{connection_id}/prepare` and `/resume` queue explicit
-  preparation or replay saved candidate delivery. A fresh provider attempt requires
-  `X-Extraction-Consent: true`; replay of saved preparation makes no provider call.
-  A draft whose last read was cut off (`error_code` `document_answer_cut_off`)
-  is refused with 422 `document_answer_cut_off`: nothing is queued and the
-  draft stays as it is.
-- `PATCH /financial-documents/{connection_id}/proposal` accepts `{version,proposal}`.
-  Proposal has optional `plan_ref` (existing `PlanRef`), requested-plan label, payer,
-  participants, `equal|items` method and item assignments with multiple participant
-  IDs for shared items. A stale version or active preparation returns 409. Proposals
-  do not change extracted evidence, grant access, share content or write money.
-  The response is the same draft as the `GET`, with the same
-  `preparation.receipt` fields.
 
 All draft/source reads are owner-only and `no-store`. Missing retained source on
 an older checkpoint, or a stored object that is gone, is explicit
@@ -7678,12 +7694,12 @@ during account deletion.
 The existing document checkpoint owns retained source, preparation lifecycle and
 prepared evidence. Owner-authorized draft and source reads support close/reopen.
 Queued intent is durable. A process interruption leaves recoverable work.
-Explicit prepare or resume recovers from retained source; completed preparation
+Explicit prepare recovers from retained source; completed preparation
 is replayed without another model call. Identical owner/file captures reuse
 the same draft.
 
-There is one read path and no setting turns it off. Capture and `/prepare` or
-`/resume` record one attempt before responding and leave the draft `queued` on
+There is one read path and no setting turns it off. Capture and `/prepare`
+record one attempt before responding and leave the draft `queued` on
 its row. The API never reads it: `python -m workflows.document_worker` is the
 only reader, and it takes the oldest waiting attempt from the database; two
 workers never take one attempt. At most
@@ -7716,7 +7732,7 @@ worker, once at start and every `CUADRAO_DOCUMENT_JOBS_SWEEP_SECONDS` (default
   attempt's lease, so a receipt is saved once, and delivered once, however many
   attempts complete.
 
-Only the owner's `/prepare` or `/resume` with `X-Extraction-Consent: true`
+Only `/prepare` with `X-Extraction-Consent: true`
 starts a new paid attempt from `needs_attention`. A superseded attempt's late
 result is refused. Workers coordinate through the database, so one attempt is
 taken once. Settings are `CUADRAO_DOCUMENT_JOBS_MAX_READS`,
@@ -7725,7 +7741,7 @@ taken once. Settings are `CUADRAO_DOCUMENT_JOBS_MAX_READS`,
 `CUADRAO_DOCUMENT_JOBS_PULL_ENABLED` and `CUADRAO_DOCUMENT_JOBS_WORKFLOW_TASK`
 no longer exist. Design: `docs/specs/lanes/cuadrao-document-preparation-jobs.md`.
 
-`/prepare` or `/resume` of a saved preparation returns the draft to `queued`
+`/prepare` of a saved preparation returns the draft to `queued`
 until a puller replays it. A stopping worker (SIGTERM on a deploy or a restart)
 takes no new read, waits for a sweep already running, and gives reads in flight
 `CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS` (default 210: one provider call at its
@@ -8168,10 +8184,12 @@ answer 404 `business_document_purged`.
 The database part runs in one transaction and records the purge with the
 stored objects still to erase. The objects are then erased; when Storage fails,
 the record keeps them and the next expiry run finishes the erase. The expiry
-is a step of the documents worker's sweep loop. It runs at most once every
-`CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS` (default 3600; 0 turns it off) with
-extraction on or off. Each run finishes left-over erases, then purges deleted
-documents older than 7 days in batches of 25, at most 500 per run.
+is a step of the documents worker's purge pass, which runs the document purges
+at most once a day, with extraction on or off. The cadence is the default of
+`purge_every_seconds` in `src/argus/domain/ingestion/documents/config.py`.
+`CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS` overrides it, 0 turns the pass off,
+and no hosted file sets it. Each run finishes left-over erases, then purges
+deleted documents older than 7 days in batches of 25, at most 500 per run.
 
 ### Business guide cards
 
@@ -8270,7 +8288,7 @@ A single accept (`POST /business/drafts/{draft_id}/approve`, every action) follo
 
 `POST /business/receipts/{receipt_id}/read` takes `{completion_cursor}` and returns current activity under the caller's live read grant. Only the current server cursor advances that person's boundary. A stale cursor leaves newer content unread. Seeing is separate for each person and Business. GET, opening a panel and seen mutations never change financial records or list ordering. Automatic web acknowledgement requires hydrated saved or ready content intersecting the visible, focused record viewport. Explicit mark read is also supported.
 
-The web discovers arrivals every 15 seconds while Inbox is visible and polls every 5 seconds while reading is known. Hidden and unmounted views stop polling. Requests are scoped to the selected Business. One row marker shows a reading ring or an unread dot. The sidebar badge and collapsed icon share the server projection.
+The web discovers arrivals every 15 seconds while Inbox is visible and polls every 5 seconds while reading is known or files upload. Hidden and unmounted views stop polling. Requests are scoped to the selected Business. One row marker shows a reading ring or an unread dot. The sidebar badge and collapsed icon share the server projection.
 
 ### Business bank matching (default-off)
 
@@ -8491,13 +8509,30 @@ then `reading`. A suggestion is read fresh: it
 is null unless the draft is an open expense whose approval writes a 606
 declaration (`declaration_editable` true, and a saved purchase declaration or
 an RNC and a 606-reported fiscal number), null where the draft has that answer
-of its own, and it never reads another Business. A suggested type on a
+of its own, and it never reads another Business.
+`amount_side` is a third suggestion in the same shape: the side Servicios and
+Bienes follow while linked. Its `value` is `goods` (the whole net is Bienes),
+`services` (the whole net is Servicios) or `mixed` (both, by the receipt's
+lines). Its sources are `last_choice` then `reading`. `last_choice` is the
+side a person typed on another open, accepting or accepted purchase of the
+same supplier RNC in this Business: `fiscal_overrides` holds that side, it has
+an amount and the other side has none. A side that followed a suggestion, the
+Tipo de gasto or the rest of the net is no choice. `reading` is the
+`receipt_kind` the reader gave this draft's receipt; `unknown`, or a read
+saved before the field existed, gives no suggestion. The Tipo de gasto never
+picks the side. `amount_side` is not a declaration field and has no blank
+answer: it is offered on every open expense that takes suggestions, and a
+person answers it by typing Servicios or Bienes, which holds that side apart.
+With no suggestion and no typed amount both sides stay null, and the record
+reads `billed_amount_zero` in `missing` until a person gives one. A suggested type on a
 declaration (`category_suggested`) is no answer, on this draft or as a memory:
 that answer reads blank. The approval is what saves a suggestion. The approve
 request's `suggestions` carries the ones the person saw, in the same shape;
 the approval saves each into its answer with its source. It refuses with 422
 `suggestion_stale`, and saves nothing, when an answer it names is no longer
-blank or the approval writes no 606 declaration; a changed version is 409
+blank or the approval writes no 606 declaration (`amount_side` is refused only
+for the second reason). The approval saves `amount_side` as the Servicios and
+Bienes amounts it gives, with no entry in `suggestion_sources`; a changed version is 409
 `stale_version` as before. A value outside the codes or the sources is 422
 `validation_error`. Approving a list of Listos receipts
 (`POST /business/drafts/approve-listos`) saves the server's own suggestion,
@@ -9000,21 +9035,34 @@ sales use the Business plus NCF regardless of buyer identity and keep
 `fiscal_duplicate_document`. Printed identifier spaces
 or hyphens and NCF letter case normalize for identity without changing sources.
 
-Montos uses `purchase_review.net_amount` for the dossier, fiscal defaults,
-Registros, month close and exports. `BusinessFacts.amount` remains the gross
+Montos uses `purchase_review.net_amount` for the dossier's Subtotal and the
+export archive's Subtotal column; fiscal defaults, Registros and month close
+take `net_after_discount`, below. `BusinessFacts.amount` remains the gross
 amount paid. The dossier adds `net_amount: {amount, source, calculated}`.
 `amount` is an exact decimal string or null. `source` is `read`, `calculated`,
 `edited`, or null when the total is unknown. A known `facts.net_amount` retains
 the read subtotal or a person's edit. Otherwise the function subtracts the
-components in `AMOUNT_PARTS`: ITBIS, legal tip, ISC and other taxes.
-`calculated` is the result of that subtraction whatever `source` is, or null
-when the total is unknown. It is the Subtotal that a read or edited one goes
-back to, and it equals `amount` while `source` is `calculated`. The read's `service`
-is the legal tip; `tip` is used only when `service` is absent. Both values live
-in existing fact JSON and revision history. No database migration is required.
+components in `AMOUNT_PARTS`: ITBIS, legal tip, ISC and other taxes, and adds
+back a known `facts.discount`, so a calculated Subtotal is the amount before
+the discount. `calculated` is the result of that calculation whatever `source`
+is, or null when the total is unknown. It is the Subtotal that a read or edited
+one goes back to, and it equals `amount` while `source` is `calculated`. The
+read's `service` is the legal tip; `tip` is used only when `service` is absent.
+The read's `discount` is the discount printed on the receipt, a positive amount
+or unknown; it is never calculated. These values live in existing fact JSON
+and revision history. No database migration is required.
+
+`purchase_review.net_after_discount` is the Subtotal less `facts.discount`
+(the Subtotal itself with no discount). It is the one amount Monto facturado
+(`services_amount` or `goods_amount` by the side the record follows, and the
+607 `billed_amount`), the 606 net check, month close and the Registros net take.
+A negative result leaves Servicios and Bienes blank. The Montos check is
+Subtotal − discount + ITBIS + legal tip + ISC + other taxes = Total, with the
+same 0.01 tolerance. `includes_extra_charges` on `amounts_mismatch` is true
+when a discount or any part other than ITBIS is non-zero.
 
 `POST /business/drafts/{id}/amounts-preview` takes `version` and optional
-`amount`, `itbis`, `net_amount`, and `legal_tip` fact inputs. It also takes
+`amount`, `itbis`, `net_amount`, `legal_tip` and `discount` fact inputs. It also takes
 the unsaved fiscal form: an optional `declaration`, and the
 `override_inherited` and `restore_inherited` field names a review accepts in
 `montos`. A name in both lists is refused with 422, and so is a name that
@@ -9035,8 +9083,8 @@ fields its entry lists in `paired_with`: Guardar sends the declaration with
 `montos.override_inherited` and `montos.restore_inherited` in one review
 request.
 
-Human review also accepts top-level `montos`, with optional `net_amount` and
-`legal_tip` fact inputs and `override_inherited` or `restore_inherited` field
+Human review also accepts top-level `montos`, with optional `net_amount`,
+`legal_tip` and `discount` fact inputs and `override_inherited` or `restore_inherited` field
 names. These inputs do not enter the interpreter's fact patch. Changing a
 main amount or its fiscal inheritance follows the review permissions and
 version checks above.
@@ -9067,27 +9115,64 @@ of them read-only, with no restore.
 The dossier and Registros rows expose `inheritance`, keyed by fiscal field.
 Each entry holds `{field, value, inherited, paired_with}`; `value` is the
 current source value to restore, not a copy calculated by the browser.
-`paired_with` names the other fields that restore and override together with
+`paired_with` names the other fields that restore together with
 this one: `goods_amount` and `services_amount` list each other, from
-`purchase_review.AMOUNT_SIDES`, and every other entry is empty. The single
+`purchase_review.AMOUNT_SIDES`, and every other entry is empty. `field` is the
+source in the table below, except on `goods_amount` and `services_amount`,
+where it is `receipt_lines` while the receipt's lines state the split and
+`net_amount_remainder` on the side left linked beside a typed one. The single
 mapping is
 `amount_inheritance.INHERITANCE`:
 
 | Fiscal field | Main source |
 | --- | --- |
-| `billed_amount` (607) | `net_amount` |
-| `goods_amount` (606), by expense type | `net_amount` |
+| `billed_amount` (607) | `net_amount`, less `discount` |
+| `goods_amount` (606), by the side followed | `net_amount`, less `discount` |
 | `id_type` (606) | `rnc`: 9 digits is `1`, 11 digits is `2` |
 | `itbis` (606 and 607) | `fiscal.itbis` |
 | `legal_tip` (606 and 607) | `legal_tip` |
 | `modified_ncf` (606), on a credit note tied to a purchase | `original_ncf` |
 | `paid_on` (606), by payment form | `occurred_on` |
-| `services_amount` (606), by expense type | `net_amount` |
+| `services_amount` (606), by the side followed | `net_amount`, less `discount` |
 
 An explicit override stops inheritance even when the typed value equals the
-source. Goods and services share override ownership; restoring either restores
-both sides from the expense type. Their sum must equal the net
-amount before export. The fiscal declaration's
+source. Goods and services are overridden one at a time and restored together.
+While one side is held apart with an amount and the other is not, the other
+follows `net_amount_remainder`: the net after discount less the typed side
+(`purchase_review.remaining_amount`), or null when nothing is left, so the two
+add up to the net and neither is negative. A typed side larger than the net
+leaves the other null and the 606 check `fiscal_invoice_total_conflict`
+reports it. A side held apart with no amount moves nothing to the other.
+Holding both apart keeps both as typed. Restoring either restores both sides
+to their rule. Their sum must equal the net amount before export.
+
+The rule for the two sides is `purchase_review.side_amounts`, from the side
+the record follows. An open review follows `declaration_suggestions.amount_side`;
+with none, both sides are null. Nothing suggested is saved on an open draft:
+its stored declaration holds only the sides a person typed and, beside one
+typed side, the `net_amount_remainder` on the other. The approval
+saves the amounts its review showed. From then on the record follows the side
+its saved amounts state (`purchase_review.saved_side`), so a corrected net
+moves on that side and a record approved before this rule keeps its amounts.
+The Tipo de gasto picks no side, for any record. An approved record saved
+with neither amount reads `billed_amount_zero` until a person types one.
+`goods` and `services` put the whole net after discount on that side. `mixed`
+splits it by the receipt's lines. A receipt whose read printed both goods and
+services carries `facts.lines`: each line's `kind` (`good` or `service`),
+`amount` and `itbis_rate` (`18`, `16`, `exento` or null). The reader fills
+`kind` and `itbis_rate` on a receipt item only when the line prints or clearly
+implies them, and the fact is known only when every line has a kind and an
+amount and both kinds are present (`purchase_review.mixed_lines`).
+`purchase_review.line_split` gives Servicios and Bienes from the line amounts
+before ITBIS when they add up to the net after discount to the cent: as
+printed, or with each line's ITBIS taken out when every line states its rate.
+When they do not, `purchase_review.share_split` applies only if the lines add
+up to the receipt's total (lines printed with ITBIS, with a rate or not): Servicios is
+the net times the services' share of the lines, rounded to the cent, and
+Bienes is the net less Servicios. `field` is `receipt_lines` for both. A
+`mixed` receipt whose lines do neither leaves both sides null, as with no
+suggestion. The rate is used only for the exact check; the 606 has no new
+field and stays one line. No model reads `facts.lines`. The fiscal declaration's
 optional ITBIS override does not rewrite the main ITBIS fact. Main amount
 updates refresh inherited fields on every revision.
 
@@ -9095,8 +9180,8 @@ With no declaration saved, the dossier of an open expense starts `dgii` from
 the declaration its approval writes, so a fresh read shows every linked field.
 Nothing is saved until a person saves or approves. While a person has given
 no expense type or payment form, the links read the answer in
-`declaration_suggestions`: the dossier shows the amount side and the payment
-date that approving would save. The suggested answer itself stays out of
+`declaration_suggestions`: the dossier shows Servicios and Bienes on the
+suggested `amount_side` and the payment date that approving would save. The suggested answer itself stays out of
 `dgii`, a saved declaration holds no value that came from a suggestion, and
 the export still reads an unconfirmed expense type as missing.
 
@@ -9136,8 +9221,8 @@ draft is open. An approval saves what the review showed. After that the
 dossier and Registros carry an `inheritance` entry for the amounts alone, and
 the 606 and 607 export the saved declaration as saved: no export or snapshot
 recomputes a linked value. A declaration saved before `fiscal_overrides` was
-recorded (null) keeps the fill its export has always had: each blank amount
-from the approved facts, and a blank `paid_on` from `occurred_on` when the
+recorded (null) keeps the fill its export has always had: a blank `itbis` or
+`legal_tip`, or a 607 `billed_amount`, from the approved facts, never a 606 side, and a blank `paid_on` from `occurred_on` when the
 stored bill mark is `Factura pagada`.
 
 An accepted expense can have no saved declaration. The
@@ -9157,9 +9242,10 @@ A purchase refund belongs to the 606 and requires its original purchase link.
 
 `amounts_mismatch` is a warning review flag with `field: amount`, `confirm:
 false`, `computed_sum`, `difference` and `includes_extra_charges`. The exact
-decimal sum adds the net amount and the same `AMOUNT_PARTS` components.
-The signed difference is gross minus that sum. The boolean is true when a
-nonzero tip, selective tax or other tax contributes to the sum. With ITBIS known it appears when
+decimal sum adds the net amount less `facts.discount` and the same
+`AMOUNT_PARTS` components. The signed difference is gross minus that sum. The
+boolean is true when a discount, or a nonzero tip, selective tax or other tax,
+contributes to the sum. With ITBIS known it appears when
 the absolute difference exceeds 0.01. With ITBIS unknown that part counts as
 zero, and it appears only when the difference is below -0.01: ITBIS is never
 negative, so it cannot close that gap. It is recomputed for every read and revision. The
@@ -10302,7 +10388,7 @@ accept path recorded.
   `{nickname, type, currency}` and answers 201, or 200 with the same account on
   an exact replay.
 - POST `/api/v1/business/receipts` takes raw bytes. It uses the same media
-  types, size limit and rate limits as `/financial-documents`. It also
+  types, size limit and rate limits as "Document capture, preparation and review". It also
   requires `Idempotency-Key`, and `X-Document-Filename` is URL-encoded. A
   receipt's identity is its bytes, so a retry returns the same receipt. It
   ignores `X-Extraction-Consent`. It answers a `ReceiptSummary` that is
@@ -10797,8 +10883,8 @@ accept path recorded.
   app keeps no change marks, derives the version from the answer itself and
   sends `due_at: null`. The version is read before the page is built: a write
   that lands in between shows as a change on the next check. The web checks
-  every 15 s (5 s while a receipt is being read), and at `due_at` when that
-  comes first, never from a hidden tab, and backs off after failures. Bandeja,
+  every 15 s (5 s while a receipt is being read or files upload), at once after
+  a save that changed the lists, and at `due_at` when that comes first, never from a hidden tab, and backs off after failures. Bandeja,
   Registros and an open record that is still reading follow that one check.
   The web counts a change whenever it takes a version other than the one it
   held, also from its own list read. A screen's rows stand for the count when
@@ -10891,9 +10977,8 @@ accept path recorded.
   `document_extraction_consent_required`. While the Business receipt-reading
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
-  `document_entered_by_owner`, here and on `/financial-documents`. A receipt
-  whose last read was cut off is 422 `document_answer_cut_off`, here and on
-  `/financial-documents`: nothing is queued and its `error_code` stays. It queues preparation as an
+  `document_entered_by_owner`. A receipt
+  whose last read was cut off is 422 `document_answer_cut_off`: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the
@@ -11087,8 +11172,9 @@ accept path recorded.
   Independently of these legacy fields, every row carries `ready` and `missing`,
   the full ordered list of reason keys. `readiness` is their one owner. Every
   row also needs the answers its form asks of a person, by one rule,
-  `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`)
-  and Forma de pago (`payment_method_missing`), a sale its Tipo de ingreso
+  `dgii_line.unanswered`: a purchase its Tipo de gasto (`expense_type_missing`),
+  Forma de pago (`payment_method_missing`) and an amount in Servicios or Bienes
+  (`billed_amount_zero`, when both are null), a sale its Tipo de ingreso
   (`income_type_missing`) and Forma de pago (`payment_method_missing`, any 607
   payment bucket; a credit note needs none). Sales otherwise require only Fecha
   and NCF, plus Cliente RNC for B01 or E31, and for B02 or E32 from the DGII

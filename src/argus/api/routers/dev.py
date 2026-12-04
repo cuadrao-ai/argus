@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 
 from argus.api import state as api_state
 from argus.api.dependencies import dev_memory_fallback_enabled
@@ -20,7 +20,7 @@ def dev_endpoints_enabled() -> bool:
 
 
 @router.post("/dev/reset", response_model=SuccessResponse)
-def dev_reset(request: Request) -> SuccessResponse:
+def dev_reset() -> SuccessResponse:
     if not dev_endpoints_enabled():
         raise HTTPException(status_code=404, detail="Not found")
 
@@ -31,9 +31,5 @@ def dev_reset(request: Request) -> SuccessResponse:
         except Exception:
             if not dev_memory_fallback_enabled():
                 raise
-    if api_state.CHECKPOINTER_MODE != "postgres" and hasattr(
-        api_state, "reset_agent_runtime_workflow"
-    ):
-        api_state.reset_agent_runtime_workflow(request.app)
     api_state.store.get_or_create_dev_user()
     return SuccessResponse(success=True)

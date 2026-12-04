@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ReceiptSummary } from "../lib/business-api";
 import { receiptFileAccept, receiptFileWithType, receiptFormatLabels } from "../components/business-app/receipt-file";
-import { ReceiptUploadQueue, composerUploadDisposition } from "../components/business-app/receipt-upload-queue";
+import { ReceiptUploadQueue, UPLOAD_LANES, composerUploadDisposition } from "../components/business-app/receipt-upload-queue";
 
 const limits = { max_bytes: 20, media_types: ["text/plain", "application/pdf"] };
 const file = (name: string, type = "text/plain", contents = "receipt") => new File([contents], name, { type });
@@ -12,12 +12,12 @@ const savedReceipt = (id: string): ReceiptSummary => ({
   merchant: null, occurred_on: null, amount: null, currency: null, category_id: null, account_id: null,
 });
 
-test("mixed selection rejects invalid files independently and uploads valid files serially", async () => {
+test("mixed selection rejects invalid files independently and uploads valid files in arrival order within the lane limit", async () => {
   const called: string[] = [];
   const reported: string[] = [];
   let active = 0;
   const queue = new ReceiptUploadQueue(async (candidate) => {
-    expect(active++).toBe(0);
+    expect(active++).toBeLessThan(UPLOAD_LANES);
     called.push(candidate.name);
     await Promise.resolve();
     active--;
@@ -141,7 +141,7 @@ test("a file picked twice is listed once, and a file added during a save joins t
   expect(queue.add([file("tarde.txt")], limits, "inbox")).toBe(true);
   expect(queue.snapshot().map((item) => [item.file.name, item.status])).toEqual([
     ["recibo.txt", "uploading"],
-    ["otro.txt", "queued"],
+    ["otro.txt", "uploading"],
     ["tarde.txt", "queued"],
   ]);
   const release = async (index: number, id: string) => {
@@ -226,8 +226,8 @@ test("one batch mixes receipts and sales: each file uploads with the type it was
   expect(seen).toEqual(["compra.pdf:recibo", "venta.pdf:venta"]);
 });
 
-test("a retry tapped while another file uploads waits its turn and then goes", async () => {
-  let release: () => void = () => undefined;
+test("a retry tapped while every lane is busy waits for a free lane and then goes", async () => {
+  const release = new Map<string, () => void>();
   const calls: string[] = [];
   let failFirst = true;
   const queue = new ReceiptUploadQueue(async (candidate) => {
@@ -236,22 +236,26 @@ test("a retry tapped while another file uploads waits its turn and then goes", a
       failFirst = false;
       throw new Error("connection lost");
     }
-    if (candidate.name === "dos.pdf") await new Promise<void>((resolve) => { release = resolve; });
+    if (candidate.name.startsWith("dos")) await new Promise<void>((resolve) => { release.set(candidate.name, resolve); });
     return savedReceipt(candidate.name);
   }, () => undefined);
   queue.add([file("uno.pdf", "application/pdf")], limits, "inbox");
   await queue.save("inbox", false);
-  queue.add([file("dos.pdf", "application/pdf")], limits, "inbox");
-  const dos = queue.snapshot().find((item) => item.file.name === "dos.pdf")!;
-  const running = queue.save("inbox", false, new Set([dos.key]));
+  const busy = Array.from({ length: UPLOAD_LANES }, (_, index) => `dos-${index + 1}.pdf`);
+  queue.add(busy.map((name) => file(name, "application/pdf")), limits, "inbox");
+  const keys = new Set(queue.snapshot().filter((item) => busy.includes(item.file.name)).map((item) => item.key));
+  const running = queue.save("inbox", false, keys);
   await new Promise((resolve) => setTimeout(resolve, 0));
   const failed = queue.snapshot().find((item) => item.status === "failed");
   queue.retry(failed!.key);
   expect(queue.retryWaiting(failed!.key)).toBe(true);
-  release();
+  expect(calls).toEqual(["uno.pdf", ...busy]);
+  release.get(busy[0])!();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(calls).toEqual(["uno.pdf", ...busy, "uno.pdf"]);
+  for (const name of busy.slice(1)) release.get(name)!();
   await running;
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(calls).toEqual(["uno.pdf", "dos.pdf", "uno.pdf"]);
   expect(queue.snapshot().every((item) => item.status === "saved")).toBe(true);
 });
 

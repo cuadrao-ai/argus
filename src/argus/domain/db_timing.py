@@ -7,8 +7,10 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from typing import Any
 
-from psycopg import Connection, Cursor
+from psycopg import Connection, Cursor, OperationalError
 from psycopg_pool import ConnectionPool
+
+from argus.domain.connection_budget import KEEPALIVES, PoolBudget
 
 DB_WAIT = "db-wait"
 DB_CONNECT = "db-connect"
@@ -81,11 +83,44 @@ class _TimedConnection(Connection[Any]):
             timings.add(DB_QUERY, started, perf_counter())
 
 
-class TimedConnectionPool(ConnectionPool[Any]):
-    """A pool whose borrows and statements add to the timings of the request that made them."""
+# A transaction pooler lends each transaction a different server connection,
+# so a statement psycopg prepared on one is missing or taken on the next.
+_POOLER_SAFE: dict[str, Any] = {"prepare_threshold": None, **KEEPALIVES}
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, connection_class=_TimedConnection, **kwargs)
+
+def connect(conninfo: str, **kwargs: Any) -> Connection[Any]:
+    """One connection outside every pool, safe behind a transaction pooler."""
+
+    return Connection.connect(conninfo, **{**kwargs, **_POOLER_SAFE})
+
+
+class TimedConnectionPool(ConnectionPool[Any]):
+    """A pool sized by its budget and safe behind a transaction pooler, whose
+    borrows and statements add to the timings of the request that made them."""
+
+    def __init__(
+        self,
+        conninfo: str,
+        budget: PoolBudget,
+        *,
+        kwargs: dict[str, Any] | None = None,
+        open: bool = True,
+    ) -> None:
+        connection = {**(kwargs or {}), **_POOLER_SAFE}
+        if budget.connect_timeout is not None:
+            connection["connect_timeout"] = budget.connect_timeout
+        super().__init__(
+            conninfo,
+            connection_class=_TimedConnection,
+            kwargs=connection,
+            min_size=budget.min_size,
+            max_size=budget.max_size,
+            timeout=budget.timeout,
+            max_lifetime=budget.max_lifetime,
+            max_idle=budget.max_idle,
+            name=budget.name,
+            open=open,
+        )
 
     def getconn(self, timeout: float | None = None) -> Any:
         timings = _current.get()
@@ -105,3 +140,43 @@ class TimedConnectionPool(ConnectionPool[Any]):
             timings.add(DB_WAIT, started, until - (connect_until - connect_from))
             if connect_until > connect_from:
                 timings.add(DB_CONNECT, connect_from, connect_until)
+
+
+class ConnectionLost(OperationalError):
+    """The server closed a borrowed connection, and the pool dropped it."""
+
+
+class CappedReadPool(TimedConnectionPool):
+    """Every borrow is one read-only transaction whose statements stop after a cap.
+
+    The cap is set inside the transaction: a transaction pooler drops startup
+    options and lends each transaction another server connection. The
+    transaction start, the cap and the block's statements go out together, so
+    a block that reads its rows after it ends costs one round trip."""
+
+    def __init__(
+        self, conninfo: str, budget: PoolBudget, *, statement_timeout_ms: int
+    ) -> None:
+        super().__init__(conninfo, budget, kwargs={"autocommit": True})
+        self._cap = str(statement_timeout_ms)
+
+    @contextmanager
+    def connection(self, timeout: float | None = None) -> Iterator[Any]:
+        with super().connection(timeout) as connection:
+            # A plain cursor: these statements are the pool's, not the request's.
+            plumbing = Cursor(connection)
+            try:
+                with connection.pipeline():
+                    plumbing.execute("begin read only")
+                    plumbing.execute(
+                        "select set_config('statement_timeout', %s, true)", (self._cap,)
+                    )
+                    yield connection
+                    plumbing.execute("commit")
+            except BaseException as error:
+                if not connection.broken:
+                    connection.rollback()
+                    raise
+                if isinstance(error, OperationalError):
+                    raise ConnectionLost(str(error)) from error
+                raise

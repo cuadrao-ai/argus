@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from argus.api import app_setup, financial_accounts, personalization_memory
 from argus.api import state as api_state
+from argus.domain.connection_budget import budget_for
 from fastapi import FastAPI
 
 
@@ -19,15 +20,14 @@ async def test_lifespan_starts_pool_before_memory_and_shares_with_invites_and_de
 
     pools = []
 
-    def open_pool(*args, **kwargs):
-        pool = Mock(max_size=kwargs["max_size"])
+    def open_pool(_database_url, budget):
+        pool = Mock(max_size=budget.max_size)
         pools.append(pool)
         return pool
 
     monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", open_pool)
     monkeypatch.setattr(app_setup, "validate_startup_configuration", lambda: None)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
-    monkeypatch.setattr(api_state, "CHECKPOINTER_MODE", "memory")
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://localhost/pool-test")
     monkeypatch.setenv("CUADRAO_FINANCIAL_ACCOUNTS_ENABLED", str(accounts_enabled))
     monkeypatch.setenv("ARGUS_ENABLE_PERSONALIZATION_MEMORY", "true")
@@ -75,7 +75,7 @@ async def test_lifespan_starts_pool_before_memory_and_shares_with_invites_and_de
             assert households.households_service() is None
         assert account_deletion_runtime.deletion_pool(api_state.DATABASE_URL) is pool
         assert len(pools) == 1
-        assert pool.max_size == 2
+        assert pool.max_size == budget_for(api_state.DATABASE_URL).business.max_size
         assert (
             financial_accounts.financial_accounts_service() is not None
         ) == accounts_enabled
@@ -94,7 +94,6 @@ async def test_consumer_startup_failure_closes_the_shared_pool(monkeypatch, fail
     monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", Mock(return_value=pool))
     monkeypatch.setattr(app_setup, "validate_startup_configuration", lambda: None)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
-    monkeypatch.setattr(api_state, "CHECKPOINTER_MODE", "memory")
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://localhost/pool-test")
     monkeypatch.setenv("CUADRAO_FINANCIAL_ACCOUNTS_ENABLED", "false")
     monkeypatch.setattr(

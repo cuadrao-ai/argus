@@ -109,6 +109,7 @@ from argus.api.documents import (
     dispatch_preparation,
     document_filename,
     document_problem,
+    queued_after_dispatch,
     read_document_upload,
 )
 from argus.api.email_intake import (
@@ -118,6 +119,7 @@ from argus.api.email_intake import (
 from argus.api.financial_accounts import domain_problem
 from argus.api.ingestion import ingestion_hub
 from argus.api.profile_images import person_appearances, picture_urls
+from argus.api.request_access import follow_request_line
 from argus.api.routers.business_bank import router as business_bank_router
 from argus.api.routers.business_bank_movements import (
     router as business_bank_movements_router,
@@ -946,12 +948,25 @@ async def upload_receipt(
             on_capture=upload_recorder(context, request),
             document_type=chosen_type,
         )
-        if receipt.status == "queued":
-            await dispatch_preparation(
-                context.service.documents,
-                context.scope.person_id,
-                receipt.id,
-                scope=context.scope.owner,
+        try:
+            if receipt.status == "queued":
+                await dispatch_preparation(
+                    context.service.documents,
+                    context.scope.person_id,
+                    receipt.id,
+                    scope=context.scope.owner,
+                )
+        finally:
+            follow_request_line(
+                request,
+                "document_saved",
+                connection_id=receipt.id,
+                duplicate=receipt.replayed,
+                queued=not receipt.replayed
+                and receipt.status == "queued"
+                and await queued_after_dispatch(
+                    context.service.documents, context.scope.person_id, receipt.id
+                ),
             )
     except Exception as error:
         failure = _problem(request, error)
@@ -1057,15 +1072,11 @@ def mark_receipt_read(
     body: ReceiptReadBody,
     context: Annotated[BusinessContext, Depends(require_business)] = None,
 ) -> dict:
-    from argus.api.business_receipt_activity import project
+    from argus.api.business_drafts import seen_activity
 
     try:
-        receipt = receipt_detail(
-            context, context.service.receipt(context.scope, receipt_id)
-        )
-        return project(
-            context, [receipt], acknowledge_id=receipt_id, cursor=body.completion_cursor
-        )[0]["activity"]
+        receipt = context.service.receipt(context.scope, receipt_id)
+        return seen_activity(context, receipt, receipt_id, body.completion_cursor)
     except Exception as error:
         raise _problem(request, error) from None
 

@@ -30,7 +30,11 @@ from argus.domain.ingestion.documents.objects import (
     source_path,
     verify_content,
 )
-from argus.domain.ingestion.documents.store import CaptureHook, download_source
+from argus.domain.ingestion.documents.store import (
+    CaptureHook,
+    download_source,
+    keep_named_type,
+)
 
 _LIVE_DOCUMENTS = (
     "public.financial_document_extractions d "
@@ -41,12 +45,25 @@ _LIVE_DOCUMENTS = (
 
 
 def lock_sources(connection, user_id: str) -> None:
-    """Hold the owner's stored-object lock until the transaction ends. A write
-    or an erase of the owner's source objects takes it."""
+    """Hold the owner's stored-object lock alone until the transaction ends.
+    An erase of the owner's source objects takes it, and so does every write
+    that is not a capture."""
 
     connection.execute(
         "select pg_advisory_xact_lock(hashtextextended(%s,0))",
         (f"document_sources:{user_id}",),
+    )
+
+
+def lock_source(connection, user_id: str, path: str) -> None:
+    """Hold one object alone and the owner's lock shared until the transaction
+    ends, in one round trip. Captures of different files run together; an
+    erase, which takes the owner's lock alone, waits for them and they for it."""
+
+    connection.execute(
+        "select pg_advisory_xact_lock_shared(hashtextextended(%s,0)),"
+        " pg_advisory_xact_lock(hashtextextended(%s,0))",
+        (f"document_sources:{user_id}", f"document_source:{path}"),
     )
 
 
@@ -118,9 +135,14 @@ class PostgresDocumentStore:
         )
 
     @contextmanager
-    def _locked(self, user_id: str) -> Iterator:
+    def _locked(self, user_id: str, path: str | None = None) -> Iterator:
+        """The owner's objects held alone, or with ``path`` only that object."""
+
         with self._pool.connection() as connection, connection.transaction():
-            lock_sources(connection, user_id)
+            if path is None:
+                lock_sources(connection, user_id)
+            else:
+                lock_source(connection, user_id, path)
             yield connection
 
     @staticmethod
@@ -235,17 +257,18 @@ class PostgresDocumentStore:
         path = source_path(user_id=user_id, sha256=digest)
         # Commit the reference before the external write so disconnect can find
         # a copy left by a process crash. Availability stays false until upload.
-        with self._locked(user_id) as connection:
+        with self._locked(user_id, path) as connection:
             if not self._live(connection, user_id, connection_id):
                 self._forget(connection, user_id, connection_id)
                 return False
-            connection.execute(
+            kept = connection.execute(
                 "insert into public.financial_document_extractions "
                 "(connection_id,user_id,draft,created_at) values (%s,%s,%s,%s) "
                 "on conflict (connection_id) do update set "
                 "draft=coalesce(financial_document_extractions.draft, case "
                 "when financial_document_extractions.batch is not null then "
-                'excluded.draft || \'{"status":"review_ready"}\'::jsonb else excluded.draft end)',
+                'excluded.draft || \'{"status":"review_ready"}\'::jsonb else excluded.draft end) '
+                "returning draft->>'document_type'",
                 (
                     connection_id,
                     user_id,
@@ -256,7 +279,8 @@ class PostgresDocumentStore:
                     ),
                     draft.created_at,
                 ),
-            )
+            ).fetchone()
+            keep_named_type(kept[0], draft.document_type)
             connection.execute(
                 "update public.financial_document_extractions set "
                 "source_bucket=%s,source_path=%s,source_media_type=%s,"
@@ -271,7 +295,7 @@ class PostgresDocumentStore:
                     connection_id,
                 ),
             )
-        with self._locked(user_id) as connection:
+        with self._locked(user_id, path) as connection:
             if not self._live(connection, user_id, connection_id):
                 self._forget(connection, user_id, connection_id)
                 return False

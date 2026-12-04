@@ -116,7 +116,7 @@ def _comprobante(
             "cash": "250.50",
         }
         if sale
-        else blank_declaration(category="02")
+        else blank_declaration(category="02", services_amount="212.29")
     )
     reviewed = service.review(
         context,

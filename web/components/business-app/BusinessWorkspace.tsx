@@ -81,6 +81,7 @@ import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } 
 import { useBusinessSearch } from "./useBusinessSearch";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
+import { countChanges, NO_CHANGES, WorkspaceChangesContext, type WorkspaceChange } from "./workspace-changes";
 import type { RefreshOutcome } from "@/components/ui/pull-to-refresh";
 import type { RecordsFocus } from "./transacciones/records-focus";
 import type { DossierTab } from "./dossier-attention";
@@ -545,6 +546,12 @@ function BusinessWorkspaceContent({
     setDirectoryStatus("loading");
     setRevision((value) => value + 1);
   }, [readCache]);
+  const [changes, setChanges] = useState(NO_CHANGES);
+  const changed = useCallback((what: readonly WorkspaceChange[]) => {
+    readCache.invalidate(BUSINESSES);
+    setChanges((counts) => countChanges(counts, what));
+  }, [readCache]);
+  const announced = useMemo(() => ({ counts: changes, changed }), [changes, changed]);
   const [reloadWaits] = useState(createReloadWaits);
   useEffect(() => reloadWaits.committed(revision), [reloadWaits, revision]);
   const refresh = useCallback(() => {
@@ -565,16 +572,19 @@ function BusinessWorkspaceContent({
   // One queue outlives the dialog: closing it never drops a running upload.
   const [uploadQueue] = useState(() => new ReceiptUploadQueue(
     (file, consent, key, documentType, onProgress, grant) => runQuietRetries(() => source.uploadReceipt(file, consent, key, documentType, onProgress, grant)),
-    reload,
+    () => undefined,
   ));
+  // A saved file adds one row: the list's change check brings it while the batch runs, and the batch is read once when it ends.
   useLayoutEffect(() => {
     uploadQueue.setOnSaved((receipt, origin) => {
-      reload();
+      readCache.invalidate(BUSINESSES);
       const disposition = composerUploadDisposition(origin, { conversationId, intakeTarget });
       if (disposition !== "inbox") setAttachedReceipt(receipt);
       if (disposition === "attach_and_close") setIntake(null);
     });
-  }, [uploadQueue, reload, conversationId, intakeTarget]);
+    uploadQueue.setOnDrained(() => changed(["lists", "setup"]));
+  }, [uploadQueue, readCache, changed, conversationId, intakeTarget]);
+  const uploading = useSyncExternalStore(uploadQueue.subscribe, () => uploadQueue.uploading, () => false);
   // A lost connection stops a file where it was; when the browser is back online each one goes again by itself.
   useEffect(() => {
     const resume = () => uploadQueue.retryOffline();
@@ -596,17 +606,23 @@ function BusinessWorkspaceContent({
     setIntake({ target, fromIsland: false });
   }, [uploadQueue, chosenGrant]);
 
+  // The workspace and its list stand for one Business, source, language, period and revision; a change to the totals alone asks only for them.
+  const recordsAnswered = useRef<{ source: BusinessDataSource; key: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
+    const key = [chosenGrant, i18n.language, period.from, period.to, revision].join("|");
+    const totalsOnly = recordsAnswered.current?.source === source && recordsAnswered.current.key === key;
     runQuietRetries(() => Promise.all([
-      source.workspace(normalizeEnabledLanguage(i18n.language)),
+      totalsOnly ? null : source.workspace(normalizeEnabledLanguage(i18n.language)),
       source.overview(period.from, period.to),
-      source.receiptPage?.("inbox") ?? source.receipts("inbox").then((items) => ({ items, activity: null })),
+      totalsOnly ? null : source.receiptPage?.("inbox") ?? source.receipts("inbox").then((items) => ({ items, activity: null })),
     ]))
       .then(([workspace, overview, page]) => {
         if (cancelled) return;
-        setRecords((current) => ({ ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, overview, error: false, serverReference: null, failureReference: null }));
+        recordsAnswered.current = { source, key };
+        const answered = { overview, error: false, serverReference: null, failureReference: null };
+        setRecords((current) => (workspace && page ? { ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, ...answered } : { ...current, ...answered }));
         reloadWaits.answered("records", revision, true);
       })
       .catch((error: unknown) => {
@@ -625,7 +641,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, changes.totals, source, reloadWaits]);
 
   // A phone that lands on a record skips the lists, but the record still reads the workspace answer, into the place every reader looks.
   // A failed answer leaves it unknown, and the record offers nothing that depends on it.
@@ -659,11 +675,13 @@ function BusinessWorkspaceContent({
   useReceiptInboxRefresh({
     source,
     active: !awaitsBusiness && bridge?.currentView !== "chat",
-    reading: !awaitsBusiness && !onRecord && (records.receiptActivity?.reading_count ?? 0) > 0,
+    // Files on their way are read soon after they land, so the list checks as often as while the server reads.
+    reading: !awaitsBusiness && !onRecord && ((records.receiptActivity?.reading_count ?? 0) > 0 || uploading),
     businessKey: chosenGrant,
     known: records.listVersion ?? null,
     due: records.listDueAt ?? null,
     epoch: revision,
+    nudge: changes.lists,
     onRefresh: (page) => {
       setRecords((value) => (onRecord ? afterVersionCheck : afterListCheck)(value, page));
       if (onRecord) return;
@@ -690,7 +708,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [onRecord, awaitsBusiness, revision, notesAttempt, source, reloadWaits]);
+  }, [onRecord, awaitsBusiness, revision, notesAttempt, changes.notes, source, reloadWaits]);
 
   const retryEmails = emailDeliveries.refresh;
   const retrySources = useCallback((sources: readonly BandejaSource[]) => {
@@ -903,6 +921,7 @@ function BusinessWorkspaceContent({
 
   return (
     <BusinessContext.Provider value={directoryValue}>
+      <WorkspaceChangesContext.Provider value={announced}>
       <RecordsExportJobContext.Provider value={exportJob}>
       <ChatWorkspaceProvider value={workspace}>
         <ReportRecordDrawer.Provider value={setRecordDrawer}>{children}</ReportRecordDrawer.Provider>
@@ -935,6 +954,7 @@ function BusinessWorkspaceContent({
         <ToastViewport />
       </ChatWorkspaceProvider>
       </RecordsExportJobContext.Provider>
+      </WorkspaceChangesContext.Provider>
     </BusinessContext.Provider>
   );
 }

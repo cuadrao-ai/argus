@@ -299,6 +299,7 @@ async function openFailed(state: Partial<ReceiptDetail>, chosen: GrantedSpace = 
   const { liveBusinessDataSource } = await import("@/components/business-app/business-data");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { default: ReceiptReviewPanel } = await import("@/components/business-app/ReceiptReviewPanel");
+  const { NO_CHANGES, WorkspaceChangesContext } = await import("@/components/business-app/workspace-changes");
   const base = await createFixtureBusinessDataSource().receipt("rcpt-blurry");
   assert.ok(base.record_context);
   const detail = { ...base, ...notReceipt(), ...failedRead, delete_available: true, record_context: { ...base.record_context, capabilities: chosen.capabilities }, ...state } as ReceiptDetail;
@@ -306,7 +307,7 @@ async function openFailed(state: Partial<ReceiptDetail>, chosen: GrantedSpace = 
   const readRequests: string[] = [];
   const restored: string[] = [];
   const loaded: string[] = [];
-  let reloads = 0;
+  const changes: string[] = [];
   const source: BusinessDataSource = {
     ...liveBusinessDataSource,
     receipt: async (id) => { loaded.push(id); return detail; },
@@ -317,9 +318,10 @@ async function openFailed(state: Partial<ReceiptDetail>, chosen: GrantedSpace = 
     restoreDocument: async (id) => { restored.push(id); return { document_id: id, deleted: false }; },
     ...overrides,
   };
-  const page = await render(() => <BusinessConsentTestProvider accepted><ReceiptReviewPanel target={{ kind: "receipt", id: detail.id }} /></BusinessConsentTestProvider>, { source, chosen, reload: () => { reloads += 1; } } as Partial<BusinessContextValue>);
+  const announced = { counts: NO_CHANGES, changed: (what: readonly string[]) => { changes.push(...what); } };
+  const page = await render(() => <WorkspaceChangesContext.Provider value={announced}><BusinessConsentTestProvider accepted><ReceiptReviewPanel target={{ kind: "receipt", id: detail.id }} /></BusinessConsentTestProvider></WorkspaceChangesContext.Provider>, { source, chosen } as Partial<BusinessContextValue>);
   const notice = () => page.host.querySelector('[data-testid="receipt-attention"]')!;
-  return { page, deleted, restored, readRequests, loaded, id: detail.id, notice, labels: () => [...page.host.querySelectorAll('[data-testid="receipt-review-footer"] button:not([aria-label])')].map((button) => button.textContent), reloads: () => reloads };
+  return { page, deleted, restored, readRequests, loaded, id: detail.id, notice, labels: () => [...page.host.querySelectorAll('[data-testid="receipt-review-footer"] button:not([aria-label])')].map((button) => button.textContent), changes };
 }
 
 const interruptedBinding = {
@@ -463,7 +465,7 @@ for (const errorCode of ["unreadable_document", "encrypted_document"]) {
 }
 
 test("Eliminar documento on an unreadable read confirms, deletes it and returns to the Bandeja", async () => {
-  const { page, deleted, id, reloads } = await openFailed({ attention: "unreadable", error_code: "unreadable_document", title: "Documento archivado", filename: "archivo.jpg", merchant: "Anterior" });
+  const { page, deleted, id, changes } = await openFailed({ attention: "unreadable", error_code: "unreadable_document", title: "Documento archivado", filename: "archivo.jpg", merchant: "Anterior" });
   try {
     const discard = page.host.querySelector<HTMLButtonElement>('[data-testid="receipt-review-footer"] button[aria-label="Eliminar documento"]');
     assert.ok(discard, "the footer offers it");
@@ -475,7 +477,7 @@ test("Eliminar documento on an unreadable read confirms, deletes it and returns 
     await page.act(async () => confirm!.click());
     await page.settle();
     assert.deepEqual(deleted, [id]);
-    assert.ok(reloads() > 0, "the Bandeja counts are read again");
+    assert.ok(changes.includes("lists"), "the Bandeja counts are read again");
     assert.deepEqual(page.opened.at(-1), { kind: "inbox" });
   } finally {
     await page.close();

@@ -5,11 +5,13 @@ import type { BusinessCapture } from "@/lib/business-api";
 import { useBusiness } from "../BusinessWorkspace";
 import { loadFailure, type LoadFailure } from "../bandeja-sources";
 import { useBusinessCache } from "../read-cache-context";
+import { useWorkspaceChangeCount } from "../workspace-changes";
 
 const DELETED = ["captures", "eliminados"];
 
 export function useDeletedNotes(active: boolean) {
   const { source, revision } = useBusiness();
+  const changed = useWorkspaceChangeCount("notes");
   const cache = useBusinessCache(source);
   const [attempt, setAttempt] = useState(0);
   const [items, setItems] = useState<BusinessCapture[] | null>(null);
@@ -34,7 +36,7 @@ export function useDeletedNotes(active: boolean) {
       if (live) { keep(notes); setItems(notes); setFailure(null); }
     }, error => { if (live) setFailure(loadFailure(error)); });
     return () => { live = false; };
-  }, [active, source, revision, attempt, cache]);
+  }, [active, source, revision, changed, attempt, cache]);
   const kept = active && !items ? cache.kept<BusinessCapture[]>(DELETED) : undefined;
   return { items: items ?? kept ?? null, failure, retry: () => setAttempt(value => value + 1) };
 }

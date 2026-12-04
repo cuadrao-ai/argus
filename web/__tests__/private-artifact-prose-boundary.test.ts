@@ -116,9 +116,6 @@ describe("private artifact prose AST boundary", () => {
 
   test("retained root prose has only exact generic transcript readers", () => {
     expect(rootReaderInventory()).toEqual({
-      // These props already contain boundary-localized output, not source prose.
-      "components/chat/ChatMessage.tsx:ResultBreakdown:content": 1,
-      "components/chat/ChatMessage.tsx:ResultReadout:content": 1,
       "components/chat/ChatMessage.tsx:UserMessageContent:content": 1,
       // Generic text fallthrough after every typed artifact returns. Counts
       // are exact: adding a raw-text fallback inside an artifact branch fails.
@@ -128,9 +125,6 @@ describe("private artifact prose AST boundary", () => {
       "components/chat/chat-message-projection.ts:applyEmptyFinalFallback:options.content": 1,
       // Transport error output moved out of ChatInterface; no artifact prose read.
       "components/chat/chat-message-projection.ts:applyChatHttpErrorToMessages:display.content": 1,
-      // The second read carries ordinary imported history. Shared provenance
-      // returns before all live artifact branches and renders frozen public cards.
-      "components/chat/chat-message-projection.ts:hydrateMessagesFromApi:message.content": 1,
       "components/chat/chat-message-projection.ts:messageStreamPresentation:message.content": 1,
       // Presence-only status check moved out of ChatInterface; it never renders prose.
       "components/chat/chat-message-projection.ts:standaloneStreamStatusVisible:latestAssistant?.content": 1,
@@ -143,10 +137,10 @@ describe("private artifact prose AST boundary", () => {
   });
 
   test.each(rootProseFields)("detects a real artifact-template fallback mutation: %s", (field) => {
-    const file = "lib/result-card-view-model.ts";
+    const file = "lib/result-readout-display.ts";
     const source = readFileSync(join(root, file), "utf8");
-    const mutated = source.replace("readout: resultQuickTakeText(result.readoutFacts, t, locale, result.readoutContent),",
-      `readout: result.${field} || resultQuickTakeText(result.readoutFacts, t, locale, result.readoutContent),`);
+    const mutated = source.replace("export function resultMessageReadoutText(",
+      `function legacyFallback(result: object) { return result.${field}; }\nexport function resultMessageReadoutText(`);
     expect(mutated).not.toBe(source);
     expect(rootReaderInventory(new Map([[file, mutated]]))).not.toEqual(rootReaderInventory());
   });
@@ -166,15 +160,12 @@ describe("private artifact prose AST boundary", () => {
     expect(readoutReaderInventory()).toEqual({
       "components/chat/ChatInterface.tsx:handleStreamEvent:baseCard.readoutContent": 1,
       "components/chat/ChatInterface.tsx:handleStreamEvent:resultReadoutContentFromMetadata": 3,
-      "components/chat/chat-message-projection.ts:hydrateMessagesFromApi:card.readoutContent": 1,
-      "components/chat/chat-message-projection.ts:hydrateMessagesFromApi:resultReadoutContentFromMetadata": 2,
       "lib/argus-api.ts:resultCardFromConversationCard:resultReadoutContentFromMetadata": 1,
       "lib/artifact-response-transport.ts:localizeArtifactFinalPayload:resultReadoutContentFromMetadata": 2,
       "lib/chat-backtest-jobs.ts:resultMessageFromRun:baseCard.readoutContent": 1,
       "lib/chat-backtest-jobs.ts:resultMessageFromRun:resultReadoutContentFromMetadata": 1,
       "lib/chat-final-message.ts:mergeFinalTextMessage:resultReadoutContent": 1,
       "lib/chat-message-hydration.ts:hydrateTextMessageFromApi:resultReadoutContentFromMetadata": 1,
-      "lib/result-card-view-model.ts:resultCardViewModel:result.readoutContent": 1,
       "lib/result-readout-content.ts:parseReadoutContent:record.text": 4,
       "lib/result-readout-content.ts:resultReadoutContentFromMetadata:record.result_readout_content": 1,
       "lib/result-readout-content.ts:resultReadoutText:readout.text": 1,
@@ -191,9 +182,10 @@ describe("private artifact prose AST boundary", () => {
     "resultReadoutContentFromMetadata(result)?.text",
     "(() => { const { readoutContent: saved } = result; return saved?.text; })()",
   ])("detects a readout that bypasses version, language or frame validation: %s", (expression) => {
-    const file = "lib/result-card-view-model.ts";
+    const file = "lib/result-readout-display.ts";
     const source = readFileSync(join(root, file), "utf8");
-    const mutated = source.replace("readout: resultQuickTakeText(", `readout: ${expression} || resultQuickTakeText(`);
+    const mutated = source.replace("export function resultMessageReadoutText(",
+      `function legacyFallback(result: object) { return ${expression}; }\nexport function resultMessageReadoutText(`);
     expect(mutated).not.toBe(source);
     expect(readoutReaderInventory(new Map([[file, mutated]]))).not.toEqual(readoutReaderInventory());
   });

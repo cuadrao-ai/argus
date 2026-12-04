@@ -1,24 +1,85 @@
-"""The deploy overlap stays inside the session pooler."""
+"""Every pool fits the pooler in the mode DATABASE_URL names, during a deploy too."""
 
+import pytest
 from argus.domain.connection_budget import (
-    API_CONNECTIONS,
-    BUSINESS_POOL_MAX,
-    CHECKPOINTER_CONNECTIONS,
     DEPLOY_GENERATIONS,
-    POOLER_SESSION_CLIENTS,
-    SESSION_POOL_MAX,
-    WORKER_CONNECTIONS,
-    deploy_client_ceiling,
-    worker_pool_max,
+    POOLER_CLIENT_LIMIT,
+    POOLER_SERVER_CONNECTIONS,
+    SESSION,
+    SESSION_MODE_RESERVE,
+    TRANSACTION,
+    GenerationBudget,
+    budget_for,
+)
+from argus.domain.ingestion.documents.config import DocumentJobSettings
+
+_LOWEST, _HIGHEST = DocumentJobSettings.model_fields["max_reads"].metadata
+READ_CAPS = range(_LOWEST.ge, _HIGHEST.le + 1)
+MODES = pytest.mark.parametrize(
+    "mode", [TRANSACTION, SESSION], ids=["transaction", "session"]
 )
 
 
-def test_two_generations_stay_inside_the_session_pooler() -> None:
-    assert SESSION_POOL_MAX == 1
-    assert BUSINESS_POOL_MAX == 2
-    assert CHECKPOINTER_CONNECTIONS + SESSION_POOL_MAX + BUSINESS_POOL_MAX == API_CONNECTIONS
-    assert worker_pool_max(3) == WORKER_CONNECTIONS
-    assert worker_pool_max(10) == WORKER_CONNECTIONS
-    assert deploy_client_ceiling() == DEPLOY_GENERATIONS * (API_CONNECTIONS + WORKER_CONNECTIONS)
-    assert deploy_client_ceiling() <= POOLER_SESSION_CLIENTS
-    assert deploy_client_ceiling() == 14
+@pytest.mark.parametrize(
+    ("database_url", "mode"),
+    [
+        ("postgresql://postgres.ref:x@aws-1-us-east-2.pooler.supabase.com:6543/postgres", TRANSACTION),
+        ("host=pooler.example.test port=6543 dbname=postgres", TRANSACTION),
+        ("postgresql://postgres.ref:x@aws-1-us-east-2.pooler.supabase.com:5432/postgres", SESSION),
+        ("postgresql://postgres:x@db.ref.supabase.co/postgres", SESSION),
+        ("postgresql://postgres:x@one:6543,two:5432/postgres", SESSION),
+    ],
+)
+def test_the_url_port_names_the_pooler_mode(
+    database_url: str, mode: GenerationBudget
+) -> None:
+    assert budget_for(database_url) is mode
+
+
+@pytest.mark.parametrize("max_reads", READ_CAPS)
+def test_a_transaction_mode_generation_leaves_the_session_tools_their_share(
+    max_reads: int,
+) -> None:
+    assert TRANSACTION.opened(max_reads) <= (
+        POOLER_SERVER_CONNECTIONS - SESSION_MODE_RESERVE
+    )
+
+
+@pytest.mark.parametrize("max_reads", READ_CAPS)
+def test_two_session_mode_generations_fit_the_pooler_at_once(max_reads: int) -> None:
+    assert DEPLOY_GENERATIONS * SESSION.opened(max_reads) <= POOLER_SERVER_CONNECTIONS
+
+
+@MODES
+@pytest.mark.parametrize("max_reads", READ_CAPS)
+def test_two_generations_stay_under_the_client_limit(
+    mode: GenerationBudget, max_reads: int
+) -> None:
+    assert (
+        DEPLOY_GENERATIONS * mode.opened(max_reads) + SESSION_MODE_RESERVE
+        <= POOLER_CLIENT_LIMIT
+    )
+
+
+@MODES
+def test_the_worker_takes_what_the_api_leaves(mode: GenerationBudget) -> None:
+    assert mode.worker_connections >= 2
+    assert mode.opened(READ_CAPS[-1]) == mode.server_connections
+
+
+@MODES
+@pytest.mark.parametrize("max_reads", READ_CAPS)
+def test_the_worker_holds_a_connection_per_read_and_one_for_its_threads(
+    mode: GenerationBudget, max_reads: int
+) -> None:
+    assert mode.worker(max_reads).max_size == min(
+        max_reads + 1, mode.worker_connections
+    )
+
+
+@MODES
+def test_every_pool_keeps_a_warm_connection(mode: GenerationBudget) -> None:
+    for budget in (mode.business, mode.identity, mode.worker(READ_CAPS[0])):
+        assert 1 <= budget.min_size <= budget.max_size
+        assert budget.timeout > 0
+        assert budget.max_idle < budget.max_lifetime

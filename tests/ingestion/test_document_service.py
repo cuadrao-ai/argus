@@ -398,6 +398,8 @@ async def test_cancelled_capture_settles_before_next_upload_and_replays(rig, mon
     import threading
 
     service, hub, _, _ = rig
+    # One slot, so the second upload shows that the cancelled one still holds it.
+    service._capture_slot = asyncio.Semaphore(1)
     user = fake.uuid4()
     entered, release = threading.Event(), threading.Event()
     original = service.store.capture

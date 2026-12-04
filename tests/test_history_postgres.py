@@ -63,8 +63,8 @@ class _TrackingPool:
         self.tracker: dict[str, Any] = {"query_count": 0, "row_counts": []}
 
     @contextmanager
-    def connection(self, *, timeout: float):
-        assert timeout == 2.0
+    def connection(self, timeout: float | None = None):
+        assert timeout is None
         with psycopg.connect(DSN, autocommit=True) as connection:
             yield _TrackingConnection(connection, self.tracker)
 

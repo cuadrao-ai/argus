@@ -187,7 +187,9 @@ def _with_senders(
         for draft_id, standing in standings.items()
         if every_gap or listo_reason(standing) is None
     ]
-    senders = email_draft_standings(tx.connection, str(tx.context.actor.space_id), wanted)
+    senders = email_draft_standings(
+        tx.connection, str(tx.context.actor.space_id), wanted, hold=not tx.read_only
+    )
     return {
         draft_id: replace(standing, sender=senders[draft_id])
         if draft_id in senders

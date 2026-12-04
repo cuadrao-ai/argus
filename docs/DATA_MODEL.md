@@ -907,9 +907,8 @@ remain immutable; message reads project the current lifecycle row into
   `recoverable_failed`.
 - Candidates use `created_at ASC, outcome_precedence ASC, id ASC`, with failure
   precedence 0 and completed precedence 1. The first candidate wins and becomes
-  `assistant_message_id`; its status becomes `reconciled_outcome`. Checkpointer
-  state may corroborate that message but cannot prove a terminal user-visible
-  outcome alone. With no qualifying message, the row becomes `abandoned` with
+  `assistant_message_id`; its status becomes `reconciled_outcome`. No
+  checkpointer state takes part. With no qualifying message, the row becomes `abandoned` with
   `failure_code = turn_abandoned`.
 - For `abandoned`, the read-time projection belongs to the accepted user message
   whose `id = turn_id`. It overlays terminal lifecycle, `turn_abandoned`
@@ -3456,8 +3455,8 @@ users SELECT only with `user_id = auth.uid()`. Client writes are revoked.
 The existing account-deletion source step erases the owner's objects before
 auth deletion; the new rows then cascade. No new deletion step is introduced.
 
-The partial `(held_at, id)` index selects live rows for hourly expiry inside
-the existing worker upkeep. `PURGE_AFTER` remains the only retention age.
+The partial `(held_at, id)` index selects live rows for the daily expiry inside
+the worker's purge pass. `PURGE_AFTER` remains the only retention age.
 
 The bell's notice for these files keeps one read mark per person (migration
 `20261130071407_whatsapp_held_notice_reads.sql`). `whatsapp_held_notice_reads`
@@ -3714,7 +3713,7 @@ document or custody copy names it, a prefix with all objects under it.
 The 7-day window is `PURGE_AFTER` in the deletion contract; the marker `at`
 is its one stored fact. Partial indexes `financial_import_events_deleted_idx`
 and `financial_document_extractions_deleted_idx` cover only rows with a
-deletion marker, so the hourly expiry query reads deleted documents only.
+deletion marker, so the daily expiry query reads deleted documents only.
 
 A purge runs in one transaction under the owner lock. It writes the purge row
 first, then deletes the drafts, the draft's own message sources and the upload
@@ -4198,9 +4197,15 @@ declaration, a person's fiscal save or an approval, it is the declaration the
 review showed. To read the declaration stored before a revision, read
 `after_dgii` of the revision before it.
 
-Montos adds `facts.net_amount` and `facts.legal_tip` to the existing resolution
-and immutable revision JSON. These are provenance-bearing facts: read subtotal
-or human net edit, and read service charge with tip as an absence-only fallback.
+Montos adds `facts.net_amount`, `facts.legal_tip` and `facts.discount` to the
+existing resolution and immutable revision JSON. These are provenance-bearing
+facts: read subtotal or human net edit, read service charge with tip as an
+absence-only fallback, and the read discount or a person's edit of it.
+`facts.lines` joins them for a receipt whose read gave every line a kind and
+an amount and found both goods and services: a known fact holding each line's `kind`, `amount` and `itbis_rate`,
+from which Servicios and Bienes split when the receipt reads as mixed. It is
+unknown for every other receipt, and a record saved before it existed reads as
+unknown.
 Gross `facts.amount` and recorded money are unchanged. The existing declaration
 JSON may carry a fiscal ITBIS override. `resolution.business.fiscal_overrides`
 records which fields no longer inherit from their source; null denotes older records
@@ -4480,7 +4485,13 @@ printed issue date. A new read can also retain `payment_form` and
 `expense_type` on the receipt: the DGII Forma de pago (`01` to `07`) and Tipo
 de gasto (`01` to `11`) codes, each null when the reader read none. The
 Business dossier reads them from the batch to suggest a blank 606 answer;
-nothing copies them onto the draft. Payment
+nothing copies them onto the draft. A new read also retains `receipt_kind` on
+the receipt (`goods`, `services`, `mixed` or `unknown`), the reader's kind of
+the whole purchase. The dossier reads it from the batch to suggest the side of
+Servicios and Bienes; a batch saved before it has no key and suggests none.
+The side itself has no column and no key: an approval saves it as the
+declaration's `services_amount` and `goods_amount`, and the last side a person
+typed for an RNC is read from `fiscal_overrides` and those amounts. Payment
 status is evidence only: an unpaid read still projects its purchase, and the
 Business draft keeps the amount unverified. Older saved batches keep their stored
 candidates and are not backfilled or automatically prepared again. Valid observations can project
@@ -4889,10 +4900,10 @@ These live tables exist in the migrations but have no section above yet. The bas
 
 | Table | Area | Created in `supabase/migrations_archive/` |
 | --- | --- | --- |
-| `checkpoint_migrations` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:6` |
-| `checkpoints` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:10` |
-| `checkpoint_blobs` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:21` |
-| `checkpoint_writes` | Chat runtime checkpointer | `20260608041032_secure_checkpoint_rls.sql:31` |
+| `checkpoint_migrations` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:6` |
+| `checkpoints` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:10` |
+| `checkpoint_blobs` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:21` |
+| `checkpoint_writes` | Retired chat checkpointer, no reader since #2677 | `20260608041032_secure_checkpoint_rls.sql:31` |
 | `argus_memory_vectors` | Personalization memory recall index | `20260807120000_add_memory_semantic_recall_index.sql:9` |
 | `financial_expectations` | Connected plan | `20260929150000_connected_plan.sql:1` |
 | `financial_plan_selections` | Connected plan | `20260929150000_connected_plan.sql:9` |

@@ -19,6 +19,7 @@ from tests import test_financial_accounts_postgres as shared
 from tests.business_accept_support import accept
 from tests.test_business_approve_unpaid_postgres import (
     BUYER_OR_SUPPLIER,
+    SIDE,
     SPAN,
     _approve,
     _block,
@@ -86,6 +87,8 @@ def test_a_typed_purchase_holds_what_the_person_typed_and_nothing_else(world) ->
         "amount": "500",
         "net_amount": None,
         "legal_tip": None,
+        "discount": None,
+        "lines": None,
         "currency": "DOP",
         "occurred_on": "2026-09-03",
         "counterparty": TEXT,
@@ -327,9 +330,13 @@ def _approve_shown(world, dossier: dict, suggestions: dict):  # noqa: ANN001, AN
 def test_an_approval_saves_the_suggestion_it_was_shown(world) -> None:  # noqa: ANN001
     _fiscal_profile(world)
     earlier = _chosen(world, "B0100000061", "02")
-    _declare(world, earlier["draft_id"], payment_method="01")
+    _declare(world, earlier["draft_id"], payment_method="01", **SIDE)
     dossier = _purchase(world, world.alice, "B0100000062", payment_method="01")
     assert _suggested_type(dossier) == "02"
+    assert dossier["declaration_suggestions"]["amount_side"] == {
+        "value": "services",
+        "source": "last_choice",
+    }
 
     answer = _approve_shown(world, dossier, dossier["declaration_suggestions"])
 
@@ -339,6 +346,7 @@ def test_an_approval_saves_the_suggestion_it_was_shown(world) -> None:  # noqa: 
     assert recorded["dgii"]["category_suggested"] is False
     assert recorded["dgii"]["suggestion_sources"] == {"category": "last_choice"}
     assert recorded["declaration_suggestions"] == {
+        "amount_side": None,
         "category": None,
         "payment_method": None,
     }

@@ -12,12 +12,13 @@ from argus.domain.business.contracts.facts import BusinessFacts, FiscalFacts, Kn
 from argus.domain.business.purchase_review import (
     apply_payment_split,
     apply_purchase,
-    derived_amount,
     net_amount,
 )
 from argus.domain.business.receipt_amounts import read_amount_facts
 from argus.domain.business.review_flags import review_flags
 from argus.domain.ingestion.documents.models import ReceiptDetails
+
+from tests.business.split_cases import following
 
 
 def known(value: str, origin: str = "extracted") -> Known:
@@ -37,7 +38,9 @@ def test_small_purchase_derives_net_once_and_places_it_in_goods():
     facts = receipt("184.90", "14.48")
     net = net_amount(facts)
     assert (net.amount, net.source) == ("170.42", "calculated")
-    declared = derived_amount(apply_purchase(None, PurchaseReview(category="09")), facts)
+    declared = inherit_amounts(
+        facts, apply_purchase(None, PurchaseReview(category="09")), None, following("goods")
+    )
     assert declared.goods_amount == "170.42"
     assert declared.services_amount is None
     assert facts.amount.value == "184.9"
@@ -159,18 +162,21 @@ def test_read_service_is_legal_tip_with_tip_only_as_fallback(service, tip, expec
 
 def test_manual_split_breaks_both_links_and_restore_replaces_both_values():
     facts = receipt("1180", "180")
-    initial = inherit_amounts(facts, apply_purchase(None, PurchaseReview(category="09")), ())
+    goods = following("goods")
+    initial = inherit_amounts(facts, apply_purchase(None, PurchaseReview(category="09")), (), goods)
     assert initial.goods_amount == "1000.00"
     edited = apply_purchase(initial, PurchaseReview(goods_amount="600", services_amount="400"))
-    overrides = inheritance_overrides(facts, initial, edited, (), written=("goods_amount", "services_amount"))
-    assert not inheritance_state(facts, edited, overrides)["goods_amount"].inherited
-    assert not inheritance_state(facts, edited, overrides)["services_amount"].inherited
-    assert inherit_amounts(facts, edited, overrides).goods_amount == "600"
-    restored = inheritance_overrides(facts, edited, None, overrides, restore=("goods_amount",))
-    result = inherit_amounts(facts, edited, restored)
+    overrides = inheritance_overrides(
+        facts, initial, edited, (), written=("goods_amount", "services_amount"), linked=goods
+    )
+    assert not inheritance_state(facts, edited, overrides, goods)["goods_amount"].inherited
+    assert not inheritance_state(facts, edited, overrides, goods)["services_amount"].inherited
+    assert inherit_amounts(facts, edited, overrides, goods).goods_amount == "600"
+    restored = inheritance_overrides(facts, edited, None, overrides, restore=("goods_amount",), linked=goods)
+    result = inherit_amounts(facts, edited, restored, goods)
     assert result.goods_amount == "1000.00"
     assert result.services_amount is None
-    assert inheritance_state(facts, result, restored)["goods_amount"].inherited
+    assert inheritance_state(facts, result, restored, goods)["goods_amount"].inherited
 
 
 def test_explicit_edit_equal_to_inherited_amount_is_still_an_override():

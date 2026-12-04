@@ -1,5 +1,6 @@
 """An accept as the web sends it once the person confirmed: it names every
-Listos gap the dossier shows. A record with no gap names none."""
+Listos gap the dossier shows, and it carries the side of Servicios and Bienes
+the dossier suggested. A record with no gap names none."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ from uuid import UUID
 
 from argus.domain.business.contracts.actions import ApproveExpense
 from argus.domain.business.contracts.authority import TrustedActor
+from argus.domain.business.contracts.dgii import DeclarationSuggestions
 
 if TYPE_CHECKING:
     from argus.domain.business.actions import BusinessActions
@@ -49,17 +51,36 @@ def seen_gaps(service, context, draft_id: UUID | str) -> tuple[str, ...]:  # noq
     return service.dossier(context, UUID(str(draft_id))).listo_gaps
 
 
+def shown_side(service, context, draft_id: UUID | str) -> DeclarationSuggestions | None:  # noqa: ANN001
+    """The suggested side the dossier shows as amounts, which the web sends
+    back with every accept. None when the dossier suggests no side."""
+
+    shown = service.dossier(context, UUID(str(draft_id))).declaration_suggestions
+    if shown.amount_side is None:
+        return None
+    return DeclarationSuggestions(amount_side=shown.amount_side)
+
+
 def expense_accept(service, context, draft_id, version: int = 1) -> ApproveExpense:  # noqa: ANN001
     return ApproveExpense(
         version=version,
         action="record_expense",
         accept_gaps=seen_gaps(service, context, draft_id),
+        suggestions=shown_side(service, context, draft_id),
     )
 
 
-#: The gaps each accept named, by its URL and version. A replay is the same
-#: request, so it names what the person saw then, not what the record shows now.
-_NAMED: dict[tuple[str, int], list[str] | None] = {}
+def _side(dossier: dict) -> dict:
+    """The accept's ``suggestions`` for the side this dossier shows."""
+
+    side = (dossier.get("declaration_suggestions") or {}).get("amount_side")
+    return {"suggestions": {"amount_side": side}} if side else {}
+
+
+#: The gaps and the side each accept named, by its URL and version. A replay
+#: is the same request, so it names what the person saw then, not what the
+#: record shows now.
+_NAMED: dict[tuple[str, int], tuple[list[str] | None, dict]] = {}
 
 
 def accept(client, url: str, *, json: dict, headers: dict):  # noqa: ANN001, ANN201
@@ -69,10 +90,17 @@ def accept(client, url: str, *, json: dict, headers: dict):  # noqa: ANN001, ANN
     request = (url, json["version"])
     if request not in _NAMED:
         dossier = client.get(f"{url.removesuffix('/approve')}/dossier", headers=headers)
-        seen = dossier.json().get("listo_gaps") if dossier.status_code == 200 else None
-        _NAMED.setdefault(request, seen)
-    gaps = _NAMED[request]
-    body = {**json, "accept_gaps": gaps} if gaps else json
+        shown = dossier.json() if dossier.status_code == 200 else {}
+        side = _side(shown) if json.get("action") == "record_expense" else {}
+        _NAMED.setdefault(request, (shown.get("listo_gaps"), side))
+    gaps, side = _NAMED[request]
+    # The side joins the suggestions the caller already sends back.
+    sent = {**side.get("suggestions", {}), **(json.get("suggestions") or {})}
+    body = {
+        **json,
+        **({"suggestions": sent} if sent else {}),
+        **({"accept_gaps": gaps} if gaps else {}),
+    }
     return client.post(url, json=body, headers=headers)
 
 
@@ -82,4 +110,5 @@ def accepting(dossier: dict, action: str) -> dict:
 
     gaps = dossier.get("listo_gaps")
     named = {"accept_gaps": gaps} if gaps else {}
-    return {"version": dossier["version"], "action": action, **named}
+    side = _side(dossier) if action == "record_expense" else {}
+    return {"version": dossier["version"], "action": action, **named, **side}

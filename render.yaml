@@ -20,8 +20,6 @@ services:
         value: supabase
       - key: CUADRAO_RUNTIME_EVENT_TIMEOUT_SECONDS
         value: "180"
-      - key: CUADRAO_CHECKPOINTER_MODE
-        value: postgres
       - key: CUADRAO_MOCK_AUTH
         value: "false"
       - key: CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED
@@ -114,10 +112,6 @@ services:
         value: "false"
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         value: "true"
-      - key: CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT
-        value: "3"
-      - key: CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE
-        value: "60"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_INVOICING_ENABLED
@@ -254,8 +248,6 @@ services:
         value: "5"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
         value: "3"
-      - key: CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS
-        value: "3600"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_PROD
@@ -306,8 +298,6 @@ services:
         sync: false
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
         sync: false
-      - key: CUADRAO_CHECKPOINTER_MODE
-        sync: false
       - key: CUADRAO_MOCK_AUTH
         sync: false
       - key: CUADRAO_PERSISTENCE_MODE
@@ -350,10 +340,6 @@ services:
         value: "false"
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         value: "true"
-      - key: CUADRAO_DOCUMENT_UPLOADS_IN_FLIGHT
-        value: "3"
-      - key: CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE
-        value: "60"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
         value: "true"
       - key: CUADRAO_FISCAL_SANDBOX_API_TOKEN
@@ -509,8 +495,6 @@ services:
         value: "60"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
         value: "3"
-      - key: CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS
-        value: "3600"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_STG

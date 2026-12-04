@@ -87,7 +87,11 @@ from argus.domain.business.purchase_review import (
     takes_purchase_declaration,
     whole_payment,
 )
-from argus.domain.business.receipt_amounts import read_amount, read_amount_facts
+from argus.domain.business.receipt_amounts import (
+    read_amount,
+    read_amount_facts,
+    read_lines,
+)
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.documents.dgii_qr import fill_from_qr, record_qr_checks
 from argus.domain.ingestion.documents.models import (
@@ -728,6 +732,7 @@ def prepare_attachment(
         for name, fact in read_amount_facts(batch.receipt, source_id).items():
             facts[name] = fact.model_dump(mode="json")
             values[name] = fact.value
+        facts["lines"] = read_lines(batch.receipt, source_id).model_dump(mode="json")
     facts["fiscal"] = fiscal_facts_from_receipt(
         _side_read(receipt, other.side), source_id=source_id
     ).model_dump(mode="json")
@@ -760,9 +765,13 @@ def prepare_attachment(
         )
     if before is not None:
         merged = before.model_dump(mode="json")
-        for name in values:
+        # Every fact the read states, by the facts' own list: a new read fact
+        # reaches an existing draft with no name to add here.
+        for name in BusinessFacts.model_fields:
+            if name == "fiscal":
+                continue
             merged[name] = _retain_or_fill(
-                merged[name], facts[name], currency=name == "currency"
+                merged[name], facts[name], currency=name == "currency", first_kept=name == "lines"
             )
         if merged["fiscal"] is None:
             merged["fiscal"] = facts["fiscal"]
@@ -1255,11 +1264,19 @@ def _fill_unknown_currency(
         logger.info("business.receipt_filled_purchase fields={}", ["currency"])
 
 
-def _retain_or_fill(prior: dict, incoming: dict, *, currency: bool = False) -> dict:
+def _retain_or_fill(
+    prior: dict, incoming: dict, *, currency: bool = False, first_kept: bool = False
+) -> dict:
+    """``prior`` unless the read may fill it. A read that disagrees with a
+    known value asks for review; with ``first_kept`` the first read's value
+    stays, for a fact two photos of one receipt rarely read alike."""
+
     if incoming["state"] != "known":
         return prior
     if prior["state"] == "unknown":
         return incoming if read_fills(prior) else prior
+    if first_kept:
+        return prior
     if currency and incoming.get("origin") == "default":
         return prior
     if currency and read_fills(prior):

@@ -50,7 +50,7 @@ ReadResult = Literal["read", "failed", "unsure"]
 #: A recorded field a person can correct: every ``BusinessFacts`` field and
 #: every ``FiscalFacts`` field.
 FiscalField = Literal["rnc", "ncf", "ecf", "itbis", "include_606"]
-RecordField = Literal[FactField, FiscalField, "net_amount", "legal_tip"]
+RecordField = Literal[FactField, FiscalField, "net_amount", "legal_tip", "discount", "lines"]
 MAX_RECORD_FIELDS = len(get_args(RecordField))
 Direction = Literal["compra", "venta"]
 ExportFormat = Literal["excel", "csv"]

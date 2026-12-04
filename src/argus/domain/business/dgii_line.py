@@ -191,6 +191,12 @@ REQUIRED_ANSWERS: dict[str, tuple[tuple[str, Answered], ...]] = {
             "payment_method_missing",
             lambda _, declaration: declaration.payment_method is not None,
         ),
+        # Servicios or Bienes: no side was suggested or typed.
+        (
+            "billed_amount_zero",
+            lambda _, declaration: declaration.services_amount is not None
+            or declaration.goods_amount is not None,
+        ),
     ),
     "607": (
         (

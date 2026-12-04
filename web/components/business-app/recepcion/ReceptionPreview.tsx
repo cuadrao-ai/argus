@@ -1,5 +1,6 @@
 "use client";
 
+import { ARRIVALS, type KeptArrivals } from "./kept-arrivals";
 import BusinessListTabs from "../foundation/BusinessListTabs";
 import GuideCard from "../foundation/GuideCard";
 
@@ -15,6 +16,7 @@ import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { useReceivingChannels } from "../business-context";
 import { RECEPTION_VIEW_PARAM, useBusiness } from "../BusinessWorkspace";
+import { RECORD_SAVED, useWorkspaceChanged } from "../workspace-changes";
 import { followedReceipts } from "../BusinessReviewShortcuts";
 import ReceiptReadingControl from "../ReceiptReadingControl";
 import { loadFailure, type LoadFailure } from "../bandeja-sources";
@@ -73,8 +75,6 @@ function writeView(view: ReceptionView) {
 /** Each tab's word, under `business.reception_preview`. */
 const VIEW_WORD: Record<ReceptionView, string> = { all: "all", attention: "attention", listos: "placeholder.listos", eliminados: "eliminados" };
 type ArrivalLoad = { scope: string; source: ReturnType<typeof useBusiness>["source"]; items: ReceiptSummary[]; failure: LoadFailure | null };
-type KeptArrivals = { items: ReceiptSummary[]; version: string | null; checks: number };
-const ARRIVALS = ["receipts", "all"];
 /** Kept rows stand without a read once a change check answered after they were read and the version it holds is still theirs. */
 export function keptRowsStand(kept: KeptArrivals, lists: { listChecks?: number; listVersion?: string | null }): boolean {
   return (lists.listChecks ?? 0) > kept.checks && kept.version !== null && kept.version === (lists.listVersion ?? null);
@@ -97,6 +97,7 @@ function ReceptionWorkspace() {
   const locale = resolveLanguage({ device: i18n.resolvedLanguage ?? i18n.language });
   const word = (key: string) => t(`business.reception_preview.${key}`);
   const { source, userId, records, chosen, panel, openPanel, followReceiptList, revision, refresh, reload, retrySources } = useBusiness();
+  const changed = useWorkspaceChanged();
   const { isBelowTablet: phone } = useResponsiveLayout();
   const scope = `${chosen?.space_id ?? "own"}:${chosen?.grant_id ?? chosen?.role ?? "unknown"}`;
   const [returnPosition] = useState(() => { const saved = dossierReturns.get(source); return saved?.scope === scope ? saved : undefined; });
@@ -236,7 +237,7 @@ function ReceptionWorkspace() {
   const allSelected = pageListos.length > 0 && pageListos.every(row => selectedIds.includes(row.rowId));
   const approval = useListosApproval({
     send: source.approveListos,
-    reload,
+    approved: () => changed(RECORD_SAVED),
     select: setSelectedIds,
     settled: () => requestAnimationFrame(() => list.current?.focus({ preventScroll: true })),
   });

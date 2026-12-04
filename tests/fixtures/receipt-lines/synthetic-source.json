@@ -1,0 +1,53 @@
+[
+  {
+    "id": "mixed-goods-and-services",
+    "file": "mixed-goods-and-services.png",
+    "pages": [
+      [
+        "FICTICIO / SYNTHETIC - NO ES UN COMPROBANTE REAL",
+        "Taller Rueda de Papel   RNC 101000019",
+        "Fecha 2026-10-12   NCF B0100000131",
+        "Cant  Descripcion               ITBIS   Valor",
+        "1     Mano de obra frenos       18%     300.00",
+        "2     Pastillas de freno        18%     600.00",
+        "Subtotal 900.00",
+        "ITBIS 162.00",
+        "Total 1,062.00"
+      ]
+    ]
+  },
+  {
+    "id": "mixed-rates-with-itbis",
+    "file": "mixed-rates-with-itbis.png",
+    "pages": [
+      [
+        "FICTICIO / SYNTHETIC - NO ES UN COMPROBANTE REAL",
+        "Veterinaria Pata de Papel   RNC 101000019",
+        "Fecha 2026-10-12   NCF B0100000132",
+        "Precios con ITBIS incluido.  E = Exento",
+        "1  Consulta veterinaria      18%   354.00",
+        "1  Saco de alimento 20 lb    E     600.00",
+        "Subtotal 900.00",
+        "ITBIS 54.00",
+        "Total 954.00"
+      ]
+    ]
+  },
+  {
+    "id": "goods-only",
+    "file": "goods-only.png",
+    "pages": [
+      [
+        "FICTICIO / SYNTHETIC - NO ES UN COMPROBANTE REAL",
+        "Ferreteria Clavo de Papel   RNC 101000019",
+        "Fecha 2026-10-12   NCF B0100000133",
+        "Cant  Descripcion               ITBIS   Valor",
+        "1     Pintura blanca 1 gal      18%     650.00",
+        "3     Brochas 2 pulgadas        18%     250.00",
+        "Subtotal 900.00",
+        "ITBIS 162.00",
+        "Total 1,062.00"
+      ]
+    ]
+  }
+]

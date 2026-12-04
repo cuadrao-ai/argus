@@ -158,18 +158,20 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
     const linked = follows(field.name, known);
     const value = (linked ? inherited?.value : values[field.name]) ?? "";
     const setValue = (next: string, invalid = false) => {
-      // A field held apart with this one keeps the value it showed.
-      const held = inherited ? paired(field.name) : [];
-      setLinks((current) => { const next = new Map(current); for (const side of held) next.set(side, false); return next; });
+      // Typing holds this field alone apart: the side paired with it stays linked, and the server says what it then shows.
+      if (inherited) setLinks((current) => new Map(current).set(field.name, false));
       change();
-      setValues((current) => ({ ...current, ...Object.fromEntries(held.filter((side) => follows(side, known)).map((side) => [side, known[side]?.value ?? ""])), [field.name]: next }));
+      setValues((current) => ({ ...current, [field.name]: next }));
       setBroken((current) => { const kept = new Set(current); if (invalid) kept.add(field.name); else kept.delete(field.name); return kept; });
     };
     const label = fiscalFieldLabel(t, form, field.name);
     // A source that is not money says its own name and shows its value as the field does.
     const sourceLabel = inherited?.field === "occurred_on" ? t("business.dossier.field.occurred_on") : inherited?.field === "rnc" || inherited?.field === "original_ncf" ? t(`business.dossier.placeholder.inherited_${inherited.field}`) : t(`business.terms.${inherited?.field}`);
     const sourceValue = inherited?.value == null ? UNKNOWN_VALUE : inherited.field === "occurred_on" ? formatDay(inherited.value, locale) : inherited.field === "rnc" ? dgiiOptionLabel(t, field.name, inherited.value) : inherited.field === "original_ncf" ? inherited.value : formatMoney(inherited.value, currency, locale) || UNKNOWN_VALUE;
-    const inheritedLabel = t(`business.dossier.fiscal.source.${inherited?.field}`, { defaultValue: t("business.terms.inherited_from", { field: sourceLabel }) });
+    const inheritedLabel = inherited?.field === "net_amount" && dossier.facts.discount?.value != null
+      ? t("business.dossier.fiscal.source.net_amount_less_discount")
+      : inherited?.field === "receipt_lines" || inherited?.field === "net_amount_remainder" ? t("business.dossier.fiscal.source.itbis")
+      : t(`business.dossier.fiscal.source.${inherited?.field}`, { defaultValue: t("business.terms.inherited_from", { field: sourceLabel }) });
     // The status slot: the link a field follows, or the way back to it once a person held the field apart.
     const status: RowStatus | null = linked && value !== "" ? { kind: "link", text: inheritedLabel } : null;
     const readOnly = dossier.source_owned_fields?.includes(field.name) === true;

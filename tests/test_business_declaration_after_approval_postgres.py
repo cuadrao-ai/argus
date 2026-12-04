@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -25,6 +26,7 @@ from argus.domain.business.contracts.dgii import (
     PurchaseDeclaration,
     PurchaseReview,
     SalesDeclaration,
+    money_text,
 )
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.dgii_columns import PURCHASE_COLUMNS
@@ -34,7 +36,7 @@ from argus.domain.business.fiscal_profile import set_profile
 from tests import test_business_actions_postgres as shared
 from tests import test_business_dgii_postgres as dgii
 from tests import test_financial_accounts_postgres as accounts
-from tests.business_accept_support import seen_gaps
+from tests.business_accept_support import seen_gaps, shown_side
 from tests.test_business_dgii_postgres import (
     business_account,
     cash_account,
@@ -120,6 +122,7 @@ def approved(service, context, draft_id, version):  # noqa: ANN001, ANN201
             version=version,
             action="record_expense",
             accept_gaps=seen_gaps(service, context, draft_id),
+            suggestions=shown_side(service, context, draft_id),
         ),
         str(uuid4()),
     )
@@ -173,6 +176,16 @@ def declared(service, context, draft_id, version, **review):  # noqa: ANN001, AN
         ReviewDraft(version=version, purchase=PurchaseReview(**review)),
         str(uuid4()),
     )
+
+
+def remembered_side(service, context, funding, side: str, ncf="B0100000009") -> None:  # noqa: ANN001
+    """A person typed ``side`` for the supplier on an earlier, still open
+    receipt: the last choice a later receipt of that supplier follows. A typed
+    purchase has no read, so this is the one source of a side it has."""
+
+    earlier, version = captured(service, context, ncf, funding)
+    typed = declared(service, context, earlier, version, **{f"{side}_amount": "1000.00"})
+    assert typed.outcome == "applied", typed
 
 
 def account_funding(account) -> dict:  # noqa: ANN001
@@ -242,8 +255,16 @@ def test_606_data_is_added_after_approval_and_the_606_carries_it(actions):  # no
     added = declared(service, context, draft_id, view.version, category="02")
     assert added.outcome == "applied", added
     view = service.dossier(context, draft_id)
+    # The Tipo de gasto picks no side: the record still lacks its amount.
+    assert (view.dgii.category, view.dgii.services_amount, view.dgii.goods_amount) == ("02", None, None)
+    assert "billed_amount_zero" in view.missing
+    revisions += 1
+    added = declared(service, context, draft_id, view.version, services_amount="1000.00")
+    assert added.outcome == "applied", added
+    view = service.dossier(context, draft_id)
     assert view.review_state == "accepted"
     assert (view.dgii.category, view.dgii.services_amount) == ("02", "1000.00")
+    assert "billed_amount_zero" not in view.missing
     assert view.dgii.payment_method == "01"
     assert len(view.history) == revisions + 1
     assert view.history[-1].after_dgii.category == "02"
@@ -352,6 +373,7 @@ def test_a_restaurant_receipt_ships_its_base_itbis_and_tip(actions):  # noqa: AN
         category="02",
         payment_method="01",
         legal_tip="100.00",
+        services_amount="1000.00",
     )
     assert added.outcome == "applied", added
     view = service.dossier(context, draft_id)
@@ -385,6 +407,7 @@ def test_a_debit_note_names_the_comprobante_it_modifies_after_approval(actions):
         category="02",
         payment_method="01",
         modified_ncf="B0100000001",
+        services_amount="1000.00",
     )
     assert added.outcome == "applied", added
     assert service.dossier(context, draft_id).dgii.modified_ncf == "B0100000001"
@@ -410,7 +433,8 @@ def test_an_approved_credit_note_keeps_the_refund_its_approval_recorded(actions)
         draft_id, version = captured(service, context, ncf, funding, **money)
         view = approved(service, context, draft_id, version)
         reviewed = declared(
-            service, context, draft_id, view.version, category="09", payment_method="03"
+            service, context, draft_id, view.version, category="09", payment_method="03",
+            goods_amount=money_text(Decimal(view.net_amount.amount)),
         )
         assert reviewed.outcome == "applied", reviewed
         return draft_id, str(view.approval_result.activity_id)
@@ -601,7 +625,8 @@ def test_registros_loads_a_row_whose_payment_year_was_mistyped(actions):  # noqa
     draft_id, version = captured(service, context, "B0100000041", cash)
     view = approved(service, context, draft_id, version)
     outcome = declared(
-        service, context, draft_id, view.version, category="02", paid_on="2026-09-05"
+        service, context, draft_id, view.version,
+        category="02", paid_on="2026-09-05", services_amount="1000.00",
     )
     assert outcome.outcome == "applied", outcome
 

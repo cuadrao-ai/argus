@@ -69,6 +69,7 @@ domain/business/spaces.py:get SQL select created_by with (space_id,)
 domain/business/spaces.py:open_space SQL select created_by with (person_id,)
 domain/business/spaces.py:rename SQL returning created_by with (name, space_id)
 domain/business/supporting_files.py:_linked_elsewhere tx.rows('select 1 from public.financial_import_observations o join public.financial_import_events e on e.id=o.event_id where o.connection_id=any(%s) and e.owner_space_id=%s and e.user_id=%s and e.id<>%s limit 1', (uploads, tx.context.actor.space_id, tx.context.owner_id, draft_id))
+domain/business/transactions.py:reading user_id != self.context.owner_id
 domain/business/transactions.py:transaction user_id != self.context.owner_id
 domain/business/transfer.py:_resolve SQL set current_owner_id=%s with (actor_id, command[1])
 domain/business/transfer.py:eligibility SQL where s.current_owner_id=g.grantee_id with (grant_id, space_id, owner_id)
@@ -89,6 +90,7 @@ domain/business/month_close_store.py:_session auth.context.owner_id != context.o
 domain/business/reporting_store.py:_authorized live.context.current_owner_id != context.current_owner_id
 domain/business/reporting_store.py:_authorized live.context.owner_id != context.owner_id
 domain/business/supporting_files.py:captured live.context.owner_id != context.owner_id
+domain/business/transactions.py:reading live.context.owner_id != context.owner_id
 domain/business/transactions.py:transaction live.context.owner_id != context.owner_id
 """.strip().splitlines()
     # Retention, deletion blockers, delivery addresses and custody bookkeeping.

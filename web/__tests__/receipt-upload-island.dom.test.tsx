@@ -128,6 +128,7 @@ test("closing the panel keeps the uploads going behind an island, leaving asks f
   assert.ok(page.island() === null, "the open panel is the status");
   await page.close();
   assert.ok(page.dialog() === undefined);
+  assert.equal(page.attempts.length, 2, "both files go at once");
   assert.equal(page.island()?.textContent, "1 de 2");
   assert.equal(page.island()?.dataset.state, "uploading");
   assert.equal(page.leavingAsks(), true, "leaving would lose the files still to send");
@@ -165,7 +166,7 @@ test("the same bytes under two names count once in the island, and the dossier w
   await page.choose("a.jpg", "a-copia.jpg", "b.jpg");
   await page.close();
   for (const [index, id] of ["receipt-a", "receipt-a", "receipt-b"].entries()) {
-    await page.until(() => page.attempts.length === index + 1, "the next file is sent");
+    await page.until(() => page.attempts.length > index, "the file is sent");
     await page.act(async () => page.attempts[index].finish({ ...page.receipt(id), ...(index === 1 ? { replayed: true } : {}) }));
   }
   await page.until(() => page.island()?.dataset.state === "saved", "the batch ended");
@@ -186,7 +187,7 @@ test("the upload review button walks only the saved batch while desktop Bandeja 
     assert.deepEqual(page.rows(), inbox);
     await page.choose("a.jpg", "b.jpg");
     for (const [index, id] of ["receipt-a", "receipt-b"].entries()) {
-      await page.until(() => page.attempts.length === index + 1, "the next file is sent");
+      await page.until(() => page.attempts.length > index, "the file is sent");
       await page.act(async () => page.attempts[index].finish(page.receipt(id)));
     }
     const review = () => page.dialog()?.querySelector<HTMLButtonElement>('[data-testid="receipt-intake-review"]');
@@ -377,7 +378,7 @@ test("retrying a failed file during the same upload keeps two distinct files in 
   await page.act(async () => page.attempts[0].fail(new TypeError("Failed to fetch")));
   assert.equal(page.island()?.textContent, "2 de 2");
   await page.act(async () => { window.dispatchEvent(new Event("online")); });
-  assert.equal(page.island()?.textContent, "2 de 2");
+  assert.equal(page.island()?.textContent, "1 de 2", "the retry takes a free lane, so neither file is finished");
   await page.act(async () => page.attempts[1].finish(page.receipt("b")));
   assert.equal(page.attempts[2].key, page.attempts[0].key);
   assert.equal(page.island()?.textContent, "2 de 2", "a repeat attempt cannot become a third file");

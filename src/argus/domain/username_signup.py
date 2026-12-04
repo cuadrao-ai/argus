@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-import psycopg
+from argus.domain.db_timing import connect
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,7 @@ def serialized_username_signup(
 
     normalized_email = email.strip().casefold()
     normalized = username.strip().casefold()
-    with psycopg.connect(database_url) as connection:
+    with connect(database_url) as connection:
         with connection.cursor() as cursor:
             cursor.execute(
                 "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
