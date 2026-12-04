@@ -278,14 +278,15 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const holdsEdits = dirty || fiscalDirty || noteDirty || captureRetained;
   const refreshing = checking === "refresh";
 
-  const annotationBlocked = markBusy || dirty || fiscalDirty || fiscalBusy || autosave.busy || autosave.failed || duplicateBusy || checking !== null || capturePending || captureOpen || settling || deletion.busy || operation.kind !== "idle";
+  // An approval Aceptar y siguiente sent from this record is still out: nothing here may accept or edit it again, so
+  // every write's guard below includes it.
+  const acceptOut = useAcceptOut(draftId);
+  const annotationBlocked = markBusy || dirty || fiscalDirty || fiscalBusy || autosave.busy || autosave.failed || duplicateBusy || checking !== null || capturePending || captureOpen || settling || deletion.busy || operation.kind !== "idle" || acceptOut;
   const annotations = useDossierAnnotations(dossier, annotationBlocked, setDossier, loadFailed,
     error => setProblem({ text: t("business.dossier.supporting.restore_error"), reference: referenceCode(error) }));
   const jumpList = useJumpRows(receiptIds);
   const heldRows = useHeldRows();
   useNeighborPrefetch(receipt?.id, receiptIds, dossier !== null);
-  // An approval Aceptar y siguiente sent from this record is still out: nothing here may accept or edit it again.
-  const acceptOut = useAcceptOut(draftId);
   // Open, this record's own dossier says where it stands, so the line about its approval goes.
   useEffect(() => { forgetBackgroundAccept(draftId); }, [draftId, acceptOut]);
   const acceptFailures = useAcceptFailureNotice(draftId);
@@ -490,7 +491,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const line = approvalLine(canApprove, canPrepare);
   const viewableFiles = annotations.readFile ? files.filter(file => dossier.retained_source_ids.includes(file.source_id) && receiptFilePurpose(chosen, file.preview_media_type)) : [];
   const viewed = pickedFile === undefined ? viewableFiles[0] : viewableFiles.find(file => file.source_id === pickedFile);
-  const busy = annotations.busy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving";
+  const busy = annotations.busy || duplicateBusy || autosave.busy || refreshing || operation.kind === "approving" || acceptOut;
   const saveHolds = autosave.busy || autosave.failed || holdsEdits;
   const reviewing = dossier.review_state === "open" && !dossier.deleted;
   const canReviewApproval = reviewing && mutable && !saveHolds && checking === null;
