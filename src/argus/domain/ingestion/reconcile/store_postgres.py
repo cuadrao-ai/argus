@@ -156,6 +156,43 @@ class _PostgresTx:
             )
         ]
 
+    def receipt_events(
+        self, states: tuple[str, ...], connection_id: str
+    ) -> list[ImportEvent]:
+        """The events in ``states`` one document observes, and the events they
+        may repeat: all a receipt's review reads."""
+
+        return [
+            _event(r)
+            for r in self._rows(
+                f"""with observed as (
+                    select e.id, e.possible_duplicates from public.financial_import_events e
+                    where e.user_id = %s and e.state = any(%s) and {self._in_scope}
+                    and exists (
+                        select 1 from public.financial_import_observations o
+                        where o.user_id = e.user_id and o.event_id = e.id
+                        and o.connection_id = %s::uuid
+                    )
+                )
+                select {_EVENT} from public.financial_import_events
+                where user_id = %s and state = any(%s) and {self._in_scope}
+                and (
+                    id in (select id from observed)
+                    or id in (select unnest(possible_duplicates) from observed)
+                )
+                order by created_at, id""",
+                (
+                    self._user,
+                    list(states),
+                    *self._scope_params,
+                    connection_id,
+                    self._user,
+                    list(states),
+                    *self._scope_params,
+                ),
+            )
+        ]
+
     def activity_links(self) -> dict[str, str]:
         rows = self._rows(
             f"""select activity_id::text as activity_id, id::text as event_id
@@ -298,6 +335,8 @@ class PostgresImportStore:
                 (f"financial_import:{user_id}",),
             )
             yield _PostgresTx(connection, user_id, scope)
+
+    reading = transaction
 
 
 def _event(r: dict[str, Any]) -> ImportEvent:

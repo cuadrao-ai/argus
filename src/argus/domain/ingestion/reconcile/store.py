@@ -31,6 +31,9 @@ class ImportTx(Protocol):
     def event(self, event_id: str) -> ImportEvent: ...
     def nearby(self, start: date, end: date) -> list[ImportEvent]: ...
     def events(self, states: tuple[str, ...]) -> list[ImportEvent]: ...
+    def receipt_events(
+        self, states: tuple[str, ...], connection_id: str
+    ) -> list[ImportEvent]: ...
     def activity_links(self) -> dict[str, str]: ...
     def links(self) -> dict[tuple[str, str], str]: ...
     def put_event(self, event: ImportEvent) -> None: ...
@@ -46,6 +49,11 @@ class ImportStore(Protocol):
     def transaction(
         self, user_id: str, *, scope: OwnerScope
     ) -> AbstractContextManager[ImportTx]: ...
+
+    def reading(
+        self, user_id: str, *, scope: OwnerScope
+    ) -> AbstractContextManager[ImportTx]:
+        """A transaction that only reads."""
 
 
 class _MemoryTx:
@@ -103,6 +111,20 @@ class _MemoryTx:
             e for e in self._s.events.values() if self._mine(e) and e.state in states
         ]
         return sorted(found, key=lambda e: (e.created_at, e.id))
+
+    def receipt_events(
+        self, states: tuple[str, ...], connection_id: str
+    ) -> list[ImportEvent]:
+        listed = self.events(states)
+        observed = [
+            e
+            for e in listed
+            if any(o.connection_id == connection_id for o in self.observations(e.id))
+        ]
+        wanted = {e.id for e in observed} | {
+            other for e in observed for other in e.possible_duplicates
+        }
+        return [e for e in listed if e.id in wanted]
 
     def activity_links(self) -> dict[str, str]:
         """Recorded activity id to the import event that points at it."""
@@ -187,3 +209,5 @@ class InMemoryImportStore:
             except BaseException:
                 self.events, self.event_spaces, self.observations, self.links = snapshot
                 raise
+
+    reading = transaction

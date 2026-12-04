@@ -21,6 +21,7 @@ from argus.api.dependencies import (
     validation_problem_body,
 )
 from argus.api.request_access import RequestAccessLogMiddleware
+from argus.domain.business.authority import request_authority
 from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
@@ -168,7 +169,22 @@ async def validation_exception_handler(  # type: ignore[no-untyped-def]
     return JSONResponse(body, status_code=422, headers=headers)
 
 
+class BusinessRequestAuthorityMiddleware:
+    """Each request proves the caller's Business authority once for its reads."""
+
+    def __init__(self, app) -> None:  # noqa: ANN001
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        with request_authority():
+            await self.app(scope, receive, send)
+
+
 def add_core_middleware_and_handlers(app: FastAPI) -> None:
+    app.add_middleware(BusinessRequestAuthorityMiddleware)
     app.add_middleware(AppleCaptureFlagGateMiddleware)
     app.middleware("http")(request_id_middleware)
     app.add_middleware(
