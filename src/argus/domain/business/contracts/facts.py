@@ -348,12 +348,13 @@ DueOnInput = Annotated[KnownInput[DueDate] | UnknownInput, Field(discriminator="
 class MontosReview(Contract):
     net_amount: FactInput[Amount] | None = None
     legal_tip: FactInput[Amount] | None = None
+    discount: FactInput[Amount] | None = None
     override_inherited: tuple[str, ...] = ()
     restore_inherited: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def has_change(self) -> MontosReview:
-        if self.net_amount is None and self.legal_tip is None and not (
+        if all(getattr(self, name) is None for name in HUMAN_AMOUNT_FIELDS) and not (
             self.override_inherited or self.restore_inherited
         ):
             raise ValueError("supply an amount or an inheritance change")

@@ -265,6 +265,14 @@ def stated_tip(facts: BusinessFacts) -> str | None:
     return "0" if facts.legal_tip.origin is not None else None
 
 
+def discount(facts: BusinessFacts | None) -> Decimal:
+    """The discount Montos states: the amount read or typed, or zero."""
+
+    if facts is not None and isinstance(facts.discount, Known):
+        return Decimal(facts.discount.value)
+    return Decimal(0)
+
+
 def amount_parts(
     facts: BusinessFacts | None = None,
     declaration: DgiiDeclaration | None = None,
@@ -294,8 +302,10 @@ def net_amount(
     itbis: str | None = None,
     legal_tip: str | None = None,
 ) -> NetAmount:
-    """The document's net amount, beside the one the server calculates from
-    the total and its parts. Raw components support legacy minor-unit callers."""
+    """The document's Subtotal, beside the one the server calculates from the
+    total and its parts. A calculated Subtotal adds the discount back, so it
+    is the amount printed before it. Raw components support legacy
+    minor-unit callers."""
     stated = None
     if facts is not None:
         stated = facts.net_amount
@@ -305,7 +315,7 @@ def net_amount(
     calculated = None
     if total is not None:
         parts = amount_parts(facts, declaration, itbis=itbis, legal_tip=legal_tip)
-        calculated = exact_amount_text(Decimal(total) - sum(parts))
+        calculated = exact_amount_text(Decimal(total) - sum(parts) + discount(facts))
     if isinstance(stated, Known):
         return NetAmount(
             amount=stated.value,
@@ -319,18 +329,34 @@ def net_amount(
     )
 
 
+def net_after_discount(
+    facts: BusinessFacts | None = None,
+    declaration: DgiiDeclaration | None = None,
+    *,
+    total: str | None = None,
+) -> str | None:
+    """The amount the record billed before its taxes and tip: the Subtotal
+    less the discount. Monto facturado, the month's net and Registros take it."""
+
+    subtotal = net_amount(facts, declaration, total=total).amount
+    taken = discount(facts)
+    if subtotal is None or not taken:
+        return subtotal
+    return exact_amount_text(Decimal(subtotal) - taken)
+
+
 def derived_amount(
     declaration: PurchaseDeclaration,
     amount: BusinessFacts | str | None,
     itbis: str | None = None,
 ) -> PurchaseDeclaration:
     category = _confirmed_type(declaration)
-    result = (
-        net_amount(amount, declaration)
+    net = (
+        net_after_discount(amount, declaration)
         if isinstance(amount, BusinessFacts)
-        else net_amount(declaration=declaration, total=amount, itbis=itbis)
+        else net_amount(declaration=declaration, total=amount, itbis=itbis).amount
     )
-    base = Decimal(result.amount) if result.amount is not None else None
+    base = Decimal(net) if net is not None else None
     value = money_text(base) if category is not None and base is not None and 0 <= base < MONEY_LIMIT else None
     if value is not None and Decimal(value) >= MONEY_LIMIT:
         value = None

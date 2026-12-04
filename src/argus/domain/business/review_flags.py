@@ -27,6 +27,7 @@ from argus.domain.business.fiscal_identity import (
 from argus.domain.business.purchase_review import (
     AMOUNT_PARTS,
     amount_parts,
+    discount,
     exact_amount_text,
     net_amount,
 )
@@ -94,7 +95,8 @@ def amounts_check(
 def _amounts_result(
     facts: BusinessFacts, declaration: DgiiDeclaration | None
 ) -> Literal["unchecked", "adds_up"] | ReviewFlag:
-    """Whether the Total is the Subtotal plus its taxes and tip: the one owner
+    """Whether the Total is the Subtotal less its discount plus its taxes and
+    tip: the one owner
     of the ``amounts_mismatch`` flag and of the dossier's Montos check. It
     answers ``unchecked`` for a record with no fiscal facts, without a Total
     or a Subtotal, and while an unknown ITBIS leaves a gap it could close."""
@@ -111,13 +113,14 @@ def _amounts_result(
         if net.amount is None:
             return "unchecked"
         parts = amount_parts(facts, declaration)
-        computed = Decimal(net.amount) + sum(parts)
+        taken = discount(facts)
+        computed = Decimal(net.amount) - taken + sum(parts)
         difference = Decimal(total) - computed
     # An unknown ITBIS counts as zero and can only close a gap the Total leaves.
     if difference < Decimal("-0.01") or (itbis is not None and difference > Decimal("0.01")):
         return ReviewFlag(
             code="amounts_mismatch", field="amount", confirm=False,
             computed_sum=exact_amount_text(computed), difference=exact_amount_text(difference),
-            includes_extra_charges=any(value for name, value in zip(AMOUNT_PARTS, parts, strict=True) if name != "itbis"),
+            includes_extra_charges=bool(taken) or any(value for name, value in zip(AMOUNT_PARTS, parts, strict=True) if name != "itbis"),
         )
     return "adds_up" if itbis is not None else "unchecked"

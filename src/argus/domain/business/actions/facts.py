@@ -6,6 +6,7 @@ from uuid import UUID
 from argus.domain.business.authority import ActionError
 from argus.domain.business.bandeja_group import year_to_check
 from argus.domain.business.contracts.facts import (
+    HUMAN_AMOUNT_FIELDS,
     BusinessAccountFunding,
     BusinessFactPatch,
     BusinessFacts,
@@ -89,7 +90,7 @@ def validate_facts(tx: ActionTransaction, facts: BusinessFacts) -> None:
 
 def reviewed_amount_facts(before: BusinessFacts, review: MontosReview, source_ids: tuple[UUID, ...], *, origin: str) -> BusinessFacts:
     changes = {}
-    for name in ("net_amount", "legal_tip"):
+    for name in HUMAN_AMOUNT_FIELDS:
         value = getattr(review, name)
         if value is None:
             continue

@@ -34,7 +34,7 @@ from argus.domain.business.document_type import (
 )
 from argus.domain.business.fiscal_identity import normalized_ncf
 from argus.domain.business.ledger import occurred_on
-from argus.domain.business.purchase_review import net_amount
+from argus.domain.business.purchase_review import net_after_discount, net_amount
 from argus.domain.recording.currency import (
     currency_exponent,
     format_minor_units,
@@ -766,13 +766,13 @@ def read_fiscal(
         if isinstance(parsed.dgii, PurchaseDeclaration)
         else None,
         net_amount_minor=itbis_or_none(
-            net_amount(
+            net_after_discount(
                 facts,
                 parsed.dgii,
                 total=format_minor_units(total_minor, currency)
                 if total_minor is not None
                 else None,
-            ).amount,
+            ),
             currency,
         ),
         document_type=parsed.document_type,

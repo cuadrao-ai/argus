@@ -17,6 +17,7 @@ class AmountsPreviewRequest(Contract):
     itbis: FactInput[Amount] | None = None
     net_amount: FactInput[Amount] | None = None
     legal_tip: FactInput[Amount] | None = None
+    discount: FactInput[Amount] | None = None
     #: The unsaved fiscal form: its declaration, the linked fields a person
     #: holds apart and the ones they put back, as a review would save them.
     declaration: DgiiDeclaration | None = None
