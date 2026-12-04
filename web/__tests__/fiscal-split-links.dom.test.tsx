@@ -63,7 +63,7 @@ async function mount(dossier: BusinessDossier, language = "es-419", preview?: ty
 
 const fromLines = { services_amount: side("receipt_lines", "300.00", "goods_amount"), goods_amount: side("receipt_lines", "600.00", "services_amount") };
 
-for (const [language, words] of [["es-419", "Sale de las líneas del recibo"], ["en", "From the receipt lines"]] as const) test(`${language}: sides split from the receipt's lines show the link icon and say so`, async () => {
+for (const [language, words] of [["es-419", "Sale de Montos"], ["en", "Comes from Amounts"]] as const) test(`${language}: sides split from the receipt's lines show the link icon and say they come from Montos`, async () => {
   const view = await mount(await purchase({ services_amount: "300.00", goods_amount: "600.00" }, fromLines), language);
   assert.deepEqual([view.read("services_amount"), view.read("goods_amount")], ["300.00", "600.00"]);
   assert.deepEqual([view.link("services_amount"), view.link("goods_amount")], [words, words]);
@@ -71,7 +71,7 @@ for (const [language, words] of [["es-419", "Sale de las líneas del recibo"], [
   assert.ok(view.restore("goods_amount") === null, "nothing is held apart");
 });
 
-for (const [language, words, restore] of [["es-419", "Sale del monto facturado − Servicios", /^Restaurar: RD\$\s?300\.00$/], ["en", "From the billed amount − Services", /^Restore: RD\$\s?300\.00$/]] as const) test(`${language}: the side left linked beside a typed one says it is the rest, and the typed one offers the way back`, async () => {
+for (const [language, words, restore] of [["es-419", "Sale de Montos", /^Restaurar: RD\$\s?300\.00$/], ["en", "Comes from Amounts", /^Restore: RD\$\s?300\.00$/]] as const) test(`${language}: the side left linked beside a typed one says it comes from Montos, and the typed one offers the way back`, async () => {
   const held = { services_amount: side("receipt_lines", "300.00", "goods_amount", false), goods_amount: side("net_amount_remainder", "700.00", "services_amount") };
   const view = await mount(await purchase({ services_amount: "200.00", goods_amount: "700.00" }, held), language);
   assert.deepEqual([view.read("services_amount"), view.read("goods_amount")], ["200.00", "700.00"]);
@@ -96,7 +96,7 @@ test("typing Servicios leaves Bienes linked and shows the rest the server previe
   await view.settle();
   assert.deepEqual(drafts.at(-1)?.override_inherited, ["services_amount"], "only the typed side is held apart");
   assert.equal(view.read("goods_amount"), "700.00");
-  assert.equal(view.link("goods_amount"), "Sale del monto facturado − Servicios");
+  assert.equal(view.link("goods_amount"), "Sale de Montos");
   await view.save("services_amount");
   assert.deepEqual(view.writes[0].montos, { override_inherited: ["services_amount"] });
   assert.deepEqual([view.writes[0].declaration.services_amount, view.writes[0].declaration.goods_amount], ["200", "900.00"], "the linked side goes as the dossier gave it");

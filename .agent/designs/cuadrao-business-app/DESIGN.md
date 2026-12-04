@@ -1933,13 +1933,12 @@ shows a restore button in the status slot. Its tooltip is
 source value, and the check links the field again. Servicios and Bienes
 restore together. Typing one of them holds that one apart, and the other stays
 linked: it shows the rest of the net (Subtotal − Descuento, less the typed
-side) with the link icon and its own tooltip. It is blank when the typed side
-is the whole net or more, so no amount is ever negative. Typing the other side
-too holds both apart. On a receipt that prints both goods and services, the two
-start from the receipt's own lines when those add up to the net, each with the
-link icon and a tooltip that names the lines; on any other receipt the Tipo de
-gasto sends the whole net to one side. The two new tooltips ship as placeholder
-keys until the founder gives their words.
+side) with the link icon and the tooltip "Sale de Montos". It is blank when
+the typed side is the whole net or more, so no amount is ever negative. Typing
+the other side too holds both apart. On a receipt that prints both goods and
+services, the two start from the receipt's own lines when those add up to the
+net, each with the link icon and the tooltip "Sale de Montos"; on any other
+receipt the Tipo de gasto sends the whole net to one side.
 
 **Calculated fields.** A calculated value shows ƒ in the status slot. The
 Subtotal in Montos shows it when the server calculated it from the Total. Its

@@ -170,8 +170,7 @@ export default function FiscalDeclarationEditor({ dossier, fields, disabled, rev
     const sourceValue = inherited?.value == null ? UNKNOWN_VALUE : inherited.field === "occurred_on" ? formatDay(inherited.value, locale) : inherited.field === "rnc" ? dgiiOptionLabel(t, field.name, inherited.value) : inherited.field === "original_ncf" ? inherited.value : formatMoney(inherited.value, currency, locale) || UNKNOWN_VALUE;
     const inheritedLabel = inherited?.field === "net_amount" && dossier.facts.discount?.value != null
       ? t("business.dossier.fiscal.source.net_amount_less_discount")
-      : inherited?.field === "receipt_lines" ? t("business.dossier.placeholder.inherited_receipt_lines")
-      : inherited?.field === "net_amount_remainder" ? t("business.dossier.placeholder.inherited_net_amount_remainder", { field: fiscalFieldLabel(t, form, inherited.paired_with[0]) })
+      : inherited?.field === "receipt_lines" || inherited?.field === "net_amount_remainder" ? t("business.dossier.fiscal.source.itbis")
       : t(`business.dossier.fiscal.source.${inherited?.field}`, { defaultValue: t("business.terms.inherited_from", { field: sourceLabel }) });
     // The status slot: the link a field follows, or the way back to it once a person held the field apart.
     const status: RowStatus | null = linked && value !== "" ? { kind: "link", text: inheritedLabel } : null;

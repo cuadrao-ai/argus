@@ -2782,9 +2782,7 @@
         "total_mismatch": "Subtotal + ITBIS = {{sum}}, no {{total}}",
         "save_first": "Guarda o cancela {{fields}} para aceptar.",
         "group_retentions": "Retenciones",
-        "inherited_net_amount_remainder": "Sale del monto facturado − {{field}}",
         "inherited_original_ncf": "NCF de la compra original",
-        "inherited_receipt_lines": "Sale de las líneas del recibo",
         "inherited_rnc": "RNC",
         "restore_inherited": "Restaurar: {{value}}",
         "suggestion_source": {
