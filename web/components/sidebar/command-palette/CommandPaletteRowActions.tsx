@@ -60,7 +60,7 @@ export default function CommandPaletteRowActions({
 
   const hoverActions = (
     <div
-      className={`argus-row-hover-actions absolute bottom-2 right-2 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${pointerAffordances.finePointerActions}`}
+      className={`argus-row-hover-actions absolute bottom-2 right-2 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-has-[:focus-visible]:opacity-100 ${pointerAffordances.finePointerActions}`}
       data-row-action
     >
       {actions.map((action) => (

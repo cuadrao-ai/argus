@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -84,7 +84,7 @@ test("the toolbar button shows the applied view's name, and loses it when the vi
   assert.equal(trigger()!.getAttribute("aria-label"), null);
 });
 
-test("each row keeps rename and delete reachable: shown on hover, focus within, or a device without hover", async () => {
+test("each row keeps rename and delete reachable: shown on hover, keyboard focus, or a device without hover", async () => {
   const page = await mount();
   await saveView(page, "Mi vista");
   await saveView(page, "Otra vista");
@@ -95,6 +95,8 @@ test("each row keeps rename and delete reachable: shown on hover, focus within, 
     assert.ok(rename.closest("li") === row(name)); assert.ok(remove.closest("li") === row(name));
     assert.ok(rename.parentElement!.closest("[inert], [hidden], [aria-hidden='true']") === null, "assistive tech always reaches them");
     assert.ok(rename.parentElement!.classList.contains("rowActions"));
+    assert.ok(row(name)!.classList.contains("has-[:focus-visible]:bg-[#F1F2EE]"));
+    assert.ok(row(name)!.classList.contains("dark:has-[:focus-visible]:bg-white/5"));
     await act(async () => rename.focus());
     assert.ok(document.activeElement === rename);
   }
@@ -103,8 +105,35 @@ test("each row keeps rename and delete reachable: shown on hover, focus within, 
   const coarse = rules.slice(rules.indexOf("(any-pointer: coarse)"));
   assert.match(rules, /^[^@]*\.rowActions \{ opacity: 1; \}/, "shown by default, as on a device without hover");
   assert.match(fine, /\.rowActions \{ opacity: 0; \}/, "a mouse hides them by opacity only, so focus still lands");
-  assert.match(fine, /:global\(\.group:hover\) \.rowActions, :global\(\.group:focus-within\) \.rowActions \{ opacity: 1; \}/, "hover or focus in the row shows them");
+  assert.match(fine, /:global\(\.group:hover\) \.rowActions, :global\(\.group:has\(:focus-visible\)\) \.rowActions \{ opacity: 1; \}/, "hover or keyboard focus in the row shows them");
   assert.match(coarse, /\.rowActions \{ opacity: 1; \}/, "any touch input keeps them shown");
+});
+
+test("Business and sidebar rows never reveal actions or tint on pointer focus", () => {
+  const components = join(import.meta.dir, "../components");
+  for (const area of ["business-app", "sidebar"]) {
+    const root = join(components, area);
+    for (const file of readdirSync(root, { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".tsx"))) {
+      const source = readFileSync(join(root, file), "utf8");
+      assert.doesNotMatch(source, /focus-within:(?:opacity-|pointer-events-|bg-)/, `${area}/${file}`);
+    }
+  }
+  const sidebar = readFileSync(join(components, "sidebar/pointerAffordances.module.css"), "utf8");
+  assert.doesNotMatch(sidebar, /:focus-within[^{}]*\.rowActions/);
+});
+
+test("focus on a transaction or palette row or one of its controls shows the actions", () => {
+  for (const [file, utilities] of [
+    ["business-app/transacciones/TransaccionesTable.tsx", ["opacity-100", "pointer-events-auto"]],
+    ["sidebar/command-palette/CommandPaletteRowActions.tsx", ["opacity-100"]],
+  ] as const) {
+    const source = readFileSync(join(import.meta.dir, "../components", file), "utf8");
+    for (const utility of utilities) {
+      for (const variant of ["group-hover", "group-focus-visible", "group-has-[:focus-visible]"]) {
+        assert.ok(source.includes(`${variant}:${utility}`), `${file} needs ${variant}:${utility}`);
+      }
+    }
+  }
 });
 
 test("rename happens in the row: Enter saves the name only, Escape cancels to the row, a duplicate says so under it", async () => {

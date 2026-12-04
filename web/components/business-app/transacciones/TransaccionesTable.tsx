@@ -236,7 +236,7 @@ function RowActions({ name, commands, all }: { name: string; commands: readonly 
   if (all.length === 0) return null;
   return (
     <>
-      <span className={`pointer-events-none absolute inset-y-0 right-0 items-center gap-1.5 bg-inherit pl-3 pr-2 opacity-0 transition-opacity duration-100 ease-out group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 motion-reduce:transition-none ${pointerAffordances.finePointerActions}`}>
+      <span className={`pointer-events-none absolute inset-y-0 right-0 items-center gap-1.5 bg-inherit pl-3 pr-2 opacity-0 transition-opacity duration-100 ease-out group-focus-visible:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-focus-visible:opacity-100 group-has-[:focus-visible]:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 motion-reduce:transition-none ${pointerAffordances.finePointerActions}`}>
         {commands.map((command) => (
           <button
             key={command.id}
