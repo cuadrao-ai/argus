@@ -1072,15 +1072,11 @@ def mark_receipt_read(
     body: ReceiptReadBody,
     context: Annotated[BusinessContext, Depends(require_business)] = None,
 ) -> dict:
-    from argus.api.business_receipt_activity import project
+    from argus.api.business_drafts import seen_activity
 
     try:
-        receipt = receipt_detail(
-            context, context.service.receipt(context.scope, receipt_id)
-        )
-        return project(
-            context, [receipt], acknowledge_id=receipt_id, cursor=body.completion_cursor
-        )[0]["activity"]
+        receipt = context.service.receipt(context.scope, receipt_id)
+        return seen_activity(context, receipt, receipt_id, body.completion_cursor)
     except Exception as error:
         raise _problem(request, error) from None
 
