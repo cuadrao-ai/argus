@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import recorded from "./fixtures/registros-split-purchases.json";
+import recorded from "@cuadrao/shared/registros-split-purchases.json";
 import { keepOwnListSearch } from "./fixtures/own-list-search";
 import { mountConnectedReport as mount, unmountConnectedReport as cleanup } from "./support/business-reports-connected";
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+import cuadrao_shared
 import pytest
 from argus.api.business import require_business_person, require_business_surface
 from argus.api.business_drafts import DraftContext, require_drafts
@@ -32,7 +33,7 @@ PARTS = {"id": "2", "description": "Pastillas de freno", "total": "700.00", "kin
 SIDES = ("services_amount", "goods_amount")
 #: The answers of this test's routes as the web tests read them. Record again
 #: with CUADRAO_RECORD_SPLIT_FIXTURE=1 when a route states something new.
-RECORDED = Path(__file__).parents[1] / "web/__tests__/fixtures/registros-split-purchases.json"
+RECORDED = Path(cuadrao_shared.__file__).parent / "registros_split_purchases.json"
 
 
 @pytest.fixture

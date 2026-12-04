@@ -7,7 +7,7 @@ import { amountsPreviewSchema } from "@/lib/business-api";
 import { INHERITED_SOURCES } from "@/lib/business-dossier";
 import { reportAnswerSchema } from "@/lib/business-reports-api";
 // What the real routes answered for three accepted purchases: Servicios typed with Bienes the rest of the net, Bienes alone, and neither side. tests/test_registros_split_purchase_postgres.py records it and holds it to the routes.
-import recorded from "./fixtures/registros-split-purchases.json";
+import recorded from "@cuadrao/shared/registros-split-purchases.json";
 
 type Contract = { $ref?: string; enum?: unknown[]; anyOf?: Contract[]; oneOf?: Contract[]; items?: Contract; properties?: Record<string, Contract>; additionalProperties?: Contract | boolean };
 const contract = (yaml.load(readFileSync(path.join(import.meta.dir, "../../docs/api/openapi.yaml"), "utf8")) as { components: { schemas: Record<string, Contract> } }).components.schemas;
