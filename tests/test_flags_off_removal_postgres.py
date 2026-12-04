@@ -32,6 +32,7 @@ from tests.document_sources_support import stored_paths
 from tests.ingestion.whatsapp_link_support import NOTICE, prepare_phone_business
 from tests.ingestion.whatsapp_support import ENV as WHATSAPP_TEST_ENV
 from tests.local_supabase_support import local_supabase_gateway
+from tests.personal_documents_support import save_personal
 from tests.test_conversation_surfaces_postgres import DSN
 from tests.test_financial_accounts_api_postgres import ORIGIN, _login
 
@@ -132,18 +133,9 @@ def _extractions(person: str) -> int:
 
 
 def _upload(api: Api, client: TestClient) -> str:
-    saved = client.post(
-        DOCUMENTS,
-        content=RECEIPT,
-        headers={
-            **api.headers,
-            "Content-Type": "image/png",
-            "X-Extraction-Consent": "false",
-        },
-    )
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["status"] == "saved"
-    return saved.json()["connection_id"]
+    saved = save_personal(client, api.person, content=RECEIPT, consent=False)
+    assert saved.status == "saved"
+    return saved.connection_id
 
 
 @pytest.mark.parametrize(
@@ -177,15 +169,6 @@ def test_a_saved_document_is_read_and_deleted_with_intake_off(
         assert documents_service().store.source(user_id=api.person, connection_id=document) == RECEIPT
         assert client.get(f"{DOCUMENTS}/{document}/source", headers=api.headers).content == source.content
         assert _objects(api.person) == 2
-        refused = client.post(
-            DOCUMENTS,
-            content=RECEIPT,
-            headers={**api.headers, "Content-Type": "image/png"},
-        )
-        assert (refused.status_code, refused.json()["code"]) == (
-            404,
-            "financial_connections_unavailable",
-        )
         for _attempt in range(2):
             removed = client.post(
                 f"{CONNECTIONS}/{document}/disconnect", headers=api.headers

@@ -7558,18 +7558,21 @@ grant. The same connection ID reopens the draft from Chat or Plan. These are
 backend contracts under implementation in the default-off lane, not hosted or
 native availability claims.
 
-`POST /api/v1/financial-documents` accepts bounded PDF, JPEG, PNG, TXT, CSV, XLSX, XML
-or EML bytes and an optional `X-Document-Filename`, percent-encoded UTF-8 (`encodeURIComponent`);
-raw UTF-8 is also accepted and undecodable bytes become replacement characters.
-Optional `X-Document-Proposal` is a bounded
-(8192-character) JSON `DraftProposal`, saved atomically with the source so a known
-Plan destination survives closing the app immediately after capture. It grants no
-Plan access or sharing. Capture does not require a model, provider key,
-OCR tools, successful extraction or candidate sink. Provider consent remains
-explicit: `X-Extraction-Consent: true` allows background preparation; capture
-without it remains saved. Existing registered-owner/accounts/ingestion/document
-feature gates remain. The model stays `ARGUS_VISION_MODEL`; no fallback or retry
-is implied by capture or recovery.
+No route saves or reads a Personal document. `POST /api/v1/financial-documents`,
+`POST /financial-documents/{connection_id}/prepare`, its `/resume` and
+`PATCH /financial-documents/{connection_id}/proposal` are retired; the three
+`GET` routes below remain, read-only. A read is dispatched only for a Business,
+or for a held WhatsApp file. Each is charged before the provider call: the
+Business read budget, or the held daily cap. A dispatch for any other Personal
+draft is refused with `document_reading_not_allowed` and the draft stays saved.
+
+An upload (`POST /api/v1/business/receipts`) accepts bounded PDF, JPEG, PNG, TXT,
+CSV, XLSX, XML or EML bytes and an optional `X-Document-Filename`, percent-encoded
+UTF-8 (`encodeURIComponent`); raw UTF-8 is also accepted and undecodable bytes
+become replacement characters. Capture does not require a model, provider key,
+OCR tools, successful extraction or candidate sink. Existing
+registered-owner/accounts/ingestion/document feature gates remain. The model
+stays `ARGUS_VISION_MODEL`; no fallback or retry is implied by capture or recovery.
 
 A person may start `CUADRAO_DOCUMENT_UPLOADS_PER_MINUTE` (60) uploads a minute
 and five prepare, resume or retry calls a minute, counted in process memory; the
@@ -7586,8 +7589,8 @@ accepts the same true values as the other default-off surfaces (`1`, `true`,
 unrecognized value leaves the document surface off. A document setting that
 cannot be read, including a non-integer or out-of-range max-bytes value (0,
 negative, or above the 10 MiB cap), also leaves it off, with one warning per
-process. While the document surface is off, intake stops: upload, `prepare`,
-`resume` and `PATCH .../proposal` answer 404 `financial_connections_unavailable`
+process. While the document surface is off, intake stops: upload and `prepare`
+answer 404 `financial_connections_unavailable`
 with `Cache-Control: no-store` and no extraction runs; with preparation jobs on,
 a queued draft waits, unchanged, until extraction is back. What the owner already
 saved stays theirs: list, `GET /financial-documents/{connection_id}`, its
@@ -7605,14 +7608,11 @@ all image attachments in one email. Dimensions are checked before full decoding;
 an aggregate overflow is `document_email_limit`, before any source is saved.
 Existing per-image, byte, MIME depth/part and preparation page limits still apply.
 
-Capture responds with `{connection_id,status,replayed,candidate_count}`. Every
-upload answer, success or problem, is `Cache-Control: no-store`. The stored
+Every upload answer, success or problem, is `Cache-Control: no-store`. The stored
 filename drops control and format characters (bidi overrides included) and is
-at most 80 characters; an empty result is stored as `document`. `status`
+at most 80 characters; an empty result is stored as `document`. A draft's `status`
 is preparation state (`saved|queued|preparing|review_ready|needs_attention`), never
 an approval flag. Approval remains owned by reconciliation events on that connection.
-The response can be `queued` even when a puller finishes the read before the
-client reads it. Poll `GET /financial-documents/{connection_id}` for current state.
 
 Held WhatsApp files wait privately in the sender's Personal scope. Their
 `resolution.whatsapp_held` provenance marker excludes them from the collection
@@ -7651,19 +7651,6 @@ defaults to 100. W8 adds no held-file endpoint or webhook caller.
   return 422 `document_source_unavailable`. The API proxies private Storage
   bytes; no signed URL leaves the server. Another person's connection is 404.
   A Storage outage is a retryable 503 `document_storage_unavailable`.
-- `POST /financial-documents/{connection_id}/prepare` and `/resume` queue explicit
-  preparation or replay saved candidate delivery. A fresh provider attempt requires
-  `X-Extraction-Consent: true`; replay of saved preparation makes no provider call.
-  A draft whose last read was cut off (`error_code` `document_answer_cut_off`)
-  is refused with 422 `document_answer_cut_off`: nothing is queued and the
-  draft stays as it is.
-- `PATCH /financial-documents/{connection_id}/proposal` accepts `{version,proposal}`.
-  Proposal has optional `plan_ref` (existing `PlanRef`), requested-plan label, payer,
-  participants, `equal|items` method and item assignments with multiple participant
-  IDs for shared items. A stale version or active preparation returns 409. Proposals
-  do not change extracted evidence, grant access, share content or write money.
-  The response is the same draft as the `GET`, with the same
-  `preparation.receipt` fields.
 
 All draft/source reads are owner-only and `no-store`. Missing retained source on
 an older checkpoint, or a stored object that is gone, is explicit
@@ -10314,7 +10301,7 @@ accept path recorded.
   `{nickname, type, currency}` and answers 201, or 200 with the same account on
   an exact replay.
 - POST `/api/v1/business/receipts` takes raw bytes. It uses the same media
-  types, size limit and rate limits as `/financial-documents`. It also
+  types, size limit and rate limits as "Document capture, preparation and review". It also
   requires `Idempotency-Key`, and `X-Document-Filename` is URL-encoded. A
   receipt's identity is its bytes, so a retry returns the same receipt. It
   ignores `X-Extraction-Consent`. It answers a `ReceiptSummary` that is
@@ -10903,9 +10890,8 @@ accept path recorded.
   `document_extraction_consent_required`. While the Business receipt-reading
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
-  `document_entered_by_owner`, here and on `/financial-documents`. A receipt
-  whose last read was cut off is 422 `document_answer_cut_off`, here and on
-  `/financial-documents`: nothing is queued and its `error_code` stays. It queues preparation as an
+  `document_entered_by_owner`. A receipt
+  whose last read was cut off is 422 `document_answer_cut_off`: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the

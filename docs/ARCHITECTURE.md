@@ -465,7 +465,11 @@ the document worker takes it. The worker,
 `python -m workflows.document_worker` (`src/argus/domain/ingestion/documents/worker.py`),
 is the only reader, and it runs the sweep. The API records the read and never
 starts, imports or wakes a reader, so a burst of reads cannot hold up its
-health check.
+health check. A read is recorded only for a Business, or for a held WhatsApp
+file (`read_refusal` in `src/argus/domain/ingestion/documents/read_scope.py`,
+asked by every dispatch and by the sweep before a first attempt). Each is
+charged before the provider call: the Business read budget, or the held daily
+cap. No route saves a Personal document.
 
 **Year check.** The reader often writes the wrong year. An issue date is a year
 to check when the reader wrote it (origin `extracted`) and its year is not the

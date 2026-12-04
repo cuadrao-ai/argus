@@ -20,6 +20,7 @@ from httpx import Response
 
 from tests.business.conftest import ALICE, BOB
 from tests.business.receipt_stub import ReceiptStub, receipt_date, receipt_purchase
+from tests.personal_documents_support import save_personal
 
 BASE = "/api/v1/business"
 RECEIPT = (
@@ -304,14 +305,10 @@ def test_business_and_personal_never_see_each_other(alice: Owner) -> None:
         client.get(f"/api/v1/financial-documents/{receipt_id}", headers=auth).status_code
         == 404
     )
-    personal_upload = client.post(
-        "/api/v1/financial-documents",
-        content=RECEIPT,
-        headers={**auth, "Content-Type": "image/png"},
-    )
-    assert personal_upload.status_code in (200, 201), personal_upload.text
-    personal_document = personal_upload.json()["connection_id"]
+    personal_document = save_personal(client, alice.person, consent=False).connection_id
     assert personal_document != receipt_id
+    documents = client.get("/api/v1/financial-documents", headers=auth).json()
+    assert [d["connection_id"] for d in documents["items"]] == [personal_document]
     assert [r["id"] for r in alice.get("/receipts", view="all").json()["items"]] == [
         receipt_id
     ]

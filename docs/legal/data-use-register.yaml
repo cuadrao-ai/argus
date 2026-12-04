@@ -32,7 +32,7 @@ consent_scopes:
     store: "public.business_whatsapp_ai_consents"
   document_extraction_draft:
     meaning: "Per-document permission sent as header X-Extraction-Consent: true before AI preparation of that document."
-    owner: "src/argus/api/routers/financial_documents.py and src/argus/api/routers/business.py"
+    owner: "src/argus/api/routers/business.py"
     store: "document draft field consent"
   memory_consent_v1:
     meaning: "Remembering and indexing a confirmed memory."
@@ -99,26 +99,6 @@ flows:
     sources:
       - docs/reports/2026-10-05-cuadrao-privacy-preflight.md
       - src/argus/llm/openrouter.py
-
-  - id: personal_document_extraction
-    product: personal
-    data_categories: [source_document_bytes, filename, media_type, extracted_amounts, merchant, date]
-    purpose: "Read a receipt or statement the person chose and prepare a draft to review."
-    recipient: [OpenRouter, "vision model behind OpenRouter"]
-    sent: "The chosen file and its type."
-    retention: "The source file and draft stay in a private store until deleted by the person or by account deletion. Provider retention: [A CONFIRMAR per model]"
-    training_use: to_confirm
-    consent:
-      scope: document_extraction_draft
-    consent_text:
-      es: "Permito que Cuadrao lea este documento con IA para preparar un borrador."
-      en: "I allow Cuadrao to read this document with AI to prepare a draft."
-    consent_text_status: proposed
-    policy_anchor: ai-receipts
-    sources:
-      - src/argus/api/routers/financial_documents.py
-      - src/argus/domain/ingestion/documents/service.py
-      - docs/API_CONTRACT.md
 
   - id: personal_memory_assessment
     product: personal_full

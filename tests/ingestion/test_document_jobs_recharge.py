@@ -4,6 +4,7 @@ when its current, unmarked attempt provably wrote that state."""
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from argus.domain.ingestion.connections import InMemoryConnectionRepository
@@ -20,8 +21,9 @@ from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.documents.store import InMemoryDocumentStore
 from argus.domain.ingestion.hub import IngestionHub
 from argus.domain.ingestion.sink import SubmitResult
-from argus.domain.owner_scope import PERSONAL
+from argus.domain.owner_scope import PERSONAL, BusinessSpace, OwnerScope
 
+from tests.business_reading_support import reading_setting, turn_reading
 from tests.document_extractor_support import StubPreparation, start_request
 from tests.document_reads_support import TakenAtOnce
 
@@ -71,14 +73,23 @@ def rig():
     return service, jobs, clock, extractor, dispatched
 
 
-async def queued(service: DocumentsService) -> str:
+def reading_business(service: DocumentsService) -> BusinessSpace:
+    """A Business whose owner, ``owner``, has receipt reading on: a scope the
+    sweep may record a first attempt for."""
+    service.business_receipt_consent = reading_setting()
+    scope = BusinessSpace(str(uuid4()))
+    turn_reading(service.business_receipt_consent, scope.space_id, "owner")
+    return scope
+
+
+async def queued(service: DocumentsService, scope: OwnerScope = PERSONAL) -> str:
     outcome = await service.upload(
         user_id="owner",
         content=b"%PDF-fixture",
         filename="receipt.pdf",
         media_type="application/pdf",
         consent=True,
-        scope=PERSONAL,
+        scope=scope,
     )
     return outcome.connection_id
 
@@ -142,13 +153,14 @@ async def test_dead_preparing_draft_with_a_stale_job_waits_for_the_owner(rig):
 @pytest.mark.asyncio
 async def test_superseded_queued_attempt_is_replaced_on_the_next_sweep(rig):
     service, jobs, _, extractor, dispatched = rig
-    connection = await queued(service)
+    scope = reading_business(service)
+    connection = await queued(service, scope)
     jobs.start(user_id="owner", connection_id=connection)
     [stale] = dispatched
     draft = service.store.draft(user_id="owner", connection_id=connection)
     service.update_proposal(
         user_id="owner",
-        scope=PERSONAL,
+        scope=scope,
         connection_id=connection,
         version=draft.version,
         proposal=DraftProposal(requested_plan="Trip"),
@@ -216,12 +228,13 @@ async def test_foreign_claim_of_the_dispatched_version_waits_for_the_owner(rig):
 @pytest.mark.asyncio
 async def test_foreign_claim_after_a_superseding_redispatch_waits_for_the_owner(rig):
     service, jobs, clock, extractor, dispatched = rig
-    connection = await queued(service)
+    scope = reading_business(service)
+    connection = await queued(service, scope)
     jobs.start(user_id="owner", connection_id=connection)
     draft = service.store.draft(user_id="owner", connection_id=connection)
     service.update_proposal(
         user_id="owner",
-        scope=PERSONAL,
+        scope=scope,
         connection_id=connection,
         version=draft.version,
         proposal=DraftProposal(requested_plan="Trip"),
@@ -232,7 +245,7 @@ async def test_foreign_claim_after_a_superseding_redispatch_waits_for_the_owner(
     clock.now += DISPATCH_WINDOW + timedelta(seconds=1)
     report = jobs.sweep()
 
-    draft = service.get(user_id="owner", connection_id=connection, scope=PERSONAL)
+    draft = service.get(user_id="owner", connection_id=connection, scope=scope)
     assert report.outcome_unknown == [connection]
     assert draft.error_code == OUTCOME_UNKNOWN
     assert len(dispatched) == 2
