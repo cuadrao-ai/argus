@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { businessTypedNotesAvailable, type BusinessCaptureInput } from "@/lib/business-api";
 import type { BusinessDossier } from "@/lib/business-dossier";
+import { recordGone } from "@/lib/failure-screen";
 import { randomId } from "@/lib/random-id";
 import { getChosenGrant } from "@/lib/business-grant";
 import { useBusiness } from "./BusinessWorkspace";
@@ -21,7 +22,7 @@ export function captureOutcomeUnknown(status: number | undefined, code: string |
 
 type Phase = "idle" | "saving" | "uncertain" | "refused";
 
-export default function ManualCaptureDialog({ isOpen, target, revision, onClose, onSaved, onPending, onRetained, onUnavailable }: {
+export default function ManualCaptureDialog({ isOpen, target, revision, onClose, onSaved, onPending, onRetained, onGone, onUnavailable }: {
   isOpen: boolean;
   target?: BusinessCaptureInput["draft"];
   /** The facts revision the note is added to, as the record's history lists it; `target.version` is what the API checks. */
@@ -30,6 +31,7 @@ export default function ManualCaptureDialog({ isOpen, target, revision, onClose,
   onSaved: (dossier: BusinessDossier) => void;
   onPending?: (pending: boolean) => void;
   onRetained?: (retained: boolean) => void;
+  onGone?: () => void;
   onUnavailable?: () => void;
 }) {
   const { t } = useTranslation();
@@ -70,6 +72,11 @@ export default function ManualCaptureDialog({ isOpen, target, revision, onClose,
       onSaved(saved);
     } catch (error) {
       if (!active.current) return;
+      if (submitted.input.draft && onGone && recordGone(error)) {
+        onPending?.(false);
+        onGone();
+        return;
+      }
       const { status, code } = error as { status?: number; code?: string };
       if (status && status >= 400 && status < 500 && !captureOutcomeUnknown(status, code)) {
         setPhase("refused");

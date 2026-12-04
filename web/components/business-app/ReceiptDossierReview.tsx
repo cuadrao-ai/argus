@@ -219,15 +219,23 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // Reuse the key only when the approval request is the same.
   const approvalKey = useRef<{ body: string; key: string } | null>(null);
 
+  const shown = useShownRecord(draftId);
+  const leaveGoneRecord = () => {
+    if (!shown(draftId)) return;
+    cache.forget(["dossier", draftId]);
+    releaseGuard.current?.();
+    openPanel({ kind: origin?.list ?? "inbox" });
+    showToast({ kind: "info", text: t("business.review.gone") });
+  };
+
   // A draft that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
-    cache.forget(["dossier", draftId]);
     if (recordGone(error)) {
-      openPanel({ kind: origin?.list ?? "inbox" });
-      showToast({ kind: "info", text: t("business.review.gone") });
+      leaveGoneRecord();
       return;
     }
+    cache.forget(["dossier", draftId]);
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
     const refused = status === 401 || status === 403 || code === "permission_denied";
     setProblem({ text: refused ? t("business.dossier.unavailable", "This record isn't available with your current access.") : t("common.refresh_failed", "We couldn't update."), reference: referenceCode(error) });
@@ -235,7 +243,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     setDossier(null);
   };
   const onLoadFailed = useEffectEvent(loadFailed);
-  const shown = useShownRecord(draftId);
   const epoch = useReadEpoch();
   // An open joins a read of this record already out, as when a prefetch of it has not answered yet.
   const read = useEffectEvent(() => readDossier(source, draftId, epoch));
@@ -264,6 +271,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const autosave = useReviewAutosave({
     source, draftId, dossier, fields, label: rowName,
     onSaved: (next) => { setDossier(next); changed(RECORD_SAVED); },
+    onGone: leaveGoneRecord,
     onLost: (reference) => {
       setProblem({ text: t("business.dossier.unavailable", "This record isn't available with your current access."), reference });
       cache.forget(["dossier", draftId]);
@@ -376,7 +384,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       const { code, status } = error as { code?: string; status?: number };
       const refusedGaps = approvalRefusalGaps(error);
       const reference = referenceCode(error);
-      if (code === "stale_version" || code === "suggestion_stale") {
+      if (recordGone(error)) {
+        setOperation({ kind: "idle" });
+        leaveGoneRecord();
+      } else if (code === "stale_version" || code === "suggestion_stale") {
         setOperation({ kind: "idle" });
         setProblem({ text: t("business.dossier.stale", "This record changed. Open the current revision and review it before taking another action."), reference });
         setDossier(null);
@@ -453,7 +464,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     }
   };
 
-  const captureDialog = <ManualCaptureDialog key="capture" isOpen={captureOpen} target={captureTarget} revision={captureRevision} onClose={() => setCaptureOpen(false)} onPending={setCapturePending} onRetained={setCaptureRetained} onUnavailable={() => { setUnavailable(true); setDossier(null); }} onSaved={(saved) => { setDossier(saved); setCaptureOpen(false); setUnavailable(false); changed(["lists", "notes", "record"]); }} />;
+  const captureDialog = <ManualCaptureDialog key="capture" isOpen={captureOpen} target={captureTarget} revision={captureRevision} onClose={() => setCaptureOpen(false)} onPending={setCapturePending} onRetained={setCaptureRetained} onGone={leaveGoneRecord} onUnavailable={() => { setUnavailable(true); setDossier(null); }} onSaved={(saved) => { setDossier(saved); setCaptureOpen(false); setUnavailable(false); changed(["lists", "notes", "record"]); }} />;
   const captureRecovery = businessTypedNotesAvailable(records.workspace) && captureRetained && !captureOpen ? <button type="button" className={`${secondaryButtonClass} mb-4`} disabled={dirty || fiscalDirty || noteDirty} onClick={() => setCaptureOpen(true)}>{capturePending ? t("business.capture.reopen", "Reopen unconfirmed note") : t("business.capture.reopen_retained", "Reopen retained note")}</button> : null;
   const leavingDialog = leaving ? <ConfirmDialog
     isOpen

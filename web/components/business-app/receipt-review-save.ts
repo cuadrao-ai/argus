@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BusinessDossier, BusinessFactPatch, BusinessMontosReview } from "@/lib/business-dossier";
 import type { DgiiDeclaration, DgiiFields, DgiiReview, PurchaseChoice } from "@/lib/business-dgii";
-import { referenceCode } from "@/lib/failure-screen";
+import { recordGone, referenceCode } from "@/lib/failure-screen";
 import { resolveLanguage } from "@/lib/language-features";
 import { randomId } from "@/lib/random-id";
 import type { BusinessDataSource } from "./business-data";
@@ -89,7 +89,7 @@ function send(source: BusinessDataSource, dossier: BusinessDossier, change: Revi
  * answers it once. A version conflict loads the current revision and keeps the
  * person's edit. Lost access hands the page to `onLost`.
  */
-export function useReviewAutosave({ source, draftId, dossier, fields, label, onSaved, onLost }: {
+export function useReviewAutosave({ source, draftId, dossier, fields, label, onSaved, onGone, onLost }: {
   source: BusinessDataSource;
   draftId: string;
   dossier: BusinessDossier | null;
@@ -97,6 +97,7 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
   /** The row's name in a failure message. */
   label: (row: SaveRow) => string;
   onSaved: (next: BusinessDossier) => void;
+  onGone: () => void;
   onLost: (reference: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -115,6 +116,11 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
   const refused = (row: SaveRow, code?: string) => code === "fact_required" ? t("business.dossier.field_required", { field: label(row) }) : t(`business.dgii.error.${code}`, "") || t(`business.dossier.blocker.${code}`, "") || t("business.dossier.placeholder.save_refused", { field: label(row), defaultValue: "{{field}} wasn't saved. Check the value." });
 
   const failure = async (row: SaveRow, attempt: Attempt, base: BusinessDossier, key: string, error: unknown): Promise<Failure | null> => {
+    if (recordGone(error)) {
+      latest.current = null;
+      onGone();
+      return null;
+    }
     const { code, status } = error as { code?: string; status?: number };
     const reference = referenceCode(error);
     if (code === "fields_unavailable") return { message: t("business.dgii.load_failed", "We couldn't load the tax fields."), reference, retry: false, unknown: false };
