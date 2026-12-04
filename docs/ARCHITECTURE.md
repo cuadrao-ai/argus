@@ -851,7 +851,8 @@ Each fact has one owner:
 | That a side is missing | `REQUIRED_ANSWERS` in `dgii_line.py` (`billed_amount_zero`) |
 
 Nothing suggested is saved on an open draft, so its stored declaration holds
-only typed sides. The approval saves the amounts its review showed, and a
+only typed sides and, beside one typed side, the rest of the net on the other.
+The approval saves the amounts its review showed, and a
 record follows the side of its saved amounts after that. `side_amounts` puts
 the whole net after discount on a `goods` or `services` side. For `mixed` it
 splits by the receipt's lines: `purchase_review.line_split` when they add up
