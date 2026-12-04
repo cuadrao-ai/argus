@@ -1935,7 +1935,10 @@ override and restore together.
 
 **Calculated fields.** A calculated value shows ƒ in the status slot. The
 Subtotal in Montos shows it when the server calculated it from the Total. Its
-tooltip is "Calculado: Total − ITBIS". That row keeps its pencil, and a typed
+tooltip is "Calculado: Total − ITBIS", "Calculado: Total − ITBIS − propina"
+with a Propina legal, and "Calculado: Total − ITBIS + Descuento" or "Calculado:
+Total − ITBIS − propina + Descuento" with a Descuento: a calculated Subtotal
+adds the discount back. That row keeps its pencil, and a typed
 Subtotal replaces the calculation. A typed Subtotal shows the same restore
 button as a linked field held apart, with the same "Restaurar: " tooltip. The
 dossier has one restore control. In a purchase's Datos fiscales, Total
@@ -1954,9 +1957,17 @@ calculates them and no person may enter them. Their tooltips are
 - A sale shows Cliente in place of Emisor, and Reporte 607 in place of Reporte
   606: Tipo de ingreso and Forma de pago as pick rows. Forma de pago is one
   pick of the form the sale was paid in, never an amount for each form.
-- Montos: Subtotal, ITBIS, Propina legal when the receipt has one, and Total.
-  Amounts align right and carry no currency symbol. The currency is a picker in
-  the card heading, as its ISO code. The Total row carries the amounts check.
+- Montos: Subtotal, Descuento when the receipt has one, ITBIS, Propina legal
+  when the receipt has one, and Total. Descuento and Propina legal show only
+  when the reader read one or a person kept one: no empty row and no add
+  button. Descuento shows as a negative amount and is edited like Propina
+  legal. Amounts align right and carry no currency symbol. The currency is a
+  picker in the card heading, as its ISO code. The Total row carries the
+  amounts check: Subtotal − Descuento + ITBIS + Propina legal = Total, its
+  tooltip "Subtotal − Descuento + ITBIS = total" or "Subtotal − Descuento +
+  ITBIS + propina = total" with a Descuento. Monto facturado (Servicios or
+  Bienes) takes Subtotal − Descuento, its link tooltip "Sale de Subtotal −
+  Descuento"; Datos fiscales has no discount field.
 
 **Datos fiscales.** `FiscalDeclarationEditor.tsx` draws the declaration in
 cards, in the same row grid. `dossier/fiscal-rows.ts` owns which field goes in

@@ -9006,15 +9006,27 @@ amount paid. The dossier adds `net_amount: {amount, source, calculated}`.
 `amount` is an exact decimal string or null. `source` is `read`, `calculated`,
 `edited`, or null when the total is unknown. A known `facts.net_amount` retains
 the read subtotal or a person's edit. Otherwise the function subtracts the
-components in `AMOUNT_PARTS`: ITBIS, legal tip, ISC and other taxes.
-`calculated` is the result of that subtraction whatever `source` is, or null
-when the total is unknown. It is the Subtotal that a read or edited one goes
-back to, and it equals `amount` while `source` is `calculated`. The read's `service`
-is the legal tip; `tip` is used only when `service` is absent. Both values live
-in existing fact JSON and revision history. No database migration is required.
+components in `AMOUNT_PARTS`: ITBIS, legal tip, ISC and other taxes, and adds
+back a known `facts.discount`, so a calculated Subtotal is the amount before
+the discount. `calculated` is the result of that calculation whatever `source`
+is, or null when the total is unknown. It is the Subtotal that a read or edited
+one goes back to, and it equals `amount` while `source` is `calculated`. The
+read's `service` is the legal tip; `tip` is used only when `service` is absent.
+The read's `discount` is the discount printed on the receipt, a positive amount
+or unknown; it is never calculated. These values live in existing fact JSON
+and revision history. No database migration is required.
+
+`purchase_review.net_after_discount` is the Subtotal less `facts.discount`
+(the Subtotal itself with no discount). It is the one amount Monto facturado
+(`services_amount` or `goods_amount` by expense type, and the 607
+`billed_amount`), the 606 net check, month close and the Registros net take.
+A negative result leaves Servicios and Bienes blank. The Montos check is
+Subtotal − discount + ITBIS + legal tip + ISC + other taxes = Total, with the
+same 0.01 tolerance. `includes_extra_charges` on `amounts_mismatch` is true
+when a discount or any part other than ITBIS is non-zero.
 
 `POST /business/drafts/{id}/amounts-preview` takes `version` and optional
-`amount`, `itbis`, `net_amount`, and `legal_tip` fact inputs. It also takes
+`amount`, `itbis`, `net_amount`, `legal_tip` and `discount` fact inputs. It also takes
 the unsaved fiscal form: an optional `declaration`, and the
 `override_inherited` and `restore_inherited` field names a review accepts in
 `montos`. A name in both lists is refused with 422, and so is a name that
@@ -9035,8 +9047,8 @@ fields its entry lists in `paired_with`: Guardar sends the declaration with
 `montos.override_inherited` and `montos.restore_inherited` in one review
 request.
 
-Human review also accepts top-level `montos`, with optional `net_amount` and
-`legal_tip` fact inputs and `override_inherited` or `restore_inherited` field
+Human review also accepts top-level `montos`, with optional `net_amount`,
+`legal_tip` and `discount` fact inputs and `override_inherited` or `restore_inherited` field
 names. These inputs do not enter the interpreter's fact patch. Changing a
 main amount or its fiscal inheritance follows the review permissions and
 version checks above.
@@ -9075,14 +9087,14 @@ mapping is
 
 | Fiscal field | Main source |
 | --- | --- |
-| `billed_amount` (607) | `net_amount` |
-| `goods_amount` (606), by expense type | `net_amount` |
+| `billed_amount` (607) | `net_amount`, less `discount` |
+| `goods_amount` (606), by expense type | `net_amount`, less `discount` |
 | `id_type` (606) | `rnc`: 9 digits is `1`, 11 digits is `2` |
 | `itbis` (606 and 607) | `fiscal.itbis` |
 | `legal_tip` (606 and 607) | `legal_tip` |
 | `modified_ncf` (606), on a credit note tied to a purchase | `original_ncf` |
 | `paid_on` (606), by payment form | `occurred_on` |
-| `services_amount` (606), by expense type | `net_amount` |
+| `services_amount` (606), by expense type | `net_amount`, less `discount` |
 
 An explicit override stops inheritance even when the typed value equals the
 source. Goods and services share override ownership; restoring either restores

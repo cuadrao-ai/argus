@@ -16250,6 +16250,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
           - type: 'null'
+        discount:
+          anyOf:
+          - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
+          - type: 'null'
         declaration:
           anyOf:
           - oneOf:
@@ -18357,6 +18361,7 @@ components:
               - itbis
               - net_amount
               - legal_tip
+              - discount
               - modified_ncf
           type: array
           default: []
@@ -18614,6 +18619,12 @@ components:
             verified: false
             source_ids: []
         legal_tip:
+          $ref: '#/components/schemas/Fact_Annotated_str__StringConstraints__AfterValidator__'
+          default:
+            state: unknown
+            verified: false
+            source_ids: []
+        discount:
           $ref: '#/components/schemas/Fact_Annotated_str__StringConstraints__AfterValidator__'
           default:
             state: unknown
@@ -21706,6 +21717,7 @@ components:
               - itbis
               - net_amount
               - legal_tip
+              - discount
               - modified_ncf
           type: array
           default: []
@@ -27867,6 +27879,10 @@ components:
           - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
           - type: 'null'
         legal_tip:
+          anyOf:
+          - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
+          - type: 'null'
+        discount:
           anyOf:
           - $ref: '#/components/schemas/FactInput_Annotated_str__StringConstraints__AfterValidator__'
           - type: 'null'
