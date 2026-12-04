@@ -2,6 +2,7 @@
 
 import type { TFunction } from "i18next";
 import { useBusiness } from "../BusinessWorkspace";
+import { dgiiOptionLabel } from "../receipt-fact-presentation";
 import type { Purchase606 } from "@/lib/business-reports-api";
 import type { RecordRow } from "./transacciones-model";
 import { previewRecordMetadata } from "./records-results-preview";
@@ -19,7 +20,7 @@ export function record606(row: RecordRow, businessId: string | null): Purchase60
 export function dgiiAnswerText(t: TFunction, purchase: Purchase606, field: keyof Purchase606): string {
   const choice = purchase[field];
   if (!choice) return t("business.dossier.standing.missing");
-  return t(`business.dgii.option.${field === "expense_type" ? "category" : "payment_method"}.${choice.code}`, { defaultValue: choice.code }) || choice.code;
+  return dgiiOptionLabel(t, field === "expense_type" ? "category" : "payment_method", choice.code);
 }
 
 /** Registros reports missing answers in Estado. Search and review name them beside the field. */

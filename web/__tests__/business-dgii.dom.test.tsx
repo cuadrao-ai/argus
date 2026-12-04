@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { reviewPurchase, reviewSalePayment } from "@/lib/business-dgii";
+import { dgiiOptionLabel } from "@/components/business-app/receipt-fact-presentation";
 import BusinessFiscalProfile from "@/components/business-app/BusinessFiscalProfile";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import spanish from "@/public/locales/es-419/common.json";
@@ -371,7 +372,7 @@ for (const form of ["606", "607"] as const) {
     try {
       for (const [language, catalog] of [["es-419", spanish], ["en", english]] as const) {
         await act(async () => { await view.i18n.changeLanguage(language); });
-        assert.equal(view.i18n.t(`business.dgii.option.${name}.99`, { defaultValue: "99" }), "", "the real missing-key handler overrides defaultValue");
+        assert.equal(dgiiOptionLabel(view.i18n.t, name, "99", { defaultValue: "99" }), "", "the real missing-key handler overrides defaultValue");
         const names = catalog.business.dgii.option[name] as Record<string, string>;
         assert.deepEqual(await options(name), codes.map((code) => [code, `${code.padStart(2, "0")} · ${names[code]}`]));
       }

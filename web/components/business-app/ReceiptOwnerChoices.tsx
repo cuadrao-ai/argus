@@ -7,6 +7,7 @@ import type { DgiiField, DgiiFields, PurchaseChoice, SuggestedField, SuggestionS
 import { quietButtonClass } from "./business-ui";
 import { DossierCard, DossierPickRow, DossierRow, DossierRows, type RowStatus } from "./dossier/DossierParts";
 import { recordForm } from "./dossier/fiscal-rows";
+import { dgiiOptionLabel } from "./receipt-fact-presentation";
 import type { SaleChoice } from "./receipt-fact-rows";
 
 type Choice = keyof PurchaseChoice;
@@ -70,7 +71,7 @@ export default function ReceiptOwnerChoices({ dossier, fields, failed, readOnly 
   // The type names the report, not a declaration left from the other one.
   const form = recordForm(dossier);
   const sourceStatus = (from: SuggestionSource): RowStatus => ({ kind: from, text: t(`business.dossier.placeholder.suggestion_source.${from}`) });
-  const option = (field: string) => (code: string) => t(`business.dgii.option.${field}.${code}`, { defaultValue: code }) || code;
+  const option = (field: string) => (code: string) => dgiiOptionLabel(t, field, code);
   const purchase = (choice: Choice, label: string): Answer => {
     const { value, source } = shownChoice({ dossier, fields, failed, readOnly }, choice);
     return { row: choice, label, value, source, codes: catalogField(fields, choice)?.options ?? null, name: option(choice), suggested: dossier.declaration_suggestions?.[choice] };

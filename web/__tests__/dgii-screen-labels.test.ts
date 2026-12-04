@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, test } from "bun:test";
 import { createInstance } from "i18next";
+import { dgiiOptionLabel } from "@/components/business-app/receipt-fact-presentation";
 import { dgiiChoiceLabel } from "@/lib/dgii-labels";
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
@@ -58,21 +60,27 @@ for (const [language, catalog] of [["es-419", es], ["en", en]] as const) {
   describe(`606 screen labels in ${language}`, () => {
     for (const field of ["category", "payment_method"] as const) {
       test.each(Object.entries(catalog.business.dgii.option[field]))(`${field} %s includes the code and locale name`, (code, name) => {
-        expect(instance.t(`business.dgii.option.${field}.${code}`)).toBe(`${code} · ${name}`);
+        expect(dgiiOptionLabel(instance.t, field, code)).toBe(`${code} · ${name}`);
       });
     }
     for (const field of ["income_withholding_type", "income_type", "id_type"] as const) {
       test.each(Object.entries(approved[language][field]))(`${field} %s reads as its approved DGII name`, (code, label) => {
-        expect(instance.t(`business.dgii.option.${field}.${code}`)).toBe(label);
+        expect(dgiiOptionLabel(instance.t, field, code)).toBe(label);
       });
       test(`${field} has a label for exactly the codes the server stores`, () => {
         expect(Object.keys(catalog.business.dgii.option[field]).sort()).toEqual(Object.keys(approved[language][field]).sort());
       });
     }
     test("unknown codes and other DGII lists keep their existing rendering", () => {
-      expect(instance.t("business.dgii.option.category.99", { defaultValue: "99" }) || "99").toBe("99");
-      expect(instance.t("business.dgii.option.income_type.7", { defaultValue: "7" }) || "7").toBe("7");
-      expect(instance.t("business.dgii.option.id_type.4", { defaultValue: "4" }) || "4").toBe("4");
+      expect(dgiiOptionLabel(instance.t, "category", "99")).toBe("99");
+      expect(dgiiOptionLabel(instance.t, "income_type", "7")).toBe("7");
+      expect(dgiiOptionLabel(instance.t, "id_type", "4")).toBe("4");
+    });
+    test("filter defaults preserve the catalogue label or the translator's empty result", () => {
+      const options = { defaultValue: "Catalogue label" };
+      const useDefault = (_key: string, { defaultValue }: typeof options) => defaultValue;
+      expect(dgiiOptionLabel(useDefault, "category", "99", options)).toBe(options.defaultValue);
+      expect(dgiiOptionLabel(instance.t, "category", "99", options)).toBe("");
     });
     test("every DGII list holds the name alone; the screen adds the code", () => {
       for (const names of Object.values(catalog.business.dgii.option)) {
@@ -81,3 +89,11 @@ for (const [language, catalog] of [["es-419", es], ["en", en]] as const) {
     });
   });
 }
+
+test("only the shared presenter constructs DGII option keys in JavaScript and TypeScript", () => {
+  const files = execFileSync("git", [
+    "grep", "--untracked", "-l", "-E", "[`'\"]business\\.dgii\\.option\\.",
+    "--", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.mts", "*.cts",
+  ], { cwd: new URL("../..", import.meta.url), encoding: "utf8" });
+  expect(files.trim().split("\n")).toEqual(["web/components/business-app/receipt-fact-presentation.ts"]);
+});
