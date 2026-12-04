@@ -17,6 +17,13 @@ from tests.business.conftest import ALICE, BOB
 from tests.business.test_business_api import RECEIPT, Owner, started
 
 
+@pytest.fixture(autouse=True)
+def _one_minute_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every request lands in one window, however long the loop takes."""
+
+    monkeypatch.setattr("argus.api.rate_limits.monotonic", lambda: 1000.0)
+
+
 @pytest.fixture
 def alice(biz, identities):  # noqa: ANN001
     return started(Owner(biz, ALICE, identities[ALICE]["id"]))
