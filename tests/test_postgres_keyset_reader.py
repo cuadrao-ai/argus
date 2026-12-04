@@ -41,7 +41,7 @@ class _RecordingPool:
         self.acquisition_timeouts: list[float] = []
 
     @contextmanager
-    def connection(self, *, timeout: float):
+    def connection(self, timeout: float | None = None):
         self.acquisition_timeouts.append(timeout)
         yield _RecordingConnection(self.cursor)
 
@@ -83,7 +83,7 @@ def test_preview_read_uses_one_owner_scoped_latest_message_query():
     assert "order by m.created_at desc, m.id desc" in sql
     assert "limit 1" in sql
     assert params[-2:] == (UUID(owner), [UUID(value) for value in ids])
-    assert pool.acquisition_timeouts == [2.0]
+    assert pool.acquisition_timeouts == [None]
 
 
 def _conversation_row(
@@ -135,7 +135,7 @@ def test_conversation_first_page_uses_owner_scoped_limit_plus_one_sql() -> None:
         == rows
     )
 
-    assert pool.acquisition_timeouts == [2.0]
+    assert pool.acquisition_timeouts == [None]
     assert len(pool.cursor.executions) == 1
     sql, params = pool.cursor.executions[0]
     assert "where user_id = %s" in sql

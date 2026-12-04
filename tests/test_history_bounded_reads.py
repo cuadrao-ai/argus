@@ -42,7 +42,7 @@ class _RecordingPool:
         self.acquisition_timeouts: list[float] = []
 
     @contextmanager
-    def connection(self, *, timeout: float):
+    def connection(self, timeout: float | None = None):
         self.acquisition_timeouts.append(timeout)
         yield _RecordingConnection(self.cursor)
 
@@ -120,7 +120,7 @@ def test_history_first_page_uses_one_bounded_query_and_preserves_raw_groups() ->
         ],
     }
     assert len(pool.cursor.executions) == 1
-    assert pool.acquisition_timeouts == [2.0]
+    assert pool.acquisition_timeouts == [None]
 
 
 def test_history_cursor_uses_one_pivot_query_and_one_candidate_query() -> None:
@@ -471,40 +471,35 @@ def test_history_cursor_missing_or_ambiguous_pivot_fails_closed(
     assert len(pool.cursor.executions) == 1
 
 
-def test_history_pool_bounds_connections_and_statement_timeout(
+def test_history_pool_is_the_identity_budget_with_its_statement_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    try:
-        from argus.domain import postgres_history_reader
-    except ImportError:
-        pytest.fail("bounded Postgres History reader is not implemented")
-    captured: dict[str, Any] = {}
+    from argus.domain import postgres_history_reader
+    from argus.domain.connection_budget import IDENTITY_STATEMENT_TIMEOUT_MS, budget_for
+
+    captured: list[tuple[Any, ...]] = []
 
     class _Pool:
-        def __init__(self, **kwargs: Any) -> None:
-            captured.update(kwargs)
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            captured.append((*args, kwargs))
 
         def close(self) -> None:
             return None
 
     postgres_history_reader.history_reader_for_database_url.cache_clear()
-    monkeypatch.setattr(postgres_history_reader, "TimedConnectionPool", _Pool)
+    monkeypatch.setattr(postgres_history_reader, "CappedReadPool", _Pool)
 
     postgres_history_reader.history_reader_for_database_url(
         "postgresql://history-pool/argus"
     )
 
-    assert captured["min_size"] == 1
-    assert captured["max_size"] == postgres_history_reader._HISTORY_POOL_SIZE
-    assert captured["max_lifetime"] == 3600
-    assert captured["kwargs"]["keepalives"] == 1
-    assert captured["kwargs"]["keepalives_idle"] == 60
-    assert captured["kwargs"]["keepalives_interval"] == 10
-    assert captured["kwargs"]["keepalives_count"] == 3
-    assert (
-        f"statement_timeout={postgres_history_reader._HISTORY_STATEMENT_TIMEOUT_MS}"
-        in captured["kwargs"]["options"]
-    )
+    assert captured == [
+        (
+            "postgresql://history-pool/argus",
+            budget_for("postgresql://history-pool/argus").identity,
+            {"statement_timeout_ms": IDENTITY_STATEMENT_TIMEOUT_MS},
+        )
+    ]
     postgres_history_reader.history_reader_for_database_url.cache_clear()
 
 

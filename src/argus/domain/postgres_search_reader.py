@@ -29,7 +29,6 @@ from argus.domain.search_text import (
     search_query_is_indexable,
 )
 
-_SEARCH_ACQUIRE_TIMEOUT_SECONDS = 2.0
 # Every public.conversations read keeps one side: Personal or one Business space.
 _CONVERSATION_IN_SCOPE_TEXT = sql_named_join_predicate("conversation.owner_space_id")
 _CONVERSATION_IN_SCOPE = sql.SQL(_CONVERSATION_IN_SCOPE_TEXT)
@@ -2067,7 +2066,7 @@ class PostgresSearchReader:
             "legacy_skip_message": legacy_skip_message,
             "legacy_goal_pattern": legacy_goal_pattern,
         }
-        with self.pool.connection(timeout=_SEARCH_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        with self.pool.connection() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 if requested_conversation_ids:
                     grouped = {group: [] for group in _CONVERSATION_ROW_GROUPS}

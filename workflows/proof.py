@@ -211,10 +211,10 @@ class PostgresProofJobGateway:
         return cls(require_database_url())
 
     def _connect(self) -> Any:
-        import psycopg
+        from argus.domain.db_timing import connect
         from psycopg.rows import dict_row
 
-        return psycopg.connect(self.database_url, row_factory=dict_row)
+        return connect(self.database_url, row_factory=dict_row)
 
     def fetch_job(self, job_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

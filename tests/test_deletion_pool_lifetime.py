@@ -12,8 +12,8 @@ from argus.api import state as api_state
 def pools(monkeypatch):
     opened = []
 
-    def open_pool(*_args, **kwargs):
-        pool = Mock(max_size=kwargs["max_size"])
+    def open_pool(_database_url, budget):
+        pool = Mock(max_size=budget.max_size)
         opened.append(pool)
         return pool
 

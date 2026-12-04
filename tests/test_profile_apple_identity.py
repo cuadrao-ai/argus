@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,6 +13,27 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from tests.apple_sign_in_support import SUBJECT
+
+
+class _IdentityPool:
+    """The identity pool: each borrow is one read-only, statement-capped
+    transaction (``CappedReadPool``, proven against Postgres elsewhere)."""
+
+    def __init__(self) -> None:
+        self.borrowed = MagicMock()
+        self.returned = False
+
+    @contextmanager
+    def connection(self, timeout=None):  # noqa: ANN001
+        yield self.borrowed
+        self.returned = True
+
+
+def _identity_pool(monkeypatch):
+    pool = _IdentityPool()
+    readers = MagicMock(return_value=MagicMock(pool=pool))
+    monkeypatch.setattr(profile, "history_reader_for_database_url", readers)
+    return pool, readers
 
 
 @pytest.fixture
@@ -55,11 +77,7 @@ def test_registered_me_projects_confirmed_absence(owner, monkeypatch):
 )
 def test_identity_read_failure_is_not_absence(owner, monkeypatch, error):
     user, request = owner
-    connection = MagicMock()
-    connection.__enter__.return_value = connection
-    monkeypatch.setattr(
-        profile, "connect", MagicMock(return_value=connection), raising=False
-    )
+    _identity_pool(monkeypatch)
     monkeypatch.setattr(
         profile, "linked_apple_identity", MagicMock(side_effect=error), raising=False
     )
@@ -81,18 +99,15 @@ def test_missing_database_is_only_absent_for_explicit_memory_mock(owner, monkeyp
     assert raised.value.status_code == 503
 
 
-def test_identity_read_uses_owner_and_read_only_connection(owner, monkeypatch):
+def test_identity_read_borrows_the_capped_read_only_identity_pool(owner, monkeypatch):
     user, request = owner
-    connection = MagicMock()
-    connection.__enter__.return_value = connection
-    connect = MagicMock(return_value=connection)
+    pool, readers = _identity_pool(monkeypatch)
     read = MagicMock(return_value=LinkedAppleIdentity(SUBJECT))
-    monkeypatch.setattr(profile, "connect", connect)
     monkeypatch.setattr(profile, "linked_apple_identity", read)
     assert profile.get_me(request, user).apple_identity.subject == SUBJECT
-    read.assert_called_once_with(connection, user.id)
-    assert "default_transaction_read_only=on" in connect.call_args.kwargs["options"]
-    connection.__exit__.assert_called_once()
+    readers.assert_called_once_with(api_state.DATABASE_URL)
+    read.assert_called_once_with(pool.borrowed, user.id)
+    assert pool.returned
 
 
 def test_me_openapi_documents_identity_unavailable():

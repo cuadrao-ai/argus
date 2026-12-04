@@ -562,7 +562,11 @@ jobs:
       # postgres-meta (dashboard), Realtime, imgproxy (image transforms),
       # Edge Runtime (no test serves a function) and Mailpit (sign-up here
       # needs no email confirmation, and no job exports a Mailpit URL).
+      # The transaction pooler ([db.pooler], off for local runs) is on here so
+      # tests/test_transaction_pooler_postgres.py runs through a real one.
       - name: Start disposable local Supabase
+        env:
+          SUPABASE_DB_POOLER_ENABLED: "true"
         run: |
           set -euo pipefail
           start_log=$(mktemp)
@@ -598,8 +602,12 @@ jobs:
             start_project
           fi
           eval "$(supabase status -o env)"
+          # The CLI's local pooler tenant is "pooler-dev"; its port is in config.toml.
+          pooler_port=$(sed -n '/^\[db\.pooler\]/,/^\[/s/^port = \([0-9]*\)$/\1/p' supabase/config.toml)
+          pooler_url=$(sed -E "s#^(postgresql://)postgres:#\1postgres.pooler-dev:#; s#:[0-9]+/#:${pooler_port:?}/#" <<< "$DB_URL")
           {
             echo "ARGUS_DISPOSABLE_DATABASE_URL=$DB_URL"
+            echo "CUADRAO_DISPOSABLE_POOLER_URL=$pooler_url"
             echo "ARGUS_LOCAL_SUPABASE_URL=$API_URL"
             echo "ARGUS_LOCAL_SUPABASE_ANON_KEY=$ANON_KEY"
             echo "ARGUS_LOCAL_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"

@@ -11,6 +11,7 @@ import pytest
 from argus.api import business_database
 from argus.api.app_setup import add_core_middleware_and_handlers
 from argus.domain import postgres_history_reader
+from argus.domain.connection_budget import PoolBudget
 from argus.domain.db_timing import TimedConnectionPool
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -26,7 +27,7 @@ SLOW_STATEMENT_SECONDS = 0.05
 
 @pytest.fixture
 def pool() -> Iterator[TimedConnectionPool]:
-    with TimedConnectionPool(DSN, min_size=0, max_size=1, open=True) as opened:
+    with TimedConnectionPool(DSN, PoolBudget("test", 0, 1, timeout=30.0)) as opened:
         yield opened
 
 
