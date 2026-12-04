@@ -40,6 +40,17 @@ MAX_CALLS = 3
 SPEND_CAP = Decimal("5.00")
 HOSTED_ENVS = frozenset({"production", "staging", "preview"})
 ORDER_FIXTURE = "order-confirmation-estimated-tax"
+RECEIPT_AMOUNTS_KIND = "receipt-amounts"
+MONEY_CHECKS = frozenset(
+    {
+        "estimated_tax",
+        "receipt_total",
+        "receipt_tax",
+        "subtotal",
+        "legal_tip",
+        "discount",
+    }
+)
 INPUT_CACHE_KEYS = ("input_cache_read", "input_cache_write")
 BLANK_RECEIPT_FIELDS = (
     "merchant",
@@ -55,6 +66,7 @@ BLANK_RECEIPT_FIELDS = (
     "ncf",
     "ecf",
     "itbis",
+    "discount",
 )
 RECEIPT_ITEMS = (("Arroz", Decimal("150.00")), ("Leche", Decimal("100.50")))
 
@@ -262,7 +274,7 @@ def receipt_dop_checks(batch: ExtractionBatch) -> dict[str, bool | dict]:
     merchant = None if receipt is None else receipt.merchant
     occurred = None if receipt is None else _iso(receipt.occurred_on)
     fiscal_names = ("rnc", "ncf", "ecf", "itbis")
-    component_names = ("subtotal", "tax", "service", "tip")
+    component_names = ("subtotal", "tax", "service", "tip", "discount")
     fiscal = (
         None
         if receipt is None
@@ -420,7 +432,7 @@ def _order_matches(actual: dict, expected: dict) -> dict[str, bool | dict]:
     checks: dict[str, bool | dict] = {}
     for key, wanted in expected.items():
         got = actual[key]
-        if key in {"estimated_tax", "receipt_total", "receipt_tax"}:
+        if key in MONEY_CHECKS:
             checks[key] = _mark(_same_money(got, wanted), wanted, got)
         elif key == "issue":
             codes = got if isinstance(got, list) else []
@@ -435,6 +447,28 @@ def _order_matches(actual: dict, expected: dict) -> dict[str, bool | dict]:
     return checks
 
 
+def _receipt_amounts_actual(batch: ExtractionBatch) -> dict:
+    receipt = batch.receipt
+    legal_tip = None
+    if receipt is not None:
+        legal_tip = receipt.service if receipt.service is not None else receipt.tip
+    return {
+        "readable": batch.readable is True,
+        "complete": batch.complete is True,
+        "subtotal": None if receipt is None else receipt.subtotal,
+        "discount": None if receipt is None else receipt.discount,
+        "legal_tip": legal_tip,
+        "receipt_total": None if receipt is None else receipt.total,
+    }
+
+
+def _expected_of(entry: dict) -> dict:
+    expected = entry.get("expected")
+    if not isinstance(expected, dict):
+        raise MeasurementError("missing_expected")
+    return expected
+
+
 def score_checks(
     fixture: Fixture, batch: ExtractionBatch, money_writes: int
 ) -> dict[str, bool | dict]:
@@ -443,15 +477,19 @@ def score_checks(
     if fixture.id == "unreadable":
         return unreadable_checks(batch)
     if fixture.id == ORDER_FIXTURE:
-        expected = fixture.entry.get("expected")
-        if not isinstance(expected, dict):
-            raise MeasurementError("missing_expected")
+        expected = _expected_of(fixture.entry)
         return _order_matches(_order_actual(batch, money_writes), expected)
+    if fixture.entry.get("kind") == RECEIPT_AMOUNTS_KIND:
+        expected = _expected_of(fixture.entry)
+        return _order_matches(_receipt_amounts_actual(batch), expected)
     return {"recognized": _mark(False, True, False)}
 
 
 def _check_count(fixture: Fixture) -> int:
-    if fixture.id == ORDER_FIXTURE and isinstance(fixture.entry.get("expected"), dict):
+    named = fixture.id == ORDER_FIXTURE
+    if (named or fixture.entry.get("kind") == RECEIPT_AMOUNTS_KIND) and isinstance(
+        fixture.entry.get("expected"), dict
+    ):
         return len(fixture.entry["expected"])
     if fixture.id == "receipt-dop":
         return len(receipt_dop_checks(ExtractionBatch(candidates=())))
@@ -477,11 +515,12 @@ def _require_declared_checks(fixture_id: str, entry: dict) -> None:
         if set(entry["expected_checks"]) != names:
             raise MeasurementError("check_manifest_drift")
     if fixture_id == ORDER_FIXTURE:
-        expected = entry.get("expected")
-        if not isinstance(expected, dict):
-            raise MeasurementError("missing_expected")
         sample = _order_actual(ExtractionBatch(candidates=()), 0)
-        if not set(expected) <= set(sample):
+        if not set(_expected_of(entry)) <= set(sample):
+            raise MeasurementError("check_manifest_drift")
+    if entry.get("kind") == RECEIPT_AMOUNTS_KIND:
+        sample = _receipt_amounts_actual(ExtractionBatch(candidates=()))
+        if not set(_expected_of(entry)) <= set(sample):
             raise MeasurementError("check_manifest_drift")
 
 
