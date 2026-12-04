@@ -28,7 +28,7 @@ from argus.domain.business.document_type import resolved_document_type, typed_fa
 from argus.domain.business.people import named, named_deletion, people
 from argus.domain.business.record_origin import draft_arrivals
 from argus.domain.business.sent_by import member_sender
-from argus.domain.business.transactions import ActionTransaction, transaction
+from argus.domain.business.transactions import ActionTransaction, reading, transaction
 
 if TYPE_CHECKING:
     from argus.domain.business.actions.service import BusinessActions
@@ -206,7 +206,7 @@ def page(
 
     if "\x00" in query or len(query) > 200 or not 1 <= limit <= 50 or offset < 0:
         raise ActionError("invalid_input", "business_capture_query_invalid")
-    with transaction(service.authority, context) as tx:
+    with reading(service.authority, context) as tx:
         rows = tx.rows(
             "select * from (select e.id as draft_id,e.version,v.version as revision,"
             " s.id as source_id,s.text_content as text,s.received_at,e.state as review_state,e.resolution,"

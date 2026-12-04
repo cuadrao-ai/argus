@@ -16,7 +16,7 @@ from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.fiscal_identity import normalized_filer_tax_id
 from argus.domain.business.space_name import given_name
 from argus.domain.business.spaces import MAX_NAME_LENGTH
-from argus.domain.business.transactions import transaction
+from argus.domain.business.transactions import reading, transaction
 
 _CODES = (
     "tax_id_type",
@@ -218,7 +218,7 @@ def _stored_legal_name(row) -> dict | None:
 
 
 def read_profile(authority, context):
-    with transaction(authority, context) as tx:
+    with reading(authority, context) as tx:
         row = tx.rows(_PROFILE, (context.actor.space_id,))[0]
         return {
             "name": row["name"],

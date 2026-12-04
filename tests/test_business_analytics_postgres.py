@@ -379,7 +379,7 @@ def test_review_gaps_names_an_unverified_sender_beside_another_gap(  # noqa: ANN
     monkeypatch.setattr(
         listos,
         "email_draft_standings",
-        lambda connection, space_id, draft_ids: dict.fromkeys(draft_ids, "new"),
+        lambda connection, space_id, draft_ids, **_: dict.fromkeys(draft_ids, "new"),
     )
 
     gaps = service.review_gaps(
