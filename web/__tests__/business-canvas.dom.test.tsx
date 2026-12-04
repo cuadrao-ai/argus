@@ -34,7 +34,7 @@ async function mount() {
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { useChatWorkspace } = await import("@/components/chat/ChatWorkspace");
-  const { WorkspaceMain } = await import("@/components/chat/WorkspaceMain");
+  const { BusinessWorkspaceCanvas } = await import("@/components/business-app/BusinessWorkspaceCanvas");
   const { setChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
   const i18n = i18next.createInstance();
@@ -45,7 +45,7 @@ async function mount() {
   function Main() {
     api = useBusiness();
     const workspace = useChatWorkspace()!;
-    return <WorkspaceMain workspace={workspace} bridge={bridge as never} composerNotice={null} disabled={false} onToast={() => undefined} onSend={() => undefined} setCurrentView={() => undefined} />;
+    return <BusinessWorkspaceCanvas phone={false}>{workspace.panel(bridge as never)}</BusinessWorkspaceCanvas>;
   }
   const host = document.createElement("div");
   document.body.appendChild(host);

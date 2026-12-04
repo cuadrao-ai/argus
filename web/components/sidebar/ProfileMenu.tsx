@@ -187,9 +187,6 @@ export default function ProfileMenu({
     sidebar: Boolean(sidebarPreference),
     whatsapp: whatsappLinkAvailable || heldFiles,
     memory: memoryControlsAvailable,
-    archived: !isBusiness,
-    // Business keeps no deleted chats, so it never asks for that list.
-    deleted: !isBusiness,
     business_name: false,
     account: true,
   } satisfies Record<SettingsPanel, boolean>)[panel]);

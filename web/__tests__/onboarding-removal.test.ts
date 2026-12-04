@@ -2,7 +2,6 @@ import { expect, test, describe } from "bun:test";
 import fs from "fs";
 import path from "path";
 
-import { retryLastTurnActionFromMessage } from "../lib/chat-retry-actions";
 
 const webRoot = path.resolve(__dirname, "..");
 
@@ -26,20 +25,6 @@ describe("onboarding strip-out: first use is ordinary chat", () => {
     expect(landing).not.toContain("OnboardingGate");
     expect(landing.toLowerCase()).not.toContain("onboarding");
     expect(fs.existsSync(path.join(webRoot, "app/chat/page.tsx"))).toBe(false);
-  });
-
-  test("chat surface renders no onboarding goal cards or hidden protocol", () => {
-    const chat = read("components/chat/ChatInterface.tsx");
-    expect(chat).not.toContain("onboarding-goal-cards");
-    expect(chat).not.toContain("onboarding-skip");
-    expect(chat).not.toContain("__ONBOARDING_");
-    expect(chat.toLowerCase()).not.toContain("onboarding");
-  });
-
-  test("chat message rendering has no onboarding marker substitution", () => {
-    const message = read("components/chat/ChatMessage.tsx");
-    expect(message).not.toContain("__ONBOARDING_");
-    expect(message.toLowerCase()).not.toContain("onboarding");
   });
 
   test("no private-alpha onboarding feature flag remains", () => {
@@ -72,77 +57,12 @@ describe("onboarding strip-out: first use is ordinary chat", () => {
     expect(enKeys.some((key) => key.toLowerCase().includes("onboarding"))).toBe(false);
   });
 
-  test("investing starter prompts are gone and only caller entries render", () => {
-    const emptyChat = read("components/chat/EmptyChatSurface.tsx");
-    const starters = read("components/chat/StarterActions.tsx");
-    expect(emptyChat).toContain("<StarterActions");
-    expect(starters).toContain("if (!workspaceEntries?.length) return null;");
-    expect(starters).not.toContain("chat.starter_actions");
-    const en = JSON.parse(read("public/locales/en/common.json"));
-    const es = JSON.parse(read("public/locales/es-419/common.json"));
-    expect(en.chat.starter_actions).toBeUndefined();
-    expect(es.chat.starter_actions).toBeUndefined();
-  });
-
-  test("chat first paint waits for the authenticated profile language", () => {
-    const chat = read("components/chat/ChatInterface.tsx");
-    const init = read("components/chat/useInitialChatSession.ts");
-    const refreshStart = chat.indexOf("const refreshAccount = useCallback");
-    const refreshEnd = chat.indexOf("const [messages, setMessages]", refreshStart);
-    const refresh = chat.slice(refreshStart, refreshEnd);
-    const languageApply = init.indexOf(
-      "await commitShellLanguage(i18n, true, meResponse?.user?.language)",
-    );
-    const establishedFlip = init.indexOf('setProfileState("established")');
-    const refreshLanguageApply = refresh.indexOf(
-      "await commitShellLanguage(i18n, true, nextAccount.user.language)",
-    );
-    const refreshEstablishedFlip = refresh.indexOf(
-      'setProfileState("established")',
-    );
-    expect(refreshStart).toBeGreaterThan(-1);
-    expect(refreshEnd).toBeGreaterThan(refreshStart);
-    expect(refreshLanguageApply).toBeGreaterThan(-1);
-    expect(refreshEstablishedFlip).toBeGreaterThan(refreshLanguageApply);
-    expect(languageApply).toBeGreaterThan(-1);
-    expect(establishedFlip).toBeGreaterThan(languageApply);
-    expect(chat).toContain(
-      'if (profileState === "probing" || profileState === "unavailable") {',
-    );
-  });
-
-  test("a successful null profile probe never enters authenticated chat", () => {
-    const landing = read("app/page.tsx");
-    const init = read("components/chat/useInitialChatSession.ts");
-
-    expect(landing).toContain("const meResponse = await getMe()");
-    expect(landing).toContain("if (meResponse === null)");
-    expect(init).toContain("if (meResponse === null)");
-    expect(init.indexOf("if (meResponse === null)")).toBeLessThan(
-      init.indexOf('setProfileState("established")'),
-    );
-  });
-
-  test("an unreachable backend fails closed to the auth-first surface", () => {
-    const chat = read("components/chat/ChatInterface.tsx");
-    const init = read("components/chat/useInitialChatSession.ts");
-    const failClosedBranch = init.indexOf(
-      '} catch {',
-    );
-    expect(failClosedBranch).toBeGreaterThan(-1);
-    const failClosed = init.slice(failClosedBranch, failClosedBranch + 220);
-    expect(failClosed).toContain('setProfileState("unavailable")');
-    expect(failClosed).toContain("router.replace(currentAuthLoginPath())");
-    expect(chat).toContain(
-      'if (profileState === "probing" || profileState === "unavailable") {',
-    );
-  });
-
-  test("legacy persisted marker content still cannot become a retry action", () => {
-    expect(retryLastTurnActionFromMessage("__ONBOARDING_SKIP__")).toBeNull();
-    expect(
-      retryLastTurnActionFromMessage("__ONBOARDING_GOAL__:test_stock_idea"),
-    ).toBeNull();
-    expect(retryLastTurnActionFromMessage("Buy AAPL monthly")).not.toBeNull();
+  test("the workspace waits for the authenticated profile language", () => {
+    const view = read("components/business-app/BusinessWorkspaceView.tsx");
+    const commit = view.indexOf("await commitShellLanguage(");
+    expect(commit).toBeGreaterThan(-1);
+    expect(view.indexOf("setReady(true)")).toBeGreaterThan(commit);
+    expect(view).toContain("router.replace(currentAuthLoginPath())");
+    expect(view).toContain("if (!ready || !workspace)");
   });
 });

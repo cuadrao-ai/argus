@@ -28,11 +28,9 @@ mock.module("@/components/business-app/BusinessWorkspace", () => ({
   BusinessWorkspaceProvider: ({ children }: { children: ReactNode }) => children,
 }));
 mock.module("@/components/business-app/BusinessNamingProvider", () => ({ default: ({ children }: { children: ReactNode }) => children }));
-mock.module("@/components/chat/ChatInterface", () => ({
+mock.module("@/components/business-app/BusinessWorkspaceView", () => ({
   default: () => <input aria-label="Business draft" defaultValue="" />,
 }));
-mock.module("@/components/chat/ConversationShellGuard", () => ({ default: () => null }));
-mock.module("@/components/business-app/ConversationUnavailableNotice", () => ({ default: () => null }));
 
 beforeAll(() => {
   resetLeavingSession();

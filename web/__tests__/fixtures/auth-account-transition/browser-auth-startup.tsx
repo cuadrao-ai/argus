@@ -36,9 +36,7 @@ mock.module("@/lib/business-api", () => ({ getBusinessDirectory: async () => ({ 
 mock.module("@/components/business-app/BusinessConsentGate", () => ({ default: ({ children }: { children: ReactNode }) => children }));
 mock.module("@/components/business-app/BusinessWorkspace", () => ({ BusinessWorkspaceProvider: ({ children }: { children: ReactNode }) => children }));
 mock.module("@/components/business-app/BusinessNamingProvider", () => ({ default: ({ children }: { children: ReactNode }) => children }));
-mock.module("@/components/chat/ChatInterface", () => ({ default: () => <input aria-label="Private workspace draft" /> }));
-mock.module("@/components/chat/ConversationShellGuard", () => ({ default: () => null }));
-mock.module("@/components/business-app/ConversationUnavailableNotice", () => ({ default: () => null }));
+mock.module("@/components/business-app/BusinessWorkspaceView", () => ({ default: () => <input aria-label="Private workspace draft" /> }));
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/biz" });

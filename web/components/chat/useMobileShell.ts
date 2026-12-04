@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
-import type { SidebarMode } from "@/components/sidebar/ChatSidebar";
+import type { SidebarMode } from "@/components/settings/SidebarPreferenceModal";
 import { readStored, writeStored, type StorageKey } from "@/lib/browser-storage";
 import type { ResponsiveLayout } from "@/lib/responsive-layout";
 

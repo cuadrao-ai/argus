@@ -1,15 +1,13 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { Archive, Brain, CircleUser, Globe, History, MapPin, Palette, PanelLeft, type LucideIcon } from "lucide-react";
+import { Brain, CircleUser, Globe, MapPin, Palette, PanelLeft, type LucideIcon } from "lucide-react";
 
 import { CHANNEL_ICON } from "@/components/business-app/foundation/channel-icons";
 import AccountSettings, { type AccountActions } from "@/components/settings/AccountSettings";
 import BusinessNameSettings from "@/components/settings/BusinessNameSettings";
 import AppearanceModal from "@/components/settings/AppearanceModal";
 import LanguageModal from "@/components/settings/LanguageModal";
-import ArchivedChatsView from "@/components/settings/ArchivedChatsView";
-import DeletedItemsView from "@/components/settings/DeletedItemsView";
 import HomeCountryModal from "@/components/settings/HomeCountryModal";
 import MemoryControlsModal from "@/components/settings/MemoryControlsModal";
 import WhatsAppLinkModal from "@/components/settings/WhatsAppLinkModal";
@@ -102,30 +100,6 @@ const SETTINGS_PANELS = {
       />
     ),
   },
-  archived: {
-    parent: "data",
-    nav: { label: ["settings.data.archived_chats", "Archived chats"], icon: Archive },
-    render: ({ onClose, onBack, backLabel, onHistoryMutated }) => (
-      <ArchivedChatsView
-        onClose={onClose}
-        onBack={onBack}
-        backLabel={backLabel}
-        onRestored={onHistoryMutated}
-      />
-    ),
-  },
-  deleted: {
-    parent: "data",
-    nav: { label: ["settings.data.recently_deleted", "Recently Deleted"], icon: History },
-    render: ({ onClose, onBack, backLabel, onHistoryMutated }) => (
-      <DeletedItemsView
-        onClose={onClose}
-        onBack={onBack}
-        backLabel={backLabel}
-        onRestored={onHistoryMutated}
-      />
-    ),
-  },
   sidebar: {
     parent: "settings",
     nav: { label: ["settings.app.sidebar", "Sidebar"], icon: PanelLeft },
@@ -171,8 +145,6 @@ export const SETTINGS_WINDOW_ORDER: readonly SettingsPanel[] = [
   "sidebar",
   "whatsapp",
   "memory",
-  "archived",
-  "deleted",
   "account",
 ];
 

@@ -246,7 +246,7 @@ def test_unlink_with_ingestion_or_intake_off_ends_the_link_and_codes(
     assert _objects(api.person) == 0
 
 
-def test_business_chat_off_refuses_new_conversations_but_keeps_read_and_delete(api: Api) -> None:
+def test_retired_conversation_routes_preserve_saved_rows(api: Api) -> None:
     with api.running() as client:
         assert client.get("/api/v1/me", headers=api.headers).status_code == 200
     with ConnectionPool(DSN, min_size=0, max_size=2) as pool:
@@ -272,16 +272,9 @@ def test_business_chat_off_refuses_new_conversations_but_keeps_read_and_delete(a
         started = client.post(
             "/api/v1/conversations", json={"surface": "business"}, headers=api.headers
         )
-        unavailable = (404, "business_chat_unavailable")
-        assert (started.status_code, started.json()["code"]) == unavailable
-        messages = client.get(
-            f"/api/v1/conversations/{business}/messages", headers=api.headers
-        )
-        assert [item["content"] for item in messages.json()["items"]] == [
-            "How is my shop doing?"
-        ]
-        removed = client.delete(f"/api/v1/conversations/{business}", headers=api.headers)
-        assert removed.status_code == 200, removed.text
+        assert started.status_code == 404
+        assert client.get(f"/api/v1/conversations/{business}/messages", headers=api.headers).status_code == 404
+        assert client.delete(f"/api/v1/conversations/{business}", headers=api.headers).status_code == 404
 
     with psycopg.connect(DSN) as connection:
         stored = connection.execute(
@@ -289,4 +282,4 @@ def test_business_chat_off_refuses_new_conversations_but_keeps_read_and_delete(a
             "from public.conversations where user_id = %s",
             (api.person,),
         ).fetchone()
-    assert stored == (1, 1)
+    assert stored == (1, 0)

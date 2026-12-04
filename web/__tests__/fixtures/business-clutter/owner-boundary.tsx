@@ -11,10 +11,8 @@ mock.module("@/lib/supabase-client", () => ({ getSupabaseClient: () => ({ auth: 
   onAuthStateChange: (listener: (event: string, session: { user: { id: string } }) => void) => { listeners.add(listener); return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } }; },
 } }) }));
 mock.module("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push() {}, replace() {} }), usePathname: () => "/biz" }));
-mock.module("@/components/chat/ConversationShellGuard", () => ({ default: () => null }));
-mock.module("@/components/business-app/ConversationUnavailableNotice", () => ({ default: () => null }));
 let Probe: () => React.ReactNode = () => null;
-mock.module("@/components/chat/ChatInterface", () => ({ default: () => <Probe /> }));
+mock.module("@/components/business-app/BusinessWorkspaceView", () => ({ default: () => <Probe /> }));
 beforeAll(() => { process.env.NEXT_PUBLIC_MOCK_AUTH = "false"; GlobalRegistrator.register({ url: "http://localhost/biz" }); Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, writable: true, value: true }); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 

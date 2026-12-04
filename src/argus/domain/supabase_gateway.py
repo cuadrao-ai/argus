@@ -49,9 +49,6 @@ from argus.domain.preferred_name import first_name_typed
 from argus.domain.store import utcnow
 from argus.domain.supabase_auth import SupabaseAuthMixin
 from argus.domain.supabase_computed_answers import SupabaseComputedAnswerReadMixin
-from argus.domain.supabase_conversation_activity import (
-    SupabaseConversationActivityMixin,
-)
 from argus.domain.supabase_conversation_messages import (
     ConversationMessagePersistenceMixin,
 )
@@ -194,7 +191,6 @@ class SupabaseGateway(
     SupabaseAuthMixin,
     GuestRetentionMixin,
     ChatTurnLifecycleGatewayMixin,
-    SupabaseConversationActivityMixin,
     SupabaseMessageReadMixin,
     SupabasePublicExcerptMixin,
     ConversationMessagePersistenceMixin,

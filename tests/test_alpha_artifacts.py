@@ -310,10 +310,11 @@ def test_active_openapi_uses_alpha_contract_names() -> None:
 
     for path in (
         "/api/v1/me",
-        "/api/v1/conversations",
-        "/api/v1/history",
+        "/api/v1/business/search",
     ):
         assert path in text
+    assert "/api/v1/conversations" not in text
+    assert "/api/v1/history" not in text
     assert "/api/v1/collections" not in text
     assert "/api/v1/strategies" not in text
     assert "backtest_runs" in text

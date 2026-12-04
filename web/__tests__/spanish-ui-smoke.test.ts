@@ -8,37 +8,6 @@ describe("Spanish UI Smoke Harness", () => {
   const enLocalePath = path.join(webRoot, "public/locales/en/common.json");
 
   const requiredSmokeKeys = [
-    "chat.input_placeholder",
-    "chat.message_empty",
-    "chat.send_message",
-    "chat.disclaimer",
-    "chat.backtest_job.queued_title",
-    "chat.backtest_job.queued_status",
-    "chat.backtest_job.running_title",
-    "chat.backtest_job.running_status",
-    "chat.backtest_job.succeeded_title",
-    "chat.backtest_job.succeeded_status",
-    "chat.backtest_job.failed_title",
-    "chat.backtest_job.failed_status",
-    "chat.backtest_job.expired_title",
-    "chat.backtest_job.expired_status",
-    "chat.confirmation.status.ready_to_run",
-    "chat.confirmation.status.running",
-    "chat.confirmation.status.run_complete",
-    "chat.confirmation.status.could_not_run",
-    "chat.confirmation.rows.assets",
-    "chat.confirmation.rows.period",
-    "chat.confirmation.actions.run_backtest",
-    "chat.confirmation.actions.change_dates",
-    "chat.asset_class.equity",
-    "chat.asset_class.crypto",
-    "chat.asset_class.currency_pair",
-    "chat.strategy_type.buy_and_hold",
-    "chat.confirmation.contribution_periods.daily",
-    "chat.confirmation.contribution_periods.weekly",
-    "chat.confirmation.contribution_periods.biweekly",
-    "chat.confirmation.contribution_periods.monthly",
-    "chat.confirmation.contribution_periods.quarterly",
     "settings.profile.title",
     "settings.profile.delete_account",
     "settings.app.language",
@@ -51,11 +20,6 @@ describe("Spanish UI Smoke Harness", () => {
     "settings.logout",
     "settings.search_language",
     "settings.no_languages",
-    "command_palette.ledger.decision_filters",
-    "command_palette.ledger.no_saved_ideas",
-    "chat.result_followup.headings.general",
-    "chat.result_followup.headings.next_experiment",
-    "chat.history.pinned",
   ];
 
   const requiredSpanishStaticValues = {
@@ -64,8 +28,6 @@ describe("Spanish UI Smoke Harness", () => {
     "auth.login.loading": "Iniciando sesión...",
     "auth.password.show": "Mostrar contraseña",
     "auth.password.hide": "Ocultar contraseña",
-    "chat.strategy_type.buy_and_hold": "Comprar y mantener",
-    "chat.history.pinned": "Anclados",
     "settings.sidebar.title": "Preferencia de barra lateral",
     "settings.sidebar.description": "Elige cómo se comporta la barra lateral.",
     "settings.sidebar.expanded": "Expandida",
@@ -134,31 +96,6 @@ describe("Spanish UI Smoke Harness", () => {
     expect(json).toBeDefined();
   });
 
-  test("non-retryable discovery copy makes no temporal promise in either locale", () => {
-    const locales = {
-      en: readLocale(enLocalePath),
-      "es-419": readLocale(esLocalePath),
-    };
-    const cases = [
-      {
-        locale: "en" as const,
-        expected:
-          "Current source-backed discovery is not available for this request, and I will not guess from memory. Name a symbol or company you already have in mind and I can test it. Everything in this chat is unchanged.",
-      },
-      {
-        locale: "es-419" as const,
-        expected:
-          "La búsqueda actual respaldada por fuentes no está disponible para esta solicitud, y no voy a adivinar de memoria. Dime un símbolo o una empresa que tengas en mente y puedo probarla. Todo en este chat sigue igual.",
-      },
-    ];
-
-    for (const { locale, expected } of cases) {
-      expect(valueAtPath(locales[locale], "chat.recovery.discovery_unavailable")).toBe(
-        expected,
-      );
-    }
-  });
-
   test("Spanish smoke keys exist for the private-alpha UI surface", () => {
     const en = readLocale(enLocalePath);
     const es = readLocale(esLocalePath);
@@ -183,30 +120,10 @@ describe("Spanish UI Smoke Harness", () => {
     const languageSource = fs.readFileSync(path.join(webRoot, "components/settings/LanguageModal.tsx"), "utf-8");
     expect(languageSource).toContain("settings.search_language");
 
-    const chatSource = fs.readFileSync(path.join(webRoot, "components/chat/ChatInput.tsx"), "utf-8");
-    expect(chatSource).toContain("chat.message_empty");
-
-    const confirmationSource = fs.readFileSync(
-      path.join(webRoot, "components/chat/confirmation-display.ts"),
-      "utf-8",
-    );
-    expect(confirmationSource).toContain("chat.confirmation.status.ready_to_run");
-    expect(confirmationSource).toContain("chat.confirmation.rows.assets");
-    expect(confirmationSource).toContain("chat.confirmation.actions.run_backtest");
-
     const sidebarPreferenceSource = fs.readFileSync(
       path.join(webRoot, "components/settings/SidebarPreferenceModal.tsx"),
       "utf-8",
     );
-    const sidebarSource = fs.readFileSync(
-      path.join(webRoot, "components/sidebar/ChatSidebar.tsx"),
-      "utf-8",
-    );
-    const recentsSource = fs.readFileSync(
-      path.join(webRoot, "lib/chat-recents.ts"),
-      "utf-8",
-    );
-
     expect(sidebarPreferenceSource).toContain('closeLabel={t("settings.sidebar.close")}');
     for (const key of [
       "settings.sidebar.title",
@@ -218,9 +135,6 @@ describe("Spanish UI Smoke Harness", () => {
       expect(sidebarPreferenceSource).toContain(`t("${key}")`);
       expect(sidebarPreferenceSource).not.toContain(`t("${key}",`);
     }
-    expect(recentsSource).toContain('["pinned", true]');
-    expect(sidebarSource).toContain("{group.isPinned &&");
-    expect(sidebarSource).not.toContain('group.label === t("chat.history.pinned",');
   });
 
   test("English and Spanish locales should have identical keys", () => {

@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/ChatWorkspace";
-import ChatCommandPalette from "@/components/sidebar/ChatCommandPalette";
+import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
 import { useBusinessSearch } from "@/components/business-app/useBusinessSearch";
 import type { SearchableList } from "@/components/business-app/foundation/list-search";
@@ -33,7 +33,7 @@ const NONE: BusinessSearchResult = { expenses: [], ventas: [], receipts: [], acc
 
 type ActivityServer = (query: string, cursor?: string) => Promise<BusinessActivityPage>;
 
-async function mount(list: SearchableList | null, search: () => Promise<BusinessSearchResult>, chatPalette = false, activity: ActivityServer = async () => ({ items: [], next_cursor: null })) {
+async function mount(list: SearchableList | null, search: () => Promise<BusinessSearchResult>, activity: ActivityServer = async () => ({ items: [], next_cursor: null })) {
   const queries: string[] = [];
   const applied: string[] = [];
   const activityReads: [string, string | undefined][] = [];
@@ -50,11 +50,11 @@ async function mount(list: SearchableList | null, search: () => Promise<Business
       listScope: list ? { list, apply: list === "activity" ? undefined : (query) => applied.push(query) } : null,
     });
     const [open, setOpen] = useState(false);
-    const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search: chatPalette ? null : workspaceSearch } as unknown as ChatWorkspace;
+    const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search: workspaceSearch } as unknown as ChatWorkspace;
     return (
       <ChatWorkspaceProvider value={workspace}>
         <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Buscar</button>
-        {open ? <ChatCommandPalette onClose={() => setOpen(false)} onOpenConversation={() => undefined} activeConversationId={null} /> : null}
+        {open ? <BusinessSearchPalette onClose={() => setOpen(false)} initialQuery="" search={workspace.search!} /> : null}
       </ChatWorkspaceProvider>
     );
   }
@@ -162,24 +162,13 @@ test("Esc still closes the Business search window", async () => {
   } finally { await view.unmount(); }
 });
 
-test("the chat palette's X still only clears the text", async () => {
-  const view = await mount(null, async () => NONE, true);
-  try {
-    await type("Brisa");
-    await act(async () => headerButton("Borrar búsqueda")!.click());
-    assert.equal(document.querySelector("input")?.value, "", "the text is gone");
-    assert.ok(document.querySelector("input"), "the window stays");
-    assert.ok(headerButton("Borrar búsqueda") === undefined, "an empty box has no X");
-  } finally { await view.unmount(); }
-});
-
 const change = (id: string, who: string, action: string, label?: string) => ({ id, occurred_at: "2026-11-10T14:00:00Z", actor: { display_name: who, shown_as: "name" as const, kind: "member" as const }, action, object: label ? { kind: "draft" as const, id: `draft-${id}`, label } : null });
 const ACCOUNT: BusinessSearchResult = { ...NONE, accounts: [{ id: "account-1", nickname: "Cuenta de Lucía", type: "checking", currency: "DOP" }] };
 const rows = () => [...document.querySelectorAll('[data-testid="workspace-search-results"] [data-workspace-group] :is([data-testid="workspace-hit-static"], [data-workspace-hit]:not([data-group-reveal], [data-group-load]))')].map((row) => row.textContent ?? "");
 const removeChip = () => act(async () => document.querySelector<HTMLButtonElement>('[data-testid="workspace-search-scope"] button')!.click());
 
 test("Actividad's window opens with its chip and lists the rows the server matched, with no list to filter", async () => {
-  const view = await mount("activity", async () => ACCOUNT, false, async () => ({ items: [change("a1", "Lucía Peña", "approve_expense", "Ferretería La Esquina")], next_cursor: null }));
+  const view = await mount("activity", async () => ACCOUNT, async () => ({ items: [change("a1", "Lucía Peña", "approve_expense", "Ferretería La Esquina")], next_cursor: null }));
   try {
     assert.equal(window_().chip?.trim(), "En Actividad");
     await type("Lucía");
@@ -194,7 +183,7 @@ test("Actividad's window opens with its chip and lists the rows the server match
 
 test("removing the Actividad chip searches the whole Business, as removing a list's chip does", async () => {
   for (const list of ["activity", "inbox"] as const) {
-    const view = await mount(list, async () => ACCOUNT, false, async () => ({ items: [change("a1", "Lucía Peña", "receipt_upload")], next_cursor: null }));
+    const view = await mount(list, async () => ACCOUNT, async () => ({ items: [change("a1", "Lucía Peña", "receipt_upload")], next_cursor: null }));
     try {
       await type("Lucía");
       await wait(500);
@@ -220,7 +209,7 @@ test("an Actividad search with no match says so in the search's own empty state"
 });
 
 test("an Actividad search the server fails says the activity did not load", async () => {
-  const view = await mount("activity", async () => NONE, false, async () => { throw Object.assign(new Error("unavailable"), { status: 503 }); });
+  const view = await mount("activity", async () => NONE, async () => { throw Object.assign(new Error("unavailable"), { status: 503 }); });
   try {
     await type("Brisa");
     await wait(500);
@@ -230,7 +219,7 @@ test("an Actividad search the server fails says the activity did not load", asyn
 });
 
 test("Cargar más reads Actividad's next rows by the server's cursor", async () => {
-  const view = await mount("activity", async () => NONE, false, async (_query, cursor) => cursor
+  const view = await mount("activity", async () => NONE, async (_query, cursor) => cursor
     ? { items: [change("a2", "Lucía Peña", "review_draft")], next_cursor: null }
     : { items: [change("a1", "Lucía Peña", "receipt_upload")], next_cursor: "next" });
   try {
