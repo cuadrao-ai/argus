@@ -1,5 +1,6 @@
 "use client";
 
+import { ARRIVALS, type KeptArrivals } from "./kept-arrivals";
 import BusinessListTabs from "../foundation/BusinessListTabs";
 import GuideCard from "../foundation/GuideCard";
 
@@ -74,8 +75,6 @@ function writeView(view: ReceptionView) {
 /** Each tab's word, under `business.reception_preview`. */
 const VIEW_WORD: Record<ReceptionView, string> = { all: "all", attention: "attention", listos: "placeholder.listos", eliminados: "eliminados" };
 type ArrivalLoad = { scope: string; source: ReturnType<typeof useBusiness>["source"]; items: ReceiptSummary[]; failure: LoadFailure | null };
-type KeptArrivals = { items: ReceiptSummary[]; version: string | null; checks: number };
-const ARRIVALS = ["receipts", "all"];
 /** Kept rows stand without a read once a change check answered after they were read and the version it holds is still theirs. */
 export function keptRowsStand(kept: KeptArrivals, lists: { listChecks?: number; listVersion?: string | null }): boolean {
   return (lists.listChecks ?? 0) > kept.checks && kept.version !== null && kept.version === (lists.listVersion ?? null);
