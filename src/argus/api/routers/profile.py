@@ -4,7 +4,6 @@ import os
 
 from fastapi import APIRouter, Depends, Request, Response
 from loguru import logger
-from psycopg import connect
 from pydantic import ValidationError
 
 from argus.api import state as api_state
@@ -40,6 +39,7 @@ from argus.api.schemas import (
     UserResponse,
 )
 from argus.domain.apple_sign_in.identity import LinkedAppleIdentity, linked_apple_identity
+from argus.domain.postgres_history_reader import history_reader_for_database_url
 from argus.domain.profile_images import (
     InvalidImage,
     ProfileImageStorageUnavailable,
@@ -83,11 +83,8 @@ def _apple_identity(request: Request, user_id: str) -> LinkedAppleIdentity | Non
     try:
         if not api_state.DATABASE_URL:
             raise RuntimeError("identity_storage_unconfigured")
-        with connect(
-            api_state.DATABASE_URL,
-            connect_timeout=2,
-            options="-c statement_timeout=2000 -c default_transaction_read_only=on",
-        ) as connection:
+        pool = history_reader_for_database_url(api_state.DATABASE_URL).pool
+        with pool.connection() as connection:
             return linked_apple_identity(connection, user_id)
     except Exception:
         raise problem(

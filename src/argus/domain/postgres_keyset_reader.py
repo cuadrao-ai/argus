@@ -15,7 +15,6 @@ from argus.api.chat.legacy_onboarding_markers import (
 from argus.domain.conversation_previews import MAX_CONVERSATION_PREVIEWS
 from argus.domain.owner_scope import OwnerScope, sql_predicate
 
-_KEYSET_ACQUIRE_TIMEOUT_SECONDS = 2.0
 _LEGACY_GOAL_LIKE = _LEGACY_GOAL_PREFIX.replace("_", r"\_").replace("%", r"\%") + "%"
 
 _CONVERSATION_COLUMNS = """
@@ -131,7 +130,7 @@ class PostgresKeysetReader:
             raise ValueError("At most 100 conversation previews may be read at once.")
         if not ids:
             return []
-        with self.pool.connection(timeout=_KEYSET_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        with self.pool.connection() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor.execute(
                     """
@@ -184,7 +183,7 @@ class PostgresKeysetReader:
             else None
         )
 
-        with self.pool.connection(timeout=_KEYSET_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        with self.pool.connection() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor_pinned: bool | None = None
                 if has_cursor:
@@ -234,7 +233,7 @@ class PostgresKeysetReader:
     def list_shared_message_rows(
         self, *, user_id: str, conversation_id: str
     ) -> list[dict[str, Any]]:
-        with self.pool.connection(timeout=_KEYSET_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        with self.pool.connection() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor.execute(
                     """select id,conversation_id,role,content,metadata,created_at
@@ -281,7 +280,7 @@ class PostgresKeysetReader:
         if has_cursor:
             params.extend((cursor_created_at, pivot_id))
         params.append(limit + 1)
-        with self.pool.connection(timeout=_KEYSET_ACQUIRE_TIMEOUT_SECONDS) as connection:
+        with self.pool.connection() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor.execute(
                     _message_page_sql(has_cursor=has_cursor),

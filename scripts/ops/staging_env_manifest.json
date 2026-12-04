@@ -414,7 +414,7 @@
           "kind": "secret",
           "keep_current": true,
           "production": {
-            "enter": "the production database project (lgdhvepyrzbnscqssgqq) settings: the session pooler connection string"
+            "enter": "the production database project (lgdhvepyrzbnscqssgqq) settings: the transaction pooler connection string (port 6543)"
           },
           "local": {
             "copy_from": "SUPABASE_POSTGRES_SESSION_POOLER_URL"

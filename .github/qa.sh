@@ -20,8 +20,8 @@ bash "$SCRIPT_DIR/../scripts/qa/assert-nonprod-target.sh"
 argus_require_qa_env
 argus_export_qa_mode
 # SUPABASE_POSTGRES_DIRECT_URL and SUPABASE_POSTGRES_TRANSACTION_POOLER_URL may
-# be present in .env for migrations or future serverless-style clients. QA uses
-# session pooling for the persistent local backend.
+# be present in .env. Local QA uses the session pooler; the hosted services use
+# the transaction pooler, and the app is correct on either.
 
 echo "🟢 QA Mode activated:"
 echo "   - Persistence: Supabase (durable)"
