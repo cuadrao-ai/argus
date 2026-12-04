@@ -87,6 +87,7 @@ def test_a_typed_purchase_holds_what_the_person_typed_and_nothing_else(world) ->
         "net_amount": None,
         "legal_tip": None,
         "discount": None,
+        "lines": None,
         "currency": "DOP",
         "occurred_on": "2026-09-03",
         "counterparty": TEXT,
