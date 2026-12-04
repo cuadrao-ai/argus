@@ -212,10 +212,9 @@ class DocumentJobSettings(BaseSettings):
         le=300,
         validation_alias=setting_aliases("DOCUMENT_JOBS_DRAIN_SECONDS"),
     )
-    # How often the worker's upkeep runs every purge in one pass: documents
-    # past their days in Eliminados, held WhatsApp files nobody assigned,
-    # Businesses closed past their reopen window and the erasures still owed.
-    # This default is the one place the cadence lives. 0 turns every purge off.
+    # How often the worker's upkeep runs the document purges in one pass:
+    # documents past their days in Eliminados and held WhatsApp files nobody
+    # assigned. This default is the one place the cadence lives. 0 turns both off.
     purge_every_seconds: float = Field(
         default=86400.0,
         ge=0,

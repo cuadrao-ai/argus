@@ -720,8 +720,6 @@ def test_the_sweep_resumes_idle_pending_runs(lane, world):  # noqa: F811
         "pending": 1,
         "failed": 0,
         "busy": 0,
-        "mail_sent": 0,
-        "mail_failed": 0,
     }
     assert _locked(a) == (True, True)
     _age(a)
@@ -733,8 +731,6 @@ def test_the_sweep_resumes_idle_pending_runs(lane, world):  # noqa: F811
         "pending": 0,
         "failed": 0,
         "busy": 0,
-        "mail_sent": 0,
-        "mail_failed": 0,
     }
     with psycopg.connect(DSN) as conn:
         assert not conn.execute("select 1 from auth.users where id=%s", (a,)).fetchone()

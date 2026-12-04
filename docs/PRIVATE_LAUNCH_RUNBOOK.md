@@ -1179,23 +1179,21 @@ explicit target:
 poetry run python scripts/ops/scheduled_maintenance.py
 ```
 
-That pass runs guest workspace retention. Every job runs even when an earlier
-one fails, so one failure never hides another. The guest retention window in
-`DATA_MODEL.md` holds only as often as an operator runs this command. The
-purges and the account deletion retries are not jobs here: the documents
-worker runs them once a day (`Purges` in `workflows/document_worker.py`).
+That pass runs guest workspace retention first, then the account deletion
+sweep (`scripts/ops/resume_account_deletions.py`). Every job runs even
+when an earlier one fails, so one failure never hides another. The retention
+windows in `DATA_MODEL.md` hold only as often as an operator runs this command.
 
 ### Account deletion runs (Lane 6)
 
-The documents worker's purge pass resumes runs still waiting on a third party
-(Apple, Plaid, Gmail, PostHog). Those accounts are locked meanwhile (signed
-out, every route but `POST /account/delete` refuses them) and their auth
-delete waits, so they finish when the person retries or when the next pass
-runs. **Cadence: once a day, with every other purge**, as Lucas decided on
-Dec 4, 2026. That decision replaces the manual sweep of Oct 3, 2026. No cron
-exists and no operator command runs the pass. The same pass queues the day-23
-reminder for a closed Business and purges the Businesses closed 30 days ago.
-To see whether any run is in flight:
+The account deletion sweep resumes runs still waiting on a third party (Apple,
+Plaid, Gmail, PostHog). Those accounts are locked meanwhile (signed out, every
+route but `POST /account/delete` refuses them) and their auth delete waits, so
+they finish only when the person retries or an operator runs this pass. Nothing
+runs it on a schedule: retries stay manual (this operator-run sweep, no cron),
+as Lucas decided at 2:04 AM CT on Oct 3, 2026, to be revisited before an
+external beta. **Cadence: while any run is in flight, run
+`scheduled_maintenance.py` at least daily.** To see whether any is:
 
 ```sql
 select status, count(*), min(created_at)
@@ -1204,27 +1202,13 @@ select status, count(*), min(created_at)
  group by status;
 ```
 
-One pass resumes at most 25 runs and purges at most 25 Businesses. The worker
-logs one `Purge pass` line per pass. Its `erasures_and_closed_businesses`
-counts are `resumed`/`done`/`pending`/`failed`/`busy`: `pending` is a step
-still owed and `busy` a run another pass or request holds right now (left
-alone). `mail_sent` and `mail_failed` count the closed-Business mail the pass
-tried to deliver, the day-23 reminder among it. The worker does each step only
-with the settings it holds. PostHog
-deletion needs `CUADRAO_ANALYTICS_DELETION_ENABLED` and the three
-`CUADRAO_POSTHOG_DELETION_*` settings. The day-23 reminder needs
-`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD` and `CUADRAO_APP_ORIGIN`. Without
-either, or when the send fails, the reminder is not sent: the worker logs a
-`Close mail not sent` error that names the missing setting or the failure,
-counts it in `mail_failed`, and the day-30 purge still runs on its date. A
-reminder whose first send failed is not retried once 23 hours have passed, so
-with one pass a day it is normally tried once. `tests/business/test_purge_pass_settings.py`
-follows the code from the worker's deletion step and fails when `render.yaml`
-or the environment manifest gives a worker fewer of these settings than its
-API holds. To revoke, the worker also needs
-`CUADRAO_INGESTION_SECRET_KEY`, the `PLAID_*` keys and the `CUADRAO_APPLE_*`
-keys. Without a setting, its step stays pending, never done, until the person
-retries through the API.
+`--deletion-limit` (1-100, default 25) bounds how many runs one pass resumes,
+apart from `--guest-limit`. The sweep prints
+`resumed`/`done`/`pending`/`failed`/`busy`: `pending` is a step still owed,
+`busy` a run another pass or request holds right now (left alone), and `failed`
+exits nonzero. To revoke, the operator process also needs
+`ARGUS_INGESTION_SECRET_KEY`, the `PLAID_*` keys and the `ARGUS_APPLE_*` keys;
+without them those revocations stay pending, never done.
 
 What the logs and run record tell you:
 

@@ -306,7 +306,6 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
         document_worker, "TimedConnectionPool", lambda *a, **k: nullcontext(pool)
     )
     monkeypatch.setattr(document_worker, "storage_source_objects", InMemorySourceObjects)
-    monkeypatch.setattr(document_worker, "service_role_client", Mock)
     monkeypatch.setattr(document_job, "_clock", clock.now)
     if before:
         monkeypatch.setattr(
@@ -338,8 +337,7 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
     # Each hour: reply cleanup and reaction expiry, then one reply and one reaction due check a minute.
     expected = 4 + 120 * int(outbound) if intake_on else 0
     assert whatsapp == expected + 7 * int(intake_on and not before)
-    # 3: the purge pass's idle look for deletion runs, reminders and closed Businesses.
-    assert sum(pool.statements.values()) == 324 + 3 + expected + int(intake_on and not before)
+    assert sum(pool.statements.values()) == 324 + expected + int(intake_on and not before)
 
 
 @pytest.mark.asyncio

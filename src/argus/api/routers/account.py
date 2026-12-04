@@ -82,7 +82,7 @@ class AccountDeletionResponse(BaseModel):
     # out, its tokens refused everywhere but here), but a step hasn't finished
     # (``pending``: apple, gmail, plaid, analytics, storage; empty when another request
     # holds the run or the data step must be retried). A retry of this route
-    # or the documents worker's daily purge pass resumes it.
+    # or the operator-run sweep resumes it.
     status: Literal["done", "in_progress"]
     pending: list[str]
 
@@ -172,7 +172,7 @@ _RESPONSES: dict = {  # type: ignore[type-arg]
         "description": (
             "`in_progress`: the run is open and the account locked, but a step "
             "hasn't finished (`pending`). A retry of this route, or the "
-            "documents worker's daily purge pass, resumes it."
+            "operator-run sweep, resumes it."
         ),
     },
     400: _problem(
@@ -420,7 +420,7 @@ def delete_account(
         ) from None
     except AccountDeletionIncomplete as exc:
         # Accepted, not failed: the account is locked, and a retry or the
-        # worker's daily purge pass finishes it. ``in_progress`` from the service
+        # operator-run sweep finishes it. ``in_progress`` from the service
         # means another request holds the run right now.
         response.status_code = 202
         return AccountDeletionResponse(status="in_progress", pending=exc.pending)

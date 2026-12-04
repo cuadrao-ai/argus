@@ -3152,8 +3152,10 @@ party hasn't confirmed yet, so the auth delete waits. `pending` names it
 sources, which is ours to fix and never operator-forced); it is empty when the data step
 itself is being retried. Every third-party step (Sign in with Apple through
 #793, Google/Gmail and Plaid tokens, PostHog personless event deletion) runs before the
-auth delete. A repeat request resumes the run, and so does the documents
-worker's purge pass, at most once a day (see ARCHITECTURE.md). `pending` is also empty when
+auth delete. A repeat request resumes the run, and so does the operator-run
+sweep (`scripts/ops/resume_account_deletions.py` inside
+`scheduled_maintenance.py`; nothing runs it on a schedule, see
+PRIVATE_LAUNCH_RUNBOOK.md for the cadence). `pending` is also empty when
 another request holds the run at that moment. Clients sign out as soon as
 this response (or `200`) arrives, keep showing "deletion in progress" as the
 signed-out confirmation, and never show the finished state. The web signs out
@@ -8154,10 +8156,10 @@ answer 404 `business_document_purged`.
 The database part runs in one transaction and records the purge with the
 stored objects still to erase. The objects are then erased; when Storage fails,
 the record keeps them and the next expiry run finishes the erase. The expiry
-is a step of the documents worker's purge pass, which runs every purge at most
-once a day, with extraction on or off. The cadence is the default of
+is a step of the documents worker's purge pass, which runs the document purges
+at most once a day, with extraction on or off. The cadence is the default of
 `purge_every_seconds` in `src/argus/domain/ingestion/documents/config.py`.
-`CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS` overrides it, 0 turns every purge off,
+`CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS` overrides it, 0 turns the pass off,
 and no hosted file sets it. Each run finishes left-over erases, then purges
 deleted documents older than 7 days in batches of 25, at most 500 per run.
 

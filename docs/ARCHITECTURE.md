@@ -951,19 +951,19 @@ after they arrived. It runs in the worker's purge pass, at most once a day.
 `workflows/read_resume.py` also resumes held reads that the held read count
 refused, the next Santo Domingo day.
 
-**Every purge runs in one pass, once a day.** `Purges` in
-`workflows/document_worker.py` is the only schedule a purge has. Each pass runs
+**The document purges run in one pass, once a day.** `Purges` in
+`workflows/document_worker.py` is the only schedule they have. Each pass runs
 `DocumentExpiry` (documents 7 days in Eliminados and supporting files unlinked
-7 days ago), `HeldFileExpiry` (held WhatsApp files nobody assigned in 7 days)
-and `AccountDeletionService.resume_pending`. That last call retries the
-erasures an account deletion still owes, queues the day-23 reminder for a
-closed Business and purges the Businesses closed 30 days ago. The cadence is
-the default of `purge_every_seconds` in
+7 days ago) and `HeldFileExpiry` (held WhatsApp files nobody assigned in 7
+days). The cadence is the default of `purge_every_seconds` in
 `src/argus/domain/ingestion/documents/config.py` (86400 seconds). No hosted
-file declares it, and no purge has an interval of its own. A purge that fails
-waits for the next pass. Each pass writes one `Purge pass` log line with the
-counts of every purge. The pace is held in the worker's memory, so a worker
-that restarts runs the pass again at start. The purges are idempotent.
+file declares it, and neither purge has an interval of its own. A purge that
+fails waits for the next pass. Each pass writes one `Purge pass` log line with
+the counts of both purges. The pace is held in the worker's memory, so a worker
+that restarts runs the pass again at start. The purges are idempotent. The
+closed-Business purge and the account deletion retries are not in this pass.
+An operator runs them by hand with `scripts/ops/scheduled_maintenance.py`
+(see PRIVATE_LAUNCH_RUNBOOK.md).
 
 **Off means gone.** `WhatsAppSettings` in
 `src/argus/domain/ingestion/whatsapp/config.py` owns the switch.

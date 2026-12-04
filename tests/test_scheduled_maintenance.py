@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 from scripts.ops import scheduled_maintenance
 from scripts.ops.scheduled_maintenance import (
     MaintenanceJob,
@@ -17,14 +19,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _jobs() -> tuple[MaintenanceJob, ...]:
-    return (*maintenance_jobs(guest_limit=25), MaintenanceJob("later", ("later.py",)))
+    return maintenance_jobs(guest_limit=25)
 
 
 def test_scheduled_pass_invokes_every_registered_ops_job() -> None:
-    jobs = maintenance_jobs(guest_limit=25)
+    jobs = _jobs()
 
-    assert [job.name for job in jobs] == ["guest_workspace_retention"]
+    assert [job.name for job in jobs] == [
+        "guest_workspace_retention",
+        "account_deletion_resume",
+    ]
     assert jobs[0].argv[0] == "scripts/ops/cleanup_expired_guest_workspaces.py"
+    assert jobs[1].argv[0] == "scripts/ops/resume_account_deletions.py"
     for job in jobs:
         assert (ROOT / job.argv[0]).is_file()
 
@@ -37,6 +43,20 @@ def test_bounded_batch_arguments_reach_each_job() -> None:
         "--limit",
         "40",
     )
+    assert jobs[1].argv[1:] == ("--limit", "25")
+    tuned = maintenance_jobs(guest_limit=40, deletion_limit=3)
+    assert tuned[0].argv[-1] == "40" and tuned[1].argv[1:] == ("--limit", "3")
+
+
+def test_deletion_limit_is_its_own_bounded_flag() -> None:
+    from scripts.ops.scheduled_maintenance import _build_parser
+
+    parser = _build_parser()
+    args = parser.parse_args(["--guest-limit", "40", "--deletion-limit", "9"])
+    assert (args.guest_limit, args.deletion_limit) == (40, 9)
+    for bad in ("0", "101"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["--deletion-limit", bad])
 
 
 def test_a_failed_retention_purge_does_not_hide_later_jobs() -> None:
@@ -51,7 +71,7 @@ def test_a_failed_retention_purge_does_not_hide_later_jobs() -> None:
 
     assert invoked == [
         "guest_workspace_retention",
-        "later",
+        "account_deletion_resume",
     ]
     assert summary["status"] == "degraded"
     assert summary["failed_count"] == 1
@@ -61,12 +81,12 @@ def test_a_failed_retention_purge_does_not_hide_later_jobs() -> None:
 def test_a_failed_job_is_counted_and_named() -> None:
     outcomes = run_maintenance(
         _jobs(),
-        runner=lambda job: 1 if job.name == "later" else 0,
+        runner=lambda job: 1 if job.name == "account_deletion_resume" else 0,
     )
     summary = summarize(outcomes)
 
     assert summary["status"] == "degraded"
-    assert summary["failed_jobs"] == ["later"]
+    assert summary["failed_jobs"] == ["account_deletion_resume"]
 
 
 def test_a_job_that_cannot_start_is_a_counted_failure_not_a_crash() -> None:
@@ -108,15 +128,19 @@ def test_main_exits_nonzero_and_prints_a_machine_readable_summary(
     monkeypatch,
     capsys,
 ) -> None:
-    monkeypatch.setattr(scheduled_maintenance, "run_job", lambda job: 1)
+    monkeypatch.setattr(
+        scheduled_maintenance,
+        "run_job",
+        lambda job: 1 if job.name == "account_deletion_resume" else 0,
+    )
 
     exit_code = main([])
     summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
 
     assert exit_code == 1
     assert summary["status"] == "degraded"
-    assert summary["failed_jobs"] == ["guest_workspace_retention"]
-    assert summary["job_count"] == 1
+    assert summary["failed_jobs"] == ["account_deletion_resume"]
+    assert summary["job_count"] == 2
 
 
 def test_main_exits_zero_only_when_every_job_succeeded(monkeypatch, capsys) -> None:

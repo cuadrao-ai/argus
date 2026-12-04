@@ -2564,11 +2564,11 @@ and removal of the exact stored Apple credential commit in one transaction,
 fenced by the live run claim. A missing credential without a terminal receipt
 keeps an Apple-linked pending run unresolved. No second deletion journal exists.
 A run waiting on a third party keeps the account locked and its auth user in place. It finishes when the person
-retries or when the documents worker's purge pass resumes it, at most once a
-day (the founder's decision of December 4, 2026, which replaces the manual
-sweep of October 3, 2026). No cron exists for it. The
+retries or an operator runs `scripts/ops/scheduled_maintenance.py`. Nothing runs
+that sweep on a schedule, by the founder's decision of October 3, 2026, and no
+cron is to be created for it. The
 [launch runbook](PRIVATE_LAUNCH_RUNBOOK.md#account-deletion-runs-lane-6) owns
-the 7-day operator force; the
+the cadence and the 7-day operator force; the
 [API contract](API_CONTRACT.md#post-accountdelete) owns the route.
 
 The personless analytics adapter stores `analytics_evidence` in the existing

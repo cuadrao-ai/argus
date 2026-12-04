@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from typing import Any
 
 from argus.domain.business.actions import BusinessActions
 from argus.domain.business.read_budget import PostgresReadBudget
@@ -38,8 +37,8 @@ def _clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def service_role_client(env: Mapping[str, str] | None = None) -> Any:
-    """The Supabase client under the service role, as the API holds it."""
+def storage_source_objects(env: Mapping[str, str] | None = None) -> SourceObjects:
+    """The private source bucket through the service role, as the API reaches it."""
     from argus.domain.supabase_gateway import _supabase_client_options
 
     from supabase import create_client
@@ -52,12 +51,8 @@ def service_role_client(env: Mapping[str, str] | None = None) -> Any:
             "The document worker reads sources from Storage and needs "
             "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
         )
-    return create_client(url, key, options=_supabase_client_options())
-
-
-def storage_source_objects(env: Mapping[str, str] | None = None) -> SourceObjects:
-    """The private source bucket through the service role, as the API reaches it."""
-    return SupabaseSourceObjects(service_role_client(env).storage)
+    client = create_client(url, key, options=_supabase_client_options())
+    return SupabaseSourceObjects(client.storage)
 
 
 def postgres_documents_service(

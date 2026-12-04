@@ -265,7 +265,6 @@ async def test_document_worker_paces_idle_whatsapp_sql(
     monkeypatch.setattr(
         document_worker, "storage_source_objects", objects.InMemorySourceObjects
     )
-    monkeypatch.setattr(document_worker, "service_role_client", Mock)
     monkeypatch.setattr(document_job, "_clock", clock.now)
     worker = asyncio.create_task(document_worker.serve())
     try:
@@ -285,9 +284,6 @@ async def test_document_worker_paces_idle_whatsapp_sql(
         held_resumes = {5: 1, 60: 6}[interval] if intake else 0
         # One purge pass at start; the next is a day away.
         purge_pass = 1
-        # Idle, the pass asks for deletion runs to resume, day-23 reminders to
-        # queue and closed Businesses past their window: one statement each.
-        erasures_and_closed_businesses = 3 * purge_pass
         expected = (
             {"cleanup": 3, "held": held_resumes + purge_pass, "reactions": 1}
             if intake
@@ -296,8 +292,5 @@ async def test_document_worker_paces_idle_whatsapp_sql(
         if due:
             expected["due"] = interval
             expected["reactions"] += interval
-        assert (
-            counts.pop("documents")
-            == {5: 44, 60: 324}[interval] - held_resumes + erasures_and_closed_businesses
-        )
+        assert counts.pop("documents") == {5: 44, 60: 324}[interval] - held_resumes
         assert counts == expected

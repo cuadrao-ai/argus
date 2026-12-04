@@ -1,6 +1,7 @@
-"""Every purge rides the documents worker's one purge pass: at most one run a
-day, extraction on or off, and nothing at all when its setting is 0. Nothing
-else schedules a purge."""
+"""The document purges ride the documents worker's one purge pass: at most one
+run a day, extraction on or off, and nothing at all when its setting is 0.
+Nothing else schedules them, and the pass runs nothing else: the closed-Business
+purge and the account deletion retries stay with the operator."""
 
 import ast
 import asyncio
@@ -12,9 +13,10 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from argus.domain.business import lifecycle
+from argus.domain.account_deletion.service import AccountDeletionService
 from argus.domain.business.actions.document_purge import DocumentExpiry
 from argus.domain.business.contracts.deletion import PURGE_AFTER
+from argus.domain.business.purge import PostgresBusinessPurge
 from argus.domain.ingestion.documents.config import DocumentJobSettings
 from argus.domain.ingestion.documents.jobs import sweep_forever
 from argus.domain.ingestion.whatsapp import held
@@ -27,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 START = datetime(2026, 11, 13, 12, tzinfo=timezone.utc)
 DAY = timedelta(days=1)
 SETTING = "CUADRAO_DOCUMENT_PURGE_EVERY_SECONDS"
-PURGES = ("deleted_documents", "held_files", "erasures_and_closed_businesses")
+PURGES = ("deleted_documents", "held_files")
 WORKER = "workflows/document_worker.py"
 
 
@@ -67,19 +69,19 @@ def _loop(purges: Purges, clock: Clock, *, days: int) -> None:
         clock.now += timedelta(seconds=30)
 
 
-def test_a_thirty_second_loop_runs_every_purge_once_a_day():
+def test_a_thirty_second_loop_runs_each_document_purge_once_a_day():
     purges, clock, runs = _pass(_default_every())
     _loop(purges, clock, days=2)
     assert runs == {name: [START, START + DAY, START + 2 * DAY] for name in PURGES}
 
 
-def test_a_failed_purge_does_not_cost_the_others_their_run():
+def test_a_failed_purge_does_not_cost_the_other_its_run():
     purges, clock, runs = _pass(DAY, failing=PURGES[0])
     _loop(purges, clock, days=1)
     assert runs == {name: [START, START + DAY] for name in PURGES}
 
 
-def test_zero_turns_every_purge_off():
+def test_zero_turns_the_document_purges_off():
     purges, clock, runs = _pass(timedelta(0))
     _loop(purges, clock, days=2)
     assert runs == {name: [] for name in PURGES}
@@ -93,39 +95,31 @@ def test_the_setting_defaults_to_one_day(monkeypatch):
     assert DocumentJobSettings().purge_every_seconds == 0
 
 
-def test_the_retention_windows_are_seven_and_thirty_days():
+def test_both_document_purges_share_the_seven_day_window():
     assert PURGE_AFTER == held.PURGE_AFTER == timedelta(days=7)
-    assert lifecycle.REOPEN_WINDOW == timedelta(days=30)
 
 
-def test_the_worker_pass_runs_the_closed_business_purge_and_the_erasure_retries(
-    monkeypatch,
-):
+def test_the_worker_pass_runs_the_document_purges_and_no_deletion_work(monkeypatch):
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    clock, deletions = Clock(), Mock()
-    deletions.resume_pending.return_value = dict(done=1)
-    documents = Mock(return_value=dict(purged=0))
+    clock = Clock()
+    documents, held_files = Mock(return_value={}), Mock(return_value={})
     monkeypatch.setattr(DocumentExpiry, "run", documents)
-    purges = document_worker.purges(
-        Mock(), None, lambda: deletions, every=_default_every(), clock=clock
-    )
+    monkeypatch.setattr(HeldFileExpiry, "run", held_files)
+    manual = {
+        "resume_pending": Mock(),
+        "closed_business_sweep": Mock(),
+        "closed_business_purge": Mock(),
+    }
+    monkeypatch.setattr(AccountDeletionService, "resume_pending", manual["resume_pending"])
+    monkeypatch.setattr(PostgresBusinessPurge, "sweep", manual["closed_business_sweep"])
+    monkeypatch.setattr(PostgresBusinessPurge, "purge", manual["closed_business_purge"])
+    purges = document_worker.purges(Mock(), None, every=_default_every(), clock=clock)
     assert tuple(purges.purges) == PURGES
     _loop(purges, clock, days=1)
-    assert deletions.resume_pending.call_count == documents.call_count == 2
-
-
-def test_deletion_settings_that_cannot_build_the_service_fail_only_that_purge(
-    monkeypatch,
-):
-    monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    documents = Mock(return_value=dict(purged=0))
-    monkeypatch.setattr(DocumentExpiry, "run", documents)
-    unbuilt = Mock(side_effect=RuntimeError("a deletion setting is missing"))
-    purges = document_worker.purges(
-        Mock(), None, unbuilt, every=_default_every(), clock=Clock()
+    assert documents.call_count == held_files.call_count == 2
+    assert {name: call.call_count for name, call in manual.items()} == dict.fromkeys(
+        manual, 0
     )
-    purges.tick()
-    assert documents.call_count == unbuilt.call_count == 1
 
 
 def _callers(*names: str) -> dict[str, set[str]]:
@@ -143,17 +137,22 @@ def _callers(*names: str) -> dict[str, set[str]]:
     return callers
 
 
-def test_nothing_but_the_worker_pass_schedules_a_purge():
+def test_nothing_but_the_worker_pass_schedules_a_document_purge():
     callers = _callers(
-        "DocumentExpiry", "HeldFileExpiry", "resume_pending", "PostgresBusinessPurge"
+        "DocumentExpiry",
+        "HeldFileExpiry",
+        "resume_pending",
+        "PostgresBusinessPurge",
+        "build_service",
     )
     assert callers["DocumentExpiry"] == callers["HeldFileExpiry"] == {WORKER}
-    assert callers["resume_pending"] == {WORKER}
-    # The closed-Business sweep is built, and so runs, inside the deletion
-    # service only, behind ``resume_pending``.
+    # The manual path: only the operator script resumes deletions, and the
+    # closed-Business sweep is built inside the deletion service only.
+    assert callers["resume_pending"] == {"scripts/ops/resume_account_deletions.py"}
     assert callers["PostgresBusinessPurge"] == {
         "src/argus/domain/account_deletion/service.py"
     }
+    assert WORKER not in callers["build_service"]
     for purge in (DocumentExpiry, HeldFileExpiry):
         assert not {"tick", "every", "_next"} & set(vars(purge))
         assert not {"every", "clock"} & set(inspect.signature(purge).parameters)

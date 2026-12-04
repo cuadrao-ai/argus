@@ -33,9 +33,9 @@ Order, matching ``docs/specs/lanes/account-deletion-fk-census.md``:
    document sources (#778) are deleted from Storage by their owner prefix,
    which also takes any object a crashed capture left unreferenced. A transient failure
    leaves that step pending: the run stays ``data_deleted``, the account stays
-   locked, the auth delete waits, and the documents worker's daily purge pass
-   (``Purges`` in ``workflows/document_worker.py``) or the person's own retry
-   resumes it. A step pending for 7 days raises an
+   locked, the auth delete waits, and the operator-run resume sweep
+   (``scripts/ops/resume_account_deletions.py`` inside scheduled_maintenance)
+   or the person's own retry resumes it. A step pending for 7 days raises an
    operator alert; only an operator can force-complete it, with a reason kept
    in the run record (``force_complete_step``). There is no user-facing
    bypass.
@@ -51,7 +51,7 @@ Order, matching ``docs/specs/lanes/account-deletion-fk-census.md``:
    deleted. Verified Auth absence settles Business identity maps before the run
    drops the user id, both hashes, the placeholder map and the
    revocation rows, keeping only counts, and ends ``done``.
-   The same worker pass purges expired closed Businesses and their originals
+   The same operator sweep purges expired closed Businesses and their originals
    from durable retry plans at the original thirty-day deadline.
 """
 
@@ -479,7 +479,7 @@ class AccountDeletionService:
                     (self._clock(), uid),
                 )
         for key, value in self._business_purge.sweep(limit=limit).items():
-            result[key] = result.get(key, 0) + value
+            result[key] += value
         return result
 
     # -- operator only -------------------------------------------------------------

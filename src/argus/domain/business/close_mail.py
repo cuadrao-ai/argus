@@ -10,7 +10,6 @@ import html
 import json
 import os
 import re
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -19,7 +18,6 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from babel.dates import format_date
-from loguru import logger
 from psycopg.types.json import Jsonb
 
 from argus.domain import resend_email
@@ -27,7 +25,7 @@ from argus.domain.business.lifecycle import REOPEN_WINDOW
 from argus.domain.business.people import mail_name
 from argus.domain.business.space_name import spanish_name
 from argus.domain.business.transfer_mail import _origin
-from argus.settings_names import setting_names, setting_value
+from argus.settings_names import setting_value
 
 MailKind = Literal["member_closed", "owner_closed", "purge_reminder", "member_reopened"]
 _ARTIFACT = Path(__file__).with_name("business_closed_email.generated.json")
@@ -63,28 +61,6 @@ _STILL_DUE = (
 )
 
 
-class CloseMailSettingMissing(ValueError):
-    """A hosted setting close mail needs is not set."""
-
-    def __init__(self, setting: str) -> None:
-        super().__init__(f"Email origin must be an HTTPS origin; {setting} is not set")
-        self.setting = setting
-
-
-@dataclass(frozen=True)
-class Delivery:
-    """What one delivery pass did with a Business's waiting mail. ``failed``
-    counts the mail that should have gone out and did not."""
-
-    sent: int = 0
-    failed: int = 0
-
-
-def _unsent(reason: str, **detail: object) -> None:
-    # No recipient, Business or setting value: only what stopped the mail.
-    logger.error("Close mail not sent: {}", reason, **detail)
-
-
 def reopen_path(space_id: str) -> str:
     """Where the owner reopens a closed Business in the web app."""
     return "/biz?" + urlencode({"lifecycle": "manage", "business": space_id})
@@ -99,8 +75,6 @@ def _local_timestamp(value: str) -> datetime:
 
 def _application_link(context: dict[str, str], kind: MailKind) -> str:
     origin = setting_value("APP_ORIGIN") or ""
-    if not origin.strip():
-        raise CloseMailSettingMissing(setting_names("APP_ORIGIN")[0])
     if any(character in origin for character in "\\?#"):
         raise ValueError("Email origin must be an HTTPS origin")
     origin = _origin(origin)
@@ -265,26 +239,16 @@ def enqueue_purge_reminders(pool) -> tuple[str, ...]:
     return tuple(row[0] for row in rows)
 
 
-def deliver_close_mail(pool, space_id: str) -> Delivery:
-    """Send the Business's waiting mail. Mail that cannot be rendered or sent
-    is logged and counted, never skipped quietly; it stays queued for the next
-    call unless its retry window has closed."""
+def deliver_close_mail(pool, space_id: str) -> int:
+    if not (os.getenv(resend_email.SMTP_PASSWORD_ENV) or "").strip():
+        return 0
     with pool.connection() as db:
-        waiting = db.execute(
-            "select id::text,kind from public.business_close_mail_outbox where space_id=%s and sent_at is null and suppressed_at is null and uncertain_at is null order by created_at,id",
+        ids = db.execute(
+            "select id::text from public.business_close_mail_outbox where space_id=%s and sent_at is null and suppressed_at is null and uncertain_at is null order by created_at,id",
             (space_id,),
         ).fetchall()
-    if not (os.getenv(resend_email.SMTP_PASSWORD_ENV) or "").strip():
-        due = sum(kind in _APPROVED_KINDS for _, kind in waiting)
-        if due:
-            _unsent(
-                "a setting is missing",
-                setting=resend_email.SMTP_PASSWORD_ENV,
-                mails=due,
-            )
-        return Delivery(failed=due)
-    sent = failed = 0
-    for mail_id, _ in waiting:
+    sent = 0
+    for (mail_id,) in ids:
         with pool.connection() as db, db.transaction():
             db.execute("set local lock_timeout='5s'; set local statement_timeout='60s'")
             db.execute("select id from public.spaces where id=%s for update", (space_id,))
@@ -307,13 +271,7 @@ def deliver_close_mail(pool, space_id: str) -> Delivery:
             if row[1] is None:
                 try:
                     payload = render_close_mail(row[0], kind=row[8])
-                except CloseMailSettingMissing as error:
-                    failed += 1
-                    _unsent("a setting is missing", setting=error.setting, kind=row[8])
-                    continue
                 except ValueError:
-                    failed += 1
-                    _unsent("it could not be rendered", kind=row[8])
                     continue
                 db.execute(
                     "update public.business_close_mail_outbox set first_attempt_at=clock_timestamp(),payload=%s where id=%s",
@@ -343,8 +301,6 @@ def deliver_close_mail(pool, space_id: str) -> Delivery:
                     "update public.business_close_mail_outbox set uncertain_at=clock_timestamp() where id=%s",
                     (mail_id,),
                 )
-                failed += 1
-                _unsent("its retry window closed; it is not retried", kind=row[8])
                 continue
             try:
                 receipt = resend_email.send_resend_email(
@@ -354,15 +310,11 @@ def deliver_close_mail(pool, space_id: str) -> Delivery:
                     html=row[1]["html"],
                     idempotency_key=f"business-close/{mail_id}",
                 )
-            except (OSError, RuntimeError) as error:
-                failed += 1
-                _unsent(
-                    "the send failed", kind=row[8], failure_mode=type(error).__name__
-                )
+            except (OSError, RuntimeError):
                 continue
             db.execute(
                 "update public.business_close_mail_outbox set sent_at=clock_timestamp(),provider_receipt=%s where id=%s",
                 (receipt[:256], mail_id),
             )
             sent += 1
-    return Delivery(sent=sent, failed=failed)
+    return sent

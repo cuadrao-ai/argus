@@ -3,9 +3,9 @@
 It is the only process that reads receipts: the API records each read as an
 attempt on its row and never reads it. Every worker pulls under the same
 ``max_reads`` cap. SIGTERM stops the pulls and gives reads in flight
-``drain_seconds``. Its sweep loop also runs every purge in one pass, at most
-once a day (``Purges``), and starts again, at most once every ten minutes, the
-reads a spent Business read budget left waiting.
+``drain_seconds``. Its sweep loop also runs the document purges in one pass, at
+most once a day (``Purges``), and starts again, at most once every ten minutes,
+the reads a spent Business read budget left waiting.
 The same sweep moves saved WhatsApp files' reactions, sends grouped WhatsApp
 intake replies and expires their state.
 """
@@ -19,7 +19,6 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
-from argus.api.account_deletion_runtime import build_service
 from argus.domain.business.actions.document_purge import DocumentExpiry
 from argus.domain.connection_budget import budget_for
 from argus.domain.db_timing import TimedConnectionPool
@@ -38,11 +37,7 @@ from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configura
 from argus.log_sink import configure_logging
 from loguru import logger
 
-from workflows.document_job import (
-    postgres_documents_service,
-    service_role_client,
-    storage_source_objects,
-)
+from workflows.document_job import postgres_documents_service, storage_source_objects
 from workflows.proof import require_database_url
 from workflows.read_resume import ReadResume
 
@@ -66,10 +61,10 @@ def in_turn(*passes: Callable[[], object]) -> Callable[[], None]:
 
 
 class Purges:
-    """Every purge, in one pass, at most once per ``every``. This pass is the
-    only schedule a purge has, and ``purge_every_seconds`` is its only
-    interval. Zero turns every purge off. A purge that fails waits for the
-    next pass and does not cost the others theirs."""
+    """The document purges, in one pass, at most once per ``every``. This pass
+    is the only schedule they have, and ``purge_every_seconds`` is its only
+    interval. Zero turns them off. A purge that fails waits for the next pass
+    and does not cost the other its run."""
 
     def __init__(
         self,
@@ -100,23 +95,16 @@ class Purges:
 
 
 def purges(
-    pool: Any,
-    objects: Any,
-    deletions: Callable[[], Any],
-    *,
-    every: timedelta,
-    clock: Callable[[], datetime],
+    pool: Any, objects: Any, *, every: timedelta, clock: Callable[[], datetime]
 ) -> Purges:
-    """The worker's one purge pass. ``resume_pending`` retries the erasures an
-    account deletion still owes and purges the Businesses closed past their
-    reopen window. Its service is built inside the pass, so a deletion setting
-    that is wrong fails that purge and never stops the worker's reads."""
+    """The worker's one purge pass. The closed-Business purge and the account
+    deletion retries are not in it: an operator runs those by hand
+    (``scripts/ops/scheduled_maintenance.py``)."""
 
     return Purges(
         {
             "deleted_documents": DocumentExpiry(pool, objects).run,
             "held_files": HeldFileExpiry(pool, objects).run,
-            "erasures_and_closed_businesses": lambda now: deletions().resume_pending(),
         },
         every=every,
         clock=clock,
@@ -138,7 +126,6 @@ async def serve() -> None:
         purge_pass = purges(
             pool,
             objects,
-            lambda: build_service(pool=pool, supabase_client=service_role_client()),
             every=timedelta(seconds=settings.purge_every_seconds),
             clock=service.hub.clock,
         )

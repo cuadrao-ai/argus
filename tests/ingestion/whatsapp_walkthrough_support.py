@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx
@@ -501,7 +500,6 @@ async def scheduler(
     monkeypatch.setattr(
         document_worker, "storage_source_objects", lambda: desk.service.store.objects
     )
-    monkeypatch.setattr(document_worker, "service_role_client", Mock)
     monkeypatch.setattr(
         document_worker, "postgres_documents_service", lambda *_: desk.service
     )
