@@ -15,7 +15,7 @@ from argus.api.profile_images import (
     IMAGE_UPLOAD_REFUSALS,
     image_crop,
     image_problem,
-    read_image_upload,
+    image_upload,
     require_profile_images,
     storage_problem,
 )
@@ -148,11 +148,12 @@ def profile_response(
     },
     openapi_extra=IMAGE_UPLOAD_BODY,
 )
-async def upload_business_identity(
+def upload_business_identity(
     request: Request,
     response: Response,
     space_id: UUID,
     person: Annotated[BusinessPerson, Depends(require_business_person)],
+    upload: Annotated[tuple[str, bytes] | HTTPException, Depends(image_upload)],
     key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     crop: str | None = None,
     expected_revision: Annotated[int | None, Query(ge=0)] = None,
@@ -164,7 +165,9 @@ async def upload_business_identity(
     if (crop is None) != (expected_revision is None):
         raise image_problem(request, InvalidImage("invalid_crop"))
     recipe = image_crop(request, crop)
-    media_type, content = await read_image_upload(request)
+    if isinstance(upload, HTTPException):
+        raise upload
+    media_type, content = upload
     images = require_profile_images(request)
     try:
         asset = person.spaces.upload_workspace_image(

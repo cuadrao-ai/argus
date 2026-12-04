@@ -701,6 +701,25 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   A read with several takes logs one line for each, so the lines of one
   document add up to its cost. A call that timed out or got no answer reports
   no tokens and no cost, so those fields are empty.
+- **Upload to ready, per document (#2633).** The upload route logs one
+  `document_saved` line after its request line, with the same time split and
+  the document id: `duplicate=True` when the bytes were already saved (no new
+  read starts), and `queued=True` when its read is on its way once the
+  dispatch settled (a read that could not start goes back to saved and logs
+  `queued=False`). The worker logs one
+  `document_ready` line when a read can no longer continue on its own:
+  `outcome=read`, or `outcome=failed` with its `code`, the sweep's ends
+  included. A take the queue or the sweep takes again, and a read the budget
+  refused (`ReadResume` starts it again), log none yet. It carries the
+  `attempt` and four gaps in ms that add up to `saved_to_ready`:
+  `saved_to_pulled` (the queue, retry waits included),
+  `pulled_to_provider_start` (download and file preparation), `provider_ms`
+  (the read line's `duration_ms`) and `provider_end_to_ready` (the save).
+  "Saved" is the job's `asked_at` (the upload, for the read an upload starts)
+  and "pulled" its `dispatched_at`. A gap next to a step the read never
+  reached is empty. `scripts/ops/tap_to_ready_report.py` reads
+  `render logs -o json` on stdin and prints p50, p95 and max of each gap, the
+  upload and failure counts, and the batch time.
 - **Circuit breaker.** `breaker.py` owns the rules and
   `public.document_read_breaker` owns the state, one row. 5 failed provider
   calls inside `call_seconds` (3.5 minutes) stop all sends for 5 minutes. The

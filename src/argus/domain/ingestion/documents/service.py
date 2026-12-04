@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import time
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
@@ -59,7 +58,12 @@ from argus.domain.ingestion.documents.objects import (
     connection_prefix,
 )
 from argus.domain.ingestion.documents.preparation import PreparedDocument, validate_source
-from argus.domain.ingestion.documents.read_log import log_read
+from argus.domain.ingestion.documents.read_log import (
+    ReadTimes,
+    elapsed_ms,
+    log_read,
+    log_ready,
+)
 from argus.domain.ingestion.documents.rebuilt import ensure_rebuilt_image
 from argus.domain.ingestion.documents.storage_text import clean_extracted_text
 from argus.domain.ingestion.documents.store import (
@@ -832,6 +836,7 @@ class DocumentsService:
         ):
             raise DocumentServiceError("document_busy", retryable=True)
         calls_left = PROVIDER_CALLS_PER_READ
+        job = None
         if attempt_id is not None:
             # Checked under the lease: a reconciler cannot supersede a held lease.
             job = self.store.job(user_id=user_id, connection_id=connection_id)
@@ -857,7 +862,24 @@ class DocumentsService:
                 await asyncio.to_thread(call.end, self.hub.clock(), answered)
 
         finishing_held = False
-        read_started = read_ms = None
+        sent_at = answered_at = read_ms = None
+
+        def ready(code: str | None = None, at: datetime | None = None) -> None:
+            # Only the worker's take has a job: it alone logs where the read's time went.
+            if job is not None:
+                log_ready(
+                    connection_id,
+                    ReadTimes(
+                        job.asked_at or draft.created_at,
+                        job.dispatched_at,
+                        sent_at,
+                        answered_at,
+                    ),
+                    at or self.hub.clock(),
+                    attempt=job.attempt,
+                    code=code,
+                )
+
         try:
             business = self._canonical_business(connection_id, scope)
             if business:
@@ -948,7 +970,7 @@ class DocumentsService:
                     call.sent = provider_called = True
                     calls_left -= 1
 
-                read_started = time.monotonic()
+                sent_at = self.hub.clock()
                 # The one place an admitted call ends at the breaker: however
                 # ``extract`` returns, the call that is out is told once.
                 try:
@@ -962,8 +984,9 @@ class DocumentsService:
                         before_request=before_request,
                     )
                 except Exception as error:
+                    answered_at = self.hub.clock()
+                    read_ms = elapsed_ms(sent_at, answered_at)
                     await ended(provider_answered(error))
-                    read_ms = _elapsed_ms(read_started)
                     # A read nobody reads again keeps what its QR stated.
                     batch = getattr(error, "kept", None)
                     if batch is None:
@@ -976,8 +999,9 @@ class DocumentsService:
                         kind=classify(error).kind,
                     )
                 else:
+                    answered_at = self.hub.clock()
+                    read_ms = elapsed_ms(sent_at, answered_at)
                     await ended(True)
-                    read_ms = _elapsed_ms(read_started)
                     log_read(connection_id, batch.metadata, read_ms)
                 batch = clean_extracted_text(batch)
                 self._validate(batch, connection_id)
@@ -1003,8 +1027,11 @@ class DocumentsService:
                     raise DocumentServiceError("document_reading_not_allowed")
                 if isinstance(self.store, PostgresDocumentStore):
                     finishing_held = True
-                    return self._finish_held_read(connection, draft, batch, holder, replayed)
+                    outcome = self._finish_held_read(connection, draft, batch, holder, replayed)
+                    ready()
+                    return outcome
             draft, attached = self._finish_read(connection, draft, batch, holder, attempt_id, business)
+            ready()
             business_id = space_id(scope)
             if provider_called and business_id is not None:
                 business_analytics.document_read(
@@ -1087,6 +1114,10 @@ class DocumentsService:
                         metadata=metadata,
                         duration_ms=read_ms,
                     )
+                    if code not in READ_BUDGET_REFUSALS:
+                        # Logged by ``run_attempt`` unless the sweep takes the
+                        # read again. A refused read waits for ``ReadResume``.
+                        error.ready = partial(ready, code, self.hub.clock())
             except (ConnectionNotFound, DocumentServiceError):
                 pass
             business_id = space_id(scope)
@@ -1096,7 +1127,7 @@ class DocumentsService:
                     user_id=user_id,
                     metadata=metadata
                     or (batch.metadata if batch is not None else {}),
-                    latency_ms=read_ms if read_ms is not None else _elapsed_ms(read_started),
+                    latency_ms=read_ms or 0,
                     code=code,
                 )
             raise
@@ -1908,7 +1939,3 @@ class DocumentsService:
             ):
                 raise DocumentServiceError("document_invalid_extraction")
             keys.add(candidate.key)
-
-
-def _elapsed_ms(started: float | None) -> int:
-    return 0 if started is None else int((time.monotonic() - started) * 1000)

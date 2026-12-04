@@ -380,6 +380,25 @@ def release_unstarted(
     raise error
 
 
+async def queued_after_dispatch(
+    service: DocumentsService, user_id: str, connection_id: str
+) -> bool | None:
+    """Whether the read is on its way once its dispatch settled:
+    ``release_unstarted`` puts a read that could not start back to saved.
+    None when the draft cannot be read."""
+
+    try:
+        draft = await asyncio.to_thread(
+            service.store.draft, user_id=user_id, connection_id=connection_id
+        )
+    except Exception as error:  # noqa: BLE001
+        logger.warning(
+            "document_saved_state_unread failure_mode={}", type(error).__name__
+        )
+        return None
+    return draft is not None and draft.status != "saved"
+
+
 def document_problem(request: Request, error: Exception) -> HTTPException:
     if isinstance(error, ConnectionNotFound):
         return problem(
