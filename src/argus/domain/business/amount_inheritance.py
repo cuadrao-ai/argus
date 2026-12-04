@@ -20,7 +20,9 @@ from argus.domain.business.purchase_review import (
     apply_payment_split,
     derived_amount,
     id_type_of,
+    line_split,
     net_after_discount,
+    remaining_amount,
     stated_tip,
     take_suggestions,
 )
@@ -40,6 +42,9 @@ INHERITANCE = {
 #: General owns a purchase's Tipo Id.
 SOURCE_OWNED = frozenset({"id_type", "legal_tip"})
 _MONEY_SOURCES = frozenset({"net_amount", "itbis", "legal_tip"})
+#: What Servicios or Bienes follows instead of the net: the receipt's lines, or
+#: the net less the paired side a person typed.
+_SIDE_SOURCES = frozenset({"receipt_lines", "net_amount_remainder"})
 #: Forma de pago codes that pay at the purchase: Fecha pago is the receipt's date.
 PAID_AT_PURCHASE = frozenset({"01", "02", "03", "07"})
 PAID_BILL_MARK = "Factura pagada"
@@ -177,6 +182,8 @@ def inheritance_state(
     }
     split = derived_amount(answered, facts) if answered is not None else None
     overrides = held_apart(facts, declaration.form, overrides)
+    from_lines = purchase and line_split(facts, sources["net_amount"]) is not None
+    typed = _typed_side(declaration, overrides) if purchase else None
     result = {}
     for target, (form, source) in INHERITANCE.items():
         if form is not None and declaration.form != form:
@@ -192,6 +199,11 @@ def inheritance_state(
         ):
             continue
         expected = getattr(split, target) if target in AMOUNT_SIDES else sources[source]
+        if target in AMOUNT_SIDES:
+            source = "receipt_lines" if from_lines else source
+            if typed not in (None, target):
+                source = "net_amount_remainder"
+                expected = remaining_amount(sources["net_amount"], getattr(declaration, typed))
         current = getattr(declaration, target)
         result[target] = InheritedValue(
             field=source,
@@ -200,6 +212,19 @@ def inheritance_state(
             paired_with=tuple(side for side in AMOUNT_SIDES if side != target) if target in AMOUNT_SIDES else (),
         )
     return result
+
+
+def _typed_side(
+    declaration: PurchaseDeclaration, overrides: tuple[str, ...] | None
+) -> str | None:
+    """The one side of Servicios and Bienes a person typed an amount on while
+    the other still follows: that other side is the rest of the net. None when
+    both follow, both are held apart, or the held side was cleared."""
+
+    held = [side for side in AMOUNT_SIDES if side in (overrides or ())]
+    if len(held) != 1 or getattr(declaration, held[0]) is None:
+        return None
+    return held[0]
 
 
 def inherit_amounts(
@@ -217,7 +242,7 @@ def inherit_amounts(
         if not state.inherited:
             continue
         value: object = state.value
-        if value is not None and state.field in _MONEY_SOURCES:
+        if value is not None and state.field in _MONEY_SOURCES | _SIDE_SOURCES:
             amount = Decimal(state.value)
             rounded = money_text(amount)
             value = rounded if 0 <= amount and Decimal(rounded) < MONEY_LIMIT else None
@@ -365,8 +390,6 @@ def inheritance_overrides(
                 and (stored is None or not same_value(name, getattr(declared, name), getattr(stored, name)))
             ):
                 overrides.add(name)
-    if overrides.intersection(AMOUNT_SIDES):
-        overrides.update(AMOUNT_SIDES)
     if set(restore).intersection(AMOUNT_SIDES):
         overrides.difference_update(AMOUNT_SIDES)
     overrides.difference_update(restore)

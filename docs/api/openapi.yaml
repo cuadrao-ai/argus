@@ -18417,6 +18417,12 @@ components:
             state: unknown
             verified: false
             source_ids: []
+        lines:
+          $ref: '#/components/schemas/Fact_tuple_ReceiptLine__________'
+          default:
+            state: unknown
+            verified: false
+            source_ids: []
         currency:
           $ref: '#/components/schemas/Fact_Annotated_str__StringConstraints__'
           default:
@@ -22828,6 +22834,17 @@ components:
           known: '#/components/schemas/Known_str_'
           owner_does_not_know: '#/components/schemas/OwnerDoesNotKnow'
           unknown: '#/components/schemas/Unknown'
+    Fact_tuple_ReceiptLine__________:
+      oneOf:
+      - $ref: '#/components/schemas/Known_tuple_ReceiptLine__________'
+      - $ref: '#/components/schemas/Unknown'
+      - $ref: '#/components/schemas/OwnerDoesNotKnow'
+      discriminator:
+        propertyName: state
+        mapping:
+          known: '#/components/schemas/Known_tuple_ReceiptLine__________'
+          owner_does_not_know: '#/components/schemas/OwnerDoesNotKnow'
+          unknown: '#/components/schemas/Unknown'
     FeedbackRequest:
       properties:
         type:
@@ -24977,6 +24994,8 @@ components:
           - occurred_on
           - rnc
           - original_ncf
+          - receipt_lines
+          - net_amount_remainder
         value:
           anyOf:
           - type: string
@@ -25956,6 +25975,39 @@ components:
           default: known
         value:
           type: string
+        origin:
+          type: string
+          enum:
+          - extracted
+          - qr_decoded
+          - owner_stated
+          - member_set
+          - matched
+          - default
+        verified:
+          type: boolean
+          default: false
+        source_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - origin
+      - source_ids
+    Known_tuple_ReceiptLine__________:
+      properties:
+        state:
+          type: string
+          const: known
+          default: known
+        value:
+          items:
+            $ref: '#/components/schemas/ReceiptLine'
+          type: array
         origin:
           type: string
           enum:
@@ -30296,6 +30348,31 @@ components:
       required:
       - max_bytes
       - media_types
+    ReceiptLine:
+      properties:
+        kind:
+          type: string
+          enum:
+          - good
+          - service
+        amount:
+          type: string
+          maxLength: 40
+          pattern: ^(?:0|[1-9]\d*)(?:\.\d+)?$
+        itbis_rate:
+          anyOf:
+          - type: string
+            enum:
+            - '18'
+            - '16'
+            - exento
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - amount
+      description: One printed line of a receipt, as the read left it.
     ReceiptPage:
       properties:
         items:

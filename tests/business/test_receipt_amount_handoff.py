@@ -60,3 +60,44 @@ def test_model_amount_handoff_saves_a_reviewable_draft(
     assert fact.source_ids
     assert batch.model_dump_json() == original
     assert getattr(batch.receipt, field) == raw
+
+
+LABOR = {"id": "1", "description": "Mano de obra", "total": "300.00", "kind": "service", "itbis_rate": "18"}
+PARTS = {"id": "2", "description": "Pastillas de freno", "total": "600.00", "kind": "good", "itbis_rate": "18"}
+
+
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        (
+            [LABOR, PARTS],
+            [
+                {"kind": "service", "amount": "300", "itbis_rate": "18"},
+                {"kind": "good", "amount": "600", "itbis_rate": "18"},
+            ],
+        ),
+        ([LABOR, {**PARTS, "kind": None}], None),
+        ([{**LABOR, "kind": "good"}, PARTS], None),
+        ([LABOR, {**PARTS, "total": "6,00.00"}], None),
+    ],
+    ids=["goods and services", "one unlabeled line", "one kind", "an unreadable line amount"],
+)
+def test_read_lines_reach_a_saved_draft_only_when_they_can_split_it(
+    checked, monkeypatch, items, expected  # noqa: F811
+):
+    _, _, _, row = checked
+    draft = DocumentDraft.model_validate(row["draft"])
+    receipt = {**receipt_details(draft.created_at), "items": items}
+    batch = _stored(draft, [receipt_purchase(draft.created_at)], receipt=receipt)
+
+    result, resolution, _ = _prepare(checked, monkeypatch, batch, draft)
+
+    assert result.outcome == "applied"
+    lines = resolution.facts.lines
+    if expected is None:
+        assert (lines.state, lines.value, lines.origin) == ("unknown", None, "extracted")
+    else:
+        assert [line.model_dump() for line in lines.value] == expected
+        assert (lines.origin, lines.verified) == ("extracted", False)
+        assert lines.source_ids == resolution.facts.amount.source_ids
+    assert [item.kind for item in batch.receipt.items] == [item["kind"] for item in items]

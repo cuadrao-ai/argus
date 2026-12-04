@@ -188,7 +188,7 @@ function server(base: BusinessDossier, values: Record<string, string | null> = {
     drafts.push(draft);
     const inheritance = Object.fromEntries(Object.entries(base.inheritance ?? {}).map(([name, link]) => {
       const group = [name, ...link.paired_with];
-      const inherited = group.some((side) => draft.restore_inherited?.includes(side)) ? true : group.some((side) => draft.override_inherited?.includes(side)) ? false : link.inherited;
+      const inherited = group.some((side) => draft.restore_inherited?.includes(side)) ? true : draft.override_inherited?.includes(name) ? false : link.inherited;
       return [name, { ...link, inherited, paired_with: [...link.paired_with], value: name in values ? values[name] : link.value }];
     }));
     return { net_amount: { amount: null, source: null }, mismatch: null, inheritance };
@@ -309,20 +309,18 @@ test("Restaurar on one side puts back every field the server pairs with it, at t
   assert.equal(view.writes[0].montos?.override_inherited, undefined);
 });
 
-test("typing one side holds apart every field the server pairs with it, also after a restore", async () => {
-  const view = await split(false);
-  await act(async () => view.restore("services_amount")!.click());
-  await settle();
-  assert.ok(view.linked("goods_amount"));
+test("typing one side holds that side alone apart: the side paired with it stays linked", async () => {
+  const view = await split(true);
   await view.open("services_amount");
   await view.enter("services_amount", "600");
+  await settle();
   assert.ok(view.restore("services_amount"));
-  assert.ok(view.linked("goods_amount") === null, "goods is held apart with services");
-  assert.equal(view.read("goods_amount"), "1,000.00", "and keeps the value it showed");
+  assert.ok(view.linked("goods_amount"), "goods still follows its source");
+  assert.ok(view.restore("goods_amount") === null, "and offers no restore");
+  assert.deepEqual(view.drafts.at(-1)?.override_inherited, ["services_amount"]);
   await view.save("services_amount");
-  assert.deepEqual(view.writes[1].montos?.override_inherited?.toSorted(), ["goods_amount", "services_amount"]);
-  assert.equal(view.writes[1].montos?.restore_inherited, undefined);
-  assert.deepEqual([view.writes[1].declaration.goods_amount, view.writes[1].declaration.services_amount], ["1000.00", "600"]);
+  assert.deepEqual(view.writes[0].montos, { override_inherited: ["services_amount"] });
+  assert.deepEqual([view.writes[0].declaration.goods_amount, view.writes[0].declaration.services_amount], ["1000.00", "600"], "the linked side goes as the dossier gave it: the server works out its value");
 });
 
 test("the fiscal form names no goods or services field: the pairing is the server's", async () => {

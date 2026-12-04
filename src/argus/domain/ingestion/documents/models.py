@@ -101,6 +101,18 @@ class ReceiptItem(_Frozen):
         "absent, unreadable or conflicting; never infer or adjust it to balance a receipt.",
     )
     suggested_category: str | None = Field(default=None, max_length=120)
+    kind: Literal["good", "service"] | None = Field(
+        default=None,
+        description="Unverified kind of the printed line: good for a physical product, "
+        "service for work, labor, a fee or a rental. Null if the line's own words do "
+        "not make it clear; never guess it from the merchant or the other lines.",
+    )
+    itbis_rate: Literal["18", "16", "exento"] | None = Field(
+        default=None,
+        description="Rate of ITBIS the printed line states, unverified: 18, 16 or exento. Read it "
+        "only when the line prints its rate or its ITBIS, or is marked exempt (E, "
+        "Exento). Null otherwise; never guess it or work it out from the receipt's totals.",
+    )
 
 
 class ReceiptDetails(_Frozen):

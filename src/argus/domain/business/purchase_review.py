@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager
 from decimal import Context, Decimal, getcontext, localcontext
 from typing import get_args
@@ -25,6 +25,7 @@ from argus.domain.business.contracts.facts import (
     BusinessFacts,
     Known,
     NetAmount,
+    ReceiptLine,
     is_sin_comprobante,
 )
 from argus.domain.business.dgii_codes import PAYMENT_FORM_BY_ACCOUNT_TYPE
@@ -358,17 +359,83 @@ def net_after_discount(
         return exact_amount_text(Decimal(subtotal) - taken)
 
 
+#: What a line printed with its ITBIS included divides by to state its amount
+#: before ITBIS.
+_WITH_ITBIS = {"18": Decimal("1.18"), "16": Decimal("1.16"), "exento": Decimal(1)}
+
+
+def mixed_lines(
+    read: Iterable[tuple[str | None, str | None, str | None]],
+) -> tuple[ReceiptLine, ...] | None:
+    """The lines of a read that can split a purchase, from each printed line's
+    kind, amount and ITBIS rate. None unless every line has a kind and an
+    amount and the receipt has both goods and services: the Tipo de gasto
+    decides any other receipt."""
+
+    lines = []
+    for kind, amount, rate in read:
+        if kind is None or amount is None:
+            return None
+        lines.append(ReceiptLine(kind=kind, amount=amount, itbis_rate=rate))
+    return tuple(lines) if {line.kind for line in lines} == {"good", "service"} else None
+
+
+def line_split(facts: BusinessFacts, net: str | None) -> tuple[str, str] | None:
+    """Servicios and Bienes of a mixed receipt, from its lines: the one owner
+    of that split. The lines count only when their amounts before ITBIS add up
+    to ``net``, the net after discount, to the cent. They are read as printed
+    first; if that does not add up and every line states its rate, as printed
+    with ITBIS included. None leaves the split to the Tipo de gasto."""
+
+    lines = facts.lines.value if isinstance(facts.lines, Known) else ()
+    if net is None or not lines:
+        return None
+    with exact_money():
+        target = Decimal(money_text(Decimal(net)))
+        rated = all(line.itbis_rate is not None for line in lines)
+        for included in (False, True) if rated else (False,):
+            sums = {"service": Decimal(0), "good": Decimal(0)}
+            for line in lines:
+                divisor = _WITH_ITBIS[line.itbis_rate] if included else Decimal(1)
+                sums[line.kind] += Decimal(line.amount) / divisor
+            if Decimal(money_text(sum(sums.values()))) != target:
+                continue
+            services = Decimal(money_text(sums["service"]))
+            goods = target - services
+            if 0 < services < MONEY_LIMIT and 0 < goods < MONEY_LIMIT:
+                return money_text(services), money_text(goods)
+    return None
+
+
+def remaining_amount(net: str | None, typed: str | None) -> str | None:
+    """The side a person left linked once they typed the other: the net after
+    discount less ``typed``. None when nothing is left, so it is never negative."""
+
+    if net is None or typed is None:
+        return None
+    with exact_money():
+        left = Decimal(net) - Decimal(typed)
+        return exact_amount_text(left) if left > 0 else None
+
+
 def derived_amount(
     declaration: PurchaseDeclaration,
     amount: BusinessFacts | str | None,
     itbis: str | None = None,
 ) -> PurchaseDeclaration:
+    """``declaration`` with the Servicios and Bienes its record states: a
+    mixed receipt's lines when they add up to the net, else the whole net on
+    the side of the Tipo de gasto."""
+
     category = _confirmed_type(declaration)
     net = (
         net_after_discount(amount, declaration)
         if isinstance(amount, BusinessFacts)
         else net_amount(declaration=declaration, total=amount, itbis=itbis).amount
     )
+    split = line_split(amount, net) if isinstance(amount, BusinessFacts) else None
+    if split is not None:
+        return declaration.model_copy(update=dict(zip(AMOUNT_SIDES, split, strict=True)))
     base = Decimal(net) if net is not None else None
     value = money_text(base) if category is not None and base is not None and 0 <= base < MONEY_LIMIT else None
     if value is not None and Decimal(value) >= MONEY_LIMIT:

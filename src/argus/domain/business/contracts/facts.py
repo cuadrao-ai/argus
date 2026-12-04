@@ -97,7 +97,19 @@ class NetAmount(Contract):
 
 
 class InheritedValue(Contract):
-    field: Literal["net_amount", "itbis", "legal_tip", "occurred_on", "rnc", "original_ncf"]
+    #: What the field follows. ``receipt_lines`` is the receipt's own lines by
+    #: kind, and ``net_amount_remainder`` the net less the amount a person
+    #: typed on the paired side.
+    field: Literal[
+        "net_amount",
+        "itbis",
+        "legal_tip",
+        "occurred_on",
+        "rnc",
+        "original_ncf",
+        "receipt_lines",
+        "net_amount_remainder",
+    ]
     value: str | None
     inherited: bool
     #: The other fields that follow or leave their source together with this one.
@@ -220,9 +232,21 @@ class FiscalFacts(Contract):
         return self
 
 
-#: Facts only a person reviews. No model reads them: the dossier and the
-#: read context both drop them on the way to a model.
+#: Facts only a person reviews.
 HUMAN_AMOUNT_FIELDS = ("net_amount", "legal_tip", "discount")
+#: Facts no model reads: the dossier and the read context both drop them on
+#: the way to a model.
+UNMEASURED_FACTS = (*HUMAN_AMOUNT_FIELDS, "lines")
+
+
+class ReceiptLine(Contract):
+    """One printed line of a receipt, as the read left it."""
+
+    kind: Literal["good", "service"]
+    #: The printed line total.
+    amount: Amount
+    #: The ITBIS rate printed on the line; None when the receipt states none.
+    itbis_rate: Literal["18", "16", "exento"] | None = None
 
 
 class BusinessFacts(Contract):
@@ -231,6 +255,9 @@ class BusinessFacts(Contract):
     net_amount: Fact[Amount] = Unknown()
     legal_tip: Fact[Amount] = Unknown()
     discount: Fact[Amount] = Unknown()
+    #: The lines of a read that printed both goods and services, each with its
+    #: kind and amount. Unknown for any other receipt: its Tipo de gasto decides.
+    lines: Fact[tuple[ReceiptLine, ...]] = Unknown()
     currency: Fact[Currency] = Unknown()
     occurred_on: Fact[date] = Unknown()
     counterparty: Fact[str] = Unknown()

@@ -51,6 +51,8 @@ export type BusinessFacts = {
   net_amount?: BusinessFact<string>;
   legal_tip?: BusinessFact<string>;
   discount?: BusinessFact<string>;
+  /** The lines of a read that printed both goods and services; unknown for any other receipt. */
+  lines?: BusinessFact<readonly { kind: "good" | "service"; amount: string; itbis_rate: "18" | "16" | "exento" | null }[]>;
   currency: BusinessFact<string>;
   occurred_on: BusinessFact<string>;
   counterparty: BusinessFact<string>;
@@ -221,7 +223,7 @@ export type BusinessDossier = BusinessRecordContext & DocumentDeleteAccess & Rec
   note_kind?: "credit" | "debit" | null;
   /** The declaration fields that always follow their source: the server drops a write to one, so its row is read-only. */
   source_owned_fields?: readonly string[];
-  inheritance?: Record<string, { field: "net_amount" | "itbis" | "legal_tip" | "occurred_on" | "rnc" | "original_ncf"; value: string | null; inherited: boolean; paired_with: readonly string[] }>;
+  inheritance?: Record<string, { field: "net_amount" | "itbis" | "legal_tip" | "occurred_on" | "rnc" | "original_ncf" | "receipt_lines" | "net_amount_remainder"; value: string | null; inherited: boolean; paired_with: readonly string[] }>;
   current_note?: string | null;
   note_edit_available?: boolean;
   supporting_append_available?: boolean;

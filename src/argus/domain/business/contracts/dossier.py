@@ -29,7 +29,7 @@ from .dgii import (
     SalePayment,
 )
 from .facts import (
-    HUMAN_AMOUNT_FIELDS,
+    UNMEASURED_FACTS,
     BusinessFacts,
     Contract,
     FactField,
@@ -533,7 +533,7 @@ _UNMEASURED_DOSSIER_FIELDS = {
     "title": True,
     "net_amount": True,
     "inheritance": True,
-    "facts": set(HUMAN_AMOUNT_FIELDS),
+    "facts": set(UNMEASURED_FACTS),
     "dgii": {"itbis", "suggestion_sources"},
     "dgii_calculated": True,
     "amounts_check": True,
@@ -584,8 +584,8 @@ _UNMEASURED_DOSSIER_FIELDS = {
             "after_current_note": True,
             "supporting_change": True,
             "supporting_filename": True,
-            "before": set(HUMAN_AMOUNT_FIELDS),
-            "after": set(HUMAN_AMOUNT_FIELDS),
+            "before": set(UNMEASURED_FACTS),
+            "after": set(UNMEASURED_FACTS),
             "before_dgii": {"itbis", "suggestion_sources"},
             "after_dgii": {"itbis", "suggestion_sources"},
         }

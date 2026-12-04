@@ -235,6 +235,14 @@ CASES = {
             step("pick", "09"),
             step("total", "700.00"),
         ),
+        ("400.00", "300.00", "0.00"),
+    ),
+    "both_typed_amounts_stay_against_a_corrected_total": Case(
+        (
+            step("typed", services_amount="0.00", goods_amount="300.00"),
+            step("pick", "09"),
+            step("total", "700.00"),
+        ),
         None,
         (CONFLICT,),
     ),
@@ -406,4 +414,5 @@ def test_a_retyped_draft_forgets_the_amount_was_worked_out(actions):  # noqa: AN
     draft.settled(category="09", goods_amount="300.00")
     draft.total("700.00")
 
-    assert draft.split == (None, "300.00")
+    # The typed side stays the person's; the other side is the rest of the net.
+    assert draft.split == ("400.00", "300.00")

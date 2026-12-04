@@ -87,7 +87,11 @@ from argus.domain.business.purchase_review import (
     takes_purchase_declaration,
     whole_payment,
 )
-from argus.domain.business.receipt_amounts import read_amount, read_amount_facts
+from argus.domain.business.receipt_amounts import (
+    read_amount,
+    read_amount_facts,
+    read_lines,
+)
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.documents.dgii_qr import fill_from_qr, record_qr_checks
 from argus.domain.ingestion.documents.models import (
@@ -728,6 +732,7 @@ def prepare_attachment(
         for name, fact in read_amount_facts(batch.receipt, source_id).items():
             facts[name] = fact.model_dump(mode="json")
             values[name] = fact.value
+        facts["lines"] = read_lines(batch.receipt, source_id).model_dump(mode="json")
     facts["fiscal"] = fiscal_facts_from_receipt(
         _side_read(receipt, other.side), source_id=source_id
     ).model_dump(mode="json")

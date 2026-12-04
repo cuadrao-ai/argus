@@ -816,6 +816,20 @@ from `inheritance_state`, and the 606 and 607 export the saved declaration
 without recomputing a link. `dgii_calculated` and the 606 line both call
 `purchase_calculated`, so the two amounts match the line.
 
+Servicios and Bienes have one owner each for their three sources.
+`purchase_review.derived_amount` splits the net after discount: by the
+receipt's lines when `purchase_review.line_split` accepts them, else the whole
+net on the side of the Tipo de gasto. `line_split` reads `facts.lines`, which
+the handoff (`receipt_amounts.read_lines`, through
+`purchase_review.mixed_lines`) keeps only for a read where every line has a
+kind and an amount and both kinds are present. It accepts the lines only when
+their amounts before ITBIS add up to the net to the cent, as printed or, when
+every line states its rate, with the ITBIS taken out. The rate has no other
+use and the 606 gains no field. When a person holds one side apart with an
+amount, `inheritance_state` gives the other side
+`purchase_review.remaining_amount`: the net less the typed side, or blank
+when nothing is left.
+
 **The server enforces what it offers.** `editable_fields` and the `*_editable`
 flags describe what a write will accept. They are not the guard. Every write
 goes through `PATCH /business/drafts/{draft_id}/review`, or the approve route,

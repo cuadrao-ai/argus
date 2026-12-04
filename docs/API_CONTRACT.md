@@ -9066,9 +9066,12 @@ of them read-only, with no restore.
 The dossier and Registros rows expose `inheritance`, keyed by fiscal field.
 Each entry holds `{field, value, inherited, paired_with}`; `value` is the
 current source value to restore, not a copy calculated by the browser.
-`paired_with` names the other fields that restore and override together with
+`paired_with` names the other fields that restore together with
 this one: `goods_amount` and `services_amount` list each other, from
-`purchase_review.AMOUNT_SIDES`, and every other entry is empty. The single
+`purchase_review.AMOUNT_SIDES`, and every other entry is empty. `field` is the
+source in the table below, except on `goods_amount` and `services_amount`,
+where it is `receipt_lines` while the receipt's lines state the split and
+`net_amount_remainder` on the side left linked beside a typed one. The single
 mapping is
 `amount_inheritance.INHERITANCE`:
 
@@ -9084,9 +9087,29 @@ mapping is
 | `services_amount` (606), by expense type | `net_amount`, less `discount` |
 
 An explicit override stops inheritance even when the typed value equals the
-source. Goods and services share override ownership; restoring either restores
-both sides from the expense type. Their sum must equal the net
-amount before export. The fiscal declaration's
+source. Goods and services are overridden one at a time and restored together.
+While one side is held apart with an amount and the other is not, the other
+follows `net_amount_remainder`: the net after discount less the typed side
+(`purchase_review.remaining_amount`), or null when nothing is left, so the two
+add up to the net and neither is negative. A typed side larger than the net
+leaves the other null and the 606 check `fiscal_invoice_total_conflict`
+reports it. A side held apart with no amount moves nothing to the other.
+Holding both apart keeps both as typed. Restoring either restores both sides
+to their rule. Their sum must equal the net amount before export.
+
+The rule for the two sides is `purchase_review.derived_amount`. A receipt
+whose read printed both goods and services carries `facts.lines`: each line's
+`kind` (`good` or `service`), `amount` and `itbis_rate` (`18`, `16`, `exento`
+or null). The reader fills `kind` and `itbis_rate` on a receipt item only when
+the line prints or clearly implies them, and the fact is known only when
+every line has a kind and an amount and both kinds are present
+(`purchase_review.mixed_lines`). `purchase_review.line_split` then gives
+Servicios and Bienes from the line amounts before ITBIS, but only when they
+add up to the net after discount to the cent: as printed, or with each line's
+ITBIS taken out when every line states its rate. `field` is then
+`receipt_lines`. In every other case the whole net goes to the side of the
+expense type, as before. The rate is used only for that check; the 606 has no
+new field and stays one line. No model reads `facts.lines`. The fiscal declaration's
 optional ITBIS override does not rewrite the main ITBIS fact. Main amount
 updates refresh inherited fields on every revision.
 

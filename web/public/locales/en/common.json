@@ -2934,7 +2934,9 @@
         "total_mismatch": "Subtotal + ITBIS = {{sum}}, not {{total}}",
         "save_first": "Save or cancel {{fields}} to accept.",
         "group_retentions": "Withholdings",
+        "inherited_net_amount_remainder": "From the billed amount − {{field}}",
         "inherited_original_ncf": "Original purchase NCF",
+        "inherited_receipt_lines": "From the receipt lines",
         "inherited_rnc": "RNC",
         "restore_inherited": "Restore: {{value}}",
         "suggestion_source": {

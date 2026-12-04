@@ -15,7 +15,11 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote
+from uuid import UUID
 
+from argus.domain.business.contracts.facts import BusinessFacts
+from argus.domain.business.purchase_review import line_split, net_after_discount
+from argus.domain.business.receipt_amounts import read_amount_facts, read_lines
 from argus.domain.ingestion.documents.models import ExtractionBatch
 from argus.llm.openrouter_key_policy import resolve_openrouter_api_key
 from argus.llm.openrouter_retention import openrouter_provider_policy
@@ -41,6 +45,8 @@ SPEND_CAP = Decimal("5.00")
 HOSTED_ENVS = frozenset({"production", "staging", "preview"})
 ORDER_FIXTURE = "order-confirmation-estimated-tax"
 RECEIPT_AMOUNTS_KIND = "receipt-amounts"
+RECEIPT_LINES_KIND = "receipt-lines"
+EXPECTED_KINDS = frozenset({RECEIPT_AMOUNTS_KIND, RECEIPT_LINES_KIND})
 MONEY_CHECKS = frozenset(
     {
         "estimated_tax",
@@ -49,6 +55,8 @@ MONEY_CHECKS = frozenset(
         "subtotal",
         "legal_tip",
         "discount",
+        "services_amount",
+        "goods_amount",
     }
 )
 INPUT_CACHE_KEYS = ("input_cache_read", "input_cache_write")
@@ -462,6 +470,57 @@ def _receipt_amounts_actual(batch: ExtractionBatch) -> dict:
     }
 
 
+_MEASURED_SOURCE = UUID(int=1)
+
+
+def _receipt_lines_actual(batch: ExtractionBatch) -> dict:
+    """Each printed line as read, and the Servicios and Bienes the Business
+    owners make of the read: null when the Tipo de gasto would decide."""
+
+    receipt = batch.receipt
+    facts = BusinessFacts(
+        **read_amount_facts(receipt, _MEASURED_SOURCE),
+        lines=read_lines(receipt, _MEASURED_SOURCE),
+    )
+    split = line_split(facts, net_after_discount(facts))
+    return {
+        "readable": batch.readable is True,
+        "complete": batch.complete is True,
+        "subtotal": None if receipt is None else receipt.subtotal,
+        "discount": None if receipt is None else receipt.discount,
+        "receipt_total": None if receipt is None else receipt.total,
+        "lines": [
+            {"kind": item.kind, "amount": item.total, "itbis_rate": item.itbis_rate}
+            for item in (() if receipt is None else receipt.items)
+        ],
+        "services_amount": None if split is None else split[0],
+        "goods_amount": None if split is None else split[1],
+    }
+
+
+def _same_line(got: dict, wanted: dict) -> bool:
+    return (
+        got["kind"] == wanted["kind"]
+        and got["itbis_rate"] == wanted["itbis_rate"]
+        and _same_money(got["amount"], wanted["amount"])
+    )
+
+
+def _lines_matches(actual: dict, expected: dict) -> dict[str, bool | dict]:
+    """The receipt checks, with one check for each printed line in order."""
+
+    rest = {key: wanted for key, wanted in expected.items() if key != "lines"}
+    checks = _order_matches(actual, rest)
+    got, wanted = actual["lines"], expected["lines"]
+    checks["line_count"] = _mark(len(got) == len(wanted), len(wanted), len(got))
+    for index, line in enumerate(wanted):
+        read = got[index] if index < len(got) else None
+        checks[f"line_{index + 1}"] = _mark(
+            read is not None and _same_line(read, line), line, read
+        )
+    return checks
+
+
 def _expected_of(entry: dict) -> dict:
     expected = entry.get("expected")
     if not isinstance(expected, dict):
@@ -482,15 +541,17 @@ def score_checks(
     if fixture.entry.get("kind") == RECEIPT_AMOUNTS_KIND:
         expected = _expected_of(fixture.entry)
         return _order_matches(_receipt_amounts_actual(batch), expected)
+    if fixture.entry.get("kind") == RECEIPT_LINES_KIND:
+        return _lines_matches(_receipt_lines_actual(batch), _expected_of(fixture.entry))
     return {"recognized": _mark(False, True, False)}
 
 
 def _check_count(fixture: Fixture) -> int:
     named = fixture.id == ORDER_FIXTURE
-    if (named or fixture.entry.get("kind") == RECEIPT_AMOUNTS_KIND) and isinstance(
-        fixture.entry.get("expected"), dict
-    ):
-        return len(fixture.entry["expected"])
+    expected = fixture.entry.get("expected")
+    if (named or fixture.entry.get("kind") in EXPECTED_KINDS) and isinstance(expected, dict):
+        # A lines case scores the count and each line in place of the list.
+        return len(expected) + len(expected.get("lines", ()))
     if fixture.id == "receipt-dop":
         return len(receipt_dop_checks(ExtractionBatch(candidates=())))
     if fixture.id == "unreadable":
@@ -521,6 +582,11 @@ def _require_declared_checks(fixture_id: str, entry: dict) -> None:
     if entry.get("kind") == RECEIPT_AMOUNTS_KIND:
         sample = _receipt_amounts_actual(ExtractionBatch(candidates=()))
         if not set(_expected_of(entry)) <= set(sample):
+            raise MeasurementError("check_manifest_drift")
+    if entry.get("kind") == RECEIPT_LINES_KIND:
+        sample = _receipt_lines_actual(ExtractionBatch(candidates=()))
+        expected = _expected_of(entry)
+        if not set(expected) <= set(sample) or not isinstance(expected.get("lines"), list):
             raise MeasurementError("check_manifest_drift")
 
 

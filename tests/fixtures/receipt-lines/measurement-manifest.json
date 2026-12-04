@@ -1,0 +1,95 @@
+{
+  "status": "NOT_RUN",
+  "model": "google/gemini-3.8-flash",
+  "calls": 3,
+  "concurrency": 1,
+  "retries": 0,
+  "max_output_tokens_per_call": 16000,
+  "timeout_seconds_per_call": 180,
+  "baseline_scorecard": "docs/reports/evidence/cuadrao-receipt-extraction-20261011/live-measurement.json",
+  "fixture_paths_relative_to": "repository root",
+  "pass_bar": "every line's kind, amount and ITBIS rate correct on the two mixed cases, Servicios and Bienes equal to the expected 606 amounts on every case (null on the goods-only control), and the docs/reports/evidence/cuadrao-receipt-payment-truth-1212/pending-measurement-manifest.json and tests/fixtures/receipt-discount/measurement-manifest.json runs show no check worse than the baseline scorecard",
+  "fixtures": [
+    {
+      "id": "mixed-goods-and-services",
+      "path": "tests/fixtures/receipt-lines/mixed-goods-and-services.png",
+      "sha256": "0f509851fcc791df12cb94e81115dfe9d766770bc1479b06cf53eb9315a83358",
+      "kind": "receipt-lines",
+      "expected": {
+        "readable": true,
+        "complete": true,
+        "subtotal": "900.00",
+        "discount": null,
+        "receipt_total": "1062.00",
+        "lines": [
+          {
+            "kind": "service",
+            "amount": "300.00",
+            "itbis_rate": "18"
+          },
+          {
+            "kind": "good",
+            "amount": "600.00",
+            "itbis_rate": "18"
+          }
+        ],
+        "services_amount": "300.00",
+        "goods_amount": "600.00"
+      }
+    },
+    {
+      "id": "mixed-rates-with-itbis",
+      "path": "tests/fixtures/receipt-lines/mixed-rates-with-itbis.png",
+      "sha256": "86e73f5f015393389d6c9b28d7347f32052ba98d12f2a5627c652392de9c6add",
+      "kind": "receipt-lines",
+      "expected": {
+        "readable": true,
+        "complete": true,
+        "subtotal": "900.00",
+        "discount": null,
+        "receipt_total": "954.00",
+        "lines": [
+          {
+            "kind": "service",
+            "amount": "354.00",
+            "itbis_rate": "18"
+          },
+          {
+            "kind": "good",
+            "amount": "600.00",
+            "itbis_rate": "exento"
+          }
+        ],
+        "services_amount": "300.00",
+        "goods_amount": "600.00"
+      }
+    },
+    {
+      "id": "goods-only",
+      "path": "tests/fixtures/receipt-lines/goods-only.png",
+      "sha256": "4d21646807de9133fb84e7c12d294a4463e0fc59c2d0dbe09255791e4f7d4998",
+      "kind": "receipt-lines",
+      "expected": {
+        "readable": true,
+        "complete": true,
+        "subtotal": "900.00",
+        "discount": null,
+        "receipt_total": "1062.00",
+        "lines": [
+          {
+            "kind": "good",
+            "amount": "650.00",
+            "itbis_rate": "18"
+          },
+          {
+            "kind": "good",
+            "amount": "250.00",
+            "itbis_rate": "18"
+          }
+        ],
+        "services_amount": null,
+        "goods_amount": null
+      }
+    }
+  ]
+}
