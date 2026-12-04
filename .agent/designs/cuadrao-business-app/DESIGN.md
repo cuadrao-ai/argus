@@ -2037,6 +2037,13 @@ the actions sit on the right.
   one primary Aceptar. ⌘↵, or Ctrl ↵ off Apple keyboards, runs the primary
   button. The verb is always "Aceptar", whatever the record is: an expense, an
   income or a refund.
+- "Aceptar y siguiente" opens the next waiting record at once and the approval
+  finishes behind it (#2676). Its row keeps the server's label until the
+  change check brings the answer. While the approval is out, that record takes
+  no accept and no edit. An approval the server did not record shows on the
+  open record with that record's name, its line
+  (`business.dossier.approval_failed`, or `business.dossier.outcome_unknown`)
+  and "Abrir registro" (`business.search.open_record`).
 - An accepted record has no accept button.
 - While a row holds an unsaved edit, the accept buttons are disabled and a
   line between Más and the buttons says which rows to save or cancel.
@@ -2158,6 +2165,8 @@ approved copy:
 ### Registros local preview: filters and table preferences
 
 In the development mock preview, phone Filters uses the full-height sheet: a group list opens one group editor, Back keeps the draft, Apply commits, and close/Escape discards. Navigation rows are buttons with chevrons; the desktop rail keeps tabs. Date format belongs in the input placeholder, with the message slot reserved for validation.
+
+Registros, Bandeja and Actividad share one Filtros frame (#2672): `FilterPanel` and `FilterFrame` in `web/components/business-app/foundation/FilterPanel.tsx` own the trigger, the desktop popover, the phone sheet, the section rail with icons and active dots, the section heading, the phone back button, and the footer with Limpiar filtros and Aplicar. Each screen gives only its sections, their content, its clear rule and its apply. No section has its own Limpiar, and Limpiar filtros is disabled when nothing is selected, on all three screens.
 
 Desktop preview table preferences are local memory only, including saved views. They do not invoke the production `/me` density persistence described above. The fixed Contraparte, Monto and Moneda columns are historical. The first shown column stays pinned. Columns can hide or move as long as each tab keeps one shown, as the [field dictionary](../../../docs/specs/field-dictionary.md#registros-columns) describes. Column movement preserves focus; Space grabs/drops, arrows move, and Escape cancels the grabbed order. A picked-up column has a full-row outline and tint plus a filled handle, in both themes. The instruction area keeps its height while showing pickup feedback. A visible drop marker shows the actual insertion edge. Changing columns or row height preserves the current page. Phone list composition does not change with desktop column preferences.
 
