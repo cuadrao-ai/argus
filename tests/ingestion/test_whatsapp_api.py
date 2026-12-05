@@ -142,6 +142,69 @@ def test_person_can_see_their_existing_link_after_losing_prepare(wa_client, monk
     assert answer.json()["linked"] is True
 
 
+def _hold_one_file_then_unlink(client: TestClient, graph: FakeGraph, identities: dict) -> None:
+    owner = identities[ALICE]["id"]
+    own = resolve_business_scope(business_spaces(), owner).owner.space_id
+    link_alice(client)
+    turn_reading(documents_service().business_receipt_consent, own, owner, enabled=False)
+    graph.media["700000000000001"] = Media(RECEIPT_PNG, "image/png")
+    assert post(client, fixture("image_message.json")).status_code == 200
+    assert client.delete(LINK, headers=bearer(ALICE)).status_code == 204
+    status = client.get(LINK, headers=bearer(ALICE)).json()
+    assert (status["linked"], status["held_count"]) == (False, 1)
+
+
+def _whatsapp_in_ajustes(client: TestClient, monkeypatch) -> bool:
+    from argus.api.routers import profile
+
+    monkeypatch.setattr(profile, "_apple_identity", lambda *_: None)
+    me = client.get("/api/v1/me", headers=bearer(ALICE))
+    assert me.status_code == 200, me.text
+    return me.json()["whatsapp_settings"]
+
+
+@pytest.mark.parametrize(
+    ("case", "listed"),
+    [
+        ("whatsapp_off", False),
+        ("no_link_no_held_file_no_business", False),
+        ("linked_number_only", True),
+        ("held_file_only", True),
+        ("prepares_in_a_business", True),
+    ],
+)
+def test_me_and_the_link_gate_give_one_answer_for_whatsapp_in_ajustes(
+    wa_client, graph, identities, monkeypatch, case, listed
+):
+    from argus.api import whatsapp
+    from argus.domain.business.access import InMemoryAccessStore
+
+    if case == "whatsapp_off":
+        link_alice(wa_client)
+        monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
+    if case == "linked_number_only":
+        link_alice(wa_client)
+    if case == "held_file_only":
+        _hold_one_file_then_unlink(wa_client, graph, identities)
+    if case != "prepares_in_a_business":
+        monkeypatch.setattr(whatsapp, "business_access", InMemoryAccessStore)
+
+    assert _whatsapp_in_ajustes(wa_client, monkeypatch) is listed
+    assert wa_client.get(LINK, headers=bearer(ALICE)).status_code == (200 if listed else 404)
+
+
+def test_me_reads_nothing_for_whatsapp_while_it_is_off(wa_client, monkeypatch):
+    from argus.api import whatsapp
+
+    link_alice(wa_client)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
+    read = []
+    for reader in ("sender_link", "held_files", "business_access"):
+        monkeypatch.setattr(whatsapp, reader, lambda *_, **__: read.append(1))
+    assert _whatsapp_in_ajustes(wa_client, monkeypatch) is False
+    assert read == []
+
+
 def test_link_returns_fiscal_ids_only_for_the_senders_eligible_businesses(wa_client, identities):
     link_alice(wa_client)
     alice = identities[ALICE]["id"]

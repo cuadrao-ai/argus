@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -20,7 +21,6 @@ import ProfileSettingsPanels, {
   type SidebarPreference,
 } from "./ProfileSettingsPanels";
 import { useReceivingChannels } from "@/components/business-app/business-context";
-import { getWhatsAppLink } from "@/lib/whatsapp-link-api";
 import SettingsWindow from "@/components/settings/SettingsWindow";
 import type { AccountDeletionAnswer } from "@/components/settings/AccountDeletionConfirm";
 import {
@@ -160,32 +160,19 @@ export default function ProfileMenu({
   );
   const [memoryControlsAvailable, setMemoryControlsAvailable] = useState(false);
   const homeCountryAvailable = !isBusiness && accountKind === "registered";
-  // A changed workspace answer triggers a fresh account check while Ajustes is open.
   const receivingAvailable = useReceivingChannels().whatsapp.available;
-  // The link check decides whether Ajustes lists WhatsApp. Opened for the held files, Ajustes lists it until the check answers.
-  const [whatsappCheck, setWhatsAppCheck] = useState<{ account: string; available: boolean } | null>(null);
+  // Opened for the held files, Ajustes lists WhatsApp until the profile answers.
+  const [whatsappSettings, setWhatsAppSettings] = useState(false);
   const [heldFiles, setHeldFiles] = useState(false);
   const previousHeldFilesRequest = useRef(heldFilesRequest);
-  const settingsAccount = activeModal === "settings-window" && accountKind === "registered" ? profile?.id : null;
   const settingsLanguage = normalizeEnabledLanguage(i18n.resolvedLanguage);
-  const whatsappAnswer = settingsAccount && whatsappCheck?.account === settingsAccount ? whatsappCheck.available : null;
-  const whatsappLinkAvailable = whatsappAnswer === true;
-  if (heldFiles && whatsappAnswer !== null) setHeldFiles(false);
-
-  useEffect(() => {
-    if (!settingsAccount) return;
-    const request = new AbortController();
-    const answer = (available: boolean) => { if (!request.signal.aborted) setWhatsAppCheck({ account: settingsAccount, available }); };
-    void getWhatsAppLink(settingsLanguage, request.signal).then(() => answer(true), () => answer(false));
-    return () => request.abort();
-  }, [settingsAccount, settingsLanguage, receivingAvailable]);
   // What Ajustes lists for this account, in its order.
   const windowSections = SETTINGS_WINDOW_ORDER.filter((panel) => ({
     appearance: true,
     language: true,
     country: homeCountryAvailable,
     sidebar: Boolean(sidebarPreference),
-    whatsapp: whatsappLinkAvailable || heldFiles,
+    whatsapp: whatsappSettings || heldFiles,
     memory: memoryControlsAvailable,
     business_name: false,
     account: true,
@@ -234,7 +221,7 @@ export default function ProfileMenu({
     setIsSavingName(false);
     setIsSavingPreferredName(false);
     setActiveModal(null);
-  }, [stopEditingName, stopEditingPreferredName]);
+  }, [stopEditingName, stopEditingPreferredName, setNameValue, setPreferredNameValue]);
 
   // The one way a saved profile leaves this menu.
   const applyPatchedProfile = useCallback(
@@ -245,21 +232,29 @@ export default function ProfileMenu({
     [onProfileUpdated],
   );
 
+  // Queued too, so it cannot snapshot a row before a pending write and
+  // answer after it.
+  const loadProfile = useCallback(
+    () =>
+      readProfile()
+        .then(({ user, account_kind, whatsapp_settings }) => {
+          applyPatchedProfile(user);
+          setAccountKind(account_kind);
+          setWhatsAppSettings(whatsapp_settings);
+          return true;
+        })
+        .catch(() => false),
+    [applyPatchedProfile],
+  );
+
   // Fetch profile on open
   useEffect(() => {
     if (isOpen || heldFiles) {
       setNameError(null);
       setPreferredNameError(null);
-      // Queued too, so it cannot snapshot a row before a pending write and
-      // answer after it.
-      readProfile()
-        .then(({ user, account_kind }) => {
-          applyPatchedProfile(user);
-          setAccountKind(account_kind);
-        })
-        .catch(() => null);
+      void loadProfile().then((answered) => { if (answered && heldFiles) setHeldFiles(false); });
     }
-  }, [applyPatchedProfile, isOpen, heldFiles]);
+  }, [loadProfile, isOpen, heldFiles]);
 
   // Reset submenu state when menu closes
   useEffect(() => {
@@ -413,7 +408,6 @@ export default function ProfileMenu({
   const openModal = useCallback(
     (modal: ActiveModal) => {
       if (modal === "invite-cuadrao") invitationReturnFocusRef.current = anchorRef.current;
-      if (modal === "settings-window") setWhatsAppCheck(null);
       setActiveModal(modal);
       // Ajustes has its own way back, so on a phone the menu sheet closes under it too.
       if (asSheet && modal !== "settings-window") return;
@@ -451,7 +445,7 @@ export default function ProfileMenu({
     setNameValue(profile?.display_name ?? "");
     setNameError(null);
     setEditingName(true);
-  }, [profile]);
+  }, [profile, setNameValue]);
 
   const handleSaveName = useCallback(async () => {
     const trimmed = normalizeProfileName(nameValue);
@@ -548,7 +542,7 @@ export default function ProfileMenu({
     setPreferredNameValue(profile?.preferred_name ?? "");
     setPreferredNameError(null);
     setEditingPreferredName(true);
-  }, [profile]);
+  }, [profile, setPreferredNameValue]);
 
   const currentLanguage = normalizeEnabledLanguage(
     profile?.language ?? i18n.language,
@@ -561,6 +555,13 @@ export default function ProfileMenu({
   useEffect(() => {
     settingsOpenRef.current = activeModal === "settings-window";
   }, [activeModal]);
+  // A changed workspace answer reads the profile again while Ajustes is open.
+  const reloadOpenSettings = useEffectEvent(() => {
+    if (activeModal === "settings-window") void loadProfile();
+  });
+  useEffect(() => {
+    reloadOpenSettings();
+  }, [receivingAvailable]);
   const closeSettingsWindow = useCallback(() => {
     setActiveModal(null);
     setHeldFiles(false);
@@ -657,7 +658,7 @@ export default function ProfileMenu({
       <SettingsWindow
         {...frame}
         opening={heldFiles ? "whatsapp" : undefined}
-        renderSection={(panel) => panel === "whatsapp" && !whatsappLinkAvailable && !heldFiles ? null : (
+        renderSection={(panel) => panel === "whatsapp" && !whatsappSettings && !heldFiles ? null : (
           <ProfileSettingsPanels
             panel={panel}
             heldFiles={heldFiles}
