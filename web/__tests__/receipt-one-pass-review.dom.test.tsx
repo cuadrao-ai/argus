@@ -488,8 +488,10 @@ describe("the receipt dossier on an open draft", () => {
     } finally { await page.close(); }
   });
 
-  test("a version conflict loads the current record, keeps the edit, and retries on the new version", async () => {
+  test("a version conflict loads the current record once, keeps the edit, and retries on the new version", async () => {
+    let reads = 0;
     const page = await setup("saveConcurrent", undefined, (fixture) => ({
+      dossier: async (draft) => { reads += 1; return fixture.dossier(draft); },
       reviewDraft: async (draft, version, facts, key) => {
         try { return await fixture.reviewDraft(draft, version, facts, key); }
         catch (error) { if (error instanceof TypeError) throw Object.assign(new Error("stale"), { status: 409, code: "stale_version", requestId: "sample-stale" }); throw error; }
@@ -499,8 +501,11 @@ describe("the receipt dossier on an open draft", () => {
       await page.openRow("amount");
       await fill(page, '[data-testid="dossier-review-amount"]', "950");
       await page.leave('[data-testid="dossier-review-amount"]');
+      const before = reads;
       await page.check("amount");
       await page.wait(() => Boolean(page.host.querySelector('[data-testid="row-save-failed"]')));
+      assert.equal(reads - before, 1, "one read after the conflict");
+      assert.ok(page.row("amount").querySelector('[data-testid="row-save-failed"]')?.textContent?.includes("Este registro cambió mientras editabas."));
       assert.ok(page.row("counterparty").textContent?.includes("Corrección de otra persona"), "the other person's change is on screen");
       assert.equal(page.host.querySelector<HTMLInputElement>('[data-testid="dossier-review-amount"]')?.value, "950.00");
       await page.act(async () => button(page.row("amount"), "Reintentar").click());
@@ -508,6 +513,103 @@ describe("the receipt dossier on an open draft", () => {
       assert.ok(page.row("amount").textContent?.includes("950.00"));
     } finally { await page.close(); }
   });
+
+  async function toastsOf(page: Awaited<ReturnType<typeof setup>>) {
+    const { clearToasts, useToasts } = await import("@/components/business-app/foundation/toasts");
+    const { createRoot } = await import("react-dom/client");
+    clearToasts();
+    const seen = new Map<number, string>();
+    function Presenter() { for (const toast of useToasts()) seen.set(toast.id, toast.text); return null; }
+    const root = createRoot(document.createElement("div"));
+    await page.act(async () => root.render(<Presenter />));
+    return { seen: () => [...seen.values()], close: () => page.act(async () => root.unmount()) };
+  }
+  const deletion = { actor: { actor_id: "b", display_name: "Marta", shown_as: "name" }, at: "2026-12-05T10:00:00Z", purge_at: "2027-01-04T10:00:00Z", key: "k", previous_state: { state: "open", group: "attention" } } as Dossier["deleted"];
+
+  for (const how of ["eliminados", "purged"] as const) {
+    test(`Guardar on a record someone deleted closes onto its list with the gone notice (${how})`, async () => {
+      let deleted = false;
+      let lists = 0;
+      const page = await setup("fiscal", undefined, (fixture) => ({
+        dossier: async (draft) => {
+          if (deleted && how === "purged") throw Object.assign(new Error("gone"), { status: 404, code: "business_record_not_found" });
+          const dossier = await fixture.dossier(draft);
+          return deleted ? { ...dossier, version: dossier.version + 1, deleted: deletion } : dossier;
+        },
+        receiptPage: async (...args) => { lists += 1; return fixture.receiptPage!(...args); },
+        reviewDraft: async () => {
+          deleted = true;
+          throw Object.assign(new Error("deleted"), how === "purged" ? { status: 404, code: "business_record_not_found" } : { status: 409, code: "stale_version" });
+        },
+      }));
+      const toasts = await toastsOf(page);
+      try {
+        await page.openRow("counterparty");
+        await fill(page, '[data-testid="edit-counterparty"] input', "Ferretería Norte");
+        const listsBefore = lists;
+        await page.check("counterparty");
+        await page.wait(() => page.api().panel.kind === "inbox" && toasts.seen().length > 0);
+        assert.deepEqual(page.api().panel, { kind: "inbox" });
+        assert.deepEqual(toasts.seen(), ["Ese recibo ya no está"]);
+        assert.ok(lists > listsBefore, "the lists ask the server again, so the row goes at once");
+        assert.ok(document.querySelector('[role="alertdialog"]') === null, "nothing asks to discard the typed edit");
+        assert.ok(page.host.querySelector('[data-testid="business-record-review"], [data-testid="row-save-failed"], [data-testid="receipt-load-error"]') === null, "no failure line");
+      } finally { await toasts.close(); await page.close(); }
+    });
+
+    test(`a deleted answer to Guardar that lands after the person left the record leaves them where they went (${how})`, async () => {
+      let deleted = false;
+      let lists = 0;
+      let answer = () => undefined as void;
+      const answered = new Promise<void>((resolve) => { answer = resolve; });
+      const page = await setup("fiscal", undefined, (fixture) => ({
+        dossier: async (draft) => {
+          if (deleted && how === "purged") throw Object.assign(new Error("gone"), { status: 404, code: "business_record_not_found" });
+          const dossier = await fixture.dossier(draft);
+          return deleted ? { ...dossier, version: dossier.version + 1, deleted: deletion } : dossier;
+        },
+        receiptPage: async (...args) => { lists += 1; return fixture.receiptPage!(...args); },
+        reviewDraft: async () => {
+          await answered;
+          deleted = true;
+          throw Object.assign(new Error("deleted"), how === "purged" ? { status: 404, code: "business_record_not_found" } : { status: 409, code: "stale_version" });
+        },
+      }));
+      const toasts = await toastsOf(page);
+      try {
+        await page.openRow("counterparty");
+        await fill(page, '[data-testid="edit-counterparty"] input', "Ferretería Norte");
+        await page.check("counterparty");
+        await page.act(async () => page.api().openPanel({ kind: "transactions" }));
+        const dialog = document.querySelector('[role="alertdialog"]');
+        if (dialog) await page.act(async () => button(dialog, "Descartar cambios").click());
+        await page.wait(() => page.api().panel.kind === "transactions" && !page.host.querySelector('[data-testid="business-record-review"]'));
+        const listsBefore = lists;
+        await page.act(async () => answer());
+        await page.wait(() => lists > listsBefore);
+        assert.deepEqual(page.api().panel, { kind: "transactions" }, "the person stays where they went");
+        assert.deepEqual(toasts.seen(), [], "no notice about a record they left");
+      } finally { await toasts.close(); await page.close(); }
+    });
+  }
+
+  for (const refusal of [{ status: 403, code: "permission_denied" }, { status: 404, code: "business_unavailable" }]) {
+    test(`Guardar after lost access keeps the access line (${refusal.status} ${refusal.code})`, async () => {
+      const page = await setup("fiscal", undefined, () => ({
+        reviewDraft: async () => { throw Object.assign(new Error("refused"), refusal); },
+      }));
+      const toasts = await toastsOf(page);
+      try {
+        await page.openRow("counterparty");
+        await fill(page, '[data-testid="edit-counterparty"] input', "Ferretería Norte");
+        await page.check("counterparty");
+        await page.wait(() => page.host.querySelector('[data-testid="receipt-load-error"]') !== null);
+        assert.ok(page.host.querySelector('[data-testid="receipt-load-error"]')?.textContent?.includes("Este registro no está disponible con tu acceso actual."));
+        assert.equal(page.api().panel.kind, "draft");
+        assert.deepEqual(toasts.seen(), []);
+      } finally { await toasts.close(); await page.close(); }
+    });
+  }
 
   test("session recovery stops a queued row save and the old row's version check", async () => {
     const { observeBrowserAuth } = await import("@/lib/browser-auth-generation");

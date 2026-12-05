@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BusinessDossier, BusinessFactPatch, BusinessMontosReview } from "@/lib/business-dossier";
 import type { DgiiDeclaration, DgiiFields, DgiiReview, PurchaseChoice } from "@/lib/business-dgii";
-import { referenceCode } from "@/lib/failure-screen";
+import { recordGone, referenceCode } from "@/lib/failure-screen";
 import { resolveLanguage } from "@/lib/language-features";
 import { randomId } from "@/lib/random-id";
 import type { BusinessDataSource } from "./business-data";
+import { readAfterConflict } from "./dossier/deleted-since";
 import { recordForm } from "./dossier/fiscal-rows";
 import type { DocumentType, ReviewRow } from "./receipt-fact-rows";
 
@@ -89,7 +90,7 @@ function send(source: BusinessDataSource, dossier: BusinessDossier, change: Revi
  * answers it once. A version conflict loads the current revision and keeps the
  * person's edit. Lost access hands the page to `onLost`.
  */
-export function useReviewAutosave({ source, draftId, dossier, fields, label, onSaved, onLost }: {
+export function useReviewAutosave({ source, draftId, dossier, fields, label, onSaved, onLost, onGone }: {
   source: BusinessDataSource;
   draftId: string;
   dossier: BusinessDossier | null;
@@ -98,6 +99,7 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
   label: (row: SaveRow) => string;
   onSaved: (next: BusinessDossier) => void;
   onLost: (reference: string) => void;
+  onGone: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
@@ -118,8 +120,10 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
     const { code, status } = error as { code?: string; status?: number };
     const reference = referenceCode(error);
     if (code === "fields_unavailable") return { message: t("business.dgii.load_failed", "We couldn't load the tax fields."), reference, retry: false, unknown: false };
+    if (recordGone(error)) { onGone(); return null; }
     if (code === "stale_version") {
-      const fresh = await source.dossier(draftId).catch(() => null);
+      const fresh = await readAfterConflict(source, draftId);
+      if (fresh === "deleted") { onGone(); return null; }
       if (fresh) { latest.current = fresh; onSaved(fresh); }
       attempts.current[row] = { change: attempt.change };
       return { message: t("business.dossier.placeholder.save_stale", "This record changed while you edited. You're seeing the current version; your change is still here."), reference, retry: true, unknown: false };
