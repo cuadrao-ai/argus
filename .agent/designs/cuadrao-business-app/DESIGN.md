@@ -834,6 +834,23 @@ panel is the same whichever Business is selected.
   open closes the panel, with no error.
 - The setup step "Conecta WhatsApp" (`business.home_setup.steps.whatsapp.title`)
   opens the same panel in place of the setup dossier.
+- Agregar documentos has a WhatsApp row in "También puedes enviarlos" only
+  when the server says WhatsApp is available for this person in this Business
+  (`receiving_channels.whatsapp.available`). Locked December 5, 2026 (#2715).
+  Owner: `WhatsAppWay` in `components/business-app/ReceiptIntakeDialog.tsx`.
+  - With a linked number it is a plain row, like the email row: "Envíalos por
+    WhatsApp" (`business.intake.whatsapp_way`) over "Número que termina en
+    {{last4}}" (`linked`). It has no chevron and no button.
+  - With no linked number the whole row is a button with a chevron, like the
+    camera row: the setup step's title over its body, "Envía documentos desde
+    tu teléfono." It opens the same panel in place of the dialog. Closing the
+    panel returns to the dialog.
+  - The server states the person's link in `receiving_channels.whatsapp.linked`
+    and `last4`.
+- A link or an unlink announces `WHATSAPP_LINK_CHANGED`
+  (`components/business-app/workspace-changes.ts`). The workspace and the setup
+  steps answer again, so the Agregar row and the setup step change with no
+  reload.
 - The panel is titled "WhatsApp" (`settings.whatsapp.title`) and draws through
   `SettingsSurface`.
 
@@ -847,7 +864,7 @@ The panel shows one state at a time. All keys below are under
 | Setup needed | The icon, `intro_title` and `intro_body`. An info box with "Completa el RNC y activa la lectura automática en un negocio" (`setup_title`) and `setup_body`. A numbered list of two steps: "Agrega el RNC o la cédula" and "Activar lectura de documentos", the titles of the setup steps `fiscal_identity` and `receipt_reading` | Primary "Configurar negocio" (`business.switcher.settings`), which closes the panel and opens Negocio on Perfil |
 | Waiting | The code, as described below | "Cancelar" (`cancel`) |
 | Expired | A box with "El código venció" (`expired_title`) and `expired_body`. From the tablet stop up, the QR code faded under a clock. "Este mensaje ya no sirve." (`expired_message`) over the message, struck through, with no copy button | Primary "Obtener otro código" (`new_code`) and "Cancelar" |
-| Linked | A box with "Número vinculado" (`number`) and "Número que termina en {{last4}}" (`linked`) | Secondary "Desvincular número" (`unlink`) |
+| Linked | A box with "Número que termina en {{last4}}" (`linked`) and when it was linked (`linked_relative` or `linked_date`) | Secondary "Desvincular número" (`unlink`) |
 
 **Setup needed.** The person has no Business that can receive. A Business can
 receive when the person has `prepare` in it, it has an RNC or a cédula, and
@@ -882,10 +899,11 @@ notice again.
 - The panel reads the link every 3 seconds and changes to Linked by itself.
   When the countdown ends it reads once more, then shows Expired.
 
-**Unlinking.** "Desvincular número" asks in the pane, not in an alert. The
-line `confirm_unlink` shows in the body, and the footer holds "Confirmar"
-(`confirm`) and "Cancelar", both secondary. After the unlink the panel reads
-the link again.
+**Unlinking.** "Desvincular número" asks in a `ConfirmDialog`. Its title is
+`unlink_title` with the last 4 digits. Its body is the `unlink_empty` line, or
+the list `unlink_stop`, `unlink_held`, `unlink_reading` and
+`unlink_no_message` when files are held. The buttons are "Desvincular" and
+"Cancelar" (`cancel`). After the unlink the panel reads the link again.
 
 **Problems.** A problem is one inline alert line above the body, never a
 toast. More than 5 codes in 10 minutes gets "Demasiados códigos. Espera unos

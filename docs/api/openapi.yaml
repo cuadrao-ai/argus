@@ -29857,7 +29857,7 @@ components:
         email:
           $ref: '#/components/schemas/ReceivingChannel'
         whatsapp:
-          $ref: '#/components/schemas/ReceivingChannel'
+          $ref: '#/components/schemas/WhatsAppReceivingChannel'
       additionalProperties: false
       type: object
       required:
@@ -33590,6 +33590,22 @@ components:
       type: object
       required:
       - received
+    WhatsAppReceivingChannel:
+      properties:
+        available:
+          type: boolean
+        linked:
+          type: boolean
+        last4:
+          anyOf:
+          - type: string
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - available
+      - linked
+      - last4
     WholeBusinessShare:
       properties:
         kind:

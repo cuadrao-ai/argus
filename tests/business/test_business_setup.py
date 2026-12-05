@@ -77,13 +77,8 @@ def _wire(monkeypatch, *, email: bool | None, invitations: bool, whatsapp_linked
         "business_access",
         lambda: SimpleNamespace(list=lambda *_: SimpleNamespace(grants=grants, invites=())),
     )
-    if whatsapp_linked is None:
-        monkeypatch.setattr(business_setup, "whatsapp_runtime", lambda: None)
-    else:
-        link = object() if whatsapp_linked else None
-        store = SimpleNamespace(destination_link=lambda **_: link)
-        monkeypatch.setattr(business_setup, "whatsapp_runtime", lambda: SimpleNamespace(intake=SimpleNamespace(store=store)))
-        monkeypatch.setattr(business_setup, "whatsapp_receiving_available", lambda person=None: True)
+    monkeypatch.setattr(business_setup, "whatsapp_receiving_available", lambda person_id: whatsapp_linked is not None)
+    monkeypatch.setattr(business_setup, "sender_link", lambda person_id: object() if whatsapp_linked else None)
     monkeypatch.setattr(
         business_setup,
         "read_profile",

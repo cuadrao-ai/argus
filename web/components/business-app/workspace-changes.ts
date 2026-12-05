@@ -10,17 +10,20 @@ import { createContext, useContext } from "react";
  * - record: the open record's own read.
  * - notes: the typed notes, kept and deleted.
  * - setup: Inicio's setup steps.
+ * - channels: the workspace answer's receiving channels.
  */
-export type WorkspaceChange = "lists" | "totals" | "record" | "notes" | "setup";
+export type WorkspaceChange = "lists" | "totals" | "record" | "notes" | "setup" | "channels";
 
 /** A review, an approval, a mark or a type changed one record. A typed note's row carries its draft's state, so the notes move too. */
 export const RECORD_SAVED: readonly WorkspaceChange[] = ["lists", "totals", "record", "notes"];
 /** A document left the Business or came back: every list it was on and what it counted in. */
 export const DOCUMENT_REMOVED: readonly WorkspaceChange[] = [...RECORD_SAVED, "setup"];
+/** A person linked or unlinked their WhatsApp number: the channel that states it and the setup step that counts it. */
+export const WHATSAPP_LINK_CHANGED: readonly WorkspaceChange[] = ["channels", "setup"];
 
 /** How many times each change was announced. A read keys on its own count beside the workspace revision. */
 export type WorkspaceChangeCounts = Readonly<Record<WorkspaceChange, number>>;
-export const NO_CHANGES: WorkspaceChangeCounts = { lists: 0, totals: 0, record: 0, notes: 0, setup: 0 };
+export const NO_CHANGES: WorkspaceChangeCounts = { lists: 0, totals: 0, record: 0, notes: 0, setup: 0, channels: 0 };
 
 export function countChanges(counts: WorkspaceChangeCounts, changed: readonly WorkspaceChange[]): WorkspaceChangeCounts {
   const next = { ...counts };

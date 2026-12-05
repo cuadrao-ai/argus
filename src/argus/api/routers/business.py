@@ -131,7 +131,7 @@ from argus.api.routers.business_notifications import (
 from argus.api.routers.business_search import router as business_search_router
 from argus.api.routers.business_setup import router as business_setup_router
 from argus.api.schemas import User
-from argus.api.whatsapp import whatsapp_receiving_available
+from argus.api.whatsapp import whatsapp_receiving_channel
 from argus.domain.business.access import (
     AccessList,
     AccessStore,
@@ -860,9 +860,7 @@ def get_workspace(
         "typed_notes_available": business_typed_notes_enabled(),
         "receiving_channels": {
             "email": {"available": email_receiving_available()},
-            "whatsapp": {
-                "available": whatsapp_receiving_available(context.scope.acting_person_id, space_id),
-            },
+            "whatsapp": whatsapp_receiving_channel(context.scope.acting_person_id, space_id),
         },
         "logo_url": picture_urls("business", [space_id])[space_id],
         "receipt_reading": (
