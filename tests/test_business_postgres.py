@@ -112,7 +112,7 @@ def _service(pool: ConnectionPool, objects: SourceObjects) -> BusinessService:
     hub = IngestionHub(connections, box=None, sink=imports, clock=_now)
     documents = DocumentsService(hub, PostgresDocumentStore(pool, objects), ReceiptStub())
     documents.business_receipt_consent = reading_setting(pool)
-    return BusinessService(documents, imports, lambda _: frozenset())
+    return BusinessService(documents, imports)
 
 
 def _started(spaces: PostgresSpaceStore, person: str) -> BusinessScope:

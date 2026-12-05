@@ -22,6 +22,7 @@ from argus.domain.business.contracts.dossier import (
     WebActionSource,
 )
 from argus.domain.business.sent_by import receipt_senders
+from argus.domain.request_reads import once
 
 if TYPE_CHECKING:
     from argus.domain.business.transactions import ActionTransaction
@@ -55,13 +56,19 @@ class UploadIntake:
 
     @classmethod
     def stored(cls, tx: ActionTransaction) -> UploadIntake:
+        """The Business's arrivals, read once in a request that only reads."""
+
+        owner = tx.context.owner_id
+        space = str(tx.context.actor.space_id)
+        return once(("upload_intake", space, owner), lambda: cls._read(tx, space, owner))
+
+    @classmethod
+    def _read(cls, tx: ActionTransaction, space: str, owner: str) -> UploadIntake:
         from argus.domain.ingestion.email_intake.store import PostgresEmailStore
         from argus.domain.ingestion.whatsapp.store_postgres import PostgresWhatsAppStore
         from argus.domain.postgres_connection import BorrowedConnection
 
         pool = BorrowedConnection(tx.connection)
-        owner = tx.context.owner_id
-        space = str(tx.context.actor.space_id)
         captured = PostgresWhatsAppStore(pool).captured_connections(destination_owner_id=owner)
         arrivals = tx.rows(
             "select m.connection_id::text as id,min(m.received_at) as received_at"

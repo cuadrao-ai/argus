@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -23,6 +24,7 @@ from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions_legacy import LegacyImportTransaction
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
 from argus.domain.owner_scope import OwnerScope
+from argus.domain.request_reads import writing
 
 
 @dataclass
@@ -89,7 +91,10 @@ def transaction(
     between. Only an end time can pass meanwhile: a grant with one is proved
     again before the commit."""
 
-    with authority.pool.connection() as connection, connection.transaction():
+    if _shared.get() is not None:
+        # It would wait for the lock its own request shares, forever.
+        raise RuntimeError("a Business write inside shared_reading")
+    with writing(), authority.pool.connection() as connection, connection.transaction():
         lock_owner(connection, context.owner_id)
         live = authorize(connection, context.actor, context.grant_id)
         if live.context.owner_id != context.owner_id:
@@ -113,8 +118,13 @@ def reading(
     """A read. In a request that already proved the caller's authority it
     trusts that proof, as the request's answer already does, shares the
     owner lock with other reads, and the database refuses any write in it.
-    Elsewhere, and for a grant with an end time, it is a ``transaction``."""
+    Elsewhere, and for a grant with an end time, it is a ``transaction``.
+    Inside ``shared_reading`` of the same Business it is that transaction."""
 
+    shared = _shared.get()
+    if shared is not None and _same_business(shared.context, context):
+        yield shared
+        return
     live = proven(context.actor, context.grant_id)
     if live is None or live.expires:
         with transaction(authority, context) as tx:
@@ -131,6 +141,43 @@ def reading(
             _PostgresTx(connection, context.owner_id, context.scope),
             read_only=True,
         )
+
+
+def _same_business(held: ActionContext, asked: ActionContext) -> bool:
+    """The same person through the same grant; the actor names the Business."""
+
+    return (held.actor, held.grant_id) == (asked.actor, asked.grant_id)
+
+
+#: The read transaction this request's thread holds open in ``shared_reading``.
+_shared: ContextVar[ActionTransaction | None] = ContextVar(
+    "business_shared_reading", default=None
+)
+
+
+@contextmanager
+def shared_reading(
+    authority: BusinessAuthority, context: ActionContext
+) -> Iterator[ActionTransaction]:
+    """One ``reading`` that every ``reading`` of the same Business inside it
+    joins: one transaction, one owner lock, one commit. Nothing inside may
+    borrow another connection from the pool, or start a ``transaction``."""
+
+    with reading(authority, context) as tx:
+        token = _shared.set(tx)
+        try:
+            yield tx
+        finally:
+            _shared.reset(token)
+
+
+def one_read(store: object) -> AbstractContextManager[ActionTransaction | None]:
+    """``shared_reading`` of the Business an import store is bound to. The
+    in-memory app has no transaction to share."""
+
+    if isinstance(store, GrantImportStore):
+        return shared_reading(store.authority, store.context)
+    return nullcontext()
 
 
 LegacyAction = Literal["receipt_upload", "receipt_review", "receipt_confirm"]

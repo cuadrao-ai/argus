@@ -50,7 +50,6 @@ def _receipts(self, scope) -> list[Receipt]:  # noqa: ANN001
     events = self.imports.list(
         user_id=person, states=RECEIPT_EVENT_STATES, scope=scope.owner
     )
-    whatsapp = self.captured(person)
     found = []
     for connection in self.uploads(scope):
         try:
@@ -62,7 +61,6 @@ def _receipts(self, scope) -> list[Receipt]:  # noqa: ANN001
                     draft,
                     self.documents.store.get(user_id=person, connection_id=connection.id),
                     events,
-                    captured=connection.id in whatsapp,
                     read_pending=read_pending,
                 )
             )

@@ -46,6 +46,7 @@ from argus.domain.profile_images.objects import (
     ProfileImageObjects,
     ProfileImageStorageUnavailable,
 )
+from argus.domain.request_reads import once
 
 MAX_NAME_LENGTH = 80
 
@@ -130,6 +131,9 @@ class PostgresSpaceStore:
         self._pool = pool
 
     def open_space(self, person_id: str) -> Space | None:
+        return once(("open_space", person_id), lambda: self._open_space(person_id))
+
+    def _open_space(self, person_id: str) -> Space | None:
         with self._pool.connection() as connection:
             row = connection.execute(
                 "select id::text, name, created_by::text, country, currency from public.spaces"

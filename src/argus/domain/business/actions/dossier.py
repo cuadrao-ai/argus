@@ -128,11 +128,22 @@ from argus.domain.business.sent_by import member_sender
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.receipt_review import duplicate_warning
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
+from argus.domain.request_reads import once
 
 SOURCE = TypeAdapter(SourceEvidence)
 
 
 def record_context(tx: ActionTransaction) -> RecordContext:
+    """The Business's accounts and what the caller may do, read once in a
+    request that only reads."""
+
+    return once(
+        ("record_context", tx.context.actor.space_id, tx.context.owner_id, tx.authorization.capabilities),
+        lambda: _record_context(tx),
+    )
+
+
+def _record_context(tx: ActionTransaction) -> RecordContext:
     rows = tx.rows(
         "select id,nickname,type,currency from public.financial_accounts"
         " where owner_space_id=%s and user_id=%s and not archived order by created_at,id",
@@ -259,6 +270,7 @@ def duplicate_candidates(
     *,
     can_prepare: bool,
     can_delete: bool,
+    intake: UploadIntake,
 ) -> tuple[DuplicateCandidate, ...]:
     """The documents this open draft may repeat, each with why and what the
     reader may decide. ``pending`` are the read-facts warnings still open; a
@@ -299,6 +311,7 @@ def duplicate_candidates(
                     event,
                     other,
                     approval_receipts(tx, other) if other.state == "accepted" else [],
+                    intake,
                 ),
             )
         )
@@ -878,6 +891,7 @@ def dossier(
             repeated,
             can_prepare=can_prepare,
             can_delete=delete_available,
+            intake=intake,
         ),
         approval_action=APPROVAL_ACTION[facts.kind.value] if approvable else None,
         approval_result=approval,

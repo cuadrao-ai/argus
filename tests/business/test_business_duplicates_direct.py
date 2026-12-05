@@ -13,6 +13,7 @@ import pytest
 from argus.domain.business.actions.duplicate_comparison import compare
 from argus.domain.business.contracts.facts import BusinessFacts, BusinessResolution
 from argus.domain.business.duplicates import flag_receipt_duplicates
+from argus.domain.business.record_origin import UploadIntake
 from argus.domain.ingestion.connections import InMemoryConnectionRepository
 from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.documents.store import InMemoryDocumentStore
@@ -34,7 +35,9 @@ SCOPE = BusinessSpace(str(uuid4()))
 def test_comparison_uses_the_duplicate_rules_name_normalization(name, different):
     tx = Mock()
     tx.rows.side_effect = [[], [{"at": NOW}], [], [{"at": NOW}]]
-    result = compare(tx, _event(_facts(name)), _event(_facts()), [])
+    result = compare(
+        tx, _event(_facts(name)), _event(_facts()), [], UploadIntake(frozenset(), {})
+    )
     assert result.document.counterparty == name
     assert ("counterparty" in result.differences) is different
 

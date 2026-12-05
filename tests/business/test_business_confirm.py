@@ -79,7 +79,7 @@ def test_a_same_key_confirm_inside_another_records_one_expense(
     stub.rows = [{**receipt_purchase(), "direction": "unknown", "kind_hint": "unknown"}]
     receipt_id = prepared(alice)
     account = alice.account()
-    service = BusinessService(documents_service(), ingestion_hub().sink, frozenset)
+    service = BusinessService(documents_service(), ingestion_hub().sink)
     scope = alice.scope()
     event_id = service.receipt(scope, receipt_id).review.event_id
     # The account is known without a Business review, as a remembered account
