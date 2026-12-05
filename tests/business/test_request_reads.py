@@ -3,8 +3,10 @@ request while it writes, asks every time."""
 
 from __future__ import annotations
 
+import asyncio
 from itertools import count
 
+from argus.api.app_setup import READ_ONLY_REQUESTS, BusinessRequestAuthorityMiddleware
 from argus.domain.request_reads import keeps, kept, once, request_reads, writing
 
 
@@ -46,3 +48,27 @@ def test_a_thread_that_outlives_the_request_keeps_nothing() -> None:
         assert once("fact", lambda: next(asked)) == 1
     assert late.run(once, "fact", lambda: next(asked)) == 2
     assert late.run(once, "fact", lambda: next(asked)) == 3
+
+
+def test_a_get_and_a_listed_request_read_each_fact_once_and_no_other_does() -> None:
+    kept_in: dict[tuple[str, str], bool] = {}
+
+    async def app(scope, receive, send) -> None:  # noqa: ANN001
+        kept_in[scope["method"], scope["path"]] = keeps()
+
+    asked = [("GET", "/any"), ("HEAD", "/any"), ("POST", "/any"), *READ_ONLY_REQUESTS]
+    for method, path in asked:
+        scope = {"type": "http", "method": method, "path": path}
+        asyncio.run(BusinessRequestAuthorityMiddleware(app)(scope, None, None))
+    assert kept_in == {request: request != ("POST", "/any") for request in asked}
+
+
+def test_every_listed_request_is_a_route_of_the_app() -> None:
+    from argus.api.main import app
+
+    routes = {
+        (method, route.path)
+        for route in app.routes
+        for method in getattr(route, "methods", None) or ()
+    }
+    assert READ_ONLY_REQUESTS <= routes

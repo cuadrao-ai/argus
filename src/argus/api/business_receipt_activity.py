@@ -229,7 +229,9 @@ def bandeja_days(context) -> list[tuple[date, str | None]]:  # noqa: ANN001
 
     from argus.api.business_drafts import summaries_and_read_dates
 
-    return unreviewed_days(context, *summaries_and_read_dates(context))
+    return summaries_and_read_dates(
+        context, lambda views, dates: unreviewed_days(context, views, dates)
+    )
 
 
 def counts(

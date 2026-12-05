@@ -2,7 +2,8 @@
 and 100 records of every kind ``tests.business_list_mix.SCALING_KINDS`` names,
 and the call sites whose statements grow with the records, written as JSON.
 With ``--delay-ms`` every database round trip takes that long more, and the
-report adds each read's median milliseconds.
+report adds each read's median milliseconds. ``--only`` measures the reads
+whose name holds its text.
 
 Needs a throwaway local Supabase exported as ``ARGUS_DISPOSABLE_DATABASE_URL``
 and ``ARGUS_LOCAL_SUPABASE_*``:
@@ -58,7 +59,7 @@ def call_site() -> str:
 
 
 def test_statement_scaling(  # noqa: ANN001
-    distant, request, delay_ms: int, report_path: Path, production: bool, sizes: tuple[int, ...]  # noqa: F811
+    distant, request, delay_ms: int, report_path: Path, production: bool, sizes: tuple[int, ...], only: str  # noqa: F811
 ) -> None:
     rig = request.getfixturevalue("production_rig" if production else "rig")
     owner = rig.alice.headers
@@ -87,6 +88,8 @@ def test_statement_scaling(  # noqa: ANN001
             )
         )
         for name, method, path, kwargs in reads(rig, kinds):
+            if only not in name:
+                continue
             with pytest.MonkeyPatch.context() as patch:
                 patch.setattr(psycopg.Cursor, "execute", traced)
                 current[0] = Counter()
@@ -141,11 +144,18 @@ def test_statement_scaling(  # noqa: ANN001
 class _Run:
     """Hands the report path and the delay to the run as fixtures."""
 
-    def __init__(self, path: Path, delay_ms: int, production: bool, sizes: tuple[int, ...]) -> None:
+    def __init__(
+        self, path: Path, delay_ms: int, production: bool, sizes: tuple[int, ...], only: str
+    ) -> None:
         self.path = path
+        self.named = only
         self.delay = delay_ms
         self.switches = production
         self.measured = sizes
+
+    @pytest.fixture
+    def only(self) -> str:
+        return self.named
 
     @pytest.fixture
     def production(self) -> bool:
@@ -174,12 +184,13 @@ def main() -> int:
         help="run under the switches of tests.business_production_switches",
     )
     parser.add_argument("--sizes", type=int, nargs="+", default=list(SIZES))
+    parser.add_argument("--only", default="", help="measure the reads whose name holds this")
     args = parser.parse_args()
     report = args.report.resolve()
     report.unlink(missing_ok=True)
     code = pytest.main(
         [__file__, "-p", "tests.conftest", "-q", "--no-cov", "-rs"],
-        plugins=[_Run(report, args.delay_ms, args.production, tuple(args.sizes))],
+        plugins=[_Run(report, args.delay_ms, args.production, tuple(args.sizes), args.only)],
     )
     if code != 0 or not report.exists():
         raise SystemExit(f"no scaling report written (pytest exit code {int(code)})")

@@ -1141,7 +1141,14 @@ on another server connection.
   `record_context` (accounts), `PostgresSpaceStore.open_space` and
   `PostgresAccessStore.spaces_for`. A request of any other method reads every
   time and proves its authority again in `resolve_actor`, and a `transaction`
-  drops what the request kept. `shared_reading`
+  drops what the request kept. The one exception is `READ_ONLY_REQUESTS` in
+  `src/argus/api/app_setup.py`: a request of another method listed there
+  reads as a GET does. It lists only the export preview, and
+  `tests/test_business_export_preview_postgres.py` proves that the preview
+  changes no row and sends the same statements however many 606 lines and
+  suppliers the month holds. A route joins the list only with that proof.
+  `registry_snapshot` reads the DGII register for every supplier of Registros
+  in one statement. `shared_reading`
   holds one read transaction that every `reading` of the same Business inside
   it joins. The receipt list, one receipt and the overview read their views
   in one. Nothing inside it borrows a second connection, and a `transaction`
