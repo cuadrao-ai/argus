@@ -147,43 +147,11 @@ def _still_proven(actor: TrustedActor, grant_id: UUID | None) -> Authorization |
     return None if live is None or live.expires else live
 
 
-#: The proof the open ``transaction`` made on its connection, under row locks
-#: that hold until it ends.
-_held: ContextVar[tuple[Connection, dict[ProofKey, Authorization]] | None] = ContextVar(
-    "business_held_proof", default=None
-)
-
-
-@contextmanager
-def holding(connection: Connection, proof: Authorization) -> Iterator[None]:
-    """While the transaction that made ``proof`` is open, ``authorize`` on its
-    connection answers with it: the grant and the space stay share locked, so
-    asking again reads the same rows. A grant with an end time is not held,
-    because that time can pass."""
-
-    if proof.expires:
-        yield
-        return
-    actor = proof.context.actor
-    token = _held.set(
-        (connection, {_proof_key(actor, proof.context.grant_id): proof})
-    )
-    try:
-        yield
-    finally:
-        _held.reset(token)
-
-
 def authorize(
     connection: Connection,
     actor: TrustedActor,
     grant_id: UUID | None = None,
 ) -> Authorization:
-    held = _held.get()
-    if held is not None and held[0] is connection:
-        proof = held[1].get(_proof_key(actor, grant_id))
-        if proof is not None:
-            return proof
     connection.execute(
         "select id from public.spaces where id=%s for share", (actor.space_id,)
     )

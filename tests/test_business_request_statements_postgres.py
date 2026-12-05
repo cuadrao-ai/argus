@@ -40,7 +40,7 @@ CEILINGS = {
     "overview": 46,
     "mark_seen": 40,
     "review": 60,
-    "approve": 189,
+    "approve": 193,
     "delete": 71,
     "upload": 58,
 }

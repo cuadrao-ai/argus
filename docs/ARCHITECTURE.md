@@ -1145,8 +1145,7 @@ on another server connection.
   holds one read transaction that every `reading` of the same Business inside
   it joins. The receipt list, one receipt and the overview read their views
   in one. Nothing inside it borrows a second connection, and a `transaction`
-  inside it raises. A `transaction` answers `authorize` on its own connection
-  with the proof it made at its start, unless the grant has an end time (#2633).
+  inside it raises (#2633).
   `tests/test_business_one_read_postgres.py` proves the answers stay the same.
 - **The identity pool.** The per-request identity read and the legacy History
   readers borrow from `CappedReadPool`. Each borrow is one read-only

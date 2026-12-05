@@ -17,7 +17,6 @@ from argus.domain.business.authority import (
     Authorization,
     BusinessAuthority,
     authorize,
-    holding,
     proven,
 )
 from argus.domain.business.contracts.authority import Capability
@@ -103,10 +102,9 @@ def transaction(
         live.require(capability)
         if lease is not None:
             check_lease(connection, context, lease)
-        with holding(connection, live):
-            yield ActionTransaction(
-                connection, live, _PostgresTx(connection, context.owner_id, context.scope)
-            )
+        yield ActionTransaction(
+            connection, live, _PostgresTx(connection, context.owner_id, context.scope)
+        )
         if lease is not None:
             check_lease(connection, context, lease)
         if live.expires:
