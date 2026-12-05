@@ -55,7 +55,7 @@
   }
 
   :global(.group:hover) .rowActions,
-  :global(.group:focus-within) .rowActions {
+  :global(.group:has(:focus-visible)) .rowActions {
     opacity: 1;
   }
 
