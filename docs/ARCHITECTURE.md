@@ -1134,6 +1134,19 @@ on another server connection.
   grant with an end time, is a `transaction`. The document worker holds the
   lock only in short transactions, never while it waits on the provider or
   storage. `tests/test_business_owner_lock_postgres.py` proves both.
+- **One read per fact.** A GET keeps each Business fact it reads until it
+  ends: `once` in `src/argus/domain/request_reads.py`, opened by
+  `BusinessRequestAuthorityMiddleware`. Each fact has one owner:
+  `UploadIntake.stored` (WhatsApp and email arrivals), `people`,
+  `record_context` (accounts), `PostgresSpaceStore.open_space` and
+  `PostgresAccessStore.spaces_for`. A request of any other method reads every
+  time and proves its authority again in `resolve_actor`, and a `transaction`
+  drops what the request kept. `shared_reading`
+  holds one read transaction that every `reading` of the same Business inside
+  it joins. The receipt list, one receipt and the overview read their views
+  in one. Nothing inside it borrows a second connection, and a `transaction`
+  inside it raises (#2633).
+  `tests/test_business_one_read_postgres.py` proves the answers stay the same.
 - **The identity pool.** The per-request identity read and the legacy History
   readers borrow from `CappedReadPool`. Each borrow is one read-only
   transaction that sets its own statement timeout, because the pooler drops a

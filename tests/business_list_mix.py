@@ -38,6 +38,27 @@ KINDS = (
     ("repeat", lambda i, d: {"ncf": f"B01{i - 13:08d}"}, ()),
     ("october", lambda i, d: {"occurred_on": f"2026-10-{d:02d}"}, ("approve",)),
 )
+#: Review bodies the owner sends, by action, from the dossier they have open.
+REVIEWS = {
+    "discount": lambda dossier: {
+        "montos": {"discount": {"state": "known", "value": "100.00"}}
+    },
+}
+#: ``KINDS`` and two Descuento kinds, ordered so the five receipts a seed
+#: makes first (positions 1 to 5) are an accepted purchase, an accepted sale,
+#: a Descuento, an open sale and an open purchase.
+SCALING_KINDS = (
+    KINDS[0],
+    KINDS[5],
+    KINDS[7],
+    ("discount", lambda i, d: {}, ("discount",)),
+    KINDS[3],
+    *KINDS[1:3],
+    KINDS[4],
+    KINDS[6],
+    *KINDS[8:],
+    ("accepted_discount", lambda i, d: {}, ("discount", "approve")),
+)
 
 
 class MixStub(ReceiptStub):
@@ -102,6 +123,13 @@ def _act(rig, person, receipt_id: str, action: str) -> None:  # noqa: ANN001
             f"/business/drafts/{draft}/approve",
             accepting(dossier, dossier["approval_action"]),
         )
+    elif action in REVIEWS:
+        answer = rig.client.patch(
+            f"{API}/business/drafts/{draft}/review",
+            json={"version": dossier["version"], **REVIEWS[action](dossier)},
+            headers={**person.headers, "Idempotency-Key": str(uuid4())},
+        )
+        assert answer.status_code == 200, answer.text
     elif action == "personal":
         _post(
             rig,
@@ -147,19 +175,22 @@ def _read(rig, person, index: int, read) -> str:  # noqa: ANN001
     return uploaded.json()["id"]
 
 
-def _receipt(rig, person, index: int) -> tuple[str, str]:  # noqa: ANN001
-    kind, read, actions = KINDS[index % len(KINDS)]
+def _receipt(rig, person, index: int, kinds=KINDS) -> tuple[str, str]:  # noqa: ANN001
+    kind, read, actions = kinds[index % len(kinds)]
     receipt_id = _read(rig, person, index, read)
     for action in actions:
         _act(rig, person, receipt_id, action)
     return receipt_id, kind
 
 
-def seed(rig, person, count: int, *, first: int = 1, workers: int = 1) -> dict[str, str]:  # noqa: ANN001
-    """``count`` receipts in ``person``'s Business, read on, every kind in
-    turn; each receipt id with its kind. ``rig.stub`` is a ``MixStub``."""
+def seed(  # noqa: ANN001
+    rig, person, count: int, *, first: int = 1, workers: int = 1, kinds=KINDS
+) -> dict[str, str]:
+    """``count`` receipts in ``person``'s Business, read on, every kind of
+    ``kinds`` in turn; each receipt id with its kind. ``rig.stub`` is a
+    ``MixStub``."""
 
     assert _reading(_as(rig, person), True).status_code == 200
     indexes = range(first, first + count)
     with ThreadPoolExecutor(workers) as pool:
-        return dict(pool.map(lambda index: _receipt(rig, person, index), indexes))
+        return dict(pool.map(lambda index: _receipt(rig, person, index, kinds), indexes))

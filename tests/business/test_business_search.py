@@ -375,13 +375,12 @@ def test_query_bounds(alice: Owner) -> None:  # noqa: F811
 def test_the_match_sees_the_receipt_as_the_person_sees_it(alice: Owner) -> None:  # noqa: F811
     """With the hosted bridge a linked draft owns merchant, amount and expense;
     the search matches on that view, never on the pre-overlay legacy fields."""
-    from argus.api.business import _captured
     from argus.domain.business.service import BusinessService
 
     receipt_id = prepared(alice)
     documents = documents_service()
     assert documents is not None
-    service = BusinessService(documents, documents.hub.sink, _captured)
+    service = BusinessService(documents, documents.hub.sink)
     scope = alice.scope()
     [receipt] = alice.get("/receipts", view="all").json()["items"]
     view = {
