@@ -21,7 +21,7 @@ from argus.api.business_drafts import DraftContext, action_problem, require_draf
 from argus.api.business_invite_delivery import invitations_available
 from argus.api.business_spaces import business_access
 from argus.api.routers.email_intake import receiving_address_ready
-from argus.api.whatsapp import whatsapp_receiving_available, whatsapp_runtime
+from argus.api.whatsapp import sender_link, whatsapp_receiving_available
 from argus.domain.business.authority import ActionError
 from argus.domain.business.fiscal_profile import read_profile
 from argus.domain.business.setup import SetupFacts, SetupStepKey, setup_steps
@@ -79,15 +79,10 @@ def _team(context: BusinessContext) -> bool | None:
 
 
 def _whatsapp(context: BusinessContext) -> bool | None:
-    runtime = whatsapp_runtime()
-    if runtime is None or not whatsapp_receiving_available():
+    person_id = context.scope.acting_person_id
+    if not whatsapp_receiving_available(person_id):
         return None
-    link = runtime.intake.store.destination_link(
-        destination_owner_id=context.scope.acting_person_id
-    )
-    if not whatsapp_receiving_available(context.scope.acting_person_id):
-        return None
-    return link is not None
+    return sender_link(person_id) is not None
 
 
 def _facts(
