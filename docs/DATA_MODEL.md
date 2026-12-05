@@ -957,6 +957,7 @@ ran when the table was created and marked only the newest eligible terminal
 boundary at or before its cutoff as read. Nothing called it again, and
 `20261110160100_drop_unowned_objects.sql` dropped it (#1890). Activity reads do
 not update conversation, message, job, Run, artifact, or sort timestamps.
+Migration `20261205170327_retire_conversation_activity_reader.sql` drops only `public.read_conversation_activity_sources(uuid, uuid[])`.
 
 ---
 
