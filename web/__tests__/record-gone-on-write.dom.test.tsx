@@ -7,7 +7,8 @@ registerReceiptReviewPage();
 type Problem = { status: number; code: string };
 /** Someone else purged the record, or moved it to Eliminados. */
 const GONE: Problem[] = [{ status: 404, code: "business_record_not_found" }, { status: 409, code: "business_record_deleted" }];
-const DENIED: Problem = { status: 403, code: "business_permission_denied" };
+/** The person's access ended; a Business that is gone for them answers 404 too. */
+const DENIED: Problem[] = [{ status: 403, code: "business_permission_denied" }, { status: 404, code: "business_unavailable" }];
 const CHANGED: Problem = { status: 409, code: "stale_version" };
 const refuse = (problem: Problem) => async () => { throw Object.assign(new Error(problem.code), problem, { requestId: "req-write" }); };
 
@@ -73,16 +74,18 @@ for (const [name, write] of Object.entries(WRITES)) {
       } finally { await toasts.close(); await page.close(); }
     });
 
-    test("lost access keeps the access line and the record's panel", async () => {
-      const page = await setup("fiscal", undefined, () => write.source(DENIED));
-      const toasts = await watchToasts(page);
-      try {
-        await write.send(page);
-        await page.wait(() => Boolean(page.host.textContent?.includes("Este registro no está disponible con tu acceso actual.")));
-        assert.equal(page.api().panel?.kind, "draft");
-        assert.deepEqual(toasts.texts(), []);
-      } finally { await toasts.close(); await page.close(); }
-    });
+    for (const problem of DENIED) {
+      test(`lost access (${problem.status} ${problem.code}) keeps the access line and the record's panel`, async () => {
+        const page = await setup("fiscal", undefined, () => write.source(problem));
+        const toasts = await watchToasts(page);
+        try {
+          await write.send(page);
+          await page.wait(() => Boolean(page.host.textContent?.includes("Este registro no está disponible con tu acceso actual.")));
+          assert.equal(page.api().panel?.kind, "draft");
+          assert.deepEqual(toasts.texts(), []);
+        } finally { await toasts.close(); await page.close(); }
+      });
+    }
 
     test("a real version conflict keeps its own line and the record's panel", async () => {
       const page = await setup("fiscal", undefined, () => write.source(CHANGED));
