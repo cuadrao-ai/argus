@@ -7,9 +7,12 @@ read, review and the owner's actions."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
+
+from argus.domain.business.fiscal_identity import rnc_check_digit_ok
 
 from tests.business.receipt_stub import ReceiptStub, receipt_details, receipt_purchase
 from tests.business.test_business_api import RECEIPT
@@ -43,21 +46,51 @@ REVIEWS = {
     "discount": lambda dossier: {
         "montos": {"discount": {"state": "known", "value": "100.00"}}
     },
+    "declare": lambda dossier: {
+        "purchase": {
+            "category": "02",
+            "payment_method": "01",
+            "services_amount": str(Decimal(dossier["facts"]["amount"]["value"]) - 18),
+        }
+    },
 }
+def own_supplier(index: int) -> str:
+    """A valid RNC that only receipt ``index`` names."""
+
+    return next(
+        rnc
+        for check in range(10)
+        if rnc_check_digit_ok(rnc := f"1310{index:04d}{check}")
+    )
+
+
+def _own(kind: tuple, of: int = 0) -> tuple:
+    """``kind`` from the supplier of the receipt ``of`` places before it."""
+
+    name, read, actions = kind
+    return name, lambda i, d: {**read(i, d), "rnc": own_supplier(i - of)}, actions
+
+
 #: ``KINDS`` and two Descuento kinds, ordered so the five receipts a seed
 #: makes first (positions 1 to 5) are an accepted purchase, an accepted sale,
-#: a Descuento, an open sale and an open purchase.
+#: a Descuento, an open sale and an open purchase. Each accepted purchase has
+#: a supplier of its own, as a month of 606 lines does, the repeat names the
+#: supplier of the accepted purchase it repeats, and two kinds state their
+#: tipo de gasto and forma de pago, so the 606 holds their lines.
 SCALING_KINDS = (
     KINDS[0],
-    KINDS[5],
+    _own(("accepted", lambda i, d: {}, ("declare", "approve"))),
     KINDS[7],
     ("discount", lambda i, d: {}, ("discount",)),
     KINDS[3],
     *KINDS[1:3],
     KINDS[4],
-    KINDS[6],
-    *KINDS[8:],
-    ("accepted_discount", lambda i, d: {}, ("discount", "approve")),
+    _own(KINDS[6]),
+    *KINDS[8:10],
+    *(_own(kind) for kind in KINDS[10:13]),
+    _own(KINDS[13], 13),
+    _own(KINDS[14]),
+    _own(("accepted_discount", lambda i, d: {}, ("discount", "declare", "approve"))),
 )
 
 

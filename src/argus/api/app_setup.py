@@ -170,9 +170,17 @@ async def validation_exception_handler(  # type: ignore[no-untyped-def]
     return JSONResponse(body, status_code=422, headers=headers)
 
 
+#: Requests that only read under a method that may write, by method and path.
+#: Each one is proven to write nothing before it is listed here.
+READ_ONLY_REQUESTS = frozenset(
+    {("POST", "/api/v1/business/reports/export/preview")}
+)
+
+
 class BusinessRequestAuthorityMiddleware:
     """Each request proves the caller's Business authority once for its reads,
-    and a GET reads each Business fact once."""
+    and a request that only reads, a GET or one of ``READ_ONLY_REQUESTS``,
+    reads each Business fact once."""
 
     def __init__(self, app) -> None:  # noqa: ANN001
         self.app = app
@@ -181,10 +189,11 @@ class BusinessRequestAuthorityMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
+        method = scope.get("method")
         with ExitStack() as request:
             request.enter_context(request_authority())
             # A request that may write reads every fact when it needs it.
-            if scope.get("method") in ("GET", "HEAD"):
+            if method in ("GET", "HEAD") or (method, scope.get("path")) in READ_ONLY_REQUESTS:
                 request.enter_context(request_reads())
             await self.app(scope, receive, send)
 

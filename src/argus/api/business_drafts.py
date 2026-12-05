@@ -687,18 +687,21 @@ def summaries_and(
 
 
 def summaries_and_read_dates(
-    context: BusinessContext,
-) -> tuple[list[dict], dict[str, str]]:
-    """Every receipt's summary, and each receipt's own read date by id for the
-    month close of a receipt whose proposal has none (an ambiguous purchase),
-    from one read of the receipts."""
+    context: BusinessContext, then: Callable[[list[dict], dict[str, str]], Also]
+) -> Also:
+    """What ``then`` makes of every receipt's summary and each receipt's own
+    read date by id, for the month close of a receipt whose proposal has none
+    (an ambiguous purchase), from one read of the receipts. ``then`` reads in
+    the transaction the summaries are read in and borrows no connection."""
 
     from argus.domain.business.receipts import read_date
 
     receipts = context.service.receipts(context.scope)
-    return _summaries(context, receipts, "all"), {
+    dates = {
         receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
     }
+    with one_read(context.service.imports.store):
+        return then(_summaries(context, receipts, "all"), dates)
 
 
 def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa: ANN001

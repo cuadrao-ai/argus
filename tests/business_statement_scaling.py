@@ -8,6 +8,14 @@ from collections.abc import Iterator
 from tests.business_list_mix import MONTH
 from tests.test_business_scope_switch_routes_postgres import API
 
+#: The month's purchases, as the export dialog asks for them.
+PURCHASES = {
+    "schema_version": 2,
+    "filters": {
+        "record_families": ["purchase"],
+        "period": {"kind": "custom", "from_date": MONTH["from"], "to_date": MONTH["to"]},
+    },
+}
 #: Records the Business holds at each measurement.
 SIZES = (5, 25, 100)
 #: Reads that name no record: name, method, path, request arguments.
@@ -16,6 +24,7 @@ SCREEN_READS = (
     ("GET /business/receipts inbox", "GET", "/business/receipts", {"params": {"view": "inbox"}}),
     ("GET /business/receipts all", "GET", "/business/receipts", {"params": {"view": "all"}}),
     ("POST /business/reports/query", "POST", "/business/reports/query", {"json": {}}),
+    ("POST /business/reports/export/preview", "POST", "/business/reports/export/preview", {"json": {"report": PURCHASES}}),
     ("GET /business/workspace", "GET", "/business/workspace", {}),
     ("GET /business/spaces", "GET", "/business/spaces", {}),
     ("GET /business/captures", "GET", "/business/captures", {"params": {"q": "", "limit": 50, "view": "inbox"}}),
