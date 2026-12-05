@@ -99,10 +99,22 @@ def test_registros_lists_purchases_accepted_with_both_sides_one_side_and_neither
     _accept(service, context, both)
     one, _ = links._fresh(service, context, 3, receipt_kind="goods")
     _accept(service, context, one)
+    report = {"schema_version": 2, "filters": {"record_families": ["purchase"]}}
+    # Both purchases add up to their net, so the goods-only one is a known
+    # zero of Servicios (#2714).
+    whole = registros.post("/business/reports/query", json=report).json()["fiscal_totals"]
+    assert {
+        total["basis"]: (total["amount"], total["complete"], total["populated_count"])
+        for total in whole
+    } == {
+        "goods": ("1700.00", True, 2),
+        "services": ("300.00", True, 1),
+        "itbis": ("360.00", True, 2),
+    }
+    # A purchase with neither side has no known split: both totals turn partial.
     blank, _ = links._fresh(service, context, 4)
     _accept(service, context, blank)
 
-    report = {"schema_version": 2, "filters": {"record_families": ["purchase"]}}
     answers = {
         "query": registros.post("/business/reports/query", json=report),
         **{
@@ -145,6 +157,14 @@ def test_registros_lists_purchases_accepted_with_both_sides_one_side_and_neither
         assert {side: links_shown[side]["field"] for side in SIDES} == {
             side: shown["both"][side][1] for side in SIDES
         }
+    assert {
+        total["basis"]: (total["known_amount"], total["complete"], total["unknown_count"])
+        for total in answer["fiscal_totals"]
+    } == {
+        "goods": ("1700.00", False, 1),
+        "services": ("300.00", False, 1),
+        "itbis": ("540.00", True, 0),
+    }
     recorded = {name: answers[name].json() for name in ("query", "amounts_preview")}
     if os.getenv("CUADRAO_RECORD_SPLIT_FIXTURE"):
         RECORDED.write_text(json.dumps(recorded, indent=1, ensure_ascii=False) + "\n")

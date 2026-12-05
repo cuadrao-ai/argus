@@ -10,18 +10,22 @@ from tests.business.test_business_reporting_query import record, run
 
 
 def purchase(identifier="purchase", **changes):
-    return record(
-        identifier,
-        **(
-            dict(
-                dgii_606=Purchase606(expense_type=None, payment_form=None),
-                itbis_amount="18.00",
-                goods_amount="70.00",
-                services_amount="30.00",
-            )
-            | changes
-        ),
-    )
+    """A 606 purchase whose Servicios and Bienes add up to its net, unless the
+    caller states another ``net_amount``."""
+    values = dict(
+        dgii_606=Purchase606(expense_type=None, payment_form=None),
+        itbis_amount="18.00",
+        goods_amount="70.00",
+        services_amount="30.00",
+    ) | changes
+    return balanced(record(identifier, **values), **changes)
+
+
+def balanced(row, **changes):
+    sides = [side for side in (row.goods_amount, row.services_amount) if side is not None]
+    if "net_amount" in changes or not sides:
+        return row
+    return row.model_copy(update={"net_amount": str(sum(map(Decimal, sides)))})
 
 
 def totals(answer):
@@ -60,7 +64,9 @@ def test_partial_coverage_distinguishes_missing_zero_and_entered_values():
 
 
 def test_missing_is_not_a_complete_zero():
-    missing = totals(run([purchase(goods_amount=None)]))["DOP", "expense", "goods"]
+    missing = totals(run([purchase(goods_amount=None, net_amount="100.00")]))[
+        "DOP", "expense", "goods"
+    ]
     zero = totals(run([purchase(goods_amount="0")]))["DOP", "expense", "goods"]
     assert (missing.populated_count, missing.amount_minor, missing.complete) == (
         0,
@@ -200,8 +206,10 @@ def test_personal_admission_and_unknown_currency_follow_existing_totals():
 
 
 def test_fiscal_changes_change_fingerprint_without_changing_gross_total():
-    before = run([purchase()])
-    after = run([purchase(goods_amount="79.13")])
+    before = run([purchase(net_amount="100.00")])
+    after = run(
+        [purchase(goods_amount="79.13", services_amount="20.87", net_amount="100.00")]
+    )
     assert before.fingerprint != after.fingerprint
     assert before.totals == after.totals
     assert Decimal(totals(after)["DOP", "expense", "goods"].amount) == Decimal("79.13")
@@ -233,8 +241,11 @@ def test_projection_reads_export_itbis_and_keeps_hand_entered_purchase_amounts()
     assert row.goods_amount == exported["goods_amount"] == "12.34"
     assert row.services_amount == exported["services_amount"] == "56.78"
     result = totals(run([row]))
-    assert result["DOP", "expense", "goods"].amount_minor == 1234
-    assert result["DOP", "expense", "services"].populated_count == 1
+    assert Decimal(row.net_amount) != Decimal("12.34") + Decimal("56.78")
+    for basis in ("goods", "services"):
+        side = result["DOP", "expense", basis]
+        assert (side.populated_count, side.unknown_count) == (1, 1)
+        assert side.amount_minor is None and not side.complete
     assert row.gross_amount != str(
         Decimal(row.goods_amount)
         + Decimal(row.services_amount)
@@ -306,13 +317,15 @@ def test_projection_sales_take_export_tax_without_inventing_goods_or_services():
 def test_fiscal_trailing_zero_precision_is_normalized_exactly(
     field, currency, amount, expected
 ):
-    row = purchase(
-        currency=currency,
-        gross_amount="100",
-        itbis_amount="2",
-        goods_amount="2",
-        services_amount="2",
-    ).model_copy(update={field + "_amount": amount})
+    row = balanced(
+        purchase(
+            currency=currency,
+            gross_amount="100",
+            itbis_amount="2",
+            goods_amount="2",
+            services_amount="2",
+        ).model_copy(update={field + "_amount": amount})
+    )
     result = totals(run([row]))[currency, "expense", field]
     assert result.amount_minor == result.known_amount_minor == expected
     assert result.complete
@@ -330,14 +343,16 @@ def test_fiscal_real_extra_precision_is_unsupported_without_affecting_other_reco
     field, currency, amount, scale
 ):
     rows = [
-        purchase(
-            "unrepresentable",
-            currency=currency,
-            gross_amount="100",
-            itbis_amount="2",
-            goods_amount="2",
-            services_amount="2",
-        ).model_copy(update={field + "_amount": amount}),
+        balanced(
+            purchase(
+                "unrepresentable",
+                currency=currency,
+                gross_amount="100",
+                itbis_amount="2",
+                goods_amount="2",
+                services_amount="2",
+            ).model_copy(update={field + "_amount": amount})
+        ),
         purchase(
             "healthy",
             counterparty="healthy",
@@ -402,3 +417,104 @@ def test_itbis_precision_rules_apply_to_both_sales_and_purchases(family, kind):
     exact = run(rows, ReportFilters(q="exact"))
     assert exact.matching_count == 1
     assert totals(exact)["DOP", kind, "itbis"].amount_minor == 123
+
+
+def sides(answer, currency="DOP"):
+    result = totals(answer)
+    return result[currency, "expense", "goods"], result[currency, "expense", "services"]
+
+
+@pytest.mark.parametrize(
+    "blank,typed",
+    [("services_amount", "goods_amount"), ("goods_amount", "services_amount")],
+)
+def test_one_kind_purchase_that_adds_up_leaves_the_other_side_a_known_zero(blank, typed):
+    answer = run(
+        [
+            purchase("mixed"),
+            purchase("single", net_amount="45.00", **{typed: "45.00", blank: None}),
+        ]
+    )
+    by_field = dict(zip(("goods_amount", "services_amount"), sides(answer), strict=True))
+    mixed = {"goods_amount": 7000, "services_amount": 3000}
+    assert by_field[blank].complete
+    assert by_field[blank].amount_minor == mixed[blank]
+    assert (by_field[blank].populated_count, by_field[blank].applicable_count) == (1, 2)
+    assert by_field[blank].unknown_count == 0
+    assert by_field[typed].complete
+    assert by_field[typed].amount_minor == mixed[typed] + 4500
+
+
+def test_mixed_purchase_that_adds_up_is_complete():
+    goods, services = sides(run([purchase(net_amount="100.00")]))
+    assert (goods.complete, goods.amount) == (True, "70.00")
+    assert (services.complete, services.amount) == (True, "30.00")
+
+
+@pytest.mark.parametrize(
+    "goods_amount,services_amount,net_amount",
+    [
+        (None, None, "100.00"),
+        (None, None, "0.00"),
+        (None, None, None),
+        ("40.00", None, "100.00"),
+        (None, "40.00", "100.00"),
+        ("40.00", "30.00", "100.00"),
+        ("70.00", "30.00", None),
+    ],
+)
+def test_purchase_that_does_not_add_up_leaves_both_sides_unknown(
+    goods_amount, services_amount, net_amount
+):
+    answer = run(
+        [
+            purchase("whole"),
+            purchase(
+                "open",
+                goods_amount=goods_amount,
+                services_amount=services_amount,
+                net_amount=net_amount,
+            ),
+        ]
+    )
+    for side, whole in zip(sides(answer), (7000, 3000), strict=True):
+        assert not side.complete
+        assert side.amount_minor is side.amount is None
+        assert (side.unknown_count, side.unsupported_count) == (1, 0)
+        assert side.known_amount_minor == whole
+    tax = totals(answer)["DOP", "expense", "itbis"]
+    assert (tax.complete, tax.amount_minor) == (True, 3600)
+
+
+def test_blank_side_of_a_credit_note_and_of_another_currency_follow_their_own_rules():
+    answer = run(
+        [
+            purchase(),
+            purchase(
+                "credit",
+                document_kind="credit_note",
+                adjustment_effect="known",
+                goods_amount="16",
+                services_amount=None,
+                gross_amount="20",
+            ),
+            purchase("usd", currency="USD", goods_amount=None, services_amount="9.00"),
+            purchase(
+                "unresolved",
+                currency="EUR",
+                document_kind="credit_note",
+                adjustment_effect="unknown",
+                goods_amount="5",
+                services_amount=None,
+            ),
+        ]
+    )
+    goods, services = sides(answer)
+    assert (goods.complete, goods.amount_minor) == (True, 5400)
+    assert (services.complete, services.amount_minor) == (True, 3000)
+    goods, services = sides(answer, "USD")
+    assert (goods.complete, goods.amount_minor) == (True, 0)
+    assert (services.complete, services.amount_minor) == (True, 900)
+    goods, services = sides(answer, "EUR")
+    assert not goods.complete and not services.complete
+    assert goods.unknown_count == services.unknown_count == 1

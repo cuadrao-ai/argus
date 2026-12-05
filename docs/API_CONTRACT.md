@@ -10954,17 +10954,25 @@ accept path recorded.
   fiscal totals. Currency eligibility for a DGII line does not remove foreign
   purchases from their own currency's coverage.
 
+  A purchase adds up when it has Servicios or Bienes and the two, a blank one
+  as zero, are its `net_amount`. The 606 export makes the same check
+  (`billed_is_net` in `dgii_validation.py`). In a purchase that adds up, a
+  blank side is a known zero: it adds no money and no `unknown_count`, and
+  stays out of `populated_count`. In a purchase that does not add up, both
+  sides are unknown, a typed one included: neither adds to `known_amount_minor`
+  and each increments `unknown_count`. ITBIS does not take this rule.
+
   `known_amount_minor` is the exact signed sum of known effects, with decimal
-  `known_amount` for display. Missing values, unknown currency/family, or unknown
-  effects increment `unknown_count`; unsupported effects increment
-  `unsupported_count`. Fiscal amounts with only redundant fractional zeroes
+  `known_amount` for display. Missing ITBIS, the sides of a purchase that does
+  not add up, unknown currency/family, or unknown effects increment
+  `unknown_count`; unsupported effects increment `unsupported_count`. Fiscal amounts with only redundant fractional zeroes
   are normalized exactly to the currency's precision and counted. A populated
   fiscal amount that the exact minor-unit parser cannot represent, including
   real extra precision such as DOP `1.234`, contributes no money and increments
   `unsupported_count` without failing the query or changing other records.
   It is never rounded. `complete` requires both counts to be zero, otherwise
-  final `amount_minor` and `amount` are null. A zero known subtotal with no
-  populated values is not a complete zero amount. Coverage counts field presence
+  final `amount_minor` and `amount` are null. A goods or services total
+  is a complete zero only when every purchase it covers adds up. Coverage counts field presence
   even when an effect cannot be included safely. A validated linked credit is
   negative, using the existing document adjustment effect; an unresolved credit
   leaves the sum incomplete. Unknown currency is null and has no display amount.
