@@ -26,6 +26,10 @@ import pytest
 from scripts.qa.hot_route_timings import distant  # noqa: F401
 from tests import test_business_request_statements_postgres as statements
 from tests.business_list_mix import SCALING_KINDS, seed
+from tests.business_production_switches import (  # noqa: F401
+    production_env,
+    production_rig,
+)
 from tests.business_statement_scaling import SIZES, reads
 from tests.test_business_request_statements_postgres import send
 
@@ -53,7 +57,10 @@ def call_site() -> str:
     return " < ".join(found)
 
 
-def test_statement_scaling(distant, rig, delay_ms: int, report_path: Path) -> None:  # noqa: ANN001, F811
+def test_statement_scaling(  # noqa: ANN001
+    distant, request, delay_ms: int, report_path: Path, production: bool, sizes: tuple[int, ...]  # noqa: F811
+) -> None:
+    rig = request.getfixturevalue("production_rig" if production else "rig")
     owner = rig.alice.headers
     counts: dict[str, dict[int, int]] = {}
     millis: dict[str, dict[int, float]] = {}
@@ -67,7 +74,7 @@ def test_statement_scaling(distant, rig, delay_ms: int, report_path: Path) -> No
             current[0][f"{call_site()} | {' '.join(str(args[0]).split())[:70]}"] += 1
         return execute(cursor, *args, **kwargs)
 
-    for size in SIZES:
+    for size in sizes:
         distant.delay = 0.0
         kinds.update(
             seed(
@@ -85,7 +92,8 @@ def test_statement_scaling(distant, rig, delay_ms: int, report_path: Path) -> No
                 current[0] = Counter()
                 sent = send(rig, method, path, headers=owner, **kwargs)
                 found, current[0] = current[0], None
-            assert sent.status == 200, (name, sent.body)
+            # A route of a feature that is off refuses, and reads nothing.
+            assert sent.status == 200 or (sent.status, sent.statements) == (404, 0), (name, sent.body)
             route = re.sub(r" \[.*", "", name)
             counts.setdefault(route, {})[size] = max(
                 counts.get(route, {}).get(size, 0), sent.statements
@@ -105,7 +113,7 @@ def test_statement_scaling(distant, rig, delay_ms: int, report_path: Path) -> No
     growing = {
         name: {
             site: {str(size): found[site] for size, found in by_size.items()}
-            for site, most in by_size[SIZES[-1]].items()
+            for site, most in by_size[sizes[-1]].items()
             if most > by_size[min(by_size)][site]
         }
         for name, by_size in sites.items()
@@ -113,15 +121,16 @@ def test_statement_scaling(distant, rig, delay_ms: int, report_path: Path) -> No
     report_path.write_text(
         json.dumps(
             {
-                "sizes": list(SIZES),
+                "sizes": list(sizes),
+                "switches": "production" if production else "rig",
                 "statements": counts,
                 "median_ms": millis,
                 "delay_ms": delay_ms,
                 "growing_call_sites": {k: v for k, v in growing.items() if v},
                 "call_sites": {
-                    name: dict(by_size[SIZES[-1]].most_common())
+                    name: dict(by_size[sizes[-1]].most_common())
                     for name, by_size in sites.items()
-                    if SIZES[-1] in by_size
+                    if sizes[-1] in by_size
                 },
             },
             indent=1,
@@ -132,9 +141,19 @@ def test_statement_scaling(distant, rig, delay_ms: int, report_path: Path) -> No
 class _Run:
     """Hands the report path and the delay to the run as fixtures."""
 
-    def __init__(self, path: Path, delay_ms: int) -> None:
+    def __init__(self, path: Path, delay_ms: int, production: bool, sizes: tuple[int, ...]) -> None:
         self.path = path
         self.delay = delay_ms
+        self.switches = production
+        self.measured = sizes
+
+    @pytest.fixture
+    def production(self) -> bool:
+        return self.switches
+
+    @pytest.fixture
+    def sizes(self) -> tuple[int, ...]:
+        return self.measured
 
     @pytest.fixture
     def report_path(self) -> Path:
@@ -149,12 +168,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("report", type=Path, help="where the JSON report is written")
     parser.add_argument("--delay-ms", type=int, default=0)
+    parser.add_argument(
+        "--production",
+        action="store_true",
+        help="run under the switches of tests.business_production_switches",
+    )
+    parser.add_argument("--sizes", type=int, nargs="+", default=list(SIZES))
     args = parser.parse_args()
     report = args.report.resolve()
     report.unlink(missing_ok=True)
     code = pytest.main(
         [__file__, "-p", "tests.conftest", "-q", "--no-cov", "-rs"],
-        plugins=[_Run(report, args.delay_ms)],
+        plugins=[_Run(report, args.delay_ms, args.production, tuple(args.sizes))],
     )
     if code != 0 or not report.exists():
         raise SystemExit(f"no scaling report written (pytest exit code {int(code)})")

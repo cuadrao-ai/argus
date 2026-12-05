@@ -1,7 +1,8 @@
 """Median milliseconds, statements and Business lock time per hot Business
-route, with 10 ms added to each database round trip, alone and inside a page
-reload burst, written as JSON. It seeds the Business that
-``tests/test_business_request_statements_postgres.py`` counts statements on.
+route, with ``--delay-ms`` (10 by default) added to each database round trip,
+alone and inside a page reload burst, written as JSON. It seeds the Business
+that ``tests/test_business_request_statements_postgres.py`` counts statements
+on. ``--production`` runs it under production's Business switches.
 
 Needs a throwaway local Supabase exported as ``ARGUS_DISPOSABLE_DATABASE_URL``
 and ``ARGUS_LOCAL_SUPABASE_*``:
@@ -29,6 +30,10 @@ from tests import test_business_request_statements_postgres as statements
 from tests import test_financial_accounts_postgres as shared
 from tests.business_accept_support import accepting
 from tests.business_list_mix import KINDS, MONTH, seed
+from tests.business_production_switches import (  # noqa: F401
+    production_env,
+    production_rig,
+)
 from tests.test_business_request_statements_postgres import (
     access_lines,
     dossier,
@@ -153,7 +158,7 @@ def lock_timing():
         yield
 
 
-def numbers(found: list[str]) -> dict:
+def numbers(found: list[str], delay_ms: int) -> dict:
     rows = [
         (
             int(re.search(r"db_queries=(\d+)", line).group(1)),
@@ -174,12 +179,15 @@ def numbers(found: list[str]) -> dict:
         "median_lock_ms": median(row[2] for row in rows),
         # Time in the lock statement past its own round trip: waiting
         # for another transaction of the same Business.
-        "median_lock_wait_ms": median(max(0, row[2] - 10 * row[3]) for row in rows),
+        "median_lock_wait_ms": median(max(0, row[2] - delay_ms * row[3]) for row in rows),
         "locks": median(row[3] for row in rows),
     }
 
 
-def test_hot_route_timings(distant, rig, report_path: Path) -> None:  # noqa: ANN001
+def test_hot_route_timings(  # noqa: ANN001
+    distant, request, report_path: Path, delay_ms: int, production: bool
+) -> None:
+    rig = request.getfixturevalue("production_rig" if production else "rig")
     kinds = seed(rig, rig.alice, 3 * len(KINDS), workers=3)
     by_kind = first_of_each_kind(kinds)
     owner = rig.alice.headers
@@ -192,7 +200,7 @@ def test_hot_route_timings(distant, rig, report_path: Path) -> None:  # noqa: AN
         lines.setdefault(route, []).extend(found)
         return answer.json()
 
-    distant.delay = 0.010
+    distant.delay = delay_ms / 1000
     with lock_timing():
         opened = [ids[0] for ids in by_kind.values()][:7]
         for receipt_id in opened:
@@ -251,34 +259,53 @@ def test_hot_route_timings(distant, rig, report_path: Path) -> None:  # noqa: AN
                     )
                 burst.extend(found)
 
-    report = {route: numbers(found) for route, found in lines.items()}
-    report["reload_burst"] = numbers(burst)
+    report = {route: numbers(found, delay_ms) for route, found in lines.items()}
+    report["reload_burst"] = numbers(burst, delay_ms)
     for read in sorted({re.search(r"route=(\S+)", line).group(1) for line in burst}):
-        report[f"burst {read}"] = numbers([line for line in burst if f"route={read} " in line])
+        report[f"burst {read}"] = numbers(
+            [line for line in burst if f"route={read} " in line], delay_ms
+        )
     report_path.write_text(json.dumps(report, indent=1))
 
 
 class _Report:
-    """Hands the report path to the run as the ``report_path`` fixture."""
+    """Hands the report path, the delay and the switches to the run as fixtures."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, delay_ms: int, production: bool) -> None:
         self.path = path
+        self.delay = delay_ms
+        self.switches = production
 
     @pytest.fixture
     def report_path(self) -> Path:
         return self.path
 
+    @pytest.fixture
+    def delay_ms(self) -> int:
+        return self.delay
+
+    @pytest.fixture
+    def production(self) -> bool:
+        return self.switches
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("report", type=Path, help="where the JSON report is written")
-    report = parser.parse_args().report.resolve()
+    parser.add_argument("--delay-ms", type=int, default=10)
+    parser.add_argument(
+        "--production",
+        action="store_true",
+        help="run under the switches of tests.business_production_switches",
+    )
+    args = parser.parse_args()
+    report = args.report.resolve()
     report.unlink(missing_ok=True)
     # tests/conftest.py holds the suite's autouse fixtures (provider-free env,
     # mock auth); this file sits outside tests/, so pytest would not load it.
     code = pytest.main(
         [__file__, "-p", "tests.conftest", "-q", "--no-cov", "-rs"],
-        plugins=[_Report(report)],
+        plugins=[_Report(report, args.delay_ms, args.production)],
     )
     if code != 0 or not report.exists():
         raise SystemExit(f"no timing report written (pytest exit code {int(code)})")

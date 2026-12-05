@@ -267,7 +267,7 @@ def require_business_workspace(
     scope = working_scope(request, person.spaces, person.person_id)
     if scope is None:
         raise space_missing_problem(request)
-    return BusinessContext(scope, BusinessService(documents, context.hub.sink, _captured))
+    return BusinessContext(scope, BusinessService(documents, context.hub.sink))
 
 
 def require_business_document_write(

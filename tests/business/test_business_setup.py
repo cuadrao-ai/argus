@@ -65,7 +65,7 @@ def _context(*, reading: dict | None, sources: tuple = ()):  # noqa: ANN202
             person_id=person_id,
             acting_person_id=person_id,
         ),
-        service=BusinessService(SimpleNamespace(business_receipt_consent=consent, hub=hub), SimpleNamespace(store=None, money=SimpleNamespace(accounts=None)), lambda _: frozenset()),
+        service=BusinessService(SimpleNamespace(business_receipt_consent=consent, hub=hub), SimpleNamespace(store=None, money=SimpleNamespace(accounts=None))),
     )
 
 

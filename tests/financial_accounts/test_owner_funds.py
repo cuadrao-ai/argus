@@ -254,7 +254,6 @@ def test_durable_direct_business_expense_requires_approval():
         SimpleNamespace(
             money=SimpleNamespace(accounts=SimpleNamespace(_repository=object()))
         ),
-        lambda _: frozenset(),
     )
     with pytest.raises(ReconcileError, match="human_approval_required"):
         service.record_expense(None, {}, "creator-is-not-authority")

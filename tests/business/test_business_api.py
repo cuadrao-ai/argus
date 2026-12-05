@@ -138,7 +138,7 @@ class Owner:
         self, receipt_id: str, version: int, **fields: str | None
     ) -> Response:
         """Seed the import resolution before exercising a surviving endpoint."""
-        service = BusinessService(documents_service(), ingestion_hub().sink, frozenset)
+        service = BusinessService(documents_service(), ingestion_hub().sink)
         scope = self.scope()
         version = asyncio.run(
             service.start_entry(scope, receipt_id, version, fields.get("account_id"))

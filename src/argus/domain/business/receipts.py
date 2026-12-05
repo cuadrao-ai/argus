@@ -145,7 +145,6 @@ _UPDATE_KINDS: Mapping[str, str] = {
 class Receipt:
     draft: DocumentDraft
     review: ReceiptReview
-    captured: bool
     read_pending: bool
     entered_by_owner: bool = False
     # Deliveries this document arrived in; set at the API boundary from the email queue.
@@ -380,7 +379,6 @@ def compose(
     batch: ExtractionBatch | None,
     events: Iterable[Mapping[str, Any]],
     *,
-    captured: bool = False,
     read_pending: bool,
 ) -> Receipt:
     # Lazy: the action package imports this module.
@@ -398,7 +396,6 @@ def compose(
     return Receipt(
         draft,
         review,
-        captured,
         read_pending=read_pending,
         entered_by_owner=entered,
         deleted=marker,

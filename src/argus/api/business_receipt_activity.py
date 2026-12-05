@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence, TypeVar
 from uuid import UUID
 
 from argus.domain.business.actions.listos import linked_standings
@@ -19,6 +19,8 @@ from argus.domain.business.receipt_activity import (
 )
 from argus.domain.business.record_origin import UploadIntake
 from argus.domain.business.transactions import GrantImportStore, reading, transaction
+
+Also = TypeVar("Also")
 
 
 def _stamp(draft: dict, view: dict) -> str | None:
@@ -141,28 +143,36 @@ def _project(views, states, baseline, drafts=None, standings=None):
     return output
 
 
+def note_counts(context) -> tuple[int, int, int]:  # noqa: ANN001
+    """The Business's saved notes: awaiting review, being accepted, deleted.
+    The in-memory app keeps no notes."""
+
+    store = context.service.imports.store
+    if not isinstance(store, GrantImportStore):
+        return 0, 0, 0
+    from argus.domain.business.actions.captures import awaiting_notes, deleted_notes
+
+    with reading(store.authority, store.context) as tx:
+        return (*awaiting_notes(tx), deleted_notes(tx))
+
+
 def inbox(
     context,  # noqa: ANN001
     views: list[dict],
     emails: Sequence[str] | None = None,
+    notes: tuple[int, int, int] | None = None,
 ) -> dict[str, int]:
     """The Bandeja's counts over these receipt views, the Business's saved
-    notes awaiting review (the in-memory app keeps no notes) and the emails
-    that are a row of their own; ``emails`` are their standings, read here
-    when not given."""
+    notes awaiting review and the emails that are a row of their own;
+    ``emails`` are their standings and ``notes`` the ``note_counts``, each
+    read here when not given."""
 
     from argus.api.email_intake import email_standings
 
     store = context.service.imports.store
-    notes = accepting_notes = 0
-    eliminated_notes = 0
+    notes, accepting_notes, eliminated_notes = notes or note_counts(context)
     por_igualar = None
     if isinstance(store, GrantImportStore):
-        from argus.domain.business.actions.captures import awaiting_notes, deleted_notes
-
-        with reading(store.authority, store.context) as tx:
-            notes, accepting_notes = awaiting_notes(tx)
-            eliminated_notes = deleted_notes(tx)
         from argus.domain.business.bank.service import bank_matching_on
 
         if bank_matching_on():
@@ -222,7 +232,11 @@ def bandeja_days(context) -> list[tuple[date, str | None]]:  # noqa: ANN001
     return unreviewed_days(context, *summaries_and_read_dates(context))
 
 
-def counts(context, views: list[dict]) -> dict:  # noqa: ANN001
+def counts(
+    context,  # noqa: ANN001
+    views: list[dict],
+    notes: tuple[int, int, int] | None = None,
+) -> dict:
     """One answer for the sidebar badge, the Bandeja and the Resumen, over
     every receipt of the Business, whichever view the caller reads."""
 
@@ -231,7 +245,7 @@ def counts(context, views: list[dict]) -> dict:  # noqa: ANN001
     emails = email_standings(context.scope)
     return {
         **aggregate_activity(views, reading_emails=emails.count("reading")),
-        **inbox(context, views, emails),
+        **inbox(context, views, emails, notes),
     }
 
 
@@ -239,10 +253,20 @@ def receipts_now(context) -> tuple[list[dict], dict]:  # noqa: ANN001
     """Every receipt of the Business as it stands now, and ``counts`` over
     them, from one read."""
 
-    from argus.api.business_drafts import receipt_summaries
+    views, found, _ = receipts_and(context, lambda: None)
+    return views, found
 
-    views = receipt_summaries(context, "all")
-    return views, counts(context, views)
+
+def receipts_and(context, also: Callable[[], Also]) -> tuple[list[dict], dict, Also]:  # noqa: ANN001
+    """``receipts_now`` and what ``also`` reads of the same Business, in the
+    one read transaction the receipts are read in."""
+
+    from argus.api.business_drafts import summaries_and
+
+    views, (notes, more) = summaries_and(
+        context, lambda: (note_counts(context), also())
+    )
+    return views, counts(context, views, notes), more
 
 
 def counts_now(context) -> dict:  # noqa: ANN001

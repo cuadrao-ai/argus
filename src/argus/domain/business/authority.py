@@ -19,6 +19,7 @@ from argus.domain.business.contracts.authority import (
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole, Permission
 from argus.domain.owner_scope import BusinessSpace
+from argus.domain.request_reads import keeps
 
 
 class ActionError(Exception):
@@ -138,11 +139,51 @@ def proven(actor: TrustedActor, grant_id: UUID | None) -> Authorization | None:
     return None if proofs is None else proofs.get(_proof_key(actor, grant_id))
 
 
+def _still_proven(actor: TrustedActor, grant_id: UUID | None) -> Authorization | None:
+    """The proof a request that only reads already made, unless its grant has
+    an end time that may pass. A request that may write proves it again."""
+
+    live = proven(actor, grant_id) if keeps() else None
+    return None if live is None or live.expires else live
+
+
+#: The proof the open ``transaction`` made on its connection, under row locks
+#: that hold until it ends.
+_held: ContextVar[tuple[Connection, dict[ProofKey, Authorization]] | None] = ContextVar(
+    "business_held_proof", default=None
+)
+
+
+@contextmanager
+def holding(connection: Connection, proof: Authorization) -> Iterator[None]:
+    """While the transaction that made ``proof`` is open, ``authorize`` on its
+    connection answers with it: the grant and the space stay share locked, so
+    asking again reads the same rows. A grant with an end time is not held,
+    because that time can pass."""
+
+    if proof.expires:
+        yield
+        return
+    actor = proof.context.actor
+    token = _held.set(
+        (connection, {_proof_key(actor, proof.context.grant_id): proof})
+    )
+    try:
+        yield
+    finally:
+        _held.reset(token)
+
+
 def authorize(
     connection: Connection,
     actor: TrustedActor,
     grant_id: UUID | None = None,
 ) -> Authorization:
+    held = _held.get()
+    if held is not None and held[0] is connection:
+        proof = held[1].get(_proof_key(actor, grant_id))
+        if proof is not None:
+            return proof
     connection.execute(
         "select id from public.spaces where id=%s for share", (actor.space_id,)
     )
@@ -213,6 +254,12 @@ class BusinessAuthority:
     def resolve_actor(
         self, actor: TrustedActor, *, grant_id: UUID | None = None
     ) -> ActionContext:
+        """The context the actor works in. A request that only reads and
+        already proved it answers from that proof, as its ``reading`` does."""
+
+        live = _still_proven(actor, grant_id)
+        if live is not None:
+            return live.context
         with self.pool.connection() as connection, connection.transaction():
             return authorize(connection, actor, grant_id).context
 
@@ -241,8 +288,6 @@ class BusinessAuthority:
                 raise ActionError("not_found", "business_record_not_found")
             if space_id is not None and str(row[0]) != str(space_id):
                 raise ActionError("not_found", "business_record_not_found")
-            return authorize(
-                connection,
-                TrustedActor(actor_id=actor_id, actor_kind="member", space_id=row[0]),
-                grant_id,
-            ).context
+            actor = TrustedActor(actor_id=actor_id, actor_kind="member", space_id=row[0])
+            live = _still_proven(actor, grant_id)
+            return (live or authorize(connection, actor, grant_id)).context

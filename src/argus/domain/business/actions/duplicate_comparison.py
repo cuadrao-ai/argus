@@ -21,7 +21,11 @@ from argus.domain.business.contracts.dossier import (
 )
 from argus.domain.business.contracts.facts import FiscalFacts, Known
 from argus.domain.business.duplicates import recommendation, same_value
-from argus.domain.business.record_origin import DraftArrival, draft_arrivals
+from argus.domain.business.record_origin import (
+    DraftArrival,
+    UploadIntake,
+    draft_arrivals,
+)
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.reconcile.model import EventNotFound, ImportEvent
 
@@ -122,12 +126,14 @@ def compare(
     event: ImportEvent,
     other: ImportEvent,
     other_approvals: list[dict[str, Any]],
+    intake: UploadIntake,
 ) -> DuplicateComparison:
     """``other_approvals`` is the other draft's approval receipt when it is
-    recorded; the reviewed draft is open and has none."""
+    recorded; the reviewed draft is open and has none. ``intake`` are the
+    Business's arrivals the dossier already read."""
 
     here, there = UUID(event.id), UUID(other.id)
-    arrivals = draft_arrivals(tx, [here, there])
+    arrivals = draft_arrivals(tx, [here, there], intake)
     document, digest = _document(tx, event, [], arrivals.get(here))
     counterpart, other_digest = _document(tx, other, other_approvals, arrivals.get(there))
     differences = [
