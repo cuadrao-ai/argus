@@ -189,6 +189,7 @@ export type BusinessContextValue = Readonly<{
   period: Period;
   setPeriod: (next: PeriodKey | Period) => void;
   panel: BusinessPanelState;
+  panelNow: () => BusinessPanelState;
   openPanel: (panel: BusinessPanelState) => void;
   /** A dossier opened from the Bandeja follows these ids when its list changes. */
   followReceiptList: (receiptIds: readonly string[]) => void;
@@ -705,6 +706,9 @@ function BusinessWorkspaceContent({
   useEffect(() => {
     if (bridge) writePanelToUrl(panel);
   }, [bridge, panel, search]);
+  const panelOnScreen = useRef(panel);
+  useEffect(() => { panelOnScreen.current = panel; }, [panel]);
+  const panelNow = useCallback(() => panelOnScreen.current, []);
 
   const openPanel = useCallback(
     (next: BusinessPanelState) => {
@@ -768,6 +772,7 @@ function BusinessWorkspaceContent({
       period,
       setPeriod,
       panel,
+      panelNow,
       openPanel,
       followReceiptList,
       guardPanel,
@@ -778,7 +783,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, panelNow, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.

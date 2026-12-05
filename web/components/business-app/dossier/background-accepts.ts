@@ -56,7 +56,8 @@ export function acceptStillOut(draftId: string | null | undefined): boolean {
 export function acceptInBackground(
   record: Pick<BackgroundAccept, "draftId" | "receiptId" | "title">,
   approve: () => Promise<BusinessDossier>,
-  settled: (recorded: BusinessDossier | null) => void,
+  settled: (recorded: BusinessDossier | null, goneHere?: boolean) => void,
+  isDeleted: (error: unknown) => Promise<boolean>,
 ): void {
   const accept: BackgroundAccept = { ...record, session: browserAuthGeneration(), grant: getChosenGrant(), failure: null };
   publish([...accepts.filter((item) => item.draftId !== record.draftId), accept]);
@@ -68,7 +69,11 @@ export function acceptInBackground(
       else fail({ text: status === "failed" ? "business.dossier.approval_failed" : "business.dossier.outcome_unknown" });
       settled(status === "recorded" ? answer : null);
     },
-    (error: unknown) => {
+    async (error: unknown) => {
+      if (await isDeleted(error)) {
+        publish(accepts.filter((item) => item !== accept));
+        return settled(null, here(accept));
+      }
       const status = (error as { status?: number }).status;
       fail({ text: status && status >= 400 && status < 500 ? "business.dossier.approval_failed" : "business.dossier.outcome_unknown", reference: referenceCode(error) });
       settled(null);
