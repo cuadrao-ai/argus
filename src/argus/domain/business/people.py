@@ -13,6 +13,7 @@ from psycopg.rows import dict_row
 
 from argus.domain.business.contracts.authority import ActorView, PersonName
 from argus.domain.business.contracts.deletion import DeletedDocument
+from argus.domain.request_reads import kept
 
 if TYPE_CHECKING:
     from argus.domain.business.authority import Authorization
@@ -79,31 +80,33 @@ def people(
     ``None`` for an id with no profile and no departure record. A viewer who
     manages the Business reads an unnamed member's email; so does that member."""
 
-    wanted = sorted({str(i) for i in ids if i})
+    wanted = sorted({str(UUID(str(i))) for i in ids if i})
     if not wanted:
         return {}
     space_id = viewer.context.actor.space_id
     manages = "manage" in viewer.permissions
     me = str(viewer.context.actor.actor_id)
-    with connection.cursor(row_factory=dict_row) as cursor:
-        cursor.execute(_PEOPLE, {"space_id": str(space_id), "ids": wanted})
-        rows = cursor.fetchall()
-    found: dict[str, PersonName | None] = {}
-    for row in rows:
-        person = str(row["id"])
-        found[person] = (
-            FORMER
-            if row["erased"]
-            else person_name(
-                row["display_name"],
-                row["email"],
-                member=row["member"],
-                sees_email=manages or person == me,
+    read: dict[str, PersonName | None] = kept(("people", str(space_id), me, manages))
+    missing = [person for person in wanted if person not in read]
+    if missing:
+        with connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(_PEOPLE, {"space_id": str(space_id), "ids": missing})
+            rows = cursor.fetchall()
+        for row in rows:
+            person = str(row["id"])
+            read[person] = (
+                FORMER
+                if row["erased"]
+                else person_name(
+                    row["display_name"],
+                    row["email"],
+                    member=row["member"],
+                    sees_email=manages or person == me,
+                )
+                if row["known"]
+                else None
             )
-            if row["known"]
-            else None
-        )
-    return found
+    return {person: read[person] for person in wanted}
 
 
 def named(found: Mapping[str, PersonName | None], person: UUID | str) -> PersonName:

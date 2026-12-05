@@ -23,6 +23,7 @@ from argus.api.dependencies import (
 from argus.api.request_access import RequestAccessLogMiddleware
 from argus.domain.business.authority import request_authority
 from argus.domain.ingestion.whatsapp.config import validate_whatsapp_startup
+from argus.domain.request_reads import request_reads
 from argus.llm.openrouter_key_policy import validate_hosted_openrouter_configuration
 from argus.log_sink import configure_logging
 
@@ -170,7 +171,8 @@ async def validation_exception_handler(  # type: ignore[no-untyped-def]
 
 
 class BusinessRequestAuthorityMiddleware:
-    """Each request proves the caller's Business authority once for its reads."""
+    """Each request proves the caller's Business authority once for its reads,
+    and a GET reads each Business fact once."""
 
     def __init__(self, app) -> None:  # noqa: ANN001
         self.app = app
@@ -179,7 +181,11 @@ class BusinessRequestAuthorityMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        with request_authority():
+        with ExitStack() as request:
+            request.enter_context(request_authority())
+            # A request that may write reads every fact when it needs it.
+            if scope.get("method") in ("GET", "HEAD"):
+                request.enter_context(request_reads())
             await self.app(scope, receive, send)
 
 

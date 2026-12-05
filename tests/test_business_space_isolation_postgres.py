@@ -97,9 +97,7 @@ class World:
             self.hub, PostgresDocumentStore(pool, self.objects), ReceiptStub()
         )
         self.documents.business_receipt_consent = reading_setting(pool)
-        self.business = BusinessService(
-            self.documents, self.imports, lambda _: frozenset()
-        )
+        self.business = BusinessService(self.documents, self.imports)
         self.people: dict[str, str] = {}
         self.scope: dict[tuple[str, str], OwnerScope] = {}
         self.biz: dict[str, BusinessScope] = {}

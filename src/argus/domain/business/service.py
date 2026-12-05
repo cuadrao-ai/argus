@@ -80,9 +80,8 @@ class BusinessService:
         self,
         documents: DocumentsService,
         imports: ReconciliationService,
-        captured: Callable[[str], frozenset[str]],
     ) -> None:
-        self.documents, self.imports, self.captured = documents, imports, captured
+        self.documents, self.imports = documents, imports
         self.accounts = imports.money.accounts
 
     # --- Workspace -------------------------------------------------------
@@ -143,11 +142,15 @@ class BusinessService:
         )
 
     # --- Receipts --------------------------------------------------------
-    def uploads(self, scope: BusinessScope) -> list[SourceConnection]:
+    def uploads(
+        self, scope: BusinessScope, supporting: frozenset[str] | None = None
+    ) -> list[SourceConnection]:
         """The Business's live uploads that are receipts. A supporting file is
-        not one: only its record's dossier lists it."""
+        not one: only its record's dossier lists it. ``supporting`` are the
+        supporting files when the caller already read them."""
 
-        supporting = self._supporting()
+        if supporting is None:
+            supporting = self._supporting()
         return [
             connection
             for connection in self.documents.hub.connections.list(
@@ -180,20 +183,24 @@ class BusinessService:
             raise ConnectionNotFound()
 
     def receipts(self, scope: BusinessScope) -> list[Receipt]:
+        from argus.domain.business.transactions import one_read
+
         person = scope.person_id
-        events = self.imports.receipt_events(
-            user_id=person, states=RECEIPT_EVENT_STATES, scope=scope.owner
-        )
-        whatsapp = self.captured(person)
+        with one_read(self.imports.store):
+            events = self.imports.receipt_events(
+                user_id=person, states=RECEIPT_EVENT_STATES, scope=scope.owner
+            )
+            supporting = self._supporting()
         reads = self.documents.receipt_reads(
-            user_id=person, connections=self.uploads(scope), scope=scope.owner
+            user_id=person,
+            connections=self.uploads(scope, supporting),
+            scope=scope.owner,
         )
         found = [
             compose(
                 read.draft,
                 read.batch,
                 events,
-                captured=receipt_id in whatsapp,
                 read_pending=read.read_pending,
             )
             for receipt_id, read in reads.items()
@@ -201,21 +208,23 @@ class BusinessService:
         return sorted(found, key=lambda item: item.draft.created_at, reverse=True)
 
     def receipt(self, scope: BusinessScope, receipt_id: str) -> Receipt:
-        self._require_receipt(receipt_id)
-        events = self.imports.receipt_events(
-            user_id=scope.person_id,
-            states=RECEIPT_EVENT_STATES,
-            scope=scope.owner,
-            connection_id=receipt_id,
-        )
-        return self._compose(scope, receipt_id, events, self.captured(scope.person_id))
+        from argus.domain.business.transactions import one_read
+
+        with one_read(self.imports.store):
+            self._require_receipt(receipt_id)
+            events = self.imports.receipt_events(
+                user_id=scope.person_id,
+                states=RECEIPT_EVENT_STATES,
+                scope=scope.owner,
+                connection_id=receipt_id,
+            )
+        return self._compose(scope, receipt_id, events)
 
     def _compose(
         self,
         scope: BusinessScope,
         receipt_id: str,
         events: list[dict[str, Any]],
-        whatsapp: frozenset[str],
     ) -> Receipt:
         person = scope.person_id
         draft, read_pending = self.documents.get_with_read_pending(
@@ -225,7 +234,6 @@ class BusinessService:
             draft,
             self.documents.store.get(user_id=person, connection_id=receipt_id),
             events,
-            captured=receipt_id in whatsapp,
             read_pending=read_pending,
         )
 
