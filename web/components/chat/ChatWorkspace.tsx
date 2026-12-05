@@ -3,19 +3,11 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { WorkspaceKeyboardShortcut } from "@/lib/keyboard-shortcuts";
 import type { LucideIcon } from "lucide-react";
-import type { ConversationSurface } from "@/lib/conversation-surface-api";
+type ConversationSurface = "business" | "personal";
 import type { StorageKey } from "@/lib/browser-storage";
 import type { BusinessGuideCardId } from "@/lib/business-guide-api";
-import type { WorkspaceStarterEntry } from "./StarterActions";
 
-/**
- * A workspace adds its own surfaces to the shared chat shell without copying
- * it. The shell keeps one owner for conversations, Recents, search, profile and
- * the composer; the workspace contributes navigation, panels and actions.
- *
- * `currentView === "workspace"` means a workspace panel fills the main area.
- * Which panel is the workspace's own fact, never the shell's.
- */
+/** Layout and account context shared by the Business workspace panels. */
 export type ChatShellView = "chat" | "settings" | "workspace";
 
 export type ChatShellBridge = Readonly<{
@@ -37,23 +29,8 @@ export type ChatShellBridge = Readonly<{
   openPersonalInvitation?: (trigger: HTMLElement) => void;
   /** Opens Ajustes on WhatsApp's Archivos sin negocio. */
   openHeldFiles?: () => void;
-  /** Shows the workspace's main panel, leaving any open conversation. */
+  /** Dismisses transient navigation when a workspace panel opens. */
   showWorkspace: () => void;
-  /** Opens an empty conversation, like New chat. */
-  newChat: () => void;
-  /** Opens an empty conversation with editable text; never sends. */
-  prepareQuestion: (text: string) => void;
-}>;
-
-export type WorkspaceComposer = Readonly<{
-  leadingControl: ReactNode;
-  placeholder: string;
-  draftText: string | null;
-  /** Changes only when the draft is replaced from outside the composer. */
-  draftKey: string;
-  onDraftChange: (text: string) => void;
-  replaceDraft: (text: string) => void;
-  onSent: () => void;
 }>;
 
 export type WorkspaceSearchHit = Readonly<{
@@ -158,20 +135,13 @@ export type WorkspaceSearch = Readonly<{
 
 export type ChatWorkspace = Readonly<{
   id: string;
-  /** Whose chats the shell lists, creates, searches and deletes. */
+  /** The owning surface for shared settings and feedback controls. */
   conversationSurface: ConversationSurface;
-  /**
-   * Whether this workspace offers conversations now. False removes every way
-   * into a chat: New chat, Recents, conversation search, Ask, the composers
-   * and the chat shortcuts. The shell then stays on the workspace panel.
-   */
   chatAvailable: boolean;
   initialView: ChatShellView;
   profileInHeader: boolean;
   keyboardShortcuts?: readonly WorkspaceKeyboardShortcut[];
   bottomNavigation?: (bridge: ChatShellBridge) => ReactNode;
-  /** Whether the current panel keeps the composer at its bottom edge. */
-  panelHasComposer: boolean;
   sidebarNav: (bridge: ChatShellBridge) => ReactNode;
   /** What sits directly under the lockup, above every nav entry: a workspace's own identity control, if any. */
   sidebarHeader?: (bridge: ChatShellBridge) => ReactNode;
@@ -184,9 +154,6 @@ export type ChatWorkspace = Readonly<{
   /** A search field in the top bar from the tablet stop up; the sidebar then drops its own search row. */
   headerSearch?: (bridge: ChatShellBridge) => ReactNode;
   panel: (bridge: ChatShellBridge) => ReactNode;
-  starterEntries: (bridge: ChatShellBridge) => readonly WorkspaceStarterEntry[];
-  composer: (bridge: ChatShellBridge) => WorkspaceComposer;
-  emptyChatLead: (bridge: ChatShellBridge) => ReactNode;
   search: WorkspaceSearch;
   onShellChange: (bridge: ChatShellBridge) => void;
 }>;
@@ -207,21 +174,6 @@ export function useChatWorkspace(): ChatWorkspace | null {
   return useContext(ChatWorkspaceContext);
 }
 
-/** Personal outside a workspace, and Personal always has chat. */
-export function workspaceChatAvailable(workspace: ChatWorkspace | null): boolean {
-  return workspace === null || workspace.chatAvailable;
-}
-
-export function useChatAvailable(): boolean {
-  return workspaceChatAvailable(useContext(ChatWorkspaceContext));
-}
-
-/** The view the shell shows: a workspace without chat never shows a conversation. */
-export function visibleShellView(workspace: ChatWorkspace | null, view: ChatShellView): ChatShellView {
-  return view === "chat" && !workspaceChatAvailable(workspace) ? "workspace" : view;
-}
-
-/** Personal outside a workspace, so /chat keeps its own history. */
 export function useConversationSurface(): ConversationSurface {
   return useContext(ChatWorkspaceContext)?.conversationSurface ?? "personal";
 }

@@ -33,8 +33,8 @@ const STRICT = [...sources("components/business-app"), ...sources("components/ui
 const PERSONAL_BRANCHES: Record<string, number> = {
   "components/sidebar/SidebarNavButton.tsx": 1,
   "components/sidebar/SidebarHeader.tsx": 1,
-  "components/sidebar/ChatCommandPalette.tsx": 4,
-  "components/sidebar/ChatSidebar.tsx": 5,
+  "components/sidebar/BusinessSearchPalette.tsx": 4,
+  "components/sidebar/BusinessSidebar.tsx": 5,
   "components/sidebar/profileMenuPlacement.ts": 0,
   "components/sidebar/ProfileMenu.tsx": 0,
 };

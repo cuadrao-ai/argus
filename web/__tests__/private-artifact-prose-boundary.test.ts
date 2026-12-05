@@ -115,34 +115,7 @@ describe("private artifact prose AST boundary", () => {
 
 
   test("retained root prose has only exact generic transcript readers", () => {
-    expect(rootReaderInventory()).toEqual({
-      "components/chat/ChatMessage.tsx:UserMessageContent:content": 1,
-      // Generic text fallthrough after every typed artifact returns. Counts
-      // are exact: adding a raw-text fallback inside an artifact branch fails.
-      "lib/chat-message-copy-text.ts:chatMessageCopyText:message.content": 1,
-      "components/chat/ChatMessage.tsx:getDisplayContent:message.content": 1,
-      // General transcript hydration/stream state consumes the scrubbed DTO.
-      "components/chat/chat-message-projection.ts:applyEmptyFinalFallback:options.content": 1,
-      // Transport error output moved out of ChatInterface; no artifact prose read.
-      "components/chat/chat-message-projection.ts:applyChatHttpErrorToMessages:display.content": 1,
-      "components/chat/chat-message-projection.ts:messageStreamPresentation:message.content": 1,
-      // Presence-only status check moved out of ChatInterface; it never renders prose.
-      "components/chat/chat-message-projection.ts:standaloneStreamStatusVisible:latestAssistant?.content": 1,
-      "lib/chat-message-hydration.ts:hydrateTextMessageFromApi:message.content": 1,
-      "lib/chat-message-hydration.ts:hydrateTextMessageFromApi:options.retryRequestMessage.content": 1,
-      "lib/chat-message-hydration.ts:precedingUserMessageForRetryableRecovery:candidate.content": 1,
-      "lib/chat-message-hydration.ts:retryActionsFromMetadata:message.content": 1,
-      "lib/chat-message-hydration.ts:retryActionsFromMetadata:retryRequestMessage?.content": 1,
-    });
-  });
-
-  test.each(rootProseFields)("detects a real artifact-template fallback mutation: %s", (field) => {
-    const file = "lib/result-readout-display.ts";
-    const source = readFileSync(join(root, file), "utf8");
-    const mutated = source.replace("export function resultMessageReadoutText(",
-      `function legacyFallback(result: object) { return result.${field}; }\nexport function resultMessageReadoutText(`);
-    expect(mutated).not.toBe(source);
-    expect(rootReaderInventory(new Map([[file, mutated]]))).not.toEqual(rootReaderInventory());
+    expect(rootReaderInventory()).toEqual({});
   });
 
   test.each([
@@ -156,38 +129,8 @@ describe("private artifact prose AST boundary", () => {
   });
 
 
-  test("only the closed-envelope reader and its typed transports may read new prose", () => {
-    expect(readoutReaderInventory()).toEqual({
-      "components/chat/ChatInterface.tsx:handleStreamEvent:baseCard.readoutContent": 1,
-      "components/chat/ChatInterface.tsx:handleStreamEvent:resultReadoutContentFromMetadata": 3,
-      "lib/argus-api.ts:resultCardFromConversationCard:resultReadoutContentFromMetadata": 1,
-      "lib/artifact-response-transport.ts:localizeArtifactFinalPayload:resultReadoutContentFromMetadata": 2,
-      "lib/chat-backtest-jobs.ts:resultMessageFromRun:baseCard.readoutContent": 1,
-      "lib/chat-backtest-jobs.ts:resultMessageFromRun:resultReadoutContentFromMetadata": 1,
-      "lib/chat-final-message.ts:mergeFinalTextMessage:resultReadoutContent": 1,
-      "lib/chat-message-hydration.ts:hydrateTextMessageFromApi:resultReadoutContentFromMetadata": 1,
-      "lib/result-readout-content.ts:parseReadoutContent:record.text": 4,
-      "lib/result-readout-content.ts:resultReadoutContentFromMetadata:record.result_readout_content": 1,
-      "lib/result-readout-content.ts:resultReadoutText:readout.text": 1,
-      "lib/result-readout-display.ts:resultBreakdownText:resultReadoutText": 1,
-      "lib/result-readout-display.ts:resultMessageReadoutText:message.result?.readoutContent": 1,
-      "lib/result-readout-display.ts:resultMessageReadoutText:message.resultReadoutContent": 2,
-      "lib/result-readout-display.ts:resultQuickTakeText:resultReadoutText": 1,
-    });
-  });
-
-  test.each([
-    "result.result_readout_content?.text",
-    "result.readoutContent?.text",
-    "resultReadoutContentFromMetadata(result)?.text",
-    "(() => { const { readoutContent: saved } = result; return saved?.text; })()",
-  ])("detects a readout that bypasses version, language or frame validation: %s", (expression) => {
-    const file = "lib/result-readout-display.ts";
-    const source = readFileSync(join(root, file), "utf8");
-    const mutated = source.replace("export function resultMessageReadoutText(",
-      `function legacyFallback(result: object) { return ${expression}; }\nexport function resultMessageReadoutText(`);
-    expect(mutated).not.toBe(source);
-    expect(readoutReaderInventory(new Map([[file, mutated]]))).not.toEqual(readoutReaderInventory());
+  test("the web has no investing result prose reader", () => {
+    expect(readoutReaderInventory()).toEqual({});
   });
 
   test("every web consumer is barred from reading retained source fields", () => {
@@ -198,13 +141,5 @@ describe("private artifact prose AST boundary", () => {
       }
     }
     expect(forbidden).toEqual([]);
-    const api = ts.createSourceFile("api.ts", readFileSync(join(root, "lib/argus-api.ts"), "utf8"), ts.ScriptTarget.Latest, true);
-    let nullOnly = false;
-    function verify(node: ts.Node): void {
-      if (ts.isPropertySignature(node) && node.name.getText() === "result_readout") nullOnly = node.type?.getText() === "null";
-      ts.forEachChild(node, verify);
-    }
-    verify(api);
-    expect(nullOnly).toBe(true);
   });
 });

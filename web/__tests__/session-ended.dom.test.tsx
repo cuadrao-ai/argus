@@ -193,13 +193,12 @@ function sources(dir: string): string[] {
   });
 }
 
-test("only the request layer and the three senders that are not Business requests reach the API on their own", () => {
+test("only the request layer and the two senders that are not Business requests reach the API on their own", () => {
   const direct = ["lib", "components", "app"].flatMap(sources)
     .filter(path => /fetch\(\s*`\$\{CUADRAO_API_BASE_URL\}/.test(readFileSync(`${WEB}/${path}`, "utf8")))
     .sort();
   assert.deepEqual(direct, [
     "lib/argus-api-transport.ts",
-    "lib/argus-api.ts",
     "lib/business-invite-landing.ts",
     "lib/whatsapp-link-api.ts",
   ]);

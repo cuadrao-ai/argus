@@ -948,9 +948,9 @@ same transaction.
 Authenticated owners may select their row through RLS but cannot insert,
 update, or delete it directly. Server-only RPCs own mutation, lock the
 conversation/read/source rows, and revalidate terminal eligibility before
-advancing a cursor. Read RPCs accept at most 100 owned conversation ids and the
-activity reconciler settles at most 20 stale turns across that batch using the
-existing lifecycle evidence predicate.
+advancing a cursor. The retired conversation activity routes ranked up to 100
+owned conversations and reconciled up to 20 stale turns per batch. Historical
+messages and read cursors remain stored.
 
 The one-time read-state backfill, `baseline_conversation_activity_read_states`,
 ran when the table was created and marked only the newest eligible terminal

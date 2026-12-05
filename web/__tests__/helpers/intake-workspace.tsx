@@ -22,12 +22,6 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   const { BusinessConsentTestProvider } = await import("../../components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("../../components/business-app/fixture-data");
   const BusinessHeader = (await import("../../components/business-app/foundation/BusinessHeader")).default;
-  const { useBusiness } = await import("../../components/business-app/business-context");
-  /** The chat composer's "Agregar un recibo" entry, without the chat around it. */
-  const ComposerDoor = () => {
-    const { actions } = useBusiness();
-    return <button type="button" data-testid="composer-door" onClick={() => actions.composer[0].run()} />;
-  };
   const { setChosenGrant } = await import("../../lib/business-grant");
   setChosenGrant(spaces ? spaces[1].grant_id : null);
   const i18n = i18next.createInstance();
@@ -54,7 +48,6 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
         <BusinessConsentTestProvider accepted>
           <BusinessWorkspaceProvider source={source as never}>
             <BusinessHeader home={false} name={null} title="Bandeja" screen="inbox" />
-            <ComposerDoor />
           </BusinessWorkspaceProvider>
         </BusinessConsentTestProvider>
       </I18nextProvider>,
@@ -71,15 +64,6 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   };
   const closeAgregar = async () => {
     await act(async () => dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Cerrar"]')!.click());
-    await settle();
-  };
-  const composer = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((item) => item.textContent?.startsWith("Subir recibo")) ?? null;
-  const openComposer = async () => {
-    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="composer-door"]')!.click());
-    for (let i = 0; i < 40 && !composer()?.querySelector('input[type="file"]'); i += 1) await settle();
-  };
-  const closeComposer = async () => {
-    await act(async () => composer()!.querySelector<HTMLButtonElement>('button[aria-label="Cerrar"]')!.click());
     await settle();
   };
   /** Every file of the open panel by its queue status. Saved files sit folded under their count, one "saved" each. */
@@ -105,5 +89,5 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
     await act(async () => { input.files = transfer.files; input.dispatchEvent(new Event("change", { bubbles: true })); });
     for (let i = 0; i < 40 && (uploads.length === before || uploadRows().some((status) => status === "queued" || status === "uploading")); i += 1) await settle();
   };
-  return { uploads, dialog, button, openAgregar, closeAgregar, composer, openComposer, closeComposer, uploadRows, retryFile, review, reviewSaved, settle, choose, pickFile, unmount };
+  return { uploads, dialog, button, openAgregar, closeAgregar, uploadRows, retryFile, review, reviewSaved, settle, choose, pickFile, unmount };
 }

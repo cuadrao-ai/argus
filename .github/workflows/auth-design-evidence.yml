@@ -16,7 +16,6 @@ on:
       - web/app/globals.css
       - web/app/layout.tsx
       - web/app/page.tsx
-      - web/argus_display_contract/result_display_policy.json
       - shared/cuadrao_shared/support_contact.json
       - web/bun.lock
       - web/components/CuadraoLockup.tsx

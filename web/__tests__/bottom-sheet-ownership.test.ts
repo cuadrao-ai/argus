@@ -39,10 +39,7 @@ const DRAWER = "components/sidebar/SidebarDrawer.tsx";
  *
  * Shrink this list; never add to it.
  */
-const UNMANAGED_MODAL_DEBT = new Set([
-  "components/chat/DiscoverySourcesPanel.tsx",
-  "components/sidebar/RecentsQuickPeek.tsx",
-]);
+const UNMANAGED_MODAL_DEBT = new Set<string>();
 
 function sourceFiles(): string[] {
   const found: string[] = [];
@@ -83,8 +80,8 @@ describe("bottom sheet ownership", () => {
   test("the scan actually reaches the components it claims to cover", () => {
     const paths = FILES.map((file) => file.path);
     expect(paths).toContain(PRIMITIVE);
-    expect(paths).toContain("components/chat/ChatHeaderMenu.tsx");
-    expect(paths.length).toBeGreaterThan(80);
+    expect(paths).toContain("components/sidebar/BusinessSearchPalette.tsx");
+    expect(paths).toContain("components/sidebar/ProfileMenu.tsx");
   });
 
   test("only the primitive draws a grab handle", () => {
@@ -190,19 +187,6 @@ describe("bottom sheet ownership", () => {
       }
     }
     expect(offenders).toEqual([]);
-  });
-
-  test("the chat header menu goes through the primitive below the threshold", () => {
-    const menu = FILES.find(
-      (file) => file.path === "components/chat/ChatHeaderMenu.tsx",
-    )!.source;
-    expect(menu).toContain("<BottomSheet");
-    expect(menu).toContain('snaps="fit"');
-    // The panel line, shared with every other panel.
-    expect(menu).toContain("isBelowDesktop");
-    // Its own Escape and outside-tap handling must stand down where the sheet
-    // owns them, or the two fight over focus restore.
-    expect(menu).toContain("if (isOpen && !isBelowDesktop) {");
   });
 
   test("a menu-shaped sheet hugs its content instead of taking a detent", () => {

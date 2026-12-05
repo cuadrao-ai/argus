@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import type { BusinessWorkspaceInfo } from "@/lib/business-api";
-import type { ChatRequestSessionController } from "@/lib/chat-request-session";
 import type { LeaveSessionDeps } from "@/lib/logout-flow";
 
 const owner = { user: { id: "owner" }, access_token: "fixture-token" };
@@ -65,10 +64,8 @@ mock.module("@supabase/ssr", () => ({
   }),
 }));
 mock.module("@/components/business-app/BusinessNamingProvider", () => ({ default: ({ children }: { children: ReactNode }) => children }));
-mock.module("@/components/chat/ConversationShellGuard", () => ({ default: () => null }));
-mock.module("@/components/business-app/ConversationUnavailableNotice", () => ({ default: () => null }));
 let Probe: () => ReactNode;
-mock.module("@/components/chat/ChatInterface", () => ({ default: () => <Probe /> }));
+mock.module("@/components/business-app/BusinessWorkspaceView", () => ({ default: () => <Probe /> }));
 
 beforeAll(() => {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "false";
@@ -94,7 +91,7 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
   const { liveBusinessDataSource } = await import("@/components/business-app/business-data");
   const { useBusiness } = await import("@/components/business-app/business-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-  const { useChatAccountBoundary } = await import("@/components/chat/useChatAccountBoundary");
+  const { useTestAccountBoundary } = await import("@/__tests__/fixtures/auth-account-transition/useTestAccountBoundary");
   const { getChosenGrant, synchronizeBusinessAccount } = await import("@/lib/business-grant");
   const { logoutFromApi } = await import("@/lib/argus-api");
   const { leaveSession, resetLeavingSession, signOutPhase } = await import("@/lib/logout-flow");
@@ -110,13 +107,12 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
     access_seen: true,
   }));
   assert.ok(receipt);
-  const requests = { synchronizeAccountScope: () => true } as unknown as ChatRequestSessionController;
   const writes: { text: string; grant: string | null }[] = [];
   const uploads: { filename: string; grant: string | null }[] = [];
   const navigations: string[] = [];
   const unexpectedRequests: string[] = [];
   let api: BusinessContextValue;
-  let boundary: ReturnType<typeof useChatAccountBoundary>;
+  let boundary: ReturnType<typeof useTestAccountBoundary>;
   let logout!: (accountDeleted?: LeaveSessionDeps["accountDeleted"]) => Promise<"left" | "failed">;
   let nextRead: { response: Promise<BusinessWorkspaceInfo>; started: () => void } | null = null;
   let workspaceReads = 0;
@@ -175,9 +171,9 @@ async function mount(logoutOutcome: LogoutOutcome = "same") {
 
   Probe = function BusinessProbe() {
     api = useBusiness();
-    boundary = useChatAccountBoundary(api.userId ?? null, requests, () => {});
+    boundary = useTestAccountBoundary(api.userId ?? null, () => {});
     logout = (accountDeleted) => leaveSession({
-      boundary,
+      boundary: boundary.recovery,
       currentUserId: logoutOutcome === "same" ? null : api.userId ?? null,
       signOut: logoutFromApi,
       clearLocalState() {},
@@ -290,8 +286,8 @@ test.each(["same", "rejected"] as const)("failed sign-out (%s) restores new Busi
     await page.ready();
     const current = page.api();
     assert.equal((await current.source.workspace()).currency, "DOP");
-    assert.equal(oldBoundary.admission.current.signal.aborted, true);
-    assert.equal(page.boundary().admission.current.signal.aborted, false);
+    assert.equal(oldBoundary.signal.aborted, true);
+    assert.equal(page.boundary().signal.aborted, false);
     assert.equal(page.boundary().recovery.takeLogoutFailure(), true);
     assert.equal(page.boundary().recovery.takeLogoutFailure(), false);
     await current.source.captureNote({ text: "Pagué 300 por transporte" }, "new-note");
@@ -375,7 +371,7 @@ for (const [outcome, title] of [
       assert.equal(await page.signOut(), "failed");
       await page.waitFor(() => page.recoveryHeading() === title, title);
       assert.ok(page.host.querySelector('[data-testid="workspace-probe"]') === null);
-      assert.equal(oldBoundary.admission.current.signal.aborted, true);
+      assert.equal(oldBoundary.signal.aborted, true);
       assert.equal(oldBoundary.recovery.takeLogoutFailure(), false);
       assert.deepEqual(page.navigations, []);
       await assert.rejects(source.captureNote({ text: "Old note" }, "old-note"));

@@ -19,9 +19,7 @@ function ProfileGate() {
 
 mock.module("@/components/business-app/BusinessWorkspace", () => ({ BusinessWorkspaceProvider: ({ children }: { children: ReactNode }) => children }));
 mock.module("@/components/business-app/BusinessNamingProvider", () => ({ default: ({ children }: { children: ReactNode }) => children }));
-mock.module("@/components/chat/ChatInterface", () => ({ default: ProfileGate }));
-mock.module("@/components/chat/ConversationShellGuard", () => ({ default: () => null }));
-mock.module("@/components/business-app/ConversationUnavailableNotice", () => ({ default: () => null }));
+mock.module("@/components/business-app/BusinessWorkspaceView", () => ({ default: ProfileGate }));
 
 const originalFetch = globalThis.fetch;
 const originalAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;

@@ -178,12 +178,13 @@ describe("a saved profile reaches the greeting", () => {
   });
 
   test("the shell owns the propagation and the greeting reads one place", () => {
-    const chat = source("components/chat/ChatInterface.tsx");
-    const sidebar = source("components/sidebar/ChatSidebar.tsx");
+    const chat = source("components/business-app/BusinessWorkspaceView.tsx");
+    const sidebar = source("components/sidebar/BusinessSidebar.tsx");
 
     const hook = source("components/chat/useProfileUpdates.ts");
     expect(chat).toContain("useProfileUpdates(account, setAccount)");
-    expect(chat).toContain("onProfileUpdated={onProfileUpdated}");
+    expect(chat).toContain("const profile = { onProfileUpdated,");
+    expect(chat).toContain("{...profile}");
     expect(chat).toContain("sidebarCollapsed: layout.sidebarCollapsed, greetingName,");
     expect(hook).toContain("applyProfileUpdate(current, user)");
     expect(hook).toContain("greetingNameFor(account)");
