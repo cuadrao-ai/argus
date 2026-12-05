@@ -640,7 +640,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, source]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, changes.channels, source]);
 
   const workspaceAnswer = records.workspaceGrant === chosenGrant ? records.workspace : null;
   const answeredChannels = useMemo(() => businessReceivingChannels(workspaceAnswer), [workspaceAnswer]);
