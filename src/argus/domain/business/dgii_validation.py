@@ -121,6 +121,15 @@ def purchase_calculated(
     )
 
 
+def billed_is_net(services: str | None, goods: str | None, net: str | None) -> bool:
+    """Whether Servicios plus Bienes, a blank one as zero, is the purchase's
+    net after discount. The one owner of that check: the 606 refuses a line
+    that fails it, and the Bienes and Servicios totals count a blank side as
+    zero only where it holds."""
+
+    return net is not None and amount_or_zero(services) + amount_or_zero(goods) == Decimal(net)
+
+
 def is_credit(record: FiscalRecord) -> bool:
     return credit_note(fact_value(record, "ecf") or fact_value(record, "ncf"))
 
@@ -417,7 +426,10 @@ def record_issues(
         net = net_after_discount(record.facts, declaration)
         if gross != Decimal(record.amount) or (
             isinstance(declaration, PurchaseDeclaration)
-            and net is not None and base != Decimal(net)
+            and net is not None
+            and not billed_is_net(
+                declaration.services_amount, declaration.goods_amount, net
+            )
         ):
             issue("fiscal_invoice_total_conflict", "amount")
         if base >= MONEY_LIMIT:

@@ -15,6 +15,7 @@ from argus.domain.business.contracts.dossier import DetailReadiness
 from argus.domain.business.contracts.facts import InheritedValue, personal_mark_admits
 from argus.domain.business.country import DEFAULT_COUNTRY
 from argus.domain.business.dgii_codes import EXPENSE_TYPES
+from argus.domain.business.dgii_validation import billed_is_net
 from argus.domain.business.ledger import business_day
 from argus.domain.business.reporting import (
     FiscalAmount,
@@ -526,6 +527,8 @@ def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, .
     for row in filter(_admitted, rows):
         kind = {"sale": "income", "purchase": "expense"}.get(row.family, "unknown")
         credit = row.document_kind == "credit_note"
+        sides = (row.services_amount, row.goods_amount)
+        adds_up = sides != (None, None) and billed_is_net(*sides, row.net_amount)
         for basis, amount in (
             ("itbis", row.itbis_amount),
             ("goods", row.goods_amount),
@@ -533,6 +536,10 @@ def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, .
         ):
             if basis != "itbis" and row.dgii_606 is None:
                 continue
+            populated = amount is not None
+            if basis != "itbis" and adds_up:
+                # A purchase whose two sides are its net has a blank side of zero.
+                amount = amount or "0"
             effect = (row.adjustment_effect or "unknown") if credit else row.money_effect
             if amount is None or row.currency is None or kind == "unknown":
                 effect = "unknown"
@@ -548,9 +555,10 @@ def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, .
                     kind=kind,
                     basis=basis,
                     amount_minor=amount_minor,
-                    populated=amount is not None,
+                    populated=populated,
                     effect=effect,
                     sign=-1 if credit else 1,
+                    adds_up=basis == "itbis" or adds_up,
                 )
             )
     return tuple(
