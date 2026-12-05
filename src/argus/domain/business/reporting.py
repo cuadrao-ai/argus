@@ -173,6 +173,7 @@ class FiscalAmount:
     populated: bool
     effect: Literal["known", "unknown", "unsupported"]
     sign: Literal[-1, 1]
+    adds_up: bool = True
 
 
 @dataclass(frozen=True)
@@ -199,7 +200,8 @@ def summarize_fiscal(amounts: Iterable[FiscalAmount]) -> tuple[FiscalTotal, ...]
     """Reduce applicable fields from the same admitted, filtered table records.
 
     Populated coverage is independent of whether an effect can be signed safely.
-    Missing values contribute no money and keep the final amount incomplete.
+    Missing values contribute no money and keep the final amount incomplete. An
+    amount whose record does not add up keeps its money and the total open.
     """
     grouped: dict[tuple[str | None, str, str], list[FiscalAmount]] = {}
     for amount in amounts:
@@ -221,7 +223,10 @@ def summarize_fiscal(amounts: Iterable[FiscalAmount]) -> tuple[FiscalTotal, ...]
                     for member in members
                     if member.effect == "known" and member.amount_minor is not None
                 ),
-                unknown_count=sum(member.effect == "unknown" for member in members),
+                unknown_count=sum(
+                    member.effect == "unknown" or not member.adds_up
+                    for member in members
+                ),
                 unsupported_count=sum(
                     member.effect == "unsupported" for member in members
                 ),

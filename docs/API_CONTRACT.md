@@ -10958,9 +10958,10 @@ accept path recorded.
   as zero, are its `net_amount`. The 606 export makes the same check
   (`billed_is_net` in `dgii_validation.py`). In a purchase that adds up, a
   blank side is a known zero: it adds no money and no `unknown_count`, and
-  stays out of `populated_count`. In a purchase that does not add up, both
-  sides are unknown, a typed one included: neither adds to `known_amount_minor`
-  and each increments `unknown_count`. ITBIS does not take this rule.
+  stays out of `populated_count`. In a purchase that does not add up, each
+  side increments `unknown_count`, so neither total is complete. A typed side
+  still adds its amount to `known_amount_minor`; a blank one adds nothing.
+  ITBIS does not take this rule.
 
   `known_amount_minor` is the exact signed sum of known effects, with decimal
   `known_amount` for display. Missing ITBIS, the sides of a purchase that does

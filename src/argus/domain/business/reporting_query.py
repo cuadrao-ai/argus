@@ -537,10 +537,9 @@ def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, .
             if basis != "itbis" and row.dgii_606 is None:
                 continue
             populated = amount is not None
-            if basis != "itbis":
-                # A purchase whose two sides are its net has a blank side of
-                # zero; one that does not add up has neither side known.
-                amount = (amount or "0") if adds_up else None
+            if basis != "itbis" and adds_up:
+                # A purchase whose two sides are its net has a blank side of zero.
+                amount = amount or "0"
             effect = (row.adjustment_effect or "unknown") if credit else row.money_effect
             if amount is None or row.currency is None or kind == "unknown":
                 effect = "unknown"
@@ -559,6 +558,7 @@ def _fiscal_totals(rows: tuple[ReportRecord, ...]) -> tuple[FiscalReportTotal, .
                     populated=populated,
                     effect=effect,
                     sign=-1 if credit else 1,
+                    adds_up=basis == "itbis" or adds_up,
                 )
             )
     return tuple(

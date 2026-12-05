@@ -595,12 +595,13 @@ def test_fiscal_totals_use_current_hand_entered_declaration_and_filtered_records
         assert changed.outcome == "applied", changed
         return query(http, filters={"q": "P01"})
 
-    # Typed sides that are not the net leave both amounts unknown (#2714).
+    # Typed sides that are not the net keep their amounts but stay partial (#2714).
     open_sides = {
         item["basis"]: item for item in typed("12.34", "56.78")["fiscal_totals"]
     }
-    for basis in ("goods", "services"):
+    for basis, minor in (("goods", 1234), ("services", 5678)):
         assert open_sides[basis]["amount_minor"] is None
+        assert open_sides[basis]["known_amount_minor"] == minor
         assert (open_sides[basis]["populated_count"], open_sides[basis]["unknown_count"]) == (1, 1)
     assert open_sides["itbis"]["amount_minor"] == 18000
     after = typed("12.34", str(net - Decimal("12.34")))

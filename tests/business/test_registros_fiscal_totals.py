@@ -242,10 +242,11 @@ def test_projection_reads_export_itbis_and_keeps_hand_entered_purchase_amounts()
     assert row.services_amount == exported["services_amount"] == "56.78"
     result = totals(run([row]))
     assert Decimal(row.net_amount) != Decimal("12.34") + Decimal("56.78")
-    for basis in ("goods", "services"):
+    for basis, typed in (("goods", "12.34"), ("services", "56.78")):
         side = result["DOP", "expense", basis]
         assert (side.populated_count, side.unknown_count) == (1, 1)
         assert side.amount_minor is None and not side.complete
+        assert side.known_amount == typed
     assert row.gross_amount != str(
         Decimal(row.goods_amount)
         + Decimal(row.services_amount)
@@ -463,7 +464,7 @@ def test_mixed_purchase_that_adds_up_is_complete():
         ("70.00", "30.00", None),
     ],
 )
-def test_purchase_that_does_not_add_up_leaves_both_sides_unknown(
+def test_purchase_that_does_not_add_up_leaves_both_sides_partial(
     goods_amount, services_amount, net_amount
 ):
     answer = run(
@@ -477,11 +478,13 @@ def test_purchase_that_does_not_add_up_leaves_both_sides_unknown(
             ),
         ]
     )
-    for side, whole in zip(sides(answer), (7000, 3000), strict=True):
+    for side, whole, typed in zip(
+        sides(answer), (7000, 3000), (goods_amount, services_amount), strict=True
+    ):
         assert not side.complete
         assert side.amount_minor is side.amount is None
         assert (side.unknown_count, side.unsupported_count) == (1, 0)
-        assert side.known_amount_minor == whole
+        assert side.known_amount_minor == whole + int(Decimal(typed or 0) * 100)
     tax = totals(answer)["DOP", "expense", "itbis"]
     assert (tax.complete, tax.amount_minor) == (True, 3600)
 
@@ -518,3 +521,141 @@ def test_blank_side_of_a_credit_note_and_of_another_currency_follow_their_own_ru
     goods, services = sides(answer, "EUR")
     assert not goods.complete and not services.complete
     assert goods.unknown_count == services.unknown_count == 1
+
+
+def credit(identifier, effect, **changes):
+    return purchase(
+        identifier,
+        document_kind="credit_note",
+        adjustment_effect=effect,
+        gross_amount="20",
+        **changes,
+    )
+
+
+CARD_CASES = {
+    "mixed": [purchase(net_amount="100.00")],
+    "goods only": [purchase("one", goods_amount="45.00", services_amount=None)],
+    "services only": [purchase("one", goods_amount=None, services_amount="45.00")],
+    "both blank": [purchase("open", goods_amount=None, services_amount=None)],
+    "blank, zero net": [
+        purchase("open", goods_amount=None, services_amount=None, net_amount="0.00")
+    ],
+    "blank, no net": [
+        purchase("open", goods_amount=None, services_amount=None, net_amount=None)
+    ],
+    "goods short": [
+        purchase("open", goods_amount="40.00", services_amount=None, net_amount="100.00")
+    ],
+    "services short": [
+        purchase("open", goods_amount=None, services_amount="40.00", net_amount="100.00")
+    ],
+    "both short": [
+        purchase(
+            "open", goods_amount="40.00", services_amount="30.00", net_amount="100.00"
+        )
+    ],
+    "typed, no net": [purchase("open", net_amount=None)],
+    "credits": [
+        credit("known", "known", goods_amount="16", services_amount=None),
+        credit("unknown", "unknown", goods_amount="16"),
+        credit("unsupported", "unsupported", goods_amount="16"),
+        credit(
+            "short", "known", goods_amount="16", services_amount=None, net_amount="20"
+        ),
+    ],
+    "currencies": [
+        purchase("usd", currency="USD", goods_amount=None, services_amount="9.00"),
+        purchase(
+            "usd-short",
+            currency="USD",
+            goods_amount="4.00",
+            services_amount=None,
+            net_amount="9.00",
+        ),
+        purchase(
+            "eur", currency="EUR", goods_amount="5", services_amount=None, net_amount="8"
+        ),
+        purchase("none", currency=None, goods_amount="5", services_amount=None),
+    ],
+}
+
+# Each card total as (known_amount, populated_count, applicable_count,
+# unsupported_count, unknown_count). The first four are what the card showed
+# before #2714; only unknown_count follows the rule that a purchase adds up.
+WHOLE = {
+    "goods": ("70.00", 1, 1, 0, 0),
+    "itbis": ("18.00", 1, 1, 0, 0),
+    "services": ("30.00", 1, 1, 0, 0),
+}
+OPEN = {
+    "goods": ("70.00", 1, 2, 0, 1),
+    "itbis": ("36.00", 2, 2, 0, 0),
+    "services": ("30.00", 1, 2, 0, 1),
+}
+CARD_TOTALS = {
+    "mixed": {
+        "goods": ("140.00", 2, 2, 0, 0),
+        "itbis": ("36.00", 2, 2, 0, 0),
+        "services": ("60.00", 2, 2, 0, 0),
+    },
+    "goods only": {
+        "goods": ("115.00", 2, 2, 0, 0),
+        "itbis": ("36.00", 2, 2, 0, 0),
+        "services": ("30.00", 1, 2, 0, 0),
+    },
+    "services only": {
+        "goods": ("70.00", 1, 2, 0, 0),
+        "itbis": ("36.00", 2, 2, 0, 0),
+        "services": ("75.00", 2, 2, 0, 0),
+    },
+    "both blank": OPEN,
+    "blank, zero net": OPEN,
+    "blank, no net": OPEN,
+    "goods short": OPEN | {"goods": ("110.00", 2, 2, 0, 1)},
+    "services short": OPEN | {"services": ("70.00", 2, 2, 0, 1)},
+    "both short": OPEN
+    | {"goods": ("110.00", 2, 2, 0, 1), "services": ("60.00", 2, 2, 0, 1)},
+    "typed, no net": OPEN
+    | {"goods": ("140.00", 2, 2, 0, 1), "services": ("60.00", 2, 2, 0, 1)},
+    "credits": {
+        "goods": ("38.00", 5, 5, 1, 2),
+        "itbis": ("-18.00", 5, 5, 1, 1),
+        "services": ("30.00", 3, 5, 1, 2),
+    },
+    "currencies": {
+        **WHOLE,
+        ("EUR", "goods"): ("5.00", 1, 1, 0, 1),
+        ("EUR", "itbis"): ("18.00", 1, 1, 0, 0),
+        ("EUR", "services"): ("0.00", 0, 1, 0, 1),
+        ("USD", "goods"): ("4.00", 1, 2, 0, 1),
+        ("USD", "itbis"): ("36.00", 2, 2, 0, 0),
+        ("USD", "services"): ("9.00", 1, 2, 0, 1),
+        (None, "goods"): (None, 1, 1, 0, 1),
+        (None, "itbis"): (None, 1, 1, 0, 1),
+        (None, "services"): (None, 0, 1, 0, 1),
+    },
+}
+
+
+@pytest.mark.parametrize("case", CARD_CASES)
+def test_parcial_changes_only_completeness_never_a_typed_amount(case):
+    answer = run([purchase("whole"), *CARD_CASES[case]])
+    shown = {
+        (total.currency, total.basis): (
+            total.known_amount,
+            total.populated_count,
+            total.applicable_count,
+            total.unsupported_count,
+            total.unknown_count,
+        )
+        for total in answer.fiscal_totals
+    }
+    expected = {
+        key if isinstance(key, tuple) else ("DOP", key): value
+        for key, value in CARD_TOTALS[case].items()
+    }
+    assert shown == expected
+    for total in answer.fiscal_totals:
+        assert total.complete is (total.unknown_count == total.unsupported_count == 0)
+        assert total.amount == (total.known_amount if total.complete else None)
