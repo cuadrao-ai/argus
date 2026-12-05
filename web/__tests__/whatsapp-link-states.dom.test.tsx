@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import WhatsAppLinkModal from "../components/settings/WhatsAppLinkModal";
 import { SettingsWindowSection } from "../components/settings/SettingsSurface";
+import { NO_CHANGES, WHATSAPP_LINK_CHANGED, WorkspaceChangesContext, type WorkspaceChange } from "../components/business-app/workspace-changes";
 import { whatsappDisclosure } from "./fixtures/whatsapp-disclosure";
 import spanish from "../public/locales/es-419/common.json";
 
@@ -43,6 +44,7 @@ afterAll(() => GlobalRegistrator.unregister());
 async function open({ blocked = false, seconds = 581, withUrl = true, linked = false, heldCount = 0, linkedAt = "" } = {}) {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   const issued: unknown[] = [];
+  const announced: (readonly WorkspaceChange[])[] = [];
   const requests = { linked, reads: 0, deletes: 0, limited: false, closes: 0,
     nextDelete: null as Promise<Response> | null, languages: [] as (string | null)[], nextRead: null as Promise<Response> | null,
   };
@@ -70,13 +72,13 @@ async function open({ blocked = false, seconds = 581, withUrl = true, linked = f
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root?.render(<I18nextProvider i18n={i18n}><SettingsWindowSection><WhatsAppLinkModal onClose={() => { requests.closes++; }} /></SettingsWindowSection></I18nextProvider>));
+  await act(async () => root?.render(<I18nextProvider i18n={i18n}><WorkspaceChangesContext.Provider value={{ counts: NO_CHANGES, changed: (what) => { announced.push(what); } }}><SettingsWindowSection><WhatsAppLinkModal onClose={() => { requests.closes++; }} /></SettingsWindowSection></WorkspaceChangesContext.Provider></I18nextProvider>));
   async function click(label: string) {
     const button = [...document.querySelectorAll("button")].find((node) => node.textContent === label);
     expect(button).toBeDefined();
     await act(async () => button!.click());
   }
-  return { host, click, issued, requests };
+  return { host, click, issued, requests, announced };
 }
 
 test("ready shows what linking does and the notice accepted by its one button", async () => {
@@ -196,13 +198,15 @@ test("back from an emptied queue keeps focus in WhatsApp while its status refres
 });
 
 test("the live status poll sees redemption and stops; unlink requires confirmation", async () => {
-  const { host, click, requests } = await open();
+  const { host, click, requests, announced } = await open();
   await click("Vincular mi WhatsApp");
+  expect(announced).toEqual([]);
   requests.linked = true;
   setSystemTime(Date.now() + 3500);
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1050)); });
   expect(requests.reads).toBe(2);
   expect(host.textContent).toContain("Número que termina en 4821");
+  expect(announced).toEqual([WHATSAPP_LINK_CHANGED]);
   expect(host.querySelector('a[href="/biz?view=inbox"]') === null).toBe(true);
   expect(host.textContent).not.toContain("Esperando tu mensaje…");
   await click("Desvincular número");
@@ -211,6 +215,7 @@ test("the live status poll sees redemption and stops; unlink requires confirmati
   await click("Desvincular");
   expect(requests.deletes).toBe(1);
   expect(host.textContent).toContain(notice);
+  expect(announced).toEqual([WHATSAPP_LINK_CHANGED, WHATSAPP_LINK_CHANGED]);
 });
 
 async function advance(ms: number) {

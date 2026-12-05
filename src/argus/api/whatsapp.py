@@ -611,6 +611,25 @@ def whatsapp_receiving_available(person_id: str | None = None, space_id: str | N
     return bool(access and preparing_businesses(access, person_id))
 
 
+def sender_link(person_id: str) -> SenderLink | None:
+    """The person's linked number, read once for `GET /whatsapp/link` and for the workspace."""
+    runtime = whatsapp_runtime()
+    if runtime is None:
+        return None
+    return runtime.intake.store.destination_link(destination_owner_id=person_id)
+
+
+def whatsapp_receiving_channel(person_id: str, space_id: str) -> dict[str, bool | str | None]:
+    """The workspace's WhatsApp answer. The link is the person's, and is stated only while they can receive here."""
+    available = whatsapp_receiving_available(person_id, space_id)
+    link = sender_link(person_id) if available else None
+    return {
+        "available": available,
+        "linked": link is not None,
+        "last4": link.last4 if link else None,
+    }
+
+
 def require_whatsapp_surface(request: Request) -> WhatsAppRuntime:
     """Flag first, before signatures or sessions, so an off surface looks absent."""
     if not whatsapp_receiving_available():
@@ -696,5 +715,4 @@ def require_whatsapp_sender(
     runtime: WhatsAppRuntime = Depends(require_whatsapp_surface),  # noqa: B008
     context: IngestionContext = Depends(require_ingestion_context),  # noqa: B008
 ) -> WhatsAppSenderContext:
-    link = runtime.intake.store.destination_link(destination_owner_id=context.user_id)
-    return WhatsAppSenderContext(runtime, context.user_id, link)
+    return WhatsAppSenderContext(runtime, context.user_id, sender_link(context.user_id))

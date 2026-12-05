@@ -10,7 +10,8 @@ import AdaptivePanel from "@/components/ui/AdaptivePanel";
 import { referenceCode, type FailureClass } from "@/lib/failure-screen";
 import { randomId } from "@/lib/random-id";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
-import type { ReceiptLimits, ReceiptSummary } from "@/lib/business-api";
+import WhatsAppLinkModal from "@/components/settings/WhatsAppLinkModal";
+import type { ReceiptLimits, ReceiptSummary, ReceivingChannels } from "@/lib/business-api";
 import { useReceivingChannels } from "./business-context";
 import { useBusiness } from "./BusinessWorkspace";
 import { DOCUMENT_REMOVED, useWorkspaceChanged } from "./workspace-changes";
@@ -49,6 +50,8 @@ const MUTED = "text-[#56635e] dark:text-white/70";
 const DANGER = "text-[#9e2f39] dark:text-[#ec9aa0]";
 const CARD = "rounded-surface border border-[#E4E2DA] bg-[#FFFEFA] pl-4 dark:border-white/10 dark:bg-[#1f2225]";
 const CARD_ROW = "border-b border-[#ECEAE3] last:border-b-0 dark:border-white/[0.07]";
+const WAY_BUTTON = "grid min-h-[60px] w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-item py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49]";
+const WAY_TITLE = "text-[14px] font-medium text-[#172b26] dark:text-white";
 const FOLD = "mb-3 mr-2 mt-1 rounded-item border border-[#E4E2DA] bg-[#FBFAF6] dark:border-white/10 dark:bg-[#1f2225]";
 const FOLD_HEAD = "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-item px-3 text-left text-[14px] font-medium tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49]";
 
@@ -74,6 +77,35 @@ function IntakeSurface(props: IntakeProps) {
         )}
       </div>
     </AdaptivePanel>
+  );
+}
+
+/** A number is its person's: with one linked the row says which, with none the row opens the panel that links one. */
+function WhatsAppWay({ channel, onLink }: { channel: ReceivingChannels["whatsapp"]; onLink: () => void }) {
+  const { t } = useTranslation();
+  const WhatsappIcon = CHANNEL_ICON.whatsapp;
+  if (channel.linked) {
+    return (
+      <li data-testid="intake-way-whatsapp" className={`grid min-h-[60px] grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 py-2 ${CARD_ROW}`}>
+        <WhatsappIcon size={18} className={MUTED} aria-hidden="true" />
+        <div className="min-w-0">
+          <p className={WAY_TITLE}>{t("business.intake.whatsapp_way")}</p>
+          <p className={`text-[13px] tabular-nums ${MUTED}`}>{t("settings.whatsapp.linked", { last4: channel.last4 })}</p>
+        </div>
+      </li>
+    );
+  }
+  return (
+    <li data-testid="intake-way-whatsapp" className={CARD_ROW}>
+      <button type="button" className={WAY_BUTTON} onClick={onLink}>
+        <WhatsappIcon size={18} className={MUTED} aria-hidden="true" />
+        <span className="min-w-0">
+          <span className={`block ${WAY_TITLE}`}>{t("business.home_setup.steps.whatsapp.title")}</span>
+          <span className={`block text-[13px] ${MUTED}`}>{t("business.home_setup.steps.whatsapp.body")}</span>
+        </span>
+        <ChevronRight className={`h-4 w-4 shrink-0 ${MUTED}`} aria-hidden="true" />
+      </button>
+    </li>
   );
 }
 
@@ -199,7 +231,9 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   useEffect(() => {
     chooseRef.current = choose;
   });
+  const [linkOpen, setLinkOpen] = useState(false);
   useEffect(() => {
+    if (linkOpen) return;
     const onPaste = (event: ClipboardEvent) => {
       const files = Array.from(event.clipboardData?.files ?? []);
       if (files.length) {
@@ -209,7 +243,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, []);
+  }, [linkOpen]);
 
   const openPicker = () => {
     replacingRef.current = null;
@@ -271,9 +305,10 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
     : documentType === null
       ? t("business.intake.kind_help_auto")
       : t("business.intake.kind_help_picked");
-  const WhatsappIcon = CHANNEL_ICON.whatsapp;
   const otherWays = many && (forwardAddress || channels.whatsapp.available || showCamera) && (!hasFiles || showCamera);
 
+  // The WhatsApp panel takes this dialog's place, as it does for the setup step; closing it returns here.
+  if (linkOpen) return <WhatsAppLinkModal onClose={() => setLinkOpen(false)} />;
   return (
     <AdaptivePanel
       title={many ? t("business.intake.panel_title") : t("business.intake.title")}
@@ -428,7 +463,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
                 <li data-testid="intake-way-email" className={`grid min-h-[60px] grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-3 py-2 ${CARD_ROW}`}>
                   <Mail className={`h-[18px] w-[18px] ${MUTED}`} aria-hidden="true" />
                   <div className="min-w-0">
-                    <p className="text-[14px] font-medium text-[#172b26] dark:text-white">{t("business.intake.email_way")}</p>
+                    <p className={WAY_TITLE}>{t("business.intake.email_way")}</p>
                     <p ref={addressRef} data-testid="intake-forward-address" className="select-all break-words font-mono text-[13px] text-[#3d4a45] dark:text-white/70"><WrappingAddress address={forwardAddress} /></p>
                     {copyFailed ? (
                       <p className={`mt-1 text-[13px] ${DANGER}`}>{t("business.email.copy_failed")}</p>
@@ -444,21 +479,13 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
                   />
                 </li>
               ) : null}
-              {channels.whatsapp.available ? (
-                <li data-testid="intake-way-whatsapp" className={`grid min-h-[60px] grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 py-2 ${CARD_ROW}`}>
-                  <WhatsappIcon size={18} className={MUTED} aria-hidden="true" />
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-medium text-[#172b26] dark:text-white">{t("business.intake.whatsapp_way")}</p>
-                    <p className={`text-[13px] ${MUTED}`}>{t("business.intake.whatsapp_way_help")}</p>
-                  </div>
-                </li>
-              ) : null}
+              {channels.whatsapp.available ? <WhatsAppWay channel={channels.whatsapp} onLink={() => setLinkOpen(true)} /> : null}
               {showCamera ? (
                 <li className={CARD_ROW}>
-                  <button type="button" data-testid="intake-camera" className="grid min-h-[60px] w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-item py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f5a49]" onClick={() => cameraInputRef.current?.click()}>
+                  <button type="button" data-testid="intake-camera" className={WAY_BUTTON} onClick={() => cameraInputRef.current?.click()}>
                     <Camera className={`h-[18px] w-[18px] ${MUTED}`} aria-hidden="true" />
                     <span className="min-w-0">
-                      <span className="block text-[14px] font-medium text-[#172b26] dark:text-white">{t("business.intake.camera_way")}</span>
+                      <span className={`block ${WAY_TITLE}`}>{t("business.intake.camera_way")}</span>
                       <span className={`block text-[13px] ${MUTED}`}>{t("business.intake.camera_way_help")}</span>
                     </span>
                     <ChevronRight className={`h-4 w-4 shrink-0 ${MUTED}`} aria-hidden="true" />

@@ -337,7 +337,8 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
         "settlement_available": False,
         "typed_notes_available": False,
         "receiving_channels": {
-            "email": {"available": False}, "whatsapp": {"available": False}
+            "email": {"available": False},
+            "whatsapp": {"available": False, "linked": False, "last4": None},
         },
         "logo_url": None,
         "receipt_reading": empty["receipt_reading"],

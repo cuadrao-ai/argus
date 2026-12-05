@@ -352,7 +352,8 @@ export type BusinessAccount = {
 
 export type ReceivingChannels = Readonly<{
   email: Readonly<{ available: boolean }>;
-  whatsapp: Readonly<{ available: boolean }>;
+  /** `linked` and `last4` are the acting person's own number, not the Business's. Absent in older payloads. */
+  whatsapp: Readonly<{ available: boolean; linked?: boolean; last4?: string | null }>;
 }>;
 
 export const NO_RECEIVING_CHANNELS: ReceivingChannels = { email: { available: false }, whatsapp: { available: false } };
@@ -361,7 +362,8 @@ export const NO_RECEIVING_CHANNELS: ReceivingChannels = { email: { available: fa
 export function businessReceivingChannels(workspace: Pick<BusinessWorkspaceInfo, "receiving_channels"> | null | undefined): ReceivingChannels | null {
   if (!workspace) return null;
   if (!workspace.receiving_channels) return NO_RECEIVING_CHANNELS;
-  return { email: { available: workspace.receiving_channels.email?.available === true }, whatsapp: { available: workspace.receiving_channels.whatsapp?.available === true } };
+  const { email, whatsapp } = workspace.receiving_channels;
+  return { email: { available: email?.available === true }, whatsapp: { available: whatsapp?.available === true, linked: whatsapp?.linked === true, last4: whatsapp?.last4 ?? null } };
 }
 
 export type BusinessWorkspaceInfo = {

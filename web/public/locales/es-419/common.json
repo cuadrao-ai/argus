@@ -182,7 +182,6 @@
       "setup_title": "Completa el RNC y activa la lectura automática en un negocio",
       "waiting": "Esperando tu mensaje…",
       "title": "WhatsApp",
-      "number": "Número vinculado",
       "loading": "Leyendo tu vínculo…",
       "linked": "Número que termina en {{last4}}",
       "linked_date": "Vinculado el {{date}}",
@@ -202,8 +201,6 @@
       "copy_failed": "No se pudo copiar. Selecciona el texto para copiarlo.",
       "open": "Abrir WhatsApp",
       "unlink": "Desvincular número",
-      "confirm_unlink": "¿Desvincular tu número? Ya no se aceptarán mensajes nuevos de ese número. Los recibos que ya llegaron siguen en tu Bandeja.",
-      "confirm": "Confirmar",
       "cancel": "Cancelar",
       "problem_unavailable": "WhatsApp todavía no está disponible.",
       "problem_rate_limited": "Demasiados códigos. Espera unos minutos e inténtalo de nuevo.",
@@ -2526,8 +2523,7 @@
       "keep_tab": "La subida sigue si cierras este panel. No cierres la pestaña.",
       "review_count_one": "Revisar {{count}} documento",
       "review_count_other": "Revisar {{count}} documentos",
-      "whatsapp_way": "Envíalos por WhatsApp",
-      "whatsapp_way_help": "Desde un número vinculado al negocio."
+      "whatsapp_way": "Envíalos por WhatsApp"
     },
     "naming": {
       "title": "¿Cómo se llama tu negocio?",
