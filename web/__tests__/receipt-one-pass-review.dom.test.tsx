@@ -556,6 +556,41 @@ describe("the receipt dossier on an open draft", () => {
         assert.ok(page.host.querySelector('[data-testid="business-record-review"], [data-testid="row-save-failed"], [data-testid="receipt-load-error"]') === null, "no failure line");
       } finally { await toasts.close(); await page.close(); }
     });
+
+    test(`a deleted answer to Guardar that lands after the person left the record leaves them where they went (${how})`, async () => {
+      let deleted = false;
+      let lists = 0;
+      let answer = () => undefined as void;
+      const answered = new Promise<void>((resolve) => { answer = resolve; });
+      const page = await setup("fiscal", undefined, (fixture) => ({
+        dossier: async (draft) => {
+          if (deleted && how === "purged") throw Object.assign(new Error("gone"), { status: 404, code: "business_record_not_found" });
+          const dossier = await fixture.dossier(draft);
+          return deleted ? { ...dossier, version: dossier.version + 1, deleted: deletion } : dossier;
+        },
+        receiptPage: async (...args) => { lists += 1; return fixture.receiptPage!(...args); },
+        reviewDraft: async () => {
+          await answered;
+          deleted = true;
+          throw Object.assign(new Error("deleted"), how === "purged" ? { status: 404, code: "business_record_not_found" } : { status: 409, code: "stale_version" });
+        },
+      }));
+      const toasts = await toastsOf(page);
+      try {
+        await page.openRow("counterparty");
+        await fill(page, '[data-testid="edit-counterparty"] input', "Ferretería Norte");
+        await page.check("counterparty");
+        await page.act(async () => page.api().openPanel({ kind: "transactions" }));
+        const dialog = document.querySelector('[role="alertdialog"]');
+        if (dialog) await page.act(async () => button(dialog, "Descartar cambios").click());
+        await page.wait(() => page.api().panel.kind === "transactions" && !page.host.querySelector('[data-testid="business-record-review"]'));
+        const listsBefore = lists;
+        await page.act(async () => answer());
+        await page.wait(() => lists > listsBefore);
+        assert.deepEqual(page.api().panel, { kind: "transactions" }, "the person stays where they went");
+        assert.deepEqual(toasts.seen(), [], "no notice about a record they left");
+      } finally { await toasts.close(); await page.close(); }
+    });
   }
 
   for (const refusal of [{ status: 403, code: "permission_denied" }, { status: 404, code: "business_unavailable" }]) {

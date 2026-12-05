@@ -546,6 +546,43 @@ describe("a record someone else deleted while it was open", () => {
     });
   }
 
+  const stayedWhereTheyWent = (page: Page, where: unknown) => {
+    assert.deepEqual(opened(page.panel()), where, "the person stays where they went");
+    assert.deepEqual(page.toasts(), [], "no notice about a record they left");
+    assert.equal(page.badge(), "2", "the list still dropped the row");
+    assert.ok(page.host.querySelector('[data-testid="accept-failed"]') === null, "no failed-accept line");
+  };
+
+  for (const how of ["eliminados", "purged"] as const) {
+    test(`a deleted answer to Aceptar that lands after the person opened another record leaves them there (${how})`, async () => {
+      const page = await mount({ hold: "approval" });
+      try {
+        await page.open("rcpt-uno");
+        page.remove("draft-rcpt-uno", how);
+        await page.click("Aceptar", () => page.approvals.length === 1);
+        await page.open("rcpt-dos");
+        assert.equal(page.badge(), "3", "nothing dropped the row yet");
+        await page.release();
+        await page.settle(() => page.badge() === "2");
+        stayedWhereTheyWent(page, { kind: "receipt", receiptId: "rcpt-dos" });
+      } finally { await page.act(async () => page.root.unmount()); }
+    });
+
+    test(`a deleted answer to Aceptar y siguiente that lands after the person left the next record leaves them there (${how})`, async () => {
+      const page = await mount({ hold: "approval" });
+      try {
+        await page.open("rcpt-uno");
+        page.remove("draft-rcpt-uno", how);
+        await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+        await page.open("rcpt-tres");
+        assert.equal(page.badge(), "3", "nothing dropped the row yet");
+        await page.release();
+        await page.settle(() => page.badge() === "2");
+        stayedWhereTheyWent(page, { kind: "receipt", receiptId: "rcpt-tres" });
+      } finally { await page.act(async () => page.root.unmount()); }
+    });
+  }
+
   test("a real version conflict on Aceptar keeps today's line and the record", async () => {
     const page = await mount({ refuse: { status: 409, code: "stale_version" } });
     try {
