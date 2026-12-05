@@ -55,8 +55,10 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
   const BusinessSidebarNav = (await import("@/components/business-app/BusinessSidebarNav")).default;
   const { setChosenGrant } = await import("@/lib/business-grant");
   const { clearBackgroundAccepts } = await import("@/components/business-app/dossier/background-accepts");
+  const { clearToasts, useToasts } = await import("@/components/business-app/foundation/toasts");
   setChosenGrant(null);
   clearBackgroundAccepts();
+  clearToasts();
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
 
@@ -141,8 +143,10 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
 
   let api: ReturnType<typeof useBusiness> | null = null;
   const shell = { currentView: "workspace" as const, conversationId: null, isBelowTablet: false, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined };
+  let toasts: string[] = [];
   function Probe() {
     api = useBusiness();
+    toasts = useToasts().map((toast) => toast.text);
     return (
       <div>
         <div data-testid="sidebar"><BusinessSidebarNav shell={shell} /></div>
@@ -190,6 +194,7 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
   };
   return {
     act, root, host, settle, open, click, button, badge, heading, approvals,
+    toasts: () => toasts,
     pageReads: () => pageReads,
     bandejaReads: () => bandejaReads,
     receiptReads: () => receiptReads,
@@ -392,6 +397,20 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     assert.ok(acceptFailed(page) === null, "the record's own dossier says where it stands");
     await page.act(async () => page.root.unmount());
   });
+
+  for (const refuse of [{ status: 404, code: "business_record_not_found" }, { status: 409, code: "business_record_deleted" }]) {
+    test(`an approval of a record someone else deleted (${refuse.status} ${refuse.code}) closes onto the list with the gone notice and no failure line`, async () => {
+      const page = await mount({ refuse, hold: "approval" });
+      await page.open("rcpt-uno");
+      await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+      await page.release();
+      await page.settle(() => page.panel().kind === "inbox");
+      assert.deepEqual(page.panel(), { kind: "inbox" });
+      assert.deepEqual(page.toasts(), ["Ese recibo ya no está"]);
+      assert.ok(acceptFailed(page) === null, "a deleted record has no approval to go back to");
+      await page.act(async () => page.root.unmount());
+    });
+  }
 
   test("an approval whose outcome is unknown says so on the next record", async () => {
     const page = await mount({ refuse: { status: 503, code: "unavailable" } });

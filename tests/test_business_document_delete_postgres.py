@@ -889,3 +889,58 @@ def test_eliminados_pagination_keeps_the_fifty_first_document_reachable(actions)
     assert _act(client, document_ids[0], "restore").status_code == 200
     assert service.dossier(context, document_ids[0]).review_state == "open"
     assert not service.captures_page(context, view="eliminados", limit=50)["has_more"]
+
+
+@pytest.mark.parametrize("write", ["approve", "review"])
+def test_write_at_an_old_version_says_deleted_only_while_the_draft_is_deleted(
+    actions, write, faker
+):
+    from argus.domain.business.contracts.actions import ReviewDraft
+    from argus.domain.business.contracts.facts import BusinessFactPatch
+
+    service, context, receipt, draft, _ = _ready(actions)
+    client = _client(service, context)
+    seen = service.dossier(context, UUID(str(draft))).version
+
+    def send():
+        headers = {"Idempotency-Key": str(uuid4())}
+        if write == "approve":
+            answer = client.post(
+                f"/api/v1/business/drafts/{draft}/approve",
+                json={
+                    "action": "record_expense",
+                    "version": seen,
+                    "accept_gaps": list(seen_gaps(service, context, draft)),
+                },
+                headers=headers,
+            )
+        else:
+            answer = client.patch(
+                f"/api/v1/business/drafts/{draft}/review",
+                json={
+                    "version": seen,
+                    "facts": {"counterparty": {"state": "known", "value": faker.company()}},
+                },
+                headers=headers,
+            )
+        return answer.status_code, answer.json()["code"]
+
+    changed = service.review(
+        context,
+        draft,
+        ReviewDraft(
+            version=seen,
+            facts=BusinessFactPatch.model_validate(
+                {"counterparty": {"state": "known", "value": faker.company()}}
+            ),
+        ),
+        str(uuid4()),
+    )
+    assert changed.outcome == "applied", changed
+    assert send() == (409, "stale_version")
+
+    assert _act(client, receipt, "delete").status_code == 200
+    assert send() == (409, "business_record_deleted")
+
+    assert _act(client, draft, "restore").status_code == 200
+    assert send() == (409, "stale_version")
