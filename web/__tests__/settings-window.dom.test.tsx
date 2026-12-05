@@ -44,6 +44,7 @@ async function mount(content: (anchor: HTMLButtonElement) => ReactNode) {
   cleanups.push(() => act(async () => root.unmount()));
   return { act, anchor };
 }
+const profileAnswer = (whatsapp_settings: boolean) => Response.json({ user: { id: "settings-owner", display_name: "Test owner", email: "owner@example.test", language: "es-419" }, account_kind: "registered", whatsapp_settings });
 const button = (text: string) => [...document.body.querySelectorAll("button")].find((item) => item.textContent?.trim() === text);
 const dialogs = () => document.body.querySelectorAll('[role="dialog"][aria-modal="true"]');
 
@@ -87,6 +88,30 @@ test("the feedback form is a centered dialog on desktop", async () => {
   assert.ok(dialog.querySelector("h2")?.textContent);
 });
 
+for (const available of [true, false]) {
+  test(`Ajustes ${available ? "lists WhatsApp on its first render" : "lists no WhatsApp"} when the profile says ${available}, with no link request`, async () => {
+    const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
+    const answerProfile = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      asked.push(path);
+      return path.endsWith("/me") ? profileAnswer(available) : answerProfile(input, init);
+    }) as typeof fetch;
+    cleanups.push(async () => { globalThis.fetch = answerProfile; });
+    const { act } = await mount((opener) => <ProfileMenu isOpen onClose={() => {}} onLogout={() => {}} anchorRef={{ current: opener }} />);
+    await act(async () => { await Promise.resolve(); });
+    const settings = button("Ajustes")!;
+    const { flushSync } = await import("react-dom");
+    flushSync(() => settings.click());
+    assert.equal(dialogs().length, 1);
+    assert.equal(button("WhatsApp") !== undefined, available, "the first render of Ajustes already has the answer");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    assert.equal(button("WhatsApp") !== undefined, available);
+    assert.deepEqual(asked.filter((path) => path.includes("/whatsapp/")), []);
+  });
+}
+
 test("the bell's held files open Ajustes on WhatsApp, straight on Archivos sin negocio, and back leads to WhatsApp", async () => {
   const { useState } = await import("react");
   const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
@@ -96,6 +121,7 @@ test("the bell's held files open Ajustes on WhatsApp, straight on Archivos sin n
     const path = new URL(String(input), "http://localhost").pathname;
     const held = (id: string) => ({ id, reason: "no_buyer_rnc", reading: false, media_type: "image/jpeg", held_at: new Date().toISOString(), expires_at: new Date(Date.now() + 7 * 86400000).toISOString(), preview_url: `/api/v1/whatsapp/held-files/${id}/preview` });
     if (path.endsWith("/whatsapp/held-files")) return Response.json({ files: [held("first"), held("second")], receiving_businesses: [] });
+    if (path.endsWith("/me")) return profileAnswer(true);
     if (path.endsWith("/whatsapp/link")) return Response.json({ ...whatsappDisclosure["es-419"], linked: true, last4: "4821", linked_at: null, reply_language: null, receiving_businesses: [], held_count: 2 });
     return answerProfile(input, init);
   }) as typeof fetch;
@@ -139,6 +165,7 @@ test("on a phone the bell's held files open over the Ajustes list, and back retu
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     if (path.endsWith("/whatsapp/held-files")) return Response.json({ files: [{ id: "only", reason: "no_match", reading: false, media_type: "application/pdf", held_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86400000).toISOString(), preview_url: "/api/v1/whatsapp/held-files/only/preview" }], receiving_businesses: [] });
+    if (path.endsWith("/me")) return profileAnswer(true);
     if (path.endsWith("/whatsapp/link")) return Response.json({ ...whatsappDisclosure["es-419"], linked: true, last4: "4821", linked_at: null, reply_language: null, receiving_businesses: [], held_count: 1 });
     return answerProfile(input, init);
   }) as typeof fetch;
@@ -160,14 +187,15 @@ test("on a phone the bell's held files open over the Ajustes list, and back retu
   assert.equal(document.querySelector('[data-testid="settings-pane-whatsapp"] header h2')?.textContent, "WhatsApp");
 });
 
-test("opened from the bell, Ajustes stops listing WhatsApp once its link check fails", async () => {
+test("opened from the bell, Ajustes stops listing WhatsApp once the profile says it is not available", async () => {
   const { useState } = await import("react");
   const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
   const answerProfile = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     if (path.endsWith("/whatsapp/held-files")) return new Promise<Response>(() => {});
-    if (path.endsWith("/whatsapp/link")) return Response.json({ code: "internal_error" }, { status: 500 });
+    if (path.endsWith("/whatsapp/link")) return new Promise<Response>(() => {});
+    if (path.endsWith("/me")) return profileAnswer(false);
     return answerProfile(input, init);
   }) as typeof fetch;
   cleanups.push(async () => { globalThis.fetch = answerProfile; });
@@ -181,8 +209,31 @@ test("opened from the bell, Ajustes stops listing WhatsApp once its link check f
   await act(async () => ask());
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   assert.equal(dialogs().length, 1);
-  assert.ok(button("WhatsApp") === undefined, "the link check answered, and it lists no WhatsApp");
+  assert.ok(button("WhatsApp") === undefined, "the profile answered, and it lists no WhatsApp");
   assert.equal(button("Apariencia")!.getAttribute("aria-current"), "page");
+});
+
+test("opened from the bell, Ajustes keeps WhatsApp listed while the profile cannot be read", async () => {
+  const { useState } = await import("react");
+  const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
+  const answerProfile = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path.includes("/whatsapp/")) return new Promise<Response>(() => {});
+    if (path.endsWith("/me")) return Response.json({ code: "internal_error" }, { status: 500 });
+    return answerProfile(input, init);
+  }) as typeof fetch;
+  cleanups.push(async () => { globalThis.fetch = answerProfile; });
+  let ask = () => {};
+  function FromTheBell({ opener }: { opener: HTMLButtonElement }) {
+    const [request, setRequest] = useState(0);
+    ask = () => setRequest((value) => value + 1);
+    return <ProfileMenu isOpen={false} heldFilesRequest={request} onClose={() => {}} onLogout={() => {}} anchorRef={{ current: opener }} />;
+  }
+  const { act } = await mount((opener) => <FromTheBell opener={opener} />);
+  await act(async () => ask());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.equal(button("WhatsApp")!.getAttribute("aria-current"), "page");
 });
 
 test("opened from the bell, back before the list loads keeps the server's held count", async () => {
@@ -194,6 +245,7 @@ test("opened from the bell, back before the list loads keeps the server's held c
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     if (path.endsWith("/whatsapp/held-files")) return new Promise<Response>(() => {});
+    if (path.endsWith("/me")) return profileAnswer(true);
     if (path.endsWith("/whatsapp/link")) return linkAnswers ? Response.json({ ...whatsappDisclosure["es-419"], linked: true, last4: "4821", linked_at: null, reply_language: null, receiving_businesses: [], held_count: 2 }) : new Promise<Response>(() => {});
     return answerProfile(input, init);
   }) as typeof fetch;

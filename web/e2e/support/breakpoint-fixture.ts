@@ -27,6 +27,7 @@ export async function installBreakpointFixture(
     consent?: "accepted" | "required";
     /** Whether the account ever saved its language. Default true; false leaves the row default. */
     languageChosen?: boolean;
+    whatsappSettings?: boolean;
   } = {},
 ): Promise<void> {
   const language = options.language ?? "en";
@@ -81,6 +82,7 @@ export async function installBreakpointFixture(
           can_submit_feedback: true,
         },
         public_account_access_enabled: false,
+        whatsapp_settings: options.whatsappSettings ?? false,
         /* No guide card dismissed yet, so every Business guide shows. */
         dismissed_guide_cards: [],
       });

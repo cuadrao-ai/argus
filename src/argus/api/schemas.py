@@ -214,6 +214,9 @@ class UserResponse(BaseModel):
         default=None,
         description="The Business guide cards this person dismissed; null when they could not be read.",
     )
+    whatsapp_settings: bool = Field(
+        description="Whether Ajustes lists WhatsApp for this person: receiving is on and they have a linked number, a held file waiting, or `prepare` in a Business.",
+    )
 
 
 class ProfilePatch(BaseModel):

@@ -41,7 +41,7 @@ try {
       if (url.origin === new URL(baseURL).origin) return route.continue();
       unexpected.push(url.origin); return route.abort();
     });
-    await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
+    await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true, whatsappSettings: true });
     const source = createFixtureBusinessDataSource({ chatAvailable: false });
     await page.route("**/api/v1/business/**", async route => {
       const url = new URL(route.request().url());

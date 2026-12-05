@@ -827,11 +827,12 @@ phone number here. The link belongs to the person, not to one Business, so the
 panel is the same whichever Business is selected.
 
 - `SETTINGS_WINDOW_ORDER` lists WhatsApp after Barra lateral. Ajustes shows it
-  only to a registered account, and only when `GET /whatsapp/link` answers.
-- The server answers when WhatsApp receiving is on and the person has a linked
-  number, a held file, or `prepare` in at least one Business. Otherwise it
-  answers 404 and Ajustes lists no WhatsApp section. A 404 while the panel is
-  open closes the panel, with no error.
+  only when the profile (`GET /me`) says `whatsapp_settings: true`, so the
+  section is listed when the window opens.
+- The server says true when WhatsApp receiving is on and the person has a linked
+  number, a held file, or `prepare` in at least one Business. Otherwise
+  Ajustes lists no WhatsApp section and `GET /whatsapp/link` answers 404. A 404
+  while the panel is open closes the panel, with no error.
 - The setup step "Conecta WhatsApp" (`business.home_setup.steps.whatsapp.title`)
   opens the same panel in place of the setup dossier.
 - Agregar documentos has a WhatsApp row in "También puedes enviarlos" only

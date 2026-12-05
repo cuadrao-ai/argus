@@ -2605,7 +2605,11 @@ The following guest authentication operations were removed in #2170.
 
 `GET /api/v1/me` returns the registered profile, `account_kind: "registered"`,
 `capabilities`, the `public_account_access_enabled` presentation permission
-and the person's dismissed Business guide cards. It also returns nullable `apple_identity: {"subject": "..."}`
+and the person's dismissed Business guide cards. Its boolean `whatsapp_settings`
+says whether Ajustes lists WhatsApp for this person. It is true when WhatsApp
+receiving is on and the person has `prepare` in a Business, a linked number or a
+held file waiting. `GET /api/v1/whatsapp/link` answers 404 exactly when it is
+false. It also returns nullable `apple_identity: {"subject": "..."}`
 beside `user`. For registered owners it derives from the shared `auth.identities`
 reader. A successful read without an Apple identity returns null; unavailable,
 malformed or conflicting identity data returns `503 apple_identity_unavailable`.
