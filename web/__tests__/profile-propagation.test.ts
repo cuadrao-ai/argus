@@ -88,6 +88,7 @@ const account = (overrides: Partial<ApiUser> = {}): UserResponse => ({
     can_submit_feedback: true,
   },
   public_account_access_enabled: false,
+  whatsapp_settings: false,
 });
 
 describe("a saved profile reaches the greeting", () => {
