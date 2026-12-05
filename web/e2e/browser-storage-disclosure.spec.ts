@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { disclosedCookieConcept } from "../lib/browser-cookies";
 import { STORAGE_REGISTRY } from "../lib/browser-storage";
-import { installMobileShellFixture } from "./support/mobile-shell-fixture";
+import { installBreakpointFixture } from "./support/breakpoint-fixture";
 
 /**
  * Observation backstop for the storage chokepoint.
@@ -50,12 +50,12 @@ test("every key a real session keeps is a disclosed key", async ({ page }) => {
     };
   });
 
-  // Surfaces that persist anything: the chat shell, theme boot, language
+  // Surfaces that persist anything: the Business workspace, theme boot, language
   // detection, and a return trip so restored preferences are written. The
   // legal pages redirect to the published site, so they are not on this
-  // journey. The shell fixture stands in for the session that writes them.
-  await installMobileShellFixture(page);
-  for (const path of ["/chat", "/auth/forgot-password", "/chat"]) {
+  // journey. The workspace fixture stands in for the session that writes them.
+  await installBreakpointFixture(page);
+  for (const path of ["/biz", "/auth/forgot-password", "/biz"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
   }

@@ -7,7 +7,7 @@ import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { Plus } from "lucide-react";
 import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/ChatWorkspace";
-import ChatCommandPalette from "@/components/sidebar/ChatCommandPalette";
+import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
 import { useBusinessSearch } from "@/components/business-app/useBusinessSearch";
 import type { BusinessActions } from "@/components/business-app/business-actions";
@@ -49,7 +49,7 @@ async function mount(overrides: Overrides = {}) {
     return (
       <ChatWorkspaceProvider value={workspace}>
         <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Buscar</button>
-        {open ? <ChatCommandPalette onClose={() => setOpen(false)} onOpenConversation={() => undefined} activeConversationId={null} /> : null}
+        {open ? <BusinessSearchPalette onClose={() => setOpen(false)} initialQuery="" search={workspace.search!} /> : null}
       </ChatWorkspaceProvider>
     );
   }

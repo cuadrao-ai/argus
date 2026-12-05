@@ -5,7 +5,6 @@ import { createRoot } from "react-dom/client";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import FullscreenLoading, { FullscreenLoadingBoundary } from "../components/FullscreenLoading";
-import ConversationRetrievalState, { ConversationRetrievalAnnouncement, InitialConversationRetrievalState } from "../components/chat/ConversationRetrievalState";
 import { LoadingRows } from "../components/business-app/business-ui";
 import en from "../public/locales/en/common.json";
 import es from "../public/locales/es-419/common.json";
@@ -32,7 +31,7 @@ async function mount(node: ReactNode, language = "es-419") {
 
 describe("Business loading presentation", () => {
   test("a completed fast load never displays or announces a loading indicator", async () => {
-    const view = await mount(<InitialConversationRetrievalState business />);
+    const view = await mount(<FullscreenLoading />);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
     expect(view.host.textContent).toBe("");
     expect(view.host.querySelector('[role="status"]') === null).toBe(true);
@@ -43,7 +42,7 @@ describe("Business loading presentation", () => {
   });
 
   test("a slow full-page load shows the logo and one hidden Spanish announcement", async () => {
-    const view = await mount(<InitialConversationRetrievalState business />);
+    const view = await mount(<FullscreenLoading />);
     expect(view.host.textContent).toBe("");
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)); });
     expect(view.host.querySelector("p") === null).toBe(true);
@@ -58,36 +57,20 @@ describe("Business loading presentation", () => {
   });
 
   test("a new loading episode starts with a fresh delay", async () => {
-    const first = await mount(<InitialConversationRetrievalState business />);
+    const first = await mount(<FullscreenLoading />);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)); });
     expect(first.host.querySelector("img")).not.toBeNull();
     await first.close();
-    const next = await mount(<InitialConversationRetrievalState business />);
+    const next = await mount(<FullscreenLoading />);
     expect(next.host.textContent).toBe("");
     await next.close();
   });
 
   test("English full-page loading keeps the existing common label", async () => {
-    const view = await mount(<InitialConversationRetrievalState />, "en");
+    const view = await mount(<FullscreenLoading />, "en");
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 320)); });
     expect(view.host.querySelector('[role="status"]')?.textContent).toBe(en.common.loading);
     await view.close();
-  });
-
-  test("cold conversation loading uses the same Spanish presentation", async () => {
-    const view = await mount(<><ConversationRetrievalAnnouncement business /><ConversationRetrievalState business state="loading" /></>);
-    expect(view.host.querySelector("p")?.textContent).toBe("Cuadrando…");
-    expect(view.host.querySelector('[role="status"]')?.textContent).toBe("Cargando Cuadrao");
-    await view.close();
-  });
-
-  test("English and personal conversation labels retain their canonical copy", async () => {
-    const english = await mount(<><ConversationRetrievalAnnouncement business /><ConversationRetrievalState business state="loading" /></>, "en");
-    expect(english.host.querySelector("p")?.textContent).toBe(en.chat.opening_conversation);
-    await english.close();
-    const personal = await mount(<><ConversationRetrievalAnnouncement /><ConversationRetrievalState state="loading" /></>);
-    expect(personal.host.querySelector("p")?.textContent).toBe(es.chat.opening_conversation);
-    await personal.close();
   });
 
   for (const layout of ["rows", "overview"] as const) {

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import datetime, timezone
-from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -84,28 +83,20 @@ def _start_space(person: str) -> str:
 
 
 def _create(client: TestClient, person: str, title: str, surface: str | None = None):
-    body: dict[str, Any] = {"title": title}
-    if surface is not None:
-        body["surface"] = surface
-    created = client.post("/api/v1/conversations", json=body, headers=_as(person))
-    assert created.status_code == 200, created.text
-    conversation_id = created.json()["conversation"]["id"]
+    from argus.api.schemas import Conversation
+
+    conversation_id = api_state.store.new_id()
+    api_state.store.conversations[conversation_id] = Conversation(
+        id=conversation_id, surface=surface or "business", title=title, created_at=NOW, updated_at=NOW
+    )
+    api_state.store.conversation_owners[conversation_id] = person
+    api_state.store.conversation_spaces[conversation_id] = business_access().spaces_for(person)[0].space_id
     seed_message(
         conversation_id=conversation_id,
         role="user",
         content=f"{title} question",
     )
     return conversation_id
-
-
-def _listed(client: TestClient, person: str, path: str, **params: str) -> list[str]:
-    response = client.get(path, params=params or None, headers=_as(person))
-    assert response.status_code == 200, response.text
-    return sorted(
-        item.get("conversation_id") or item["id"]
-        for item in response.json()["items"]
-        if item.get("type", "chat") in {"chat", "conversation"}
-    )
 
 
 def _personal_record() -> str:
@@ -122,15 +113,6 @@ def _personal_record() -> str:
     api_state.store.conversation_owners[item.id] = ALICE
     api_state.store.messages[item.id] = []
     return item.id
-
-
-@pytest.mark.parametrize("path", ["/conversations", "/history"])
-def test_business_is_the_default_and_personal_rows_stay_hidden(client, path):
-    _start_space(ALICE)
-    personal = _personal_record()
-    business = _create(client, ALICE, "Shop ledger", surface="business")
-    assert _listed(client, ALICE, "/api/v1" + path) == [business]
-    assert personal in api_state.store.conversations
 
 
 @pytest.mark.parametrize(
@@ -176,56 +158,6 @@ def test_personal_id_cannot_bypass_retirement(client, method, suffix, body):
     assert api_state.store.conversations[personal].deleted_at is None
 
 
-def test_default_creation_and_deletion_are_business_only(client):
-    _start_space(ALICE)
-    personal = _personal_record()
-    business = _create(client, ALICE, "Shop ledger")
-    assert api_state.store.conversations[business].surface == "business"
-    response = client.delete("/api/v1/conversations", headers=_as(ALICE))
-    assert response.json() == {"success": True, "deleted_count": 1}
-    assert api_state.store.conversations[personal].deleted_at is None
-
-
-def test_another_person_cannot_read_business_conversations(client):
-    _start_space(ALICE)
-    _start_space(BOB)
-    business = _create(client, ALICE, "Shop ledger", surface="business")
-    for path in ("/conversations", "/history"):
-        assert _listed(client, BOB, "/api/v1" + path) == []
-    assert (
-        client.get(
-            f"/api/v1/conversations/{business}/messages", headers=_as(BOB)
-        ).status_code
-        == 404
-    )
-
-
-def test_business_surface_needs_started_space(client):
-    calls = (
-        ("POST", "/conversations", {}),
-        ("GET", "/conversations", None),
-        ("GET", "/history", None),
-        ("DELETE", "/conversations", None),
-    )
-    for method, path, body in calls:
-        response = client.request(method, "/api/v1" + path, json=body, headers=_as(ALICE))
-        assert response.status_code == 404
-        assert response.json()["code"] == "business_space_missing"
-
-
-def test_business_transcript_and_updates_keep_surface(client):
-    _start_space(ALICE)
-    business = _create(client, ALICE, "Shop ledger", surface="business")
-    messages = client.get(
-        f"/api/v1/conversations/{business}/messages", headers=_as(ALICE)
-    )
-    assert messages.json()["surface"] == "business"
-    patched = client.patch(
-        f"/api/v1/conversations/{business}", json={"pinned": True}, headers=_as(ALICE)
-    )
-    assert patched.json()["conversation"]["surface"] == "business"
-
-
 @pytest.mark.parametrize(
     "suffix",
     [
@@ -242,25 +174,3 @@ def test_retired_artifact_actions_stay_closed_for_business(client, suffix):
         f"/api/v1/conversations/{business}{suffix}", json={}, headers=_as(ALICE)
     )
     assert response.status_code == 404
-
-
-def test_demotion_removes_chat_access_even_without_a_selected_grant(client):
-    from argus.domain.business.roles import BusinessRole
-
-    space = _start_space(ALICE)
-    conversation = _create(client, ALICE, "Compras", surface="business")
-    access = business_access()
-    access.confirm(BOB, "bob@example.test")
-    _, listing = access.give(space, ALICE, "bob@example.test", BusinessRole.OWNER)
-    access.accept_invite(BOB, space, listing.invites[0].id)
-    creator_grant = access.spaces_for(ALICE)[0].grant_id
-    access.change_role(space, BOB, creator_grant, BusinessRole.EDITOR)
-    for path in (
-        "/conversations?surface=business",
-        f"/conversations/{conversation}/activity",
-    ):
-        response = client.get(f"/api/v1{path}", headers=_as(ALICE))
-        assert (response.status_code, response.json().get("code")) == (
-            403,
-            "business_permission_denied",
-        )

@@ -47,7 +47,7 @@ async function mount(content: ReactNode, business = true) {
 const button = (text: string) => [...document.body.querySelectorAll("button")].find((item) => item.textContent?.trim() === text);
 
 for (const business of [true, false]) {
-  test(`${business ? "Business hides" : "Personal preserves"} country, legacy legal, and archived chats; neither offers retired Usage`, async () => {
+  test(`${business ? "Business hides" : "Personal preserves"} country settings; neither offers retired chat or Usage controls`, async () => {
     const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
     const anchor = document.createElement("button");
     document.body.appendChild(anchor);
@@ -65,9 +65,9 @@ for (const business of [true, false]) {
     }
     await act(async () => button("Ajustes")!.click());
     assert.equal(Boolean(button("País y moneda")), !business);
-    assert.equal(Boolean(button("Chats archivados")), !business);
+    assert.equal(Boolean(button("Chats archivados")), false);
     assert.ok(button("Uso") === undefined);
-    assert.equal(Boolean(button("Borrados recientemente")), !business, "Business keeps no deleted chats");
+    assert.equal(Boolean(button("Borrados recientemente")), false);
     assert.ok(button("Eliminar todas las conversaciones") === undefined);
     // Seguridad and Eliminar cuenta live in Cuenta, the last section (#1495).
     assert.ok(button("Cuenta"));

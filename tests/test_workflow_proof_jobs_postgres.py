@@ -20,8 +20,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from argus.api.conversation_activity import source_from_row
-from argus.domain.conversation_activity import project_conversation_activity
 
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
@@ -66,34 +64,6 @@ def _seed_conversation(connection, *, user_id: str) -> str:
     return conversation_id
 
 
-def _job_sources(connection, *, user_id: str, conversation_id: str) -> list[dict]:
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "select sources from public.read_conversation_activity_sources(%s, %s)",
-            (user_id, [conversation_id]),
-        )
-        row = cursor.fetchone()
-    assert row is not None
-    return [source for source in row[0] if source["source_kind"] == "backtest_job"]
-
-
-def _trimmed_fraction_width(occurred_at: object) -> int:
-    """How many fractional-second digits Postgres actually serialized."""
-
-    fraction = re.search(r"\.(\d+)", str(occurred_at))
-    assert fraction is not None, occurred_at
-    return len(fraction.group(1))
-
-
-def _projected_operation(conversation_id: str, sources: list[dict]) -> str:
-    activity = project_conversation_activity(
-        conversation_id=conversation_id,
-        sources=[source_from_row(source) for source in sources],
-        read_state=None,
-    )
-    return activity.operation.status
-
-
 def _job_row(connection, job_id: str) -> tuple:
     with connection.cursor() as cursor:
         cursor.execute(
@@ -129,7 +99,7 @@ def test_seeded_proof_job_never_reads_as_conversation_activity() -> None:
         try:
             # The legacy principal owned a conversation; a proof job written
             # under this contract cannot land in it or in any other.
-            conversation_id = _seed_conversation(connection, user_id=user_id)
+            _seed_conversation(connection, user_id=user_id)
             row = gateway.create_proof_job(user_id=user_id, nonce="proof-nonce")
             assert row["operation_scope"] == PROOF_OPERATION_SCOPE
             assert row["conversation_id"] is None
@@ -147,15 +117,11 @@ def test_seeded_proof_job_never_reads_as_conversation_activity() -> None:
                 None,
             )
 
-            assert (
-                _job_sources(connection, user_id=user_id, conversation_id=conversation_id)
-                == []
-            )
         finally:
             _delete_identity(connection, user_id)
 
 
-def test_legacy_proof_row_projects_checking_until_reclassified() -> None:
+def test_legacy_proof_row_is_reclassified_once() -> None:
     from workflows.proof import (
         PROOF_KIND,
         PROOF_OPERATION_SCOPE,
@@ -201,14 +167,7 @@ def test_legacy_proof_row_projects_checking_until_reclassified() -> None:
                     ),
                 )
 
-            before = _job_sources(
-                connection, user_id=user_id, conversation_id=conversation_id
-            )
-            assert [
-                (source["status"], source["result_hydrateable"]) for source in before
-            ] == [("succeeded", False)]
-            assert _trimmed_fraction_width(before[0]["occurred_at"]) == 5
-            assert _projected_operation(conversation_id, before) == "checking"
+            assert _job_row(connection, job_id) == ("succeeded", "chat.run_backtest", conversation_id)
 
             with connection.cursor() as cursor:
                 cursor.execute(_reclassification_statement())
@@ -222,11 +181,6 @@ def test_legacy_proof_row_projects_checking_until_reclassified() -> None:
                 PROOF_OPERATION_SCOPE,
                 None,
             )
-            after = _job_sources(
-                connection, user_id=user_id, conversation_id=conversation_id
-            )
-            assert after == []
-            assert _projected_operation(conversation_id, after) == "idle"
         finally:
             _delete_identity(connection, user_id)
 

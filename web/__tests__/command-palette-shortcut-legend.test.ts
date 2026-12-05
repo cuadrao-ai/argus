@@ -10,7 +10,7 @@ function source(relativePath: string): string {
 
 describe("Omnisearch shortcut legend", () => {
   test("uses the shared keycap and only reveals a footer legend for modifier plus hover", () => {
-    const palette = source("components/sidebar/ChatCommandPalette.tsx");
+    const palette = source("components/sidebar/BusinessSearchPalette.tsx");
     const legend = source("components/sidebar/command-palette/CommandPaletteShortcutLegend.tsx");
 
     expect(legend).toContain("KeyboardShortcutKeycap");
@@ -28,13 +28,7 @@ describe("Omnisearch shortcut legend", () => {
     const overlay = source("components/sidebar/KeyboardShortcutsOverlay.tsx");
 
     expect(en.command_palette.shortcut_legend.go).toBe("Go");
-    expect(en.command_palette.shortcut_legend.rename).toBe("Rename");
-    expect(en.command_palette.shortcut_legend.archive).toBe("Archive");
-    expect(en.command_palette.shortcut_legend.delete).toBe("Delete");
     expect(es.command_palette.shortcut_legend.go).toBe("Abrir");
-    expect(es.command_palette.shortcut_legend.rename).toBe("Renombrar");
-    expect(es.command_palette.shortcut_legend.archive).toBe("Archivar");
-    expect(es.command_palette.shortcut_legend.delete).toBe("Eliminar");
     expect(overlay).not.toContain("command_palette.shortcut_legend");
   });
 });

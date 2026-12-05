@@ -91,27 +91,3 @@ test("the same file picked in two Businesses uploads to each; one Business's cop
   assert.deepEqual(page.uploads.map((upload) => upload.grant), [A, B], "B's copy is uploaded to B");
   assert.deepEqual(page.uploadRows(), ["saved"]);
 });
-
-test("opening the composer in one Business starts it clean without touching another Business's unfinished composer file", async () => {
-  page = await mountIntakeWorkspace([ownSpace, clientSpace], ["ok", "lost"]);
-  await page.choose(B);
-  await page.openComposer();
-  await page.pickFile("adjunto.png");
-  assert.ok(page.composer() === null, "a saved composer file attaches and closes the composer");
-
-  await page.choose(A);
-  await page.openComposer();
-  await page.pickFile("factura.png");
-  assert.deepEqual(page.uploadRows(), ["failed"], "A's composer upload failed");
-  await page.closeComposer();
-
-  await page.choose(B);
-  await page.openComposer();
-  assert.deepEqual(page.uploadRows(), [], "B's composer starts clean");
-  await page.closeComposer();
-
-  await page.choose(A);
-  await page.openComposer();
-  assert.deepEqual(page.uploadRows(), ["failed"], "A's failed composer file still waits for its retry");
-  assert.deepEqual(page.uploads.map((upload) => upload.grant), [B, A]);
-});

@@ -2,8 +2,7 @@
 
 import { Tooltip } from "@/components/ui/Tooltip";
 import { KeyboardShortcutKeycap } from "@/components/keyboard/KeyboardShortcutKeycap";
-import { ConversationActivityIndicator } from "@/components/chat/ConversationActivityIndicator";
-import type { ConversationActivityPresentation } from "@/lib/conversation-activity-state";
+import { ConversationActivityIndicator, type ReceiptActivityPresentation } from "@/components/chat/ConversationActivityIndicator";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -38,8 +37,8 @@ type SidebarNavButtonProps = {
   iconSize?: number;
   /** Business rail row: 44px, Inter 16, the approved green fill when active. */
   variant?: "business";
-  /** Optional aggregate conversation activity rendered over the icon */
-  activityPresentation?: ConversationActivityPresentation;
+  /** Receipt activity rendered over the icon */
+  activityPresentation?: ReceiptActivityPresentation;
 };
 
 /**

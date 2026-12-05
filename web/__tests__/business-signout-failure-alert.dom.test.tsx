@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { afterAll, beforeAll, mock, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import es from "@/public/locales/es-419/common.json";
+
+const id = "00000000-0000-4000-8000-000000002701";
+const router = { replace() {}, push() {}, prefetch() {} };
+const params = new URLSearchParams();
+mock.module("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/biz",
+  useSearchParams: () => params,
+}));
+
+const originalFetch = globalThis.fetch;
+const originalMockAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
+const i18n = createInstance();
+beforeAll(async () => {
+  GlobalRegistrator.register({ url: "http://localhost/biz" });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: es } } });
+});
+afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  if (originalMockAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
+  else process.env.NEXT_PUBLIC_MOCK_AUTH = originalMockAuth;
+  await GlobalRegistrator.unregister();
+});
+
+mock.module("@/lib/supabase-client", () => ({
+  getSupabaseClient: () => ({auth: {
+    getSession: async () => ({data:{session:{user:{id}}},error:null}),
+    onAuthStateChange: () => ({data:{subscription:{unsubscribe() {}}}}),
+  }}),
+}));
+
+test("a failed sign-out tells the returning Business owner what happened", async () => {
+  const { createSessionRecovery } = await import("@/lib/session-recovery");
+  const { SessionRecoveryContext } = await import("@/components/status/session-recovery-context");
+  const { leaveSession, resetLeavingSession } = await import("@/lib/logout-flow");
+  const { BusinessWorkspaceProvider } = await import("@/components/business-app/BusinessWorkspace");
+  const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
+  const { default: BusinessNamingProvider } = await import("@/components/business-app/BusinessNamingProvider");
+  const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+  const { default: Workspace } = await import("@/components/business-app/BusinessWorkspaceView");
+  const recovery = createSessionRecovery({initialOwner:id});
+  const stop = recovery.start();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    const result = await leaveSession({boundary:recovery,currentUserId:id,
+      signOut:async () => ({revocation:"failed"}), clearLocalState:() => assert.fail("cleared"),
+      navigate:() => assert.fail("navigated"),businessBuild:true});
+    assert.equal(result,"failed");
+    assert.equal(recovery.getSnapshot().kind,"same-owner");
+    globalThis.fetch = async input => String(input).endsWith("/me") ? Response.json({
+      user: {id, kind:"registered", language:"es"}, account_kind:"registered"
+    }) : Response.json({}, {status:404});
+    await act(async () => root.render(<I18nextProvider i18n={i18n}>
+      <BusinessConsentTestProvider accepted><SessionRecoveryContext.Provider value={recovery}>
+        <BusinessWorkspaceProvider userId={id} source={createFixtureBusinessDataSource({chatAvailable:false})}>
+          <BusinessNamingProvider><Workspace /></BusinessNamingProvider>
+        </BusinessWorkspaceProvider>
+      </SessionRecoveryContext.Provider></BusinessConsentTestProvider>
+    </I18nextProvider>));
+    assert.ok(host.querySelector('[data-testid="home-overview"]'), "Inicio returned");
+    const alerts=[...host.querySelectorAll('[role="alert"]')].map(node=>node.textContent);
+    assert.ok(alerts.includes(es.settings.logout_error), JSON.stringify(alerts));
+  } finally {
+    stop(); await act(async () => root.unmount()); host.remove();
+    resetLeavingSession(); globalThis.fetch=originalFetch;
+  }
+});

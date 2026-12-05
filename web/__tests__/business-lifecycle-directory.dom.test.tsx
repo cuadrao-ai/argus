@@ -12,9 +12,7 @@ import { liveBusinessDataSource } from "@/components/business-app/business-data"
 let workspaceMounts = 0;
 mock.module("@/components/business-app/BusinessWorkspace", () => ({ BusinessWorkspaceProvider: ({ children }: { children: ReactNode }) => { workspaceMounts += 1; return children; } }));
 mock.module("@/components/business-app/BusinessNamingProvider", () => ({ default: ({ children }: { children: ReactNode }) => children }));
-mock.module("@/components/chat/ChatInterface", () => ({ default: () => <input aria-label="Live workspace" /> }));
-mock.module("@/components/chat/ConversationShellGuard", () => ({ default: () => null }));
-mock.module("@/components/business-app/ConversationUnavailableNotice", () => ({ default: () => null }));
+mock.module("@/components/business-app/BusinessWorkspaceView", () => ({ default: () => <input aria-label="Live workspace" /> }));
 const original = { fetch: globalThis.fetch, auth: process.env.NEXT_PUBLIC_MOCK_AUTH, consent: liveBusinessDataSource.consent };
 const closed = { space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", name: "Colmado Rosa", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", role: "accountant", closed_at: "2026-10-21T17:45:00Z", reopen_until: "2026-11-20T17:45:00Z" };
 beforeAll(() => { GlobalRegistrator.register({ url: "http://localhost/biz" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); process.env.NEXT_PUBLIC_MOCK_AUTH = "true"; });

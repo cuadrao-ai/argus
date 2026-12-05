@@ -10,7 +10,6 @@ any flag state. Needs the local Supabase proof variables and
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Iterator
 from contextlib import suppress
@@ -144,42 +143,6 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
                     gateway.delete_auth_user(user_id)
 
 
-def _ids(rig: Rig, person: Person, path: str, **params: str) -> list[str]:
-    response = rig.client.get(path, params=params, headers=person.headers)
-    assert response.status_code == 200, response.text
-    return sorted(
-        item.get("conversation_id") or item["id"]
-        for item in response.json()["items"]
-        if item.get("type", "chat") in {"chat", "conversation"}
-    )
-
-
-def _previews(rig: Rig, person: Person, surface: str) -> list[str]:
-    response = rig.client.get(
-        "/api/v1/conversations", params={"surface": surface}, headers=person.headers
-    )
-    return sorted(item["preview"]["text"] for item in response.json()["items"])
-
-
-def _reads(rig: Rig, person: Person, surface: str) -> dict[str, list[str]]:
-    return {
-        "recents": _ids(rig, person, "/api/v1/conversations", surface=surface),
-        "history": _ids(rig, person, "/api/v1/history", surface=surface),
-    }
-
-
-def _personal_reads_refused(rig: Rig, person: Person) -> None:
-    for path in ("/api/v1/conversations", "/api/v1/search", "/api/v1/history"):
-        response = rig.client.get(
-            path, params={"surface": "personal", "q": "ledger"}, headers=person.headers
-        )
-        assert response.status_code == 404, response.text
-
-
-def _every_read(ids: list[str]) -> dict[str, list[str]]:
-    return {"recents": sorted(ids), "history": sorted(ids)}
-
-
 def _deleted(conversation_ids: list[str]) -> list[bool]:
     with psycopg.connect(DSN) as connection:
         rows = dict(
@@ -192,121 +155,11 @@ def _deleted(conversation_ids: list[str]) -> list[bool]:
     return [rows[value] for value in conversation_ids]
 
 
-def test_pre_existing_and_business_chats_stay_on_their_own_surface(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    alice = rig.alice
-    created = rig.client.post(
-        "/api/v1/conversations", json={"surface": "business"}, headers=alice.headers
-    )
-    assert created.status_code == 200, created.text
-    with psycopg.connect(DSN) as connection:
-        stored = connection.execute(
-            "select owner_space_id::text from public.conversations where id = %s",
-            (created.json()["conversation"]["id"],),
-        ).fetchone()
-    assert stored == (alice.space_id,)
-    with psycopg.connect(DSN) as connection:
-        connection.execute(
-            "insert into public.messages (conversation_id, user_id, role, content) "
-            "values (%s, %s, 'user', 'How is my supplier ledger doing?')",
-            (created.json()["conversation"]["id"], alice.id),
-        )
-    alice.business.append(created.json()["conversation"]["id"])
-
-    _personal_reads_refused(rig, alice)
-    assert _reads(rig, alice, "business") == _every_read(alice.business)
-    assert _previews(rig, alice, "business") == [
-        "How is my shop ledger doing?",
-        "How is my supplier ledger doing?",
-    ]
-
-
-def test_personal_delete_all_refuses_and_preserves_every_chat(
-    rig: Rig
-) -> None:
-    alice = rig.alice
-
-    cleared = rig.client.delete(
-        "/api/v1/conversations", params={"surface": "personal"}, headers=alice.headers
-    )
-
-    assert cleared.status_code == 404, cleared.text
-    assert _deleted(alice.personal) == [False, False, False]
-    assert _deleted(alice.business) == [False]
-    _personal_reads_refused(rig, alice)
-
-
-def test_business_delete_all_leaves_personal_chats(rig: Rig) -> None:
-    alice = rig.alice
-
-    cleared = rig.client.delete(
-        "/api/v1/conversations", params={"surface": "business"}, headers=alice.headers
-    )
-
-    assert cleared.json() == {"success": True, "deleted_count": 1}
-    assert _deleted(alice.business) == [True]
-    assert _deleted(alice.personal) == [False, False, False]
-    _personal_reads_refused(rig, alice)
-
-
-def test_another_owner_sees_nothing(rig: Rig) -> None:
-    empty = _every_read([])
-    _personal_reads_refused(rig, rig.bob)
-    assert _reads(rig, rig.bob, "business") == empty
-    cleared = rig.client.delete("/api/v1/conversations", headers=rig.bob.headers)
-    assert cleared.json()["deleted_count"] == 0
-    assert _deleted(rig.alice.personal + rig.alice.business) == [False] * 4
-
-
-def test_artifact_routes_answer_404_for_a_business_conversation(rig: Rig) -> None:
-    alice = rig.alice
-    business = alice.business[0]
-    personal = alice.personal[0]
-
-    def decision(conversation_id: str) -> tuple[int, str]:
-        response = rig.client.post(
-            f"/api/v1/conversations/{conversation_id}/messages/"
-            "00000000-0000-4000-8000-000000000001/decision",
-            json={"decision_state": "watching"},
-            headers=alice.headers,
-        )
-        return response.status_code, response.json()["detail"]
-
-    assert decision(business) == (404, "Conversation not found.")
-    assert decision(personal) == (404, "Conversation not found.")
-
-
-def test_a_run_in_a_business_chat_stays_on_the_business_surface(rig: Rig) -> None:
-    alice = rig.alice
-    with psycopg.connect(DSN) as connection:
-        row = connection.execute(
-            """
-            insert into public.backtest_runs (
-                user_id, conversation_id, status, asset_class, symbols,
-                allocation_method, benchmark_symbol, config_snapshot, metrics,
-                conversation_result_card
-            )
-            values (
-                %s, %s, 'completed', 'equity', array['NVDA'], 'equal_weight', 'SPY',
-                '{}'::jsonb, '{}'::jsonb, %s::jsonb
-            )
-            returning id
-            """,
-            (
-                alice.id,
-                alice.business[0],
-                json.dumps({"title": "NVDA test", "rows": [{"value": "+12%"}]}),
-            ),
-        ).fetchone()
-    assert row is not None
-    run_id = str(row[0])
-
-    def history_runs(surface: str) -> list[str]:
-        response = rig.client.get(
-            "/api/v1/history", params={"surface": surface}, headers=alice.headers
-        )
-        return [item["id"] for item in response.json()["items"] if item["type"] == "run"]
-
-    assert history_runs("business") == [run_id]
-    _personal_reads_refused(rig, alice)
+def test_retired_routes_preserve_personal_and_business_rows(rig: Rig) -> None:
+    for person in (rig.alice, rig.bob):
+        for surface in ("business", "personal"):
+            for method, path in (("GET", "/history"), ("GET", "/conversations"), ("DELETE", "/conversations")):
+                response = rig.client.request(method, "/api/v1" + path, params={"surface": surface}, headers=person.headers)
+                assert response.status_code == 404, response.text
+    records = rig.alice.business + rig.alice.personal
+    assert _deleted(records) == [False] * len(records)

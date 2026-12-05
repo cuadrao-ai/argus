@@ -4,19 +4,13 @@ import { useEffect, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { KeyboardShortcutKeycap } from "@/components/keyboard/KeyboardShortcutKeycap";
-import {
-  isKeyboardShortcutHintModifierActive,
-  keyboardShortcutHintDisplay,
-} from "@/lib/keyboard-shortcuts";
+import { isKeyboardShortcutHintModifierActive } from "@/lib/keyboard-shortcuts";
 
 export function useCommandPaletteShortcutLegend() {
-  const [usesCommandKey, setUsesCommandKey] = useState(false);
   const [isModifierActive, setIsModifierActive] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
-
   useEffect(() => {
     const nextUsesCommandKey = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
-    setUsesCommandKey(nextUsesCommandKey);
     const update = (event: KeyboardEvent) =>
       setIsModifierActive(
         isKeyboardShortcutHintModifierActive(event, nextUsesCommandKey),
@@ -31,10 +25,8 @@ export function useCommandPaletteShortcutLegend() {
       window.removeEventListener("blur", clear);
     };
   }, []);
-
   return {
     isVisible: isHovered && isModifierActive,
-    usesCommandKey,
     actionRegionProps: {
       onMouseEnter: () => setIsHovered(true),
       onMouseLeave: () => setIsHovered(false),
@@ -42,15 +34,7 @@ export function useCommandPaletteShortcutLegend() {
   };
 }
 
-export function CommandPaletteShortcutLegend({
-  compact = false,
-  hasManageActions,
-  usesCommandKey,
-}: {
-  compact?: boolean;
-  hasManageActions: boolean;
-  usesCommandKey: boolean;
-}) {
+function CommandPaletteShortcutLegend({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
   return (
     <div
@@ -64,34 +48,6 @@ export function CommandPaletteShortcutLegend({
         label={t("command_palette.shortcut_legend.go", "Go")}
         shortcut="↵"
       />
-      {hasManageActions && (
-        <>
-          <ShortcutAction
-            compact={compact}
-            label={t("command_palette.shortcut_legend.rename", "Rename")}
-            shortcut={keyboardShortcutHintDisplay(
-              "command_palette_rename",
-              usesCommandKey,
-            )}
-          />
-          <ShortcutAction
-            compact={compact}
-            label={t("command_palette.shortcut_legend.archive", "Archive")}
-            shortcut={keyboardShortcutHintDisplay(
-              "command_palette_archive",
-              usesCommandKey,
-            )}
-          />
-          <ShortcutAction
-            compact={compact}
-            label={t("command_palette.shortcut_legend.delete", "Delete")}
-            shortcut={keyboardShortcutHintDisplay(
-              "command_palette_delete",
-              usesCommandKey,
-            )}
-          />
-        </>
-      )}
     </div>
   );
 }
@@ -126,23 +82,18 @@ function ShortcutAction({
 
 export function CommandPaletteFooter({
   footerCount,
-  hasManageActions,
   isFiltering,
-  isLedgerMode,
   layoutMode,
   onToggleLayout,
   shortcutLegendVisible,
-  usesCommandKey,
 }: {
   footerCount: number;
-  hasManageActions: boolean;
   isFiltering: boolean;
-  isLedgerMode: boolean;
   layoutMode: "expanded" | "collapsed";
   /** Absent below the mobile threshold, where the layout is collapsed-only. */
   onToggleLayout?: () => void;
   shortcutLegendVisible: boolean;
-  usesCommandKey: boolean;
+
 }) {
   const { t } = useTranslation();
   const collapsedLegendVisible =
@@ -157,8 +108,7 @@ export function CommandPaletteFooter({
     >
       {!collapsedLegendVisible && (
         <span className="text-[11px] text-black/30 dark:text-white/30">
-          {!isLedgerMode &&
-            footerCount > 0 &&
+          {footerCount > 0 &&
             t(
               isFiltering
                 ? "command_palette.result_count"
@@ -183,8 +133,7 @@ export function CommandPaletteFooter({
         {shortcutLegendVisible && (
           <CommandPaletteShortcutLegend
             compact={layoutMode === "collapsed"}
-            hasManageActions={hasManageActions}
-            usesCommandKey={usesCommandKey}
+
           />
         )}
         {onToggleLayout ? (

@@ -290,10 +290,6 @@ def test_every_route_binds_to_the_chosen_grant_and_a_record_of_another_business_
     draft_a = _note(web, alice, "nota de A: pintura").json()["draft_id"]
     draft_b = _note(web, bob, "nota de B: gasolina").json()["draft_id"]
     draft_c = _note(web, carol, "nota de C: tornillos").json()["draft_id"]
-    conversation_a = client.post(
-        f"{API}/conversations", json={"surface": "business"}, headers=alice.headers
-    )
-    assert conversation_a.status_code == 200, conversation_a.text
 
     # Bob under Alice's grant: every read route answers with A, and nothing of B or C.
     for method, path, params in _paths(web, alice.space_id, receipt_a, draft_a):
@@ -486,56 +482,17 @@ def test_every_route_binds_to_the_chosen_grant_and_a_record_of_another_business_
         ]
         is False
     )
-    # Business chat is the owner's: a stored conversation belongs to its space's
-    # creator, so under a chosen grant the chat routes refuse, never Bob's own Business.
-    for response in (
-        client.post(
-            f"{API}/conversations",
-            json={"surface": "business"},
-            headers=_as(bob, web.grant_a),
-        ),
-        client.get(
-            f"{API}/conversations",
-            params={"surface": "business"},
-            headers=_as(bob, web.grant_a),
-        ),
-    ):
-        assert _code(response) == (403, "business_permission_denied"), response.text
-    chats = lambda headers: {  # noqa: E731
-        item["id"]
-        for item in client.get(
-            f"{API}/conversations", params={"surface": "business"}, headers=headers
-        ).json()["items"]
-    }
-    assert conversation_a.json()["conversation"]["id"] in chats(alice.headers)
-    assert conversation_a.json()["conversation"]["id"] not in chats(bob.headers)
-    own_chat = client.post(
-        f"{API}/conversations", json={"surface": "business"}, headers=bob.headers
-    ).json()["conversation"]["id"]
-    for method, path in (
-        ("GET", f"/conversations/{own_chat}/messages"),
-        ("PATCH", f"/conversations/{own_chat}"),
-        ("DELETE", f"/conversations/{own_chat}"),
-    ):
-        answer = client.request(
-            method,
-            f"{API}{path}",
-            json={"title": "x"} if method == "PATCH" else None,
-            headers=_as(bob, web.grant_a),
-        )
-        assert _code(answer) == (403, "business_permission_denied"), (path, answer.text)
-    assert (
-        client.get(
-            f"{API}/conversations/{own_chat}/messages", headers=bob.headers
-        ).status_code
-        == 200
+    # The selected accountant grant cannot fall back to Bob's own management rights.
+    access = f"{API}/business/access"
+    assert _code(client.get(access, headers=_as(bob, web.grant_a))) == (
+        403,
+        "business_permission_denied",
     )
-    personal = client.post(
-        f"{API}/conversations",
-        json={"surface": "personal"},
-        headers=bob.headers,
-    )
-    assert personal.status_code == 404, personal.text
+    for owner, expected in ((alice, True), (bob, False)):
+        answer = client.get(access, headers=owner.headers)
+        assert answer.status_code == 200, answer.text
+        grants = {grant["id"] for grant in answer.json()["grants"]}
+        assert (web.grant_a in grants) is expected
 
 
 def test_revoked_and_expired_memberships_stop_routes_while_inviter_loss_does_not(
@@ -557,7 +514,7 @@ def test_revoked_and_expired_memberships_stop_routes_while_inviter_loss_does_not
         for method, path, body in (
             ("POST", "/business/captures", {"text": "nota"}),
             ("PATCH", f"/business/drafts/{draft}/review", {"version": 1, "facts": {}}),
-            ("POST", "/conversations", {"surface": "business"}),
+            ("POST", "/business/access", {"email": web.dave.email}),
         ):
             answer = client.request(
                 method,
@@ -764,7 +721,14 @@ def test_admin_changes_reading_and_former_owner_loses_controls_after_transfer(
             403,
             "business_permission_denied",
         )
-    chat = web.client.get(
-        f"{API}/conversations", params={"surface": "business"}, headers=selected
+    access = f"{route}/access"
+    assert _code(web.client.get(access, headers=selected)) == (
+        403,
+        "business_permission_denied",
     )
-    assert (chat.status_code, chat.json()["code"]) == (403, "business_permission_denied")
+    owner_access = web.client.get(access, headers=admin)
+    assert owner_access.status_code == 200, owner_access.text
+    assert any(
+        grant["id"] == web.grant_d and grant["owner"]
+        for grant in owner_access.json()["grants"]
+    )

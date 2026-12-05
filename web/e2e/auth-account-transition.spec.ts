@@ -107,16 +107,18 @@ test("a fresh account drops persisted old Business context and never creates a B
     if (path === "/business/overview") return route.fulfill({ json: await fixture.overview("2026-10-01", "2026-10-31") });
     if (path === "/business/spaces") return route.fulfill({ json: { spaces: [{ space_id: "new-space", name: "New Business", grant_id: "new-owner-grant", role: "owner", capabilities: ["read", "prepare", "approve"], access_seen: true }] } });
     if (path === "/business/receipts") return route.fulfill({ json: { items: [], activity: { unread_count: 0, pending_review_count: 0, reading_count: 0, needs_attention_count: 0, presentation: "none" } } });
-    if (path === "/business/captures" || path === "/conversations") return route.fulfill({ json: { items: [], next_cursor: null } });
+    if (path === "/business/captures") return route.fulfill({ json: { items: [], next_cursor: null } });
     return route.fulfill({ status: 404, json: { code: "fixture_route_unavailable" } });
   });
-  await page.goto("/biz");
-  await expect(page.getByText("New Business", { exact: true }).first()).toBeVisible();
-  await expect.poll(() => calls.includes("/conversations") && calls.includes("/business/captures")).toBe(true);
-  expect(failures).toEqual([]);
-  await page.reload();
-  await expect(page.getByText("New Business", { exact: true }).first()).toBeVisible();
-  expect(failures).toEqual([]);
+  for (const navigate of [() => page.goto("/biz"), () => page.reload()]) {
+    const captureCount = () => calls.filter(path => path === "/business/captures").length;
+    const before = captureCount();
+    await navigate();
+    await expect(page.getByText("New Business", { exact: true }).first()).toBeVisible();
+    await expect.poll(captureCount).toBeGreaterThan(before);
+    expect(calls.filter(path => /^\/(conversations|history)(\/|$)/.test(path))).toEqual([]);
+    expect(failures).toEqual([]);
+  }
 });
 
 const clientGrant = "55555555-5555-4555-8555-555555555555";
@@ -160,7 +162,7 @@ async function businessTabThatEnds(page: Page, context: BrowserContext, baseURL:
     if (path === "/business/month-close") return route.fulfill({ json: monthCloseWire(new URL(route.request().url()).searchParams.get("month") ?? "2026-10") });
     if (path === "/business/spaces") return route.fulfill({ json: { spaces } });
     if (path === "/business/receipts") return route.fulfill({ json: { items: [], activity: { unread_count: 0, pending_review_count: 0, reading_count: 0, needs_attention_count: 0, presentation: "none" } } });
-    if (path === "/business/captures" || path === "/conversations") return route.fulfill({ json: { items: [], next_cursor: null } });
+    if (path === "/business/captures") return route.fulfill({ json: { items: [], next_cursor: null } });
     return route.fulfill({ status: 404, json: { code: "fixture_route_unavailable" } });
   });
   await page.goto("/biz");
