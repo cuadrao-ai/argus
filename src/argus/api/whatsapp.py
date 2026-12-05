@@ -30,6 +30,7 @@ from argus.domain.business import analytics as business_analytics
 from argus.domain.business.access import AccessStore, GrantedSpace, PostgresAccessStore
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.dgii import TaxId
+from argus.domain.business.notifications.held import waiting_count
 from argus.domain.business.spaces import SpaceStore
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
 from argus.domain.ingestion.documents.models import DocumentDraft, DocumentExtractionError
@@ -617,6 +618,25 @@ def sender_link(person_id: str) -> SenderLink | None:
     if runtime is None:
         return None
     return runtime.intake.store.destination_link(destination_owner_id=person_id)
+
+
+def whatsapp_settings_available(
+    person_id: str, *, linked: bool | None = None, held_count: int | None = None
+) -> bool:
+    """Whether Ajustes lists WhatsApp for this person.
+
+    A fact the caller already read is passed in. One left as None is read here, only until the first yes."""
+    if not whatsapp_receiving_available():
+        return False
+    if linked or held_count or whatsapp_receiving_available(person_id):
+        return True
+    if linked is None and sender_link(person_id) is not None:
+        return True
+    if held_count is None:
+        documents = documents_service()
+        assert documents is not None
+        held_count = waiting_count(held_files(documents.store).list_for_user(person_id))
+    return held_count > 0
 
 
 def whatsapp_receiving_channel(person_id: str, space_id: str) -> dict[str, bool | str | None]:

@@ -33523,6 +33523,10 @@ components:
           - type: 'null'
           description: The Business guide cards this person dismissed; null when they could
             not be read.
+        whatsapp_settings:
+          type: boolean
+          description: 'Whether Ajustes lists WhatsApp for this person: receiving is on and
+            they have a linked number, a held file waiting, or `prepare` in a Business.'
       type: object
       required:
       - picture_transport
@@ -33530,6 +33534,7 @@ components:
       - account_kind
       - capabilities
       - public_account_access_enabled
+      - whatsapp_settings
     VersionBody:
       properties:
         version:

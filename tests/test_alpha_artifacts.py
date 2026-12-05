@@ -347,6 +347,7 @@ def test_registered_profile_contract() -> None:
         "account_kind",
         "capabilities",
         "public_account_access_enabled",
+        "whatsapp_settings",
     }
     assert user_response["properties"]["picture_transport"]["$ref"] == (
         "#/components/schemas/PictureTransport"

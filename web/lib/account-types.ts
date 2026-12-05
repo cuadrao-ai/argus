@@ -67,6 +67,8 @@ export type UserResponse = {
   account_kind: "registered";
   capabilities: AccountCapabilities;
   public_account_access_enabled: boolean;
+  /** Whether Ajustes lists WhatsApp for this person. */
+  whatsapp_settings: boolean;
   /** Guide cards this person dismissed; null when the server could not read them. */
   dismissed_guide_cards?: BusinessGuideCardId[] | null;
 };

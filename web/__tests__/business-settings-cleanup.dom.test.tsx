@@ -152,7 +152,9 @@ async function openWhatsAppPreferences(business: boolean, canPrepare: boolean) {
   const { useState } = await import("react");
   const profileFetch = globalThis.fetch;
   globalThis.fetch = (async (input, init) => {
-    if (!new URL(String(input), "http://localhost").pathname.endsWith("/whatsapp/link")) return profileFetch(input, init);
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path.endsWith("/me")) return Response.json({ ...await (await profileFetch(input, init)).json(), whatsapp_settings: canPrepare });
+    if (!path.endsWith("/whatsapp/link")) return profileFetch(input, init);
     return canPrepare
       ? Response.json({ ...whatsappDisclosure["es-419"], linked: false, last4: null, linked_at: null, reply_language: null, receiving_businesses: [{ space_id: "eligible", name: "Taller" }], held_count: 0 })
       : Response.json({ code: "whatsapp_unavailable" }, { status: 404 });
