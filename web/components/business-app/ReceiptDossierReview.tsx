@@ -23,6 +23,7 @@ import { recordForm } from "./dossier/fiscal-rows";
 import { useJumpRows } from "./dossier/jump-rows";
 import { readDossier, useNeighborPrefetch, useReadEpoch } from "./dossier/dossier-reads";
 import { acceptInBackground, acceptStillOut, forgetBackgroundAccept, useAcceptOut } from "./dossier/background-accepts";
+import { deletedSince } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions, type BusinessCaptureInput } from "@/lib/business-api";
@@ -220,14 +221,17 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const approvalKey = useRef<{ body: string; key: string } | null>(null);
 
   // A draft that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
+  const gone = () => {
+    cache.forget(["dossier", draftId]);
+    releaseGuard.current?.();
+    changed(DOCUMENT_REMOVED);
+    openPanel({ kind: origin?.list ?? "inbox" });
+    showToast({ kind: "info", text: t("business.review.gone") });
+  };
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
+    if (recordGone(error)) return gone();
     cache.forget(["dossier", draftId]);
-    if (recordGone(error)) {
-      openPanel({ kind: origin?.list ?? "inbox" });
-      showToast({ kind: "info", text: t("business.review.gone") });
-      return;
-    }
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
     const refused = status === 401 || status === 403 || code === "permission_denied";
     setProblem({ text: refused ? t("business.dossier.unavailable", "This record isn't available with your current access.") : t("common.refresh_failed", "We couldn't update."), reference: referenceCode(error) });
@@ -270,6 +274,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       setDossier(null);
       setUnavailable(true);
     },
+    onGone: gone,
   });
 
   const rows = useReviewRows({ dossier, autosave });
@@ -373,6 +378,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       changed(RECORD_SAVED);
       return next;
     } catch (error) {
+      if (await deletedSince(source, draftId, error)) { gone(); return null; }
       const { code, status } = error as { code?: string; status?: number };
       const refusedGaps = approvalRefusalGaps(error);
       const reference = referenceCode(error);
@@ -435,10 +441,11 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       // The next record opens now; the approval finishes on its own, and the lists show what the server answers.
       const { approval, options } = approvalBody(request, dossier);
       const version = dossier.version;
-      acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded) => {
+      acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded, goneHere) => {
+        if (goneHere) return gone();
         changed(RECORD_SAVED);
         if (recorded) cache.put(["dossier", draftId], recorded);
-      });
+      }, (error) => deletedSince(source, draftId, error));
       openReceipt(next);
       return;
     }
