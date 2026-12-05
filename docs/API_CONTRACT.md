@@ -8666,9 +8666,10 @@ is absent or different, including while the accepted record is in Eliminados.
 A draft write that names an old `version` of its draft returns 409
 `stale_version`. While that draft is in Eliminados, the same refusal has the code
 `business_record_deleted`: someone deleted the record, nobody edited it. This
-applies to every write that checks the draft's version, among them draft review, the amounts preview, capture into a draft, attachment
-preparation, document type, duplicate resolution, Personal marks, fiscal
-inclusion, approval and remainder settlement. A restored draft returns
+applies to draft review, the amounts preview, capture into a draft, attached
+sources, questions on a draft, attachment preparation, document type, duplicate
+resolution, Personal marks, fiscal inclusion, approval and remainder settlement.
+Annotations do not use the code. A restored draft returns
 `stale_version` again. The `other_version` of a duplicate resolution keeps
 `stale_version`. On approval and on draft review the web closes the record onto
 its list for `business_record_deleted`, as it does for a 404 on the record.
