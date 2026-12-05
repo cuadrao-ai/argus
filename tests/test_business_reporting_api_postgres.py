@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+from decimal import Decimal
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -579,23 +580,38 @@ def test_fiscal_totals_use_current_hand_entered_declaration_and_filtered_records
     sale = approve(service, context, reviewed(service, context, account, 4))
     assert first.outcome == second.outcome == sale.outcome == "applied"
     before = query(http, filters={"q": "P01"})
-    changed = service.review(
-        context,
-        first.draft_id,
-        ReviewDraft(
-            version=service.dossier(context, first.draft_id).version,
-            purchase=PurchaseReview(goods_amount="12.34", services_amount="56.78"),
-        ),
-        str(uuid4()),
-    )
-    assert changed.outcome == "applied", changed
-    after = query(http, filters={"q": "P01"})
+    net = Decimal(before["items"][0]["net_amount"])
+
+    def typed(goods: str, services: str) -> dict:
+        changed = service.review(
+            context,
+            first.draft_id,
+            ReviewDraft(
+                version=service.dossier(context, first.draft_id).version,
+                purchase=PurchaseReview(goods_amount=goods, services_amount=services),
+            ),
+            str(uuid4()),
+        )
+        assert changed.outcome == "applied", changed
+        return query(http, filters={"q": "P01"})
+
+    # Typed sides that are not the net keep their amounts but stay partial (#2714).
+    open_sides = {
+        item["basis"]: item for item in typed("12.34", "56.78")["fiscal_totals"]
+    }
+    for basis, minor in (("goods", 1234), ("services", 5678)):
+        assert open_sides[basis]["amount_minor"] is None
+        assert open_sides[basis]["known_amount_minor"] == minor
+        assert (open_sides[basis]["populated_count"], open_sides[basis]["unknown_count"]) == (1, 1)
+    assert open_sides["itbis"]["amount_minor"] == 18000
+    after = typed("12.34", str(net - Decimal("12.34")))
     assert after["matching_count"] == 1
     assert after["items"][0]["draft_id"] == str(first.draft_id)
     assert after["fingerprint"] != before["fingerprint"]
     assert after["totals"] == before["totals"]
     totals = {item["basis"]: item for item in after["fiscal_totals"]}
-    for basis, expected in (("goods", 1234), ("services", 5678), ("itbis", 18000)):
+    services = int((net - Decimal("12.34")) * 100)
+    for basis, expected in (("goods", 1234), ("services", services), ("itbis", 18000)):
         total = totals[basis]
         assert (total["currency"], total["kind"]) == ("DOP", "expense")
         assert total["amount_minor"] == expected
