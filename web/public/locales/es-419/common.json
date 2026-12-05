@@ -2526,8 +2526,7 @@
       "keep_tab": "La subida sigue si cierras este panel. No cierres la pestaña.",
       "review_count_one": "Revisar {{count}} documento",
       "review_count_other": "Revisar {{count}} documentos",
-      "whatsapp_way": "Envíalos por WhatsApp",
-      "whatsapp_way_help": "Desde un número vinculado al negocio."
+      "whatsapp_way": "Envíalos por WhatsApp"
     },
     "naming": {
       "title": "¿Cómo se llama tu negocio?",

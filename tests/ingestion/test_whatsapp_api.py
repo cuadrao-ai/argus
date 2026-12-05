@@ -85,18 +85,20 @@ def test_changed_server_notice_invalidates_only_the_previous_token(wa_client, mo
     assert accepted.status_code == 201, accepted.text
 
 
-def test_workspace_reports_whatsapp_availability_without_a_link(
-    wa_client, monkeypatch
-):
-    path = "/api/v1/business/workspace"
-    assert wa_client.get(LINK, headers=bearer(ALICE)).json()["linked"] is False
-    assert wa_client.get(path, headers=bearer(ALICE)).json()["receiving_channels"][
-        "whatsapp"
-    ] == {"available": True}
+def test_workspace_reports_the_callers_own_whatsapp_link(wa_client, monkeypatch):
+    def channel(token: str) -> dict:
+        workspace = wa_client.get("/api/v1/business/workspace", headers=bearer(token))
+        return workspace.json()["receiving_channels"]["whatsapp"]
+
+    not_linked = {"available": True, "linked": False, "last4": None}
+    assert channel(ALICE) == not_linked
+    link_alice(wa_client)
+    shown = wa_client.get(LINK, headers=bearer(ALICE)).json()
+    assert channel(ALICE) == {"available": True, "linked": True, "last4": ALICE_PHONE[-4:]}
+    assert (shown["linked"], shown["last4"]) == (True, ALICE_PHONE[-4:])
+    assert channel(BOB) == not_linked, "a number belongs to its person, not to a Business"
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    assert wa_client.get(path, headers=bearer(ALICE)).json()["receiving_channels"][
-        "whatsapp"
-    ] == {"available": False}
+    assert channel(ALICE) == {"available": False, "linked": False, "last4": None}
 
 
 def test_person_can_see_their_existing_link_after_losing_prepare(wa_client, monkeypatch):

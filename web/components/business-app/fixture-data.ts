@@ -600,7 +600,7 @@ export function createFixtureBusinessDataSource(
         settlement_available: false,
         // The server's default: a typed note starts no draft.
         typed_notes_available: false,
-        receiving_channels: { email: { available: true }, whatsapp: { available: true } },
+        receiving_channels: { email: { available: true }, whatsapp: { available: true, linked: true, last4: "4821" } },
         receipt_limits: sampleReceiptLimits,
         receipt_reading: receiptReading ? fixtureReceiptReading(receiptReading) : null,
       };

@@ -3283,8 +3283,7 @@
       "keep_tab": "The upload continues if you close this panel. Do not close the tab.",
       "review_count_one": "Review {{count}} document",
       "review_count_other": "Review {{count}} documents",
-      "whatsapp_way": "Send them by WhatsApp",
-      "whatsapp_way_help": "From a number linked to the business."
+      "whatsapp_way": "Send them by WhatsApp"
     },
     "period": {
       "all": "All",

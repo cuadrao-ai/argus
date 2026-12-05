@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { BusinessContext, type BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import { BusinessConsentTestProvider } from "@/components/business-app/business-consent-context";
 import { primaryButtonClass } from "@/components/business-app/business-ui";
+import { NO_CHANGES, WHATSAPP_LINK_CHANGED, WorkspaceChangesContext, type WorkspaceChange } from "@/components/business-app/workspace-changes";
 import ReceiptIntakeDialog from "@/components/business-app/ReceiptIntakeDialog";
 import { ReceiptUploadQueue, UPLOAD_LANES, type DocumentType } from "@/components/business-app/receipt-upload-queue";
 import type { ReceiptReading, ReceiptSummary } from "@/lib/business-api";
@@ -40,7 +41,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 type Attempt = { name: string; key: string; documentType: DocumentType | null; progress: (sent: number, total: number) => void; finish: (receipt: ReceiptSummary) => void; fail: (error: unknown) => void };
 
-async function mount({ read = reading() as ReceiptReading | null, email = false, whatsapp = false, address = "recibos.7f3k@entrada.example" as string | null } = {}) {
+async function mount({ read = reading() as ReceiptReading | null, email = false, whatsapp = false, last4 = null as string | null, address = "recibos.7f3k@entrada.example" as string | null } = {}) {
   // The queue repaints a moving file at most every 100 ms; the tests own the clock so each report shows.
   clock.now = 1_000_000;
   Date.now = () => clock.now;
@@ -50,7 +51,8 @@ async function mount({ read = reading() as ReceiptReading | null, email = false,
   }), () => undefined);
   const changes: boolean[] = [];
   const reviews: ReceiptSummary[][] = [];
-  const context = {
+  const announced: (readonly WorkspaceChange[])[] = [];
+  const contextWith = (linked: string | null) => ({
     source: {
       setReceiptReading: async (current: ReceiptReading, enabled: boolean) => { changes.push(enabled); return { ...current, enabled }; },
       emailIntake: async () => ({ enabled: address !== null, receiving_address: address }),
@@ -58,24 +60,29 @@ async function mount({ read = reading() as ReceiptReading | null, email = false,
     chosen: { space_id: "own", capabilities: ["read", "prepare", "approve"] },
     // The workspace answer carries the reading setting; null is a server that did not say.
     records: { workspace: { accounts: [], currencies: [], assistant_available: false, chat_available: false, receipt_limits: limits, receipt_reading: read }, workspaceGrant: null, workspaceRevision: 0, error: false },
-    receivingChannels: { email: { available: email }, whatsapp: { available: whatsapp } },
+    receivingChannels: { email: { available: email }, whatsapp: { available: whatsapp, linked: linked !== null, last4: linked } },
     revision: 0, bridge: null, reload() {}, openPanel() {},
-  } as unknown as BusinessContextValue;
+  }) as unknown as BusinessContextValue;
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  await act(async () => root.render(
-    <I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessContext.Provider value={context}>
-      <ReceiptIntakeDialog target="inbox" queue={queue} onClose={() => undefined} onReview={(saved) => reviews.push(saved)} />
-    </BusinessContext.Provider></BusinessConsentTestProvider></I18nextProvider>,
-  ));
+  const tree = (linked: string | null): ReactNode => (
+    <I18nextProvider i18n={i18n}><BusinessConsentTestProvider accepted><BusinessContext.Provider value={contextWith(linked)}>
+      <WorkspaceChangesContext.Provider value={{ counts: NO_CHANGES, changed: (what) => { announced.push(what); } }}>
+        <ReceiptIntakeDialog target="inbox" queue={queue} onClose={() => undefined} onReview={(saved) => reviews.push(saved)} />
+      </WorkspaceChangesContext.Provider>
+    </BusinessContext.Provider></BusinessConsentTestProvider></I18nextProvider>
+  );
+  await act(async () => root.render(tree(last4)));
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   cleanups.push(async () => { await act(async () => root.unmount()); host.remove(); });
   const picker = () => document.querySelector<HTMLInputElement>('input[type="file"]:not([capture])')!;
   const turn = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
   return {
-    queue, attempts, changes, reviews, turn,
+    queue, attempts, changes, reviews, turn, announced,
+    /** The workspace answered again with this linked number. */
+    answerLink: (linked: string | null) => act(async () => root.render(tree(linked))),
     text: () => document.body.textContent ?? "",
     choose: (...files: File[]) => act(async () => {
       const transfer = new DataTransfer();
@@ -338,7 +345,7 @@ test("the other ways show only for the channels the server enables", async () =>
 
   await mount({ email: false, whatsapp: true });
   assert.ok(document.querySelector('[data-testid="intake-way-email"]') === null, "no address is asked for or shown while email is off");
-  assert.match(document.querySelector('[data-testid="intake-way-whatsapp"]')?.textContent ?? "", /Envíalos por WhatsApp/);
+  assert.ok(document.querySelector('[data-testid="intake-way-whatsapp"]'));
   await cleanups.pop()!();
   document.body.innerHTML = "";
 
@@ -346,4 +353,72 @@ test("the other ways show only for the channels the server enables", async () =>
   assert.ok(document.querySelector('[data-testid="intake-way-email"]') && document.querySelector('[data-testid="intake-way-whatsapp"]'));
   await both.choose(photo("a.jpg"));
   assert.ok(ways() === null, "with files in the list the panel is the list");
+});
+
+const whatsappWay = () => document.querySelector<HTMLElement>('[data-testid="intake-way-whatsapp"]');
+
+test("a person with a linked number reads which number it is, on a plain row", async () => {
+  await mount({ whatsapp: true, last4: "4821" });
+  assert.deepEqual([...whatsappWay()!.querySelectorAll("p")].map((line) => line.textContent), ["Envíalos por WhatsApp", "Número que termina en 4821"]);
+  assert.ok(whatsappWay()!.querySelector("button, a, svg.lucide-chevron-right") === null, "nothing to press and no chevron");
+});
+
+test("a person with no linked number links it from the row, and the row then states the number", async () => {
+  const link = { linked: false };
+  const original = { fetch: globalThis.fetch, auth: process.env.NEXT_PUBLIC_MOCK_AUTH };
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  cleanups.push(async () => {
+    globalThis.fetch = original.fetch;
+    if (original.auth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = original.auth;
+  });
+  globalThis.fetch = (async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith("/whatsapp/link-codes") && init?.method === "POST") {
+      return Response.json({ code: "K7P2M9XQ", message_text: "CUADRAO K7P2M9XQ", wa_me_url: null, qr_data_url: null, expires_at: new Date(Date.now() + 600_000).toISOString() });
+    }
+    if (!path.endsWith("/whatsapp/link")) throw new Error(path);
+    return Response.json({
+      disclosure: "Permiso para leer lo que envíes.", disclosure_token: "b".repeat(64), linked: link.linked, last4: link.linked ? "4821" : null, linked_at: null,
+      reply_language: null, held_count: 0, receiving_businesses: [{ space_id: "own", name: "Taller de prueba", tax_id: { type: "rnc", value: "131456782" } }],
+    });
+  }) as typeof fetch;
+  const page = await mount({ whatsapp: true });
+  const row = whatsappWay()!.querySelector("button")!;
+  assert.deepEqual([...row.querySelectorAll("span > span")].map((line) => line.textContent), ["Conecta WhatsApp", "Envía documentos desde tu teléfono."]);
+  assert.ok(row.querySelector("svg.lucide-chevron-right"), "the whole row is the button, with a chevron");
+
+  await page.click(row);
+  await page.turn();
+  assert.equal(document.querySelector('[role="dialog"] h2')?.textContent, "WhatsApp", "the WhatsApp panel takes the dialog's place");
+  assert.ok(page.button("Vincular mi WhatsApp"), "in its ready state");
+  assert.ok(document.querySelector('[data-testid="intake-drop-zone"]') === null);
+
+  await page.click(page.button("Vincular mi WhatsApp"));
+  link.linked = true;
+  clock.now += 3500;
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1100)); });
+  assert.match(page.text(), /Número que termina en 4821/, "the panel saw the link");
+  assert.deepEqual(page.announced, [WHATSAPP_LINK_CHANGED], "and said so, so the workspace answers again");
+
+  await page.answerLink("4821");
+  await page.click(page.button("Cerrar"));
+  assert.match(document.querySelector('[role="dialog"] h2')?.textContent ?? "", /^Agregar documentos$/, "closing the panel returns to Agregar");
+  assert.deepEqual([...whatsappWay()!.querySelectorAll("p")].map((line) => line.textContent), ["Envíalos por WhatsApp", "Número que termina en 4821"]);
+  assert.ok(whatsappWay()!.querySelector("button") === null);
+});
+
+test("a file pasted while the WhatsApp panel covers Agregar is not uploaded", async () => {
+  const original = globalThis.fetch;
+  cleanups.push(async () => { globalThis.fetch = original; });
+  globalThis.fetch = (() => new Promise<Response>(() => undefined)) as typeof fetch;
+  const page = await mount({ whatsapp: true });
+  await page.click(whatsappWay()!.querySelector("button"));
+  await act(async () => {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    const transfer = new DataTransfer();
+    transfer.items.add(photo("pegado.jpg"));
+    Object.defineProperty(event, "clipboardData", { value: transfer });
+    window.dispatchEvent(event);
+  });
+  assert.deepEqual(page.attempts, []);
 });

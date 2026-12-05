@@ -10108,7 +10108,7 @@ accept path recorded.
   [month-close contract](contracts/business-month-close.md).
 - Receiving channel availability is owned by the server. GET
   `/api/v1/business/workspace` includes required
-  `receiving_channels: {email: {available: boolean}, whatsapp: {available: boolean}}`.
+  `receiving_channels: {email: {available: boolean}, whatsapp: {available: boolean, linked: boolean, last4: string | null}}`.
   Each channel has one predicate shared by this response and its API dependency.
   Email requires current capture and receiving readiness, a runtime with its
   receiving adapter, and a configured domain. It does not require an existing
@@ -10116,6 +10116,10 @@ accept path recorded.
   Business (live `prepare`, tax ID and automatic reading). Link status, link codes and consent always use
   the authenticated person's identity, including after a Business transfer.
   A missing address or linked number is setup state, not channel availability.
+  `whatsapp.linked` and `whatsapp.last4` state the authenticated person's own
+  linked number, from the same read as GET `/api/v1/whatsapp/link`. The number
+  belongs to the person, not to a Business. While `whatsapp.available` is false
+  they are `false` and `null`.
   The Business web context treats unknown or false as unavailable for channel
   offers, preferences, sender management, email reads and new intake requests.
   It asks for no email route before the workspace answer arrives or while

@@ -43,6 +43,7 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
   const { EmailRecord } = await import("@/components/business-app/BusinessEmailDeliveries");
   const { default: BusinessReception } = await import("@/components/business-app/BusinessReception");
   const { useForwardAddress } = await import("@/components/business-app/useForwardAddress");
+  const { useWorkspaceChanged } = await import("@/components/business-app/workspace-changes");
   const { setChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
   Reflect.set(process.env, "NODE_ENV", "development");
@@ -61,8 +62,10 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
     ...overrides,
   };
   let api: ReturnType<typeof useBusiness> | null = null;
+  let changed: ReturnType<typeof useWorkspaceChanged> = () => undefined;
   function Probe() {
     api = useBusiness();
+    changed = useWorkspaceChanged();
     const address = useForwardAddress();
     return <><p data-testid="forward-address">{address}</p>{history ? api.panel.kind === "email" ? <EmailRecord emailId={api.panel.emailId} /> : <ReceiptSourcePreview detail={{ id: "historical-receipt", preview_media_type: "application/pdf", filename: "recibo.pdf", received_at: "2026-11-04T00:00:00Z", channel: "email", email_delivery_ids: ["historical-email", "historical-repeat"] }} /> : null}</>;
   }
@@ -92,6 +95,7 @@ async function mount(answer: { available: boolean } | "hold", url = "/biz", over
   return {
     act, host, settle, text,
     api: () => api!,
+    changed: (what: Parameters<typeof changed>[0]) => act(async () => changed(what)),
     // Waits for the read in flight to hold before answering it, so a reload's fresh read is the one released.
     release: async (workspace: Partial<BusinessWorkspaceInfo>) => {
       await settle(() => release !== null);
@@ -191,4 +195,18 @@ test("email off: a receipt keeps where it came from, links to no email, and no e
   await page.settle(() => page.api().panel.kind === "inbox");
   assert.ok(page.host.querySelector('[data-testid="email-record"]') === null);
   assert.equal(emailRequests, 0);
+});
+
+test("a linked WhatsApp number reaches the channels without a reload: the workspace answers again", async () => {
+  const { WHATSAPP_LINK_CHANGED } = await import("@/components/business-app/workspace-changes");
+  const page = await mount("hold");
+  await page.release({ receiving_channels: { email: { available: false }, whatsapp: { available: true, linked: false, last4: null } } });
+  await page.settle(() => page.api().receivingChannels?.whatsapp.available);
+  assert.deepEqual(page.api().receivingChannels?.whatsapp, { available: true, linked: false, last4: null });
+  const revision = page.api().revision;
+  await page.changed(WHATSAPP_LINK_CHANGED);
+  await page.release({ receiving_channels: { email: { available: false }, whatsapp: { available: true, linked: true, last4: "4821" } } });
+  await page.settle(() => page.api().receivingChannels?.whatsapp.linked === true);
+  assert.deepEqual(page.api().receivingChannels?.whatsapp, { available: true, linked: true, last4: "4821" });
+  assert.equal(page.api().revision, revision, "nothing else was reloaded");
 });

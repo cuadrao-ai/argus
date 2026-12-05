@@ -834,6 +834,23 @@ panel is the same whichever Business is selected.
   open closes the panel, with no error.
 - The setup step "Conecta WhatsApp" (`business.home_setup.steps.whatsapp.title`)
   opens the same panel in place of the setup dossier.
+- Agregar documentos has a WhatsApp row in "También puedes enviarlos" only
+  when the server says WhatsApp is available for this person in this Business
+  (`receiving_channels.whatsapp.available`). Locked December 5, 2026 (#2715).
+  Owner: `WhatsAppWay` in `components/business-app/ReceiptIntakeDialog.tsx`.
+  - With a linked number it is a plain row, like the email row: "Envíalos por
+    WhatsApp" (`business.intake.whatsapp_way`) over "Número que termina en
+    {{last4}}" (`linked`). It has no chevron and no button.
+  - With no linked number the whole row is a button with a chevron, like the
+    camera row: the setup step's title over its body, "Envía documentos desde
+    tu teléfono." It opens the same panel in place of the dialog. Closing the
+    panel returns to the dialog.
+  - The server states the person's link in `receiving_channels.whatsapp.linked`
+    and `last4`.
+- A link or an unlink announces `WHATSAPP_LINK_CHANGED`
+  (`components/business-app/workspace-changes.ts`). The workspace and the setup
+  steps answer again, so the Agregar row and the setup step change with no
+  reload.
 - The panel is titled "WhatsApp" (`settings.whatsapp.title`) and draws through
   `SettingsSurface`.
 

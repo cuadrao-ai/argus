@@ -10,6 +10,7 @@ import { CHANNEL_ICON } from "@/components/business-app/foundation/channel-icons
 import SettingsSurface, { useInSettingsWindow, useSettingsStep } from "@/components/settings/SettingsSurface";
 import WhatsAppHeldFiles from "./WhatsAppHeldFiles";
 import { usePersonCache } from "@/components/business-app/read-cache-context";
+import { WHATSAPP_LINK_CHANGED, useWorkspaceChanged } from "@/components/business-app/workspace-changes";
 import CopyCodeButton from "@/components/settings/CopyCodeButton";
 import { normalizeEnabledLanguage, type ArgusLanguage } from "@/lib/language-features";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -174,6 +175,8 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
   const business = useContext(BusinessContext);
   const language = normalizeEnabledLanguage(i18n.resolvedLanguage);
   const cache = usePersonCache();
+  const changed = useWorkspaceChanged();
+  const linkChanged = useEffectEvent(() => changed(WHATSAPP_LINK_CHANGED));
   const [answer, setAnswer] = useState<{ language: ArgusLanguage; status: WhatsAppLinkStatus } | null>(() => {
     const kept = cache.kept<WhatsAppLinkStatus>(keptLink(language));
     return kept ? { language, status: kept } : null;
@@ -248,6 +251,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
         if (request.signal.aborted) return;
         setAnswer({ language, status: next });
         setProblem(null);
+        if (next.linked) linkChanged();
         if (next.linked || !next.receiving_businesses.length || next.disclosure_token !== acceptedToken) setIssued(null);
       } catch (error) {
         if (request.signal.aborted) return;
@@ -296,6 +300,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
     setBusy(true);
     try {
       await unlinkWhatsApp();
+      changed(WHATSAPP_LINK_CHANGED);
       cache.drop();
       setConfirmUnlink(false);
       setAnswer(null);

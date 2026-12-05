@@ -591,12 +591,12 @@ function BusinessWorkspaceContent({
     setIntake({ target, fromIsland: false });
   }, [uploadQueue, chosenGrant]);
 
-  // The workspace and its list stand for one Business, source, language, period and revision; a change to the totals alone asks only for them.
+  // The workspace and its list stand for one Business, source, language, period, revision and channel change; a change to the totals alone asks only for them.
   const recordsAnswered = useRef<{ source: BusinessDataSource; key: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
-    const key = [chosenGrant, i18n.language, period.from, period.to, revision].join("|");
+    const key = [chosenGrant, i18n.language, period.from, period.to, revision, changes.channels].join("|");
     const totalsOnly = recordsAnswered.current?.source === source && recordsAnswered.current.key === key;
     runQuietRetries(() => Promise.all([
       totalsOnly ? null : source.workspace(normalizeEnabledLanguage(i18n.language)),
@@ -626,7 +626,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, changes.totals, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, changes.totals, changes.channels, source, reloadWaits]);
 
   // A phone that lands on a record skips the lists, but the record still reads the workspace answer, into the place every reader looks.
   // A failed answer leaves it unknown, and the record offers nothing that depends on it.

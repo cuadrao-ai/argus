@@ -150,9 +150,15 @@ class ReceivingChannel(_Wire):
     available: bool
 
 
+class WhatsAppReceivingChannel(ReceivingChannel):
+    #: The acting person's own linked number, as `GET /whatsapp/link` states it. Stated only while `available`.
+    linked: bool
+    last4: str | None
+
+
 class ReceivingChannels(_Wire):
     email: ReceivingChannel
-    whatsapp: ReceivingChannel
+    whatsapp: WhatsAppReceivingChannel
 
 
 class ReceiptReading(_Wire):
