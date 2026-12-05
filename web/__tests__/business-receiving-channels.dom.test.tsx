@@ -28,7 +28,12 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 type Source = ReturnType<typeof import("@/components/business-app/fixture-data").createFixtureBusinessDataSource>;
 
 /** Mounts the real provider with the server workspace answer under test control. */
-async function mount(answer: { available: boolean } | "hold", url = "/biz", overrides: Partial<Source> = {}, history = false) {
+async function mount(answer: { available: boolean } | "hold", url = "/biz", overrides: Partial<Source> = {}, history = false, phone = false) {
+  const happyDOM = (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM;
+  if (phone) {
+    happyDOM.setViewport({ width: 390, height: 844 });
+    cleanups.push(async () => happyDOM.setViewport({ width: 1440, height: 900 }));
+  }
   search = url.includes("?") ? url.slice(url.indexOf("?")) : "";
   window.history.replaceState(null, "", url);
   const { act } = await import("react");
@@ -209,4 +214,18 @@ test("a linked WhatsApp number reaches the channels without a reload: the worksp
   await page.settle(() => page.api().receivingChannels?.whatsapp.linked === true);
   assert.deepEqual(page.api().receivingChannels?.whatsapp, { available: true, linked: true, last4: "4821" });
   assert.equal(page.api().revision, revision, "nothing else was reloaded");
+});
+
+test("on a record a phone opened directly, a linked WhatsApp number reaches Agregar: the workspace answers again", async () => {
+  const { WHATSAPP_LINK_CHANGED } = await import("@/components/business-app/workspace-changes");
+  const page = await mount("hold", "/biz?receipt=rcpt-listo-imprenta", {}, false, true);
+  await page.release({ receiving_channels: { email: { available: false }, whatsapp: { available: true, linked: false, last4: null } } });
+  await page.act(async () => page.api().actions.create[0].run());
+  const whatsappWay = () => document.querySelector<HTMLElement>('[data-testid="intake-way-whatsapp"]');
+  await page.settle(() => whatsappWay()?.querySelector("button") != null);
+  assert.ok(whatsappWay()!.textContent?.includes("Conecta WhatsApp"));
+  await page.changed(WHATSAPP_LINK_CHANGED);
+  await page.release({ receiving_channels: { email: { available: false }, whatsapp: { available: true, linked: true, last4: "4821" } } });
+  await page.settle(() => whatsappWay()?.querySelector("button") == null);
+  assert.deepEqual([...whatsappWay()!.querySelectorAll("p")].map((line) => line.textContent), ["Envíalos por WhatsApp", "Número que termina en 4821"]);
 });
