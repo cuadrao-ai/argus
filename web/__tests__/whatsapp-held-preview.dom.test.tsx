@@ -71,3 +71,101 @@ test("held photo thumbnails load on visibility or first open, then restore focus
     await GlobalRegistrator.unregister();
   }
 });
+
+async function mountHeldPreview(mediaType: string, respond: () => Promise<Response>) {
+  GlobalRegistrator.register({ url: "http://localhost" });
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", { configurable: true, get() { return this.parentElement; } });
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { WhatsAppHeldFilePreview } = await import("@/components/settings/WhatsAppHeldFilePreview");
+  const { SKELETON_DELAY_MS } = await import("@/components/business-app/business-skeletons");
+  const { I18nextProvider } = await import("react-i18next");
+  const i18n = (await import("i18next")).default.createInstance();
+  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const previousFetch = globalThis.fetch;
+  const previousAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  globalThis.fetch = (async () => respond()) as typeof fetch;
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><WhatsAppHeldFilePreview
+    id="synthetic" mediaType={mediaType} previewUrl="/api/v1/whatsapp/held-files/synthetic/preview"
+  ><span>Sin RNC del comprador</span></WhatsAppHeldFilePreview></I18nextProvider>));
+  const thumb = host.querySelector<HTMLButtonElement>('button[aria-label="Vista previa"]')!;
+  const title = host.querySelector<HTMLButtonElement>('button[tabindex="-1"]')!;
+  const row = thumb.parentElement!;
+  return {
+    act, host, thumb, row,
+    keepsItsTwoChildren() {
+      const inFlow = Array.from(row.children).filter(child => !child.hasAttribute("hidden") && !child.classList.contains("sr-only"));
+      return inFlow.length === 2 && inFlow[0] === thumb && inFlow[1] === title;
+    },
+    pastSkeletonDelay: () => act(async () => { await new Promise(resolve => setTimeout(resolve, SKELETON_DELAY_MS + 50)); }),
+    async unmount() {
+      await act(async () => root.unmount());
+      host.remove();
+      globalThis.fetch = previousFetch;
+      if (previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
+      else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth;
+      await GlobalRegistrator.unregister();
+    },
+  };
+}
+
+test("a held file row keeps its two children and pulses its thumbnail while the preview loads", async () => {
+  let arrive!: (response: Response) => void;
+  const view = await mountHeldPreview("application/pdf", () => new Promise<Response>(resolve => { arrive = resolve; }));
+  try {
+    assert.ok(view.keepsItsTwoChildren());
+    assert.ok(!view.thumb.className.includes("animate-pulse"));
+    await view.act(async () => view.thumb.click());
+    await view.pastSkeletonDelay();
+    assert.ok(view.keepsItsTwoChildren());
+    assert.ok(view.thumb.className.includes("motion-safe:animate-pulse"));
+    assert.equal(view.host.querySelector('[role="status"]')?.textContent, "Cargando");
+    await view.act(async () => {
+      arrive(new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" })));
+      await new Promise(resolve => setTimeout(resolve, 30));
+    });
+    assert.ok(view.keepsItsTwoChildren());
+    assert.ok(!view.thumb.className.includes("animate-pulse"));
+    assert.ok(view.host.querySelector('[role="status"]') === null);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a failed held file preview puts its error and retry below the row, and the retry opens the file", async () => {
+  let requests = 0;
+  const view = await mountHeldPreview("image/png", async () => {
+    requests += 1;
+    if (requests === 1) throw new TypeError("synthetic network failure");
+    return new Response(new Blob(["synthetic"], { type: "image/png" }));
+  });
+  try {
+    assert.ok(view.keepsItsTwoChildren());
+    await view.act(async () => view.thumb.click());
+    await view.pastSkeletonDelay();
+    const alert = view.host.querySelector<HTMLElement>('[role="alert"]')!;
+    assert.equal(alert.textContent, "No pudimos abrir el recibo original con tu acceso actual.");
+    const retry = Array.from(view.host.querySelectorAll("button")).find(button => button.textContent === "Intentar abrir de nuevo")!;
+    assert.ok(!view.row.contains(alert));
+    assert.ok(!view.row.contains(retry));
+    assert.ok(view.row.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(view.keepsItsTwoChildren());
+    assert.ok(alert.className.includes("text-[#9e2f39]"));
+    assert.ok(!view.thumb.className.includes("animate-pulse"));
+    await view.act(async () => {
+      retry.click();
+      await new Promise(resolve => setTimeout(resolve, 30));
+    });
+    assert.equal(requests, 2);
+    assert.ok(view.host.querySelector('[role="alert"]') === null);
+    assert.ok(document.querySelector('[role="dialog"][aria-label="Recibo original"]'));
+    assert.ok(view.keepsItsTwoChildren());
+  } finally {
+    await view.unmount();
+  }
+});
