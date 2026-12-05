@@ -41,6 +41,7 @@ from argus.domain.business.contracts.actions import (
 )
 from argus.domain.business.contracts.authority import ActorProvenance
 from argus.domain.business.contracts.checks import DgiiQr, EcfVerification
+from argus.domain.business.contracts.deletion import deletion
 from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
     FiscalReview,
@@ -105,6 +106,16 @@ if TYPE_CHECKING:
     from argus.domain.recording.service import FinancialAccountService
 
 
+def stale(event: ImportEvent) -> ActionError:
+    """Why a write at an older version is refused: the draft was deleted since,
+    or it only changed."""
+
+    deleted = deletion(event.state, event.resolution) is not None
+    return ActionError(
+        "stale_version", "business_record_deleted" if deleted else "stale_version"
+    )
+
+
 def event_at(
     tx: ActionTransaction, ref: ExistingDraft, recorded_ok: bool = False
 ) -> ImportEvent:
@@ -116,7 +127,7 @@ def event_at(
     except EventNotFound:
         raise ActionError("not_found", "business_record_not_found") from None
     if event.version != ref.version:
-        raise ActionError("stale_version", "stale_version")
+        raise stale(event)
     if event.state == "accepted" and not recorded_ok:
         raise ActionError("invalid_input", "recorded_correction_unsupported")
     if event.state not in ("open", "accepted"):

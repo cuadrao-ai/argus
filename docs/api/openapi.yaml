@@ -2301,7 +2301,8 @@ paths:
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain approval returns
             409 with its existing outcome code. A historical approval whose recorded activity
-            is absent or changed returns `stale_version`.'
+            is absent or changed returns `stale_version`. An old `version` of a draft that
+            is in Eliminados returns `business_record_deleted`.'
         '422':
           description: Validation Error
           content:
@@ -2540,7 +2541,8 @@ paths:
             live grant does not allow this.'
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
-            409 with its existing outcome code.'
+            409 with its existing outcome code. An old `version` of a draft that is in Eliminados
+            returns `business_record_deleted`.'
         '422':
           description: Validation Error
           content:
@@ -2609,7 +2611,8 @@ paths:
             live grant does not allow this.'
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
-            409 with its existing outcome code.'
+            409 with its existing outcome code. An old `version` of a draft that is in Eliminados
+            returns `business_record_deleted`.'
         '422':
           description: Validation Error
           content:
@@ -2678,7 +2681,8 @@ paths:
             live grant does not allow this.'
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
-            409 with its existing outcome code.'
+            409 with its existing outcome code. An old `version` of a draft that is in Eliminados
+            returns `business_record_deleted`.'
         '422':
           description: Validation Error
           content:
@@ -2806,7 +2810,8 @@ paths:
             for a non-person actor.'
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
-            409 with its existing outcome code.'
+            409 with its existing outcome code. An old `version` of a draft that is in Eliminados
+            returns `business_record_deleted`.'
         '422':
           description: '`business_draft_not_recorded` before approval; `business_remainder_none`
             when nothing is left.'
@@ -2928,7 +2933,8 @@ paths:
             live grant does not allow this.'
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
-            409 with its existing outcome code.'
+            409 with its existing outcome code. An old `version` of a draft that is in Eliminados
+            returns `business_record_deleted`.'
         '422':
           description: Validation Error
           content:

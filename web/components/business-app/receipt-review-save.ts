@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BusinessDossier, BusinessFactPatch, BusinessMontosReview } from "@/lib/business-dossier";
 import type { DgiiDeclaration, DgiiFields, DgiiReview, PurchaseChoice } from "@/lib/business-dgii";
-import { referenceCode } from "@/lib/failure-screen";
+import { recordGone, referenceCode } from "@/lib/failure-screen";
 import { resolveLanguage } from "@/lib/language-features";
 import { randomId } from "@/lib/random-id";
 import type { BusinessDataSource } from "./business-data";
@@ -87,9 +87,10 @@ function send(source: BusinessDataSource, dossier: BusinessDossier, change: Revi
  * left. A failed row keeps what it needs to try again. A save whose outcome
  * never came back retries with its same key and revision, so the server
  * answers it once. A version conflict loads the current revision and keeps the
- * person's edit. Lost access hands the page to `onLost`.
+ * person's edit. A record someone deleted hands the page to `onGone`, lost
+ * access to `onLost`.
  */
-export function useReviewAutosave({ source, draftId, dossier, fields, label, onSaved, onLost }: {
+export function useReviewAutosave({ source, draftId, dossier, fields, label, onSaved, onGone, onLost }: {
   source: BusinessDataSource;
   draftId: string;
   dossier: BusinessDossier | null;
@@ -97,6 +98,7 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
   /** The row's name in a failure message. */
   label: (row: SaveRow) => string;
   onSaved: (next: BusinessDossier) => void;
+  onGone: () => void;
   onLost: (reference: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -118,6 +120,7 @@ export function useReviewAutosave({ source, draftId, dossier, fields, label, onS
     const { code, status } = error as { code?: string; status?: number };
     const reference = referenceCode(error);
     if (code === "fields_unavailable") return { message: t("business.dgii.load_failed", "We couldn't load the tax fields."), reference, retry: false, unknown: false };
+    if (recordGone(error)) { onGone(); return null; }
     if (code === "stale_version") {
       const fresh = await source.dossier(draftId).catch(() => null);
       if (fresh) { latest.current = fresh; onSaved(fresh); }

@@ -445,7 +445,7 @@ class BusinessActions:
                                 "not_found", "business_record_not_found"
                             ) from None
                         if event.version != request.version:
-                            raise ActionError("stale_version", "stale_version")
+                            raise mutations.stale(event)
                         if event.state != "accepted":
                             raise ActionError(
                                 "invalid_input", "business_draft_not_recorded"
@@ -612,7 +612,7 @@ class BusinessActions:
                                 "not_found", "business_record_not_found"
                             ) from None
                         if event.version != version:
-                            raise ActionError("stale_version", "stale_version")
+                            raise mutations.stale(event)
                         if event.state not in ("open", "accepted"):
                             raise ActionError("invalid_input", "business_draft_not_open")
                         if event.state == "accepted":

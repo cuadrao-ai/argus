@@ -93,8 +93,12 @@ export function onBusinessReadFailure(scope: BusinessReadScope, grant = getChose
   };
 }
 
-/** The server no longer has this record; a refused Business is the workspace's to say. */
+/**
+ * The record is gone: the server no longer has it, or a write found it in Eliminados. A refused Business is the
+ * workspace's to say.
+ */
 export function recordGone(error: unknown): boolean {
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "business_record_deleted") return true;
   return statusOf(error) === 404 && !refusedForGood(error);
 }
 

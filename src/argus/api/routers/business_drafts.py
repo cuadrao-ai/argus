@@ -54,7 +54,8 @@ router = APIRouter(
 
 _ACTION_CONFLICT = {
     "description": "`stale_version` or `idempotency_conflict`; an uncertain action"
-    " returns 409 with its existing outcome code."
+    " returns 409 with its existing outcome code. An old `version` of a draft that"
+    " is in Eliminados returns `business_record_deleted`."
 }
 
 
@@ -267,7 +268,8 @@ def decide_fiscal_inclusion(
         409: {
             "description": "`stale_version` or `idempotency_conflict`; an uncertain approval"
             " returns 409 with its existing outcome code. A historical approval whose"
-            " recorded activity is absent or changed returns `stale_version`."
+            " recorded activity is absent or changed returns `stale_version`. An old"
+            " `version` of a draft that is in Eliminados returns `business_record_deleted`."
         }
     },
 )

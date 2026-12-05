@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import { browserAuthGeneration } from "@/lib/browser-auth-generation";
 import { getChosenGrant, subscribeChosenGrant } from "@/lib/business-grant";
-import { referenceCode } from "@/lib/failure-screen";
+import { recordGone, referenceCode } from "@/lib/failure-screen";
 
 /**
  * Aceptar y siguiente moves on at once; the approval it sent finishes here, outside the record it left. Nothing in
@@ -51,12 +51,14 @@ export function acceptStillOut(draftId: string | null | undefined): boolean {
 
 /**
  * Sends an approval whose record the person already left. `settled` runs after any answer, so the lists ask the
- * server again whatever it said, with the recorded dossier when the server recorded it.
+ * server again whatever it said, with the recorded dossier when the server recorded it. A record someone deleted
+ * leaves no line to go back to: `gone` says so instead.
  */
 export function acceptInBackground(
   record: Pick<BackgroundAccept, "draftId" | "receiptId" | "title">,
   approve: () => Promise<BusinessDossier>,
   settled: (recorded: BusinessDossier | null) => void,
+  gone: () => void,
 ): void {
   const accept: BackgroundAccept = { ...record, session: browserAuthGeneration(), grant: getChosenGrant(), failure: null };
   publish([...accepts.filter((item) => item.draftId !== record.draftId), accept]);
@@ -69,6 +71,12 @@ export function acceptInBackground(
       settled(status === "recorded" ? answer : null);
     },
     (error: unknown) => {
+      if (recordGone(error)) {
+        publish(accepts.filter((item) => item !== accept));
+        settled(null);
+        gone();
+        return;
+      }
       const status = (error as { status?: number }).status;
       fail({ text: status && status >= 400 && status < 500 ? "business.dossier.approval_failed" : "business.dossier.outcome_unknown", reference: referenceCode(error) });
       settled(null);

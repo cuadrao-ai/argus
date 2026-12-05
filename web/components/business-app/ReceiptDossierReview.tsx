@@ -221,13 +221,19 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
 
   // A draft that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
-  const loadFailed = (error: unknown) => {
+  const gone = () => {
     cache.forget(["dossier", draftId]);
-    if (recordGone(error)) {
-      openPanel({ kind: origin?.list ?? "inbox" });
-      showToast({ kind: "info", text: t("business.review.gone") });
-      return;
-    }
+    openPanel({ kind: origin?.list ?? "inbox" });
+    showToast({ kind: "info", text: t("business.review.gone") });
+  };
+  // A write from this record found it gone: nothing asks about the edit it still holds.
+  const goneOnWrite = () => {
+    releaseGuard.current?.();
+    gone();
+  };
+  const loadFailed = (error: unknown) => {
+    if (recordGone(error)) return gone();
+    cache.forget(["dossier", draftId]);
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
     const refused = status === 401 || status === 403 || code === "permission_denied";
     setProblem({ text: refused ? t("business.dossier.unavailable", "This record isn't available with your current access.") : t("common.refresh_failed", "We couldn't update."), reference: referenceCode(error) });
@@ -264,6 +270,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   const autosave = useReviewAutosave({
     source, draftId, dossier, fields, label: rowName,
     onSaved: (next) => { setDossier(next); changed(RECORD_SAVED); },
+    onGone: goneOnWrite,
     onLost: (reference) => {
       setProblem({ text: t("business.dossier.unavailable", "This record isn't available with your current access."), reference });
       cache.forget(["dossier", draftId]);
@@ -376,7 +383,10 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       const { code, status } = error as { code?: string; status?: number };
       const refusedGaps = approvalRefusalGaps(error);
       const reference = referenceCode(error);
-      if (code === "stale_version" || code === "suggestion_stale") {
+      if (recordGone(error)) {
+        setOperation({ kind: "idle" });
+        goneOnWrite();
+      } else if (code === "stale_version" || code === "suggestion_stale") {
         setOperation({ kind: "idle" });
         setProblem({ text: t("business.dossier.stale", "This record changed. Open the current revision and review it before taking another action."), reference });
         setDossier(null);
@@ -438,7 +448,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded) => {
         changed(RECORD_SAVED);
         if (recorded) cache.put(["dossier", draftId], recorded);
-      });
+      }, gone);
       openReceipt(next);
       return;
     }
