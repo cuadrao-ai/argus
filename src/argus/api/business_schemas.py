@@ -105,7 +105,7 @@ class BusinessSpaces(_Wire):
     can_start_business: bool = False
     # Whether the caller's bell is on: the notices addressed to them by name.
     notifications_available: bool = False
-    # The countries a new Business can be started in, default first.
+    # The countries a new Business can be started in.
     countries: list[CountryCode] = Field(default_factory=list)
 
 

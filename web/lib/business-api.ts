@@ -600,7 +600,7 @@ export type BusinessDirectory = {
   can_start_business?: boolean;
   /** Whether the server offers this person the bell. */
   notifications_available?: boolean;
-  /** The countries the server offers a new Business, default first. */
+  /** The countries the server offers a new Business, in the server's order. */
   countries?: BusinessCountry[];
 };
 

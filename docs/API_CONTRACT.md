@@ -9754,8 +9754,8 @@ person starts their space, every route below except POST `/space` answers 404
     logo_url, grant_id, role: owner|accountant, capabilities, business_role,
     permissions, access_seen}], closed_spaces, invitations_available,
     can_start_business, notifications_available, countries}`; names come from the spaces.
-    `countries` lists the countries a new Business can be started in, the
-    default first: `["DO"]` while `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is
+    `countries` lists the countries a new Business can be started in:
+    `["DO"]` while `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is
     off (the default), `["DO", "US", "CA"]` while it is on. The web builds its
     country choice from this list and keeps none of its own. `POST
     /business/space` and `POST /business/spaces` refuse a `country` outside

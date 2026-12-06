@@ -42,10 +42,10 @@ def business_country(code: str) -> BusinessCountry:
 
 
 def offered_countries() -> tuple[str, ...]:
-    """The countries a new Business can be started in, default first. A saved
-    Business keeps its country whether or not it is still offered."""
+    """The countries a new Business can be started in, in registry order. A
+    saved Business keeps its country whether or not it is still offered."""
     if business_extra_countries_enabled():
-        return (DEFAULT_COUNTRY, *(code for code in COUNTRIES if code != DEFAULT_COUNTRY))
+        return tuple(COUNTRIES)
     return (DEFAULT_COUNTRY,)
 
 
