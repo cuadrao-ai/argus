@@ -549,7 +549,11 @@ def _usage_counter_resources_from_api_code() -> set[str]:
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
-            if not _is_check_and_increment_usage_call(node):
+            # A route may name its resource in an Allowance it passes on.
+            if _is_named_call(node, {"Allowance"}) and node.args:
+                if isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                    resources.add(node.args[0].value)
+            if not _is_named_call(node, {"check_and_increment_usage", "check_and_increment_usage_limits", "Allowance"}):
                 continue
             for keyword in node.keywords:
                 if (
@@ -562,8 +566,7 @@ def _usage_counter_resources_from_api_code() -> set[str]:
     return resources
 
 
-def _is_check_and_increment_usage_call(node: ast.Call) -> bool:
-    names = {"check_and_increment_usage", "check_and_increment_usage_limits"}
+def _is_named_call(node: ast.Call, names: set[str]) -> bool:
     if isinstance(node.func, ast.Attribute):
         return node.func.attr in names
     return isinstance(node.func, ast.Name) and node.func.id in names
