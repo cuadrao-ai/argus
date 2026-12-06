@@ -28,7 +28,7 @@ describe("Business access copy", () => {
     ["workspace_setup_preview.permission_admin_detail", "Configura el negocio, gestiona colaboradores y acepta registros.", "Sets up the business, manages collaborators and accepts records."],
     ["business.dossier.prepare_only", "Puedes revisar y preparar este recibo. Lo acepta el dueño o un administrador.", "Your permission allows preparing this record. A person with acceptance permission must accept it."],
     ["business.switcher.access_line", "Ahora tienes acceso a {{name}} · {{role}}", "You now have access to {{name}} · {{role}}"],
-    ["business.lifecycle.transfer.accept_body", "Serás el dueño. Solo tú podrás cerrar o transferir el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.", "You will become the owner. Only you can close or transfer the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone."],
+    ["business.lifecycle.transfer.accept_body", "Serás el dueño. Solo tú podrás cerrar o traspasar el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.", "You will become the owner. Only you can close or hand over the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone."],
   ])("%s carries the approved words", (key, spanish, english) => {
     expect(translationAt(es419, key)).toBe(spanish);
     expect(translationAt(en, key)).toBe(english);
@@ -48,4 +48,38 @@ describe("Business access copy", () => {
 test("Spanish period words carry their accent throughout the locale", () => {
   const text = JSON.stringify(es419);
   expect(text.match(/periodo/gi) ?? []).toEqual([]);
+});
+
+function stringsUnder(tree: unknown, path: string): [string, string][] {
+  if (typeof tree === "string") return [[path, tree]];
+  if (typeof tree !== "object" || tree === null) return [];
+  return Object.entries(tree).flatMap(([key, value]) => stringsUnder(value, `${path}.${key}`));
+}
+
+describe("handing over a Business", () => {
+  test.each([
+    ["es-419", es419, /transf/i],
+    ["en", en, /transfer/i],
+  ])("%s never calls it a transfer, the bank word", (_name, locale, bankWord) => {
+    const strays = stringsUnder(locale.business.lifecycle, "business.lifecycle").filter(([, value]) => bankWord.test(value));
+    expect(strays).toEqual([]);
+  });
+
+  test.each([
+    ["business.lifecycle.transfer.title", "Traspasar negocio", "Hand over business"],
+    ["business.lifecycle.transfer.request", "Solicitar traspaso", "Request handover"],
+    ["business.lifecycle.deletion.warning", "Eres el único dueño de {{businessName}}. Traspásalo o ciérralo antes de borrar tu cuenta.", "You are the sole owner of {{businessName}}. Hand it over or close it before deleting your account."],
+  ])("%s carries the hand-over words", (key, spanish, english) => {
+    expect(translationAt(es419, key)).toBe(spanish);
+    expect(translationAt(en, key)).toBe(english);
+  });
+
+  test.each([
+    ["business.dgii.option.sale_payment_form.bank", "Cheque, transferencia o depósito", "Check, transfer or deposit"],
+    ["business.dossier.kind.transfer", "Transferencia", "Transfer"],
+    ["business.invoicing_preview.method_transfer", "Transferencia", "Bank transfer"],
+  ])("%s keeps the bank word", (key, spanish, english) => {
+    expect(translationAt(es419, key)).toBe(spanish);
+    expect(translationAt(en, key)).toBe(english);
+  });
 });

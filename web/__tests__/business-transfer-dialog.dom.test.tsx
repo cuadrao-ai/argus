@@ -55,17 +55,17 @@ for (const width of WIDTHS) {
     const view = await mount(width);
     try {
       const dialog = view.oneDialog();
-      assert.ok(dialog.textContent?.includes("Transferir este negocio"));
+      assert.ok(dialog.textContent?.includes("Traspasar negocio"));
       assert.ok(dialog.textContent?.includes("Nuevo dueño"));
       assert.ok(dialog.textContent?.includes("Elige un miembro del negocio. Será dueño cuando acepte."));
       assert.ok(dialog.textContent?.includes("Escribe Taller Luna para confirmar."));
       assert.equal(dialog.querySelector("label strong")?.textContent, "Taller Luna");
-      assert.equal(view.button("Solicitar transferencia").disabled, true);
+      assert.equal(view.button("Solicitar traspaso").disabled, true);
       await act(async () => document.querySelector<HTMLInputElement>('input[type="radio"][value="editar-1"]')!.click());
       await view.enter("Taller Luna ");
-      assert.equal(view.button("Solicitar transferencia").disabled, true);
+      assert.equal(view.button("Solicitar traspaso").disabled, true);
       await view.enter("Taller Luna");
-      await act(async () => view.button("Solicitar transferencia").click());
+      await act(async () => view.button("Solicitar traspaso").click());
       assert.deepEqual(view.calls, ["request:editar-1:Taller Luna"], "Solicitar sends the request itself");
       view.oneDialog();
       await act(async () => view.button("Cancelar").click());
@@ -81,15 +81,15 @@ for (const width of WIDTHS) {
       const dialog = view.oneDialog();
       assert.equal(dialog.querySelector("h2")?.textContent, "¿Aceptar Taller Luna?");
       assert.equal(dialog.querySelector("h2 strong")?.textContent, "Taller Luna");
-      assert.ok(dialog.textContent?.includes("Serás el dueño. Solo tú podrás cerrar o transferir el negocio. Lucas podrá seguir editando."));
+      assert.ok(dialog.textContent?.includes("Serás el dueño. Solo tú podrás cerrar o traspasar el negocio. Lucas podrá seguir editando."));
       assert.ok(dialog.textContent?.includes("Vence 4 de diciembre de 2026"));
-      await act(async () => view.button("Aceptar transferencia").click());
+      await act(async () => view.button("Aceptar traspaso").click());
       assert.deepEqual(view.calls, ["accept"], "Aceptar answers at once");
       view.oneDialog();
       await act(async () => view.button("Rechazar").click());
       assert.deepEqual(view.calls, ["accept", "decline"]);
       await view.render(recipient, { kind: "submitting" });
-      assert.equal(view.button("Aceptar transferencia").disabled, true);
+      assert.equal(view.button("Aceptar traspaso").disabled, true);
       assert.equal(view.button("Rechazar").disabled, true);
     } finally { await view.close(); }
   });
@@ -114,7 +114,7 @@ test("a member who cannot receive the Business shows the reason and cannot be pi
     assert.ok(document.body.textContent?.includes("Primero cambia su acceso a Administrador."));
     await act(async () => blocked.click());
     await view.enter("Taller Luna");
-    assert.equal(view.button("Solicitar transferencia").disabled, true);
+    assert.equal(view.button("Solicitar traspaso").disabled, true);
     assert.deepEqual(view.calls, []);
   } finally { await view.close(); }
 });
@@ -166,7 +166,7 @@ test("no members says so with no picker; no eligible member lists each reason an
   const view = await mount(1440);
   try {
     await view.render({ kind: "request", businessName: "Taller Luna", members: [], onRequest: () => { view.calls.push("request"); } });
-    assert.ok(view.oneDialog().textContent?.includes("Para transferir el negocio, primero invita a un miembro."));
+    assert.ok(view.oneDialog().textContent?.includes("Para traspasar el negocio, primero invita a un miembro."));
     assert.ok(document.querySelector("input") === null);
     assert.deepEqual(view.buttons(), []);
     await view.render({ kind: "request", businessName: "Taller Luna", members: [sol], onRequest: () => { view.calls.push("request"); } });
@@ -184,13 +184,13 @@ test("a request that was not confirmed keeps its error, reference and selection 
     await act(async () => document.querySelector<HTMLInputElement>('input[type="radio"][value="editar-1"]')!.click());
     await view.enter("Taller Luna");
     await view.render(undefined, { kind: "submitting" });
-    assert.equal(view.button("Solicitar transferencia").disabled, true);
+    assert.equal(view.button("Solicitar traspaso").disabled, true);
     await view.render(undefined, { kind: "error", message: "No pudimos confirmar la solicitud.", reference: "b195f748-16ea-4b93-a9b0-f139c47e77f5" });
     const dialog = view.oneDialog();
     assert.ok(dialog.querySelector('[role="alert"]')?.textContent?.includes("No pudimos confirmar la solicitud."));
     assert.ok(dialog.querySelector('[role="alert"] [data-testid="error-reference"]'));
     assert.equal(document.querySelector<HTMLInputElement>('input[type="radio"][value="editar-1"]')!.checked, true);
-    await act(async () => view.button("Solicitar transferencia").click());
+    await act(async () => view.button("Solicitar traspaso").click());
     assert.deepEqual(view.calls, ["request:editar-1:Taller Luna"]);
   } finally { await view.close(); }
 });
@@ -200,7 +200,7 @@ test("pending shows who is awaited, the expiry line and Retirar solicitud", asyn
   try {
     await view.render({ kind: "pending", targetName: "Rosa", expiresAt: "2026-12-04T17:45:00Z", onWithdraw: () => { view.calls.push("withdraw"); } });
     const dialog = view.oneDialog();
-    assert.ok(dialog.textContent?.includes("Transferir este negocio"));
+    assert.ok(dialog.textContent?.includes("Traspasar negocio"));
     assert.ok(dialog.textContent?.includes("Esperando que Rosa acepte."));
     assert.ok(dialog.textContent?.includes("Vence 4 de diciembre de 2026"));
     assert.deepEqual(view.buttons(), ["Retirar solicitud"]);
@@ -225,14 +225,14 @@ test("accept not confirmed: its sentence and reference stay in the dialog with A
 });
 
 const NOTICES: [string, BusinessTransferView, string, "status" | "alert", string[]][] = [
-  ["the recipient declined", { kind: "declined", businessName: "Taller Luna", targetName: "Rosa" }, "Rosa rechazó la transferencia. Taller Luna sigue siendo tuyo.", "status", []],
+  ["the recipient declined", { kind: "declined", businessName: "Taller Luna", targetName: "Rosa" }, "Rosa rechazó el traspaso. Taller Luna sigue siendo tuyo.", "status", []],
   ["the request expired", { kind: "expired", targetName: "Rosa" }, "La solicitud a Rosa venció.", "status", []],
-  ["the transfer completed", { kind: "accepted" }, "Transferencia completada", "status", []],
-  ["the request was withdrawn", { kind: "cancelled" }, "Transferencia retirada", "status", []],
-  ["the recipient had declined", { kind: "declinedRecipient" }, "Transferencia rechazada", "status", []],
-  ["the link is not available", { kind: "unavailable", of: "transfer" }, "Esta transferencia no está disponible con tu acceso actual.", "alert", []],
+  ["the transfer completed", { kind: "accepted" }, "Traspaso completado", "status", []],
+  ["the request was withdrawn", { kind: "cancelled" }, "Traspaso retirado", "status", []],
+  ["the recipient had declined", { kind: "declinedRecipient" }, "Traspaso rechazado", "status", []],
+  ["the link is not available", { kind: "unavailable", of: "transfer" }, "Este traspaso no está disponible con tu acceso actual.", "alert", []],
   ["the link expired", { kind: "expiredLink" }, "Esta solicitud venció.", "alert", []],
-  ["the link did not load", { kind: "failed", of: "transfer", reference: null, onRetry: () => undefined }, "No pudimos cargar la transferencia. Intenta otra vez.", "alert", ["Reintentar"]],
+  ["the link did not load", { kind: "failed", of: "transfer", reference: null, onRetry: () => undefined }, "No pudimos cargar el traspaso. Intenta otra vez.", "alert", ["Reintentar"]],
   ["the Business is not the person's", { kind: "unavailable", of: "business" }, "Este negocio no está disponible con tu acceso actual.", "alert", []],
   ["the Businesses did not load", { kind: "failed", of: "business", reference: null, onRetry: () => undefined }, "No pudimos cargar tus negocios. Intenta otra vez.", "alert", ["Reintentar"]],
 ];
@@ -242,7 +242,7 @@ for (const [name, notice, words, role, actions] of NOTICES) {
     try {
       await view.render(notice);
       const dialog = view.oneDialog();
-      assert.equal(dialog.querySelector("h2")?.textContent, "Transferir este negocio");
+      assert.equal(dialog.querySelector("h2")?.textContent, "Traspasar negocio");
       assert.equal(dialog.querySelector(`[role="${role}"]`)?.textContent, words);
       assert.deepEqual(view.buttons(), actions);
     } finally { await view.close(); }

@@ -107,7 +107,7 @@ try {
         expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
         // On a phone the sheet is as tall as the question, not the screen.
         if (width === 390) expect((await dialog.boundingBox())!.height).toBeLessThan(844 * 0.6);
-        if (state === "accept-uncertain") { await dialog.getByRole("button", { name: "Aceptar transferencia", exact: true }).click(); await expect(dialog.getByRole("alert")).toContainText("No pudimos confirmar la aceptación."); await expect(dialog.getByRole("button", { name: "Actualizar", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Aceptar transferencia", exact: true })).toHaveCount(0); }
+        if (state === "accept-uncertain") { await dialog.getByRole("button", { name: "Aceptar traspaso", exact: true }).click(); await expect(dialog.getByRole("alert")).toContainText("No pudimos confirmar la aceptación."); await expect(dialog.getByRole("button", { name: "Actualizar", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Aceptar traspaso", exact: true })).toHaveCount(0); }
       }
       if (state.startsWith("closed-")) {
         const view = page.getByTestId("business-closed");
@@ -158,14 +158,14 @@ try {
       if (state === "transfer-picker") {
         await page.getByRole("radio", { name: /Rosa Pérez/ }).check();
         await page.getByRole("dialog").getByRole("textbox").fill(owner.name);
-        const submit = page.getByRole("dialog").getByRole("button", { name: "Solicitar transferencia", exact: true });
+        const submit = page.getByRole("dialog").getByRole("button", { name: "Solicitar traspaso", exact: true });
         await expect(submit).toBeEnabled(); await submit.scrollIntoViewIfNeeded();
         const detail = `${state}-${width}-${theme}-confirmation.png`;
         await page.screenshot({ path: resolve(output, detail), fullPage: true });
         evidence.push({ file: detail, sha256: createHash("sha256").update(readFileSync(resolve(output, detail))).digest("hex"), state: "transfer-confirmation", width, theme, posts: calls.filter(call => call.method === "POST").length });
       }
       if (state === "close-uncertain") { await page.getByRole("dialog").getByRole("button", { name: "Cerrar negocio", exact: true }).click(); await expect.poll(() => calls.filter(call => call.path.endsWith("/close")).length).toBe(2); const keys = calls.filter(call => call.path.endsWith("/close")).map(call => call.key); expect(keys[0]).toBeTruthy(); expect(keys[1]).toBe(keys[0]); }
-      if (state === "accept-uncertain") { await page.getByRole("button", { name: "Actualizar", exact: true }).click(); await expect(page.getByRole("button", { name: "Aceptar transferencia", exact: true })).toBeVisible(); expect(calls.filter(call => call.path.endsWith("/accept"))).toHaveLength(1); }
+      if (state === "accept-uncertain") { await page.getByRole("button", { name: "Actualizar", exact: true }).click(); await expect(page.getByRole("button", { name: "Aceptar traspaso", exact: true })).toBeVisible(); expect(calls.filter(call => call.path.endsWith("/accept"))).toHaveLength(1); }
       expect(unexpected, "all requests stay local").toEqual([]);
       evidence.push({ file, sha256: createHash("sha256").update(readFileSync(resolve(output, file))).digest("hex"), state, width, theme, posts: calls.filter(call => call.method === "POST").length, retryKeys: state === "close-uncertain" ? calls.filter(call => call.path.endsWith("/close")).map(call => call.key!) : undefined });
       console.log(`Captured ${state} ${width} ${theme}`);

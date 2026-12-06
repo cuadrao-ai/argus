@@ -3007,7 +3007,7 @@
       "deletion": {
         "closed_warning": "{{businessName}} está cerrado. Si borras tu cuenta, nadie podrá reabrirlo y sus datos y comprobantes se borrarán el {{purgeDate}} a las {{purgeTime}} (hora de RD).",
         "failed": "No pudimos revisar tus negocios. Intenta otra vez.",
-        "warning": "Eres el único dueño de {{businessName}}. Transfiérelo o ciérralo antes de borrar tu cuenta."
+        "warning": "Eres el único dueño de {{businessName}}. Traspásalo o ciérralo antes de borrar tu cuenta."
       },
       "errors": {
         "accept_uncertain": "No pudimos confirmar la aceptación. Actualiza para comprobar el resultado.",
@@ -3022,10 +3022,10 @@
         "request_uncertain": "No pudimos confirmar la solicitud. Tu selección sigue aquí. Reintenta para comprobar el resultado.",
         "target_invalid": "Esta persona ya no puede recibir el negocio. Elige a otra.",
         "transfer_expired": "Esta solicitud venció.",
-        "transfer_load": "No pudimos cargar la transferencia. Intenta otra vez.",
+        "transfer_load": "No pudimos cargar el traspaso. Intenta otra vez.",
         "transfer_not_pending": "Esta solicitud ya no está pendiente. Actualiza para ver su estado.",
-        "transfer_pending": "Ya hay una transferencia pendiente. Retírala para pedir otra.",
-        "transfer_unavailable": "Esta transferencia no está disponible con tu acceso actual.",
+        "transfer_pending": "Ya hay un traspaso pendiente. Retíralo para pedir otro.",
+        "transfer_unavailable": "Este traspaso no está disponible con tu acceso actual.",
         "withdraw_uncertain": "No pudimos confirmar el retiro. Actualiza para comprobar el resultado."
       },
       "export": {
@@ -3044,15 +3044,15 @@
         "action": "Reabrir negocio"
       },
       "transfer": {
-        "accept": "Aceptar transferencia",
-        "accept_body": "Serás el dueño. Solo tú podrás cerrar o transferir el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.",
+        "accept": "Aceptar traspaso",
+        "accept_body": "Serás el dueño. Solo tú podrás cerrar o traspasar el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.",
         "accept_title": "¿Aceptar {{businessName}}?",
-        "accepted": "Transferencia completada",
-        "cancelled": "Transferencia retirada",
+        "accepted": "Traspaso completado",
+        "cancelled": "Traspaso retirado",
         "decline": "Rechazar",
-        "declined": "{{targetName}} rechazó la transferencia. {{businessName}} sigue siendo tuyo.",
-        "declined_recipient": "Transferencia rechazada",
-        "empty": "Para transferir el negocio, primero invita a un miembro.",
+        "declined": "{{targetName}} rechazó el traspaso. {{businessName}} sigue siendo tuyo.",
+        "declined_recipient": "Traspaso rechazado",
+        "empty": "Para traspasar el negocio, primero invita a un miembro.",
         "expired": "La solicitud a {{targetName}} venció.",
         "help": "Elige un miembro del negocio. Será dueño cuando acepte.",
         "ineligible": {
@@ -3063,8 +3063,8 @@
         "member": "Nuevo dueño",
         "none_eligible": "Ningún miembro puede recibir el negocio ahora. Revisa el motivo junto a cada persona.",
         "pending": "Esperando que {{targetName}} acepte.",
-        "request": "Solicitar transferencia",
-        "title": "Transferir este negocio",
+        "request": "Solicitar traspaso",
+        "title": "Traspasar negocio",
         "withdraw": "Retirar solicitud"
       }
     },
