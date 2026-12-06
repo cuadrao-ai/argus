@@ -616,7 +616,7 @@ def test_paste_ready_files_carry_plain_names_only(manifest, environment, capsys)
 def test_production_account_access_is_invite_only(capsys):
     lines = _offline(capsys, "print", "production", "api").splitlines()
     assert "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false" in lines
-    assert "CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED=false" in lines
+    assert "CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED=true" in lines
 
 
 def test_offline_commands_never_read_secrets(monkeypatch, tmp_path, capsys):

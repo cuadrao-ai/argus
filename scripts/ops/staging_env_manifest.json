@@ -91,9 +91,9 @@
         {
           "name": "CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -155,9 +155,9 @@
         {
           "name": "CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -195,9 +195,9 @@
         {
           "name": "CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -373,7 +373,7 @@
           "kind": "plain",
           "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -390,7 +390,7 @@
           "kind": "plain",
           "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -943,7 +943,7 @@
         {
           "name": "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
             "value": "false"
           }
@@ -1222,7 +1222,7 @@
           "copy_from": "CUADRAO_WHATSAPP_INTAKE_ENABLED",
           "service": "api",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -1240,7 +1240,7 @@
           "copy_from": "CUADRAO_WHATSAPP_OUTBOUND_ENABLED",
           "service": "api",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {

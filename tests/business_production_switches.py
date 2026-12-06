@@ -1,5 +1,5 @@
 """The Business switches as production runs them: the ``cuadrao-api`` service
-in ``render.yaml``, with the ones production turns on in its dashboard."""
+in ``render.yaml``."""
 
 from __future__ import annotations
 
@@ -10,29 +10,19 @@ import yaml
 
 from tests.ingestion.whatsapp_support import ENV as WHATSAPP
 
-#: On in production's dashboard while ``render.yaml`` declares them off.
-ON_IN_PRODUCTION = (
-    "CUADRAO_WHATSAPP_INTAKE_ENABLED",
-    "CUADRAO_WHATSAPP_OUTBOUND_ENABLED",
-    "CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED",
-    "CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED",
-    "CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED",
-)
 _SWITCH = ("CUADRAO_BUSINESS_", "CUADRAO_WHATSAPP_", "CUADRAO_ECF_", "CUADRAO_FISCAL_SANDBOX_")
 
 
 def production_switches() -> dict[str, str]:
     blueprint = yaml.safe_load((Path(__file__).parents[1] / "render.yaml").read_text())
     [api] = [service for service in blueprint["services"] if service["name"] == "cuadrao-api"]
-    declared = {
+    return {
         entry["key"]: str(entry["value"])
         for entry in api["envVars"]
         if entry["key"].startswith(_SWITCH)
         and entry["key"].endswith("_ENABLED")
         and "value" in entry
     }
-    assert set(ON_IN_PRODUCTION) <= set(declared)
-    return {**declared, **dict.fromkeys(ON_IN_PRODUCTION, "true")}
 
 
 @pytest.fixture

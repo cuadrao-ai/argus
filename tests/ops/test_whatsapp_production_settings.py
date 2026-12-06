@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 
 
-def test_production_api_declares_credentials_and_keeps_whatsapp_off() -> None:
+def test_production_api_declares_credentials_and_turns_whatsapp_on() -> None:
     services = yaml.safe_load(
         (Path(__file__).resolve().parents[2] / "render.yaml").read_text()
     )["services"]
@@ -22,7 +22,7 @@ def test_production_api_declares_credentials_and_keeps_whatsapp_off() -> None:
         assert entries[key] == {"key": key, "sync": False}
     for suffix in ("INTAKE_ENABLED", "OUTBOUND_ENABLED"):
         key = f"CUADRAO_WHATSAPP_{suffix}"
-        assert entries[key] == {"key": key, "value": "false"}
+        assert entries[key] == {"key": key, "value": "true"}
 
 
 def test_both_services_declare_the_ingestion_key_and_only_api_has_webhook_credentials() -> None:
