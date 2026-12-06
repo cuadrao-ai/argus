@@ -37,16 +37,16 @@ CEILINGS = {
     "GET /business/overview": 43,
     "GET /business/receipts inbox": 36,
     "GET /business/receipts all": 36,
-    "POST /business/reports/query": 31,
-    "POST /business/reports/export/preview": 60,
+    "POST /business/reports/query": 25,
+    "POST /business/reports/export/preview": 52,
     "GET /business/workspace": 13,
     "GET /business/spaces": 5,
     "GET /business/captures": 7,
-    "GET /business/month-close": 70,
+    "GET /business/month-close": 66,
     "GET /business/setup": 15,
     "GET /business/receipt-activity": 35,
     "GET /business/receipts/{id}": 34,
-    "GET /business/drafts/{id}/dossier": 57,
+    "GET /business/drafts/{id}/dossier": 54,
 }
 #: Email receiving is off in production: these routes refuse and read nothing.
 OFF = ("GET /business/email", "GET /business/email/deliveries")

@@ -291,15 +291,15 @@ def test_viewer_can_read_but_not_export_and_revocation_stops_reads(
     assert denied.json()["detail"]["code"] == "business_record_not_found"
 
 
-def test_export_rechecks_access_after_build_before_release(
-    client, actions, users, monkeypatch
-):
-    from argus.domain.business import reporting_file
+@pytest.fixture
+def exporter(client, actions, users):
+    """``other`` works in the owner's Business through an Editor grant that
+    exports. The grant's id."""
+
     from argus.domain.business.contracts.authority import TrustedActor
 
-    http, selected = client
+    _, selected = client
     service, context, _ = actions
-    record_expense(service, context)
     with service.authority.pool.connection() as db:
         grant = db.execute(
             "insert into public.business_client_grants"
@@ -314,6 +314,152 @@ def test_export_rechecks_access_after_build_before_release(
         ),
         grant_id=grant,
     )
+    return grant
+
+
+#: A change to the member's access, and what the preview answers once it
+#: landed. A removed member's grant is deleted; a Lector reads and never exports.
+ACCESS_LOST = {
+    "removed member": (
+        "delete from public.business_client_grants where id=%(grant)s",
+        404,
+        "business_record_not_found",
+    ),
+    "revoked grant": (
+        "update public.business_client_grants set revoked_at=clock_timestamp() where id=%(grant)s",
+        404,
+        "business_record_not_found",
+    ),
+    "Lector": (
+        "update public.business_client_grants set business_role='viewer' where id=%(grant)s",
+        403,
+        "business_permission_denied",
+    ),
+    "closed Business": (
+        "update public.spaces set closed_at=clock_timestamp() where id=%(space)s",
+        403,
+        "business_closed",
+    ),
+}
+
+
+def preview_refusal(http):
+    response = http.post(
+        "/business/reports/export/preview", json={"report": {"filters": PURCHASES}}
+    )
+    assert response.headers["cache-control"] == "no-store"
+    return response.status_code, response.json()["detail"]["code"]
+
+
+def test_the_preview_refuses_a_person_with_no_grant(client, actions, users):
+    from dataclasses import replace
+
+    http, selected = client
+    _, context, _ = actions
+    selected[0] = replace(
+        context,
+        actor=context.actor.model_copy(update={"actor_id": users["other"]}),
+        grant_id=None,
+    )
+    assert preview_refusal(http) == (404, "business_record_not_found")
+
+
+@pytest.mark.parametrize("lost", ACCESS_LOST)
+def test_the_preview_refuses_access_lost_after_the_request_proved_it(
+    client, actions, exporter, monkeypatch, lost
+):
+    from argus.domain.business import reporting_file
+
+    http, _ = client
+    service, context, _ = actions
+    statement, status, code = ACCESS_LOST[lost]
+    original = reporting_file.read_export_source
+
+    def changed(*args, **kwargs):
+        with service.authority.pool.connection() as db:
+            db.execute(statement, {"grant": exporter, "space": context.actor.space_id})
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(reporting_file, "read_export_source", changed)
+    try:
+        assert preview_refusal(http) == (status, code)
+    finally:
+        with service.authority.pool.connection() as db:
+            db.execute(
+                "update public.spaces set closed_at=null where id=%s", (context.actor.space_id,)
+            )
+
+
+def test_no_access_change_lands_while_the_preview_reads(
+    client, actions, exporter, monkeypatch
+):
+    """The preview proves the grant once at the start of its snapshot: the
+    proof's share locks hold every change to the grant and the Business
+    until the snapshot ends."""
+
+    from argus.domain.business import reporting_store
+    from psycopg.errors import LockNotAvailable
+
+    http, _ = client
+    service, context, _ = actions
+    original = reporting_store.projected_records
+    waited = []
+
+    def changing(*args, **kwargs):
+        for statement, _, _ in ACCESS_LOST.values():
+            with service.authority.pool.connection() as db, db.transaction():
+                db.execute("set local lock_timeout = '100ms'")
+                with pytest.raises(LockNotAvailable):
+                    db.execute(
+                        statement, {"grant": exporter, "space": context.actor.space_id}
+                    )
+            waited.append(statement)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(reporting_store, "projected_records", changing)
+    assert preview(http)["bandeja_count"] == 0
+    assert len(waited) == len(ACCESS_LOST)
+
+
+def test_a_grant_whose_end_passes_while_the_records_are_read_is_refused(
+    client, actions, exporter, monkeypatch
+):
+    """The query reads the records in the snapshot the preview reads them in,
+    and nothing after it proves the grant again."""
+
+    import time
+
+    from argus.domain.business import reporting_store
+
+    http, _ = client
+    service, _, _ = actions
+    read = reporting_store.projected_records
+
+    def slow(*args, **kwargs):
+        time.sleep(1.2)
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(reporting_store, "projected_records", slow)
+    with service.authority.pool.connection() as db:
+        db.execute(
+            "update public.business_client_grants"
+            " set expires_at=clock_timestamp() + interval '1 second' where id=%s",
+            (exporter,),
+        )
+    response = http.post("/business/reports/query", json={})
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"]["code"] == "business_record_not_found"
+
+
+def test_export_rechecks_access_after_build_before_release(
+    client, actions, exporter, monkeypatch
+):
+    from argus.domain.business import reporting_file
+
+    http, _ = client
+    service, context, _ = actions
+    grant = exporter
+    record_expense(service, context)
     assert export(http).status_code == 200
     original = reporting_file.build_file
 

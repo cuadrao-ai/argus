@@ -77,11 +77,6 @@ def _file_locale(language: str | None) -> FileLocale:
     return "en" if first_language.split("-", 1)[0] == "en" else "es-419"
 
 
-def _business_name(person: BusinessPerson, actor: ActionContext) -> str | None:
-    space = person.spaces.get(str(actor.actor.space_id))
-    return space.name if space else None
-
-
 def _run(request: Request, response: Response, operation: Callable[[], T]) -> T:
     response.headers.update(NO_STORE)
     if request.query_params:
@@ -140,7 +135,7 @@ def preview_report_export(
             context.service.authority,
             actor,
             body.report,
-            business_name=_business_name(person, actor),
+            business_name=actor.space_name,
             locale=_file_locale(language),
             bandeja=lambda: business_receipt_activity.bandeja_days(
                 grant_reader(request, context.service, actor)
@@ -183,7 +178,7 @@ def download_report(
             context.service.authority,
             actor,
             body,
-            business_name=_business_name(person, actor),
+            business_name=actor.space_name,
             locale=_file_locale(language),
         )
 

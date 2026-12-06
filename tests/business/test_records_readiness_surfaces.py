@@ -100,12 +100,14 @@ def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
             context,
             "read",
         )
-        yield connection, SimpleNamespace(context=context)
+        yield connection, proof
 
-    def projected(received_authority, received_context, received_connection):
-        assert (received_authority, received_context, received_connection) == (
+    proof = SimpleNamespace(context=context, expires=False)
+
+    def projected(received_authority, received_proof, received_connection):
+        assert (received_authority, received_proof, received_connection) == (
             authority,
-            context,
+            proof,
             connection,
         )
         if refusal:

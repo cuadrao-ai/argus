@@ -66,12 +66,14 @@ from argus.domain.business.transactions import (
     GrantImportStore,
     reading,
     transaction,
+    trusted,
 )
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.email_intake import sender_policy
 from argus.domain.ingestion.email_intake.store import email_connection_standing
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.owner_scope import OwnerScope, space_id
+from argus.domain.request_reads import once
 
 if TYPE_CHECKING:
     from argus.domain.business.bandeja_group import BandejaReason
@@ -297,8 +299,15 @@ class BusinessActions:
         )
 
     def record_context(self, context: ActionContext) -> RecordContext:
-        with reading(self.authority, context) as tx:
-            return views.record_context(tx)
+        """Read in a ``reading``, unless the request already holds it for the
+        proof that reading would trust."""
+
+        def read() -> RecordContext:
+            with reading(self.authority, context) as tx:
+                return views.record_context(tx)
+
+        live = trusted(context)
+        return read() if live is None else once(views.record_key(live), read)
 
     def read_context(self, context: ActionContext) -> dict:
         with transaction(self.authority, context) as tx:
