@@ -89,7 +89,7 @@ for (const width of [1440, 390]) for (const role of ["owner", "accountant"] as c
   if (upload) assert.ok(upload.closest(width < 768 ? '[data-testid="reception-add"]' : '[data-testid="top-bar"] [data-testid="add-menu-header"]'), width < 768 ? "a phone keeps Agregar in the toolbar" : "a wide screen keeps Agregar in the top bar");
   const review = page.host.querySelector<HTMLButtonElement>('[data-testid="business-primary-review"]');
   if (role === "owner") { assert.ok(upload); assert.ok(review === null); await page.click(upload); assert.equal(page.uploads(), 1); }
-  else { assert.ok(upload === null); assert.ok(review); assert.equal(review.textContent, "Revisar recibos"); await page.click(review); assert.deepEqual(page.opened, [{ kind: "receipt", receiptId: "listo-dos", list: "inbox", reviewList }]); }
+  else { assert.ok(upload === null); assert.ok(review); assert.equal(review.textContent, "Revisar documentos"); await page.click(review); assert.deepEqual(page.opened, [{ kind: "receipt", receiptId: "listo-dos", list: "inbox", reviewList }]); }
 });
 
 test("a read-only owner sees no Add capability in the live Bandeja", async () => {
@@ -133,7 +133,7 @@ test("the Bandeja opens on Todos with its four tabs, and nothing else from the o
   assert.deepEqual([...page.host.querySelectorAll("#reception-list > div:first-child > span:not(.sr-only)")].map(cell => cell.textContent).filter(Boolean), ["Contenido", "Adjunto", "Canal", "Canal", "Estado", "Llegada"], "Monto, Moneda and Enviado por stay off; the second Canal is the heading the width swaps in");
 });
 
-const EMPTY_TITLE = { attention: "Nada por resolver", listos: "No hay recibos listos", eliminados: "No hay documentos eliminados" } as const;
+const EMPTY_TITLE = { attention: "Nada por resolver", listos: "No hay documentos listos", eliminados: "No hay documentos eliminados" } as const;
 const BUSINESSES: Record<string, Record<keyof typeof EMPTY_TITLE, (receipts: ReceiptSummary[]) => ReceiptSummary[]>> = {
   "no documents": { attention: () => [], listos: () => [], eliminados: () => [] },
   "documents in Todo": { attention: receipts => receipts.filter(receipt => receipt.bandeja_group?.group === "listo"), listos: receipts => receipts.filter(receipt => receipt.bandeja_group?.group !== "listo"), eliminados: receipts => receipts },
@@ -347,7 +347,7 @@ test("Listos shows Estado like the other tabs, with the label alone on every row
 test("no row on any tab shows a reason", async () => {
   const page = await mount({ tweak: withAccepted });
   const labels = new Set<string>(LABELS.map(([, , text]) => text));
-  const reasons = ["Falta el NCF", "Guardado, sin leer", "Nota escrita", "Este tipo de archivo no se puede guardar como recibo"];
+  const reasons = ["Falta el NCF", "Guardado, sin leer", "Nota escrita", "Este tipo de archivo no se puede guardar como documento"];
   for (const name of ["Recibo admitido", "Nota admitida", "Boletín semanal"]) assert.ok(page.row(name), name);
   for (const view of ["all", "attention", "listos"] as const) {
     await page.click(page.tab(view));
@@ -475,7 +475,7 @@ test("nothing is approved until the owner confirms the count", async () => {
   await page.click(box(page, "Listo tres"));
   await page.click(approveSelected(page));
   assert.equal(calls.length, 0);
-  assert.match(document.querySelector('[role="alertdialog"]')?.textContent ?? "", /¿Aceptar 2 recibos\?/);
+  assert.match(document.querySelector('[role="alertdialog"]')?.textContent ?? "", /¿Aceptar 2 documentos\?/);
   await page.click([...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(button => button.textContent === "Cancelar"));
   assert.equal(calls.length, 0);
   assert.equal(box(page, "Listo uno")?.checked, true, "cancelling keeps the selection");
@@ -505,7 +505,7 @@ test("Aceptar todos sits on Listos and takes every Listos row in view, past the 
   assert.ok(page.host.querySelector('[data-testid="reception-approve-all"]') === null, "not on Todos");
   await page.click(page.tab("listos"));
   await page.click(page.host.querySelector<HTMLButtonElement>('[data-testid="reception-approve-all"]'));
-  assert.match(document.querySelector('[role="alertdialog"]')?.textContent ?? "", /¿Aceptar 3 recibos\?/);
+  assert.match(document.querySelector('[role="alertdialog"]')?.textContent ?? "", /¿Aceptar 3 documentos\?/);
   await page.click(confirmButton());
   await page.settle(() => calls.length === 1);
   assert.deepEqual(calls[0].items.map(item => item.draft_id).sort(), ["draft-dos", "draft-tres", "draft-uno"]);
@@ -723,7 +723,7 @@ const LIST_CONTROLS: Record<string, (page: Awaited<ReturnType<typeof mount>>) =>
   Filtros: page => [...toolbar(page).querySelectorAll("button")].find(button => button.textContent?.includes("Filtros")),
   "the filter chips": page => page.host.querySelector('[data-testid="reception-filter-chips"]'),
   "the column settings": page => toolbar(page).querySelector('[data-testid="transacciones-view-options"]'),
-  "Revisar recibos": page => toolbar(page).querySelector('[data-testid="business-primary-review"]'),
+  "Revisar documentos": page => toolbar(page).querySelector('[data-testid="business-primary-review"]'),
 };
 
 for (const width of [1440, 390]) test(`Eliminados at ${width}px keeps search and puts its help where the filters were`, async () => {

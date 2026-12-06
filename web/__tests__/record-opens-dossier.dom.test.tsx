@@ -30,7 +30,7 @@ function oldRecordView(host: HTMLElement): string[] {
   return [
     host.querySelector('[data-testid="record-facts-comprobante"]') ? "Comprobante card" : null,
     host.querySelector('[data-testid="record-facts-montos"]') ? "Montos card" : null,
-    /Pagado desde|Sin recibo adjunto|Registrado el|Guardado como un gasto|Ver gastos|Gasto guardado/.exec(text)?.[0] ?? null,
+    /Pagado desde|Sin documento adjunto|Registrado el|Guardado como un gasto|Ver gastos|Gasto guardado/.exec(text)?.[0] ?? null,
   ].filter((mark): mark is string => mark !== null);
 }
 

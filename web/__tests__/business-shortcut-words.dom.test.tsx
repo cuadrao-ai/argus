@@ -44,8 +44,8 @@ test("the shortcut list reads its words from the catalog in Spanish and in Engli
   const pick = (shown: Record<string, string>) => Object.fromEntries(SHORTCUTS.map((id) => [id, shown[id]]));
   assert.deepEqual(pick(es), {
     approve: "Aceptar",
-    previous: "Recibo anterior",
-    next: "Recibo siguiente",
+    previous: "Documento anterior",
+    next: "Documento siguiente",
     edit: "Editar dato",
     overview: "Ir a Inicio",
     inbox: "Ir a Bandeja",
@@ -55,8 +55,8 @@ test("the shortcut list reads its words from the catalog in Spanish and in Engli
   });
   assert.deepEqual(pick(en), {
     approve: "Accept expense",
-    previous: "Previous receipt",
-    next: "Next receipt",
+    previous: "Previous document",
+    next: "Next document",
     edit: "Edit a detail",
     overview: "Go to Home",
     inbox: "Go to Inbox",

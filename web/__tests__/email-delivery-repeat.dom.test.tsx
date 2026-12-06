@@ -49,10 +49,10 @@ describe("a repeated email attachment in the email Historial", () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     assert.equal(detail()?.querySelectorAll('[data-testid="email-part-repeat"]').length, 1);
     assert.ok(detail()?.textContent?.includes("Ya recibiste este archivo"));
-    const open = [...(detail()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Abrir recibo") as HTMLButtonElement;
+    const open = [...(detail()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Abrir documento") as HTMLButtonElement;
     await act(async () => { open.click(); });
     assert.deepEqual(opened, [{ kind: "receipt", receiptId: "rcpt-1" }]);
-    assert.ok(detail() === null, "Abrir recibo puts the email away, so the receipt is the one thing open");
+    assert.ok(detail() === null, "Abrir documento puts the email away, so the receipt is the one thing open");
     await act(async () => { rows[0].click(); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     const back = document.body.querySelector<HTMLButtonElement>('[data-testid="side-drawer"] button[aria-label="Volver"]');

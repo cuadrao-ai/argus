@@ -46,7 +46,7 @@ describe("received emails in the Inbox", () => {
     const open = renderToStaticMarkup(
       <I18nextProvider i18n={i18n}><BusinessContext.Provider value={enabledChannels}><EmailDeliveryDetail delivery={delivery()} loadDetail={async () => ({ ...delivery(), text_body: "hola" })} openReceipt={() => undefined} retryDelivery={async () => ({ id: "email-1" })} /></BusinessContext.Provider></I18nextProvider>,
     );
-    assert.ok(open.includes("IMG_2214.jpg") && open.includes("Abrir recibo") && open.includes("Abrir el correo original"));
+    assert.ok(open.includes("IMG_2214.jpg") && open.includes("Abrir documento") && open.includes("Abrir el correo original"));
   });
 
   test("what an email saved and why it brought nothing are the server's, not read from its parts", async () => {
@@ -56,7 +56,7 @@ describe("received emails in the Inbox", () => {
       <I18nextProvider i18n={i18n}><BusinessContext.Provider value={enabledChannels}><EmailDeliveryDetail delivery={delivery(over)} loadDetail={async () => ({ ...delivery(over), text_body: null })} openReceipt={() => undefined} retryDelivery={async () => ({ id: "email-1" })} /></BusinessContext.Provider></I18nextProvider>,
     );
     // One captured part on the wire, three saved by the server's count: the count wins.
-    assert.ok(detail({ saved_receipt_count: 3, original_document_id: null }).includes("3 recibos llegaron a la Bandeja."));
+    assert.ok(detail({ saved_receipt_count: 3, original_document_id: null }).includes("3 documentos llegaron a la Bandeja."));
     assert.ok(!detail({ saved_receipt_count: 0 }).includes("Abrir el correo original"), "with nothing saved the original is the receipt to open");
     function Reason({ item }: { item: BusinessEmailDelivery }) { return <p>{useEmailWords().noReceipt(item)}</p>; }
     const reason = (over: Partial<BusinessEmailDelivery>, lng = "es-419") => {
@@ -68,8 +68,8 @@ describe("received emails in the Inbox", () => {
     assert.equal(reason({ ...refused, no_receipt_reason: "email_sender_blocked" }), "<p>Bloqueaste a este remitente</p>");
     assert.equal(reason({ no_receipt_reason: "email_no_attachment", parts: [] }), "<p>No traía adjunto</p>");
     assert.equal(reason({ no_receipt_reason: "email_no_attachment", parts: [] }, "en"), "<p>It had no attachment</p>");
-    assert.equal(reason({ ...refused, no_receipt_reason: "a_code_without_copy" }), "<p>No trajo un recibo que pudiéramos guardar</p>");
-    assert.equal(reason({ ...refused, no_receipt_reason: undefined }), "<p>No trajo un recibo que pudiéramos guardar</p>", "an older server's email gets the plain line, not a guess from its parts");
+    assert.equal(reason({ ...refused, no_receipt_reason: "a_code_without_copy" }), "<p>No trajo un documento que pudiéramos guardar</p>");
+    assert.equal(reason({ ...refused, no_receipt_reason: undefined }), "<p>No trajo un documento que pudiéramos guardar</p>", "an older server's email gets the plain line, not a guess from its parts");
     void i18n.changeLanguage("es-419");
   });
 

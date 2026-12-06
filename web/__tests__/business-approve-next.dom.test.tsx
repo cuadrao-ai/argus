@@ -373,7 +373,7 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     await page.settle(() => page.heading() === "Tres" && page.button("Aceptar") !== null);
     assert.ok(page.button("Aceptar y siguiente") === null);
     await page.click("Aceptar", () => page.host.querySelector('[data-testid="receipt-review-done"]') !== null);
-    assert.ok(page.host.querySelector('[data-testid="receipt-review-done"]')?.textContent?.includes("No quedan recibos por revisar"));
+    assert.ok(page.host.querySelector('[data-testid="receipt-review-done"]')?.textContent?.includes("No quedan documentos por revisar"));
     assert.ok(document.activeElement?.contains(page.host.querySelector('[data-testid="receipt-review-done"]')), "focus lands on the done state");
     await page.click("Volver a la Bandeja", () => page.panel().kind === "inbox" && page.host.querySelector("#reception-tab-attention")?.textContent === "Por resolver0");
     assert.deepEqual(page.panel(), { kind: "inbox" });
@@ -517,7 +517,7 @@ describe("a record someone else deleted while it was open", () => {
   type Page = Awaited<ReturnType<typeof mount>>;
   const closedOntoList = (page: Page) => {
     assert.deepEqual(page.panel(), { kind: "inbox" }, "back on the list the record was opened from");
-    assert.deepEqual(page.toasts(), ["Ese recibo ya no está"]);
+    assert.deepEqual(page.toasts(), ["Ese documento ya no está"]);
     assert.equal(page.badge(), "2", "the list dropped the row at once");
     assert.ok(!receptionRows(page.host).some((row) => row.textContent?.includes("Uno")), "the row is gone");
     assert.ok(document.querySelector('[role="alertdialog"]') === null, "nothing asks to discard changes");

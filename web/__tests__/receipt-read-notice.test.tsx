@@ -28,10 +28,10 @@ async function render(receipt: Served, lng: "es-419" | "en", preparable = true) 
 describe("what a saved receipt says is happening to it", () => {
   test("the server's leyendo flag says the receipt is being read", async () => {
     const es = await render(reading, "es-419");
-    assert.ok(es.includes("Leyendo tu recibo. Puedes salir de esta página; el resultado te esperará en la bandeja."));
+    assert.ok(es.includes("Leyendo tu documento. Puedes salir de esta página; el resultado te esperará en la bandeja."));
     assert.ok(es.includes('role="status"'));
     const en = await render(reading, "en");
-    assert.ok(en.includes("Reading your receipt. You can leave this page; the result will wait in your inbox."));
+    assert.ok(en.includes("Reading your document. You can leave this page; the result will wait in your inbox."));
   });
 
   test("a saved receipt that nothing will read says so", async () => {

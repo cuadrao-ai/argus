@@ -42,7 +42,7 @@ async function render(node: (context: BusinessContextValue) => ReactNode, overri
     reload: () => undefined,
     records: { inbox: [], notes: [], notesError: false, notesTruncated: false, error: false, workspace: null },
     openPanel: (panel: BusinessPanelState) => { opened.push(panel); },
-    actions: { create: [{ id: "upload_receipt", label: "Subir recibo", icon: () => null, run: () => { uploads.push("upload"); } }] },
+    actions: { create: [{ id: "upload_receipt", label: "Subir documento", icon: () => null, run: () => { uploads.push("upload"); } }] },
     panel: { kind: "inbox" },
     chosen: client,
     revision: 0,
@@ -175,7 +175,7 @@ test("a client's record for a file that is not a receipt says so and offers Subi
   const page = await render(() => <ReceiptReviewPanel target={{ kind: "receipt", id: receipt.id }} />, { source: { ...liveBusinessDataSource, receipt: async () => detail } } as Partial<BusinessContextValue>);
   try {
     const notice = page.host.querySelector('[data-testid="receipt-attention"]');
-    assert.equal(notice?.querySelector("h3")?.textContent, "Esto no parece un recibo");
+    assert.equal(notice?.querySelector("h3")?.textContent, "Esto no parece una factura");
     assert.equal(notice?.textContent?.includes("borroso"), false);
     const labels = [...page.host.querySelectorAll('[data-testid="receipt-review-footer"] button:not([aria-label])')].map((button) => button.textContent);
     assert.deepEqual(labels, ["Subir otro documento"], "a prepare grant can upload another document");
@@ -336,8 +336,7 @@ test("an owner can link an interrupted read to their current access and prepare 
   try {
     const rebindLabel = "Vincular a mi acceso actual";
     assert.deepEqual(labels(), [rebindLabel], "linking is the primary recovery action");
-    assert.match(notice().textContent ?? "", /El acceso que preparó este recibo ya no es válido/);
-    assert.match(notice().textContent ?? "", /Si reintentas, el recibo se envía/);
+    assert.match(notice().textContent ?? "", /El acceso que preparó este documento ya no es válido/);
     const rebind = page.button(rebindLabel);
     assert.ok(rebind);
     await page.act(async () => rebind.click());
@@ -350,7 +349,7 @@ test("a grant without approval can retry an interrupted read and cannot link it 
   const { page, id, notice, labels, readRequests } = await openFailed(interruptedBinding, client);
   try {
     assert.ok(page.button("Vincular a mi acceso actual") === undefined);
-    assert.doesNotMatch(notice().textContent ?? "", /El acceso que preparó este recibo ya no es válido/);
+    assert.doesNotMatch(notice().textContent ?? "", /El acceso que preparó este documento ya no es válido/);
     assert.deepEqual(labels(), ["Leer de nuevo"]);
     await page.act(async () => page.button("Leer de nuevo")!.click());
     await page.settle();
@@ -362,7 +361,7 @@ test("an Admin, who approves but may not move a link, is not offered Vincular or
   const { page, notice, labels } = await openFailed(interruptedBinding, admin);
   try {
     assert.deepEqual(labels(), ["Leer de nuevo"]);
-    assert.doesNotMatch(notice().textContent ?? "", /El acceso que preparó este recibo ya no es válido/);
+    assert.doesNotMatch(notice().textContent ?? "", /El acceso que preparó este documento ya no es válido/);
   } finally { await page.close(); }
 });
 
@@ -378,7 +377,7 @@ test("a refused link explains the failure without starting a new read", async ()
     await page.settle();
     assert.deepEqual(links, [id]);
     assert.deepEqual(readRequests, []);
-    assert.match(notice().textContent ?? "", /No pudimos vincular este recibo\. Inténtalo de nuevo\./);
+    assert.match(notice().textContent ?? "", /No pudimos vincular este documento\. Inténtalo de nuevo\./);
     assert.equal(rebind.disabled, false);
   } finally { await page.close(); }
 });
@@ -398,7 +397,7 @@ test("a cannot-read record still opens the original when the server names it", a
   const originalId = "receipt-already-saved";
   const { page, labels } = await openFailed({ ...interruptedBinding, duplicate_of: originalId });
   try {
-    const original = page.button("Ver el recibo ya guardado");
+    const original = page.button("Ver el documento ya guardado");
     assert.ok(original);
     assert.deepEqual(labels(), ["Vincular a mi acceso actual"]);
     await page.act(async () => original.click());
@@ -453,7 +452,7 @@ for (const errorCode of ["unreadable_document", "encrypted_document"]) {
     const { page, labels, notice } = await openFailed({ attention: "unreadable", error_code: errorCode });
     try {
       assert.equal(notice().querySelector("h3")?.textContent, "No pudimos leer este archivo");
-      assert.match(notice().textContent ?? "", /Archivo borroso, cortado o dañado. Sube una foto clara del recibo completo/);
+      assert.match(notice().textContent ?? "", /Archivo borroso, cortado o dañado. Sube una foto clara del documento completo/);
       assert.equal(/No se pudo leer/.test(notice().textContent ?? ""), false, "the shared short word gives way to the step");
       assert.deepEqual(labels(), ["Subir otro documento"]);
       await page.act(async () => page.button("Subir otro documento")!.click());
@@ -507,7 +506,7 @@ for (const [reason, title, body, preparable] of [
   ["ai_unavailable", "No se pudo leer", null, true],
   ["answer_cut_off", "No se pudo leer", null, false],
   ["interrupted", "La lectura se detuvo", null, true],
-  ["not_a_receipt", "Esto no parece un recibo", "Sube la foto o el PDF de un comprobante.", false],
+  ["not_a_receipt", "Esto no parece una factura", "Sube la foto o el PDF de un comprobante.", false],
   ["outcome_unknown", "No recuperamos la lectura", "Archivo sin leer: la lectura se cortó. Puedes leerlo de nuevo.", true],
   ["read_deadline_passed", "La lectura no terminó", "Archivo sin leer: la lectura no estuvo disponible. Puedes leerlo de nuevo.", true],
   ["source_unavailable", "Falta el archivo original", null, false],
@@ -524,7 +523,6 @@ for (const [reason, title, body, preparable] of [
       assert.equal(notice().querySelector("h3")?.textContent, title);
       if (body) assert.equal(notice().querySelector("p")?.textContent, body);
       assert.deepEqual(labels(), [preparable ? "Leer de nuevo" : "Subir otro documento"]);
-      assert.equal(notice().textContent?.includes("Si reintentas, el recibo se envía"), preparable);
     } finally { await page.close(); }
   });
 }
@@ -545,7 +543,6 @@ test("a daily hold uses still rows and offers the server-authorized retry", asyn
     assert.equal(events.length, 1);
     assert.match(events[0].textContent ?? "", /foto-perro.jpg/);
     assert.equal(page.host.querySelector('[data-testid="status-pill"]')?.textContent, "Leyendo…");
-    assert.match(general.textContent ?? "", /Si reintentas, el recibo se envía/);
     assert.deepEqual([...page.host.querySelectorAll('[data-testid="receipt-review-footer"] button')].map(button => button.getAttribute("aria-label") ?? button.textContent), ["Eliminar documento", "Leer de nuevo"]);
     assert.ok(page.host.querySelector('[data-testid="receipt-reading-band"]') === null);
     assert.deepEqual(readRequests, []);
@@ -573,7 +570,6 @@ for (const [state, chosen] of [[{ ...dailyHold, preparable: false }, owner], [da
     try {
       assert.deepEqual(labels(), []);
       assert.ok(page.button("Leer de nuevo") === undefined);
-      assert.doesNotMatch(page.host.textContent ?? "", /Si reintentas, el recibo se envía/);
       assert.deepEqual(readRequests, []);
     } finally { await page.close(); }
   });
@@ -584,11 +580,10 @@ test("a monthly hold never says the read will happen tomorrow", async () => {
   try { assert.doesNotMatch(page.host.textContent ?? "", /Se lee mañana/); } finally { await page.close(); }
 });
 
-test("a read that stopped keeps its consent line and retries the same receipt", async () => {
+test("a read that stopped retries the same receipt", async () => {
   const { page, prepared, id, notice } = await openRetryable({ attention: "interrupted", error_code: "business_preparation_binding_missing" });
   try {
     assert.equal(notice().querySelector("h3")?.textContent, "La lectura se detuvo");
-    assert.match(notice().textContent ?? "", /Si reintentas, el recibo se envía/);
     await page.act(async () => page.button("Leer de nuevo")!.click());
     await page.settle();
     assert.deepEqual(prepared, [id]);

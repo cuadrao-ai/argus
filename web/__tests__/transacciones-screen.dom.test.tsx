@@ -458,7 +458,7 @@ describe("the gate", () => {
     assert.ok(noReceipt, "a gasto without a receipt has a Comprobante cell");
     assert.ok(!page.body().includes("—"), "the records table never shows the long dash");
     assert.equal(noReceipt!.querySelector('[aria-hidden="true"]')?.textContent, "-");
-    assert.match(noReceipt!.textContent ?? "", /Sin recibo/);
+    assert.match(noReceipt!.textContent ?? "", /Sin documento adjunto/);
     for (const cell of page.host.querySelectorAll('td[data-col="attachment"]')) assert.ok(cell.querySelector('[data-testid="record-proof"]') || (cell.textContent ?? "").trim() !== "", "a cell holds the receipt icon or a dash");
   });
 

@@ -173,19 +173,19 @@ test("an open receipt's place follows the list the server last answered with (#2
   await page.act(async () => page.api().reload());
   await page.wait(() => place() === "2 de 3", "a row arrived above");
   const move = (label: string) => document.querySelector<HTMLButtonElement>(`[data-testid="receipt-place"] button[aria-label="${label}"]`);
-  assert.equal(move("Recibo anterior")?.disabled, false);
+  assert.equal(move("Documento anterior")?.disabled, false);
 
   page.server.loses("nuevo");
   await page.act(async () => page.api().reload());
   await page.wait(() => place() === "1 de 2", "the row above left");
-  assert.equal(move("Recibo anterior")?.disabled, true);
+  assert.equal(move("Documento anterior")?.disabled, true);
 
   // The open receipt leaves the list: it keeps its slot until the person moves on, so next still works.
   page.server.unlists("ready");
   await page.act(async () => page.api().reload());
   await page.wait(() => document.querySelectorAll('[data-testid="reception-row"]').length === 1, "the open receipt left the list");
   assert.equal(place(), "1 de 2");
-  await page.click(move("Recibo siguiente"));
+  await page.click(move("Documento siguiente"));
   await page.wait(() => place() === "1 de 1", "the next receipt, alone in the list");
   assert.deepEqual(page.api().panel, { kind: "receipt", receiptId: "attention", list: "inbox", reviewList: { scope: "inbox", receiptIds: ["attention"] } });
 });

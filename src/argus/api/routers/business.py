@@ -151,7 +151,7 @@ from argus.domain.business.notifications.config import notifications_available
 from argus.domain.business.receipt_consent import RECEIPT_READING_PERMISSION
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
 from argus.domain.business.scope import BusinessScope
-from argus.domain.business.search import SearchKind
+from argus.domain.business.search import MAX_QUERY_LENGTH, SearchKind
 from argus.domain.business.service import BusinessError
 from argus.domain.business.space_name import GivenName, default_space_name
 from argus.domain.business.spaces import Space
@@ -1336,7 +1336,7 @@ def record_expense(
 @router.get("/search", response_model=BusinessSearch)
 def search(
     request: Request,
-    q: Annotated[str, Query(min_length=1, max_length=512)],
+    q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_LENGTH)],
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
     kind: SearchKind | None = None,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,

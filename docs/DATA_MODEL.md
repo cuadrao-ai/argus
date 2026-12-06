@@ -2329,8 +2329,10 @@ Tracks resource consumption for quotas and limits.
 
 ### Alpha Enums
 - **Resource**: `chat_messages`, `backtest_runs`, `backtest_jobs`, `feedback`,
-  `discovery_searches` (account rows); `guest_compute_turns` lives only in
-  `visitor_usage_counters`
+  `account_deletion_requests`, `discovery_searches` (account rows);
+  `guest_compute_turns` lives only in `visitor_usage_counters`.
+  `account_deletion_requests` counts the account-deletion fallback of
+  `POST /feedback` apart from `feedback`, so feedback never blocks it.
 - **Period**: `hour`, `day`, `guest_session`
 
 ### Discovery Search Accounting
@@ -2522,7 +2524,11 @@ private-alpha support requests such as account deletion requests.
 - `created_at`: `timestamptz`
 
 ### Enums
-- **type**: `bug`, `feature`, `general`, `account_deletion_request`
+- **type**: `bug`, `feature`, `general`, `account_deletion_request`, `search`
+
+A `search` row comes from the search window. Its `context` holds the query, the
+scope, the Business id, the topic id, and the records shown as `kind` and `id`
+pairs. It holds no titles, amounts, RNCs or names.
 
 An `account_deletion_request` row with `context.source`
 `account_settings_business_owner` comes from `POST /account/deletion/request`.

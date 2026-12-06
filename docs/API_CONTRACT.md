@@ -5848,55 +5848,81 @@ the existing refusal shape. No production client holds a direct write grant.
 **Request:**
 ```json
 {
-  "type": "bug",
-  "message": "Search is slow",
+  "type": "general",
+  "message": "La bandeja tarda en abrir.",
   "context": {
-    "surface": "chat"
+    "surface": "sidebar",
+    "tags": []
   }
 }
 ```
 
 **Types:**
-- `bug`
-- `feature`
-- `general`
+- `bug`, `feature`, `general`: the feedback dialog.
+- `search`: the feedback dialog opened from the search window.
+- `account_deletion_request`: the account-deletion fallback below.
 
-`message` is capped at 5,000 characters.
+`message` is required, 1 to 5,000 characters.
 
-Authenticated feedback submissions are quota protected through Supabase usage
-counters: 50 submissions per day and 20 submissions per hour. Exceeding either
-limit returns `429` with `code: "too_many_requests"` and `Retry-After`.
+**Accepted context.** The API is the one owner of what `context` may carry. Each
+type accepts only the keys below. An unknown key, a value of the wrong shape, or
+a context over 8,192 bytes returns `422` `validation_error`, and
+`context.errors[].loc` names the refused key. The API never drops a key quietly.
+`source`, `surface`, `scope`, `kind` and each tag are ids: lowercase letters,
+digits and `_`, at most 32 characters.
 
-Feedback context is privacy-sanitized by the backend before persistence. The
-backend keeps only known scalar artifact/app keys such as `source`, `surface`,
-`message_id`, `conversation_id`, `artifact_id`, `artifact_type`,
-`evidence_artifact_id`, result, confirmation, backtest-job, rating, tag, timestamp,
-and attachment-count
-metadata. Raw browser URLs are not persisted; when a URL or legacy
-`metadata.path` is provided, the backend stores only a queryless `page_path`
-with UUID-like path segments redacted. Unknown nested blobs, prompts, emails,
-tokens, and arbitrary browser metadata are dropped.
+- `bug`, `feature`, `general`: `source`, `surface`, `rating` (`positive`,
+  `neutral` or `negative`) and `tags` (at most 12). All are optional.
+- `account_deletion_request`: `source` and `profile_language`. Both are
+  optional. The API stores the profile's language, not the sent one.
+- `search`: the context is required.
 
-A one-tap rating, from message thumbs or the chat's feedback ask,
-carries the identifiers of the message it rates. Written feedback from the
-feedback dialog attaches conversation and artifact identifiers only after the
-user opts in. Raw transcript content is never attached.
+```json
+{
+  "type": "search",
+  "message": "No sale la factura de enero.",
+  "context": {
+    "business_id": "5b0c9a1e-3f2d-4e6a-8c7b-1d2e3f4a5b6c",
+    "query": "factura enero",
+    "scope": "transactions",
+    "topic": "missing",
+    "records": [
+      { "kind": "expenses", "id": "4f1c2b8e-7d0a-4c3e-9b1f-2a6d5e8c7b90" }
+    ]
+  }
+}
+```
 
-The chat's feedback ask sends `context.source: "feedback_ask"` with a one-tap
-`context.rating` of `positive`, `neutral`, or `negative`, plus the identifiers
-message thumbs send for the result it follows, such as `conversation_id` and
-`message_id`. Its optional detail goes through the feedback dialog under the
-opt-in above. The detail keeps the ask's `source` but carries no rating, so only
-the tap's row holds the rating. Message thumbs send `positive` or `negative`.
+- `business_id` is required. The caller must hold a live grant on that
+  Business. Any other id returns `403` `business_grant_not_live`, and nothing is
+  saved or counted.
+- `query` is the search text, at most 512 characters, the same cap as
+  `GET /business/search`. It defaults to `""`.
+- `scope` names the list the search was scoped to. It is absent for a search of
+  the whole Business.
+- `topic` is required: `helpful`, `missing`, `confusing`, `wrong_order`,
+  `slow`, `missing_feature`, `not_working` or `other`.
+- `records` lists the rows the window showed, at most 30, each as a `kind` and
+  a UUID `id`. A record carries no title, amount, RNC or name.
+
+The topic ids and the record cap live in
+`shared/cuadrao_shared/search_feedback.json`.
+
+**Limits.** With the Supabase store, each person (user id) may send 5 feedback
+submissions per hour and 20 per day, across `bug`, `feature`, `general` and
+`search`. The `account_deletion_request` fallback has its own counter: 20 per
+hour and 50 per day, so feedback never blocks it. Exceeding a limit returns
+`429` with `code: "too_many_requests"` and `Retry-After: 60`.
 
 Every accepted submission is emailed to
 the support address (`shared/cuadrao_shared/support_contact.json`) after
 the response is sent, through the Resend SMTP
 credential the access welcome email already uses
 (`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`). The email carries the type, account kind,
-profile language, message, and the sanitized context above, and adds no contact
-details the submission did not already carry. A missing credential or a failed
-delivery is logged and never changes the response or the saved feedback.
+profile language, message, and the saved context. A search email lists each
+record as its kind and id. The email adds no contact details the submission did
+not already carry. A missing credential or a failed delivery is logged and never
+changes the response or the saved feedback.
 
 `account_deletion_request` is the support-ticket fallback while the in-app
 command (`POST /account/delete`) is off: the web sends it when that route
