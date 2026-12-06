@@ -5,6 +5,8 @@ never enters it, a note on a record does, and no client role reads the table."""
 
 from __future__ import annotations
 
+import threading
+import time
 from uuid import uuid4
 
 import psycopg
@@ -370,6 +372,62 @@ def test_a_change_to_a_saved_record_s_money_reaches_the_index(web, change) -> No
         assert after != before, "the change must move a fact the index holds"
         assert search_index.drift(db) == 0
         db.rollback()
+
+
+def test_two_writers_of_one_record_leave_the_index_equal_to_its_owners(web) -> None:  # noqa: ANN001, F811
+    """The second writer waits for the first before it reads the record, so
+    it never writes back what the first one changed."""
+
+    _own_rnc(web)
+    account = _account(web)
+    bought = _upload(web, SUPPLIER_RNC)["draft_id"]
+    reviewed = _review(
+        web,
+        bought,
+        {
+            "facts": _facts("expense", "1180.00", "2026-09-03", account),
+            "dgii": PURCHASE_606,
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    _approve(web, bought, "record_expense")
+    [expense] = _find(web, "B0100000001")["expenses"].rows
+
+    with (
+        psycopg.connect(shared.DSN) as first,
+        psycopg.connect(shared.DSN) as second,
+        psycopg.connect(shared.DSN, autocommit=True) as watcher,
+    ):
+        amount = first.execute(
+            "update public.financial_record_revisions set amount_minor = amount_minor + 100"
+            f" where record_id = {_RECORD_OF}",
+            {"activity": expense.record_id},
+        )
+        assert amount.rowcount == 1
+        waiting = second.info.backend_pid
+
+        def change_currency() -> None:
+            second.execute(
+                "update public.financial_accounts set currency = 'USD' where id = %s",
+                (account,),
+            )
+            second.commit()
+
+        writer = threading.Thread(target=change_currency)
+        writer.start()
+        deadline = time.monotonic() + 20
+        while (
+            time.monotonic() < deadline
+            and not watcher.execute(
+                "select 1 from pg_stat_activity where pid = %s and wait_event_type = 'Lock'",
+                (waiting,),
+            ).fetchone()
+        ):
+            time.sleep(0.05)
+        first.commit()
+        writer.join(timeout=20)
+        assert not writer.is_alive()
+        assert search_index.drift(watcher, [web.alice.space_id]) == 0
 
 
 def test_every_column_the_projection_reads_fires_its_table_s_trigger() -> None:

@@ -290,6 +290,11 @@ begin
     if p_record is null then
         return;
     end if;
+    -- Two writers of one record take turns: the second reads the projection
+    -- only after the first has committed, so it never writes back old facts.
+    perform pg_advisory_xact_lock(
+        hashtextextended('business_search:' || p_kind || ':' || p_record::text, 0)
+    );
     with fresh as (
         select * from argus_private.business_search_projection
         where kind = p_kind and record_id = p_record
