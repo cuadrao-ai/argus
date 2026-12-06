@@ -414,6 +414,34 @@ test("unsaved text in a Perfil row holds the way to another tab until the person
   } finally { await page.close(); }
 });
 
+test("an RNC that is on another Business of this person opens that Business, with nothing left to discard", async () => {
+  const OTHER = { ...OWN, space_id: "5f0c2f6e-3f6a-4f58-9f0e-6f1c7d2b9a11", grant_id: "g-other", name: "Taller Sol" };
+  const previousFetch = globalThis.fetch; const previousAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), "http://localhost").pathname.replace(/^.*\/api\/v1/, "");
+    if (path.endsWith("/profile")) { const own = path.includes(OWNED.space_id); return Response.json({ space_id: own ? OWNED.space_id : OTHER.space_id, name: own ? OWNED.name : OTHER.name, country: "DO", currency: "DOP", revision: 1, details: {}, appearance: { kind: "default" }, image: null, location_directory: { version: "2020-01", provinces: [] } }); }
+    if (path === "/business/fiscal-profile" && init?.method === "PATCH") return Response.json({ code: "business_rnc_registered", context: { existing_grant_id: OTHER.grant_id } }, { status: 409 });
+    if (path === "/business/fiscal-profile") return Response.json({ name: OWNED.name, tax_id: null, legal_name: null, can_edit: true });
+    return Response.json({});
+  };
+  const page = await mount("view=business", OWNED, { mode: "live", spaceDirectory: async () => ({ spaces: [OWNED, OTHER], closed_spaces: [] }) }, OWNED.grant_id);
+  try {
+    await page.settle(() => page.host.querySelector('[data-testid="business-tax-id-edit"]') !== null);
+    await page.click(page.host.querySelector('[data-testid="business-tax-id-edit"]')!);
+    await act(async () => {
+      const field = document.querySelector<HTMLInputElement>('[name="tax-id-value"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "131245678");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await page.click(document.querySelector('[data-testid="business-tax-id-sheet"] button[type="submit"]')!);
+    await page.settle(() => page.chosen()?.grant_id === OTHER.grant_id);
+    assert.ok(document.querySelector('[role="alertdialog"]') === null, "nothing asks to discard: the step already closed");
+    assert.equal(page.chosen()?.grant_id, OTHER.grant_id, "the Business that holds the number is the one open");
+    assert.deepEqual(page.panel(), { kind: "business", tab: "datos", focus: "rnc" });
+  } finally { await page.close(); globalThis.fetch = previousFetch; if (previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth; }
+});
+
 test("returning from an owner lifecycle action does not report removed access", async () => {
   const page = await mount("view=business", OWN, { spaces: async () => [OWN] }, OWN.grant_id);
   try {

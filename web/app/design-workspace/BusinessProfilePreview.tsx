@@ -115,8 +115,10 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     }
     // The switcher and the setup guide read the Business again; this screen keeps the server's answer.
     reloadWorkspace(); cache.put(FISCAL, next); setFiscal(next);
+    // A fiscal save can move the profile's revision, which counts the name. The rows read it again before their next save.
+    await server.refresh();
     return next;
-  }, [live, businessId, renamePreviewBusiness, refresh, reloadWorkspace, cache, refuseProfile]);
+  }, [live, businessId, renamePreviewBusiness, refresh, reloadWorkspace, cache, refuseProfile, server]);
   const { saveLegalName: sourceLegalName } = workspace.source;
   const saveLegalName = useMemo(() => live && sourceLegalName ? async (input: Parameters<typeof sourceLegalName>[0], key: string) => { const next = await sourceLegalName(input, key); cache.put(FISCAL, next); setFiscal(next); return next; } : undefined, [live, sourceLegalName, cache]);
   const saveDetails: DetailsSaver = useCallback(async changed => {

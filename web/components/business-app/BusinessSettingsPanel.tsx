@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -42,15 +42,13 @@ export default function BusinessSettingsPanel({ tab = "datos" }: { tab?: Busines
   }, [panel, focus]);
   const flashFor = (target: BusinessFocus) => (flash?.focus === target && FOCUS_TAB[target] === shown ? flash.n : undefined);
 
-  // Unsaved text in Perfil holds every way out of it: another tab, another screen.
-  const [dirty, setDirty] = useState(false);
+  // Unsaved text in Perfil holds every way out of it: another tab, another screen, another Business.
+  // The guard reads the ref, so a step that reports itself clean and leaves in the same turn is not held.
+  const dirty = useRef(false);
   const [leaving, setLeaving] = useState<{ proceed: () => void } | null>(null);
   const [discarded, setDiscarded] = useState(0);
-  const onDirtyChange = useCallback((next: boolean) => setDirty(next), []);
-  useEffect(() => {
-    if (!dirty) return;
-    return guardPanel((_next, proceed) => setLeaving({ proceed }));
-  }, [dirty, guardPanel]);
+  const onDirtyChange = useCallback((next: boolean) => { dirty.current = next; }, []);
+  useEffect(() => guardPanel((_next, proceed) => { if (dirty.current) setLeaving({ proceed }); else proceed(); }), [guardPanel]);
 
   return (
     <section data-testid="business-settings">
@@ -71,7 +69,7 @@ export default function BusinessSettingsPanel({ tab = "datos" }: { tab?: Busines
         onCancel={() => setLeaving(null)}
         onConfirm={() => {
           const go = leaving?.proceed;
-          setLeaving(null); setDirty(false); setDiscarded((count) => count + 1);
+          setLeaving(null); dirty.current = false; setDiscarded((count) => count + 1);
           go?.();
         }}
       />

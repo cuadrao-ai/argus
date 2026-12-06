@@ -15,7 +15,7 @@ const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8
 if (execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim()) throw new Error("Exact-head evidence requires a clean tracked tree");
 const output = resolve(process.env.EVIDENCE_OUTPUT ?? "../temp/1222-sofia/lifecycle-evidence");
 mkdirSync(output, { recursive: true });
-const allCases = ["owner-datos", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "closed-owner", "closed-reopening", "closed-refused", "closed-uncertain", "closed-expired", "closed-member", "closed-consent-outdated", "switcher", "switcher-closed", "deletion-owned", "deletion-closed"];
+const allCases = ["owner-propiedad", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "closed-owner", "closed-reopening", "closed-refused", "closed-uncertain", "closed-expired", "closed-member", "closed-consent-outdated", "switcher", "switcher-closed", "deletion-owned", "deletion-closed"];
 const cases = process.env.EVIDENCE_CASE ? allCases.filter(state => state === process.env.EVIDENCE_CASE) : allCases;
 if (!cases.length) throw new Error("Unknown evidence case");
 const owner = { space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", name: "Colmado Rosa", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], capabilities: ["read", "prepare", "approve"], access_seen: true };
@@ -79,11 +79,11 @@ try {
     await page.route("**/api/v1/account/deletion", route => route.fulfill({ json: state === "deletion-owned"
       ? { allowed: false, blockers: [{ kind: "business_owner", business_id: owner.space_id, business_name: owner.name }], notices: [] }
       : { allowed: true, blockers: [], notices: state === "deletion-closed" ? [{ kind: "closed_business", business_id: closed.space_id, business_name: closed.name, purge_at: closed.reopen_until }] : [] } }));
-    const query = state.startsWith("close-") ? `?lifecycle=close&business=${owner.space_id}` : state === "transfer-picker" ? `?lifecycle=transfer&business=${owner.space_id}` : state.startsWith("accept-") ? `?transfer=${transfer.id}` : state === "owner-datos" ? "?view=business&tab=datos" : state === "closed-owner" ? `?lifecycle=manage&business=${closed.space_id}` : "";
+    const query = state.startsWith("close-") ? `?lifecycle=close&business=${owner.space_id}` : state === "transfer-picker" ? `?lifecycle=transfer&business=${owner.space_id}` : state.startsWith("accept-") ? `?transfer=${transfer.id}` : state === "owner-propiedad" ? "?view=business&tab=propiedad" : state === "closed-owner" ? `?lifecycle=manage&business=${closed.space_id}` : "";
     try {
       await page.goto(`${baseURL}/biz${query}`);
       await page.addStyleTag({ content: FREEZE_CSS });
-      if (state === "owner-datos") { await expect(page.getByTestId("business-lifecycle-controls")).toBeVisible(); await expect(page.getByTestId("business-profile-preview").getByRole("heading", { name: owner.name })).toBeVisible(); await page.getByTestId("business-lifecycle-controls").scrollIntoViewIfNeeded(); }
+      if (state === "owner-propiedad") { await expect(page.getByTestId("business-lifecycle-controls")).toBeVisible(); await expect(page.getByTestId("business-settings-tabs").getByRole("radio", { name: "Propiedad", exact: true })).toBeChecked(); }
       if (state.startsWith("close-")) {
         const dialog = page.getByRole("dialog");
         await expect(dialog.getByRole("button", { name: "Descargar copia", exact: true })).toBeVisible();

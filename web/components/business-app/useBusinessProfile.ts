@@ -41,11 +41,13 @@ export function useBusinessProfile(id: string, enabled: boolean, onImageSaved: (
     return()=>{live.current=false;controller.abort();imageRequest.current?.abort();};
   },[id,enabled,attempt,accept,refuse,cache]);
   const saved=(next:BusinessProfile)=>{cache.put(["profile", id],next);return accept(next);};
+  // Never backwards: an answer older than the profile on screen is dropped.
+  const reread = async () => {const keep=cache.begin<BusinessProfile>(["profile", id]);const next=await getBusinessProfile(id);if(current.current&&next.revision<current.current.revision)return;keep(next);accept(next);};
   const failure = async (error: unknown): Promise<never> => {
     if (!live.current) throw error;
     const status = error && typeof error === "object" && "status" in error ? error.status : null;
     refuse(error);
-    if(status===409){command.current=null;imageCommand.current=null;const keep=cache.begin<BusinessProfile>(["profile", id]);try{const next=await getBusinessProfile(id);keep(next);accept(next);}catch(refreshError){refuse(refreshError);setFailed(true);}}
+    if(status===409){command.current=null;imageCommand.current=null;try{await reread();}catch(refreshError){refuse(refreshError);setFailed(true);}}
     throw error;
   };
   // No workspace read shows a detail, so a details save asks for nothing again. An image does: the switcher draws it.
@@ -72,5 +74,7 @@ export function useBusinessProfile(id: string, enabled: boolean, onImageSaved: (
     catch(error){await failure(error);}
   };
   const retry=useCallback(()=>setAttempt(value=>value+1),[]);
-  return { profile,failed,refused,reference,save,saveAppearance,retry,refuse };
+  /** A write through another route moved the revision: the name is saved through the fiscal profile. The next save names the fresh one. */
+  const refresh = async () => {if(!current.current||refused)return;try{await reread();}catch(error){refuse(error);}};
+  return { profile,failed,refused,reference,save,saveAppearance,retry,refresh,refuse };
 }

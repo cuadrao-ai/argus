@@ -955,15 +955,18 @@ digits, and answers with the kind and the registry's name.
 detail when its field is left.
 
 **Two writes hold Perfil.** Each answers with the saved state, and the web
-keeps that answer. Neither is followed by a read.
+keeps that answer.
 
 - `PATCH /business/fiscal-profile` saves the name and the tax id. The server
   names the kind from the number's length (`filer_tax_id` in
   `src/argus/domain/business/fiscal_identity.py`). `PUT /business/fiscal-profile/legal-name`
-  then confirms the Razón social for that number.
+  then confirms the Razón social for that number. The profile's revision
+  counts the name, and this answer does not carry it. So this save is followed
+  by one read of `GET /business/spaces/{space_id}/profile`, and the next
+  details save names the fresh revision.
 - `PATCH /business/spaces/{space_id}/profile` saves the details. A row sends
-  the one field it changed with `expected_revision`. A 409 reads the profile
-  again and the row says so.
+  the one field it changed with `expected_revision`. No read follows it. A 409
+  reads the profile again and the row says so.
 
 **Shared numbers have one file each.** `shared/cuadrao_shared/filer_tax_id.json`
 holds how many digits an RNC and a cédula have.
@@ -977,6 +980,12 @@ draws what it kept in the same turn and asks again behind it. Every save puts
 the server's answer into the cache. A name, tax id or image save also ends in
 the workspace's `reload`, so the switcher and the setup guide read the
 Business again. A details save does not: no workspace read shows a detail.
+
+**Unsaved text.** `BusinessSettingsPanel.tsx` registers one guard with the
+workspace (`guardPanel`) while Negocio is open. A row or the RNC step reports
+unsaved text through `onDirtyChange`, and the guard reads that report at the
+moment someone leaves: another tab, another screen or another Business. A step
+that reports itself clean and leaves in the same turn is not held.
 
 **Jumps from other screens.** The panel state is
 `{ kind: "business", tab?, focus? }` in `BusinessWorkspace.tsx`. `focus` is

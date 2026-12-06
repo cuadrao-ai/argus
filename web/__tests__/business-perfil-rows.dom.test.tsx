@@ -58,6 +58,8 @@ function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsRe
       if(method==="PATCH"){
         const refusal=detailsReply?.(call);
         if(refusal)return refusal;
+        // As the server does: a save names the revision it read, and an older one is a conflict.
+        if(body.expected_revision!==revision)return Response.json({code:"business_profile_conflict"},{status:409});
         saved={...saved,...body.details};revision+=1;
       }
       return Response.json({space_id:SPACE,name:profile.name,country,currency:"DOP",revision,details:saved,appearance:{kind:"default"},image:null,location_directory:directory});
@@ -66,6 +68,8 @@ function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsRe
       const refusal=fiscalReply?.(call);
       if(refusal)return refusal;
       const digits=body.tax_id?String(body.tax_id.value).replace(/\D/g,""):"";
+      // The Business's revision counts its name too.
+      if(body.name!==profile.name)revision+=1;
       profile={...profile,name:body.name,tax_id:digits?{type:digits.length===11?"cedula":"rnc",value:digits}:null};
       return Response.json({...profile,retyped_drafts:retyped});
     }
@@ -341,6 +345,18 @@ test("the name row saves through the fiscal profile, and an emptied name cannot 
     expect(page.value("name")).toBe("La Palma Motors");
     expect(page.host.querySelector("h2")?.textContent).toBe("La Palma Motors");
     expect(page.reloads.length).toBe(1);
+  }finally{await page.close();}
+});
+
+test("a name save moves the Business's revision, and the next detail save names the fresh one",async()=>{
+  const {writes}=server(FILLED);
+  const page=await mount();
+  try{
+    await page.open("name");await page.type("business-name","La Palma Motors");await page.save("name");
+    await page.open("address");await page.type("profile-address","Calle Luna 20");await page.save("address");
+    expect(writes().at(-1)?.body).toEqual({details:{address:"Calle Luna 20"},expected_revision:2});
+    expect(page.host.querySelector('[data-testid="profile-row-error-address"]')===null).toBe(true);
+    expect(page.value("address")).toBe("Calle Luna 20");
   }finally{await page.close();}
 });
 
