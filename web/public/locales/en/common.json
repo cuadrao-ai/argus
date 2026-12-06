@@ -193,7 +193,7 @@
       "unlink_held_other": "The {{count}} files with no business stay here until you assign them or they expire.",
       "unlink_reading": "Files still being read will finish and go to their business or stay here.",
       "unlink_no_message": "We won't send any message to that number.",
-      "unlink_empty": "New messages from that number won't be accepted. Receipts that already arrived stay in each business's Inbox.",
+      "unlink_empty": "New messages from that number won't be accepted. Documents that already arrived stay in each business's Inbox.",
       "new_code": "Get a new code",
       "send_steps": "Send this message from your own WhatsApp to the Cuadrao number. The code works once and expires soon.",
       "copy_code": "Copy code",
@@ -1528,13 +1528,13 @@
       "sign": { "in": "Money in", "out": "Money out" },
       "detail": {
         "igualada": "Matched with its proof",
-        "igualada_recibo": "Receipt {{ncf}}",
+        "igualada_recibo": "Purchase {{ncf}}",
         "igualada_venta": "Sale {{ncf}}",
-        "igualada_recibo_sin_ncf": "Receipt with no NCF",
+        "igualada_recibo_sin_ncf": "Purchase with no NCF",
         "igualada_venta_sin_ncf": "Sale with no NCF",
-        "suggested_recibo": "We suggest the receipt from {{day}}",
+        "suggested_recibo": "We suggest the purchase from {{day}}",
         "suggested_venta": "We suggest the sale from {{day}}",
-        "falta_charge": "We found no receipt for this amount near that date",
+        "falta_charge": "We found no purchase for this amount near that date",
         "falta_deposit": "Which sale is this deposit for?",
         "sin_movimiento": "You marked it paid and it is not in the bank",
         "no_lleva": { "cargo_banco": "Bank charge, needs no proof", "entre_cuentas": "Between your accounts, needs no proof", "compra_informal": "Informal purchase, no proof", "monto_cero": "Zero amount, needs no proof", "personal": "Personal, needs no proof" }
@@ -1586,7 +1586,7 @@
           "unavailable": "We couldn't save this change. Nothing else changed."
         }
       },
-      "history": { "match_recibo": "Matched with a receipt", "match_venta": "Matched with a sale", "no_receipt": "No proof: {{reason}}", "between": "from {{from}} to {{until}}", "since": "since {{from}}" },
+      "history": { "match_recibo": "Matched with a purchase", "match_venta": "Matched with a sale", "no_receipt": "No proof: {{reason}}", "between": "from {{from}} to {{until}}", "since": "since {{from}}" },
       "other_currencies_one": "There is also {{count}} movement in {{currency}}.",
       "other_currencies_other": "There are also {{count}} movements in {{currency}}.",
       "other_currencies_show": "Show in {{currency}}",
@@ -1741,7 +1741,7 @@
         "count_other": "{{count}} to resolve",
         "list": "To resolve"
       },
-      "read_purchases_title": "Purchases read on this receipt",
+      "read_purchases_title": "Purchases read on this document",
       "read_purchases_note": "The read showed more than one purchase. Complete this record with one of them; the rest stay here as evidence.",
       "read_purchase": "Purchase {{index}}",
       "rnc_registry": {
@@ -1799,11 +1799,11 @@
         "count_other": "{{count}} to resolve"
       },
       "unknown_amount": "Amount unknown",
-      "read_remainder_one": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchase on this receipt is still unrecorded.",
-      "read_remainder_other": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchases on this receipt are still unrecorded.",
-      "read_unrecorded_one": "{{count}} purchase on this receipt is still unrecorded.",
-      "read_unrecorded_other": "{{count}} purchases on this receipt are still unrecorded.",
-      "read_settled": "The rest of this receipt is settled.",
+      "read_remainder_one": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchase on this document is still unrecorded.",
+      "read_remainder_other": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchases on this document are still unrecorded.",
+      "read_unrecorded_one": "{{count}} purchase on this document is still unrecorded.",
+      "read_unrecorded_other": "{{count}} purchases on this document are still unrecorded.",
+      "read_settled": "The rest of this document is settled.",
       "settle_remainder": "The rest is already handled",
       "settle_failed": "The rest could not be marked as handled. Check the current record before trying again.",
       "type_label": "Type",
@@ -1829,8 +1829,8 @@
       "received": "Received {{time}}",
       "retry_source": "Try opening again",
       "download_source": "Download the original to read this file.",
-      "no_receipt": "No receipt was supplied.",
-      "no_attachment": "No receipt file is attached to this record.",
+      "no_receipt": "No document was supplied.",
+      "no_attachment": "No document file is attached to this record.",
       "not_recorded": "Not recorded",
       "reviewed_revision": "This revision was reviewed.",
       "decisions": "Needs your decision",
@@ -1871,7 +1871,7 @@
           "text": "The ITBIS looks high. Check that it is right."
         }
       },
-      "missing_draft": "The prepared record isn't available yet. Check the current receipt before continuing.",
+      "missing_draft": "The prepared record isn't available yet. Check the current document before continuing.",
       "field_required": "Enter a value for {{field}}.",
       "save_unconfirmed": "We could not confirm whether {{field}} was saved.",
       "refused": "This action could not be completed. Check the current record before trying again.",
@@ -1977,7 +1977,7 @@
             "text": "Check the marked values."
           },
           "several_purchases": {
-            "title": "Several purchases on one receipt",
+            "title": "Several purchases on one document",
             "text": "Complete this record with one of the purchases."
           },
           "sin_comprobante": {
@@ -2000,7 +2000,7 @@
         "save_refused": "{{field}} wasn't saved. Check the value.",
         "save_stale": "This record changed while you edited. You're seeing the current version and your change is still here.",
         "doubtful_read": "check this",
-        "done_title": "No receipts left to review",
+        "done_title": "No documents left to review",
         "done_back": "Back to Inbox",
         "total_mismatch": "Subtotal + ITBIS = {{sum}}, not {{total}}",
         "save_first": "Save or cancel {{fields}} to accept.",
@@ -2011,15 +2011,15 @@
         "suggestion_source": {
           "last_choice": "Last time",
           "reading": "Suggested by the reading",
-          "receipt": "From the receipt"
+          "receipt": "From the document"
         },
-        "mark_no_receipt": "Mark as no receipt"
+        "mark_no_receipt": "Mark as no fiscal receipt"
       },
       "place": "{{index}} of {{total}}",
       "receipt": {
         "fiscal_receipt": "With NCF or e-CF",
-        "informal_receipt": "Receipt without NCF",
-        "no_receipt": "No receipt"
+        "informal_receipt": "Fiscal receipt without NCF",
+        "no_receipt": "No fiscal receipt"
       },
       "section": {
         "collection": "Collection",
@@ -2070,7 +2070,7 @@
       "title": "Expenses",
       "no_merchant": "Expense",
       "gone": "That expense is no longer here",
-      "no_receipt": "No receipt attached"
+      "no_receipt": "No document attached"
     },
     "guide_cards": {
       "actividad_intro": {
@@ -2179,10 +2179,10 @@
     "file_read": {
       "held_day": "Reads tomorrow · Today's read limit was reached.",
       "not_a_receipt_body": "Upload the photo or the PDF of a receipt.",
-      "not_a_receipt_title": "This doesn’t look like a receipt",
+      "not_a_receipt_title": "This doesn’t look like an invoice",
       "outcome_unknown_body": "File unread: the read was interrupted. You can read it again.",
       "read_deadline_passed_body": "File unread: reading was unavailable. You can read it again.",
-      "unreadable_body": "The file is blurry, cropped or damaged. Upload a clear photo of the whole receipt.",
+      "unreadable_body": "The file is blurry, cropped or damaged. Upload a clear photo of the whole document.",
       "unreadable_title": "We couldn't read this file",
       "upload_another": "Upload another document"
     },
@@ -2746,9 +2746,9 @@
       "show_less": "Show less",
       "subtitle": "Income, expenses, and ITBIS for the month.",
       "subtitle_in": "Income, expenses, and ITBIS for the month in {{currency}}.",
-      "receipts_failed": "We couldn't load the receipt count. The month cannot be closed yet.",
-      "receipts_loading": "Loading the receipt count. The month cannot be closed yet.",
-      "receipts_unknown": "The receipt count is unavailable. The month cannot be closed yet.",
+      "receipts_failed": "We couldn't load the document count. The month cannot be closed yet.",
+      "receipts_loading": "Loading the document count. The month cannot be closed yet.",
+      "receipts_unknown": "The document count is unavailable. The month cannot be closed yet.",
       "receivable_title": "To collect",
       "receivable_empty": "All collected",
       "receivable_empty_body": "No one owes you right now.",
@@ -2913,8 +2913,8 @@
       "interrupted": "Reading stopped",
       "outcome_unknown": "Reading result lost",
       "no_purchase_found": "No purchase found",
-      "not_a_receipt": "Not a receipt",
-      "several_purchases": "Several purchases on one receipt",
+      "not_a_receipt": "Doesn't look like an invoice",
+      "several_purchases": "Several purchases on one document",
       "source_unavailable": "Original file missing",
       "check_details": "Check the details",
       "duplicate": "Looks like a repeat",
@@ -2930,7 +2930,7 @@
       "load_more": "Load more",
       "reveal_more": "Show more",
       "title": "Inbox",
-      "review_receipts": "Review receipts",
+      "review_receipts": "Review documents",
       "notes_latest": "Showing the latest 50 saved notes. Older open notes are reachable through search.",
       "note_more_one": "{{count}} earlier note",
       "note_more_other": "{{count}} earlier notes",
@@ -2940,8 +2940,6 @@
       "segment_all": "All",
       "group_new": "New since your last visit",
       "group_earlier": "Earlier",
-      "no_problems": "No receipts with problems",
-      "nothing_to_review": "Your receipts are up to date.",
       "segment_review_short": "Review",
       "segment_problem_short": "Issues",
       "email_row_title": "Email from {{sender}}",
@@ -2952,7 +2950,7 @@
       "no_address": "This business has no receiving address yet.",
       "activate": "Get a receiving address",
       "activate_failed": "Email receiving is not available for this business yet.",
-      "forward_to": "Forward receipts to this address:",
+      "forward_to": "Forward documents to this address:",
       "copy": "Copy address",
       "copied": "Address copied.",
       "copy_failed": "Could not copy. Select the address to copy it.",
@@ -2986,7 +2984,7 @@
         "rejected": "Not saved"
       },
       "error": {
-        "email_parts_rejected": "Some attachments could not be saved as receipts.",
+        "email_parts_rejected": "Some attachments could not be saved as documents.",
         "email_capture_incomplete": "Some attachments are still waiting to be saved.",
         "email_route_unavailable": "This address is not active.",
         "email_route_revoked": "The access behind this address was removed.",
@@ -2994,14 +2992,14 @@
         "other": "Part of this email could not be saved."
       },
       "lands_in_bandeja": "Attachments arrive in this business’s Inbox.",
-      "saved_line_one": "{{count}} receipt went to the Bandeja.",
-      "saved_line_other": "{{count}} receipts went to the Bandeja.",
+      "saved_line_one": "{{count}} document went to the Bandeja.",
+      "saved_line_other": "{{count}} documents went to the Bandeja.",
       "message": "Message",
       "files": "Attachments",
       "part_error": {
-        "unsupported_media_type": "This file type can't be saved as a receipt.",
+        "unsupported_media_type": "This file type can't be saved as a document.",
         "too_large": "The file is too large.",
-        "other": "It isn't a file we can save as a receipt."
+        "other": "It isn't a file we can save as a document."
       },
       "no_receipt_reason": {
         "document_email_limit": "The email or its attachments are over the size we accept",
@@ -3013,7 +3011,7 @@
         "email_capture_failed": "Something went wrong saving this email",
         "email_capture_unavailable": "Something went wrong saving this email",
         "email_no_attachment": "It had no attachment",
-        "email_parts_rejected": "None of its attachments could be saved as a receipt",
+        "email_parts_rejected": "None of its attachments could be saved as a document",
         "email_provider_unavailable": "Something went wrong saving this email",
         "email_recipient_mismatch": "The message did not match this address",
         "email_route_ambiguous": "We couldn't tell which business this email was for",
@@ -3026,9 +3024,9 @@
         "empty_document": "The file is empty",
         "encrypted_document": "The file is password protected",
         "invalid_document": "The file is damaged or can't be opened",
-        "other": "It brought no receipt we could save",
-        "unsupported_email_attachment": "This kind of attachment can't be saved as a receipt",
-        "unsupported_media_type": "This file type can't be saved as a receipt"
+        "other": "It brought no document we could save",
+        "unsupported_email_attachment": "This kind of attachment can't be saved as a document",
+        "unsupported_media_type": "This file type can't be saved as a document"
       },
       "not_found": "We couldn't find this email."
     },
@@ -3124,8 +3122,8 @@
       "empty_attention": "Nothing to resolve",
       "empty_attention_help": "When a document needs attention or can't be read, it shows up here.",
       "empty_help": "Try another view or change the filters.",
-      "empty_listos": "No receipts are ready",
-      "empty_listos_help": "When a receipt has everything confirmed, it shows here to accept.",
+      "empty_listos": "No documents are ready",
+      "empty_listos_help": "When a document has everything confirmed, it shows here to accept.",
       "empty_start": "Your files and notes arrive here",
       "empty_start_help": "Add a file or receive documents by email.",
       "empty_start_upload_help": "Add a file.",
@@ -3145,12 +3143,12 @@
         "approve_all": "Accept all",
         "approve_confirm_help_one": "It moves to Records as an accepted expense.",
         "approve_confirm_help_other": "They move to Records as accepted expenses.",
-        "approve_confirm_one": "Accept {{count}} receipt?",
-        "approve_confirm_other": "Accept {{count}} receipts?",
+        "approve_confirm_one": "Accept {{count}} document?",
+        "approve_confirm_other": "Accept {{count}} documents?",
         "approve_failed_one": "{{count}} of {{total}} was not accepted.",
         "approve_failed_other": "{{count}} of {{total}} were not accepted.",
-        "approved_one": "{{count}} receipt accepted.",
-        "approved_other": "{{count}} receipts accepted.",
+        "approved_one": "{{count}} document accepted.",
+        "approved_other": "{{count}} documents accepted.",
         "bulk_actions": "Accept selection",
         "listos": "Ready",
         "open": "Open",
@@ -3188,26 +3186,25 @@
     },
 
     "review": {
-      "see_original": "See the receipt already saved",
-      "rebind_note": "The access that prepared this receipt is no longer valid. Bind it to your current access, then prepare it again.",
+      "see_original": "See the document already saved",
+      "rebind_note": "The access that prepared this document is no longer valid. Bind it to your current access, then prepare it again.",
       "rebind": "Bind to my current access",
-      "rebind_failed": "We couldn't rebind this receipt. Try again.",
-      "source_error": "We couldn't open the original receipt with your current access.",
-      "email_original": "This is the email itself. Its attachment is the receipt to review.",
-      "source": "Original receipt",
+      "rebind_failed": "We couldn't rebind this document. Try again.",
+      "source_error": "We couldn't open the original document with your current access.",
+      "email_original": "This is the email itself. Its attachment is the document to review.",
+      "source": "Original document",
       "download": "Download",
-      "gone": "That receipt is no longer here",
+      "gone": "That document is no longer here",
       "retry": "Read again",
-      "retry_consent": "Trying again sends this receipt to our AI provider.",
-      "prepare_failed": "We couldn't start preparation. Your receipt is saved. Try again.",
+      "prepare_failed": "We couldn't start preparation. Your document is saved. Try again.",
       "reading_off": "Turn on reading and try again.",
-      "preparing": "Reading your receipt. You can leave this page; the result will wait in your inbox.",
+      "preparing": "Reading your document. You can leave this page; the result will wait in your inbox.",
       "poll_stopped": "Still reading. Check the current record to see the latest state.",
       "saved_prepare_only": "Saved, unread. Press “Prepare with AI” so Cuadrao reads it.",
       "saved_waiting": "Saved, unread.",
       "date": "Date",
       "choose": "Choose",
-      "evidence": "What the receipt says"
+      "evidence": "What the document says"
     },
     "create": {
       "label": "Create"
@@ -3218,12 +3215,12 @@
       "uploading_progress": "Uploading {{position}} of {{total}}…",
       "too_large": "It is larger than {{size}} MB. Use a smaller photo or PDF.",
       "heic": "This is an iPhone HEIC photo. Upload it from your iPhone's browser, which converts it, or export it as JPG first.",
-      "title": "Upload receipt",
+      "title": "Upload document",
       "type_recibo": "Purchase",
       "type_venta": "Sale",
       "camera_way": "Take a photo",
       "camera_way_help": "With your phone's camera",
-      "drop_title": "Drag your receipt here",
+      "drop_title": "Drag your document here",
       "drop_title_multiple": "Upload your documents",
       "drop_reject": "That file type can't be uploaded. Use {{formats}}.",
       "row_waiting": "In queue",
@@ -3306,7 +3303,7 @@
       "business": "Set up this business's profile, access and reception."
     },
     "composer_receipt": {
-      "open": "Open receipt"
+      "open": "Open document"
     },
     "search": {
       "placeholder": "Search a merchant, amount or note",
@@ -3441,8 +3438,8 @@
     "shortcuts": {
       "edit_detail": "Edit a detail",
       "go_to": "Go to {{section}}",
-      "next_receipt": "Next receipt",
-      "previous_receipt": "Previous receipt",
+      "next_receipt": "Next document",
+      "previous_receipt": "Previous document",
       "sidebar": "Show or hide the sidebar"
     },
     "switcher": {
@@ -3612,8 +3609,6 @@
     "done_for_now": "Done for now",
     "draft_save_error": "We could not save your progress in this browser.",
     "email": "Email",
-    "email_detail": "Forward receipts and invoices",
-    "email_intro": "Forward receipts and invoices to this address.",
     "email_title": "Your document email",
     "error_detail": "Try again. Your settings are saved.",
     "error_status": "Could not connect",
@@ -3822,7 +3817,6 @@
     "unlink": "Disconnect",
     "unlink_number": "Disconnect number",
     "unlink_question": "Disconnect this number? New documents will stop arriving through this channel. Existing documents stay.",
-    "unlinked": "Number disconnected. Your existing receipts are kept.",
     "upload": "Upload file",
     "upload_denied": "You do not have permission to add documents to the selected business.",
     "upload_detail": "From this device",

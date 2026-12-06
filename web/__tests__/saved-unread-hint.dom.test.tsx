@@ -84,7 +84,7 @@ describe("a receipt saved without a read never looks stuck", () => {
     await page.act(async () => { await Promise.resolve(); await Promise.resolve(); });
     const detail = document.body.querySelector('[data-testid="email-detail"]');
     assert.equal(detail?.querySelector('[data-testid="email-part-saved-unread"]')?.textContent, HINT);
-    assert.ok([...(detail?.querySelectorAll("button") ?? [])].some((b) => b.textContent === "Abrir recibo"));
+    assert.ok([...(detail?.querySelectorAll("button") ?? [])].some((b) => b.textContent === "Abrir documento"));
     await page.act(async () => page.root.unmount());
     // Once the receipt was read, the line is gone.
     const read = await mount((React) => React.createElement(EmailHistory), [receipt({ status: "review_ready", activity: { state: "ready", unread: false, completion_cursor: null } })]);

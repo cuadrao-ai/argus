@@ -320,7 +320,6 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
   const primary = firstRecovery ? recoveryButton(firstRecovery, primaryButtonClass) : null;
   const recoveryDetails = <>
     {canRebind ? <p className="mt-2 text-[13px] text-black/55 dark:text-white/55">{t("business.review.rebind_note")}</p> : null}
-    {!failed && (canRetry || canRebind) ? <p className="mt-2 text-[13px] text-black/55 dark:text-white/55">{t("business.review.retry_consent")}</p> : null}
     {otherRecovery.length ? <div className={`mt-3 flex flex-wrap gap-2${failed ? " justify-center" : ""}`}>{otherRecovery.map((action) => recoveryButton(action, secondaryButtonClass))}</div> : null}
   </>;
   const bridgeNotice = incompleteBridge ? <div className={`${SURFACE_CARD} text-[14px] text-black/70 dark:text-white/70`}><p role="alert">{t("business.dossier.missing_draft", "The prepared record isn't available yet. Check the current receipt before continuing.")}</p><button type="button" disabled={busy !== null} className={`${secondaryButtonClass} mt-3`} onClick={() => void refresh()}>{t("business.dossier.refresh", "Check current record")}</button></div> : null;
@@ -360,7 +359,7 @@ function ReceiptEntry({ receiptId, detailsCard }: { receiptId: string; detailsCa
     return <>
       <ReceiptShortcutRegistration actions={moves} />
       {frame(
-        <>{bridgeNotice}<DossierReadFailure reason={failed} retry={canRetry || canRebind} problem={problem}>{recoveryDetails}</DossierReadFailure></>,
+        <>{bridgeNotice}<DossierReadFailure reason={failed} problem={problem}>{recoveryDetails}</DossierReadFailure></>,
         primary,
       )}
     </>;

@@ -26,7 +26,7 @@ describe("business dossier refresh copy", () => {
 describe("Business access copy", () => {
   test.each([
     ["workspace_setup_preview.permission_admin_detail", "Configura el negocio, gestiona colaboradores y acepta registros.", "Sets up the business, manages collaborators and accepts records."],
-    ["business.dossier.prepare_only", "Puedes revisar y preparar este recibo. Lo acepta el dueño o un administrador.", "Your permission allows preparing this record. A person with acceptance permission must accept it."],
+    ["business.dossier.prepare_only", "Puedes revisar y preparar este documento. Lo acepta el dueño o un administrador.", "Your permission allows preparing this record. A person with acceptance permission must accept it."],
     ["business.switcher.access_line", "Ahora tienes acceso a {{name}} · {{role}}", "You now have access to {{name}} · {{role}}"],
     ["business.lifecycle.transfer.accept_body", "Serás el dueño. Solo tú podrás cerrar o traspasar el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.", "You will become the owner. Only you can close or hand over the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone."],
   ])("%s carries the approved words", (key, spanish, english) => {
@@ -98,5 +98,29 @@ describe("the Negocio page's words", () => {
     expect(translationAt(es419, "business.settings.read_only")).toBe("Solo el dueño o un administrador puede cambiar estos datos.");
     expect(translationAt(es419, "business.dgii.tax_id_label")).toBe("RNC o cédula");
     expect(translationAt(es419, "business.search.go_team")).toBeUndefined();
+  });
+});
+
+describe("«documento», not «recibo» (#2753)", () => {
+  const KEPT_RECIBO: Record<string, string> = {
+    "business.consent.body": "Legal consent text; it changes only with the founder's sign-off.",
+    "settings.whatsapp.intro_body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.guide_cards.bandeja_intro.upload.body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.home_setup.steps.receipt_reading.body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.home_setup.steps.receiving_address.body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.inicio.attention.first_day_body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.search.receipts": "The search rebuild (#2744) owns this key and removes it.",
+    "business.search.keywords_add": "The search rebuild (#2744) owns this key and removes it.",
+    "business.search.badge_receipt": "The search rebuild (#2744) owns this key and removes it.",
+  };
+  const recibo = /\brecibos?\b/i;
+  const spanish = stringsUnder(es419, "").map(([path, value]) => [path.slice(1), value] as const);
+
+  test("es-419 says «recibo» only where a lock keeps it", () => {
+    expect(spanish.filter(([key, value]) => recibo.test(value) && !(key in KEPT_RECIBO)).map(([key]) => key)).toEqual([]);
+  });
+
+  test("every kept key still says «recibo», so a stale entry leaves the list", () => {
+    expect(Object.keys(KEPT_RECIBO).filter((key) => !recibo.test(translationAt(es419, key) ?? ""))).toEqual([]);
   });
 });

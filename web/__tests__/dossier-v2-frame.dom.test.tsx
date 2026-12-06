@@ -322,7 +322,7 @@ describe("the v2 dossier frame", () => {
       assert.deepEqual([...general.querySelectorAll('[data-testid="receipt-facts-montos"] li[data-fact] > span:first-child')].map((label) => label.textContent), ["Subtotal", "ITBIS", "Total"]);
       for (const row of general.querySelectorAll("li[data-fact]")) assert.ok(row.children.length >= 3, "label, status slot and value");
       assert.match(general.querySelector('[data-testid="montos-currency"]')?.textContent ?? "", /^DOP/);
-      assert.ok(!page.text().includes("Lo que dice el recibo"));
+      assert.ok(!page.text().includes("Lo que dice el documento"));
     } finally { await page.close(); }
   });
 

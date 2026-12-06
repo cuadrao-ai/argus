@@ -61,8 +61,8 @@ async function mount(prepared: boolean, width: number) {
   const click = async (node: HTMLElement | null | undefined) => { assert.ok(node); await act(async () => node.click()); };
   await click(host.querySelector("#reception-tab-attention"));
   const place = () => document.querySelector<HTMLElement>('[data-testid="receipt-place"]');
-  const next = () => place()?.querySelector<HTMLButtonElement>('button[aria-label="Recibo siguiente"]');
-  const previous = () => place()?.querySelector<HTMLButtonElement>('button[aria-label="Recibo anterior"]');
+  const next = () => place()?.querySelector<HTMLButtonElement>('button[aria-label="Documento siguiente"]');
+  const previous = () => place()?.querySelector<HTMLButtonElement>('button[aria-label="Documento anterior"]');
   const openFirst = async () => { await click(host.querySelector('[data-testid="reception-row"] button.rowAction')); await wait(() => place() !== null); };
   const removeFromList = async (id: string) => {
     await act(async () => {

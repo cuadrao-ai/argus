@@ -117,7 +117,7 @@ for (const theme of ["light", "dark"] as const) for (const width of [1440, 390])
         return ink;
       }), "a completed page includes its text, not only its colored header").toBeGreaterThan(200);
     } else {
-      await expect(viewer.getByRole("img", { name: "Recibo original" })).toBeVisible();
+      await expect(viewer.getByRole("img", { name: "Documento original" })).toBeVisible();
       await expect(viewer.getByRole("button", { name: "Página siguiente", exact: true })).toHaveCount(0);
       expect(workers).toHaveLength(0);
     }

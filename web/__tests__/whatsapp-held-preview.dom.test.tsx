@@ -49,7 +49,7 @@ test("held photo thumbnails load on visibility or first open, then restore focus
     for (const [trigger, exit] of [[title, "f"], [thumb, "Escape"], [thumb, "button"]] as const) {
       await act(async () => { trigger.focus(); trigger.click(); });
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Recibo original"]')!;
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Documento original"]')!;
       assert.ok(dialog?.querySelector('[data-fit="fit-page"]'));
       const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Salir de pantalla completa"]')!;
       assert.ok(document.activeElement === close);
@@ -149,7 +149,7 @@ test("a failed held file preview puts its error and retry below the row, and the
     await view.act(async () => view.thumb.click());
     await view.pastSkeletonDelay();
     const alert = view.host.querySelector<HTMLElement>('[role="alert"]')!;
-    assert.equal(alert.textContent, "No pudimos abrir el recibo original con tu acceso actual.");
+    assert.equal(alert.textContent, "No pudimos abrir el documento original con tu acceso actual.");
     const retry = Array.from(view.host.querySelectorAll("button")).find(button => button.textContent === "Intentar abrir de nuevo")!;
     assert.ok(!view.row.contains(alert));
     assert.ok(!view.row.contains(retry));
@@ -163,7 +163,7 @@ test("a failed held file preview puts its error and retry below the row, and the
     });
     assert.equal(requests, 2);
     assert.ok(view.host.querySelector('[role="alert"]') === null);
-    assert.ok(document.querySelector('[role="dialog"][aria-label="Recibo original"]'));
+    assert.ok(document.querySelector('[role="dialog"][aria-label="Documento original"]'));
     assert.ok(view.keepsItsTwoChildren());
   } finally {
     await view.unmount();
