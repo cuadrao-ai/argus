@@ -83,7 +83,9 @@ function CreateBusinessPreviewSurface({
   const [refused,setRefused]=useState(false);
   const hasAccount=!live||Boolean(accountKey)&&accountKey!=="preview";
   const onlyCountry=countries.length===1?countries[0]:null;
-  const country=onlyCountry??draft.country;
+  // A creation already sent keeps its country, whatever the server offers now.
+  const sentCountry=draft.operation&&draft.country?draft.country:null;
+  const country=sentCountry??onlyCountry??draft.country;
   const countryName=(code:string)=>t(`workspace_setup_preview.country_${code.toLowerCase()}`,{defaultValue:code});
   const store=useCallback((value:typeof draft)=>{
     const operation=value.operation;
@@ -136,7 +138,7 @@ function CreateBusinessPreviewSurface({
           ? null
           : t("identity.business_name_error"),
       country: (values) =>
-        countries.includes(values.country)
+        values.country===sentCountry||countries.includes(values.country)
           ? null
           : t("identity.country_error"),
     },
@@ -157,7 +159,7 @@ function CreateBusinessPreviewSurface({
     try {
       let business:CreatedBusiness;
       if(live){
-        operation.current??=createBusinessCommand({name:draft.name,country,appearance:draft.appearance,userId:accountKey},draft.operation,(next:BusinessCreationState)=>{const value={...draft,operation:{...next}};store(value);setDraft(value);setCreated(Boolean(next.created));});
+        operation.current??=createBusinessCommand({name:draft.name,country,appearance:draft.appearance,userId:accountKey},draft.operation,(next:BusinessCreationState)=>{const value={...draft,country,operation:{...next}};store(value);setDraft(value);setCreated(Boolean(next.created));});
         business=await operation.current.run();
       }else business = createLocalBusiness(
         // eslint-disable-next-line no-restricted-syntax -- Bounded development-only identity storage; no production data.
@@ -244,7 +246,7 @@ function CreateBusinessPreviewSurface({
                 <DossierRow
                   row="country"
                   label={t("workspace_setup_preview.operating_country")}
-                  value={countryName(onlyCountry)}
+                  value={countryName(country)}
                 />
               </DossierRows>
             </div>

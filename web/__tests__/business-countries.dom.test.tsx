@@ -25,7 +25,7 @@ async function spanish() {
   return { i18n, copy };
 }
 
-async function mountDialog(countries: string[]) {
+async function mountDialog(countries: string[], account?: string) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { I18nextProvider } = await import("react-i18next");
@@ -35,7 +35,7 @@ async function mountDialog(countries: string[]) {
   document.body.append(host);
   const root = createRoot(host);
   const created: { country: string }[] = [];
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><Create countries={countries} onClose={() => undefined} onCreated={(value) => created.push(value)} /></I18nextProvider>));
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><Create countries={countries} accountKey={account} live={Boolean(account)} onClose={() => undefined} onCreated={(value) => created.push(value)} /></I18nextProvider>));
   const name = () => document.querySelector<HTMLInputElement>('input[autocomplete="organization"]')!;
   return {
     copy, created, act,
@@ -100,6 +100,63 @@ test("with several offered, a country outside the server's list cannot be submit
     assert.equal(page.created.length, 0);
     assert.equal(page.picker()?.getAttribute("aria-invalid"), "true");
   } finally { await page.unmount(); }
+});
+
+const ACCOUNT = "11111111-aaaa-4aaa-8aaa-111111111111";
+
+/** A live server that records each creation request, and refuses them while `down`. */
+function creationServer() {
+  const previousAuth = process.env.NEXT_PUBLIC_MOCK_AUTH, previousFetch = globalThis.fetch;
+  process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
+  const server = { down: false, sent: [] as string[], restore: () => {
+    globalThis.fetch = previousFetch;
+    if (previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth;
+  } };
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const path = String(url);
+    if (path.endsWith("/business/spaces") && init?.method === "POST") {
+      const country = JSON.parse(String(init.body)).country;
+      server.sent.push(country);
+      if (server.down) return Response.json({ error: { code: "internal_error" } }, { status: 500 });
+      return Response.json({ id: "created-business", name: "Taller Sol", country, currency: "DOP", logo_url: null });
+    }
+    if (path.endsWith("/business/spaces")) return Response.json({ spaces: [{ space_id: "created-business", grant_id: "grant-1" }] });
+    return Response.json({ space_id: "created-business", name: "Taller Sol", country: server.sent.at(-1), currency: "DOP", revision: 1, details: {}, appearance: { kind: "default" }, image: null });
+  }) as typeof fetch;
+  return server;
+}
+const settle = (page: Awaited<ReturnType<typeof mountDialog>>) => page.act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+const storedCountry = () => JSON.parse(localStorage.getItem(DRAFTS) ?? "{}")[ACCOUNT]?.country;
+
+test("a creation that started with the one offered country retries in it after the server offers more", async () => {
+  const server = creationServer();
+  server.down = true;
+  let page = await mountDialog(["DO"], ACCOUNT);
+  try {
+    await page.create("Taller Sol");
+    await settle(page);
+    assert.deepEqual(server.sent, ["DO"]);
+    assert.equal(storedCountry(), "DO", "the pending creation records the country it was sent with");
+    await page.unmount();
+    server.down = false;
+    page = await mountDialog(["DO", "US", "CA"], ACCOUNT);
+    await page.act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await settle(page);
+    assert.deepEqual(server.sent, ["DO", "DO"]);
+    assert.deepEqual(page.created.map((business) => business.country), ["DO"]);
+  } finally { await page.unmount(); server.restore(); }
+});
+
+test("a creation that started in a country no longer offered retries in the country it was sent with", async () => {
+  const server = creationServer();
+  localStorage.setItem(DRAFTS, JSON.stringify({ [ACCOUNT]: { account: ACCOUNT, name: "Taller Sol", country: "US", appearancePending: false, operation: { key: "stable-create", upload: "stable-upload", save: "stable-save" } } }));
+  const page = await mountDialog(["DO"], ACCOUNT);
+  try {
+    assert.ok((page.row()?.textContent ?? "").includes(page.copy.workspace_setup_preview.country_us), "the row names the country the creation was sent with");
+    await page.act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await settle(page);
+    assert.deepEqual(server.sent, ["US"]);
+  } finally { await page.unmount(); server.restore(); }
 });
 
 const shell = { currentView: "workspace", conversationId: null, isBelowTablet: false, sidebarCollapsed: false, memberEmail: "owner@example.test", showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined } as unknown as ChatShellBridge;
