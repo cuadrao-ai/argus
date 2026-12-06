@@ -9,6 +9,7 @@ import english from "../public/locales/en/common.json";
 import type {BusinessContextValue} from "../components/business-app/BusinessWorkspace";
 import type {FiscalProfile} from "../lib/business-dgii";
 import type {LocationDirectory} from "../lib/business-profile-api";
+import {createReadCache,NO_READ_CACHE,type ReadCache} from "../lib/read-cache";
 
 // Negocio › Perfil: one fact to a row. A row opens in place and saves that one fact, the RNC has its own step,
 // and what a person may change comes from the server: `can_edit` for the name and the RNC, `manage` for the rest.
@@ -42,7 +43,7 @@ const DIRECTORY:LocationDirectory={version:"2020-01",provinces:[
 type Reply=(call:Call)=>Response|null;
 
 /** A live server for one Business: its profile, its fiscal profile, the detail check, and every call in order. */
-function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsReply,fiscalReply,check,retyped=0,hold}:{fiscal?:Partial<FiscalProfile>;details?:Partial<Details>;directory?:LocationDirectory|null;country?:string;detailsReply?:Reply;fiscalReply?:Reply;check?:(typed:Record<string,string>)=>Response;retyped?:number;/** A save waits for this before the server answers. */hold?:()=>Promise<void>}={}){
+function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsReply,fiscalReply,check,retyped=0,hold,holdFiscalRead}:{fiscal?:Partial<FiscalProfile>;details?:Partial<Details>;directory?:LocationDirectory|null;country?:string;detailsReply?:Reply;fiscalReply?:Reply;check?:(typed:Record<string,string>)=>Response;retyped?:number;/** A save waits for this before the server answers. */hold?:()=>Promise<void>;/** A fiscal read waits for this, then answers with what the server held when it was asked. */holdFiscalRead?:()=>Promise<void>}={}){
   const calls:Call[]=[];
   let revision=1;
   let saved:Details={address:"",province:"",municipality:"",email:"",phone:"",website:"",description:"",...details};
@@ -75,16 +76,17 @@ function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsRe
       profile={...profile,name:body.name,tax_id:digits?{type:digits.length===11?"cedula":"rnc",value:digits}:null};
       return Response.json({...profile,retyped_drafts:retyped});
     }
-    if(path==="/business/fiscal-profile")return Response.json(profile);
+    if(path==="/business/fiscal-profile"){const asked=profile;await holdFiscalRead?.();return Response.json(asked);}
     throw new Error(`Unexpected request: ${method} ${path}`);
   }) as typeof fetch;
   const writes=()=>calls.filter(call=>call.method!=="GET"&&call.path!=="/business/profile-details/check");
   return {calls,writes};
 }
 
-async function mount({role="owner",locale="es-419",live=true}:{role?:keyof typeof ROLES;locale?:"es-419"|"en";live?:boolean}={}){
+async function mount({role="owner",locale="es-419",live=true,cache=NO_READ_CACHE}:{role?:keyof typeof ROLES;locale?:"es-419"|"en";live?:boolean;/** What an earlier visit kept. */cache?:ReadCache}={}){
   const {default:Profile}=await import("../app/design-workspace/BusinessProfilePreview");
   const {BusinessContext}=await import("../components/business-app/BusinessWorkspace");
+  const {ReadCacheContext}=await import("../components/business-app/read-cache-context");
   const {createFixtureBusinessDataSource}=await import("../components/business-app/fixture-data");
   const i18n=i18next.createInstance();await i18n.init({lng:locale,resources:{[locale]:{translation:locale==="en"?english:spanish}},interpolation:{escapeValue:false}});
   const fixture=createFixtureBusinessDataSource({chatAvailable:true});
@@ -93,7 +95,7 @@ async function mount({role="owner",locale="es-419",live=true}:{role?:keyof typeo
   const context={invoicing:"sample" as const,source:live?{...fixture,mode:"live"}:fixture,chosen:{space_id:live?SPACE:"profile-test",name:"La Palma",role:role==="owner"?"owner":"accountant",business_role:role,permissions:[...ROLES[role]]},records:{workspace:{country:"DO"}},reload:()=>{reloads.push(1);},chooseBusiness:()=>{},openPanel:()=>{},actions:{create:[]}} as unknown as BusinessContextValue;
   const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
   const onDirtyChange=(value:boolean)=>{dirty.push(value);};
-  await act(async()=>root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}><Profile onDirtyChange={onDirtyChange}/></BusinessContext.Provider></I18nextProvider>));
+  await act(async()=>root.render(<I18nextProvider i18n={i18n}><ReadCacheContext.Provider value={cache}><BusinessContext.Provider value={context}><Profile onDirtyChange={onDirtyChange}/></BusinessContext.Provider></ReadCacheContext.Provider></I18nextProvider>));
   await flush();
   const row=(fact:string)=>host.querySelector<HTMLElement>(`[data-fact="${fact}"]`)!;
   const label=(fact:string)=>row(fact).querySelector("[data-row-label]")?.firstChild?.textContent;
@@ -399,6 +401,25 @@ test("while a pick's save is on its way an open row keeps its text and waits to 
     expect(page.field("profile-website")==null).toBe(true);expect(page.dirty.at(-1)).toBe(false);
     await act(async()=>{answer();});await flush();
     expect(page.value("website")).toBe("https://example.test");
+  }finally{await page.close();}
+});
+
+test("a fiscal read that was on its way when a name save started never puts the old name back",async()=>{
+  let late:(()=>void)|null=null;let returning=false;
+  const cache=createReadCache();
+  const {writes}=server({...FILLED,holdFiscalRead:()=>returning?new Promise<void>(resolve=>{late=resolve;}):Promise.resolve()});
+  await (await mount({cache})).close();
+  returning=true;
+  const page=await mount({cache});
+  try{
+    expect(late!==null).toBe(true);
+    await page.open("name");await page.type("business-name","La Palma Motors");await page.save("name");
+    expect(page.value("name")).toBe("La Palma Motors");
+    await act(async()=>{late?.();});await flush();
+    expect(page.value("name")).toBe("La Palma Motors");
+    returning=false;
+    await page.open("name");await page.type("business-name","La Palma Taller");await page.save("name");
+    expect(writes().map(call=>[call.body?.name,call.body?.previous_name])).toEqual([["La Palma Motors","La Palma"],["La Palma Taller","La Palma Motors"]]);
   }finally{await page.close();}
 });
 

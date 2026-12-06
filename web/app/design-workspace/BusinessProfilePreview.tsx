@@ -62,6 +62,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     const keep = cache.begin<FiscalProfile>(FISCAL);
     try {
       const value = await businessSettingsRequest<FiscalProfile>("/business/fiscal-profile", { signal: controller.signal });
+      if (controller.signal.aborted) return;
       if (!fiscalRefused.current) { keep(value); setFiscal(value); setFiscalFailed(false); }
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -99,6 +100,13 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const details = live ? server.profile?.details : sample?.providedDetails;
   const country = live ? server.profile?.country : sample?.country;
 
+  // A fiscal write drops the read that was on its way: an answer asked before the write never replaces what it saved.
+  const fiscalWrite = useCallback(async <T extends FiscalProfile>(write: () => Promise<T>): Promise<T> => {
+    fiscalRequest.current?.abort();
+    const next = await write();
+    cache.put(FISCAL, next); setFiscal(next);
+    return next;
+  }, [cache]);
   const saveFiscal = useCallback(async (input: FiscalProfileInput, key: string): Promise<FiscalProfileSaved> => {
     if (!live) {
       const taxId = saveBusinessProfilePreview(storage(), businessId, input);
@@ -107,20 +115,20 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
       return { name: input.name, tax_id: taxId, legal_name: null, can_edit: true, retyped_drafts: 0 };
     }
     let next: FiscalProfileSaved;
-    try { next = await businessSettingsRequest<FiscalProfileSaved>("/business/fiscal-profile", { method: "PATCH", headers: { "Idempotency-Key": key }, body: JSON.stringify(input) }); }
+    try { next = await fiscalWrite(() => businessSettingsRequest<FiscalProfileSaved>("/business/fiscal-profile", { method: "PATCH", headers: { "Idempotency-Key": key }, body: JSON.stringify(input) })); }
     catch (error) {
       // A save the server refuses for lost access takes the facts off the screen, as a refused read does.
       if (refuseProfile(error)) { fiscalRefused.current = true; cache.forget(FISCAL); setFiscal(null); }
       throw error;
     }
     // The switcher and the setup guide read the Business again; this screen keeps the server's answer.
-    reloadWorkspace(); cache.put(FISCAL, next); setFiscal(next);
+    reloadWorkspace();
     // A fiscal save can move the profile's revision, which counts the name. The rows read it again before their next save.
     await server.refresh();
     return next;
-  }, [live, businessId, renamePreviewBusiness, refresh, reloadWorkspace, cache, refuseProfile, server]);
+  }, [live, businessId, renamePreviewBusiness, refresh, reloadWorkspace, cache, refuseProfile, server, fiscalWrite]);
   const { saveLegalName: sourceLegalName } = workspace.source;
-  const saveLegalName = useMemo(() => live && sourceLegalName ? async (input: Parameters<typeof sourceLegalName>[0], key: string) => { const next = await sourceLegalName(input, key); cache.put(FISCAL, next); setFiscal(next); return next; } : undefined, [live, sourceLegalName, cache]);
+  const saveLegalName = useMemo(() => live && sourceLegalName ? (input: Parameters<typeof sourceLegalName>[0], key: string) => fiscalWrite(() => sourceLegalName(input, key)) : undefined, [live, sourceLegalName, fiscalWrite]);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // One row save is on its way at a time. Until it answers no other row opens and nothing else saves,

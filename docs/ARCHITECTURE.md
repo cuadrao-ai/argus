@@ -963,7 +963,9 @@ keeps that answer.
   then confirms the Razón social for that number. The profile's revision
   counts the name, and this answer does not carry it. So this save is followed
   by one read of `GET /business/spaces/{space_id}/profile`, and the next
-  details save names the fresh revision.
+  details save names the fresh revision. A fiscal write also drops the fiscal
+  read that was on its way (`fiscalWrite`), so an answer asked before the
+  write never replaces what it saved.
 - `PATCH /business/spaces/{space_id}/profile` saves the details. A row sends
   the one field it changed with `expected_revision`. No read follows it. A 409
   reads the profile again and the row says so.
