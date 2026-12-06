@@ -525,7 +525,8 @@ export async function listBusinessCaptures(query = "", limit = 20, view: "inbox"
 }
 
 
-export type BusinessCountry = "DO" | "US" | "CA";
+/** A country code the server sent. The server owns which countries exist and which it offers. */
+export type BusinessCountry = string;
 
 /** The owner's one Business space. Business records live only inside it. */
 export type BusinessSpace = {
@@ -588,6 +589,7 @@ const businessDirectory = z.object({
   invitations_available: z.boolean().optional().default(false),
   can_start_business: z.boolean().optional(),
   notifications_available: z.boolean().optional(),
+  countries: z.array(z.string()).default([]),
 });
 export type ClosedGrantedSpace = z.infer<typeof closedDirectorySpace>;
 export type BusinessDirectory = {
@@ -598,6 +600,8 @@ export type BusinessDirectory = {
   can_start_business?: boolean;
   /** Whether the server offers this person the bell. */
   notifications_available?: boolean;
+  /** The countries the server offers a new Business, default first. */
+  countries?: BusinessCountry[];
 };
 
 /** Live and held-closed grants, distinguished by the server. */

@@ -11,6 +11,7 @@ import {
   primaryButtonClass,
   quietButtonClass,
 } from "@/components/business-app/business-ui";
+import { DossierRow, DossierRows } from "@/components/business-app/dossier/DossierParts";
 import IdentityEditor from "@/components/identity/IdentityEditor";
 import { IdentityMark } from "@/components/identity/IdentityMark";
 import {
@@ -26,7 +27,7 @@ import { businessCreationState, createBusinessCommand, recoverCreationPicture, t
 import {readStored,writeStored,removeStored} from "@/lib/browser-storage";
 import {z} from "zod";
 const DRAFT_KEY = "cuadrao:business_creation:v1";
-const pendingEnvelope=z.object({account:z.string(),name:z.string().max(80),country:z.enum(["","DO","US","CA"]),appearancePending:z.boolean(),operation:businessCreationState.optional()});
+const pendingEnvelope=z.object({account:z.string(),name:z.string().max(80),country:z.string().max(8),appearancePending:z.boolean(),operation:businessCreationState.optional()});
 const pendingEnvelopes=z.record(z.string(),pendingEnvelope);
 function storedDrafts(){return pendingEnvelopes.parse(JSON.parse(readStored(DRAFT_KEY)||"{}"));}
 function clearDraft(account:string){
@@ -56,9 +57,12 @@ function readDraft(account:string):CreationDraft {
 function CreateBusinessPreviewSurface({
   onClose,
   onCreated,
+  countries,
   live=false,
   accountKey="preview",
 }: {
+  /** The countries the server offers a new Business. One is shown as text, several as a pick. */
+  countries: string[];
   onClose: () => void;
   onCreated: (business: CreatedBusiness) => void;
   live?:boolean;
@@ -78,6 +82,9 @@ function CreateBusinessPreviewSurface({
   const [conflict,setConflict]=useState(false);
   const [refused,setRefused]=useState(false);
   const hasAccount=!live||Boolean(accountKey)&&accountKey!=="preview";
+  const onlyCountry=countries.length===1?countries[0]:null;
+  const country=onlyCountry??draft.country;
+  const countryName=(code:string)=>t(`workspace_setup_preview.country_${code.toLowerCase()}`,{defaultValue:code});
   const store=useCallback((value:typeof draft)=>{
     const operation=value.operation;
     const envelope=JSON.stringify({...storedDrafts(),[accountKey]:{account:accountKey,name:value.name.trim(),country:value.country,appearancePending:value.needsAppearance||value.appearance.kind!=="default"||Boolean(operation?.asset_id),operation}});
@@ -129,11 +136,11 @@ function CreateBusinessPreviewSurface({
           ? null
           : t("identity.business_name_error"),
       country: (values) =>
-        ["DO", "US", "CA"].includes(values.country)
+        countries.includes(values.country)
           ? null
           : t("identity.country_error"),
     },
-    { name: draft.name, country: draft.country },
+    { name: draft.name, country },
   );
   const submit = async () => {
     if (submitting.current||refused||!hasAccount) return;
@@ -150,15 +157,13 @@ function CreateBusinessPreviewSurface({
     try {
       let business:CreatedBusiness;
       if(live){
-        if(!["DO","US","CA"].includes(draft.country))throw new Error("invalid_country");
-        const country=draft.country as "DO"|"US"|"CA";
         operation.current??=createBusinessCommand({name:draft.name,country,appearance:draft.appearance,userId:accountKey},draft.operation,(next:BusinessCreationState)=>{const value={...draft,operation:{...next}};store(value);setDraft(value);setCreated(Boolean(next.created));});
         business=await operation.current.run();
       }else business = createLocalBusiness(
         // eslint-disable-next-line no-restricted-syntax -- Bounded development-only identity storage; no production data.
         window.localStorage,
         draft.name,
-        draft.country,
+        country,
         draft.appearance,
       );
       clearDraft(accountKey);
@@ -232,6 +237,15 @@ function CreateBusinessPreviewSurface({
             onBlur={() => checks.blur("name")}
             error={checks.errorOf("name")}
           />
+          {onlyCountry ? (
+            <DossierRows look="settings">
+              <DossierRow
+                row="country"
+                label={t("workspace_setup_preview.operating_country")}
+                value={countryName(onlyCountry)}
+              />
+            </DossierRows>
+          ) : (
           <div>
             <AccessRolePicker
               id={`${id}-country`}
@@ -244,11 +258,9 @@ function CreateBusinessPreviewSurface({
                   label: t("identity.country_choose"),
                   description: "",
                 },
-                ...(["DO", "US", "CA"] as const).map((value) => ({
+                ...countries.map((value) => ({
                   value,
-                  label: t(
-                    `workspace_setup_preview.country_${value.toLowerCase()}`,
-                  ),
+                  label: countryName(value),
                   description: "",
                 })),
               ]}
@@ -270,6 +282,7 @@ function CreateBusinessPreviewSurface({
               </p>
             ) : null}
           </div>
+          )}
           {failed ? (
             <p
               role="alert"
