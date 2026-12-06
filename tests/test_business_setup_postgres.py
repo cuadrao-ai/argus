@@ -18,6 +18,7 @@ from psycopg import Connection
 from tests import test_financial_accounts_postgres as shared
 from tests.business_cleanup import delete_spaces
 from tests.local_supabase_support import local_supabase_gateway
+from tests.tax_id_support import business_rnc
 from tests.test_business_scope_switch_routes_postgres import (
     API,
     ENV,
@@ -115,7 +116,7 @@ def test_each_step_follows_the_saved_facts(world):  # noqa: ANN001
     else:
         assert "receipt_reading" not in steps
 
-    rnc = {"type": "rnc", "value": "199990013"}
+    rnc = {"type": "rnc", "value": business_rnc()}
     _profile(world, "Mi negocio", "Mi negocio", rnc, None)
     assert _steps(world, alice.headers)["fiscal_identity"]["done"] is False, "a default name is not a legal name"
     _profile(world, "Ferretería Prueba", "Mi negocio", rnc, rnc)
@@ -129,7 +130,7 @@ def test_each_step_follows_the_saved_facts(world):  # noqa: ANN001
 
 
 def test_setup_is_complete_when_every_required_step_is_done(world):  # noqa: ANN001
-    rnc = {"type": "rnc", "value": "199990013"}
+    rnc = {"type": "rnc", "value": business_rnc()}
     _profile(world, "Ferretería Prueba", "Mi negocio", rnc, None)
     steps = _steps(world, world.alice.headers).values()
     open_required = [step["key"] for step in steps if step["required"] and not step["done"]]

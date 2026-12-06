@@ -14,6 +14,7 @@ from tests import test_business_actions_postgres as business
 from tests import test_whatsapp_held_files_postgres as held
 from tests.document_reads_support import read_receipt
 from tests.ingestion.whatsapp_link_support import prepare_phone_business
+from tests.tax_id_support import business_rnc
 
 users, pool, desk = held.users, held.pool, held.desk
 actions = business.actions
@@ -579,7 +580,7 @@ def test_new_delivery_matches_saved_buyer_against_only_current_grants(
 
     from tests.test_business_spaces_migration_postgres import owned_space
 
-    buyer = Faker().numerify("1########")
+    buyer = business_rnc()
     extract = sender.extractor.extract
 
     async def read_buyer(**kwargs):

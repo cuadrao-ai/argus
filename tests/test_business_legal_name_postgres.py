@@ -4,7 +4,6 @@ applied; registry rows are synthetic and deleted after each test."""
 
 from __future__ import annotations
 
-import random
 from datetime import date
 from uuid import uuid4
 
@@ -27,6 +26,7 @@ from psycopg.errors import CheckViolation
 from psycopg.rows import dict_row
 
 from tests import test_business_actions_postgres as shared
+from tests.tax_id_support import business_rnc
 from tests.test_business_spaces_migration_postgres import owned_space
 
 users = shared.users
@@ -36,17 +36,13 @@ fake = Faker("es")
 FILE_DATE = date(2026, 10, 20)
 
 
-def _rnc() -> str:
-    return "".join(str(random.randint(1, 9)) for _ in range(9))
-
-
 @pytest.fixture
 def registry():
     """One active RNC, one suspended RNC and one the registry never published."""
 
     rows = {
-        "active": (_rnc(), f"{fake.company().upper()} SRL", "ACTIVO"),
-        "suspended": (_rnc(), f"{fake.company().upper()} SRL", "SUSPENDIDO"),
+        "active": (business_rnc(), f"{fake.company().upper()} SRL", "ACTIVO"),
+        "suspended": (business_rnc(), f"{fake.company().upper()} SRL", "SUSPENDIDO"),
     }
     with Connection.connect(shared.shared.DSN) as db:
         for rnc, name, status in rows.values():
@@ -56,7 +52,7 @@ def registry():
                 (rnc, name, status, FILE_DATE),
             )
     try:
-        yield {**rows, "missing": (_rnc(), None, None)}
+        yield {**rows, "missing": (business_rnc(), None, None)}
     finally:
         with Connection.connect(shared.shared.DSN) as db:
             db.execute(

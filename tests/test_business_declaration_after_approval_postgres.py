@@ -37,6 +37,7 @@ from tests import test_business_actions_postgres as shared
 from tests import test_business_dgii_postgres as dgii
 from tests import test_financial_accounts_postgres as accounts
 from tests.business_accept_support import seen_gaps, shown_side
+from tests.tax_id_support import business_rnc
 from tests.test_business_dgii_postgres import (
     business_account,
     cash_account,
@@ -48,7 +49,6 @@ shared_actions = shared.actions
 actions = dgii.actions
 pytestmark = [shared.pytestmark, pytest.mark.owner_acts]
 PERIOD = ExportPeriod(date(2026, 9, 1), date(2026, 9, 30))
-FILER = "199990013"
 SUPPLIER = "199990021"
 
 
@@ -244,7 +244,7 @@ def test_approval_fills_only_what_a_saved_declaration_left_unknown(actions):  # 
 
 def test_606_data_is_added_after_approval_and_the_606_carries_it(actions):  # noqa: ANN001
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = account_funding(cash_account(service, context))
     draft_id, version = captured(service, context, "B0100000031", cash)
     view = approved(service, context, draft_id, version)
@@ -320,7 +320,7 @@ def test_a_record_the_old_approval_left_blank_takes_the_whole_606(actions):  # n
     write, and the 606 carries each one."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = account_funding(cash_account(service, context))
     with patch(
         "argus.domain.business.actions.approval._approval_declaration",
@@ -360,7 +360,7 @@ def test_a_restaurant_receipt_ships_its_base_itbis_and_tip(actions):  # noqa: AN
     the base is the total less ITBIS and tip."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = account_funding(cash_account(service, context))
     draft_id, version = captured(service, context, "B0100000042", cash, amount="1280.00")
     view = approved(service, context, draft_id, version)
@@ -394,7 +394,7 @@ def test_a_debit_note_names_the_comprobante_it_modifies_after_approval(actions):
     modifies is 606 data, written after approval, and the 606 carries it."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = account_funding(cash_account(service, context))
     draft_id, version = captured(service, context, "B0300000011", cash)
     view = approved(service, context, draft_id, version)
@@ -426,7 +426,7 @@ def test_an_approved_credit_note_keeps_the_refund_its_approval_recorded(actions)
     linked purchase."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = account_funding(cash_account(service, context))
 
     def purchase(ncf, funding, **money):  # noqa: ANN001, ANN202
@@ -560,7 +560,7 @@ def test_a_wrong_refund_flag_on_an_approved_expense_can_be_cleared(actions):  # 
     its link can be cleared; setting either refund claim stays refused."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     draft_id, version = captured(
         service,
         context,
@@ -601,7 +601,7 @@ def test_a_credit_number_approved_as_an_expense_refuses_a_refund_claim(actions):
     refund the money does not hold."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     draft_id, version = captured(service, context, "B0400000021", {"kind": "owner_funds"})
     view = approved(service, context, draft_id, version)
     refused = declared(service, context, draft_id, view.version, actual_refund=True)
@@ -620,7 +620,7 @@ def test_registros_loads_a_row_whose_payment_year_was_mistyped(actions):  # noqa
     PostgresSpaceStore(service.authority.pool).rename(
         context.owner_id, dgii.PRACTICE_NAME
     )
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = account_funding(cash_account(service, context))
     draft_id, version = captured(service, context, "B0100000041", cash)
     view = approved(service, context, draft_id, version)
@@ -719,7 +719,7 @@ def test_a_read_itbis_beyond_the_606_limit_is_held_in_registros_and_the_606(acti
     PostgresSpaceStore(service.authority.pool).rename(
         context.owner_id, dgii.PRACTICE_NAME
     )
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = account_funding(cash_account(service, context))
     draft_id, version = captured(
         service, context, "B0100000043", cash, blank_declaration(category="02")

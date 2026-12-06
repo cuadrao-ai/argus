@@ -44,8 +44,8 @@ from tests.business.receipt_stub import receipt_month
 from tests.business_accept_support import seen_gaps
 from tests.dgii.test_official_606_format import detail
 from tests.dgii.test_packet import Packet
+from tests.tax_id_support import business_rnc
 from tests.test_business_declaration_after_approval_postgres import (
-    FILER,
     SUPPLIER,
     account_funding,
     blank_declaration,
@@ -67,7 +67,7 @@ def _pair(actions):
     carries the repeated-read warning that names the first."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, dgii.filer_change(FILER), str(uuid4()))
+    set_profile(service.authority, context, dgii.filer_change(business_rnc()), str(uuid4()))
     first, second = _prepared(actions)
     account = dgii.cash_account(service, context)
     return first, second, account
@@ -454,7 +454,7 @@ def test_two_purchases_reach_the_606_and_one_comprobante_reaches_it_once(actions
             Packet(
                 *fiscal_manifest(
                     (record,),
-                    rnc=FILER,
+                    rnc=business_rnc(),
                     business_name=dgii.PRACTICE_NAME,
                     start=start,
                     end=end,

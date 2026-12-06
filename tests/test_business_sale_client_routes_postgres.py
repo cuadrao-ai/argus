@@ -11,15 +11,16 @@ from faker import Faker
 from tests import test_business_document_type_postgres as documents
 from tests.business.receipt_stub import receipt_date, receipt_details, receipt_purchase
 from tests.business.sale_client_support import (
-    BUSINESS_RNC,
     CLIENT_RNC,
     OTHER_CLIENT_RNC,
     SUPPLIER_RNC,
 )
+from tests.tax_id_support import business_rnc
 from tests.test_business_scope_switch_routes_postgres import API
 
 pytestmark = documents.pytestmark
 web = documents.web
+BUSINESS_RNC = business_rnc()
 fake = Faker("es")
 TOTAL = "2360.00"
 
