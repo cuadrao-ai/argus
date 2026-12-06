@@ -9105,7 +9105,9 @@ Some actions carry one typed field of the stored command, `null` elsewhere:
 `change_role`; `personal` on `mark_personal` (`true`: marked personal; `false`:
 returned to the Business); `include` on `decide_606` (`true`: included in the
 606); `decision` on `resolve_duplicate` (`different_purchase`, or
-`same_purchase`: the document was deleted as a duplicate). The client
+`same_purchase`: the document was deleted as a duplicate); `channel` on
+`receipt_upload` (`whatsapp`: the receipt came in from the actor's linked
+WhatsApp number; `null`: a web upload). The client
 localizes them.
 
 Filters, all optional query parameters, narrow the page on the server:

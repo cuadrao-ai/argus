@@ -121,6 +121,7 @@ export default function ActivityDraft() {
     areas: { documents: t("business.activity_feed.areas.documents"), records: t("business.nav.transactions"), invoicing: t("business.invoicing_preview.title"), business: t("business.nav.label") },
     groups: { uploads: t("business.activity_feed.groups.uploads"), reading: t("business.activity_feed.groups.reading"), reviews: t("business.activity_feed.groups.reviews"), approvals: t("business.activity_feed.groups.approvals"), edits: t("business.activity_feed.groups.edits"), files: t("business.email.files"), invoices: t("business.activity_feed.groups.invoices"), access: t("business.activity_feed.groups.access"), settings: t("business.activity_feed.groups.settings") },
     viaChat: t("business.activity_feed.via_chat"),
+    channels: { whatsapp: t("business.reception_preview.source_whatsapp") },
     formerMember: t("business.activity_feed.former_member"),
     unmarkPersonal: t("business.activity_feed.unmark_personal"),
     managersOnly: t("business.activity_feed.managers_only"),
@@ -225,7 +226,7 @@ export default function ActivityDraft() {
     const failed = item.action === "document_read_failed";
     return <span className={failed ? "text-[#9e2f39] dark:text-[#ec9aa0]" : undefined}>{failed ? <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full bg-current" /> : null}{words}{(item.action === "delete_document" || item.action === "restore_document") && open(item) ? <> <span className="underline underline-offset-2">{t(item.action === "delete_document" ? "business.document_delete.view_deleted" : "business.document_delete.open")}</span></> : null}</span>;
   };
-  const channel = (item: DraftItem) => item.actor?.kind === "owner_via_agent" ? c.viaChat : null;
+  const channel = (item: DraftItem) => item.actor?.kind === "owner_via_agent" ? c.viaChat : item.channel ? c.channels[item.channel] : null;
   const record = (item: DraftItem) => item.missing?.object_label
     ? <>{item.missing.object_label}{item.missing.detail ? <span className="text-[#56635e] dark:text-white/60"> · {item.missing.detail}</span> : null}</>
     : <span aria-label={c.noRecord} className="text-[#56635e] dark:text-white/60">{c.recordPlaceholder}</span>;
