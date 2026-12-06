@@ -211,7 +211,7 @@ test("the live status poll sees redemption and stops; unlink requires confirmati
   expect(host.textContent).not.toContain("Esperando tu mensaje…");
   await click("Desvincular número");
   expect(requests.deletes).toBe(0);
-  expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Ya no se aceptarán mensajes nuevos de ese número. Los recibos que ya llegaron siguen en la Bandeja de cada negocio.");
+  expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Ya no se aceptarán mensajes nuevos de ese número. Los documentos que ya llegaron siguen en la Bandeja de cada negocio.");
   await click("Desvincular");
   expect(requests.deletes).toBe(1);
   expect(host.textContent).toContain(notice);

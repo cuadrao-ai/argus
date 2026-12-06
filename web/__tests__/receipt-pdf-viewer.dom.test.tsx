@@ -88,7 +88,7 @@ test("an image source keeps the existing image and viewer controls", async () =>
   const env = await setup("image/png");
   try {
     assert.equal(env.host.querySelectorAll("iframe").length, 0);
-    assert.ok(env.host.querySelector('img[alt="Recibo original"]'));
+    assert.ok(env.host.querySelector('img[alt="Documento original"]'));
     assert.equal(env.host.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
     assert.ok(env.button("Girar a la derecha"));
     assert.ok(env.button("Página siguiente") === null);

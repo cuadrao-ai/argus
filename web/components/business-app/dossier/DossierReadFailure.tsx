@@ -22,7 +22,7 @@ export const READ_FAILURE_TITLES: Partial<Record<ReceiptAttention, string>> = {
   unreadable: "business.file_read.unreadable_title",
 };
 
-export default function DossierReadFailure({ reason, retry, problem, children }: { reason: ReceiptAttention; retry: boolean; problem: string | null; children?: ReactNode }) {
+export default function DossierReadFailure({ reason, problem, children }: { reason: ReceiptAttention; problem: string | null; children?: ReactNode }) {
   const { t } = useTranslation();
   const title = READ_FAILURE_TITLES[reason] ?? `business.attention_short.${reason}`;
   const body = explanations[reason];
@@ -30,7 +30,6 @@ export default function DossierReadFailure({ reason, retry, problem, children }:
     <span className={`rounded-item ${styles.failedIcon}`}><FileX2 size={22} aria-hidden="true" /></span>
     <h3>{t(title)}</h3>
     {body ? <p>{t(body)}</p> : null}
-    {retry ? <p className={styles.retryConsent}>{t("business.review.retry_consent")}</p> : null}
     {children}
     {problem ? <p>{problem}</p> : null}
   </section>;

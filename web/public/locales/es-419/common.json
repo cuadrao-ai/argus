@@ -192,7 +192,7 @@
       "unlink_held_other": "Los {{count}} archivos sin negocio se quedan aquí hasta que los asignes o venzan.",
       "unlink_reading": "Los que se están leyendo terminan y llegan a su negocio o se quedan aquí.",
       "unlink_no_message": "No le enviaremos ningún mensaje a ese número.",
-      "unlink_empty": "Ya no se aceptarán mensajes nuevos de ese número. Los recibos que ya llegaron siguen en la Bandeja de cada negocio.",
+      "unlink_empty": "Ya no se aceptarán mensajes nuevos de ese número. Los documentos que ya llegaron siguen en la Bandeja de cada negocio.",
       "new_code": "Obtener otro código",
       "send_steps": "Envía este mensaje desde tu propio WhatsApp al número de Cuadrao. El código sirve una vez y vence pronto.",
       "copy_code": "Copiar código",
@@ -1527,13 +1527,13 @@
       "sign": { "in": "Entrada de", "out": "Salida de" },
       "detail": {
         "igualada": "Igualada con su comprobante",
-        "igualada_recibo": "Recibo {{ncf}}",
+        "igualada_recibo": "Compra {{ncf}}",
         "igualada_venta": "Venta {{ncf}}",
-        "igualada_recibo_sin_ncf": "Recibo sin NCF",
+        "igualada_recibo_sin_ncf": "Compra sin NCF",
         "igualada_venta_sin_ncf": "Venta sin NCF",
-        "suggested_recibo": "Sugerimos el recibo del {{day}}",
+        "suggested_recibo": "Sugerimos la compra del {{day}}",
         "suggested_venta": "Sugerimos la venta del {{day}}",
-        "falta_charge": "No encontramos un recibo de este monto cerca de esa fecha",
+        "falta_charge": "No encontramos una compra de este monto cerca de esa fecha",
         "falta_deposit": "¿De qué venta es este depósito?",
         "sin_movimiento": "Lo marcaste pagado y no aparece en el banco",
         "no_lleva": { "cargo_banco": "Cargo del banco, no lleva comprobante", "entre_cuentas": "Entre tus cuentas, no lleva comprobante", "compra_informal": "Compra informal, sin comprobante", "monto_cero": "Monto cero, no lleva comprobante", "personal": "Personal, no lleva comprobante" }
@@ -1585,7 +1585,7 @@
           "unavailable": "No pudimos guardar este cambio. Lo demás sigue igual."
         }
       },
-      "history": { "match_recibo": "Igualada con un recibo", "match_venta": "Igualada con una venta", "no_receipt": "Sin comprobante: {{reason}}", "between": "del {{from}} al {{until}}", "since": "desde el {{from}}" },
+      "history": { "match_recibo": "Igualada con una compra", "match_venta": "Igualada con una venta", "no_receipt": "Sin comprobante: {{reason}}", "between": "del {{from}} al {{until}}", "since": "desde el {{from}}" },
       "other_currencies_one": "También hay {{count}} movimiento en {{currency}}.",
       "other_currencies_other": "También hay {{count}} movimientos en {{currency}}.",
       "other_currencies_show": "Ver en {{currency}}",
@@ -1740,7 +1740,7 @@
         "count_other": "{{count}} por resolver",
         "list": "Por resolver"
       },
-      "read_purchases_title": "Compras leídas en este recibo",
+      "read_purchases_title": "Compras leídas en este documento",
       "read_purchases_note": "La lectura mostró más de una compra. Completa este registro con una de ellas; las demás quedan aquí como evidencia.",
       "read_purchase": "Compra {{index}}",
       "rnc_registry": {
@@ -1798,11 +1798,11 @@
         "count_other": "{{count}} por resolver"
       },
       "unknown_amount": "Monto desconocido",
-      "read_remainder_one": "Registrado {{recorded}} de un total de {{total}}. {{count}} compra de este recibo sigue sin registrar.",
-      "read_remainder_other": "Registrado {{recorded}} de un total de {{total}}. {{count}} compras de este recibo siguen sin registrar.",
-      "read_unrecorded_one": "{{count}} compra de este recibo sigue sin registrar.",
-      "read_unrecorded_other": "{{count}} compras de este recibo siguen sin registrar.",
-      "read_settled": "El resto de este recibo ya está atendido.",
+      "read_remainder_one": "Registrado {{recorded}} de un total de {{total}}. {{count}} compra de este documento sigue sin registrar.",
+      "read_remainder_other": "Registrado {{recorded}} de un total de {{total}}. {{count}} compras de este documento siguen sin registrar.",
+      "read_unrecorded_one": "{{count}} compra de este documento sigue sin registrar.",
+      "read_unrecorded_other": "{{count}} compras de este documento siguen sin registrar.",
+      "read_settled": "El resto de este documento ya está atendido.",
       "settle_remainder": "El resto ya está atendido",
       "settle_failed": "No se pudo marcar el resto como atendido. Revisa el registro actual antes de intentarlo de nuevo.",
       "type_label": "Tipo",
@@ -1828,8 +1828,8 @@
       "received": "Recibido {{time}}",
       "retry_source": "Intentar abrir de nuevo",
       "download_source": "Descarga el original para leer este archivo.",
-      "no_receipt": "No se proporcionó un recibo.",
-      "no_attachment": "Este registro no tiene un archivo de recibo adjunto.",
+      "no_receipt": "No se proporcionó un documento.",
+      "no_attachment": "Este registro no tiene un archivo de documento adjunto.",
       "not_recorded": "Sin registrar",
       "reviewed_revision": "Se revisó esta versión.",
       "decisions": "Necesita tu decisión",
@@ -1838,7 +1838,7 @@
       "approve_action": "Aceptar",
       "approve_next": "Aceptar y siguiente",
       "approving": "Aceptando…",
-      "prepare_only": "Puedes revisar y preparar este recibo. Lo acepta el dueño o un administrador.",
+      "prepare_only": "Puedes revisar y preparar este documento. Lo acepta el dueño o un administrador.",
       "read_only": "Tu permiso permite ver este registro.",
       "confirm": {
         "accept_anyway": "Aceptar de todos modos",
@@ -1870,7 +1870,7 @@
           "text": "El ITBIS parece alto. Revisa que esté bien."
         }
       },
-      "missing_draft": "El movimiento preparado todavía no está disponible. Revisa el recibo actual antes de continuar.",
+      "missing_draft": "El movimiento preparado todavía no está disponible. Revisa el documento actual antes de continuar.",
       "field_required": "Escribe un valor para {{field}}.",
       "save_unconfirmed": "No pudimos confirmar si se guardó {{field}}.",
       "refused": "No se pudo completar esta acción. Consulta el registro actual antes de intentarlo de nuevo.",
@@ -1976,7 +1976,7 @@
             "text": "Revisa los datos marcados."
           },
           "several_purchases": {
-            "title": "Varias compras en un recibo",
+            "title": "Varias compras en un documento",
             "text": "Completa este registro con una de las compras."
           },
           "sin_comprobante": {
@@ -1999,7 +1999,7 @@
         "save_refused": "No se guardó {{field}}. Revisa el valor.",
         "save_stale": "Este registro cambió mientras editabas. Ya ves la versión actual y tu cambio sigue aquí.",
         "doubtful_read": "revisar",
-        "done_title": "No quedan recibos por revisar",
+        "done_title": "No quedan documentos por revisar",
         "done_back": "Volver a la Bandeja",
         "total_mismatch": "Subtotal + ITBIS = {{sum}}, no {{total}}",
         "save_first": "Guarda o cancela {{fields}} para aceptar.",
@@ -2010,15 +2010,15 @@
         "suggestion_source": {
           "last_choice": "Última vez",
           "reading": "Sugerido por la lectura",
-          "receipt": "Del recibo"
+          "receipt": "Del documento"
         },
-        "mark_no_receipt": "Marcar sin recibo"
+        "mark_no_receipt": "Marcar sin comprobante"
       },
       "place": "{{index}} de {{total}}",
       "receipt": {
         "fiscal_receipt": "Con NCF o e-CF",
-        "informal_receipt": "Recibo sin NCF",
-        "no_receipt": "Sin recibo"
+        "informal_receipt": "Comprobante sin NCF",
+        "no_receipt": "Sin comprobante"
       },
       "section": {
         "collection": "Cobro",
@@ -2080,10 +2080,10 @@
     "file_read": {
       "held_day": "Se lee mañana · Hoy se alcanzó el límite de lecturas.",
       "not_a_receipt_body": "Sube la foto o el PDF de un comprobante.",
-      "not_a_receipt_title": "Esto no parece un recibo",
+      "not_a_receipt_title": "Esto no parece una factura",
       "outcome_unknown_body": "Archivo sin leer: la lectura se cortó. Puedes leerlo de nuevo.",
       "read_deadline_passed_body": "Archivo sin leer: la lectura no estuvo disponible. Puedes leerlo de nuevo.",
-      "unreadable_body": "Archivo borroso, cortado o dañado. Sube una foto clara del recibo completo.",
+      "unreadable_body": "Archivo borroso, cortado o dañado. Sube una foto clara del documento completo.",
       "unreadable_title": "No pudimos leer este archivo",
       "upload_another": "Subir otro documento"
     },
@@ -2096,7 +2096,7 @@
       "no_merchant": "Gasto",
       "title": "Gastos",
       "gone": "Ese gasto ya no está",
-      "no_receipt": "Sin recibo adjunto"
+      "no_receipt": "Sin documento adjunto"
     },
     "guide_cards": {
       "actividad_intro": {
@@ -2336,8 +2336,8 @@
       "interrupted": "La lectura se detuvo",
       "outcome_unknown": "No recuperamos la lectura",
       "no_purchase_found": "No encontramos una compra",
-      "not_a_receipt": "No parece un recibo",
-      "several_purchases": "Varias compras en un recibo",
+      "not_a_receipt": "No parece una factura",
+      "several_purchases": "Varias compras en un documento",
       "source_unavailable": "Falta el archivo original",
       "check_details": "Revisa los datos",
       "duplicate": "Parece repetido",
@@ -2355,7 +2355,7 @@
       "note_more_one": "{{count}} nota anterior",
       "note_more_other": "{{count}} notas anteriores",
       "reveal_more": "Ver más",
-      "review_receipts": "Revisar recibos",
+      "review_receipts": "Revisar documentos",
       "title": "Bandeja",
       "segments": "Mostrar",
       "segment_review": "Por revisar",
@@ -2363,8 +2363,6 @@
       "segment_all": "Todo",
       "group_new": "Nuevo desde tu última visita",
       "group_earlier": "Antes",
-      "no_problems": "Ningún recibo con problemas",
-      "nothing_to_review": "Tus recibos están al día.",
       "segment_review_short": "Revisar",
       "segment_problem_short": "Problemas",
       "email_row_title": "Correo de {{sender}}",
@@ -2375,7 +2373,7 @@
       "no_address": "Este negocio todavía no tiene una dirección para recibir correos.",
       "activate": "Obtener una dirección",
       "activate_failed": "La recepción por correo todavía no está disponible para este negocio.",
-      "forward_to": "Reenvía los recibos a esta dirección:",
+      "forward_to": "Reenvía los documentos a esta dirección:",
       "copy": "Copiar dirección",
       "copied": "Dirección copiada.",
       "copy_failed": "No se pudo copiar. Selecciona la dirección para copiarla.",
@@ -2409,7 +2407,7 @@
         "rejected": "No guardado"
       },
       "error": {
-        "email_parts_rejected": "Algunos adjuntos no se pudieron guardar como recibos.",
+        "email_parts_rejected": "Algunos adjuntos no se pudieron guardar como documentos.",
         "email_capture_incomplete": "Algunos adjuntos siguen esperando para guardarse.",
         "email_route_unavailable": "Esta dirección no está activa.",
         "email_route_revoked": "Se retiró el acceso detrás de esta dirección.",
@@ -2417,14 +2415,14 @@
         "other": "Una parte de este correo no se pudo guardar."
       },
       "lands_in_bandeja": "Los adjuntos llegan a la Bandeja de este negocio.",
-      "saved_line_one": "{{count}} recibo llegó a la Bandeja.",
-      "saved_line_other": "{{count}} recibos llegaron a la Bandeja.",
+      "saved_line_one": "{{count}} documento llegó a la Bandeja.",
+      "saved_line_other": "{{count}} documentos llegaron a la Bandeja.",
       "message": "Mensaje",
       "files": "Adjuntos",
       "part_error": {
-        "unsupported_media_type": "Este tipo de archivo no se puede guardar como recibo.",
+        "unsupported_media_type": "Este tipo de archivo no se puede guardar como documento.",
         "too_large": "El archivo es demasiado grande.",
-        "other": "No es un archivo que podamos guardar como recibo."
+        "other": "No es un archivo que podamos guardar como documento."
       },
       "no_receipt_reason": {
         "document_email_limit": "El correo o sus adjuntos pasan del tamaño que aceptamos",
@@ -2436,7 +2434,7 @@
         "email_capture_failed": "Algo falló al guardar este correo",
         "email_capture_unavailable": "Algo falló al guardar este correo",
         "email_no_attachment": "No traía adjunto",
-        "email_parts_rejected": "Ningún adjunto se pudo guardar como recibo",
+        "email_parts_rejected": "Ningún adjunto se pudo guardar como documento",
         "email_provider_unavailable": "Algo falló al guardar este correo",
         "email_recipient_mismatch": "El mensaje no coincidió con esta dirección",
         "email_route_ambiguous": "No pudimos saber a qué negocio iba este correo",
@@ -2449,9 +2447,9 @@
         "empty_document": "El archivo está vacío",
         "encrypted_document": "El archivo tiene contraseña",
         "invalid_document": "El archivo está dañado o no se puede abrir",
-        "other": "No trajo un recibo que pudiéramos guardar",
-        "unsupported_email_attachment": "Este tipo de adjunto no se puede guardar como recibo",
-        "unsupported_media_type": "Este tipo de archivo no se puede guardar como recibo"
+        "other": "No trajo un documento que pudiéramos guardar",
+        "unsupported_email_attachment": "Este tipo de adjunto no se puede guardar como documento",
+        "unsupported_media_type": "Este tipo de archivo no se puede guardar como documento"
       },
       "not_found": "No encontramos este correo."
     },
@@ -2459,12 +2457,12 @@
       "replayed": "Ya estaba guardado.",
       "choose_another": "Elegir otro archivo",
       "heic": "Esta es una foto HEIC de iPhone. Súbela desde el navegador de tu iPhone, que la convierte, o expórtala como JPG primero.",
-      "title": "Subir recibo",
+      "title": "Subir documento",
       "type_recibo": "Compra",
       "type_venta": "Venta",
       "camera_way": "Toma una foto",
       "camera_way_help": "Con la cámara de tu teléfono",
-      "drop_title": "Arrastra tu recibo aquí",
+      "drop_title": "Arrastra tu documento aquí",
       "drop_title_multiple": "Sube tus documentos",
       "drop_reject": "Ese tipo de archivo no se puede subir. Usa {{formats}}.",
       "row_waiting": "En cola",
@@ -3075,9 +3073,9 @@
       "show_less": "Ver menos",
       "subtitle": "Ingresos, gastos e ITBIS del mes.",
       "subtitle_in": "Ingresos, gastos e ITBIS del mes en {{currency}}.",
-      "receipts_failed": "No pudimos cargar el conteo de recibos. Aún no se puede cerrar el mes.",
-      "receipts_loading": "Cargando el conteo de recibos. Aún no se puede cerrar el mes.",
-      "receipts_unknown": "El conteo de recibos no está disponible. Aún no se puede cerrar el mes.",
+      "receipts_failed": "No pudimos cargar el conteo de documentos. Aún no se puede cerrar el mes.",
+      "receipts_loading": "Cargando el conteo de documentos. Aún no se puede cerrar el mes.",
+      "receipts_unknown": "El conteo de documentos no está disponible. Aún no se puede cerrar el mes.",
       "receivable_title": "Por cobrar",
       "receivable_empty": "Todo cobrado",
       "receivable_empty_body": "Nadie te debe ahora mismo.",
@@ -3219,8 +3217,8 @@
       "empty_attention": "Nada por resolver",
       "empty_attention_help": "Cuando un documento necesite atención o no se pueda leer, aparece aquí.",
       "empty_help": "Prueba otra vista o cambia los filtros.",
-      "empty_listos": "No hay recibos listos",
-      "empty_listos_help": "Cuando un recibo tenga todo confirmado, aparece aquí para aceptarlo.",
+      "empty_listos": "No hay documentos listos",
+      "empty_listos_help": "Cuando un documento tenga todo confirmado, aparece aquí para aceptarlo.",
       "empty_start": "Tus archivos y notas llegan aquí",
       "empty_start_help": "Agrega un archivo o recibe documentos por correo.",
       "empty_start_upload_help": "Agrega un archivo.",
@@ -3240,12 +3238,12 @@
         "approve_all": "Aceptar todos",
         "approve_confirm_help_one": "Pasa a Registros como gasto aceptado.",
         "approve_confirm_help_other": "Pasan a Registros como gastos aceptados.",
-        "approve_confirm_one": "¿Aceptar {{count}} recibo?",
-        "approve_confirm_other": "¿Aceptar {{count}} recibos?",
+        "approve_confirm_one": "¿Aceptar {{count}} documento?",
+        "approve_confirm_other": "¿Aceptar {{count}} documentos?",
         "approve_failed_one": "No se aceptó {{count}} de {{total}}.",
         "approve_failed_other": "No se aceptaron {{count}} de {{total}}.",
-        "approved_one": "{{count}} recibo aceptado.",
-        "approved_other": "{{count}} recibos aceptados.",
+        "approved_one": "{{count}} documento aceptado.",
+        "approved_other": "{{count}} documentos aceptados.",
         "bulk_actions": "Aceptar selección",
         "listos": "Listos",
         "open": "Abrir",
@@ -3283,29 +3281,28 @@
     },
 
     "review": {
-      "see_original": "Ver el recibo ya guardado",
-      "rebind_note": "El acceso que preparó este recibo ya no es válido. Vincúlalo a tu acceso actual y vuelve a prepararlo.",
+      "see_original": "Ver el documento ya guardado",
+      "rebind_note": "El acceso que preparó este documento ya no es válido. Vincúlalo a tu acceso actual y vuelve a prepararlo.",
       "rebind": "Vincular a mi acceso actual",
-      "rebind_failed": "No pudimos vincular este recibo. Inténtalo de nuevo.",
+      "rebind_failed": "No pudimos vincular este documento. Inténtalo de nuevo.",
       "choose": "Elegir",
       "date": "Fecha",
       "download": "Descargar",
-      "evidence": "Lo que dice el recibo",
-      "gone": "Ese recibo ya no está",
-      "prepare_failed": "No pudimos iniciar la preparación. Tu recibo está guardado. Reintenta.",
+      "evidence": "Lo que dice el documento",
+      "gone": "Ese documento ya no está",
+      "prepare_failed": "No pudimos iniciar la preparación. Tu documento está guardado. Reintenta.",
       "reading_off": "Activa la lectura y vuelve a intentarlo.",
-      "preparing": "Leyendo tu recibo. Puedes salir de esta página; el resultado te esperará en la bandeja.",
+      "preparing": "Leyendo tu documento. Puedes salir de esta página; el resultado te esperará en la bandeja.",
       "poll_stopped": "La lectura sigue en curso. Consulta el registro actual para ver el estado más reciente.",
       "saved_prepare_only": "Guardado, sin leer. Pulsa «Preparar con IA» para que Cuadrao lo lea.",
       "saved_waiting": "Guardado, sin leer.",
       "retry": "Leer de nuevo",
-      "retry_consent": "Si reintentas, el recibo se envía a nuestro proveedor de IA.",
-      "source": "Recibo original",
-      "source_error": "No pudimos abrir el recibo original con tu acceso actual.",
-      "email_original": "Este es el correo en sí. Su adjunto es el recibo que debes revisar."
+      "source": "Documento original",
+      "source_error": "No pudimos abrir el documento original con tu acceso actual.",
+      "email_original": "Este es el correo en sí. Su adjunto es el documento que debes revisar."
     },
     "composer_receipt": {
-      "open": "Abrir recibo"
+      "open": "Abrir documento"
     },
     "search": {
       "placeholder": "Busca comercio, monto o nota",
@@ -3440,8 +3437,8 @@
     "shortcuts": {
       "edit_detail": "Editar dato",
       "go_to": "Ir a {{section}}",
-      "next_receipt": "Recibo siguiente",
-      "previous_receipt": "Recibo anterior",
+      "next_receipt": "Documento siguiente",
+      "previous_receipt": "Documento anterior",
       "sidebar": "Mostrar u ocultar barra lateral"
     },
     "switcher": {
@@ -3611,8 +3608,6 @@
     "done_for_now": "Listo por ahora",
     "draft_save_error": "No pudimos guardar tu progreso en este navegador.",
     "email": "Correo",
-    "email_detail": "Reenvía tus recibos y facturas",
-    "email_intro": "Reenvía recibos y facturas a esta dirección.",
     "email_title": "Tu correo de documentos",
     "error_detail": "Inténtalo de nuevo. Tu configuración se conserva.",
     "error_status": "No se pudo conectar",
@@ -3821,7 +3816,6 @@
     "unlink": "Desvincular",
     "unlink_number": "Desvincular número",
     "unlink_question": "¿Desvincular el número? Dejarás de recibir nuevos documentos por este canal. Los anteriores se conservan.",
-    "unlinked": "Número desvinculado. Tus recibos anteriores se conservan.",
     "upload": "Subir archivo",
     "upload_denied": "No tienes permiso para agregar documentos en el negocio seleccionado.",
     "upload_detail": "Desde este dispositivo",

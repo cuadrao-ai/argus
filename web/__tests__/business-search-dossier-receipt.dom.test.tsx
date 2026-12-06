@@ -64,7 +64,7 @@ async function mount(override: Partial<Pick<BusinessDataSource, "receipt" | "dos
 describe("a search hit's receipt preview", () => {
   test("a receipt the server no longer has says it is gone, with no Reintentar", async () => {
     const page = await mount({ receipt: async () => { throw failure(404, "receipt_not_found"); } });
-    await page.settle(() => page.text().includes("Ese recibo ya no está"), "the gone state shows");
+    await page.settle(() => page.text().includes("Ese documento ya no está"), "the gone state shows");
     assert.ok(!page.text().includes("quitado"));
     assert.ok([...page.host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar") === undefined, "no Reintentar");
     assert.ok(page.host.querySelector('[data-testid="error-reference"]') === null);
@@ -86,7 +86,7 @@ describe("a search hit's receipt preview", () => {
     const { act } = await import("react");
     const retry = [...page.host.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")!;
     await act(async () => { retry.click(); });
-    await page.settle(() => page.text().includes("Recibo original"), "the receipt loads");
+    await page.settle(() => page.text().includes("Documento original"), "the receipt loads");
     assert.equal(page.asked(), 2);
     assert.ok(page.host.querySelector('[role="alert"]') === null);
   });

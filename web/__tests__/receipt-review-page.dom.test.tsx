@@ -213,17 +213,17 @@ describe("one receipt review page", () => {
     assert.equal(unreadable?.querySelector("h3")?.textContent, "No pudimos leer este archivo");
     assert.equal(
       unreadable?.querySelector("p")?.textContent,
-      "Archivo borroso, cortado o dañado. Sube una foto clara del recibo completo.",
+      "Archivo borroso, cortado o dañado. Sube una foto clara del documento completo.",
     );
     const unreadableLabels = [...page.host.querySelectorAll('[data-testid="receipt-review-footer"] button:not([aria-label])')].map((button) => button.textContent);
     assert.deepEqual(unreadableLabels, ["Subir otro documento"]);
 
     await page.open(
       { kind: "receipt", receiptId: "rcpt-unknown" },
-      () => page.host.textContent?.includes("Esto no parece un recibo") === true,
+      () => page.host.textContent?.includes("Esto no parece una factura") === true,
     );
     const notice = page.host.querySelector('[data-testid="receipt-attention"]');
-    assert.equal(notice?.querySelector("h3")?.textContent, "Esto no parece un recibo");
+    assert.equal(notice?.querySelector("h3")?.textContent, "Esto no parece una factura");
     assert.equal(notice?.querySelector("p")?.textContent, "Sube la foto o el PDF de un comprobante.");
     assert.equal(notice?.textContent?.includes("No pudimos leer este archivo"), false);
     assert.equal(notice?.textContent?.includes("borroso, cortado o dañado"), false);
