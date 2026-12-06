@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -41,6 +42,7 @@ from argus.domain.recording.money_reads import current_activities
 from argus.domain.recording.postgres_repository import PostgresFinancialAccountRepository
 
 if TYPE_CHECKING:
+    from argus.domain.business.roles import Permission
     from argus.domain.business.transactions import ActionTransaction
     from argus.domain.ingestion.reconcile.model import ImportEvent
 
@@ -125,9 +127,14 @@ def _json(value: Any) -> str:
     )
 
 
-def _authorized(connection: Connection, context: ActionContext) -> Authorization:
+def _authorized(
+    connection: Connection, context: ActionContext, capability: Permission = "read"
+) -> Authorization:
+    """The grant proven in this transaction for ``capability``, still held by
+    the owners ``context`` was resolved with."""
+
     live = authorize(connection, context.actor, context.grant_id)
-    live.require("read")
+    live.require(capability)
     if (
         live.context.owner_id != context.owner_id
         or live.context.current_owner_id != context.current_owner_id
@@ -276,11 +283,11 @@ def _detail_activities(
 
 def _recorded(
     authority: BusinessAuthority,
-    context: ActionContext,
+    live: Authorization,
     connection: Connection,
     activity_id: str | None = None,
 ) -> RecordedSnapshot:
-    context = _authorized(connection, context).context
+    context = live.context
     observed_at = connection.execute("select transaction_timestamp()").fetchone()[0]
     activities = (
         _recorded_activities(authority, context, connection)
@@ -367,28 +374,44 @@ def _recorded(
     )
 
 
+@contextmanager
+def _snapshot(
+    authority: BusinessAuthority,
+    context: ActionContext,
+    capability: Literal["read", "export"],
+) -> Iterator[tuple[Connection, Authorization]]:
+    """One repeatable-read snapshot that proves ``capability`` at its start.
+    The proof's share locks hold the grant and the space until it ends, so
+    only an end time can pass meanwhile: a grant with one is proved again at
+    the end, as ``transaction`` does."""
+
+    with authority.pool.connection() as connection, connection.transaction():
+        connection.execute("set transaction isolation level repeatable read")
+        live = _authorized(connection, context, capability)
+        yield connection, live
+        if live.expires:
+            authorize(connection, context.actor, context.grant_id).require(capability)
+
+
 def read_recorded(
     authority: BusinessAuthority,
     context: ActionContext,
     *,
     capability: Literal["read", "export"] = "read",
 ) -> RecordedSnapshot:
-    with authority.pool.connection() as connection, connection.transaction():
-        connection.execute("set transaction isolation level repeatable read")
-        authorize(connection, context.actor, context.grant_id).require(capability)
-        result = _recorded(authority, context, connection)
-        authorize(connection, context.actor, context.grant_id).require(capability)
-        return result
+    with _snapshot(authority, context, capability) as (connection, live):
+        return _recorded(authority, live, connection)
 
 
 def projected_records(
     authority: BusinessAuthority,
-    context: ActionContext,
+    live: Authorization,
     connection: Connection,
     *,
     activity_id: str | None = None,
 ) -> tuple[RecordedSnapshot, tuple[ReportRecord, ...], RncRegistrySnapshot]:
-    """Project Registros on the caller's authorized transaction snapshot.
+    """Project Registros on the snapshot of ``connection``'s transaction, which
+    proved ``live``. The grant holds still until it ends: the proof locks it.
 
     Raises ``business_report_too_large`` when the projection cannot cover it.
     """
@@ -405,9 +428,8 @@ def projected_records(
     from argus.domain.business.reporting_projection import DraftState, project, value
     from argus.domain.business.supporting_files import supporting_files_full
 
-    snapshot = _recorded(authority, context, connection, activity_id)
+    snapshot = _recorded(authority, live, connection, activity_id)
     context = snapshot.context
-    live = authorize(connection, context.actor, context.grant_id)
     selected = None
     if activity_id is not None:
         selected = next((r for r in snapshot.records if r.row.activity_id == activity_id), None)
@@ -614,7 +636,10 @@ def read_record_detail(tx: ActionTransaction, activity_id: str) -> ReportRecord 
 
     authority = BusinessAuthority(BorrowedConnection(tx.connection))
     _, rows, _ = projected_records(
-        authority, tx.context, tx.connection, activity_id=activity_id
+        authority,
+        _authorized(tx.connection, tx.context),
+        tx.connection,
+        activity_id=activity_id,
     )
     return next(iter(rows), None)
 
@@ -693,11 +718,8 @@ class ExportSource:
 def read_export_source(
     authority: BusinessAuthority, context: ActionContext
 ) -> ExportSource:
-    with authority.pool.connection() as connection, connection.transaction():
-        connection.execute("set transaction isolation level repeatable read")
-        authorize(connection, context.actor, context.grant_id).require("export")
-        snapshot, records, rnc_registry = projected_records(authority, context, connection)
-        authorize(connection, context.actor, context.grant_id).require("export")
+    with _snapshot(authority, context, "export") as (connection, live):
+        snapshot, records, rnc_registry = projected_records(authority, live, connection)
     return ExportSource(
         records,
         {record.approved.activity_id: record.approved for record in snapshot.records},
@@ -723,10 +745,8 @@ def read_report_snapshot(
 ) -> tuple[ReportAnswer, tuple[ReportRecord, ...]]:
     from argus.domain.business.reporting_query import matching_records, run_query
 
-    with authority.pool.connection() as connection, connection.transaction():
-        connection.execute("set transaction isolation level repeatable read")
-        authorize(connection, context.actor, context.grant_id).require(capability)
-        snapshot, records, _ = projected_records(authority, context, connection)
+    with _snapshot(authority, context, capability) as (connection, live):
+        snapshot, records, _ = projected_records(authority, live, connection)
         result = run_query(
             snapshot.identity(""),
             records,
@@ -734,7 +754,6 @@ def read_report_snapshot(
             snapshot.observed_at,
             country=context.country,
         )
-        authorize(connection, context.actor, context.grant_id).require(capability)
         return result, matching_records(records, request, snapshot.observed_at)
 
 
