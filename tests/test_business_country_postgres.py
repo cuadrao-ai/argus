@@ -218,7 +218,9 @@ def test_the_person_home_country_never_decides_the_business(web) -> None:  # noq
     assert _business_reads(web, web.alice) == [("DO", "DOP")] * 3
 
 
-def test_a_canadian_business_is_stored_and_served_in_dollars(web) -> None:  # noqa: ANN001
+def test_a_canadian_business_is_stored_and_served_in_dollars(
+    web, extra_countries_on
+) -> None:  # noqa: ANN001
     started = web.client.post(
         f"{API}/business/space", json={"country": "CA"}, headers=web.bob.headers
     )
@@ -232,7 +234,9 @@ def test_a_canadian_business_is_stored_and_served_in_dollars(web) -> None:  # no
         ).fetchone() == ("CA", "CAD")
 
 
-def test_a_grant_reads_the_owners_country_not_the_readers(web) -> None:  # noqa: ANN001
+def test_a_grant_reads_the_owners_country_not_the_readers(
+    web, extra_countries_on
+) -> None:  # noqa: ANN001
     started = web.client.post(
         f"{API}/business/space",
         json={"name": "Ferretería Prueba", "country": "US"},

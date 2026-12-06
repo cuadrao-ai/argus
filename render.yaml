@@ -114,6 +114,8 @@ services:
         value: "true"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
         value: "false"
+      - key: CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED
+        value: "false"
       - key: CUADRAO_BUSINESS_INVOICING_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED
@@ -324,6 +326,8 @@ services:
         value: "false"
       - key: CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED
         value: "true"
+      - key: CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED
+        value: "false"
       - key: CUADRAO_BUSINESS_INVOICING_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED

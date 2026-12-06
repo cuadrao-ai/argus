@@ -446,7 +446,9 @@ def test_actual_local_storage_reads_and_paginates_exact_identity_prefix(pool, us
 @pytest.mark.skipif(
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="Local Auth required"
 )
-def test_same_creator_additional_business_starts_empty_on_existing_api(web):
+def test_same_creator_additional_business_starts_empty_on_existing_api(
+    web, extra_countries_on
+):
     from tests.business.test_business_api import RECEIPT
     from tests.test_business_scope_switch_routes_postgres import _upload
 

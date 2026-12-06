@@ -82,6 +82,25 @@ def business_typed_notes_enabled() -> bool:
         return False
 
 
+class BusinessExtraCountriesSettings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+    enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(
+        default=False, validation_alias="CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED"
+    )
+
+
+def business_extra_countries_enabled() -> bool:
+    """Countries other than the Dominican Republic for a new Business. Off,
+    the default: the server offers the Dominican Republic alone and the
+    creation routes refuse any other country. A Business already saved in
+    another country keeps it."""
+
+    try:
+        return BusinessExtraCountriesSettings().enabled
+    except ValidationError:
+        return False
+
+
 class BusinessInviteAdmissionSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
     enabled: Annotated[bool, BeforeValidator(enabled_flag)] = Field(

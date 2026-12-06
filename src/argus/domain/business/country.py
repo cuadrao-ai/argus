@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator
+
+from argus.domain.business.config import business_extra_countries_enabled
 
 
 @dataclass(frozen=True)
@@ -35,3 +39,21 @@ DEFAULT_COUNTRY = "DO"
 
 def business_country(code: str) -> BusinessCountry:
     return COUNTRIES[code]
+
+
+def offered_countries() -> tuple[str, ...]:
+    """The countries a new Business can be started in, default first. A saved
+    Business keeps its country whether or not it is still offered."""
+    if business_extra_countries_enabled():
+        return (DEFAULT_COUNTRY, *(code for code in COUNTRIES if code != DEFAULT_COUNTRY))
+    return (DEFAULT_COUNTRY,)
+
+
+def _offered(code: str) -> str:
+    if code not in offered_countries():
+        raise ValueError("country is not offered for a new Business")
+    return code
+
+
+#: The country of a new Business: a registry code the server offers now.
+OfferedCountryCode = Annotated[CountryCode, AfterValidator(_offered)]
