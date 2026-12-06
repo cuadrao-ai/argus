@@ -276,7 +276,7 @@ def test_settings_tool_emits_the_production_pairs_the_audit_reads() -> None:
     assert worker_pairs.stdout.splitlines() == [
         "CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS=210",
         "CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS=5",
-        "CUADRAO_DOCUMENT_JOBS_MAX_READS=3",
+        "CUADRAO_DOCUMENT_JOBS_MAX_READS=6",
         "CUADRAO_WHATSAPP_HELD_READS_PER_DAY=100",
         "CUADRAO_WHATSAPP_INTAKE_ENABLED=true",
         "CUADRAO_WHATSAPP_OUTBOUND_ENABLED=true",

@@ -699,7 +699,7 @@ def test_worker_staging_plan_preserves_unmanaged_settings(manifest, faker: Faker
     plan = se.compute_plan(service, live, {})
     assert not plan.missing and not plan.problems
     assert plan.final["CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS"] == "60"
-    assert plan.final["CUADRAO_DOCUMENT_JOBS_MAX_READS"] == "3"
+    assert plan.final["CUADRAO_DOCUMENT_JOBS_MAX_READS"] == "6"
     assert plan.final["CUADRAO_UNMANAGED"] == extra
     assert plan.final["CUADRAO_OPENROUTER_API_KEY_STG"] == live["CUADRAO_OPENROUTER_API_KEY_STG"]
     assert "CUADRAO_OPENROUTER_API_KEY_PROD" not in plan.final

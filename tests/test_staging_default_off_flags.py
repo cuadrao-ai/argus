@@ -40,20 +40,8 @@ APPROVED_STAGING_OVERRIDES: dict[str, str] = {
         "The Consumer staging proof uses households ahead of the iOS beta "
         "build. Prod stays false."
     ),
-    "CUADRAO_BUSINESS_BANK_MATCHING_ENABLED": (
-        "Lucas approved bank matching on staging 2026-10-28 (demo loop approval "
-        "2). Prod stays false."
-    ),
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
-    "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED": (
-        "Staging is internal and stays open. Production is invite only "
-        "(launch plan 2026-11-04): only allowlist rows may sign in."
-    ),
-    "CUADRAO_ECF_CHECKS_PANEL_ENABLED": (
-        "Staging keeps the e-CF checks card in review; production hides it "
-        "(#2317). Prod stays false."
-    ),
     "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
         "Lucas turned Transferir and Cerrar on in the staging dashboard to walk "
         "them (#2734). Prod stays false."
@@ -327,7 +315,7 @@ def test_production_off_flags_are_not_turned_on_in_staging() -> None:
 def test_staging_exception_cannot_hide_other_true_values(surface: str) -> None:
     profile = production_values(json.loads(MANIFEST_PATH.read_text(encoding="utf-8")))
     render_config = yaml.safe_load(RENDER_PATH.read_text(encoding="utf-8"))
-    name = "CUADRAO_BUSINESS_BANK_MATCHING_ENABLED"
+    name = "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED"
     if surface == "profile":
         profile["services"]["web"]["env"][name] = "true"
     elif surface == "render":
