@@ -35,7 +35,7 @@ class SetupStep(TypedDict):
 class SetupFacts:
     """Whether each step is done; ``None`` while its feature is off.
 
-    ``fiscal_identity``: the RNC or cédula and a legal name other than the
+    ``fiscal_identity``: the RNC or cédula and a Business name other than the
     default are saved. ``receiving_address``: the email receiving address can
     receive. ``receipt_reading``: the owner turned reading on. ``first_document``:
     the Business received a document; opening upload, copying the address or

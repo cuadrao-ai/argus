@@ -8,7 +8,7 @@ import * as searchApi from "@/lib/business-search-api";
 import type { BusinessSearchKind, BusinessSearchRecent, BusinessSearchResult } from "@/lib/business-search-api";
 import type { ArgusLanguage } from "@/lib/language-features";
 import type { BusinessDossier, BusinessFactPatch } from "@/lib/business-dossier";
-import { getDgiiFields, getFiscalProfile, lookupRegistry, reviewDgii, reviewPurchase, reviewSalePayment, setFiscalProfile, setLegalName, type DgiiFields, type DgiiReview, type FiscalProfile, type FiscalProfileInput, type FiscalProfileSaved, type LegalNameInput, type PurchaseChoice, type RegistryAnswer, type TaxId } from "@/lib/business-dgii";
+import { getDgiiFields, getFiscalProfile, lookupRegistry, reviewDgii, reviewPurchase, reviewSalePayment, setFiscalProfile, setLegalName, type DgiiFields, type DgiiReview, type FiscalProfile, type FiscalProfileInput, type FiscalProfileSaved, type LegalNameInput, type PurchaseChoice, type RegistryAnswer, type TaxIdDraft } from "@/lib/business-dgii";
 import type {
   GrantedSpace,
   BusinessAccount,
@@ -99,7 +99,7 @@ export type BusinessDataSource = Readonly<{
   fiscalProfile: (draftId?: string) => Promise<FiscalProfile>;
   saveFiscalProfile: (input: FiscalProfileInput, key: string) => Promise<FiscalProfileSaved>;
   /** Only the live source checks the registry and stores a legal name; elsewhere the Razón social block is absent. */
-  lookupRegistry?: (taxId: TaxId, signal?: AbortSignal) => Promise<RegistryAnswer>;
+  lookupRegistry?: (taxId: TaxIdDraft, signal?: AbortSignal) => Promise<RegistryAnswer>;
   saveLegalName?: (input: LegalNameInput, key: string) => Promise<FiscalProfile>;
   createEmailAddress: () => Promise<BusinessEmailIntake>;
   emailDeliveries: () => Promise<BusinessEmailDelivery[]>;

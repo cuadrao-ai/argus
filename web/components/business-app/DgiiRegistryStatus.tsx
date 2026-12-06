@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { RegistryAnswer, TaxId } from "@/lib/business-dgii";
+import type { RegistryAnswer, TaxIdDraft } from "@/lib/business-dgii";
 import { referenceCode } from "@/lib/failure-screen";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 import { BusinessContext } from "./BusinessWorkspace";
@@ -11,7 +11,7 @@ import { quietButtonClass } from "./business-ui";
 import DgiiRegistryTag from "./DgiiRegistryTag";
 
 /** The registry check of the tax id on screen. */
-export type RegistryLookup = { status: "checking" } | { status: "failed"; reference: string } | { status: "done"; answer: RegistryAnswer };
+export type RegistryLookup = { status: "checking" } | { status: "failed"; reference: string; code?: string } | { status: "done"; answer: RegistryAnswer };
 
 /** What the registry says of one tax id, in the block's words. */
 export type RegistryStatus =
@@ -29,26 +29,32 @@ export type RegistryStatusState = RegistryStatus | { status: "pending"; name: st
  * no tax id, or a source with no registry (the sample and the local preview).
  * An answer for an earlier tax id never lands on the current one.
  */
-export function useRegistryLookup(taxId: TaxId | null): { lookup: RegistryLookup | null; retry: () => void } {
+export function useRegistryLookup(taxId: TaxIdDraft | null): { lookup: RegistryLookup | null; retry: () => void } {
   const source = useContext(BusinessContext)?.source.lookupRegistry;
   const type = taxId?.type;
   const value = taxId?.value;
-  const key = source && type && value ? `${type}:${value}` : null;
+  const key = source && value ? `${type ?? ""}:${value}` : null;
   const [settled, setSettled] = useState<{ key: string; lookup: RegistryLookup } | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!source || !type || !value) return;
-    const asked = `${type}:${value}`;
+    if (!source || !value) return;
+    const asked = `${type ?? ""}:${value}`;
     const controller = new AbortController();
     setSettled(null);
-    source({ type, value }, controller.signal)
+    source(type ? { type, value } : { value }, controller.signal)
       .then((answer) => { if (!controller.signal.aborted) setSettled({ key: asked, lookup: { status: "done", answer } }); })
-      .catch((error: unknown) => { if (!controller.signal.aborted) setSettled({ key: asked, lookup: { status: "failed", reference: referenceCode(error) } }); });
+      .catch((error: unknown) => { if (!controller.signal.aborted) setSettled({ key: asked, lookup: { status: "failed", reference: referenceCode(error), code: refusalCode(error) } }); });
     return () => controller.abort();
   }, [source, type, value, attempt]);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
   if (!key) return { lookup: null, retry };
   return { lookup: settled?.key === key ? settled.lookup : { status: "checking" }, retry };
+}
+
+/** The server's word for why it refused the number, when it gave one. */
+function refusalCode(error: unknown): string | undefined {
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  return typeof code === "string" ? code : undefined;
 }
 
 export function registryStatusOf(lookup: RegistryLookup): RegistryStatus {

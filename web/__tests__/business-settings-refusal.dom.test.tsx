@@ -34,7 +34,10 @@ async function mount(kind:"profile"|"access"){
  const click=async(element:HTMLElement|undefined|null)=>{expect(element).toBeTruthy();await act(async()=>element?.click());};
  const type=async(name:string,value:string)=>act(async()=>{const field=document.querySelector<HTMLInputElement>(name.startsWith("input[")?name:`[name="${name}"]`);expect(field).toBeTruthy();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set?.call(field,value);field?.dispatchEvent(new Event("input",{bubbles:true}));});
  const settle=async(done:()=>boolean)=>{for(let n=0;n<50&&!done();n++)await act(async()=>new Promise(resolve=>setTimeout(resolve,10)));expect(done()).toBe(true);};
- return {host,button,click,type,settle,close:()=>act(async()=>root.unmount())};
+ const rowButton=(fact:string,word:string)=>host.querySelector<HTMLButtonElement>(`[data-fact="${fact}"] button[aria-label^="${word}"]`);
+ /** Opens one Perfil row, types into its field and presses its Save. */
+ const edit=async(fact:string,name:string,value:string)=>{await click(rowButton(fact,"Edit"));await type(name,value);await click(rowButton(fact,"Save"));};
+ return {host,button,click,type,settle,edit,close:()=>act(async()=>root.unmount())};
 }
 
 test.each(["action","refresh"] as const)("access %s refusal removes loaded members, invitations and dialogs",async failure=>{
@@ -67,27 +70,27 @@ test("a confirmed revocation followed by unavailable refresh never claims remova
 });
 
 test.each(["profile-action","profile-refresh","fiscal-action","fiscal-read"] as const)("%s refusal removes loaded profile, fiscal facts and open draft",async failure=>{
- let profileReads=0,fiscalReads=0;
+ let profileReads=0;
  globalThis.fetch=async(url,init)=>{
   if(String(url).endsWith("/fiscal-profile")){
    if(init?.method==="PATCH")return failure==="fiscal-action"?denied():Response.json(fiscal);
-   return ++fiscalReads>1&&failure==="fiscal-read"?denied():Response.json(fiscal);
+   return failure==="fiscal-read"?denied():Response.json(fiscal);
   }
-  if(init?.method==="PATCH")return denied();
+  // A save that lost to a newer one reads the profile again; that read is the refused one.
+  if(init?.method==="PATCH")return failure==="profile-refresh"?Response.json({code:"business_profile_conflict"},{status:409}):denied();
   return ++profileReads>1&&failure==="profile-refresh"?denied():Response.json(profile);
  };
  const page=await mount("profile");
  try{
-  expect(page.host.textContent).toContain("Private address");expect(page.host.textContent).toContain("131245678");
-  if(failure==="profile-action"){
-   await page.click(page.button("Location and contact"));await page.type("profile-address","Attempted private edit");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
-  }else{
-   await page.click(page.button("Identity and tax details"));
-   if(failure!=="fiscal-read"){await page.type("business-name","Attempted private edit");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));}
+  if(failure!=="fiscal-read"){
+   await page.settle(()=>page.host.textContent?.includes("131245678")===true);
+   expect(page.host.textContent).toContain("Private address");
+   if(failure==="fiscal-action")await page.edit("name","business-name","Attempted private edit");
+   else await page.edit("address","profile-address","Attempted private edit");
   }
-  await page.settle(()=>document.querySelector('[role="alert"]')!==null);
+  await page.settle(()=>page.host.textContent?.includes(messages.business.lifecycle.errors.business_unavailable)===true);
   expect(document.body.textContent).not.toContain("Private address");expect(document.body.textContent).not.toContain("131245678");expect(document.body.textContent).not.toContain("contact@example.test");
-  expect(page.host.querySelector('[data-testid="business-profile-preview"]') === null).toBe(true);expect(document.querySelector('[data-testid="side-drawer"]') === null).toBe(true);
+  expect(page.host.querySelector("[data-fact]") === null).toBe(true);
   expect(document.querySelector('input') === null).toBe(true);expect(page.button(messages.common.retry) === undefined).toBe(true);
  }finally{await page.close();}
 });
@@ -127,7 +130,7 @@ test("profile refusal aborts pending images and clears only that Business appear
  const page=await mount("profile");
  try{
   expect(signals.length).toBeGreaterThan(0);
-  await page.click(page.button("Location and contact"));await page.type("profile-address","Attempted private edit");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
+  await page.edit("address","profile-address","Attempted private edit");
   await page.settle(()=>businessAppearanceSnapshot(id)===null);
   expect(signals.every(signal=>signal.aborted)).toBe(true);expect(businessAppearanceSnapshot(other)).toEqual({kind:"avatar",token:"plum",mark:"icon"});expect(document.querySelector('input') === null).toBe(true);
  }finally{await page.close();}
@@ -138,8 +141,9 @@ test("a transient profile save failure retains the attempted edit and accepted c
  globalThis.fetch=async(url,init)=>init?.method==="PATCH"?unavailable():Response.json(String(url).endsWith("/fiscal-profile")?fiscal:profile);
  const page=await mount("profile");
  try{
-  await page.click(page.button("Location and contact"));await page.type("profile-address","Attempted private edit");await page.click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
+  await page.settle(()=>page.host.textContent?.includes("Private address")===true);
+  await page.edit("address","profile-address","Attempted private edit");
   await page.settle(()=>document.querySelector('[role="alert"]')!==null);
-  expect(document.querySelector<HTMLInputElement>('[name="profile-address"]')?.value).toBe("Attempted private edit");expect(page.host.textContent).toContain("Private address");expect(page.host.textContent).not.toContain(messages.business.lifecycle.errors.business_unavailable);
+  expect(document.querySelector<HTMLInputElement>('[name="profile-address"]')?.value).toBe("Attempted private edit");expect(page.host.textContent).toContain("contact@example.test");expect(page.host.textContent).toContain("131245678");expect(page.host.textContent).not.toContain(messages.business.lifecycle.errors.business_unavailable);
  }finally{await page.close();}
 });

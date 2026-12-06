@@ -128,7 +128,8 @@ const APPROVED_GEOMETRY: Record<string, readonly string[]> = {
     ".row[data-flash]::before | border-radius | var(--radius-surface)",
     ".currency | border-radius | var(--radius-item)",
     ".link | border-radius | var(--radius-item)",
-    ".eventIcon | border-radius | var(--radius-item)"
+    ".eventIcon | border-radius | var(--radius-item)",
+    ".settings .field textarea | border-radius | var(--radius-item)"
   ],
   "components/business-app/foundation/business-notifications.module.css": [
     ".bellDot | border-radius | 50%",

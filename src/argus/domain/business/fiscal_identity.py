@@ -1,9 +1,14 @@
+import json
 import re
 import unicodedata
 from decimal import Decimal
+from importlib.resources import files
 from typing import Literal
 
-FILER_TAX_ID_LENGTH = {"rnc": 9, "cedula": 11}
+# How many digits each kind of filer tax id has. The app reads the same file.
+FILER_TAX_ID_LENGTH: dict[str, int] = json.loads(
+    files("cuadrao_shared").joinpath("filer_tax_id.json").read_text("utf-8")
+)
 COUNTERPARTY_ID_LENGTH = {
     "1": FILER_TAX_ID_LENGTH["rnc"],
     "2": FILER_TAX_ID_LENGTH["cedula"],

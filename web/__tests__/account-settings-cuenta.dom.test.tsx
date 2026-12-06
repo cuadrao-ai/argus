@@ -158,17 +158,23 @@ test("the disclosure opens every owned Business in place and closes again", asyn
   assert.equal(calls.filter((call) => call.path.endsWith("/account/deletion")).length, 1, "opening the list asks nothing");
 });
 
-test("an owned row selects that Business, then leaves for its Negocio settings", async () => {
+test("an owned row selects that Business, then leaves for Propiedad, where it is traspasado or cerrado", async () => {
   answer = { allowed: false, blockers: owned(3), notices: [] };
   const left: string[] = [];
   const act = await openCuenta({ lifecycleControls: true, onLeave: (href) => left.push(href) });
   const row = ownedRows()[1];
-  assert.equal(row.getAttribute("href"), "/biz?view=business&tab=datos");
+  assert.equal(row.getAttribute("href"), "/biz?view=business&tab=propiedad");
   await act(async () => row.click());
   await settle(act);
   const { getChosenGrant } = await import("@/lib/business-grant");
   assert.equal(getChosenGrant(), "10000000-0000-4000-8000-000000000001");
-  assert.deepEqual(left, ["/biz?view=business&tab=datos"]);
+  assert.deepEqual(left, ["/biz?view=business&tab=propiedad"]);
+});
+
+test("lifecycle off: an owned row leaves for Perfil, since Propiedad does not exist", async () => {
+  answer = { allowed: false, blockers: owned(3), notices: [] };
+  await openCuenta({ lifecycleControls: false });
+  assert.deepEqual([...new Set(ownedRows().map((row) => row.getAttribute("href")))], ["/biz?view=business&tab=datos"]);
 });
 
 test("lifecycle off: Solicitar eliminación files the support request and says so in its place", async () => {

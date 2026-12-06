@@ -1,8 +1,12 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from uuid import uuid4
 
+import cuadrao_shared
 import pytest
 from argus.domain.business.access import InMemoryAccessStore
+from argus.domain.business.fiscal_identity import FILER_TAX_ID_LENGTH
 from argus.domain.business.spaces import InMemorySpaceStore
 from argus.domain.business.workspace import (
     BusinessDetails,
@@ -29,6 +33,25 @@ def test_detail_limits_apply_after_trimming(field, limit):
     )
     with pytest.raises(ValidationError):
         BusinessDetails(**{field: "x" * (limit + 1)})
+
+
+def test_the_app_and_the_server_read_each_limit_from_one_shared_file():
+    """A field the app lets a person fill is refused by the server one character later."""
+
+    shared = Path(cuadrao_shared.__file__).parent
+    limits = json.loads((shared / "business_details_limits.json").read_text("utf-8"))
+    assert set(limits) == set(BusinessDetails.model_fields)
+    for field, limit in limits.items():
+        with pytest.raises(ValidationError):
+            BusinessDetails(**{field: "x" * (limit + 1)})
+    assert FILER_TAX_ID_LENGTH == json.loads(
+        (shared / "filer_tax_id.json").read_text("utf-8")
+    )
+    exports = json.loads((shared.parent / "package.json").read_text("utf-8"))["exports"]
+    assert exports["./business-details-limits.json"].endswith(
+        "business_details_limits.json"
+    )
+    assert exports["./filer-tax-id.json"].endswith("filer_tax_id.json")
 
 
 @pytest.mark.parametrize(

@@ -30,6 +30,8 @@ Services: `docs/ARCHITECTURE.md`. Endpoints: `docs/API_CONTRACT.md` and
 that DESIGN.md § Bandeja, and how Bandeja is built lives in `docs/ARCHITECTURE.md`
 § Bandeja. Record dossier behavior lives in that DESIGN.md § Receipt detail, and how
 the dossier is built lives in `docs/ARCHITECTURE.md` § The record dossier.
+Negocio behavior lives in that DESIGN.md § Negocio, and how it is built lives in
+`docs/ARCHITECTURE.md` § Negocio.
 WhatsApp is document intake only, with no agent. Its behavior lives in `docs/specs/lanes/cuadrao-whatsapp-intake.md`.
 Marketing design lives in `.agent/designs/cuadrao-business/DESIGN.md`.
 The execution history is in

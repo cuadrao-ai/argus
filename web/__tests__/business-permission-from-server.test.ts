@@ -29,17 +29,11 @@ const ALLOWED: Record<string, Record<string, string>> = {
     'person.role==="owner"&&!chosen.permissions.includes("assign_owner")': "the listed person's own role; changing an owner is gated on the server's assign_owner",
     'memberEmail && memberRole === "owner" ?': "the local sketch, never live, seeds its preview owner from the person's own Business",
   },
-  "app/design-workspace/ReceiptReadingPreview.tsx": {
-    'canChange=chosen?.role === "owner"': "local preview only; the live control reads the server's can_change, which is the owner's alone",
-  },
   "app/design-workspace/WorkspaceSetupPreview.tsx": {
     'shared: chosen.role !== "owner"': "whether the Business is someone else's, for the preview's wording",
   },
   "components/business-app/BusinessClosedView.tsx": {
     'const owner = space.role === "owner"': "only a closed Business's owner may reopen it; the server checks ownership on reopen",
-  },
-  "components/business-app/BusinessSettingsPanel.tsx": {
-    'const owner = chosen?.role === "owner"': "closing the Business is its owner's alone; the server checks ownership, not a permission",
   },
   "components/business-app/BusinessSwitcher.tsx": {
     'closedSpaces.filter(space => space.role === "owner")': "the closed Businesses the person owns",

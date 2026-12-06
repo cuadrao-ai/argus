@@ -8,7 +8,7 @@ import type {
   ReceiptReading,
 } from "@/lib/business-api";
 import { createDossierFixtures, type StatedDraft } from "./dossier-fixtures";
-import type { DgiiDeclaration, FiscalProfile } from "@/lib/business-dgii";
+import { wholeTaxId, type DgiiDeclaration, type FiscalProfile } from "@/lib/business-dgii";
 import type { SentBy } from "@/lib/sent-by";
 import { normalizeSearchText } from "@/lib/search-text";
 import { emailSender, groupRow, projectActivity, served, servedCounts, servedEmail } from "./fixture-server-rules";
@@ -817,7 +817,7 @@ export function createFixtureBusinessDataSource(
     },
     saveFiscalProfile: async (input) => {
       await delay();
-      fiscalProfile = { ...fiscalProfile, name: input.name || fiscalProfile.name, tax_id: input.tax_id };
+      fiscalProfile = { ...fiscalProfile, name: input.name || fiscalProfile.name, tax_id: input.tax_id ? wholeTaxId(input.tax_id.value) : null };
       return { ...structuredClone(fiscalProfile), retyped_drafts: 0 };
     },
     createEmailAddress: async () => {

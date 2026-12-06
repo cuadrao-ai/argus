@@ -1,3 +1,4 @@
+import filerTaxIdLength from "@cuadrao/shared/filer-tax-id.json";
 import { apiFetch } from "./argus-api-transport";
 import { readBusinessDossier, type BusinessDossier, type BusinessMontosReview } from "./business-dossier";
 
@@ -21,6 +22,14 @@ export type PurchaseChoice = { category?: string | null; payment_method?: string
 export type SalePayment = { form: string | null; options: readonly string[] };
 export type TaxIdType = "rnc" | "cedula";
 export type TaxId = { type: TaxIdType; value: string };
+/** A tax id as a person keys it. The server names its type from the number's length. */
+export type TaxIdDraft = { value: string; type?: TaxIdType };
+/** The digits of a whole tax id and the kind their count names, or null. The server is the one that decides; a source with no server (the sample) names the kind with this. */
+export function wholeTaxId(typed: string): TaxId | null {
+  const value = typed.replace(/\D/g, "");
+  const type = (Object.keys(filerTaxIdLength) as TaxIdType[]).find((kind) => filerTaxIdLength[kind] === value.length);
+  return type ? { type, value } : null;
+}
 /** The razón social a person who manages the Business confirmed against the registry row for its tax id. */
 export type LegalName = { value: string; confirmed_at: string };
 export type FiscalProfile = { name: string | null; tax_id: TaxId | null; legal_name: LegalName | null; can_edit: boolean };
@@ -29,7 +38,7 @@ export type FiscalProfileSaved = FiscalProfile & { retyped_drafts: number };
 export type FiscalProfileInput = {
   name: string;
   previous_name: string | null;
-  tax_id: TaxId | null;
+  tax_id: TaxIdDraft | null;
   previous_tax_id: TaxId | null;
 };
 
@@ -41,7 +50,7 @@ export type LegalNameInput = { legal_name: string | null; previous_legal_name: s
 export const getDgiiFields = (): Promise<DgiiFields> => apiFetch("/business/fiscal-profile/fields", { businessRead: "resource" });
 export const getFiscalProfile = (draftId?: string): Promise<FiscalProfile> => apiFetch(`/business/fiscal-profile${draftId ? `?draft_id=${encodeURIComponent(draftId)}` : ""}`, { businessRead: "resource" });
 export const setFiscalProfile = (input: FiscalProfileInput, key: string): Promise<FiscalProfileSaved> => apiFetch("/business/fiscal-profile", { method: "PATCH", headers: { "Idempotency-Key": key }, body: JSON.stringify(input) });
-export const lookupRegistry = (taxId: TaxId, signal?: AbortSignal): Promise<RegistryAnswer> => apiFetch("/business/fiscal-profile/registry", { method: "POST", body: JSON.stringify({ tax_id: taxId }), signal });
+export const lookupRegistry = (taxId: TaxIdDraft, signal?: AbortSignal): Promise<RegistryAnswer> => apiFetch("/business/fiscal-profile/registry", { method: "POST", body: JSON.stringify({ tax_id: taxId }), signal });
 export const setLegalName = (input: LegalNameInput, key: string): Promise<FiscalProfile> => apiFetch("/business/fiscal-profile/legal-name", { method: "PUT", headers: { "Idempotency-Key": key }, body: JSON.stringify(input) });
 export const reviewDgii = (draftId: string, version: number, dgii: DgiiReview, key: string): Promise<BusinessDossier> => apiFetch<unknown>(`/business/drafts/${encodeURIComponent(draftId)}/review`, { method: "PATCH", headers: { "Idempotency-Key": key }, body: JSON.stringify({ version, dgii: { fiscal: dgii.fiscal, declaration: dgii.declaration }, ...(dgii.montos ? { montos: dgii.montos } : {}) }) }).then(readBusinessDossier);
 /** The one way a sale was paid. The body names the form alone: the server puts the whole total in its bucket. */

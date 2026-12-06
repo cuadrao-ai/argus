@@ -51,7 +51,7 @@ for (const denied of [false, true]) {
       assert.ok(cancel);
       await act(async () => cancel.click());
       assert.notEqual(document.body.textContent?.trim(), "", "cancel leaves the entire Business page empty");
-      assert.deepEqual(navigate.mock.calls.map(call => call[0]), ["/biz"]);
+      assert.deepEqual(navigate.mock.calls.map(call => call[0]), ["/biz?view=business&tab=propiedad"], "cancel returns to Propiedad, where Cerrar starts");
       assert.ok(methods.length > 0);
       assert.ok(methods.every(method => method === "GET"));
     } finally {
