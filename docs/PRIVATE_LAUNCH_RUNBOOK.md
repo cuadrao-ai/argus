@@ -1638,8 +1638,8 @@ Production sets `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` to `false`, so it is
 invite only: permanent signup and login admit only an email with an active
 allowlist row, and the team adds those rows. A disabled row still refuses the
 email. A Business invitation admits an email only while
-`CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true, and production keeps that
-switch false. That third flag is the one that fails closed when unset, so it
+`CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true, and production sets that
+switch to true. That third flag is the one that fails closed when unset, so it
 must be set explicitly on every service that reads it; omitting it denies
 registration.
 

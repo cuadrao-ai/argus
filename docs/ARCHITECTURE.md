@@ -1827,7 +1827,7 @@ production, the allowlist owns signup and login admission: only an email with an
 active row enters, and a disabled row still refuses it. When the flag is true,
 the allowlist owns role elevation and explicit denial only, and an absent row no
 longer blocks. With the flag false and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`
-true (default false; production keeps it false), the Business invitation and grant tables admit exactly the email a live
+true (default false; staging and production set it to true), the Business invitation and grant tables admit exactly the email a live
 invitation or grant on an open Business names; a disabled allowlist row still
 refuses it, and an email admitted only that way cannot start a Business or
 invite anyone.

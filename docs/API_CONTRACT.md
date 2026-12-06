@@ -2625,7 +2625,7 @@ It is not a profile preference.
 signup and login admit active allowlist roles and, while
 `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED=true`, the emails a live Business
 invitation or grant names, as the private-alpha access rules above describe.
-Production keeps the invitation switch false, and explicitly disabled rows stay
+Production sets the invitation switch to true, and explicitly disabled rows stay
 blocked. If the flag is true, unlisted ordinary accounts may authenticate
 without role elevation. Before that flag may be enabled, founder-approved production-parity evidence
 must prove that every enabled permanent Auth provider supplies a verified email
