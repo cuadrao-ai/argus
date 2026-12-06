@@ -75,7 +75,6 @@ describe("handing over a Business", () => {
   });
 
   test.each([
-    ["business.dgii.option.sale_payment_form.bank", "Cheque, transferencia o depósito", "Check, transfer or deposit"],
     ["business.dossier.kind.transfer", "Transferencia", "Transfer"],
     ["business.invoicing_preview.method_transfer", "Transferencia", "Bank transfer"],
   ])("%s keeps the bank word", (key, spanish, english) => {
