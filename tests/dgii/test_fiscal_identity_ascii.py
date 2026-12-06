@@ -6,8 +6,8 @@ import pytest
 from argus.domain.business.dgii_validation import record_issues
 from argus.domain.business.fiscal_identity import (
     cedula_check_digit_ok,
+    filer_tax_id,
     identity_digits,
-    normalized_filer_tax_id,
     normalized_ncf,
     normalized_taxpayer_id,
     rnc_check_digit_ok,
@@ -120,10 +120,11 @@ def test_taxpayer_normalization_requires_ascii(taxpayer, digit_style):
     assert identity_digits(value) == expected
     assert normalized_taxpayer_id(value) == expected
     if digit_style == "ascii":
-        assert normalized_filer_tax_id(kind, value) == number
+        assert filer_tax_id(value, kind) == (kind, number)
+        assert filer_tax_id(value) == (kind, number)
     else:
         with pytest.raises(ValueError, match="tax_id_not_digits"):
-            normalized_filer_tax_id(kind, value)
+            filer_tax_id(value, kind)
 
 
 def test_declaration_identity_requires_ascii(taxpayer, digit_style):

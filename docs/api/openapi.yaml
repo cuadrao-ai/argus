@@ -32964,14 +32964,18 @@ components:
     TaxIdDraft:
       properties:
         type:
-          type: string
+          anyOf:
+          - type: string
+          - type: 'null'
         value:
           type: string
       additionalProperties: false
       type: object
       required:
-      - type
       - value
+      description: 'A tax id as a person keys it. The length of the number names its type,
+
+        so `type` is optional and only has to agree with the length.'
     Total:
       properties:
         currency:

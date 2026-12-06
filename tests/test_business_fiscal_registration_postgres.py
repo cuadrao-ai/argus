@@ -24,18 +24,84 @@ __all__ = ["pytestmark", "web"]
 PROFILE = f"{API}/business/fiscal-profile"
 
 
-def _save(world: SimpleNamespace, person: Person, kind: str, value: str) -> Response:
+def _save(
+    world: SimpleNamespace, person: Person, kind: str | None, value: str
+) -> Response:
+    """Saves a number. With no kind the body carries the number alone, as the
+    one-field form sends it, and names the stored number the same way."""
+
     profile = world.client.get(PROFILE, headers=person.headers).json()
+    previous = profile["tax_id"]
+    if kind is None and previous is not None:
+        previous = {"value": previous["value"]}
     return world.client.patch(
         PROFILE,
         json={
             "previous_name": profile["name"],
             "name": "Nuevo nombre",
-            "previous_tax_id": profile["tax_id"],
-            "tax_id": {"type": kind, "value": value},
+            "previous_tax_id": previous,
+            "tax_id": {"value": value} if kind is None else {"type": kind, "value": value},
         },
         headers={**person.headers, "Idempotency-Key": str(uuid4())},
     )
+
+
+@pytest.mark.parametrize("kind,length", [("rnc", 9), ("cedula", 11)])
+def test_a_number_saved_without_a_type_is_stored_as_the_kind_its_length_names(
+    web: SimpleNamespace, faker: Faker, kind: str, length: int
+) -> None:
+    digits = str(faker.random_number(digits=length, fix_len=True))
+    saved = _save(web, web.carol, None, f"{digits[:3]}-{digits[3:-1]}-{digits[-1]}")
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tax_id"] == {"type": kind, "value": digits}
+    with Connection.connect(shared.DSN) as db:
+        stored = db.execute(
+            "select business_tax_id_type, business_rnc from public.spaces where id=%s",
+            (web.carol.space_id,),
+        ).fetchone()
+    assert stored == (kind, digits)
+
+    looked = web.client.post(
+        f"{PROFILE}/registry", json={"tax_id": {"value": digits}}, headers=web.carol.headers
+    )
+    assert looked.status_code == 200, looked.text
+    assert looked.json()["tax_id"] == {"type": kind, "value": digits}
+
+    # The stored number is named without a type on the next save, and it still matches.
+    other = 20 - length
+    replaced = str(faker.random_number(digits=other, fix_len=True))
+    again = _save(web, web.carol, None, replaced)
+    assert again.status_code == 200, again.text
+    assert again.json()["tax_id"]["type"] == ("cedula" if other == 11 else "rnc")
+
+
+@pytest.mark.parametrize(
+    "tax_id",
+    [{"value": "1234567890"}, {"type": "rnc", "value": "00100000001"}],
+    ids=["ten-digits", "type-disagrees"],
+)
+def test_a_number_of_no_known_length_or_another_type_is_refused(
+    web: SimpleNamespace, tax_id: dict
+) -> None:
+    profile = web.client.get(PROFILE, headers=web.carol.headers).json()
+    refused = web.client.patch(
+        PROFILE,
+        json={
+            "previous_name": profile["name"],
+            "name": "Nuevo nombre",
+            "previous_tax_id": None,
+            "tax_id": tax_id,
+        },
+        headers={**web.carol.headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "tax_id_length"
+    lookup = web.client.post(
+        f"{PROFILE}/registry", json={"tax_id": tax_id}, headers=web.carol.headers
+    )
+    assert lookup.status_code == 422, lookup.text
+    assert lookup.json()["code"] == "tax_id_length"
+    assert web.client.get(PROFILE, headers=web.carol.headers).json()["tax_id"] is None
 
 
 @pytest.mark.parametrize("kind,length", [("rnc", 9), ("cedula", 11)])

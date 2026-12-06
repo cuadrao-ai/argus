@@ -9286,6 +9286,9 @@ and when it was confirmed. `can_edit` is true for a person with `manage` in that
 
 `PATCH /business/fiscal-profile` requires a person with `manage` and
 `Idempotency-Key`. The body is `{name, previous_name, tax_id, previous_tax_id}`.
+A tax id in a request is `{value}`, and `type` is optional. The server names the type
+from the length of the number: 9 digits is an RNC and 11 is a cédula. A sent `type`
+must be the one the length names. The answer carries the type the server named.
 `name` is 1 to 80 characters after trimming. `previous_name` and `previous_tax_id` must
 match the stored profile. `previous_name` is null for a Business that keeps a default name, and a default name sent there is read as null. A mismatch is 409 `stale_version`. Spaces and hyphens in
 `value` are removed before storage. `tax_id: null` clears the filer id. The 606 and 607
@@ -9308,9 +9311,9 @@ and resets on restart.
 
 Validation failures are 422 and the problem `code` says what to fix.
 
-- `tax_id_type` means the type is not `rnc` or `cedula`.
+- `tax_id_type` means a sent type is not `rnc` or `cedula`.
 - `tax_id_not_digits` means the value has a character other than a digit, a space, or a hyphen.
-- `tax_id_length` means an RNC is not 9 digits or a cédula is not 11 digits.
+- `tax_id_length` means the number is not 9 or 11 digits, or a sent type names the other length.
 - `tax_id_all_zero` means every digit is zero.
 - `business_name_invalid` means the name is blank or longer than 80 characters.
 
@@ -9332,8 +9335,8 @@ again: only documents read after it are compared with it. A change of tax id, or
 clears the stored legal name; a change of name alone keeps it.
 
 `POST /business/fiscal-profile/registry` checks a tax id against the DGII registry, through
-the same registry reader that verifies counterparties. The body is `{tax_id: {type, value}}`,
-validated and cleaned as in `PATCH`, with the same 422 codes. Any member whose live grant
+the same registry reader that verifies counterparties. The body is `{tax_id: {value}}`,
+typed by its length, validated and cleaned as in `PATCH`, with the same 422 codes. Any member whose live grant
 allows `read` may ask, so the receipt review can check a supplier's RNC for every role.
 It writes nothing. The answer is
 `{tax_id, verification, record, checked_at}`. `verification` uses the counterparty words:
