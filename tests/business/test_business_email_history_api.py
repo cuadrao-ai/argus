@@ -39,7 +39,7 @@ def test_receiving_off_refuses_email_and_keeps_receipt_provenance(
     kept = (("/receipt-activity", {}), ("/overview", {"from": receipt_date(), "to": receipt_date()}))
     before = {path: alice.get(path, **params).json() for path, params in kept}
     before["/email/deliveries"] = alice.get("/email/deliveries").json()
-    assert len(alice.get("/search", q="Factura 0113").json()["email_deliveries"]) == 1
+    assert len(alice.get("/search", q="Factura 0113", limit="5").json()["email_deliveries"]) == 1
     assert any(row["id"] == waiting.id for row in before["/email/deliveries"]["items"])
     [waiting_row] = [
         row for row in before["/email/deliveries"]["items"] if row["id"] == waiting.id
@@ -75,5 +75,5 @@ def test_receiving_off_refuses_email_and_keeps_receipt_provenance(
     assert receipts[original]["email_original"] is True
     assert receipts[attachment]["email_delivery_ids"] == receipts[original]["email_delivery_ids"]
     assert alice.get(f"/receipts/{original}/source").status_code == 200
-    assert alice.get("/search", q="Factura 0113").json()["email_deliveries"] == []
+    assert alice.get("/search", q="Factura 0113", limit="5").json()["email_deliveries"] == []
     assert alice.client.get(BASE + "/email/deliveries").status_code == 404

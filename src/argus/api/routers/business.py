@@ -68,6 +68,7 @@ from argus.api.business_schemas import (
     BusinessNamingState,
     BusinessOverview,
     BusinessSearch,
+    BusinessSearchGroups,
     BusinessSpaceInfo,
     BusinessSpaces,
     BusinessWorkspace,
@@ -90,6 +91,7 @@ from argus.api.business_schemas import (
     StartBusinessSpace,
     UpdatePage,
 )
+from argus.api.business_search_groups import search_groups
 from argus.api.business_spaces import (
     business_access,
     business_spaces,
@@ -1333,17 +1335,22 @@ def record_expense(
         raise _problem(request, error) from None
 
 
-@router.get("/search", response_model=BusinessSearch)
+@router.get("/search", response_model=BusinessSearchGroups | BusinessSearch)
 def search(
     request: Request,
     q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_LENGTH)],
-    limit: Annotated[int, Query(ge=1, le=20)] = 5,
+    limit: Annotated[int | None, Query(ge=1, le=20)] = None,
     kind: SearchKind | None = None,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     context: BusinessContext = Depends(require_business),  # noqa: B008
 ) -> dict[str, Any]:
     try:
-        return business_search.search(context, q, kind=kind, limit=limit, cursor=cursor)
+        # The web asks with ``limit`` for the lists until it reads groups (#2744).
+        if limit is None and kind is None and cursor is None:
+            return search_groups(context, q)
+        return business_search.search(
+            context, q, kind=kind, limit=limit or 5, cursor=cursor
+        )
     except (InvalidCursor, StaleCursor) as error:
         stale = isinstance(error, StaleCursor)
         raise problem(

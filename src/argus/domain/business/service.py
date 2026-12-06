@@ -8,7 +8,7 @@ activity. Every method takes a ``BusinessScope`` from ``resolve_business_scope``
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time
 from typing import Any
@@ -143,27 +143,31 @@ class BusinessService:
 
     # --- Receipts --------------------------------------------------------
     def uploads(
-        self, scope: BusinessScope, supporting: frozenset[str] | None = None
+        self,
+        scope: BusinessScope,
+        supporting: frozenset[str] | None = None,
+        ids: Sequence[str] | None = None,
     ) -> list[SourceConnection]:
-        """The Business's live uploads that are receipts. A supporting file is
-        not one: only its record's dossier lists it. ``supporting`` are the
-        supporting files when the caller already read them."""
+        """The Business's live uploads that are receipts, or those of ``ids``.
+        A supporting file is not one: only its record's dossier lists it.
+        ``supporting`` are the supporting files when the caller already read
+        them."""
 
         if supporting is None:
-            supporting = self._supporting()
+            supporting = self._supporting(ids)
         return [
             connection
             for connection in self.documents.hub.connections.list(
-                user_id=scope.person_id, scope=scope.owner
+                user_id=scope.person_id, scope=scope.owner, ids=ids
             )
             if connection.source == "statement"
             and connection.status != "disconnected"
             and connection.id not in supporting
         ]
 
-    def _supporting(self, only: str | None = None) -> frozenset[str]:
+    def _supporting(self, only: Sequence[str] | None = None) -> frozenset[str]:
         """The uploads that are supporting files and nothing else: all of the
-        Business's, or ``only`` when it is one."""
+        Business's, or those of ``only``."""
 
         from argus.domain.business.annotations import supporting_uploads
         from argus.domain.business.transactions import GrantImportStore, reading
@@ -179,21 +183,29 @@ class BusinessService:
         """A supporting file's upload is not a receipt: to every receipt path
         it is as unknown as an id nobody uploaded."""
 
-        if self._supporting(receipt_id):
+        if self._supporting([receipt_id]):
             raise ConnectionNotFound()
 
-    def receipts(self, scope: BusinessScope) -> list[Receipt]:
+    def receipts(
+        self, scope: BusinessScope, ids: Sequence[str] | None = None
+    ) -> list[Receipt]:
+        """Every receipt of the Business, or only those of ``ids``, read
+        together whatever their number."""
+
         from argus.domain.business.transactions import one_read
 
         person = scope.person_id
         with one_read(self.imports.store):
             events = self.imports.receipt_events(
-                user_id=person, states=RECEIPT_EVENT_STATES, scope=scope.owner
+                user_id=person,
+                states=RECEIPT_EVENT_STATES,
+                scope=scope.owner,
+                connection_ids=ids,
             )
-            supporting = self._supporting()
+            supporting = self._supporting(ids)
         reads = self.documents.receipt_reads(
             user_id=person,
-            connections=self.uploads(scope, supporting),
+            connections=self.uploads(scope, supporting, ids),
             scope=scope.owner,
         )
         found = [
@@ -216,7 +228,7 @@ class BusinessService:
                 user_id=scope.person_id,
                 states=RECEIPT_EVENT_STATES,
                 scope=scope.owner,
-                connection_id=receipt_id,
+                connection_ids=[receipt_id],
             )
         return self._compose(scope, receipt_id, events)
 

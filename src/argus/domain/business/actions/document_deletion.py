@@ -65,7 +65,7 @@ def target(
     the uploads locked. Either id of a document reaches the same rows."""
 
     # A supporting file's upload is no document: only its record's id reaches it.
-    if supporting_uploads(rows, space_id, document_id):
+    if supporting_uploads(rows, space_id, [document_id]):
         raise ActionError("not_found", "business_record_not_found")
     candidates = ()
     try:

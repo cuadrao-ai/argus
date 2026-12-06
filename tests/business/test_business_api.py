@@ -235,7 +235,7 @@ def test_every_route_waits_for_the_space_and_starting_it_is_idempotent(
         alice.get("/expenses", **{"from": "2026-10-01", "to": "2026-10-31"}),
         alice.get("/overview", **{"from": "2026-10-01", "to": "2026-10-31"}),
         alice.get("/updates"),
-        alice.get("/search", q="ferreteria"),
+        alice.get("/search", q="ferreteria", limit="5"),
         alice.get("/space"),
         biz.patch(f"{BASE}/space", json={"name": "Taller"}, headers=alice.auth),
     ]

@@ -24,7 +24,9 @@ from tests.test_business_document_type_postgres import (  # noqa: F401
 
 def _search(world, q: str) -> dict:  # noqa: ANN001
     found = world.client.get(
-        f"{API}/business/search", params={"q": q}, headers=world.alice.headers
+        f"{API}/business/search",
+        params={"q": q, "limit": 5},
+        headers=world.alice.headers,
     )
     assert found.status_code == 200, found.text
     return found.json()

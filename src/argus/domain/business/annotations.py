@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -91,19 +91,19 @@ UPLOAD_HELD_SQL = (
 def supporting_uploads(
     rows: Callable[[str, tuple[Any, ...]], list[dict[str, Any]]],
     space_id: UUID | str,
-    only: UUID | str | None = None,
+    only: Sequence[UUID | str] | None = None,
 ) -> frozenset[str]:
     """The Business's uploads that are supporting files and nothing else, on a
     record or taken off one. None of them is a receipt. ``only`` asks about
-    one upload."""
+    these uploads."""
 
     return frozenset(
         str(row["connection_id"])
         for row in rows(
             "select s.connection_id from public.business_sources s"
             f" where s.space_id=%s and {SUPPORTING_SOURCE_SQL} and not {UPLOAD_HELD_SQL}"
-            " and (%s::uuid is null or s.connection_id=%s::uuid)",
-            (space_id, only, only),
+            " and (%s::uuid[] is null or s.connection_id=any(%s::uuid[]))",
+            (space_id, only and list(only), only and list(only)),
         )
     )
 

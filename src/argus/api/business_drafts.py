@@ -388,7 +388,7 @@ def require_legacy_receipt_write(context: BusinessContext, receipt_id: str) -> N
     if isinstance(store, GrantImportStore):
         with transaction(store.authority, store.context, "prepare") as tx:
             # A supporting file is no receipt, whatever record holds it.
-            if supporting_uploads(tx.rows, tx.context.actor.space_id, receipt_id):
+            if supporting_uploads(tx.rows, tx.context.actor.space_id, [receipt_id]):
                 raise ConnectionNotFound()
             rows = tx.rows(
                 "select draft from public.financial_document_extractions where connection_id=%s and user_id=%s",
@@ -657,6 +657,13 @@ def _origin_views(
         origin = origins[receipt.id]
         views.append(receipt.detail(origin) if detail else receipt.summary(origin))
     return views, intake
+
+
+def receipt_views(context: BusinessContext, ids: list[str]) -> list[dict]:
+    """These receipts as the Bandeja shows them, read together whatever their
+    number. A receipt no longer live is left out."""
+
+    return _receipt_views(context, context.service.receipts(context.scope, ids)) if ids else []
 
 
 def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:
