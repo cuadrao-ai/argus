@@ -414,6 +414,10 @@ They extend Forms below, including email aliases, authorized senders and invoici
   verified tax jurisdiction. Unresolved fiscal conflicts require review before
   invoicing activation, while basic use remains available. Backend enforcement,
   country-change permissions and audit rules belong to the integration checkpoint.
+- The server names the countries a new Business can choose. With one country
+  offered, creation shows it as a read-only row with the country's name: no
+  pick and no pencil, the same row Perfil uses for País de operación. With
+  several, creation keeps the pick and its no-default rule.
 - Known invitations show the existing Business and granted access. Do not ask the
   invitee to recreate its details. Optional tasks can be deferred without a check.
 

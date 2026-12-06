@@ -29,6 +29,7 @@ async function mount(accountKey="preview",live=false) {
     root.render(
       <I18nextProvider i18n={i18n}>
         <Create
+          countries={["DO", "US", "CA"]}
           accountKey={accountKey}
           live={live}
           onClose={() => undefined}

@@ -286,7 +286,9 @@ def test_profile_image_source_requires_download_permission(
     assert source_signed == can_download
 
 
-def test_workspace_supplies_records_default_separate_from_business_currency(biz):
+def test_workspace_supplies_records_default_separate_from_business_currency(
+    biz, extra_countries_on
+):
     created = biz.post(BASE + "/space", headers=AUTH, json={"name": "Colmado", "country": "CA"})
     assert created.status_code == 201, created.text
     response = biz.get(BASE + "/workspace", headers=AUTH)

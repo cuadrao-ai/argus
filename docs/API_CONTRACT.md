@@ -9553,11 +9553,14 @@ person starts their space, every route below except POST `/space` answers 404
   lifecycle spaces and account deletion. Each client shows its own localized
   title for an unnamed Business. Concurrent calls create one space. A name is 1 to 80
   characters after trimming, else 422.
-  `country` is `DO`, `US` or `CA`, default `DO`, else 422. It is set once: a
-  later call with another country returns the existing space unchanged. The
+  `country` is one of the countries the server offers (`countries` on GET
+  `/business/spaces`), default `DO`, else 422: `DO` alone while
+  `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is off (the default), and `DO`,
+  `US` or `CA` while it is on. It is set once: a later call with another
+  offered country returns the existing space unchanged. The
   space's `currency` follows its country (`DOP`, `USD`, `CAD`).
 - POST `/api/v1/business/spaces` explicitly creates an additional empty Business.
-  Required JSON is `{name, country}`; country is `DO`, `US` or `CA` and name uses
+  Required JSON is `{name, country}`; country is one the server offers, by the rule above, and name uses
   the existing trimmed 1–80 character rule. `Idempotency-Key` is required, 1–200
   nonblank characters. The actor must have an existing open legacy default slot,
   otherwise `409 business_default_required`. Slot existence does not expose its
@@ -9750,7 +9753,14 @@ person starts their space, every route below except POST `/space` answers 404
     through a live grant, their own first: `{spaces: [{space_id, name,
     logo_url, grant_id, role: owner|accountant, capabilities, business_role,
     permissions, access_seen}], closed_spaces, invitations_available,
-    can_start_business, notifications_available}`; names come from the spaces.
+    can_start_business, notifications_available, countries}`; names come from the spaces.
+    `countries` lists the countries a new Business can be started in:
+    `["DO"]` while `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is
+    off (the default), `["DO", "US", "CA"]` while it is on. The web builds its
+    country choice from this list and keeps none of its own. `POST
+    /business/space` and `POST /business/spaces` refuse a `country` outside
+    the list with 422 `validation_error`, before any lookup. A Business
+    already saved in another country keeps it on every read and save.
     `notifications_available` says whether the person's bell is on; the web
     shows the bell and asks for notices only when it is true. `can_start_business` is
     the server's answer to "may this account start a Business of its own" (the

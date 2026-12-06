@@ -18392,6 +18392,14 @@ components:
         notifications_available:
           type: boolean
           default: false
+        countries:
+          items:
+            type: string
+            enum:
+            - DO
+            - US
+            - CA
+          type: array
         closed_spaces:
           items:
             $ref: '#/components/schemas/ClosedSpaceInfo'
