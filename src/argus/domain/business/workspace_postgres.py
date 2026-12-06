@@ -20,6 +20,7 @@ from argus.domain.business.locations import (
     merge_workspace_details,
 )
 from argus.domain.business.memberships import require_manager
+from argus.domain.business.spaces import write_business_name
 from argus.domain.business.workspace import (
     BusinessDetails,
     SaveWorkspace,
@@ -196,14 +197,8 @@ def save_workspace(
                 or details != current.details
                 or appearance != current.appearance
             ):
-                db.execute(
-                    "update public.spaces set name=%s,business_provided_details=%s,business_appearance=%s where id=%s",
-                    (
-                        name,
-                        Jsonb(details.model_dump()),
-                        Jsonb(appearance.model_dump(mode="json")),
-                        space_id,
-                    ),
+                write_business_name(
+                    db, space_id, name, details=details, appearance=appearance
                 )
             _remember(db, actor_id, "save", key, payload, space_id)
             return _read(db, actor_id, space_id)
