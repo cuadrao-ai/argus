@@ -15135,6 +15135,11 @@ components:
             - different_purchase
             - same_purchase
           - type: 'null'
+        channel:
+          anyOf:
+          - type: string
+            const: whatsapp
+          - type: 'null'
       additionalProperties: false
       type: object
       required:

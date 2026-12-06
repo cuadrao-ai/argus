@@ -209,7 +209,10 @@ owner declined the emailed-receipts AI notice; no permission row exists),
 `mark_personal` and `decide_606` (the Personal mark and the 606 answer), and
 the three writes of the legacy receipt surface a grantee can make
 (`receipt_upload`, `receipt_review`, `receipt_confirm`), each only as a member
-with no turn and no action index.
+with no turn and no action index. A receipt that WhatsApp brings into a
+Business gets one `receipt_upload` row whose command also holds
+`channel: "whatsapp"`. Its actor is the member the sending number is linked
+to, and it is written in the transaction that publishes the receipt there.
 
 Optional or later:
 ```

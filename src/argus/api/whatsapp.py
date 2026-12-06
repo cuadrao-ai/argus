@@ -32,6 +32,7 @@ from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.notifications.held import waiting_count
 from argus.domain.business.spaces import SpaceStore
+from argus.domain.business.transactions import record_whatsapp_upload, whatsapp_uploader
 from argus.domain.ingestion.documents.config import load_document_extraction_settings
 from argus.domain.ingestion.documents.models import DocumentDraft, DocumentExtractionError
 from argus.domain.ingestion.documents.service import (
@@ -362,6 +363,13 @@ class DocumentsDestination:
             and documents.store.job(user_id=custodian, connection_id=connection_id)
             is None
         )
+        # The in-memory app keeps no ledger.
+        uploader = None
+        if staged and connection is not None:
+            try:
+                uploader = whatsapp_uploader(connection, person, scope.space_id)
+            except ActionError as error:
+                raise _BusinessAuthorizationLost() from error
         reading = False
         if draft.business_reading_consent_id is not None and (staged or queued):
             reading = self._prepare_read(
@@ -371,6 +379,8 @@ class DocumentsDestination:
             documents.publish_capture(
                 user_id=custodian, connection_id=connection_id, scope=scope
             )
+        if uploader is not None:
+            record_whatsapp_upload(connection, uploader, connection_id)
         return replace(settlement, reading=reading, report_arrival=staged)
 
     def route_saved(self, db: Connection, staged: Settlement) -> Settlement:
