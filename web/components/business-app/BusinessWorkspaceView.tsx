@@ -177,7 +177,7 @@ export default function BusinessWorkspaceView() {
         <BusinessWorkspaceCanvas phone={mobileShell.isBelowTablet}>{workspace.panel(shellBridge)}</BusinessWorkspaceCanvas>
         <ChatToast message={toast?.message ?? null} variant={toast?.variant} action={toast?.action} />
       </section>
-      <FeedbackDialog isOpen={feedback !== null} onClose={() => setFeedback(null)} type={feedback ?? "general"} context={{ surface: "sidebar", conversation_id: null }} />
+      <FeedbackDialog isOpen={feedback !== null} onClose={() => setFeedback(null)} type={feedback ?? "general"} context={{ surface: "sidebar" }} />
       {workspace.bottomNavigation?.(shellBridge)}
     </div>
   );

@@ -70,7 +70,6 @@
     "details": "Details",
     "rating_placeholder": "Tell us more about your experience...",
     "details_placeholder": "What's on your mind?",
-    "include_conversation_context": "Include approved context from this conversation",
     "rating_positive_prompt": "What went well?",
     "rating_negative_prompt": "What went wrong?",
     "subheading": {
@@ -95,8 +94,8 @@
       "message_steps": "Steps to reproduce"
     },
     "error": "Failed to send feedback. Please try again.",
+    "error_too_many_requests": "Too many attempts. Wait a moment and try again.",
     "footer_note": "No conversation transcript or contact information is attached.",
-    "footer_note_conversation": "Approved conversation identifiers will be included. The transcript is not attached.",
     "tags": {
       "positive": {
         "accurate": "Accurate and complete",

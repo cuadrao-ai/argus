@@ -73,7 +73,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(dialog).toContain("steps");
     expect(dialog).toContain("expected");
     expect(dialog).toContain("actual");
-    expect(dialog).toContain("includeConversationContext");
     expect(dialog).toContain("ChevronDown");
     expect(dialog).not.toContain("attachmentCount");
     expect(dialog).not.toContain("Paperclip");
@@ -83,8 +82,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(dialog).toContain("General Feedback");
     expect(dialog).toContain("Report a Bug");
     expect(dialog).toContain("Request a Feature");
-    expect(dialog).toContain("Include approved context from this conversation");
-    expect(dialog).toContain("hasConversationContext");
     expect(dialog).toContain('event.key === "Escape"');
     expect(dialog).toContain('document.addEventListener("keydown"');
     expect(dialog).toContain('type === "bug"');
@@ -93,9 +90,6 @@ describe("Argus Alpha frontend contract", () => {
     expect(dialog).toContain('"Share feedback about your Cuadrao experience."');
     expect(dialog).toContain('"What worked well in this response?"');
     expect(dialog).toContain('"What should be improved in this response?"');
-    expect(dialog).toContain(
-      "Approved conversation identifiers will be included. The transcript is not attached.",
-    );
     expect(dialog).toContain(
       "No conversation transcript or contact information is attached.",
     );
