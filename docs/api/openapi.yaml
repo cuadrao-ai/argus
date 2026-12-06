@@ -8152,7 +8152,18 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FeedbackRequest'
+              oneOf:
+              - $ref: '#/components/schemas/GeneralFeedback'
+              - $ref: '#/components/schemas/AccountDeletionFeedback'
+              - $ref: '#/components/schemas/SearchFeedback'
+              discriminator:
+                propertyName: type
+                mapping:
+                  bug: '#/components/schemas/GeneralFeedback'
+                  feature: '#/components/schemas/GeneralFeedback'
+                  general: '#/components/schemas/GeneralFeedback'
+                  account_deletion_request: '#/components/schemas/AccountDeletionFeedback'
+                  search: '#/components/schemas/SearchFeedback'
         required: true
       responses:
         '200':
@@ -14794,6 +14805,40 @@ components:
       - allowed
       - blockers
       - notices
+    AccountDeletionFeedback:
+      properties:
+        type:
+          type: string
+          const: account_deletion_request
+        message:
+          type: string
+          maxLength: 5000
+          minLength: 1
+        context:
+          $ref: '#/components/schemas/AccountDeletionFeedbackContext'
+      additionalProperties: false
+      type: object
+      required:
+      - type
+      - message
+      description: The support-ticket fallback while POST /account/delete is off.
+    AccountDeletionFeedbackContext:
+      properties:
+        source:
+          anyOf:
+          - type: string
+            pattern: ^[a-z][a-z0-9_]{0,31}$
+          - type: 'null'
+        profile_language:
+          anyOf:
+          - type: string
+            enum:
+            - en
+            - es-419
+          - type: 'null'
+          description: 'Ignored: the API stores the profile''s language.'
+      additionalProperties: false
+      type: object
     AccountDeletionRequest:
       properties:
         confirm:
@@ -22102,26 +22147,6 @@ components:
           known: '#/components/schemas/Known_tuple_ReceiptLine__________'
           owner_does_not_know: '#/components/schemas/OwnerDoesNotKnow'
           unknown: '#/components/schemas/Unknown'
-    FeedbackRequest:
-      properties:
-        type:
-          type: string
-          enum:
-          - bug
-          - feature
-          - general
-          - account_deletion_request
-        message:
-          type: string
-          maxLength: 5000
-          minLength: 1
-        context:
-          additionalProperties: true
-          type: object
-      type: object
-      required:
-      - type
-      - message
     FilterOption:
       properties:
         key:
@@ -22807,6 +22832,53 @@ components:
       - replayed
       - activity
       - accounts
+    GeneralFeedback:
+      properties:
+        type:
+          type: string
+          enum:
+          - bug
+          - feature
+          - general
+        message:
+          type: string
+          maxLength: 5000
+          minLength: 1
+        context:
+          $ref: '#/components/schemas/GeneralFeedbackContext'
+      additionalProperties: false
+      type: object
+      required:
+      - type
+      - message
+    GeneralFeedbackContext:
+      properties:
+        source:
+          anyOf:
+          - type: string
+            pattern: ^[a-z][a-z0-9_]{0,31}$
+          - type: 'null'
+        surface:
+          anyOf:
+          - type: string
+            pattern: ^[a-z][a-z0-9_]{0,31}$
+          - type: 'null'
+        rating:
+          anyOf:
+          - type: string
+            enum:
+            - positive
+            - neutral
+            - negative
+          - type: 'null'
+        tags:
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9_]{0,31}$
+          type: array
+          maxItems: 12
+      additionalProperties: false
+      type: object
     GiveBusinessAccess:
       properties:
         role:
@@ -31906,6 +31978,74 @@ components:
       - email_deliveries
       - email_senders
       description: Per list, the cursor to its next page; null when it has no more.
+    SearchFeedback:
+      properties:
+        type:
+          type: string
+          const: search
+        message:
+          type: string
+          maxLength: 5000
+          minLength: 1
+        context:
+          $ref: '#/components/schemas/SearchFeedbackContext'
+      additionalProperties: false
+      type: object
+      required:
+      - type
+      - message
+      - context
+    SearchFeedbackContext:
+      properties:
+        business_id:
+          type: string
+          format: uuid
+          description: A Business the caller is a member of.
+        query:
+          type: string
+          maxLength: 512
+          default: ''
+        scope:
+          anyOf:
+          - type: string
+            pattern: ^[a-z][a-z0-9_]{0,31}$
+          - type: 'null'
+          description: The list the search was scoped to.
+        topic:
+          type: string
+          enum:
+          - helpful
+          - missing
+          - confusing
+          - wrong_order
+          - slow
+          - missing_feature
+          - not_working
+          - other
+        records:
+          items:
+            $ref: '#/components/schemas/SearchFeedbackRecord'
+          type: array
+          maxItems: 30
+      additionalProperties: false
+      type: object
+      required:
+      - business_id
+      - topic
+    SearchFeedbackRecord:
+      properties:
+        kind:
+          type: string
+          pattern: ^[a-z][a-z0-9_]{0,31}$
+        id:
+          type: string
+          format: uuid
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - id
+      description: 'A row the search window showed, by id only: never its title or amount.'
     SearchHit:
       properties:
         id:

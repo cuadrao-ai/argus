@@ -23,10 +23,20 @@ class FeedbackNotification:
     html: str
 
 
-def _context_text(value: Any) -> str:
+def _context_lines(key: str, value: Any) -> list[str]:
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(item, Mapping) for item in value)
+    ):
+        # Search records: one "kind id" line each.
+        return [
+            f"  {key}:",
+            *(f"    {' '.join(map(str, item.values()))}" for item in value),
+        ]
     if isinstance(value, list):
-        return ", ".join(str(item) for item in value)
-    return str(value)
+        return [f"  {key}: {', '.join(str(item) for item in value)}"]
+    return [f"  {key}: {value}"]
 
 
 def build_feedback_notification(
@@ -39,7 +49,9 @@ def build_feedback_notification(
 ) -> FeedbackNotification:
     # The excerpt is user text in a header, so every line break collapses.
     excerpt = " ".join(message.split())[:_SUBJECT_EXCERPT_LENGTH]
-    context_lines = [f"  {key}: {_context_text(value)}" for key, value in context.items()]
+    context_lines = [
+        line for key, value in context.items() for line in _context_lines(key, value)
+    ]
     plain_text = "\n".join(
         [
             f"New feedback was submitted in {BRAND_NAME}.",

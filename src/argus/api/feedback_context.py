@@ -1,136 +1,103 @@
+"""What POST /feedback accepts. The API is the one owner of the accepted
+context: a key or value outside these models is refused, never dropped."""
+
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
-from typing import Any
-from urllib.parse import urlsplit
+import json
+from importlib.resources import files
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from argus.domain.business.search import MAX_QUERY_LENGTH
+
 MAX_FEEDBACK_MESSAGE_LENGTH = 5000
-MAX_FEEDBACK_CONTEXT_KEYS = 32
 MAX_FEEDBACK_CONTEXT_SERIALIZED_LENGTH = 8192
-MAX_FEEDBACK_CONTEXT_DEPTH = 4
-MAX_FEEDBACK_CONTEXT_TEXT_LENGTH = 256
 MAX_FEEDBACK_TAGS = 12
-MAX_FEEDBACK_TAG_LENGTH = 40
 
-_SCALAR_CONTEXT_KEYS = (
-    "source",
-    "surface",
-    "message_id",
-    "conversation_id",
-    "message_kind",
-    "artifact_id",
-    "artifact_type",
-    "artifact_status",
-    "evidence_artifact_id",
-    "result_run_id",
-    "strategy_id",
-    "saved_strategy_id",
-    "confirmation_id",
-    "confirmation_state",
-    "confirmation_status",
-    "backtest_job_id",
-    "backtest_job_status",
-    "failure_code",
-    "rating",
-    "timestamp",
-    "retryable",
+_SEARCH_FEEDBACK = json.loads(
+    files("cuadrao_shared").joinpath("search_feedback.json").read_text("utf-8")
 )
+SEARCH_FEEDBACK_TOPICS: tuple[str, ...] = tuple(_SEARCH_FEEDBACK["topics"])
+MAX_SEARCH_FEEDBACK_RECORDS: int = _SEARCH_FEEDBACK["max_records"]
 
-_RENAMED_CONTEXT_KEYS = {
-    "hasAttachments": "has_attachments",
-    "attachmentCount": "attachment_count",
-}
-
-
-def sanitize_feedback_context(context: Mapping[str, Any]) -> dict[str, Any]:
-    sanitized: dict[str, Any] = {}
-
-    for key in _SCALAR_CONTEXT_KEYS:
-        value = _sanitize_scalar(context.get(key))
-        if value is not None:
-            sanitized[key] = value
-
-    for source_key, target_key in _RENAMED_CONTEXT_KEYS.items():
-        value = _sanitize_scalar(context.get(source_key))
-        if value is not None:
-            sanitized[target_key] = value
-
-    tags = _sanitize_tags(context.get("tags"))
-    if tags:
-        sanitized["tags"] = tags
-
-    page_path = _safe_page_path(context.get("url"))
-    if page_path is None:
-        metadata = context.get("metadata")
-        if isinstance(metadata, Mapping):
-            page_path = _safe_page_path(metadata.get("path"))
-    if page_path is not None:
-        sanitized["page_path"] = page_path
-
-    return sanitized
+Slug = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+SearchFeedbackTopic = Literal[SEARCH_FEEDBACK_TOPICS]  # type: ignore[valid-type]
+Message = Annotated[str, Field(min_length=1, max_length=MAX_FEEDBACK_MESSAGE_LENGTH)]
 
 
-def _sanitize_scalar(value: Any) -> str | int | float | bool | None:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return None
-        return text[:MAX_FEEDBACK_CONTEXT_TEXT_LENGTH]
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    return None
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-def _sanitize_tags(value: Any) -> list[str]:
-    if not isinstance(value, list):
-        return []
-    tags: list[str] = []
-    for item in value:
-        if not isinstance(item, str):
-            continue
-        tag = item.strip()
-        if not tag:
-            continue
-        tags.append(tag[:MAX_FEEDBACK_TAG_LENGTH])
-        if len(tags) >= MAX_FEEDBACK_TAGS:
-            break
-    return tags
+class _Context(_Strict):
+    @model_validator(mode="before")
+    @classmethod
+    def _bounded(cls, data: Any) -> Any:
+        encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
+        if len(encoded.encode("utf-8")) > MAX_FEEDBACK_CONTEXT_SERIALIZED_LENGTH:
+            raise ValueError("feedback_context_too_large")
+        return data
 
 
-def _safe_page_path(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    raw = value.strip()
-    if not raw:
-        return None
-
-    parsed = urlsplit(raw)
-    if parsed.scheme or parsed.netloc:
-        path = parsed.path
-    else:
-        path = raw.split("?", 1)[0].split("#", 1)[0]
-
-    if not path.startswith("/"):
-        return None
-
-    parts = [":id" if _is_uuid_like(part) else part for part in path.split("/")]
-    safe_path = "/".join(parts) or "/"
-    return safe_path[:MAX_FEEDBACK_CONTEXT_TEXT_LENGTH]
+class GeneralFeedbackContext(_Context):
+    source: Slug | None = None
+    surface: Slug | None = None
+    rating: Literal["positive", "neutral", "negative"] | None = None
+    tags: list[Slug] = Field(default_factory=list, max_length=MAX_FEEDBACK_TAGS)
 
 
-def _is_uuid_like(value: str) -> bool:
-    if not value:
-        return False
-    try:
-        UUID(value)
-    except ValueError:
-        return False
-    return True
+class AccountDeletionFeedbackContext(_Context):
+    source: Slug | None = None
+    profile_language: Literal["en", "es-419"] | None = Field(
+        default=None,
+        description="Ignored: the API stores the profile's language.",
+    )
+
+
+class SearchFeedbackRecord(_Strict):
+    """A row the search window showed, by id only: never its title or amount."""
+
+    kind: Slug
+    id: UUID
+
+
+class SearchFeedbackContext(_Context):
+    business_id: UUID = Field(description="A Business the caller is a member of.")
+    query: str = Field(default="", max_length=MAX_QUERY_LENGTH)
+    scope: Slug | None = Field(
+        default=None, description="The list the search was scoped to."
+    )
+    topic: SearchFeedbackTopic
+    records: list[SearchFeedbackRecord] = Field(
+        default_factory=list, max_length=MAX_SEARCH_FEEDBACK_RECORDS
+    )
+
+
+class GeneralFeedback(_Strict):
+    type: Literal["bug", "feature", "general"]
+    message: Message
+    context: GeneralFeedbackContext = Field(default_factory=GeneralFeedbackContext)
+
+
+class AccountDeletionFeedback(_Strict):
+    """The support-ticket fallback while POST /account/delete is off."""
+
+    type: Literal["account_deletion_request"]
+    message: Message
+    context: AccountDeletionFeedbackContext = Field(
+        default_factory=AccountDeletionFeedbackContext
+    )
+
+
+class SearchFeedback(_Strict):
+    type: Literal["search"]
+    message: Message
+    context: SearchFeedbackContext
+
+
+FeedbackRequest = Annotated[
+    GeneralFeedback | AccountDeletionFeedback | SearchFeedback,
+    Field(discriminator="type"),
+]
