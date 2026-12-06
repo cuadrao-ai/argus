@@ -238,13 +238,16 @@ function CreateBusinessPreviewSurface({
             error={checks.errorOf("name")}
           />
           {onlyCountry ? (
-            <DossierRows look="settings">
-              <DossierRow
-                row="country"
-                label={t("workspace_setup_preview.operating_country")}
-                value={countryName(onlyCountry)}
-              />
-            </DossierRows>
+            // The row stacks its label over its value at this width.
+            <div className="@container">
+              <DossierRows look="settings">
+                <DossierRow
+                  row="country"
+                  label={t("workspace_setup_preview.operating_country")}
+                  value={countryName(onlyCountry)}
+                />
+              </DossierRows>
+            </div>
           ) : (
           <div>
             <AccessRolePicker
