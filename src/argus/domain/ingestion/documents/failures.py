@@ -132,10 +132,11 @@ def read_once_more(error: BaseException) -> bool:
 
 def repeats(code: str | None) -> bool:
     """Whether a read that ended on ``code`` ends the same way every time the
-    same file is read. Nothing reads such a file again: no take of the queue,
-    and no "Leer de nuevo" of a person. What its DGII QR stated is kept as the
-    draft, since no later read will decode it."""
-    return code == ANSWER_CUT_OFF
+    same file is read, or cannot be made. Nothing reads such a file again: no
+    take of the queue, no "Leer de nuevo" of a person and no request to
+    prepare it. A provider read that ends so keeps what its DGII QR stated,
+    since no later read will decode it."""
+    return code in NEVER_READ_AGAIN
 
 
 def classify(error: BaseException) -> ReadFailure:

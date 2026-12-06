@@ -41,7 +41,7 @@ from tests.test_business_scope_switch_routes_postgres import (  # noqa: F401
     _upload,
     web,
 )
-from tests.test_whatsapp_read_outcome_postgres import _reader
+from tests.test_whatsapp_held_refused_assign_postgres import _reader
 from tests.test_whatsapp_receipt_read_postgres import (  # noqa: F401
     _capture,
     _draft,
@@ -262,8 +262,8 @@ async def test_a_member_reads_again_a_whatsapp_receipt_the_owner_sent(
 ) -> None:
     world, extractor = _rig(actions, users)
     service, editor, _ = actions
-    with pytest.MonkeyPatch.context() as unreadable:
-        _reader(extractor, unreadable, {RECEIPT_PNG: "raises"})
+    with pytest.MonkeyPatch.context() as failing:
+        _reader(extractor, failing, {RECEIPT_PNG: "extraction_provider_failed"})
         connection_id = await _capture(world)
         await read_receipt(world.documents, world.alice, connection_id)
     assert _draft(world, connection_id).status == "needs_attention"

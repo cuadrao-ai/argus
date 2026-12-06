@@ -18,9 +18,9 @@ from argus.domain.business.contracts.dossier import RecordOrigin
 from argus.domain.business.contracts.facts import BusinessResolution, Known
 from argus.domain.ingestion.documents.failures import (
     ANSWER_CUT_OFF,
-    NEVER_READ_AGAIN,
     READ_DEADLINE_PASSED,
     UNREADABLE_FILE,
+    repeats,
 )
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.documents.service import entered_by_owner
@@ -193,7 +193,7 @@ class Receipt:
             and self.draft.source_available
             and not self.read_pending
             and self.refusal is None
-            and self.draft.error_code not in NEVER_READ_AGAIN
+            and not repeats(self.draft.error_code)
         )
 
     @property
