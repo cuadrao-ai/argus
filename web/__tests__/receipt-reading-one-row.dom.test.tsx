@@ -183,7 +183,7 @@ test("someone who cannot change the setting sees the notice say who can, with no
 test("Ajustes keeps the switch beside the full paragraph, and it is where reading turns off", async () => {
   const page = await mount({ enabled: true, consented_at: "2026-11-01T12:00:00Z" }, "inline");
   const card = page.host.querySelector<HTMLElement>('[data-testid="receipt-reading-inline"]')!;
-  assert.equal(card.querySelector("h2")?.textContent, "Leer mis documentos automáticamente");
+  assert.equal(card.querySelector("[data-row-label]")?.firstChild?.textContent, "Leer mis documentos automáticamente");
   assert.ok(card.textContent?.includes(WORDS));
   assert.equal(page.toggle()?.getAttribute("aria-checked"), "true");
   await page.click(page.toggle());

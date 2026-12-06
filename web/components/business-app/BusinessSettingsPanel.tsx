@@ -1,44 +1,80 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { useBusiness, type BusinessTab } from "./BusinessWorkspace";
+import { useBusiness, type BusinessFocus, type BusinessTab } from "./BusinessWorkspace";
 import { canManageBusiness } from "./business-ui";
 import BusinessLifecycleControls from "./BusinessLifecycleControls";
 import BusinessProfilePreview from "@/app/design-workspace/BusinessProfilePreview";
 import BusinessAccessPreview from "@/app/design-workspace/BusinessAccessPreview";
 import BusinessReception from "./BusinessReception";
-import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import { businessLifecycleControlsEnabled } from "@/lib/private-alpha-flags";
 import { PageHeading } from "./foundation/PageHeading";
-import { SettingsColumns, SettingsLayout } from "./foundation/SettingsLayout";
+import { SettingsLayout } from "./foundation/SettingsLayout";
 
+/** The tab each jump lands on. A jump to a tab this person does not have lands on Perfil with nothing in focus. */
+const FOCUS_TAB: Record<BusinessFocus, BusinessTab> = { rnc: "datos", reading: "correo", invite: "equipo" };
+
+/**
+ * Negocio: Perfil · Recepción · Acceso · Propiedad. Acceso needs `manage`. Propiedad needs `assign_owner`, a live
+ * Business and its switch. `focus` is where another screen sent the person: that row washes and takes the focus.
+ */
 export default function BusinessSettingsPanel({ tab = "datos" }: { tab?: BusinessTab }) {
   const { t } = useTranslation();
-  const { chosen, openPanel, source } = useBusiness();
-  const { isBelowTablet } = useResponsiveLayout();
-  const owner = chosen?.role === "owner";
+  const { chosen, openPanel, guardPanel, panel, source } = useBusiness();
   const manager = canManageBusiness(chosen);
+  const owns = chosen?.permissions?.includes("assign_owner") === true && source.mode === "live" && businessLifecycleControlsEnabled();
   const tabs = [
-    { key: "datos" as const, label: t("business.settings.tab_datos", "Details") },
-    ...(manager ? [{ key: "equipo" as const, label: t("business.settings.tab_equipo", "Access") }] : []),
-    { key: "correo" as const, label: isBelowTablet ? t("business.settings.tab_correo_short", "Reception") : t("business.settings.tab_correo", "Reception") },
+    { key: "datos" as const, label: t("business.settings.tab_datos") },
+    { key: "correo" as const, label: t("business.settings.tab_correo") },
+    ...(manager ? [{ key: "equipo" as const, label: t("business.settings.tab_equipo") }] : []),
+    ...(owns ? [{ key: "propiedad" as const, label: t("business.settings.tab_propiedad") }] : []),
   ];
   const shown = tabs.some((item) => item.key === tab) ? tab : "datos";
+
+  // Every jump is a new panel object, so the same row can wash again.
+  const focus = panel.kind === "business" ? panel.focus : undefined;
+  const [flash, setFlash] = useState<{ focus: BusinessFocus; n: number } | null>(null);
+  useEffect(() => {
+    if (focus) setFlash((last) => ({ focus, n: (last?.n ?? 0) + 1 }));
+  }, [panel, focus]);
+  const flashFor = (target: BusinessFocus) => (flash?.focus === target && FOCUS_TAB[target] === shown ? flash.n : undefined);
+
+  // Unsaved text in Perfil holds every way out of it: another tab, another screen.
+  const [dirty, setDirty] = useState(false);
+  const [leaving, setLeaving] = useState<{ proceed: () => void } | null>(null);
+  const [discarded, setDiscarded] = useState(0);
+  const onDirtyChange = useCallback((next: boolean) => setDirty(next), []);
+  useEffect(() => {
+    if (!dirty) return;
+    return guardPanel((_next, proceed) => setLeaving({ proceed }));
+  }, [dirty, guardPanel]);
+
   return (
     <section data-testid="business-settings">
       {/* Same heading group as the main screens; adding documents is not a Negocio task, so no Agregar here. */}
       <PageHeading screen="business" />
-      <SettingsLayout tabs={<SegmentedControl testId="business-settings-tabs" label={t("business.settings.title", "Business")} value={shown} onChange={(next) => openPanel({ kind: "business", tab: next })} segments={tabs} fill={isBelowTablet} />}>
-        {shown === "datos" ? (
-          <div className="space-y-6">
-            <BusinessProfilePreview key={chosen?.space_id} />
-            {owner && source.mode === "live" && businessLifecycleControlsEnabled() ? <SettingsColumns main={<BusinessLifecycleControls spaceId={chosen?.space_id} />} /> : null}
-          </div>
-        ) : null}
-        {shown === "equipo" ? <SettingsColumns main={<BusinessAccessPreview key={chosen?.space_id} />} /> : null}
-        {shown === "correo" ? <SettingsColumns main={<BusinessReception key={chosen?.space_id} />} /> : null}
+      <SettingsLayout tabs={<SegmentedControl testId="business-settings-tabs" label={t("business.settings.title")} value={shown} onChange={(next) => openPanel({ kind: "business", tab: next })} segments={tabs} />}>
+        {shown === "datos" ? <BusinessProfilePreview key={`${chosen?.space_id}:${discarded}`} flashTaxId={flashFor("rnc")} onDirtyChange={onDirtyChange} /> : null}
+        {shown === "correo" ? <BusinessReception key={chosen?.space_id} flashReading={flashFor("reading")} /> : null}
+        {shown === "equipo" ? <BusinessAccessPreview key={chosen?.space_id} flashInvite={flashFor("invite")} /> : null}
+        {shown === "propiedad" ? <BusinessLifecycleControls key={chosen?.space_id} spaceId={chosen?.space_id} /> : null}
       </SettingsLayout>
+      <ConfirmDialog
+        isOpen={leaving !== null}
+        title={t("business.settings.profile_discard_title")}
+        description={t("business.settings.profile_discard_detail")}
+        confirmLabel={t("business.settings.profile_discard")}
+        cancelLabel={t("business.settings.profile_keep_editing")}
+        onCancel={() => setLeaving(null)}
+        onConfirm={() => {
+          const go = leaving?.proceed;
+          setLeaving(null); setDirty(false); setDiscarded((count) => count + 1);
+          go?.();
+        }}
+      />
     </section>
   );
 }

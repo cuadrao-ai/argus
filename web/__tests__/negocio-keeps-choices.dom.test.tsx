@@ -80,56 +80,38 @@ test("the Invitar form stays open with its typed email when the workspace reload
 
 type Page=Awaited<ReturnType<typeof render>>;
 test.each([
- ["a role change",async(page:Page)=>{
+ ["a role change",copy.access_role_saved.replace("{{email}}","ana@example.test"),2,async(page:Page)=>{
   await page.click([...page.host.querySelectorAll("li")].find(item=>item.textContent?.includes("ana@example.test"))?.querySelector('[role="combobox"]'));
   await page.click([...document.querySelectorAll('[role="option"]')].find(option=>option.textContent?.includes(copy.permission_viewer)));
  }],
- ["a removal",async(page:Page)=>{
+ ["a removal",copy.access_remove_saved.replace("{{email}}","luis@example.test"),2,async(page:Page)=>{
   await page.click(page.button(copy.access_remove_for.replace("{{email}}","luis@example.test"),page.host));
   await page.click(document.querySelector('[data-testid="confirm-dialog-confirm"]'));
  }],
- ["a cancelled invitation",async(page:Page)=>{
+ ["a cancelled invitation",copy.access_cancel_saved.replace("{{email}}","carla@example.test"),1,async(page:Page)=>{
   await page.click(page.button(copy.access_cancel_for.replace("{{email}}","carla@example.test"),page.host));
   await page.click(document.querySelector('[data-testid="confirm-dialog-confirm"]'));
  }],
-] as const)("the open Pendientes fold stays open after %s",async(_action,perform)=>{
+] as const)("after %s Acceso says what changed, and the pending invitations stay listed with their count",async(_action,words,pending,perform)=>{
  const writes=serveAccess();
  const {BusinessContext}=await import("@/components/business-app/BusinessWorkspace");
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
  const {default:Access}=await import("@/app/design-workspace/BusinessAccessPreview");
  const context={source:{...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live"},chosen:owner,reload:()=>{}} as never;
  const page=await render(<BusinessContext.Provider value={context}><Access/></BusinessContext.Provider>);
- const fold=()=>page.host.querySelector("details");
+ const group=()=>page.host.querySelector('[data-testid="business-access-pending"]');
+ const {useToasts,clearToasts}=await import("@/components/business-app/foundation/toasts");
+ const shown:string[]=[];
+ function Toasts(){shown.splice(0,shown.length,...useToasts().map(toast=>toast.text));return null;}
+ const toasts=await render(<Toasts/>);
  try{
-  await page.settle(()=>fold()!==null);
-  await page.click(fold()!.querySelector("summary"));
-  expect(fold()!.open).toBe(true);
+  await page.settle(()=>group()!==null);
+  expect(page.host.querySelector("details")===null).toBe(true);
+  expect(group()!.querySelector("h3")?.textContent).toBe(`${copy.access_pending_title} · 2`);
   await perform(page);
   await page.settle(()=>page.host.querySelector("[aria-busy=true]")!==null);
-  await page.settle(()=>writes.length===1&&fold()!==null);
-  expect(fold()!.open).toBe(true);
- }finally{await page.unmount();}
-});
-
-test("on a phone the checklist fold is open again when a section opened from it closes, with focus on its row",async()=>{
- viewport(390);
- const {BusinessContext}=await import("@/components/business-app/BusinessWorkspace");
- const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
- const {default:Profile}=await import("@/app/design-workspace/BusinessProfilePreview");
- const context={invoicing:"sample",source:createFixtureBusinessDataSource({chatAvailable:true}),chosen:{space_id:"profile-fold",name:"La Palma",role:"owner",permissions:["read","prepare","approve","manage"],capabilities:["read","prepare","approve"]},records:{workspace:{country:"DO"}},reload:()=>{},actions:{create:[]}} as unknown as BusinessContextValue;
- const page=await render(<BusinessContext.Provider value={context}><Profile/></BusinessContext.Provider>);
- const fold=()=>page.button(english.business.settings.profile_finish,page.host)!;
- const row=()=>page.host.querySelector<HTMLButtonElement>('[data-profile-checklist="name"]')!;
- try{
-  expect(fold().getAttribute("aria-expanded")).toBe("false");
-  await page.click(fold());
-  await page.click(row());
-  expect(document.querySelector('[name="business-name"]')).not.toBeNull();
-  await page.click(page.button(english.common.close));
-  await act(async()=>new Promise(resolve=>requestAnimationFrame(resolve)));
-  expect(document.querySelector('[name="business-name"]')===null).toBe(true);
-  expect(fold().getAttribute("aria-expanded")).toBe("true");
-  expect(row().closest("[hidden]")===null).toBe(true);
-  expect(document.activeElement===row()).toBe(true);
- }finally{await page.unmount();}
+  await page.settle(()=>writes.length===1&&group()!==null&&shown.length===1);
+  expect(shown).toEqual([words]);
+  expect(group()!.querySelector("h3")?.textContent).toBe(`${copy.access_pending_title} · ${pending}`);
+ }finally{await toasts.unmount();await page.unmount();clearToasts();}
 });

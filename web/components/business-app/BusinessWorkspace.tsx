@@ -104,8 +104,9 @@ export type BusinessPanelState =
   // `focus` opens Registros on one list, as a count elsewhere counted it.
   | { kind: "transactions"; cameFrom?: Extract<BusinessPanelState, { kind: "receipt" | "draft" | "expense" }>; focus?: RecordsFocus; deletedDraftId?: string }
   | { kind: "expense"; expenseId: string; detailsCard?: DossierDetailsCard }
-  // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Equipo y accesos.
-  | { kind: "business"; tab?: BusinessTab }
+  // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Acceso.
+  // `focus` names the row a guide step or another screen sends the person to; it is never in the address.
+  | { kind: "business"; tab?: BusinessTab; focus?: BusinessFocus }
   // `list` is the screen behind the dossier and the screen it closes to. `dossierTab` is the tab the person tapped while the record resolved from its own id.
   | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
   | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
@@ -113,8 +114,9 @@ export type BusinessPanelState =
   | { kind: "email"; emailId: string };
 
 export type RecordList = "inbox" | "transactions";
-export type BusinessTab = "datos" | "equipo" | "correo";
-const BUSINESS_TABS = new Set<string>(["datos", "equipo", "correo"]);
+export type BusinessTab = "datos" | "correo" | "equipo" | "propiedad";
+export type BusinessFocus = "rnc" | "reading" | "invite";
+const BUSINESS_TABS = new Set<string>(["datos", "correo", "equipo", "propiedad"]);
 
 type Records = {
   workspace: BusinessWorkspaceInfo | null;
@@ -234,7 +236,7 @@ function panelFromSearch(params: URLSearchParams): BusinessPanelState {
   if (view === "activity") return { kind: "activity" };
   // Kept until the server answers; an unavailable Facturación sends the link to Inicio instead.
   if (view === "invoicing") return { kind: "invoicing" };
-  // Correos left the Bandeja; its history lives in Negocio > Correo de recibos.
+  // Correos left the Bandeja; its history lives in Negocio > Recepción.
   if (view === "inbox" && params.get("segment") === "emails") return { kind: "business", tab: "correo" };
   if (view && PANEL_KINDS.has(view)) {
     return { kind: view as "overview" | "inbox" | "transactions" };
@@ -809,6 +811,7 @@ function BusinessWorkspaceContent({
     listScope,
     adaptive: true,
     emailAvailable: receivingChannels.email.available,
+    canManage: canManageBusiness(chosen),
   });
 
   const keyboardShortcuts = useBusinessKeyboardShortcuts({ openPanel, actions, chosen });

@@ -204,7 +204,7 @@ test("the owner starts over Negocio; Solicitar sends once and the same dialog tu
   const reload = spyOn(window.location, "assign").mockImplementation(() => undefined);
   const view = await mount({ startSpaceId: space });
   try {
-    assert.deepEqual(view.workspace, [`choose:${grant}`, "open:business:datos"], "the Negocio page of that Business is behind the dialog");
+    assert.deepEqual(view.workspace, [`choose:${grant}`, "open:business:propiedad"], "Propiedad of that Business is behind the dialog");
     assert.ok(view.calls.every(call => call.method === "GET"));
     const dialog = view.dialog();
     assert.ok(dialog?.textContent?.includes("Escribe Colmado Rosa para confirmar."));
@@ -248,7 +248,7 @@ test("starting while a request is pending opens that request; a Business that is
   try {
     assert.ok(pending.dialog()?.textContent?.includes("Esperando que Rosa acepte."));
     assert.deepEqual(pending.labels(), ["Retirar solicitud"]);
-    assert.deepEqual(pending.workspace, [`choose:${grant}`, "open:business:datos"], "Negocio is behind it too");
+    assert.deepEqual(pending.workspace, [`choose:${grant}`, "open:business:propiedad"], "Propiedad is behind it too");
   } finally { await pending.close(); }
   const outsider = await mount({ startSpaceId: space }, { owns: false });
   try {

@@ -5,7 +5,8 @@ import type { IdentityAppearance } from "@/lib/identity-appearance";
 import {referenceCode} from "@/lib/failure-screen";
 import { useBusinessCache } from "./read-cache-context";
 
-export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () => void) {
+/** The selected Business's profile: its details and its image. `onImageSaved` tells the workspace its image changed. */
+export function useBusinessProfile(id: string, enabled: boolean, onImageSaved: () => void) {
   const cache = useBusinessCache(getBusinessProfile);
   const [profile,setProfile] = useState<BusinessProfile|null>(() => enabled ? cache.kept<BusinessProfile>(["profile", id]) ?? null : null);
   const [failed,setFailed] = useState(false);
@@ -47,11 +48,12 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     if(status===409){command.current=null;imageCommand.current=null;const keep=cache.begin<BusinessProfile>(["profile", id]);try{const next=await getBusinessProfile(id);keep(next);accept(next);}catch(refreshError){refuse(refreshError);setFailed(true);}}
     throw error;
   };
-  const save = async (patch: Omit<BusinessProfilePatch,"expected_revision">) => {
+  // No workspace read shows a detail, so a details save asks for nothing again. An image does: the switcher draws it.
+  const save = async (patch: Pick<BusinessProfilePatch,"details">) => {
     if(!current.current||refused)throw new Error("Business profile unavailable");
     const input=JSON.stringify(patch);
     if(command.current?.input!==input) command.current={input,patch:{...patch,expected_revision:current.current.revision},key:crypto.randomUUID()};
-    try {const next=await saveBusinessProfile(id,command.current.patch,command.current.key);command.current=null;onAccepted();saved(next);return next;}
+    try {const next=await saveBusinessProfile(id,command.current.patch,command.current.key);command.current=null;saved(next);return next;}
     catch(error){return failure(error);}
   };
   const saveAppearance = async (value: IdentityAppearance) => {
@@ -61,7 +63,7 @@ export function useBusinessProfile(id: string, enabled: boolean, onAccepted: () 
     try {
       const next = await imageCommand.current.run();
       imageCommand.current = null;
-      onAccepted();
+      onImageSaved();
       await saved(next);
       const appearance = profileIdentity(next);
       if (appearance.kind === "default" && next.appearance.kind === "image") return;

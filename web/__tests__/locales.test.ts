@@ -82,3 +82,21 @@ describe("handing over a Business", () => {
     expect(translationAt(en, key)).toBe(english);
   });
 });
+
+describe("the Negocio page's words", () => {
+  const settings = (locale: LocaleTree) => (locale.business as LocaleTree).settings as LocaleTree;
+
+  test.each([["es-419", es419], ["en", en]] as const)("%s keeps no checklist key and no «Completa tu perfil»", (_name, locale) => {
+    expect(Object.keys(settings(locale)).filter((key) => key.startsWith("profile_checklist"))).toEqual([]);
+    expect(JSON.stringify(settings(locale)).includes("Completa tu perfil")).toBe(false);
+  });
+
+  test("the locked words are the ones the page reads", () => {
+    expect(translationAt(es419, "business.settings.tab_propiedad")).toBe("Propiedad");
+    expect(translationAt(es419, "business.settings.profile_tax_id_help")).toBe("Va en tus reportes fiscales.");
+    expect(translationAt(es419, "business.settings.profile_legal_name_help")).toBe("El nombre registrado en la DGII.");
+    expect(translationAt(es419, "business.settings.read_only")).toBe("Solo el dueño o un administrador puede cambiar estos datos.");
+    expect(translationAt(es419, "business.dgii.tax_id_label")).toBe("RNC o cédula");
+    expect(translationAt(es419, "business.search.go_team")).toBeUndefined();
+  });
+});

@@ -38,11 +38,11 @@ function server(saved:FiscalProfile,registry:(value:string)=>Response,overrides:
     if(new Headers(init?.headers).get("X-Business-Grant")===EXISTING_GRANT&&path==="/business/fiscal-profile"&&method==="GET")return Response.json({...profile,name:"Taller Sol",tax_id:{type:"rnc",value:"131000014"}});
     if(path.endsWith("/profile"))return Response.json({space_id:SPACE,name:"La Palma",country:"DO",currency:"DOP",revision:1,details:{},appearance:{kind:"default"},image:null});
     calls.push(call);
-    if(path==="/business/fiscal-profile/registry")return registry(body.tax_id.value);
+    if(path==="/business/fiscal-profile/registry")return registry(kindOf(body.tax_id)!.value);
     if(path==="/business/fiscal-profile"&&method==="PATCH"){
       if(overrides.patch)return overrides.patch(call);
       const changed=JSON.stringify(body.tax_id)!==JSON.stringify(profile.tax_id);
-      profile={...profile,name:body.name,tax_id:body.tax_id?{type:body.tax_id.type,value:body.tax_id.value.replace(/[ -]/g,"")}:null,legal_name:changed?null:profile.legal_name};
+      profile={...profile,name:body.name,tax_id:kindOf(body.tax_id),legal_name:changed?null:profile.legal_name};
       return Response.json(profile);
     }
     if(path==="/business/fiscal-profile/legal-name"){
@@ -55,6 +55,8 @@ function server(saved:FiscalProfile,registry:(value:string)=>Response,overrides:
   return calls;
 }
 
+/** The server names the number's kind from its length, as the fiscal profile does. */
+const kindOf=(draft:{value:string}|null)=>{if(!draft)return null;const value=draft.value.replace(/[ -]/g,"");return {type:value.length===11?"cedula" as const:"rnc" as const,value};};
 const flush=async()=>{for(let index=0;index<6;index+=1)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});};
 
 async function mount(locale:"es-419"|"en"="es-419"){
@@ -68,9 +70,11 @@ async function mount(locale:"es-419"|"en"="es-419"){
   const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
   const {setChosenGrant} = await import("../lib/business-grant");
   const chosenGrants: (string | null)[] = [];
+  let panelNow:BusinessContextValue["panel"]={kind:"business",tab:"datos"};
   function Workspace() {
     const [chosen, setChosen] = useState(context.chosen);
     const [panel, setPanel] = useState<BusinessContextValue["panel"]>({kind:"business",tab:"datos"});
+    panelNow=panel;
     const chooseBusiness = (grant: string | null) => {
       chosenGrants.push(grant);
       setChosenGrant(grant);
@@ -82,12 +86,13 @@ async function mount(locale:"es-419"|"en"="es-419"){
   await act(async()=>root.render(<I18nextProvider i18n={i18n}><Workspace/></I18nextProvider>));
   await flush();
   const button=(text:string)=>[...document.querySelectorAll<HTMLButtonElement>("button")].find(item=>item.textContent?.includes(text))!;
-  const open=async()=>{await act(async()=>button(locale==="en"?"Identity and tax details":"Identidad y datos fiscales").click());await flush();};
+  // Only someone who can change the RNC has the row's Editar.
+  const open=async()=>{await act(async()=>document.querySelector<HTMLButtonElement>('[data-testid="business-tax-id-edit"]')?.click());await flush();};
   await open();
   const block=()=>document.querySelector<HTMLElement>('[data-testid="legal-name"]');
   const type=async(value:string)=>{await act(async()=>{const field=document.querySelector<HTMLInputElement>('[name="tax-id-value"]')!;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set?.call(field,value);field.dispatchEvent(new Event("input",{bubbles:true}));});await flush();};
-  const save=async()=>{await act(async()=>{document.querySelector<HTMLFormElement>('[data-testid="business-fiscal-profile"] form')!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));});await flush();};
-  return {block,type,save,button,chosenGrants,reopen:open,close:()=>act(async()=>{root.unmount();setChosenGrant(null);})};
+  const save=async()=>{await act(async()=>{document.querySelector<HTMLFormElement>('form[data-testid="business-fiscal-profile"]')!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));});await flush();};
+  return {block,type,save,button,chosenGrants,panel:()=>panelNow,reopen:open,close:()=>act(async()=>{root.unmount();setChosenGrant(null);})};
 }
 
 const empty:FiscalProfile={name:"La Palma",tax_id:null,legal_name:null,can_edit:true};
@@ -205,12 +210,12 @@ test("a cédula's confirm line names the cédula",async()=>{
   }finally{await page.close();}
 });
 
-test("the confirm line names an unnamed Business with an empty name field Mi negocio",async()=>{
+test("the confirm line names an unnamed Business Mi negocio",async()=>{
   server({...empty,name:null},value=>Response.json(answer(value,"verificado")));
   const page=await mount();
   try{
     await page.type("131-00001-4");
-    expect(document.querySelector<HTMLInputElement>('[name="business-name"]')?.value).toBe("");
+    expect(document.querySelector('[data-testid="tax-id-sheet-business"]')?.textContent).toBe("Mi negocio");
     expect(document.querySelector('[data-testid="legal-name-confirm"]')?.textContent).toBe("Al guardar, confirmas que este RNC corresponde a Mi negocio.");
   }finally{await page.close();}
 });
@@ -289,7 +294,9 @@ test("someone who cannot manage the Business sees no Razón social block and nev
   const calls=server({...empty,tax_id:{type:"rnc",value:"131000014"},can_edit:false},value=>Response.json(answer(value,"verificado")));
   const page=await mount();
   try{
-    expect(document.querySelector('[data-testid="business-fiscal-profile"]')?.textContent).toContain("131000014");
+    expect(document.querySelector('[data-fact="tax_id"] [data-row-value]')?.textContent).toBe("131000014");
+    expect(document.querySelector('[data-testid="business-tax-id-edit"]') === null).toBe(true);
+    expect(document.querySelector('[data-testid="business-read-only"]')?.textContent).toBe(spanish.business.settings.read_only);
     expect(page.block() === null).toBe(true);
     expect(calls.some(call=>call.path==="/business/fiscal-profile/registry")).toBe(false);
   }finally{await page.close();}
@@ -309,7 +316,8 @@ test.each([
     const number = document.querySelector<HTMLInputElement>('[name="tax-id-value"]')!;
     expect(number.value).toBe("131-00001-4");
     expect(number.getAttribute("aria-invalid")).toBe("true");
-    const note = document.getElementById(number.getAttribute("aria-describedby")!);
+    const note = document.getElementById(`${number.id}-note`);
+    expect(number.getAttribute("aria-describedby")?.split(" ")).toContain(note?.id);
     expect(note?.textContent).toBe(message);
     expect(note?.getAttribute("role")).toBe("alert");
     expect(note?.getAttribute("aria-live")).not.toBe("polite");
@@ -331,9 +339,9 @@ test("a grant returned on fiscal save selects the existing Business and closes t
     await page.save();
     expect(page.chosenGrants).toEqual([EXISTING_GRANT]);
     expect(document.querySelector('[name="tax-id-value"]') === null).toBe(true);
-    const identity = page.button("Identidad y datos fiscales");
-    expect(identity.textContent).toContain("131000014");
-    expect(document.activeElement === identity).toBe(true);
+    await flush();
+    expect(page.panel()).toEqual({kind:"business",tab:"datos",focus:"rnc"});
+    expect(document.querySelector('[data-fact="tax_id"] [data-row-value]')?.textContent).toBe("131000014");
     expect(document.querySelector('[data-testid="business-profile-preview"] h2')?.textContent).toBe("Taller Sol");
     expect(document.body.textContent).not.toContain("Este RNC ya está registrado");
     expect(document.body.textContent).not.toContain("Datos guardados.");

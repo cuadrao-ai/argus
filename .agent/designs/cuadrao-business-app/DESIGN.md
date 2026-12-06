@@ -310,16 +310,21 @@ What a permission opens:
 - `prepare`: one of the three conditions to send documents by WhatsApp. See
   [WhatsApp](#whatsapp-built-november-27-2026-2495).
 
-**The Acceso tab.** Negocio shows the tab "Acceso"
+**The Acceso tab.** [Negocio](#negocio) shows the tab "Acceso"
 (`business.settings.tab_equipo`) only to a person with `manage`. Owner:
 `web/app/design-workspace/BusinessAccessPreview.tsx`. With a live Business it
 draws the server's access list. With sample data it keeps the local sketch
 described above, which grants nothing.
 
-- The card is headed "Colaboradores"
-  (`workspace_setup_preview.access_members_title`). A row is a 32px avatar, the
-  email, the role and a trash button. The person's own row says "Tú"
-  (`workspace_setup_preview.access_you`).
+- The list has no heading. The button "Invita a colaboradores"
+  (`workspace_setup_preview.batch_title`) sits above it on the right. A row is
+  a 32px avatar, the email, the role and a trash button. The person's own row
+  says "Tú" (`workspace_setup_preview.access_you`).
+- Pending invitations follow the people under "Invitaciones pendientes" with
+  their count. They stay listed after every change.
+- After a role change, a removal, a cancelled invitation or a resend, a toast
+  says what changed (`workspace_setup_preview.access_role_saved`,
+  `access_remove_saved`, `access_cancel_saved`, `access_resend_saved`).
 - Every row gives the role the same 144px column, so the roles line up.
 - The role picker offers only the roles the person may give. Dueño needs
   `assign_owner`. Administrador, Editor and Lector need `manage`. Owner:
@@ -481,63 +486,6 @@ They extend Forms below, including email aliases, authorized senders and invoici
   Historical for WhatsApp since November 27, 2026: a number links to the
   person, not to one Business, and the panel names no destination. See
   [WhatsApp](#whatsapp-built-november-27-2026-2495).
-
-### Business profile
-
-- Configurar uses Perfil / Profile as the visible first tab, keeping `tab=datos`.
-  In the local design preview, the existing labelled form stays on the left and
-  a restrained Completa tu perfil checklist sits on the right. Phones stack them.
-  Only this preview tab uses the full canvas: a flexible main card and a 20rem
-  checklist rail. The checklist has an inset neutral-gray basic section and a
-  lighter Detalles adicionales section; both stack below the form on phones.
-- Reuse the shared Business avatar, field validation and descriptive picker.
-  Nombre del negocio is the workspace display name, not a separate legal name.
-  Show the saved operating country when known. Do not invent registry fields,
-  completion percentages or registry facts. Only name, valid identification,
-  a confirmed legal name (or a server registry answer with no row), country and
-  address count toward this checklist;
-  the phone's folded progress line counts those five saved facts. Filled green
-  checks and muted labels mean saved facts; incomplete basics use hollow circles.
-  Email, phone, website and description remain optional: saved rows use the same
-  check and muted label, empty rows use a quiet plus. They never count toward
-  progress or block completion. Checklist rows open their source section.
-- This checklist alone has a visit-only done state. After the last basic fact
-  saves, show the filled check and done heading with a short fade, or instantly
-  with reduced motion. Keep the subheading, announce completion once, and show
-  no confetti or percentage. On the next visit with all basics saved, omit the
-  checklist without changing the profile card's width. Empty optional sections
-  retain their existing hints.
-- RNC o cédula and Razón social each have a separate 44px info target beside the
-  row button, using the shared tooltip. Help controls have their own accessible
-  name, with the tooltip text as their description. The legal-name help explains the registry
-  name, not inclusion in the 606 or 607. Optional and done headings and both help
-  texts and the help-control name are marked placeholder copy pending approval.
-- Address, province, municipality, business email, phone or WhatsApp, website and
-  short description are optional business-provided details, separate from registry
-  identity. They persist as one object in the existing scoped guide. An address
-  does not require province or municipality. Invalid email or website blocks save
-  until fixed or cleared; a domain may normalize to HTTPS. Shared inline errors
-  and a linked submit summary explain corrections. Failed local saves retain the
-  draft; saving contacts does not reset an unsaved identity draft.
-- Electronic invoicing lives in the main card, outside the checklist, as a
-  separate optional capability. Configure, Continue
-  setup and View setup derive from the existing business-scoped guide state.
-  Its entry reuses the existing dossier; changing its path stays inside that
-  dossier and Back preserves the current step. Home keeps its existing flow.
-- A displayed legal name comes only from a confirmed registry match whose RNC
-  still matches the current business tax identifier. A changed RNC clears the
-  stale registry result and derived legal-name draft. An entered tax identifier
-  alone is not verified, and saving profile details does not activate invoicing.
-- This profile form uses a development-and-mock-only local source adapter and the
-  existing guide store. It makes no fiscal-profile API calls. The backend registry
-  verifier and legal-name autofill remain unwired. The live fiscal profile still
-  exposes one name, tax identifier and edit permission; this design does not add
-  a legal-name API contract or change backend access rules. Missing legal name
-  stays Sin verificar; local confirmation timestamps are not registry sync dates.
-- Registry economic activity, regime or category, tax office, issuer authorization,
-  supporting documents, branches and currency remain future field/source decisions.
-  They are not current autofill. Invoice setup status is not issuer authorization.
-  Team management stays in Acceso; this pass adds no logo upload or team controls.
 
 ### Invoicing entry and saved setup
 
@@ -742,8 +690,9 @@ Which container, screen by screen (Lucas, October 20, 2026):
   This reverses settings as sheets for user settings only; Business settings
   stay on Negocio. See [Ajustes](#ajustes-approved-november-2-2026).
 - **Centered dialog, sheet on a phone:** Comentarios, Exportar registros
-  (Lucas, November 8, 2026), Cerrar negocio and Transferir negocio. The phone
-  sheet hugs its content, as rule 1 says.
+  (Lucas, November 8, 2026), Cerrar negocio, Traspasar negocio and the RNC's
+  own step on [Negocio](#negocio). The phone sheet hugs its content, as rule 1
+  says.
 - **Popovers:** pickers (a date, a month, a menu, the period's Personalizado
   range, which opens under its segment and in a sheet on a phone).
 - **Alerts:** closing a month, deleting, removing someone's access.
@@ -1202,8 +1151,9 @@ top right is who you are.
   y legal, Comentarios, Cerrar sesión). Ajustes and Comentarios open centered;
   see [Ajustes](#ajustes-approved-november-2-2026). Phones already put the
   account there.
-- **Negocio** is a page, not a sheet: Datos (name and RNC), Equipo y accesos,
-  Correo de recibos. Nothing about the business lives in the account menu.
+- **Negocio** is a page, not a sheet: Perfil, Recepción, Acceso and
+  Propiedad. See [Negocio](#negocio). Nothing about the business lives in the
+  account menu.
 
 ### Buttons
 
@@ -1374,7 +1324,7 @@ Type the error first; each type has its own surface (Lucas, October 20, 2026):
 
 - When the surface that failed has closed, send the owner to where the work
   lives. A copy of the forwarding address that fails from the Agregar menu or
-  from search opens Negocio, Correo de recibos, where the address shows with
+  from search opens Negocio, Recepción, where the address shows with
   its own copy button.
 - Every error has a way out: Reintentar, Actualizar or "Escríbenos a
   hola@cuadrao.ai". A dead end is never shipped.
@@ -1737,7 +1687,7 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
   is on the email's record. A file saved before is no new row, as
   [Duplicados](#duplicados) says. Reintentar sits on the email's record when the
   server allows a retry.
-- The full email history lives in Negocio > Correo de recibos, under the
+- The full email history lives in Negocio > Recepción, under the
   receiving address, as a quiet Historial with its refresh.
 - What arrived since the last visit carries an unread dot on the row's left edge.
   The server's unread flag decides it.
@@ -2118,6 +2068,142 @@ reason is confirmable.
 The section above replaces it.
 
 > **Behavior rules (pending from Product).**
+
+### Negocio
+
+Built December 6, 2026 (#2728, #2742). Negocio is the settings page of the
+selected Business. How it is built lives in `docs/ARCHITECTURE.md` § Negocio.
+Every fact, rule and limit on the page comes from the server.
+
+**Tabs.** One segmented control, in this order. On a phone the tabs scroll
+sideways. The address keeps each tab: `?view=business&tab=<key>`.
+
+| Tab (es-419) | Key in the address | Who sees it |
+| --- | --- | --- |
+| Perfil (`business.settings.tab_datos`) | `datos` | Everyone |
+| Recepción (`business.settings.tab_correo`) | `correo` | Everyone |
+| Acceso (`business.settings.tab_equipo`) | `equipo` | A person with `manage` |
+| Propiedad (`business.settings.tab_propiedad`) | `propiedad` | A person with `assign_owner`, while the lifecycle switch is on |
+
+- A link to a tab the person does not have shows Perfil. The old
+  `?view=access` link opens Acceso.
+- The tabs sit above one column, 50rem wide at most, at the left edge of the
+  canvas. There is no checklist and no second column. The setup guide on Inicio
+  is the only guide.
+
+**Rows.** Each fact is one row: the label on the left, the value beside it and
+the control on the right. Rows follow the edit-in-place rule in
+[Receipt detail](#receipt-detail).
+
+- The pencil appears on hover and on keyboard focus. Touch screens always show
+  it. Its name is "Editar · <label>".
+- One row is open at a time. Opening another row closes the open one.
+- Guardar sends that one field. The row closes on the server's saved value and
+  shows no toast. A phone number takes the server's saved form when the field
+  is left.
+- A refused value says why on the line under the field. A failed save keeps
+  the text and offers Reintentar on that line. A save that lost to a newer one
+  says "Este perfil cambió. Revisamos la versión actual."
+  (`identity.business_profile_conflict`).
+- An empty row says "Sin agregar" (`business.settings.profile_pending`).
+- Unsaved text holds every way out of Perfil: another tab, another screen. The
+  alert asks "¿Descartar los cambios?" with "Seguir editando" and "Descartar
+  cambios".
+
+**Perfil.** The Business mark, its name and "Cambiar imagen" head the tab.
+Three groups follow.
+
+| Group | Row | Control |
+| --- | --- | --- |
+| Identidad y datos fiscales | Nombre del negocio | Edit in place. An empty name cannot be saved. |
+| Identidad y datos fiscales | RNC or Cédula, with the help "Va en tus reportes fiscales." (`business.settings.profile_tax_id_help`) | "Editar" opens the RNC's own step |
+| Identidad y datos fiscales | Razón social, with the help "El nombre registrado en la DGII." (`business.settings.profile_legal_name_help`) | None. The registry gives it. |
+| Identidad y datos fiscales | País de operación | None |
+| Ubicación y contacto | Dirección del negocio, Provincia, Municipio, Correo del negocio, Teléfono o WhatsApp | Edit in place. Provincia and Municipio are picks, and a pick saves at once. |
+| Presencia del negocio | Sitio web, Descripción breve | Edit in place |
+
+- The RNC row's label is the kind the server names for the saved number: "RNC"
+  or "Cédula". With no number the label is "RNC o cédula"
+  (`business.dgii.tax_id_label`) and the row says "Agrega el RNC o la cédula
+  del negocio." (`business.settings.profile_identity_empty`).
+- Razón social shows the confirmed name with the Verificado tag. A number with
+  no confirmed name shows the Sin verificar tag.
+- Municipio waits for a Provincia. A Business outside the Dominican Republic
+  types both.
+
+**The RNC's own step.** A centered dialog, and a sheet on a phone, titled
+"Identidad y datos fiscales" with the Business named under it.
+
+- One field, "RNC o cédula (Opcional)". There is no picker. The hint is "9
+  dígitos. Puedes usar guiones." until the person types a tenth digit, then
+  "11 dígitos. Puedes usar guiones."
+- The server names the kind. "RNC" or "Cédula" appears inside the field once
+  the server answers for a whole number.
+- A number that is neither 9 nor 11 digits says so when the field is left:
+  "Un RNC tiene 9 dígitos. Una cédula tiene 11 dígitos."
+- The registry's answer shows under the field. "Usar «<name>» como nombre"
+  takes the Razón social as the Business name.
+- "Guardar cambios" saves the number, then confirms the Razón social. The
+  toast says "Datos guardados." and, when drafts moved to Ventas, how many.
+- A number that another Business of this person holds opens that Business on
+  this same row.
+- Emptying the field removes the number.
+
+**Recepción.** This tab holds facts of the Business only. It has no WhatsApp
+row and no Carga web row: a number belongs to a person, and Ajustes owns it.
+
+- The reading row: "Leer mis documentos automáticamente" with the sentence the
+  server sends and a switch. Only a person the server lets change it
+  (`can_change`, which follows `approve`) gets the switch.
+- Everyone else reads the state: "Lectura de documentos activada." or "Tus
+  documentos se guardan sin leer. El dueño del negocio puede activar la
+  lectura."
+- Correo and Remitentes show only while the server offers email for this
+  Business. See
+  [One receiving address](#one-receiving-address-across-business-surfaces).
+
+**Acceso.** See
+[Business roles in Acceso](#business-roles-in-acceso-built-november-27-2026-2494-2501).
+
+**Propiedad.** Two blocks, each with a title, one sentence and one button:
+"Traspasar negocio" and "Cerrar negocio". The tab shows for the selected
+Business only. A Business with another Dueño has no Traspasar block. Each
+button opens its dialog, and closing the dialog returns to Propiedad.
+
+**Roles.** The server's permissions decide, never the role's name.
+
+| Role | Perfil | Recepción | Acceso | Propiedad |
+| --- | --- | --- | --- | --- |
+| Dueño | Edits every row | Switch | Yes | Yes, with the switch on |
+| Administrador | Edits every row | Switch | Yes | No |
+| Editor | Reads | Reads the state | No | No |
+| Lector | Reads | Reads the state | No | No |
+
+A person who can read and cannot change a tab sees one line above it, with a
+lock: "Solo el dueño o un administrador puede cambiar estos datos."
+(`business.settings.read_only`). The tab then has no pencil and no button.
+
+**States.**
+
+- Loading: the rows appear when both Perfil reads answer. A tab opened before
+  shows its kept answer at once.
+- Failed read: "No pudimos cargar tu negocio" with its reference and
+  Reintentar.
+- No access any more: "Este negocio no está disponible con tu acceso actual."
+  with no Reintentar.
+
+**From the setup guide.** A step on Inicio opens its tab with the control that
+finishes the step washed and in focus. The wash is a green wash behind the
+row that fades by itself in 2.4 seconds. It plays again on every jump. With
+reduced motion it does not fade.
+
+| Step | Lands on |
+| --- | --- |
+| RNC (`fiscal_identity`) | Perfil, "Editar" of the RNC row |
+| Lectura (`receipt_reading`) | Recepción, the switch |
+| Equipo (`team`) | Acceso, "Invita a colaboradores" |
+
+Linking a WhatsApp number without an RNC lands on the RNC row the same way.
 
 ### Month close
 

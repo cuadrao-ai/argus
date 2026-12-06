@@ -29,13 +29,13 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const added: string[] = [];
 const actions: BusinessActions = { create: [{ id: "upload_receipt", label: "Agregar", icon: Plus, run: () => added.push("add") }], composer: [], starterEntries: [] };
 
-async function mount(canExport = true) {
+async function mount(canExport = true, canManage = true) {
   const source = createFixtureBusinessDataSource();
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   const opened: (BusinessPanelState | "export")[] = [];
   function Harness() {
-    const search = useBusinessSearch({ emailAvailable: true, source, accounts: [], openPanel: (panel) => opened.push(panel), actions, canAdd: true, scope: "own", canExport, openExport: () => opened.push("export") });
+    const search = useBusinessSearch({ emailAvailable: true, source, accounts: [], openPanel: (panel) => opened.push(panel), actions, canAdd: true, scope: "own", canExport, canManage, openExport: () => opened.push("export") });
     const [open, setOpen] = useState(false);
     const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search } as unknown as ChatWorkspace;
     return (
@@ -118,7 +118,7 @@ test("on focus the search is not empty: it names what it reads and offers every 
   try {
     await view.openSearch();
     assert.equal(view.input().placeholder, "Busca comercio, monto o nota");
-    assert.deepEqual(rows("Ir a"), ["InicioPantalla", "BandejaPantalla", "RegistrosPantalla", "NegocioPantalla", "Equipo y accesosPantalla", "RecepciónPantalla"]);
+    assert.deepEqual(rows("Ir a"), ["InicioPantalla", "BandejaPantalla", "RegistrosPantalla", "NegocioPantalla", "AccesoPantalla", "RecepciónPantalla"]);
     assert.deepEqual(rows("Acciones"), ["AgregarAcción", "Exportar registrosAcción", "Copiar dirección de reenvíoAcción"]);
     assert.ok(!/Argus/.test(paletteText()), "no Argus words on a Business search");
   } finally { await view.unmount(); }
@@ -147,7 +147,7 @@ test("screens and actions match the query without accents or case, and open wher
     await type(view.input(), "dirección");
     assert.deepEqual(rows("Acciones"), ["Copiar dirección de reenvíoAcción"]);
     await type(view.input(), "equipo");
-    assert.deepEqual(rows("Ir a"), ["Equipo y accesosPantalla"]);
+    assert.deepEqual(rows("Ir a"), ["AccesoPantalla"]);
     await act(async () => (group("Ir a")!.querySelector("button") as HTMLButtonElement).click());
     assert.deepEqual(view.opened, [{ kind: "business", tab: "equipo" }]);
     assert.ok(document.querySelector("input") === null, "opening a screen closes the search");
@@ -218,6 +218,16 @@ test("a search that led to a record comes back as a recent search, and one click
     await settle();
     assert.equal(view.input().value, "ferreteria");
     assert.ok(rows("Recibos").length > 0, "the filled query searches");
+  } finally { await view.unmount(); }
+});
+
+test("Acceso is offered only to someone who manages the Business", async () => {
+  const view = await mount(true, false);
+  try {
+    await view.openSearch();
+    assert.deepEqual(rows("Ir a"), ["InicioPantalla", "BandejaPantalla", "RegistrosPantalla", "NegocioPantalla", "RecepciónPantalla"]);
+    await type(view.input(), "equipo");
+    assert.equal(rows("Ir a").includes("AccesoPantalla"), false, "typing its words does not find it either");
   } finally { await view.unmount(); }
 });
 

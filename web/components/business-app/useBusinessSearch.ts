@@ -39,6 +39,7 @@ export function useBusinessSearch({
   listScope = null,
   adaptive = false,
   emailAvailable = false,
+  canManage = false,
 }: {
   source: BusinessDataSource;
   accounts: readonly BusinessAccount[];
@@ -55,6 +56,8 @@ export function useBusinessSearch({
   listScope?: { list: SearchableList; apply?: (query: string) => void } | null;
   adaptive?: boolean;
   emailAvailable?: boolean;
+  /** The server's manage permission: Negocio shows Acceso to nobody else, so neither does the search. */
+  canManage?: boolean;
 }): WorkspaceSearch {
   const { t, i18n } = useTranslation();
   const forwardAddress = useSourceForwardAddress(canAdd && emailAvailable ? source : null);
@@ -88,7 +91,7 @@ export function useBusinessSearch({
           go("inbox", Inbox, t("business.nav.inbox", "Inbox"), { kind: "inbox" }),
           go("transactions", ReceiptText, t("business.nav.transactions", "Transactions"), { kind: "transactions" }),
           go("business", Building2, t("business.nav.business", "Business"), { kind: "business" }, t("business.search.keywords_business", "settings details tax")),
-          go("team", Users, t("business.search.go_team", "Team and access"), { kind: "business", tab: "equipo" }, t("business.search.keywords_team", "accountant people")),
+          ...(canManage ? [go("team", Users, t("business.settings.tab_equipo"), { kind: "business", tab: "equipo" }, t("business.search.keywords_team", "accountant people"))] : []),
           ...(emailAvailable ? [go("correo", Mail, t("business.settings.tab_correo", "Receipt email"), { kind: "business", tab: "correo" }, t("business.search.keywords_correo", "emails history forwarding"))] : []),
         ],
       },
@@ -167,5 +170,5 @@ export function useBusinessSearch({
         ];
       },
     };
-  }, [emailAvailable, accounts, actions.create, adaptive, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, source, t]);
+  }, [emailAvailable, canManage, accounts, actions.create, adaptive, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, source, t]);
 }

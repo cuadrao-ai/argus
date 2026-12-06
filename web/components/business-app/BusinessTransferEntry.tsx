@@ -93,8 +93,8 @@ function BusinessTransfer({ transferId, startSpaceId }: Target) {
       // The recipient stays where they were until they accept.
       if (transfer.role === "owner" || transfer.status === "accepted") enter(transfer.space_id, transfer.grant_id);
     }
-    // The owner's start opens over Negocio, where its card is.
-    if (startSpaceId && (next.kind === "request" || next.kind === "transfer")) openPanel({ kind: "business", tab: "datos" });
+    // The owner's start opens over Negocio's Propiedad, where its button is.
+    if (startSpaceId && (next.kind === "request" || next.kind === "transfer")) openPanel({ kind: "business", tab: "propiedad" });
     setEntry(next);
   });
 

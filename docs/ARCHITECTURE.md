@@ -925,6 +925,72 @@ fiscal field its one name, which Datos fiscales and Historial both read.
 rules for them. A sample write keeps what was sent and moves no linked,
 calculated or standing value. A test that needs one sets the field.
 
+### Negocio
+
+Negocio is the settings page of the selected Business. What the person sees
+lives in
+[the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#negocio).
+Request and response shapes are in `docs/API_CONTRACT.md`.
+
+**The server owns every fact, rule and limit.** The web holds no format rule,
+no role table and no setup status. `BusinessSettingsPanel.tsx` in
+`web/components/business-app/` draws the tabs from the person's `permissions`
+for the Business: Acceso needs `manage` and Propiedad needs `assign_owner`.
+
+**Each tab reads only its own facts, when it opens.** A tab that is not shown
+sends no request. Reads that do not need each other go out together.
+
+| Tab | Read | Owner on the server |
+| --- | --- | --- |
+| Perfil | `GET /business/spaces/{space_id}/profile`: details, country, image and the province directory | `src/argus/api/business_workspace.py`, `BusinessDetails` in `src/argus/domain/business/workspace.py` |
+| Perfil | `GET /business/fiscal-profile`: name, tax id with its kind, Razón social, `can_edit` | `src/argus/api/routers/business_fiscal.py`, `src/argus/domain/business/fiscal_profile.py` |
+| Recepción | None. `receipt_reading` and `receiving_channels` arrive with the workspace. Email reads its address and senders only while `receiving_channels.email.available`. | `src/argus/api/routers/business.py` |
+| Acceso | `GET /business/access`: people and pending invitations | `src/argus/api/routers/business.py`, `src/argus/domain/business/roles.py` |
+| Propiedad | `GET /business/owned-spaces` | `src/argus/api/routers/business_lifecycle.py` |
+
+The RNC's own step asks two more things while the person types.
+`POST /business/fiscal-profile/registry` runs only for a whole number, 9 or 11
+digits, and answers with the kind and the registry's name.
+`POST /business/profile-details/check` asks the save rules about one typed
+detail when its field is left.
+
+**Two writes hold Perfil.** Each answers with the saved state, and the web
+keeps that answer. Neither is followed by a read.
+
+- `PATCH /business/fiscal-profile` saves the name and the tax id. The server
+  names the kind from the number's length (`filer_tax_id` in
+  `src/argus/domain/business/fiscal_identity.py`). `PUT /business/fiscal-profile/legal-name`
+  then confirms the Razón social for that number.
+- `PATCH /business/spaces/{space_id}/profile` saves the details. A row sends
+  the one field it changed with `expected_revision`. A 409 reads the profile
+  again and the row says so.
+
+**Shared numbers have one file each.** `shared/cuadrao_shared/filer_tax_id.json`
+holds how many digits an RNC and a cédula have.
+`shared/cuadrao_shared/business_details_limits.json` holds the longest each
+detail may be. The server validates with them and the web sizes its fields
+with them.
+
+**The cache.** Perfil and Acceso keep their answers in the
+[web data cache](#web-data-cache) (`useBusinessCache`). A tab opened before
+draws what it kept in the same turn and asks again behind it. Every save puts
+the server's answer into the cache. A name, tax id or image save also ends in
+the workspace's `reload`, so the switcher and the setup guide read the
+Business again. A details save does not: no workspace read shows a detail.
+
+**Jumps from other screens.** The panel state is
+`{ kind: "business", tab?, focus? }` in `BusinessWorkspace.tsx`. `focus` is
+`rnc`, `reading` or `invite`. It names the control another screen sends the
+person to, and it is never part of the address. `HomeSetup.tsx` maps each setup
+step to its tab and focus. The settings panel passes a counter to that row
+(`flash` on `DossierRow`), which washes the row and focuses its first control.
+A focus on a tab the person does not have lands on Perfil with nothing washed.
+
+**Rows.** Perfil and Recepción draw `DossierRow` and `DossierPickRow` with
+`look="settings"` from `dossier/DossierParts.tsx`, the same row the record
+dossier uses. `foundation/SettingsLayout.tsx` holds the frame every tab shares
+and the read-only line.
+
 ### WhatsApp intake
 
 WhatsApp is a way in for documents, not a conversation. A person links one

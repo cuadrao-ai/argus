@@ -475,13 +475,13 @@ test("dismissing send results refreshes the open Acceso list, whichever door ope
  const page=await render(close=><BusinessContext.Provider value={context}><Access/><Form onClose={close}/></BusinessContext.Provider>);
  try{
   await page.settle(()=>page.host.textContent?.includes("miembro@example.test")===true);
-  expect(page.host.querySelector("details") === null).toBe(true);
+  expect(page.host.querySelector('[data-testid="business-access-pending"]') === null).toBe(true);
   await page.typeEmail(0,"nueva@example.test");await page.submit();
   expect(document.body.textContent).toContain(copy.batch_sent_pending);
-  expect(page.host.querySelector("details") === null).toBe(true);
+  expect(page.host.querySelector('[data-testid="business-access-pending"]') === null).toBe(true);
   await page.click(page.button(copy.batch_done));
-  await page.settle(()=>page.host.querySelector("details")!==null);
-  expect(page.host.querySelector("details")?.textContent).toContain("nueva@example.test");
+  await page.settle(()=>page.host.querySelector('[data-testid="business-access-pending"]')!==null);
+  expect(page.host.querySelector('[data-testid="business-access-pending"]')?.textContent).toContain("nueva@example.test");
  }finally{await page.unmount();}
 });
 

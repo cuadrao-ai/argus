@@ -354,7 +354,7 @@ export default function WhatsAppLinkModal({ heldFiles = false, ...frame }: Frame
       if (!business) return;
       event.preventDefault();
       frame.onClose();
-      business.openPanel({ kind: "business", tab: "datos" });
+      business.openPanel({ kind: "business", tab: "datos", focus: "rnc" });
     }}>{t("business.switcher.settings")}</a>;
   } else if (status && problem !== "unavailable") {
     body = <Intro blocked={false} disclosure={status.disclosure} />;
