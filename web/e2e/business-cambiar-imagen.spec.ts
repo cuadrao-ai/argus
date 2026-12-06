@@ -84,12 +84,12 @@ async function save(editor: Locator, draftOnly = false) {
 }
 
 async function reopenEditor(page: Page) {
-  await page.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cerrar", exact: true }).click();
   return openEditor(page);
 }
 
 for (const theme of ["light", "dark"] as const) {
-  for (const width of [1440, 390]) {
+  for (const width of [1280, 390]) {
     const phone = width < 720;
     test.describe(`Cambiar imagen ${width}px ${theme}`, () => {
       test.use({ viewport: { width, height: 844 }, hasTouch: phone, isMobile: phone });
@@ -100,6 +100,18 @@ for (const theme of ["light", "dark"] as const) {
 
         await expect(tiles(editor)).toHaveCount(5);
         expect(await rowsOf(editor)).toBe(1);
+        await expect(page.getByTestId("side-drawer")).toHaveCount(0);
+        const container = phone ? page.locator('[role="dialog"][data-snap="fit"]') : page.getByTestId("business-image-dialog");
+        await expect(container.getByTestId("identity-editor")).toBeVisible();
+        await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+        const box = (await container.boundingBox())!;
+        if (!phone) expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+        const preview = (await editor.getByTestId("identity-preview").boundingBox())!;
+        expect(Math.round(preview.width)).toBe(160);
+        for (const part of [editor.getByTestId("identity-preview"), ...await tiles(editor).all()]) {
+          const edge = (await part.boundingBox())!;
+          expect(edge.x >= box.x && edge.x + edge.width <= box.x + box.width, "the preview and every tile sit inside the dialog").toBe(true);
+        }
         await expect(editor).not.toContainText("10 MB");
         await expect(editor.getByRole("button", { name: "Volver", exact: true })).toHaveCount(0);
         const border = await page.evaluate(() => {

@@ -350,9 +350,13 @@ def test_feedback_still_takes_deletion_requests_while_the_command_is_off() -> No
     """Marcus S4: with the flag off the route is 404 and the web files the old
     support ticket instead (tests/test_alpha_api_supabase.py covers the
     enrichment)."""
-    from argus.api.schemas import FeedbackRequest
+    from argus.api.feedback_context import FeedbackRequest
+    from pydantic import TypeAdapter
 
-    assert FeedbackRequest(type="account_deletion_request", message="delete me")
+    request = TypeAdapter(FeedbackRequest).validate_python(
+        {"type": "account_deletion_request", "message": "delete me"}
+    )
+    assert request.type == "account_deletion_request"
 
 
 def test_another_request_holding_the_run_is_in_progress(enabled) -> None:  # noqa: ANN001

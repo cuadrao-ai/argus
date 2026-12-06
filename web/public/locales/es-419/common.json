@@ -70,7 +70,6 @@
     "details": "Detalles",
     "rating_placeholder": "Cuéntanos más sobre tu experiencia...",
     "details_placeholder": "¿Qué tienes en mente?",
-    "include_conversation_context": "Incluir el contexto aprobado de esta conversación",
     "rating_positive_prompt": "¿Qué salió bien?",
     "rating_negative_prompt": "¿Qué salió mal?",
     "subheading": {
@@ -95,8 +94,8 @@
       "message_steps": "Pasos para reproducirlo"
     },
     "error": "Error al enviar comentarios. Inténtalo de nuevo.",
+    "error_too_many_requests": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
     "footer_note": "No se adjunta la conversación ni información de contacto.",
-    "footer_note_conversation": "Se incluirán identificadores aprobados de la conversación. No se adjunta la transcripción.",
     "tags": {
       "positive": {
         "accurate": "Preciso y completo",
