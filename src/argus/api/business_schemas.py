@@ -40,6 +40,7 @@ from argus.domain.business.receipts import Attention
 from argus.domain.business.reporting_query import Purchase606
 from argus.domain.business.roles import BusinessRole, Permission
 from argus.domain.business.search import SearchKind
+from argus.domain.business.search_index import IndexKind
 from argus.domain.business.sent_by import SentBy
 from argus.domain.business.space_name import GivenName
 from argus.domain.business.spaces import MAX_NAME_LENGTH
@@ -662,6 +663,51 @@ class BusinessSearch(_Wire):
     email_deliveries: list[EmailDeliveryHit]
     email_senders: list[EmailSenderHit]
     next_cursors: SearchCursors
+
+
+class SearchHighlight(_Wire):
+    """Character offsets into the note as written: ``end`` is exclusive."""
+
+    start: int
+    end: int
+
+
+class NoteSnippet(_Wire):
+    """The record's note, as written, and where the query's words are in it."""
+
+    text: str
+    highlights: list[SearchHighlight]
+
+
+class SearchRow(_Wire):
+    """One record a group shows, with what its row draws and the ids that
+    open it. ``label`` is the Bandeja label, on a document only."""
+
+    id: str
+    kind: IndexKind
+    title: str | None
+    label: BandejaLabel | None
+    amount: str | None
+    currency: str | None
+    date: date | None
+    received_at: datetime | None
+    dgii_606: Purchase606 | None
+    note_snippet: NoteSnippet | None
+    receipt_id: str | None
+    draft_id: str | None
+    expense_id: str | None
+
+
+class SearchGroup(_Wire):
+    kind: IndexKind
+    total: int
+    rows: list[SearchRow]
+
+
+class BusinessSearchGroups(_Wire):
+    """Each kind with a match, in a fixed order: its total and first rows."""
+
+    groups: list[SearchGroup]
 
 
 def _searchable(value: str) -> str:

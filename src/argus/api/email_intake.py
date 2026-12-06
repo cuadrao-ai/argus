@@ -270,9 +270,7 @@ async def stop_email_intake(app) -> None:  # noqa: ANN001
     configure_email_intake(None)
 
 
-def _readable_sender(
-    runtime: EmailHistory, scope: BusinessScope
-) -> dict[str, str] | None:
+def readable_sender(runtime: EmailHistory, scope: BusinessScope) -> dict[str, str] | None:
     """Who reads which delivery, as the store's own filter. A person who
     manages the Business reads every one; anyone else reads only the mail sent
     from their own account address, and nothing when they have none."""
@@ -288,7 +286,7 @@ def readable_deliveries(
 ) -> list[EmailDelivery]:
     """The newest deliveries this person may read, at most ``limit`` of them."""
 
-    readable = _readable_sender(runtime, scope)
+    readable = readable_sender(runtime, scope)
     if readable is None:
         return []
     return runtime.store.list(scope.owner.space_id, limit=limit, **readable)
@@ -299,7 +297,7 @@ def readable_delivery(
 ) -> EmailDelivery | None:
     """One delivery of this Business, or none when this person may not read it."""
 
-    readable = _readable_sender(runtime, scope)
+    readable = readable_sender(runtime, scope)
     if readable is None:
         return None
     return runtime.store.get(delivery_id, scope.owner.space_id, **readable)

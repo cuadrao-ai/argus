@@ -234,10 +234,10 @@ def test_a_grouped_email_original_is_context_not_a_second_receipt(
         user_id=alice.scope().person_id, connection_id=original_id
     )
     # The original is the email, never a receipt hit; its delivery is the hit while receiving is on.
-    assert alice.get("/search", q="forwarded").json()["receipts"] == []
-    assert alice.get("/search", q="Factura 0041").json()["email_deliveries"] == []
+    assert alice.get("/search", q="forwarded", limit="5").json()["receipts"] == []
+    assert alice.get("/search", q="Factura 0041", limit="5").json()["email_deliveries"] == []
     monkeypatch.setattr(runtime_module, "webhook_enabled", lambda: True)
-    found = alice.get("/search", q="Factura 0041").json()
+    found = alice.get("/search", q="Factura 0041", limit="5").json()
     assert [item["id"] for item in found["email_deliveries"]] == [delivery.id]
     assert found["receipts"] == []
     monkeypatch.setattr(runtime_module, "webhook_enabled", lambda: False)

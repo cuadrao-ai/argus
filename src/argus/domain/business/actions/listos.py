@@ -253,7 +253,7 @@ def linked_standings(
         return {}
     return draft_standings(
         tx,
-        (event for event in tx.imports.events(("open",)) if event.id in wanted),
+        tx.imports.events_of(("open",), sorted(wanted), []),
         live_siblings=True,
         arrivals={
             row["id"]: row["arrival"]

@@ -11338,7 +11338,47 @@ accept path recorded.
   broken-link button sends the restore command for that source. Unlinking it
   again gives the row a new deadline. Historial records “Archivo quitado”.
 
-- GET `/api/v1/business/search?q&limit&kind&cursor` returns
+- GET `/api/v1/business/search?q` returns `{groups: SearchGroup[]}` from the
+  Business search index (`public.business_search_index`, `docs/DATA_MODEL.md`).
+  `q` is 1 to 512 characters. `business_search.parse` decides what `q` means
+  (its words, its digits and its amount), and the SQL fold
+  `argus_private.business_search_fold` decides what matches. A word under three
+  letters matches nothing. Search covers only the Business in the request, by
+  the same access check as every Business read.
+  - A group is `{kind, total, rows}`, one for each kind with a match, in this
+    order: `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries`,
+    `email_senders`. `total` counts every match of the kind. `rows` holds the
+    first 5, newest first by date, then by arrival. A document whose record
+    (expense or venta) is also a match is left out, because the record opens it.
+    The web names each group and badge (`documents` is «Documentos»).
+  - Email deliveries are found only while email receiving is on, and only those
+    the member may read (a member who manages reads all of them; anyone else
+    reads only the mail sent from their own account address). Sender rules are
+    found only by a member who holds `manage`.
+  - A row is `{id, kind, title, label, amount, currency, date, received_at,
+    dgii_606, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
+    `amount` (a decimal string, a record's always positive), `currency`, `date`
+    (the day it happened), `received_at` (documents and email deliveries) and
+    the ids that open it. The rest is read at answer time for the rows shown
+    only, from each fact's owner: `title` through `record_title` for an expense,
+    a venta or a document (an expense no draft recorded takes the note it was
+    entered with), the stored name for an account, an email (its subject) and a
+    sender rule; `label` is the Bandeja label of a document, as the Bandeja
+    shows it now, so a label that moves with the clock (a read in progress)
+    moves here too; `dgii_606` is the value the Registros row of the approved
+    record carries (an expense, a venta, or a document's `expense_id`), null for
+    anything else. The number of reads never grows with the number of matches.
+  - `note_snippet` is null unless the words matched the record's current note
+    (`resolution.current_note`). Then it is `{text, highlights: [{start,
+    end}]}`: `text` is the whole note as written (500 characters at most) and
+    each highlight gives character offsets into it (Unicode code points, `end`
+    exclusive), so an accent, a ñ or a decomposed letter never moves an offset.
+    The words a person typed to start a document are never searched.
+  - There are no cursors and no paging. A Business without the Postgres record
+    store has no index and answers `{groups: []}`.
+- GET `/api/v1/business/search?q&limit&kind&cursor`, asked with `limit`, `kind`
+  or `cursor`, still answers with the lists the web reads until it moves to
+  groups (#2744). It returns
   `{expenses: ExpenseHit[], ventas: ExpenseHit[], receipts: ReceiptHit[],
   accounts: BusinessAccount[], email_deliveries: EmailDeliveryHit[],
   email_senders: EmailSenderHit[], next_cursors}`. `ExpenseHit` is a

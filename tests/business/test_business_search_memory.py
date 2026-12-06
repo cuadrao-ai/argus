@@ -74,7 +74,7 @@ def test_a_recent_query_is_bounded(alice: Owner) -> None:  # noqa: F811
 
 
 def ranked(owner: Owner, **params: str) -> list[str]:
-    found = owner.get("/search", q="gasolina", **params)
+    found = owner.get("/search", q="gasolina", **{"limit": "5", **params})
     assert found.status_code == 200, found.text
     return [item["id"] for item in found.json()["expenses"]]
 

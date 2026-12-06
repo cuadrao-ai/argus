@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import threading
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
@@ -133,7 +134,11 @@ class ConnectionRepository(Protocol):
         storage liveness). A request path reads through ``get``."""
         ...
 
-    def list(self, *, user_id: str, scope: OwnerScope) -> list[SourceConnection]: ...
+    def list(
+        self, *, user_id: str, scope: OwnerScope, ids: Sequence[str] | None = None
+    ) -> list[SourceConnection]:
+        """Every connection in ``scope``, or only those named by ``ids``."""
+        ...
 
     def find_live(
         self, *, source: SourceKind, external_ref: str
@@ -279,9 +284,13 @@ class InMemoryConnectionRepository:
             raise ConnectionNotFound()
         return row
 
-    def list(self, *, user_id: str, scope: OwnerScope) -> list[SourceConnection]:
+    def list(
+        self, *, user_id: str, scope: OwnerScope, ids: Sequence[str] | None = None
+    ) -> list[SourceConnection]:
         rows = [
-            r for r in self._rows.values() if r.user_id == user_id and r.scope == scope
+            r
+            for r in self._rows.values()
+            if r.user_id == user_id and r.scope == scope and (ids is None or r.id in ids)
         ]
         return sorted(rows, key=lambda r: (r.created_at, r.id))
 
