@@ -80,3 +80,14 @@ test("a new browser session keeps no one's previews, also one whose download end
   await late;
   assert.equal(page.keptReceiptPreview("late"), undefined);
 });
+
+// The module the app shares, which setup.ts resets. Runs twice so that, in
+// either order, one run is the test after a download that never ended.
+test.each(["one", "another"])("%s test starts with no receipt preview kept, not even one still downloading", async () => {
+  const { loadReceiptPreview } = await import("@/lib/receipt-preview-cache");
+  let asked = 0;
+  const never = () => { asked += 1; return new Promise<Blob>(() => undefined); };
+  void loadReceiptPreview("left-running", never);
+  void loadReceiptPreview("left-running", never);
+  assert.equal(asked, 1, "the first ask downloads, the second joins it, and no earlier test's download answers");
+});
