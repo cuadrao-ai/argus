@@ -131,14 +131,20 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const saveLegalName = useMemo(() => live && sourceLegalName ? (input: Parameters<typeof sourceLegalName>[0], key: string) => fiscalWrite(() => sourceLegalName(input, key)) : undefined, [live, sourceLegalName, fiscalWrite]);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  // One row save is on its way at a time. Until it answers no other row opens and nothing else saves,
-  // so its answer closes its own row and no two saves name one revision.
+  // One row save is on its way at a time, so no two saves name one revision. A row or the RNC step asked for meanwhile
+  // waits in `asked` and opens when the save lands. A save that fails keeps its own row open, and the wait is dropped.
   const saving = useRef(false);
+  const asked = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState(false);
   const alone = useCallback(async <T,>(run: () => Promise<T>): Promise<T> => {
     saving.current = true; setBusy(true);
-    try { return await run(); }
-    finally { saving.current = false; if (mounted.current) setBusy(false); }
+    let landed = false;
+    try { const value = await run(); landed = true; return value; }
+    finally {
+      const open = asked.current;
+      saving.current = false; asked.current = null;
+      if (mounted.current) { setBusy(false); if (landed) open?.(); }
+    }
   }, []);
   const saveDetails: DetailsSaver = useCallback(changed => alone(async () => {
     if (live) return (await server.save({ details: changed })).details;
@@ -151,7 +157,13 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
   const [image, setImage] = useState(false);
-  const row: OpenRow = useMemo(() => ({ key: openKey, busy, open: key => { if (key !== null && saving.current) return; onDirtyChange(false); setOpenKey(key); }, onDirtyChange }), [openKey, busy, onDirtyChange]);
+  const row: OpenRow = useMemo(() => {
+    const open = (key: string) => { onDirtyChange(false); setOpenKey(key); };
+    return { key: openKey, busy, onDirtyChange,
+      open: key => { if (saving.current) asked.current = () => open(key); else open(key); },
+      // Only its own row: a save that lands after another row opened leaves that row alone.
+      close: key => setOpenKey(current => current === key ? null : current) };
+  }, [openKey, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   // Lost access leaves nothing open and nothing to discard.
   useEffect(() => { if (server.refused) { setOpenKey(null); setSheet(false); setImage(false); onDirtyChange(false); } }, [server.refused, onDirtyChange]);
@@ -168,13 +180,14 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const savedName = profile?.name ?? "";
   const nameDirty = nameOpen && nameDraft.trim() !== savedName;
   useEffect(() => { if (nameOpen) onDirtyChange(nameDirty); }, [nameOpen, nameDirty, onDirtyChange]);
+  const closeName = () => { onDirtyChange(false); row.close("name"); };
   const saveName = async () => {
     if (!profile || saving.current || !nameDraft.trim()) return;
-    if (!nameDirty) { row.open(null); return; }
+    if (!nameDirty) { closeName(); return; }
     setNameSaving(true); setNameFailed(false);
     try {
       await alone(() => saveFiscal({ name: nameDraft.trim(), previous_name: profile.name, tax_id: profile.tax_id, previous_tax_id: profile.tax_id }, randomId()));
-      if (mounted.current) row.open(null);
+      if (mounted.current) closeName();
     } catch { if (mounted.current) setNameFailed(true); }
     finally { if (mounted.current) setNameSaving(false); }
   };
@@ -193,12 +206,13 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     open: nameOpen, saving: nameSaving, locked: false, disabled: nameNeeded || busy,
     onOpen: () => { setNameDraft(savedName); setNameFailed(false); row.open("name"); },
     onSave: () => void saveName(),
-    onCancel: () => { setNameFailed(false); row.open(null); },
+    onCancel: () => { setNameFailed(false); closeName(); },
     editor: <label><input name="business-name" aria-label={t("business.dgii.business_name")} aria-invalid={nameNeeded || undefined} autoComplete="organization" placeholder={t("workspace_setup_preview.business_name_example")} maxLength={NAME_LIMIT} value={nameDraft} disabled={nameSaving} onChange={event => { setNameDraft(event.target.value); setNameFailed(false); }} /></label>,
   } : undefined;
   const nameBelow = !nameOpen ? null : nameNeeded ? <p>{t("business.settings.profile_name_needed_placeholder")}</p> : nameFailed ? <p role="alert" className="text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.settings.profile_details_failed")} <button type="button" className="font-medium underline underline-offset-4" onClick={() => void saveName()}>{t("common.retry")}</button></p> : null;
   const taxIdLabel = taxId ? t(`business.dgii.tax_id_${taxId.type}`) : t("business.dgii.tax_id_label");
-  const openSheet = () => { if (saving.current) return; row.open(null); setSheet(true); };
+  const showSheet = () => { onDirtyChange(false); setOpenKey(null); setSheet(true); };
+  const openSheet = () => { if (saving.current) asked.current = showSheet; else showSheet(); };
   const sheetSaved = ({ retyped }: TaxIdSaved) => {
     setSheet(false); onDirtyChange(false);
     showToast({ kind: "success", text: [t("business.settings.profile_details_saved"), retyped > 0 ? t("business.settings.profile_drafts_retyped", { count: retyped }) : ""].filter(Boolean).join(" ") });

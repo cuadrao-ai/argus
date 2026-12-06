@@ -40,7 +40,7 @@ async function mount({locale="es-419",refusals,forms={},saved={},held=false,loca
   const [details,setDetails]=useState(()=>normalizeBusinessProvidedDetails(saved));
   setSaved=setDetails;
   return <ul><BusinessProfileDetails group={group} saved={details} canEdit country={country} location={location} onCheck={check}
-   row={{key:open,open:setOpen,onDirtyChange:()=>{}}}
+   row={{key:open,busy:false,open:setOpen,close:key=>setOpen(current=>current===key?null:current),onDirtyChange:()=>{}}}
    onSave={async changed=>{writes.push(changed);const next={...details,...changed};setDetails(next);return next;}}/></ul>;
  }
  await act(async()=>root.render(<I18nextProvider i18n={i18n}><Rows/></I18nextProvider>));

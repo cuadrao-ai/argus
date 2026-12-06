@@ -2098,8 +2098,9 @@ the control on the right. Rows follow the edit-in-place rule in
 - The pencil appears on hover and on keyboard focus. Touch screens always show
   it. Its name is "Editar · <label>".
 - One row is open at a time. Opening another row closes the open one.
-- One save is on its way at a time. Until it answers, no other row opens, no
-  pick saves and the RNC step stays shut. An open row keeps its text.
+- One save is on its way at a time. A row or the RNC step asked for meanwhile
+  opens when the save lands. A pick stays off until then, and an open row
+  keeps its text. A save that fails keeps its row open and drops the wait.
 - Guardar sends that one field. The row closes on the server's saved value and
   shows no toast. A phone number takes the server's saved form when the field
   is left.

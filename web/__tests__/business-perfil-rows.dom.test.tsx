@@ -352,27 +352,63 @@ test("the name row saves through the fiscal profile, and an emptied name cannot 
   }finally{await page.close();}
 });
 
-test.each([["address","profile-address","Calle Luna 20","name","business-name"],["name","business-name","La Palma Motors","address","profile-address"]] as const)("while the %s save is on its way no other row opens, no pick fires and the RNC step stays shut, so its answer closes only its own row",async(fact,field,text,other,otherField)=>{
+test.each([["address","profile-address","Calle Luna 20","name","business-name"],["name","business-name","La Palma Motors","address","profile-address"]] as const)("while the %s save is on its way nothing else opens and no pick fires; what was asked for last opens when the save lands",async(fact,field,text,other,otherField)=>{
   let answer=()=>{};
   const {writes}=server({...FILLED,hold:()=>new Promise<void>(resolve=>{answer=resolve;})});
   const page=await mount();
   const province=()=>page.row("province").querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]');
+  const step=()=>document.querySelector('[data-testid="business-tax-id-sheet"]');
   try{
     await page.open(fact);await page.type(field,text);
     await page.save(fact);
     expect(page.saveButton(fact)?.getAttribute("aria-busy")).toBe("true");
-    for(const [row,name] of [["email","profile-email"],[other,otherField]]){await page.click(page.pencil(row));expect(page.field(name)==null).toBe(true);}
     await page.click(page.host.querySelector<HTMLButtonElement>('[data-testid="business-tax-id-edit"]'));
-    expect(document.querySelector('[data-testid="business-tax-id-sheet"]')===null).toBe(true);
+    expect(step()===null).toBe(true);
+    for(const [row,name] of [["email","profile-email"],[other,otherField]]){await page.click(page.pencil(row));expect(page.field(name)==null).toBe(true);}
     expect(province()?.disabled).toBe(true);
     expect(page.field(field).value).toBe(text);expect(page.dirty.at(-1)).toBe(true);
     await act(async()=>{answer();});await flush();
     expect(page.value(fact)).toBe(text);
     expect(page.field(field)==null).toBe(true);
     expect(province()?.disabled).toBe(false);
-    await page.open("email");await page.type("profile-email","nuevo@example.test");
-    expect(page.field("profile-email").value).toBe("nuevo@example.test");expect(page.dirty.at(-1)).toBe(true);
+    // The last thing asked for was the other row. The RNC step and the Correo row asked earlier are not opened too.
+    expect(page.field(otherField)!=null).toBe(true);
+    expect(page.field("profile-email")==null).toBe(true);expect(step()===null).toBe(true);
+    expect(page.dirty.at(-1)).toBe(false);
+    await page.type(otherField,"Otro texto");
+    expect(page.field(otherField).value).toBe("Otro texto");expect(page.dirty.at(-1)).toBe(true);
     expect(writes().length).toBe(1);
+  }finally{await page.close();}
+});
+
+test("the RNC step asked for while a row saves opens when the save lands",async()=>{
+  let answer=()=>{};
+  server({...FILLED,hold:()=>new Promise<void>(resolve=>{answer=resolve;})});
+  const page=await mount();
+  try{
+    await page.open("address");await page.type("profile-address","Calle Luna 20");await page.save("address");
+    await page.click(page.host.querySelector<HTMLButtonElement>('[data-testid="business-tax-id-edit"]'));
+    expect(document.querySelector('[data-testid="business-tax-id-sheet"]')===null).toBe(true);
+    await act(async()=>{answer();});await flush();
+    expect(document.querySelector('[data-testid="business-tax-id-sheet"]')!==null).toBe(true);
+    expect(page.value("address")).toBe("Calle Luna 20");expect(page.host.querySelectorAll("input").length).toBe(0);
+  }finally{await page.close();}
+});
+
+test("a save that fails keeps its row open with its text, and what was asked for meanwhile does not open",async()=>{
+  let answer=()=>{};
+  server({...FILLED,hold:()=>new Promise<void>(resolve=>{answer=resolve;}),detailsReply:()=>Response.json({code:"internal_error"},{status:500})});
+  const page=await mount();
+  try{
+    await page.open("address");await page.type("profile-address","Calle Luna 20");await page.save("address");
+    await page.click(page.pencil("email"));
+    await act(async()=>{answer();});await flush();
+    expect(page.host.querySelector('[data-testid="profile-row-error-address"]')!==null).toBe(true);
+    expect(page.field("profile-address").value).toBe("Calle Luna 20");expect(page.dirty.at(-1)).toBe(true);
+    expect(page.field("profile-email")==null).toBe(true);
+    // The wait is gone, not held for the retry.
+    await page.cancel("address");
+    expect(page.host.querySelectorAll("input").length).toBe(0);
   }finally{await page.close();}
 });
 

@@ -11,8 +11,9 @@ import type {BusinessProvidedDetails,ProvidedDetailField} from "./businessProfil
 type DetailsChecker = (typed:Partial<BusinessProvidedDetails>,signal:AbortSignal)=>Promise<DetailsCheck>;
 /** Saves the named fields and answers with every saved detail, in the server's form. */
 export type DetailsSaver = (changed:Partial<BusinessProvidedDetails>)=>Promise<BusinessProvidedDetails>;
-/** The one row that is open on the page, and the way to open another or close it. `busy` is a save on its way: until it answers no row opens and nothing else saves. */
-export type OpenRow = {key:string|null;busy:boolean;open:(key:string|null)=>void;onDirtyChange:(dirty:boolean)=>void};
+/** The one row that is open on the page. `open` asks for a row and `close` shuts that row, and only if it is still the open one.
+ * `busy` is a save on its way: nothing else saves, and a row asked for meanwhile opens when the save lands. */
+export type OpenRow = {key:string|null;busy:boolean;open:(key:string)=>void;close:(key:string)=>void;onDirtyChange:(dirty:boolean)=>void};
 
 const errorCopy: Record<string,string> = {invalid_business_location:"profile_review_province",invalid_business_email:"profile_error_email",invalid_business_website:"profile_error_website",invalid_business_phone_empty:"profile_error_phone_empty",invalid_business_phone_length:"profile_error_phone_length",invalid_business_phone_format:"profile_error_phone_format",invalid_business_phone_region:"profile_error_phone_region",string_too_long:"profile_error_length"};
 const inputKind: Partial<Record<ProvidedDetailField,{type:string;autoComplete:string;plain?:boolean}>> = {
@@ -44,7 +45,7 @@ function TextRow({field,label,placeholder,saved,canEdit,row,onSave,onCheck}:{fie
   const dirty = open && draft.trim() !== saved;
   useEffect(()=>{if(open)onDirtyChange(dirty);},[open,dirty,onDirtyChange]);
   const start = () => {asking.current?.abort();setDraft(saved);setFailure(null);row.open(field);};
-  const close = () => {asking.current?.abort();setFailure(null);onDirtyChange(false);row.open(null);};
+  const close = () => {asking.current?.abort();setFailure(null);onDirtyChange(false);row.close(field);};
   // A left field shows the server's answer for the text in it.
   const check = () => {
     if(!onCheck || draft.trim() === saved)return;
