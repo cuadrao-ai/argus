@@ -1,18 +1,47 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from uuid import UUID
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from loguru import logger
 
 from argus.api import state as api_state
 from argus.api.account_access import account_context
+from argus.api.business import grant_not_live_problem
+from argus.api.business_spaces import business_access
 from argus.api.dependencies import current_user, problem
-from argus.api.feedback_context import sanitize_feedback_context
+from argus.api.feedback_context import (
+    AccountDeletionFeedback,
+    FeedbackRequest,
+    SearchFeedback,
+)
 from argus.api.feedback_notification import notify_feedback_submitted
-from argus.api.schemas import FeedbackRequest, SuccessResponse, User
+from argus.api.schemas import SuccessResponse, User
 from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import QuotaExceededError
 
 router = APIRouter(prefix="/api/v1", tags=["feedback"])
+
+
+@dataclass(frozen=True)
+class Allowance:
+    resource: str
+    limits: tuple[tuple[str, int], ...]
+
+
+FEEDBACK_ALLOWANCE = Allowance("feedback", (("day", 20), ("hour", 5)))
+# Its own counter, so sending feedback can never block a deletion request.
+ACCOUNT_DELETION_ALLOWANCE = Allowance(
+    "account_deletion_requests", (("day", 50), ("hour", 20))
+)
+
+
+def _require_member(request: Request, user_id: str, business_id: UUID) -> None:
+    access = business_access()
+    spaces = access.spaces_for(user_id) if access is not None else ()
+    if all(space.space_id != str(business_id) for space in spaces):
+        raise grant_not_live_problem(request)
 
 
 @router.post("/feedback", response_model=SuccessResponse)
@@ -23,14 +52,17 @@ def feedback(
     user: User = Depends(current_user),  # noqa: B008
 ) -> SuccessResponse:
     account = account_context(request)
-    context = sanitize_feedback_context(payload.context)
-    if payload.type == "account_deletion_request":
-        # The support-ticket fallback while the in-app command is off
-        # (CUADRAO_ACCOUNT_DELETION_ENABLED): the web sends this when
-        # POST /account/delete answers 404.
+    if isinstance(payload, SearchFeedback):
+        _require_member(request, user.id, payload.context.business_id)
+    context = payload.context.model_dump(mode="json", exclude_none=True)
+    allowance = FEEDBACK_ALLOWANCE
+    if isinstance(payload, AccountDeletionFeedback):
+        # The web sends this when POST /account/delete answers 404
+        # (CUADRAO_ACCOUNT_DELETION_ENABLED is off).
+        allowance = ACCOUNT_DELETION_ALLOWANCE
         context.update(
             {
-                "source": str(context.get("source") or "profile_modal"),
+                "source": context.get("source") or "profile_modal",
                 "account_email": user.email,
                 "profile_language": user.language,
                 "request_user_id": user.id,
@@ -42,8 +74,8 @@ def feedback(
         try:
             api_state.supabase_gateway.check_and_increment_usage_limits(
                 user_id=user.id,
-                resource="feedback",
-                limits=[("day", 50), ("hour", 20)],
+                resource=allowance.resource,
+                limits=list(allowance.limits),
             )
         except QuotaExceededError as exc:
             raise problem(

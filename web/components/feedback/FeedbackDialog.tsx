@@ -24,7 +24,6 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { postFeedback } from "@/lib/argus-api";
-import { feedbackContextForSubmission } from "@/lib/feedback-context";
 
 type FeedbackType = "bug" | "feature" | "general" | "rating";
 
@@ -64,12 +63,10 @@ export default function FeedbackDialog({
   const [steps, setSteps] = useState("");
   const [expected, setExpected] = useState("");
   const [actual, setActual] = useState("");
-  const [includeConversationContext, setIncludeConversationContext] =
-    useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; retry: boolean } | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   /* Only for the types that open straight into writing. A rating opens on the
      stars, where taking focus to the notes field would skip the actual ask. */
@@ -84,7 +81,6 @@ export default function FeedbackDialog({
     setSteps("");
     setExpected("");
     setActual("");
-    setIncludeConversationContext(false);
     setSelectedTags([]);
     setIsSubmitting(false);
     setIsSuccess(false);
@@ -109,8 +105,6 @@ export default function FeedbackDialog({
 
   const isRating = type === "rating";
   const isBug = type === "bug";
-  const hasConversationContext =
-    typeof context?.conversation_id === "string" && context.conversation_id.length > 0;
 
   const typeOptions: FeedbackTypeOption[] = [
     {
@@ -188,11 +182,7 @@ export default function FeedbackDialog({
         message:
           finalMessage ||
           (isRating ? t("feedback.rating_message_fallback", "{{rating}} rating with tags", { rating }) : ""),
-        context: feedbackContextForSubmission(context, {
-          includeConversationContext,
-          rating,
-          tags: selectedTags,
-        }),
+        context: { ...context, ...(rating ? { rating } : {}), tags: selectedTags },
       });
       // Business shows the one toast presenter; the older chat surface has none, so it confirms in the panel.
       if (isBusiness) {
@@ -202,8 +192,13 @@ export default function FeedbackDialog({
       }
       setIsSuccess(true);
       setTimeout(() => onClose(), 2000);
-    } catch {
-      setError(t("feedback.error", "We could not submit that yet. Please try again."));
+    } catch (err) {
+      // A refused send answers the same until the limit resets, so it offers no Retry.
+      setError(
+        (err as { status?: number }).status === 429
+          ? { text: t("feedback.error_too_many_requests", "Too many attempts. Wait a moment and try again."), retry: false }
+          : { text: t("feedback.error", "We could not submit that yet. Please try again."), retry: true },
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -448,63 +443,40 @@ export default function FeedbackDialog({
                 </div>
               )}
 
-              {hasConversationContext && (
-                <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                  <input
-                    id="include-conversation-context"
-                    type="checkbox"
-                    checked={includeConversationContext}
-                    onChange={(event) =>
-                      setIncludeConversationContext(event.target.checked)
-                    }
-                    className="h-5 w-5 shrink-0 accent-[var(--cuadrao-green)]"
-                  />
-                  <span className="select-none text-[15px] leading-snug text-[#172b26] dark:text-white">
-                    {t(
-                      "feedback.include_conversation_context",
-                      "Include approved context from this conversation",
-                    )}
-                  </span>
-                </label>
-              )}
-
               {error && (
                 <div role="alert" className="rounded-item bg-[#f6dfe0] px-4 py-3 dark:bg-[#ec9aa0]/10">
                   <p className={`flex items-start gap-2 ${fieldErrorClass}`}>
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    {error}
+                    {error.text}
                   </p>
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => formRef.current?.requestSubmit()}
-                    className={`${quietButtonClass} ml-6`}
-                  >
-                    {t("common.retry", "Retry")}
-                  </button>
+                  {error.retry ? (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => formRef.current?.requestSubmit()}
+                      className={`${quietButtonClass} ml-6`}
+                    >
+                      {t("common.retry", "Retry")}
+                    </button>
+                  ) : null}
                 </div>
               )}
 
-              {/* The note is about attaching a conversation; Business without one has nothing to say here. */}
-              {!isBusiness || hasConversationContext ? <p className={fieldHintClass}>
-                {hasConversationContext && includeConversationContext
-                  ? t(
-                      "feedback.footer_note_conversation",
-                      "Approved conversation identifiers will be included. The transcript is not attached.",
-                    )
-                  : t(
-                      "feedback.footer_note",
-                      "No conversation transcript or contact information is attached.",
-                    )}{" "}
-                {!isBusiness && (
-                <button
-                  type="button"
-                  className="font-medium text-[var(--cuadrao-green)] underline underline-offset-2"
-                >
-                  {t("common.learn_more", "Learn more")}
-                </button>
-                )}
-              </p> : null}
+              {/* The note says no conversation is attached; Business has none to attach. */}
+              {!isBusiness ? (
+                <p className={fieldHintClass}>
+                  {t(
+                    "feedback.footer_note",
+                    "No conversation transcript or contact information is attached.",
+                  )}{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-[var(--cuadrao-green)] underline underline-offset-2"
+                  >
+                    {t("common.learn_more", "Learn more")}
+                  </button>
+                </p>
+              ) : null}
 
             </form>
           )}

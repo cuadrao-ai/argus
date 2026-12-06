@@ -20,6 +20,7 @@ SearchKind = Literal[
     "expenses", "ventas", "receipts", "accounts", "email_deliveries", "email_senders"
 ]
 KINDS: tuple[SearchKind, ...] = get_args(SearchKind)
+MAX_QUERY_LENGTH = 512
 # Characters a bare amount may carry besides its digits when no marker names its currency.
 _BARE_AMOUNT = frozenset("0123456789.,$ ")
 
