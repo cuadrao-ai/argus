@@ -968,6 +968,10 @@ keeps that answer.
   the one field it changed with `expected_revision`. No read follows it. A 409
   reads the profile again and the row says so.
 
+`BusinessProfilePreview.tsx` runs one row save at a time (`alone`). Until the
+answer lands no other row opens, no pick saves and the RNC step stays shut. So
+an answer closes only its own row, and no two saves name one revision.
+
 **Shared numbers have one file each.** `shared/cuadrao_shared/filer_tax_id.json`
 holds how many digits an RNC and a cédula have.
 `shared/cuadrao_shared/business_details_limits.json` holds the longest each

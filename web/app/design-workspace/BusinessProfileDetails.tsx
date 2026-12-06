@@ -11,8 +11,8 @@ import type {BusinessProvidedDetails,ProvidedDetailField} from "./businessProfil
 type DetailsChecker = (typed:Partial<BusinessProvidedDetails>,signal:AbortSignal)=>Promise<DetailsCheck>;
 /** Saves the named fields and answers with every saved detail, in the server's form. */
 export type DetailsSaver = (changed:Partial<BusinessProvidedDetails>)=>Promise<BusinessProvidedDetails>;
-/** The one row that is open on the page, and the way to open another or close it. */
-export type OpenRow = {key:string|null;open:(key:string|null)=>void;onDirtyChange:(dirty:boolean)=>void};
+/** The one row that is open on the page, and the way to open another or close it. `busy` is a save on its way: until it answers no row opens and nothing else saves. */
+export type OpenRow = {key:string|null;busy:boolean;open:(key:string|null)=>void;onDirtyChange:(dirty:boolean)=>void};
 
 const errorCopy: Record<string,string> = {invalid_business_location:"profile_review_province",invalid_business_email:"profile_error_email",invalid_business_website:"profile_error_website",invalid_business_phone_empty:"profile_error_phone_empty",invalid_business_phone_length:"profile_error_phone_length",invalid_business_phone_format:"profile_error_phone_format",invalid_business_phone_region:"profile_error_phone_region",string_too_long:"profile_error_length"};
 const inputKind: Partial<Record<ProvidedDetailField,{type:string;autoComplete:string;plain?:boolean}>> = {
@@ -58,7 +58,7 @@ function TextRow({field,label,placeholder,saved,canEdit,row,onSave,onCheck}:{fie
     },()=>{});
   };
   const save = async () => {
-    if(saving)return;
+    if(saving || row.busy)return;
     if(draft.trim() === saved){close();return;}
     asking.current?.abort();setSaving(true);setFailure(null);
     try {
@@ -79,7 +79,7 @@ function TextRow({field,label,placeholder,saved,canEdit,row,onSave,onCheck}:{fie
   const editor: ReactNode = kind
     ? <label><input {...common} name={`profile-${field}`} type={kind.type} autoComplete={kind.autoComplete} autoCapitalize={kind.plain ? undefined : "none"} spellCheck={kind.plain ? undefined : false} onChange={event=>typed(event.target.value)} /></label>
     : <label><textarea {...common} name={`profile-${field}`} rows={3} onChange={event=>typed(event.target.value)} /></label>;
-  const edit: RowEdit|undefined = canEdit ? {open,saving,locked:false,onOpen:start,onSave:()=>void save(),onCancel:close,editor} : undefined;
+  const edit: RowEdit|undefined = canEdit ? {open,saving,disabled:row.busy,locked:false,onOpen:start,onSave:()=>void save(),onCancel:close,editor} : undefined;
   return <DossierRow row={field} label={label} value={saved} empty={t("business.settings.profile_pending")} wrap edit={edit} below={open ? <RowFailure failure={failure} field={field} onRetry={()=>void save()} /> : null} />;
 }
 
@@ -90,26 +90,24 @@ function TextRow({field,label,placeholder,saved,canEdit,row,onSave,onCheck}:{fie
 export default function BusinessProfileDetails({group,saved,canEdit,row,onSave,onCheck,country,location}:{group:"contact"|"presence";saved:BusinessProvidedDetails;canEdit:boolean;row:OpenRow;onSave:DetailsSaver;onCheck?:DetailsChecker;country?:string;location?:LocationDirectory|null}) {
   const {t} = useTranslation();
   const [picking,setPicking] = useState<"province"|"municipality"|null>(null);
-  const [pickFailure,setPickFailure] = useState<{field:"province"|"municipality";failure:Failure;retry:()=>void}|null>(null);
+  const [pickFailure,setPickFailure] = useState<{field:"province"|"municipality";failure:Failure;changed:Partial<BusinessProvidedDetails>}|null>(null);
   const mounted = useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const text = (field:ProvidedDetailField,other=false) => <TextRow key={field} field={field} label={t(`business.settings.profile_${field}${other ? "_other" : ""}`)} placeholder={t(`business.settings.profile_placeholder_${field}`)} saved={saved[field]} canEdit={canEdit} row={row} onSave={onSave} onCheck={onCheck} />;
   if(group === "presence")return <>{text("website")}{text("description")}</>;
   const provinces = location?.provinces ?? [];
   const province = provinces.find(item=>item.code === saved.province);
-  const pick = (field:"province"|"municipality",changed:Partial<BusinessProvidedDetails>) => {
-    const run = async () => {
-      setPicking(field);setPickFailure(null);
-      try {await onSave(changed);}
-      catch(error) {
-        if(!mounted.current)return;
-        const refused = refusedFields(error);
-        const code = refused[field] ?? refused.municipality ?? refused.province;
-        setPickFailure({field,failure:code ? {kind:"refused",code} : statusOf(error) === 409 ? {kind:"conflict"} : {kind:"failed"},retry:()=>void run()});
-      }
-      finally {if(mounted.current)setPicking(null);}
-    };
-    void run();
+  const pick = async (field:"province"|"municipality",changed:Partial<BusinessProvidedDetails>) => {
+    if(row.busy)return;
+    setPicking(field);setPickFailure(null);
+    try {await onSave(changed);}
+    catch(error) {
+      if(!mounted.current)return;
+      const refused = refusedFields(error);
+      const code = refused[field] ?? refused.municipality ?? refused.province;
+      setPickFailure({field,failure:code ? {kind:"refused",code} : statusOf(error) === 409 ? {kind:"conflict"} : {kind:"failed"},changed});
+    }
+    finally {if(mounted.current)setPicking(null);}
   };
   const pickRow = (field:"province"|"municipality") => {
     const options = field === "province" ? provinces : province?.municipalities ?? [];
@@ -121,13 +119,13 @@ export default function BusinessProfileDetails({group,saved,canEdit,row,onSave,o
     const review = field === "province" && value && !known ? <p>{t("business.settings.profile_review_province")}</p> : null;
     if(!canEdit)return <DossierRow key={field} row={field} label={t(`business.settings.profile_${field}`)} value={known?.name ?? value} empty={t("business.settings.profile_pending")} below={review} />;
     return <DossierPickRow key={field} row={field} label={t(`business.settings.profile_${field}`)} value={known?.name ?? value} empty={placeholder}
-      below={failed ? <RowFailure failure={failed.failure} field={field} onRetry={failed.retry} /> : review}
-      pick={{value,saving:picking === field,disabled:picking !== null || !location?.version || (field === "municipality" && !province),
+      below={failed ? <RowFailure failure={failed.failure} field={field} onRetry={()=>void pick(field,failed.changed)} /> : review}
+      pick={{value,saving:picking === field,disabled:row.busy || !location?.version || (field === "municipality" && !province),
         options:[{value:"",label:placeholder},...options.map(option=>({value:option.code,label:option.name}))],
         onPick:next=>{
-          if(field === "municipality"){pick(field,{municipality:next});return;}
+          if(field === "municipality"){void pick(field,{municipality:next});return;}
           const fits = provinces.find(item=>item.code === next)?.municipalities.some(item=>item.code === saved.municipality);
-          pick(field,fits ? {province:next} : {province:next,municipality:""});
+          void pick(field,fits ? {province:next} : {province:next,municipality:""});
         }}} />;
   };
   // The directory is the Dominican one. Another country, or a source with no directory, types both.

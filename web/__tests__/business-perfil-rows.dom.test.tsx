@@ -42,7 +42,7 @@ const DIRECTORY:LocationDirectory={version:"2020-01",provinces:[
 type Reply=(call:Call)=>Response|null;
 
 /** A live server for one Business: its profile, its fiscal profile, the detail check, and every call in order. */
-function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsReply,fiscalReply,check,retyped=0}:{fiscal?:Partial<FiscalProfile>;details?:Partial<Details>;directory?:LocationDirectory|null;country?:string;detailsReply?:Reply;fiscalReply?:Reply;check?:(typed:Record<string,string>)=>Response;retyped?:number}={}){
+function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsReply,fiscalReply,check,retyped=0,hold}:{fiscal?:Partial<FiscalProfile>;details?:Partial<Details>;directory?:LocationDirectory|null;country?:string;detailsReply?:Reply;fiscalReply?:Reply;check?:(typed:Record<string,string>)=>Response;retyped?:number;/** A save waits for this before the server answers. */hold?:()=>Promise<void>}={}){
   const calls:Call[]=[];
   let revision=1;
   let saved:Details={address:"",province:"",municipality:"",email:"",phone:"",website:"",description:"",...details};
@@ -56,6 +56,7 @@ function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsRe
     if(path==="/business/profile-details/check")return check?check(body):Response.json(body);
     if(path.endsWith("/profile")){
       if(method==="PATCH"){
+        await hold?.();
         const refusal=detailsReply?.(call);
         if(refusal)return refusal;
         // As the server does: a save names the revision it read, and an older one is a conflict.
@@ -65,6 +66,7 @@ function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsRe
       return Response.json({space_id:SPACE,name:profile.name,country,currency:"DOP",revision,details:saved,appearance:{kind:"default"},image:null,location_directory:directory});
     }
     if(path==="/business/fiscal-profile"&&method==="PATCH"){
+      await hold?.();
       const refusal=fiscalReply?.(call);
       if(refusal)return refusal;
       const digits=body.tax_id?String(body.tax_id.value).replace(/\D/g,""):"";
@@ -345,6 +347,58 @@ test("the name row saves through the fiscal profile, and an emptied name cannot 
     expect(page.value("name")).toBe("La Palma Motors");
     expect(page.host.querySelector("h2")?.textContent).toBe("La Palma Motors");
     expect(page.reloads.length).toBe(1);
+  }finally{await page.close();}
+});
+
+test.each([["address","profile-address","Calle Luna 20","name","business-name"],["name","business-name","La Palma Motors","address","profile-address"]] as const)("while the %s save is on its way no other row opens, no pick fires and the RNC step stays shut, so its answer closes only its own row",async(fact,field,text,other,otherField)=>{
+  let answer=()=>{};
+  const {writes}=server({...FILLED,hold:()=>new Promise<void>(resolve=>{answer=resolve;})});
+  const page=await mount();
+  const province=()=>page.row("province").querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]');
+  try{
+    await page.open(fact);await page.type(field,text);
+    await page.save(fact);
+    expect(page.saveButton(fact)?.getAttribute("aria-busy")).toBe("true");
+    for(const [row,name] of [["email","profile-email"],[other,otherField]]){await page.click(page.pencil(row));expect(page.field(name)==null).toBe(true);}
+    await page.click(page.host.querySelector<HTMLButtonElement>('[data-testid="business-tax-id-edit"]'));
+    expect(document.querySelector('[data-testid="business-tax-id-sheet"]')===null).toBe(true);
+    expect(province()?.disabled).toBe(true);
+    expect(page.field(field).value).toBe(text);expect(page.dirty.at(-1)).toBe(true);
+    await act(async()=>{answer();});await flush();
+    expect(page.value(fact)).toBe(text);
+    expect(page.field(field)==null).toBe(true);
+    expect(province()?.disabled).toBe(false);
+    await page.open("email");await page.type("profile-email","nuevo@example.test");
+    expect(page.field("profile-email").value).toBe("nuevo@example.test");expect(page.dirty.at(-1)).toBe(true);
+    expect(writes().length).toBe(1);
+  }finally{await page.close();}
+});
+
+test("while a pick's save is on its way an open row keeps its text and waits to save",async()=>{
+  let answer=()=>{};
+  const {writes}=server({...FILLED,hold:()=>new Promise<void>(resolve=>{answer=resolve;})});
+  const page=await mount();
+  try{
+    await page.open("email");await page.type("profile-email","nuevo@example.test");
+    await page.click(page.row("province").querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]'));
+    await page.click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option=>option.textContent==="Otra provincia"));
+    expect(page.saveButton("email")?.disabled).toBe(true);
+    await page.click(page.saveButton("email"));
+    expect(writes().length).toBe(1);
+    await act(async()=>{answer();});await flush();
+    expect(page.field("profile-email").value).toBe("nuevo@example.test");expect(page.dirty.at(-1)).toBe(true);
+    expect(page.saveButton("email")?.disabled).toBe(false);
+    answer=()=>{};await page.save("email");await act(async()=>{answer();});await flush();
+    expect(writes().map(call=>[call.body?.details,call.body?.expected_revision])).toEqual([[{province:"DO-02",municipality:""},1],[{email:"nuevo@example.test"},2]]);
+    expect(page.value("email")).toBe("nuevo@example.test");
+    // Cancelar is not a save: it still closes its row while a pick is on its way.
+    await page.open("website");await page.type("profile-website","https://otra.example.test");
+    await page.click(page.row("municipality").querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]'));
+    await page.click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option=>option.textContent==="Otro municipio"));
+    await page.cancel("website");
+    expect(page.field("profile-website")==null).toBe(true);expect(page.dirty.at(-1)).toBe(false);
+    await act(async()=>{answer();});await flush();
+    expect(page.value("website")).toBe("https://example.test");
   }finally{await page.close();}
 });
 
