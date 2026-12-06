@@ -36,7 +36,7 @@ from argus.domain.business.approved_facts import (
     APPROVAL_REVISION_VERSION,
     approved_revision_sql,
 )
-from argus.domain.business.authority import ActionError
+from argus.domain.business.authority import ActionError, Authorization
 from argus.domain.business.bandeja_group import (
     BandejaReason,
     DraftStanding,
@@ -137,10 +137,13 @@ def record_context(tx: ActionTransaction) -> RecordContext:
     """The Business's accounts and what the caller may do, read once in a
     request that only reads."""
 
-    return once(
-        ("record_context", tx.context.actor.space_id, tx.context.owner_id, tx.authorization.capabilities),
-        lambda: _record_context(tx),
-    )
+    return once(record_key(tx.authorization), lambda: _record_context(tx))
+
+
+def record_key(live: Authorization) -> tuple:
+    """What ``record_context`` keeps its answer under for this proof."""
+
+    return ("record_context", live.context.actor.space_id, live.context.owner_id, live.capabilities)
 
 
 def _record_context(tx: ActionTransaction) -> RecordContext:

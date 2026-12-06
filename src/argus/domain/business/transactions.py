@@ -111,6 +111,19 @@ def transaction(
             authorize(connection, context.actor, context.grant_id).require(capability)
 
 
+def trusted(context: ActionContext) -> Authorization | None:
+    """The proof a ``reading`` of ``context`` trusts without proving it again:
+    the one this request already made, unless its grant has an end time."""
+
+    live = proven(context.actor, context.grant_id)
+    if live is None or live.expires:
+        return None
+    if live.context.owner_id != context.owner_id:
+        raise ActionError("not_found", "business_record_not_found")
+    live.require("read")
+    return live
+
+
 @contextmanager
 def reading(
     authority: BusinessAuthority, context: ActionContext
@@ -125,14 +138,11 @@ def reading(
     if shared is not None and _same_business(shared.context, context):
         yield shared
         return
-    live = proven(context.actor, context.grant_id)
-    if live is None or live.expires:
+    live = trusted(context)
+    if live is None:
         with transaction(authority, context) as tx:
             yield tx
         return
-    if live.context.owner_id != context.owner_id:
-        raise ActionError("not_found", "business_record_not_found")
-    live.require("read")
     with authority.pool.connection() as connection, connection.transaction():
         lock_owner(connection, context.owner_id, read_only=True)
         yield ActionTransaction(

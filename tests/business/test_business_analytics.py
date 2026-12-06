@@ -624,7 +624,9 @@ def test_approval_emits_the_saved_read_group(group, sent, monkeypatch) -> None: 
 
 @pytest.fixture
 def reports(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, SimpleNamespace]:
-    actor = SimpleNamespace(actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()))
+    actor = SimpleNamespace(
+        actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()), space_name=None
+    )
     app = FastAPI()
     app.include_router(business_reports.router)
     app.dependency_overrides[require_business_surface] = lambda: None
@@ -634,7 +636,7 @@ def reports(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, SimpleNamespac
     )
     app.dependency_overrides[require_business_person] = lambda: SimpleNamespace(
         person_id=str(actor.actor.actor_id),
-        spaces=SimpleNamespace(get=lambda space_id: None),
+        spaces=SimpleNamespace(),
     )
     return TestClient(app), actor
 

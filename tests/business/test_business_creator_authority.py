@@ -90,8 +90,8 @@ domain/business/month_close_store.py:_session auth.context.owner_id != context.o
 domain/business/reporting_store.py:_authorized live.context.current_owner_id != context.current_owner_id
 domain/business/reporting_store.py:_authorized live.context.owner_id != context.owner_id
 domain/business/supporting_files.py:captured live.context.owner_id != context.owner_id
-domain/business/transactions.py:reading live.context.owner_id != context.owner_id
 domain/business/transactions.py:transaction live.context.owner_id != context.owner_id
+domain/business/transactions.py:trusted live.context.owner_id != context.owner_id
 """.strip().splitlines()
     # Retention, deletion blockers, delivery addresses and custody bookkeeping.
     + """
