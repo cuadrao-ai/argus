@@ -67,7 +67,7 @@ domain/business/spaces.py:create SQL insert created_by, insert current_owner_id,
 domain/business/spaces.py:create SQL where current_owner_id = %s with (person_id,)
 domain/business/spaces.py:get SQL select created_by with (space_id,)
 domain/business/spaces.py:_open_space SQL select created_by with (person_id,)
-domain/business/spaces.py:rename SQL returning created_by with (name, space_id)
+domain/business/spaces.py:rename SQL select created_by with (space_id,)
 domain/business/supporting_files.py:_linked_elsewhere tx.rows('select 1 from public.financial_import_observations o join public.financial_import_events e on e.id=o.event_id where o.connection_id=any(%s) and e.owner_space_id=%s and e.user_id=%s and e.id<>%s limit 1', (uploads, tx.context.actor.space_id, tx.context.owner_id, draft_id))
 domain/business/transactions.py:reading user_id != self.context.owner_id
 domain/business/transactions.py:transaction user_id != self.context.owner_id

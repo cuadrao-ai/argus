@@ -15,7 +15,7 @@ from argus.domain.business.contracts.actions import Applied
 from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.fiscal_identity import filer_tax_id
 from argus.domain.business.space_name import given_name
-from argus.domain.business.spaces import MAX_NAME_LENGTH
+from argus.domain.business.spaces import MAX_NAME_LENGTH, write_business_name
 from argus.domain.business.transactions import reading, transaction
 
 _CODES = (
@@ -348,9 +348,10 @@ def _write_profile(
             if tax_id is not None and not keep_legal_name and check_registration is not None:
                 check_registration()
             plans.start_receipt(tx, key, command)
+            write_business_name(tx.connection, str(context.actor.space_id), command.name)
             tx.rows(
                 "update public.spaces"
-                " set name=%s, business_rnc=%s, business_tax_id_type=%s,"
+                " set business_rnc=%s, business_tax_id_type=%s,"
                 " business_legal_name=case when %s then business_legal_name end,"
                 " business_legal_name_confirmed_by="
                 " case when %s then business_legal_name_confirmed_by end,"
@@ -358,7 +359,6 @@ def _write_profile(
                 " case when %s then business_legal_name_confirmed_at end"
                 " where id=%s returning id",
                 (
-                    command.name,
                     None if tax_id is None else tax_id.value,
                     None if tax_id is None else tax_id.type,
                     keep_legal_name,
