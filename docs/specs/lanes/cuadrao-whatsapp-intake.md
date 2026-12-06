@@ -199,6 +199,17 @@ A WhatsApp receipt names the person linked to the sending number
 has no display name, it shows the last four digits. The link belongs to the
 person, so closing a Business leaves the link alone.
 
+## Actividad
+
+A receipt that reaches a Business gets one Actividad row: an upload by the
+person linked to the sending number, with the WhatsApp channel after the
+action. The row is written in the transaction that publishes the receipt in
+the Business (`record_whatsapp_upload` in
+`src/argus/domain/business/transactions.py`). That is the settlement of a
+direct capture, or the routing or assignment of a held file. A redelivery, a
+receipt the Business already holds, a refused message and a file still held
+privately add no row.
+
 ## While WhatsApp is off
 
 `CUADRAO_WHATSAPP_INTAKE_ENABLED` is the one switch, and it is `false` by

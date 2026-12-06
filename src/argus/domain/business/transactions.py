@@ -19,7 +19,8 @@ from argus.domain.business.authority import (
     authorize,
     proven,
 )
-from argus.domain.business.contracts.authority import Capability
+from argus.domain.business.contracts.activity import UploadChannel
+from argus.domain.business.contracts.authority import Capability, TrustedActor
 from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions_legacy import LegacyImportTransaction
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
@@ -245,12 +246,16 @@ def record_legacy_action(
     action: LegacyAction,
     subjects: list[str],
     request_key: str | None = None,
+    channel: UploadChannel | None = None,
 ) -> None:
     """One ledger row for a write on the legacy receipt surface: who, through
     which grant, issued by whom, what. The key names the request too, so a
-    replay repeats its row and a second write on the same record gets its own."""
+    replay repeats its row and a second write on the same record gets its own.
+    ``channel``: how the receipt came in, when not through the web."""
 
     command = {"action": action, "subjects": subjects}
+    if channel is not None:
+        command["channel"] = channel
     digest = hashlib.sha256(
         ",".join(subjects).encode() + b"\n" + (request_key or "").encode()
     ).hexdigest()
@@ -267,4 +272,34 @@ def record_legacy_action(
             Jsonb(command),
             Jsonb({"outcome": "applied"}),
         ),
+    )
+
+
+def whatsapp_uploader(connection: Connection, person_id: str, space_id: str) -> Authorization:
+    """The linked member a WhatsApp receipt is saved for, held to the rule a
+    web upload runs under. The proof locks their grant until the transaction
+    ends, so the row written with it names a member who still may upload."""
+
+    live = authorize(
+        connection,
+        TrustedActor(actor_id=person_id, actor_kind="member", space_id=space_id),
+    )
+    live.require("prepare")
+    return live
+
+
+def record_whatsapp_upload(
+    connection: Connection, live: Authorization, receipt_id: str
+) -> None:
+    """The ledger row of a receipt WhatsApp brought into a Business, written in
+    the transaction that publishes it there. The key names the receipt and
+    never a delivery, so the receipt keeps one row."""
+
+    record_legacy_action(
+        connection,
+        live,
+        "receipt_upload",
+        [receipt_id],
+        request_key="whatsapp",
+        channel="whatsapp",
     )

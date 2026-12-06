@@ -21,13 +21,14 @@ from argus.domain.business.contracts.activity import (
     Area,
     Membership,
     ObjectKind,
+    UploadChannel,
 )
 from argus.domain.business.contracts.authority import ActorKind, PersonShown
 from argus.domain.business.roles import BusinessRole
 
 Audience = Literal["member", "manager"]
 Path = tuple[str | int, ...]
-Detail = Literal["role", "personal", "include", "decision"]
+Detail = Literal["role", "personal", "include", "decision", "channel"]
 
 
 class EventRow(TypedDict):
@@ -103,7 +104,9 @@ CATALOG: Mapping[str, ActionSpec] = MappingProxyType(
         "append_supporting_file": ActionSpec("documents", "files", object=_DRAFT),
         "unlink_supporting_file": ActionSpec("documents", "files", object=_DRAFT),
         "restore_supporting_file": ActionSpec("documents", "files", object=_DRAFT),
-        "receipt_upload": ActionSpec("documents", "uploads", object=_SUBJECT),
+        "receipt_upload": ActionSpec(
+            "documents", "uploads", object=_SUBJECT, detail="channel"
+        ),
         "receipt_review": ActionSpec("records", "reviews", object=_SUBJECT),
         "receipt_confirm": ActionSpec("records", "approvals", object=_SUBJECT),
         "set_business_rnc": ActionSpec("business", "settings", "manager"),
@@ -162,6 +165,7 @@ _DETAILS: Mapping[Detail, Path] = MappingProxyType(
         "personal": ("command", "request", "personal"),
         "include": ("command", "request", "include"),
         "decision": ("command", "request", "decision"),
+        "channel": ("command", "channel"),
     }
 )
 
@@ -267,6 +271,8 @@ def _detail(row: EventRow, detail: Detail) -> dict[str, Any]:
             return {}
     if detail == "decision":
         return {"decision": value} if value in get_args(DuplicateDecision) else {}
+    if detail == "channel":
+        return {"channel": value} if value in get_args(UploadChannel) else {}
     return {detail: value} if isinstance(value, bool) else {}
 
 

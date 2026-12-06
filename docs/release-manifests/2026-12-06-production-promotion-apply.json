@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-06-promotion",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "5dc41656bbffe15da103f6b712dfd580af85aee0",
+  "versions_sha256": "b0fca7ccad4b893d4da1378982b94f0bdb6fa5a5240124a581a3b68232d83d5c",
+  "issued_at": "2026-12-06T22:14:09Z",
+  "expires_at": "2026-12-07T22:14:09Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-06 opening this promotion's production migration record (\"Yes, open both\", answering whether to open the production migration record and the promotion PR for 5dc41656b) after the Grok walk of staging 5dc41656b passed with no stop-ship. Applies 20261206140239 (feedback_search_and_deletion_allowance: widens the feedback type and usage-counter check constraints; no row change) and 20261206141903 (business_search_index: new service-role-only table with row security, its refresh functions and triggers, filled from its projection in the same transaction) to production lgdhvepyrzbnscqssgqq, before the production API deploy. Both applied to staging first (record #2764). The apply itself runs only on his separate yes."
+}
