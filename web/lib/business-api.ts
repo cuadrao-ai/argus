@@ -589,7 +589,7 @@ const businessDirectory = z.object({
   invitations_available: z.boolean().optional().default(false),
   can_start_business: z.boolean().optional(),
   notifications_available: z.boolean().optional(),
-  countries: z.array(z.string()).default([]),
+  countries: z.array(z.string()).optional(),
 });
 export type ClosedGrantedSpace = z.infer<typeof closedDirectorySpace>;
 export type BusinessDirectory = {
