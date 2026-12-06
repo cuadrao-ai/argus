@@ -28,7 +28,7 @@ from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.dgii_codes import TOOL_LABELS
 from argus.domain.business.dgii_columns import COLUMNS
 from argus.domain.business.dgii_export import fiscal_manifest
-from argus.domain.business.fiscal_profile import set_profile
+from argus.domain.business.fiscal_profile import read_profile, set_profile
 from argus.domain.business.reporting_file import RecordsExport, build_file
 from argus.domain.business.reporting_query import ReportRequest
 from argus.domain.business.reporting_store import read_export_source
@@ -448,13 +448,14 @@ def test_two_purchases_reach_the_606_and_one_comprobante_reaches_it_once(actions
     assert sorted(row[3] for row in rows) == sorted((one, two, shared_ncf))
     # The DGII format check, one record at a time, on each exported row.
     by_ncf = {row[3]: row for row in rows}
+    filer = read_profile(service.authority, context)["tax_id"]["value"]
     for activity_id in approved.values():
         record = source.approved[activity_id]
         checked = detail(
             Packet(
                 *fiscal_manifest(
                     (record,),
-                    rnc=business_rnc(),
+                    rnc=filer,
                     business_name=dgii.PRACTICE_NAME,
                     start=start,
                     end=end,
