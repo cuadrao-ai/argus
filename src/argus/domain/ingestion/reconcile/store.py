@@ -32,7 +32,7 @@ class ImportTx(Protocol):
     def nearby(self, start: date, end: date) -> list[ImportEvent]: ...
     def events(self, states: tuple[str, ...]) -> list[ImportEvent]: ...
     def receipt_events(
-        self, states: tuple[str, ...], connection_id: str
+        self, states: tuple[str, ...], connection_ids: Sequence[str]
     ) -> list[ImportEvent]: ...
     def activity_links(self) -> dict[str, str]: ...
     def links(self) -> dict[tuple[str, str], str]: ...
@@ -113,13 +113,14 @@ class _MemoryTx:
         return sorted(found, key=lambda e: (e.created_at, e.id))
 
     def receipt_events(
-        self, states: tuple[str, ...], connection_id: str
+        self, states: tuple[str, ...], connection_ids: Sequence[str]
     ) -> list[ImportEvent]:
         listed = self.events(states)
+        connections = set(connection_ids)
         observed = [
             e
             for e in listed
-            if any(o.connection_id == connection_id for o in self.observations(e.id))
+            if any(o.connection_id in connections for o in self.observations(e.id))
         ]
         wanted = {e.id for e in observed} | {
             other for e in observed for other in e.possible_duplicates

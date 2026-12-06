@@ -7,6 +7,7 @@ syncs, lease takeovers and disconnects resolve in the database, not in Python.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from typing import Any
@@ -122,14 +123,18 @@ class PostgresConnectionRepository:
             raise ConnectionNotFound()
         return _row(row)
 
-    def list(self, *, user_id: str, scope: OwnerScope) -> list[SourceConnection]:
+    def list(
+        self, *, user_id: str, scope: OwnerScope, ids: Sequence[str] | None = None
+    ) -> list[SourceConnection]:
         in_scope, params = sql_predicate(scope, "owner_space_id")
         return [
             _row(r)
             for r in self._all(
                 f"""select {_COLUMNS} from public.financial_source_connections
-                where user_id = %s and {in_scope} order by created_at, id""",
-                (user_id, *params),
+                where user_id = %s and {in_scope}
+                and (%s::uuid[] is null or id = any(%s::uuid[]))
+                order by created_at, id""",
+                (user_id, *params, ids and list(ids), ids and list(ids)),
             )
         ]
 

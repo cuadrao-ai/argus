@@ -1729,7 +1729,15 @@ user-facing trade explanations consume fills, not raw triggers.
 
 # 14. Search Architecture
 
+`search_groups` in `src/argus/api/business_search_groups.py` answers
+`GET /business/search?q=` in groups from `public.business_search_index`. The
+index decides which records match, each group's total and their order. The
+title, the Bandeja label and the 606 answers of the rows shown come from their
+owners (`record_title`, the Bandeja projection, `answers_606`), read together for
+those rows only.
+
 `search` in `src/argus/api/business_search.py` returns ranked, paginated Business results for the current member.
+It answers only an ask with `limit`, `kind` or `cursor`, until the web reads groups (#2744).
 
 # 15. Deletion / Archival Model
 

@@ -226,15 +226,33 @@ def same_comprobante(
         return {}
     from argus.domain.business.contracts.deletion import PURGE_AFTER
 
+    # Only a draft whose stored number is or holds a wanted one can be its
+    # comprobante; the rule above still decides, on these rows alone. The
+    # stored column is the number whenever it is set, so only the rest need
+    # their raw text read.
+    numbers = sorted({identity[-1] for identity in wanted})
+    holding = [f"%{number}%" for number in numbers]
     rows = tx.rows(
         "select id,resolution->'business'->'facts' as facts"
         " from public.financial_import_events where owner_space_id=%s"
         " and (state=any(%s) or (%s and state='dismissed'"
         " and resolution->'deleted'->'previous_state'->>'state'='accepted'"
         " and (resolution->'deleted'->>'at')::timestamptz > clock_timestamp() - %s))"
-        " and resolution->'business'->'facts'->'fiscal' is not null"
+        " and case when business_fiscal_number is not null"
+        " then business_fiscal_number=any(%s)"
+        " else resolution->'business'->'facts'->'fiscal' is not null"
+        " and (upper(resolution#>>'{business,facts,fiscal,ecf,value}') like any(%s)"
+        " or upper(resolution#>>'{business,facts,fiscal,ncf,value}') like any(%s)) end"
         " order by created_at,id",
-        (tx.context.actor.space_id, list(states), reserve_restorable, PURGE_AFTER),
+        (
+            tx.context.actor.space_id,
+            list(states),
+            reserve_restorable,
+            PURGE_AFTER,
+            numbers,
+            holding,
+            holding,
+        ),
     )
     found: dict[str, tuple[UUID, ...]] = {}
     for row in rows:

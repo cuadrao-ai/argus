@@ -33,7 +33,7 @@ def _recents(app, headers: dict) -> list[str]:  # noqa: ANN001
 
 def _accounts(app, headers: dict) -> list[str]:  # noqa: ANN001
     found = app.client.get(
-        f"{API}/business/search", params={"q": "caja"}, headers=headers
+        f"{API}/business/search", params={"q": "caja", "limit": 5}, headers=headers
     )
     assert found.status_code == 200, found.text
     return [item["nickname"] for item in found.json()["accounts"]]

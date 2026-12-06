@@ -830,7 +830,7 @@ class BusinessActions:
         )
         # A supporting file's upload is never prepared: it is not a receipt.
         if not rows or supporting_uploads(
-            tx.rows, tx.context.actor.space_id, connection_id
+            tx.rows, tx.context.actor.space_id, [connection_id]
         ):
             raise ActionError("not_found", "business_record_not_found")
         return rows[0]

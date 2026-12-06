@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, get_args
 from uuid import UUID
@@ -43,6 +44,13 @@ class Hit:
     expense_id: str | None
     #: The words matched the record's note and not its own text.
     note_only: bool
+    #: The record's note as written, when the words matched it.
+    note: str | None = None
+    amount: Decimal | None = None
+    amount_minor: int | None = None
+    currency: str | None = None
+    occurred_on: date | None = None
+    received_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -79,9 +87,17 @@ def _minor_amounts(query: SearchQuery) -> list[tuple[int, list[str]]]:
 
 
 def find(
-    connection: Connection, space_id: UUID | str, query: SearchQuery, *, limit: int = 5
+    connection: Connection,
+    space_id: UUID | str,
+    query: SearchQuery,
+    *,
+    limit: int = 5,
+    kinds: Sequence[IndexKind] = KINDS,
+    sender: str | None = None,
 ) -> dict[IndexKind, Group]:
     """Each kind's matches in one Business: how many, and the first ``limit``.
+    Only ``kinds`` are found, and only the email deliveries ``sender`` sent
+    when one is named.
 
     Every branch is one index's question. A document whose record is also a
     match is left out, because the record opens it. Each term is folded in a
@@ -126,15 +142,19 @@ def find(
     statement = f"""
         with matched as ({" union all ".join(branches)}),
         hits as (
-            select kind, record_id, bool_and(note) as note_only
+            select kind, record_id, bool_and(note) as note_only,
+                bool_or(note) as note_matched
             from matched group by kind, record_id
         ),
         kept as (
             select i.kind, i.record_id, i.draft_id, i.receipt_id, i.expense_id,
-                h.note_only, i.occurred_on, i.received_at
+                h.note_only, case when h.note_matched then i.note end as note,
+                i.amount, i.amount_minor, i.currency, i.occurred_on, i.received_at
             from hits h
             join {_INDEX} i on i.kind = h.kind and i.record_id = h.record_id
-            where not (
+            where i.kind = any(%s)
+            and (i.kind <> 'email_deliveries' or %s::text is null or i.sender = %s)
+            and not (
                 i.kind = 'documents' and i.expense_id is not null and exists (
                     select 1 from hits r
                     where r.record_id = i.expense_id and r.kind in ('expenses', 'ventas')
@@ -150,11 +170,14 @@ def find(
                 ) as place
             from kept
         )
-        select kind, record_id, draft_id, receipt_id, expense_id, note_only, total
+        select kind, record_id, draft_id, receipt_id, expense_id, note_only, note,
+            amount, amount_minor, currency, occurred_on, received_at, total
         from ranked where place <= %s order by kind, place
     """
     with connection.cursor(row_factory=dict_row) as cursor:
-        rows = cursor.execute(statement, [*params, limit]).fetchall()
+        rows = cursor.execute(
+            statement, [*params, list(kinds), sender, sender, limit]
+        ).fetchall()
     for row in rows:
         group = groups[row["kind"]]
         hit = Hit(
@@ -164,9 +187,73 @@ def find(
                 for name in ("draft_id", "receipt_id", "expense_id")
             ),
             row["note_only"],
+            row["note"],
+            row["amount"],
+            row["amount_minor"],
+            row["currency"],
+            row["occurred_on"],
+            row["received_at"],
         )
         groups[row["kind"]] = Group(row["total"], (*group.rows, hit))
     return groups
+
+
+Span = tuple[int, int]
+
+
+def highlights(
+    connection: Connection, notes: Sequence[str], terms: Sequence[str]
+) -> list[tuple[Span, ...]]:
+    """Where each term is in each note: ``(start, end)`` character offsets
+    into the note as written, in order and never overlapping. The SQL fold
+    folds each character, so an accent, a ñ or a decomposed letter never moves
+    an offset; only a run of spaces reads as one, as the fold reads it."""
+
+    if not notes:
+        return []
+    characters = sorted({character for note in notes for character in note})
+    rows = connection.execute(
+        """select false, c, substr(f, 2, length(f) - 2) from (
+            select c, argus_private.business_search_fold('a' || c || 'a') as f
+            from unnest(%s::text[]) c
+        ) each_character
+        union all
+        select true, t, argus_private.business_search_fold(t)
+        from unnest(%s::text[]) t""",
+        (characters, list(terms)),
+    ).fetchall()
+    fold = {raw: folded for is_term, raw, folded in rows if not is_term}
+    folded_terms = [folded for is_term, _, folded in rows if is_term and folded]
+    return [_spans(note, fold, folded_terms) for note in notes]
+
+
+def _spans(note: str, fold: dict[str, str], terms: Sequence[str]) -> tuple[Span, ...]:
+    text: list[str] = []
+    origin: list[int] = []
+    for place, character in enumerate(note):
+        piece = fold[character]
+        if piece.isspace() and (not text or text[-1] == " "):
+            continue
+        text.extend(piece)
+        origin.extend([place] * len(piece))
+    folded = "".join(text)
+    spans: list[Span] = []
+    for term in terms:
+        at = folded.find(term)
+        while at >= 0:
+            end = origin[at + len(term) - 1] + 1
+            # A mark the fold drops belongs to the letter before it.
+            while end < len(note) and fold[note[end]] == "":
+                end += 1
+            spans.append((origin[at], end))
+            at = folded.find(term, at + len(term))
+    merged: list[Span] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return tuple(merged)
 
 
 def _scope(space_ids: Sequence[UUID | str] | None) -> tuple[str, list[object]]:
