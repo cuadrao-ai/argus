@@ -53,7 +53,7 @@ import BusinessSwitcher, { BusinessMark } from "./BusinessSwitcher";
 import BusinessClosedView from "./BusinessClosedView";
 import { BusinessClosedNotice } from "@/components/status/BusinessClosedNotice";
 import { RemovedMemberScreen } from "@/components/status/RemovedMemberScreen";
-import type { ClosedGrantedSpace } from "@/lib/business-api";
+import type { BusinessDirectory, ClosedGrantedSpace } from "@/lib/business-api";
 import { ToastViewport } from "./foundation/ToastViewport";
 import { clearToasts,showToast } from "./foundation/toasts";
 import { BusinessReviewShortcutsProvider } from "./BusinessReviewShortcuts";
@@ -376,6 +376,7 @@ function BusinessWorkspaceContent({
   const [invitationBusiness, setInvitationBusiness] = useState<string | null>(null);
   const [invitationsAvailable, setInvitationsAvailable] = useState(false);
   const [canStartBusiness, setCanStartBusiness] = useState(false);
+  const [countries, setCountries] = useState<string[]>([]);
   const [notificationsAvailable, setNotificationsAvailable] = useState(false);
   const [previewNames, setPreviewNames] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -415,12 +416,13 @@ function BusinessWorkspaceContent({
     setDirectoryStatus("loading");
     setDirectoryReference(null);
     const requestedSelection = businessSelectionRevision();
-    const directory = source.spaceDirectory ? source.spaceDirectory() : source.spaces().then(listed => ({ spaces: listed, closed_spaces: [], invitations_available: false, can_start_business: false, notifications_available: false }));
+    const directory: Promise<BusinessDirectory> = source.spaceDirectory ? source.spaceDirectory() : source.spaces().then(listed => ({ spaces: listed, closed_spaces: [], invitations_available: false, can_start_business: false, notifications_available: false }));
     directory.then(
-      ({ spaces: listed, closed_spaces: closed, invitations_available: capability, can_start_business: mayStart, notifications_available: bell }) => {
+      ({ spaces: listed, closed_spaces: closed, invitations_available: capability, can_start_business: mayStart, notifications_available: bell, countries: offered }) => {
         if (cancelled || requestedSelection !== businessSelectionRevision()) return;
         setSpaces(listed);
         setCanStartBusiness(mayStart === true);
+        setCountries(offered ?? []);
         setNotificationsAvailable(bell === true);
         setDirectoryStatus("ready");
         setClosedSpaces(closed);
@@ -853,10 +855,10 @@ function BusinessWorkspaceContent({
       keyboardShortcuts: closedAccess ? NO_SHORTCUTS : keyboardShortcuts,
       bottomNavigation: (shell) => !closedAccess && !noBusiness && shell.isBelowTablet ? <BusinessBottomTabs shell={shell} /> : null,
       sidebarNav: (shell) => closedAccess || noBusiness ? null : <BusinessSidebarNav shell={shell} />,
-      sidebarHeader: (shell) => shell.isBelowTablet || noBusiness ? null : <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed={shell.sidebarCollapsed} onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} />,
+      sidebarHeader: (shell) => shell.isBelowTablet || noBusiness ? null : <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed={shell.sidebarCollapsed} onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={countries.length>0&&(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} />,
       sidebarMark: () => noBusiness ? null : <BusinessMark businessId={(closedChosen ?? chosen)?.space_id} name={businessTitle} />,
       sidebarFooter: (shell) => shell.isBelowTablet ? null : <BusinessSidebarFooter shell={shell} />,
-      headerLeading: (shell) => shell.isBelowTablet && !noBusiness ? <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onOpenActivity={closedAccess ? undefined : () => openPanel({ kind: "activity" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} /> : null,
+      headerLeading: (shell) => shell.isBelowTablet && !noBusiness ? <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onOpenActivity={closedAccess ? undefined : () => openPanel({ kind: "activity" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={countries.length>0&&(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} /> : null,
       headerActions: (shell) => <>
         {noBusiness ? null : <>
           {!closedAccess && shell.isBelowTablet && shell.openSearch ? <div className="relative isolate">
@@ -878,7 +880,7 @@ function BusinessWorkspaceContent({
       search: businessSearch,
       onShellChange: (shell) => setBridge(shell),
     };
-  }, [notificationsAvailable, noBusiness, consent.accepted, acceptedInvitation, canStartBusiness, receivingChannels.email.available, keyboardShortcuts, headerScreen, panel.kind, businessSearch, uploadQueue, exportJob, chosenGrant, intakeTarget, recordDrawer, t, spaces, closedSpaces, closedAccess, closedChosen, chosen, businessTitle, chooseBusiness, openPanel, localPreview,source.mode,userId,canInvite,openInvitation]);
+  }, [notificationsAvailable, noBusiness, consent.accepted, acceptedInvitation, canStartBusiness, countries, receivingChannels.email.available, keyboardShortcuts, headerScreen, panel.kind, businessSearch, uploadQueue, exportJob, chosenGrant, intakeTarget, recordDrawer, t, spaces, closedSpaces, closedAccess, closedChosen, chosen, businessTitle, chooseBusiness, openPanel, localPreview,source.mode,userId,canInvite,openInvitation]);
 
   return (
     <BusinessContext.Provider value={directoryValue}>
@@ -886,7 +888,7 @@ function BusinessWorkspaceContent({
       <RecordsExportJobContext.Provider value={exportJob}>
       <ChatWorkspaceProvider value={workspace}>
         <ReportRecordDrawer.Provider value={setRecordDrawer}>{children}</ReportRecordDrawer.Provider>
-        {creatingBusiness?<CreateBusinessPreview accountKey={source.mode==="live"?userId??"":"preview"} live={source.mode==="live"} onClose={()=>setCreatingBusiness(false)} onCreated={business=>{setCreatingBusiness(false);window.dispatchEvent(new Event(LOCAL_BUSINESS_EVENT));chooseBusiness(business.grant_id??business.id);reload();openPanel({kind:"overview"});showToast({kind:"success",text:t("identity.business_created",{name:formatBusinessName(business.name,t("business.overview.title","My business"))})});}}/>:null}
+        {creatingBusiness?<CreateBusinessPreview countries={countries} accountKey={source.mode==="live"?userId??"":"preview"} live={source.mode==="live"} onClose={()=>setCreatingBusiness(false)} onCreated={business=>{setCreatingBusiness(false);window.dispatchEvent(new Event(LOCAL_BUSINESS_EVENT));chooseBusiness(business.grant_id??business.id);reload();openPanel({kind:"overview"});showToast({kind:"success",text:t("identity.business_created",{name:formatBusinessName(business.name,t("business.overview.title","My business"))})});}}/>:null}
         {canInvite && invitationBusiness === chosen?.space_id ? <BusinessInvitationForm onClose={() => setInvitationBusiness(null)} /> : null}
         <ReceiptIntakeDialog
           target={intakeTarget}

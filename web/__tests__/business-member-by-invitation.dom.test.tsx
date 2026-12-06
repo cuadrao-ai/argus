@@ -32,7 +32,7 @@ async function openSwitcher(canStartBusiness: boolean) {
     mode: "live",
     ensureSpace: async () => { starts += 1; throw Object.assign(new Error("API error 403"), { status: 403, code: "private_alpha_access_required" }); },
     spaces: async () => [joined],
-    spaceDirectory: async () => ({ spaces: [joined], closed_spaces: [], invitations_available: true, can_start_business: canStartBusiness }),
+    spaceDirectory: async () => ({ spaces: [joined], closed_spaces: [], invitations_available: true, can_start_business: canStartBusiness, countries: ["DO"] }),
   };
   function Probe() {
     const workspace = useChatWorkspace();

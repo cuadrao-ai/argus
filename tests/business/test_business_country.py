@@ -58,7 +58,7 @@ def test_a_business_started_without_a_country_is_dominican(
 
 
 def test_a_business_keeps_the_country_it_started_with(
-    biz: TestClient, identities
+    biz: TestClient, identities, extra_countries_on
 ) -> None:  # noqa: ANN001
     bob = Owner(biz, BOB, identities[BOB]["id"])
     started = bob.start({"country": "US"})

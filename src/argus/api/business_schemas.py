@@ -31,7 +31,7 @@ from argus.domain.business.contracts.dossier import (
     RecordContext,
 )
 from argus.domain.business.contracts.listos import ListosApproved
-from argus.domain.business.country import CountryCode
+from argus.domain.business.country import CountryCode, OfferedCountryCode
 from argus.domain.business.document_type import DocumentType
 from argus.domain.business.invite_sends import ResendRefusal
 from argus.domain.business.receipt_consent import SCOPE_VERSION
@@ -106,6 +106,8 @@ class BusinessSpaces(_Wire):
     can_start_business: bool = False
     # Whether the caller's bell is on: the notices addressed to them by name.
     notifications_available: bool = False
+    # The countries a new Business can be started in.
+    countries: list[CountryCode] = Field(default_factory=list)
 
 
 class StartBusinessSpace(_Wire):
@@ -113,7 +115,7 @@ class StartBusinessSpace(_Wire):
 
     name: SpaceName | None = None
     language: Language | None = None
-    country: CountryCode | None = None
+    country: OfferedCountryCode | None = None
 
 
 class RenameBusinessSpace(_Wire):

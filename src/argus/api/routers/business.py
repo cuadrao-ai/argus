@@ -146,7 +146,7 @@ from argus.domain.business.config import (
     business_settlement_enabled,
     business_typed_notes_enabled,
 )
-from argus.domain.business.country import DEFAULT_COUNTRY
+from argus.domain.business.country import DEFAULT_COUNTRY, offered_countries
 from argus.domain.business.document_type import parse_document_type
 from argus.domain.business.lifecycle import REOPEN_WINDOW
 from argus.domain.business.notifications.config import notifications_available
@@ -390,6 +390,7 @@ def list_spaces(
         "invitations_available": invitations_available(),
         "can_start_business": standing_account(request),
         "notifications_available": notifications_available(),
+        "countries": list(offered_countries()),
     }
 
 

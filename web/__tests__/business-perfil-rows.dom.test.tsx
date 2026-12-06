@@ -555,6 +555,16 @@ test("outside the Dominican Republic the province and the municipality are typed
   }finally{await page.close();}
 });
 
+test("a Business saved in another country shows that country as text, with no pencil",async()=>{
+  server({directory:null,country:"US"});
+  const page=await mount();
+  try{
+    expect(page.value("country")).toBe("Estados Unidos");
+    expect(page.pencil("country")===null).toBe(true);
+    expect(page.host.querySelectorAll('[data-fact="country"] :is(button,input,select,[role="combobox"])').length).toBe(0);
+  }finally{await page.close();}
+});
+
 test("a failed read says so with Reintentar, and the retry shows the rows",async()=>{
   const {calls}=server(FILLED);
   const real=globalThis.fetch;
