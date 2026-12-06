@@ -7,6 +7,7 @@ from __future__ import annotations
 import unicodedata
 
 import psycopg
+import pytest
 from argus.domain.business import search_index
 from argus.domain.business.search import parse
 
@@ -91,3 +92,17 @@ def test_a_stored_text_is_found_by_its_own_text(web) -> None:  # noqa: ANN001, F
             }
         ]
     assert missed == []
+
+
+@pytest.mark.parametrize("q", ["café ochoa", "cafe\u0301 ochoa", "CAFE\u0301  Ochoa"])
+def test_an_accent_typed_as_its_own_character_still_reads_as_words(web, q) -> None:  # noqa: ANN001, F811
+    account = _account(web)
+    with psycopg.connect(shared.DSN) as db:
+        changed = db.execute(
+            "update public.financial_accounts set nickname = 'Ochoa Café' where id = %s",
+            (account,),
+        )
+        assert changed.rowcount == 1
+        found = search_index.find(db, web.alice.space_id, parse(q), limit=20)
+        db.rollback()
+    assert [hit.record_id for hit in found["accounts"].rows] == [account]

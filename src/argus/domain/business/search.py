@@ -41,11 +41,13 @@ def digits(value: str) -> str:
     return "".join(character for character in value if character in "0123456789")
 
 
-def terms(q: str) -> tuple[str, ...]:
-    """The pieces a text must contain to match ``q``: all of it when it has
-    punctuation, which is read literally, and otherwise each of its words."""
+def terms(q: str, text: str) -> tuple[str, ...]:
+    """The pieces a text must contain to match ``q``, as typed: all of it when
+    the query has punctuation, which is read literally, and otherwise each of
+    its words. ``text`` is the query as the parser reads it, which decides: an
+    accent typed as its own character is no punctuation."""
 
-    if any(not c.isalnum() and not c.isspace() for c in q):
+    if any(not c.isalnum() and not c.isspace() for c in text):
         return (q,)
     return tuple(q.split())
 
@@ -63,9 +65,8 @@ def parse(q: str) -> SearchQuery:
         if read.amount is not None and "direction" not in read.uncertain and bare
         else None
     )
-    return SearchQuery(
-        financial_search.query_text(q), digits(q), amount, read.currency, q, terms(q)
-    )
+    text = financial_search.query_text(q)
+    return SearchQuery(text, digits(q), amount, read.currency, q, terms(q, text))
 
 
 def exact(
