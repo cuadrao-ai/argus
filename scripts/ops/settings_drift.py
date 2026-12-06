@@ -1,4 +1,7 @@
-"""Compare one staging service's live settings with the manifest.
+"""Compare one hosted service's live settings with the manifest.
+
+Staging is the default. ``--environment production`` compares the production
+service of the same label with the manifest's production rules.
 
 The token comes from the environment at run time. Output is names and
 non-secret values. A secret is present or missing and is never printed.
@@ -8,6 +11,7 @@ The command does not write.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from typing import Any, Callable
 
@@ -16,18 +20,66 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from scripts.ops.staging_env import (
+    REPO_ROOT,
     SECRETISH_NAME,
     SECRETISH_VALUE,
     STAGING_IDS,
     ManifestError,
     RenderError,
+    entries_for,
     load_manifest,
     read_live,
+    rule_for,
     staging_entries,
     staging_services,
 )
 
 TOKEN_ENV = "RENDER_API_KEY"
+# .github/argus-env.sh owns the production service ids, and the release audit
+# reads the same names.
+PRODUCTION_IDS_FILE = REPO_ROOT / ".github" / "argus-env.sh"
+PRODUCTION_ID_NAMES = {
+    "api": "ARGUS_PRIVATE_LAUNCH_API_SERVICE_ID",
+    "web": "CUADRAO_PRIVATE_LAUNCH_APP_SERVICE_ID",
+    "documents_worker": "CUADRAO_PRIVATE_LAUNCH_DOCUMENTS_WORKER_SERVICE_ID",
+}
+
+
+def production_service_id(label: str) -> str:
+    name = PRODUCTION_ID_NAMES[label]
+    try:
+        text = PRODUCTION_IDS_FILE.read_text()
+    except OSError as exc:
+        raise ManifestError(
+            f"cannot read the production service ids: {type(exc).__name__}"
+        ) from None
+    found = re.findall(rf'^{name}="(srv-[a-z0-9]+)"$', text, re.MULTILINE)
+    if len(found) != 1:
+        raise ManifestError(f"{name} needs exactly one service id")
+    return found[0]
+
+
+def production_target(service: dict[str, Any], service_id: str) -> dict[str, Any]:
+    """The production rules of one service, in the shape ``compare`` reads."""
+
+    entries: list[dict[str, Any]] = []
+    not_set: list[dict[str, str]] = []
+    for entry in entries_for(service, "production"):
+        rule = rule_for(entry, "production", service)
+        if rule.mode == "not_set":
+            not_set.append({"name": entry["name"]})
+            continue
+        wanted = {"name": entry["name"], "kind": entry["kind"], "optional": rule.optional}
+        if rule.mode == "value":
+            wanted["value"] = rule.text
+        entries.append(wanted)
+    return {
+        "service_id": service_id,
+        "service_name": service["production"]["service_name"],
+        "entries": entries,
+        "remove": not_set,
+        "hold": [],
+    }
 
 
 def compare(service: dict[str, Any], live: dict[str, str]) -> list[str]:
@@ -85,6 +137,9 @@ def run(
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("service", choices=list(STAGING_IDS))
+    parser.add_argument(
+        "--environment", choices=["staging", "production"], default="staging"
+    )
     parser.add_argument("--token-env", default=TOKEN_ENV)
     args = parser.parse_args(argv)
 
@@ -98,15 +153,20 @@ def run(
         return 2
     try:
         manifest = load_manifest()
-        service = staging_services(manifest)[args.service]
+        if args.environment == "production":
+            service = manifest["services"][args.service]
+            target = production_target(service, production_service_id(args.service))
+        else:
+            service = target = staging_services(manifest)[args.service]
         client = (client_factory or _client)(token)
-        live = read_live(client, service)
+        live = read_live(client, target)
     except (RenderError, ManifestError):
         logger.error(
-            "Could not compare staging settings. Check the manifest and read-only access."
+            "Could not compare {} settings. Check the manifest and read-only access.",
+            args.environment,
         )
         return 2
-    lines = compare(service, live)
+    lines = compare(target, live)
     secrets = {token} | {
         live[entry["name"]]
         for entry in service["entries"]

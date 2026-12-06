@@ -73,7 +73,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # The host's shutdown delay must exceed the drain by this much; Render allows 300 s.
 HOST_SHUTDOWN_MARGIN_SECONDS, HOST_SHUTDOWN_MAX_SECONDS = 5, 300
 JOB_SETTINGS = {
-    "CUADRAO_DOCUMENT_JOBS_MAX_READS": "3",
+    "CUADRAO_DOCUMENT_JOBS_MAX_READS": "6",
     "CUADRAO_DOCUMENT_JOBS_DRAIN_SECONDS": f"{call_seconds():g}",
 }
 # Deleted with the one read path (issue 1795): nothing may declare them again.

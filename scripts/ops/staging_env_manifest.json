@@ -91,9 +91,9 @@
         {
           "name": "CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -147,7 +147,7 @@
         {
           "name": "CUADRAO_BUSINESS_BANK_MATCHING_ENABLED",
           "kind": "plain",
-          "value": "true",
+          "value": "false",
           "production": {
             "value": "false"
           }
@@ -155,9 +155,9 @@
         {
           "name": "CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -179,7 +179,7 @@
         {
           "name": "CUADRAO_ECF_CHECKS_PANEL_ENABLED",
           "kind": "plain",
-          "value": "true",
+          "value": "false",
           "production": {
             "value": "false"
           }
@@ -195,9 +195,9 @@
         {
           "name": "CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -373,7 +373,7 @@
           "kind": "plain",
           "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -390,7 +390,7 @@
           "kind": "plain",
           "value": "true",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -532,7 +532,7 @@
         {
           "name": "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED",
           "kind": "plain",
-          "value": "true",
+          "value": "false",
           "production": {
             "value": "false"
           }
@@ -943,7 +943,7 @@
         {
           "name": "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED",
           "kind": "plain",
-          "value": "false",
+          "value": "true",
           "production": {
             "value": "false"
           }
@@ -1160,9 +1160,9 @@
         {
           "name": "CUADRAO_DOCUMENT_JOBS_MAX_READS",
           "kind": "plain",
-          "value": "3",
+          "value": "6",
           "production": {
-            "value": "3"
+            "value": "6"
           }
         },
         {
@@ -1222,7 +1222,7 @@
           "copy_from": "CUADRAO_WHATSAPP_INTAKE_ENABLED",
           "service": "api",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {
@@ -1240,7 +1240,7 @@
           "copy_from": "CUADRAO_WHATSAPP_OUTBOUND_ENABLED",
           "service": "api",
           "production": {
-            "value": "false"
+            "value": "true"
           }
         },
         {

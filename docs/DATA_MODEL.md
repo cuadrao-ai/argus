@@ -488,8 +488,8 @@ and login; it should not be exposed as a frontend product surface.
 - `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` decides what this table denies, and
   production sets it to `false`, so a missing email is denied there. When the
   flag is true, only a row with `disabled_at` set is denied. With the flag false
-  and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` true (default false; production
-  keeps it false), a live `business_access_invites` row on
+  and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` true (default false; staging and
+  production set it to true), a live `business_access_invites` row on
   an open Business, or a live `business_client_grants` row, names exactly that
   email: the invitation admits it until it expires or is revoked, and the
   accepted grant admits it until it is revoked or its Business is closed. A

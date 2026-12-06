@@ -26,9 +26,9 @@ WORKER_SWITCHES = (
     "CUADRAO_WHATSAPP_OUTBOUND_ENABLED",
 )
 
-_LAUNCH_DAY_ONE = (
-    "Staging keeps in-development features on. Production day one is staging's "
-    "features with email and WhatsApp off (launch plan 2026-11-04)."
+_EMAIL_OFF_IN_PRODUCTION = (
+    "Staging keeps in-development features on. Production runs staging's "
+    "features with email receiving off (launch plan 2026-11-04)."
 )
 
 APPROVED_STAGING_OVERRIDES: dict[str, str] = {
@@ -40,21 +40,11 @@ APPROVED_STAGING_OVERRIDES: dict[str, str] = {
         "The Consumer staging proof uses households ahead of the iOS beta "
         "build. Prod stays false."
     ),
-    "CUADRAO_BUSINESS_BANK_MATCHING_ENABLED": (
-        "Lucas approved bank matching on staging 2026-10-28 (demo loop approval "
-        "2). Prod stays false."
-    ),
-    "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _LAUNCH_DAY_ONE,
-    "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _LAUNCH_DAY_ONE,
-    "CUADRAO_WHATSAPP_INTAKE_ENABLED": _LAUNCH_DAY_ONE,
-    "CUADRAO_WHATSAPP_OUTBOUND_ENABLED": _LAUNCH_DAY_ONE,
-    "CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED": (
-        "Staging is internal and stays open. Production is invite only "
-        "(launch plan 2026-11-04): only allowlist rows may sign in."
-    ),
-    "CUADRAO_ECF_CHECKS_PANEL_ENABLED": (
-        "Staging keeps the e-CF checks card in review; production hides it "
-        "(#2317). Prod stays false."
+    "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
+    "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
+    "NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED": (
+        "Lucas turned Transferir and Cerrar on in the staging dashboard to walk "
+        "them (#2734). Prod stays false."
     ),
 }
 
@@ -190,7 +180,7 @@ def prod_values_other_than_false(
 
 
 @pytest.mark.parametrize("environment", ["production", "staging"])
-def test_document_worker_whatsapp_switches_default_off(environment: str) -> None:
+def test_document_worker_whatsapp_switches_match_each_environment(environment: str) -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     worker = manifest["services"]["documents_worker"]
     service_name = (
@@ -202,7 +192,7 @@ def test_document_worker_whatsapp_switches_default_off(environment: str) -> None
     service = next(s for s in services if s["name"] == service_name)
     declarations = {item["key"]: item for item in service["envVars"]}
     for name in WORKER_SWITCHES:
-        expected = {"value": "false"} if environment == "production" else {"sync": False}
+        expected = {"value": "true"} if environment == "production" else {"sync": False}
         assert declarations[name] == {"key": name, **expected}
     defaults = {
         name: item["value"] for name, item in declarations.items() if "value" in item
@@ -213,13 +203,14 @@ def test_document_worker_whatsapp_switches_default_off(environment: str) -> None
         fixed_values = production_values(manifest)["services"]
         for name in WORKER_SWITCHES:
             rule = rule_for(worker_entries[name], environment, worker)
-            assert rule == Rule("value", "false")
+            assert rule == Rule("value", "true")
             assert fixed_values["documents_worker"]["env"][name] == defaults[name]
 
     with patch.dict("os.environ", defaults, clear=True):
         settings = WhatsAppSettings()
-    assert settings.intake_enabled is False
-    assert settings.outbound_enabled is False
+    on = environment == "production"
+    assert settings.intake_enabled is on
+    assert settings.outbound_enabled is on
 
 
 @pytest.mark.parametrize("api_values", [None, ("true", "false"), ("false", "true"), ("false", "false")])
@@ -324,7 +315,7 @@ def test_production_off_flags_are_not_turned_on_in_staging() -> None:
 def test_staging_exception_cannot_hide_other_true_values(surface: str) -> None:
     profile = production_values(json.loads(MANIFEST_PATH.read_text(encoding="utf-8")))
     render_config = yaml.safe_load(RENDER_PATH.read_text(encoding="utf-8"))
-    name = "CUADRAO_BUSINESS_BANK_MATCHING_ENABLED"
+    name = "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED"
     if surface == "profile":
         profile["services"]["web"]["env"][name] = "true"
     elif surface == "render":
