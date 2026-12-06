@@ -649,6 +649,13 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   that came back wrong: the read ends with `extraction_provider_failed`, the
   queue does not take it again, and the owner can still ask for the read.
   Every failed provider call logs its finish reason.
+- **A read no other read follows.** `NEVER_READ_AGAIN` in `failures.py` owns
+  which codes end a document for good: every code in `UNREADABLE_FILE` (the
+  same bytes fail the same way), `document_answer_cut_off`, and
+  `document_source_unavailable`. `repeats` answers from it, so the queue does
+  not take such a draft again, `preparable` is false, and `refuse_repeat`
+  refuses `/prepare` with the draft's own code. The receipt attention map
+  reads `UNREADABLE_FILE` too; nothing else lists these codes.
 - **A cut-off answer.** A finish reason of `length` is an answer that reached
   the output cap of 16,000 tokens. Only that reason ends the read with the
   code `document_answer_cut_off` (attention `answer_cut_off`). The failure is

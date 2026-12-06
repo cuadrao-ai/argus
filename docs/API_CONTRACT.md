@@ -7697,8 +7697,9 @@ Santo Domingo day. Other unlinked text is silent.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 after the file reaches
   the selected Business. A completed read travels with the file. A held read
-  that was cut off travels too: the file lands `needs_attention` with
-  `document_answer_cut_off` and is not read again. Its original
+  that ended on a code no other read follows (a cut-off answer, or a file that
+  cannot be read) travels too: the file lands `needs_attention` with that code
+  and is not read again. Its original
   charge moves to the Business in the same transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
@@ -10704,7 +10705,9 @@ accept path recorded.
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
   `document_entered_by_owner`. A receipt
-  whose last read was cut off is 422 `document_answer_cut_off`: nothing is queued and its `error_code` stays. It queues preparation as an
+  whose last read ended on a code no other read follows (`NEVER_READ_AGAIN` in
+  `failures.py`: a file that cannot be read, a cut-off answer, or a stored copy
+  that is gone) is 422 with that code: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the

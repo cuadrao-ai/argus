@@ -1,8 +1,8 @@
 """On real Postgres, a WhatsApp file held in Archivos sin negocio lands in the
 Business it is assigned to the way a web upload of the same file lands there
 (#2577). A saved read the hand-off refuses becomes a draft that needs attention
-under the refusal's code, with no new read. A held read that was cut off lands
-cut off, with no new read. Any other read becomes a draft as before."""
+under the refusal's code, with no new read. A held read no other read follows
+lands as it ended, with no new read. Any other read becomes a draft as before."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import pytest
 from argus.domain.business.bandeja_group import bandeja_label
 from argus.domain.business.receipts import compose
 from argus.domain.ingestion.documents.extractor import batch_from_result
-from argus.domain.ingestion.documents.failures import ANSWER_CUT_OFF
+from argus.domain.ingestion.documents.failures import ANSWER_CUT_OFF, NEVER_READ_AGAIN
 from argus.domain.ingestion.documents.models import (
     DocumentExtractionError,
     ExtractionResult,
@@ -154,13 +154,15 @@ async def test_a_held_file_whose_read_was_refused_lands_in_the_business_it_is_as
 
 
 @pytest.mark.asyncio
-async def test_a_held_file_whose_read_was_cut_off_lands_cut_off_and_is_not_read_again(
-    actions, users, monkeypatch  # noqa: ANN001
+# A held file whose stored copy is gone is refused before it lands anywhere.
+@pytest.mark.parametrize("code", sorted(NEVER_READ_AGAIN - {"document_source_unavailable"}))
+async def test_a_held_file_no_other_read_follows_lands_as_its_read_ended_and_is_not_read_again(
+    actions, users, monkeypatch, code  # noqa: ANN001
 ):
     world, extractor = _rig(actions, users)
     _second_business(world, monkeypatch)
     content = _file()
-    _reader(extractor, monkeypatch, {content: ANSWER_CUT_OFF})
+    _reader(extractor, monkeypatch, {content: code})
     held = await _held_read(world, content)
     assert held.state == "held"
     business = str(actions[1].actor.space_id)
@@ -170,11 +172,7 @@ async def test_a_held_file_whose_read_was_cut_off_lands_cut_off_and_is_not_read_
     )
 
     assert result.status == "needs_attention"
-    assert _landed(world, result.connection_id) == (
-        "needs_attention",
-        ANSWER_CUT_OFF,
-        "cant_read",
-    )
+    assert _landed(world, result.connection_id) == ("needs_attention", code, "cant_read")
     [assigned] = _rows(world)
     assert (assigned.state, assigned.assigned_connection_id) == (
         "assigned",
