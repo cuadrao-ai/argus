@@ -18,8 +18,9 @@ from argus.domain.business.contracts.dossier import RecordOrigin
 from argus.domain.business.contracts.facts import BusinessResolution, Known
 from argus.domain.ingestion.documents.failures import (
     ANSWER_CUT_OFF,
+    NEVER_READ_AGAIN,
     READ_DEADLINE_PASSED,
-    repeats,
+    UNREADABLE_FILE,
 )
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.domain.ingestion.documents.service import entered_by_owner
@@ -42,28 +43,7 @@ CLOSED: frozenset[ReceiptStatus] = frozenset({"confirmed", "dismissed"})
 UNREAD_NEEDS = ("account_id", "amount", "currency", "occurred_on")
 # Preparation failures with nothing read, by the code the draft records.
 _UNREAD_ATTENTION: Mapping[str, Attention] = {
-    **dict.fromkeys(
-        (
-            "invalid_document",
-            "empty_document",
-            "encrypted_document",
-            "unsupported_image_frames",
-            "unsupported_media_type",
-            "document_too_large",
-            "document_page_limit",
-            "document_text_limit",
-            "document_memory_limit",
-            "document_empty",
-            "document_row_limit",
-            "document_cell_limit",
-            "document_archive_limit",
-            "unsupported_spreadsheet_content",
-            "spreadsheet_formula_unsupported",
-            "document_email_limit",
-            "unsupported_email_attachment",
-        ),
-        "unreadable",
-    ),
+    **dict.fromkeys(UNREADABLE_FILE, "unreadable"),
     **dict.fromkeys(
         (
             "missing_vision_model",
@@ -132,8 +112,6 @@ def cant_read(code: str | None) -> bool:
     )
 
 
-# Another read of the same bytes fails the same way, or cannot be made.
-_NO_RETRY: frozenset[Attention] = frozenset({"unreadable", "source_unavailable"})
 _UPDATE_KINDS: Mapping[str, str] = {
     "review_ready": "receipt_ready",
     "needs_attention": "receipt_needs_attention",
@@ -215,8 +193,7 @@ class Receipt:
             and self.draft.source_available
             and not self.read_pending
             and self.refusal is None
-            and _UNREAD_ATTENTION.get(self.draft.error_code or "") not in _NO_RETRY
-            and not repeats(self.draft.error_code)
+            and self.draft.error_code not in NEVER_READ_AGAIN
         )
 
     @property
