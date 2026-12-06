@@ -13,7 +13,7 @@ from argus.domain.business.actions.type_recheck import recheck_open_drafts
 from argus.domain.business.authority import ActionContext, ActionError, BusinessAuthority
 from argus.domain.business.contracts.actions import Applied
 from argus.domain.business.contracts.dgii import TaxId
-from argus.domain.business.fiscal_identity import normalized_filer_tax_id
+from argus.domain.business.fiscal_identity import filer_tax_id
 from argus.domain.business.space_name import given_name
 from argus.domain.business.spaces import MAX_NAME_LENGTH
 from argus.domain.business.transactions import reading, transaction
@@ -40,9 +40,12 @@ class ProfileSaved(Applied):
 
 
 class TaxIdDraft(BaseModel):
+    """A tax id as a person keys it. The length of the number names its type,
+    so `type` is optional and only has to agree with the length."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: str
+    type: str | None = None
     value: str
 
 
@@ -94,11 +97,12 @@ def _filer_tax_id(value):
         return value
     if not isinstance(value, dict):
         raise ValueError("tax_id_type")
-    kind = value.get("type")
+    stated = value.get("type")
     raw = value.get("value")
-    if not isinstance(kind, str) or not isinstance(raw, str):
+    if not isinstance(stated, str | None) or not isinstance(raw, str):
         raise ValueError("tax_id_type")
-    return {"type": kind, "value": normalized_filer_tax_id(kind, raw)}
+    kind, digits = filer_tax_id(raw, stated)
+    return {"type": kind, "value": digits}
 
 
 def _legal_name(value: str | None) -> str | None:
