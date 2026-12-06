@@ -10,6 +10,7 @@ import type {BusinessContextValue} from "../components/business-app/BusinessWork
 import type {FiscalProfile} from "../lib/business-dgii";
 import type {LocationDirectory} from "../lib/business-profile-api";
 import {createReadCache,NO_READ_CACHE,type ReadCache} from "../lib/read-cache";
+import {assertDialogSheetFit} from "./helpers/assert-dialog-sheet-fit";
 
 // Negocio › Perfil: one fact to a row. A row opens in place and saves that one fact, the RNC has its own step,
 // and what a person may change comes from the server: `can_edit` for the name and the RNC, `manage` for the rest.
@@ -596,4 +597,31 @@ test("a saved image must finish loading before editing and its read stops on unm
   const page=await mount({locale:"en"});
   try{expect(signals.length).toBeGreaterThan(0);expect([...page.host.querySelectorAll<HTMLButtonElement>("button")].find(item=>item.textContent==="Change image")?.disabled).toBe(true);}
   finally{await page.close();expect(signals.every(signal=>signal.aborted)).toBe(true);}
+});
+
+for(const width of [1280,390])test(`«Cambiar imagen» opens the shared centered dialog at ${width}px, closes by Escape and the X back onto its button, and saves`,async()=>{
+  (window as unknown as {happyDOM:{setViewport:(size:{width:number;height:number})=>void}}).happyDOM.setViewport({width,height:900});
+  const {writes}=server(FILLED);
+  const page=await mount();
+  const opener=()=>[...page.host.querySelectorAll<HTMLButtonElement>("button")].find(item=>item.textContent==="Cambiar imagen");
+  const dialogs=()=>document.querySelectorAll('[role="dialog"]');
+  const open=async()=>{opener()?.focus();await page.click(opener());expect(dialogs().length).toBe(1);};
+  try{
+    await open();
+    expect(document.querySelector('[data-testid="side-drawer"]')===null).toBe(true);
+    expect(document.querySelector('[data-testid="business-image-dialog"]')!==null).toBe(width===1280);
+    if(width===390)assertDialogSheetFit();
+    expect(dialogs()[0]?.contains(document.querySelector('[data-testid="identity-editor"]'))).toBe(true);
+    await act(async()=>{document.activeElement?.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));});await flush();
+    expect(dialogs().length).toBe(0);
+    expect(document.activeElement===opener()).toBe(true);
+    await open();
+    await page.click(dialogs()[0]?.querySelector<HTMLButtonElement>('button[aria-label="Cerrar"]'));
+    expect(dialogs().length).toBe(0);
+    expect(document.activeElement===opener()).toBe(true);
+    await open();
+    await page.click(document.querySelector<HTMLInputElement>('[data-testid="identity-editor"] input[type="radio"][aria-label="Menta"]'));
+    await page.click([...dialogs()[0]!.querySelectorAll<HTMLButtonElement>("button")].find(item=>item.textContent==="Guardar imagen"));
+    expect(writes().map(call=>(call.body?.appearance as {kind?:string}|undefined)?.kind)).toEqual(["avatar"]);
+  }finally{await page.close();(window as unknown as {happyDOM:{setViewport:(size:{width:number;height:number})=>void}}).happyDOM.setViewport({width:1024,height:768});}
 });

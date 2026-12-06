@@ -13,7 +13,9 @@ import IdentityEditor from "@/components/identity/IdentityEditor";
 import { useIdentityAppearance } from "@/components/identity/IdentityMark";
 import { saveAppearance, IDENTITY_EVENT, DEFAULT_APPEARANCE } from "@/lib/identity-appearance";
 import { BusinessMark } from "@/components/business-app/BusinessSwitcher";
-import AdaptivePanel from "@/components/ui/AdaptivePanel";
+import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
+import BottomSheet from "@/components/ui/BottomSheet";
+import CenteredDialog from "@/components/ui/CenteredDialog";
 import { invitationStorageKeys } from "./businessAccessPreviewState";
 import { readBusinessProfilePreview, saveBusinessProfilePreview, saveBusinessProvidedDetails, seedProfilePreview } from "./businessProfilePreviewState";
 import { canManageBusiness, quietButtonClass } from "@/components/business-app/business-ui";
@@ -46,6 +48,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const workspace = useBusiness();
   const { chosen, records, renamePreviewBusiness, reload: reloadWorkspace, chooseBusiness, openPanel } = workspace;
   const { t } = useTranslation();
+  const { isBelowDesktop } = useResponsiveLayout();
   const businessId = chosen?.space_id ?? "";
   const live = workspace.source.mode === "live";
   const server = useBusinessProfile(businessId, live && Boolean(businessId), reloadWorkspace);
@@ -225,6 +228,13 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     <DossierRows look="settings">{rows}</DossierRows>
   </section>;
   const detailRows = (which: "contact" | "presence") => <BusinessProfileDetails group={which} saved={details} canEdit={manages} row={row} onSave={saveDetails} onCheck={live ? checkBusinessDetails : undefined} country={live ? country ?? undefined : undefined} location={live ? server.profile?.location_directory : undefined} />;
+  const imageEditor = <div className="pb-5 pt-1 desktop:px-6">
+    <IdentityEditor saved={appearance} name={title} business pictureTransport={server.profile?.picture_transport} onSave={async next => { if (live) return alone(() => server.saveAppearance(next)); saveAppearance(storage(), `business:${businessId}`, next); window.dispatchEvent(new Event(IDENTITY_EVENT)); }} />
+  </div>;
+  const closeImage = () => setImage(false);
+  const imageDialog = !image ? null : isBelowDesktop
+    ? <BottomSheet isOpen onClose={closeImage} title={t("identity.change_image")} closeLabel={t("common.close")} snaps="fit" fitUpTo="full">{imageEditor}</BottomSheet>
+    : <CenteredDialog title={t("identity.change_image")} closeLabel={t("common.close")} onClose={closeImage} returnFocusRef={imageOpener} testId="business-image-dialog">{imageEditor}</CenteredDialog>;
   return <div data-testid="business-profile-preview">
     {canEdit ? null : <SettingsReadOnly />}
     <div className="flex flex-wrap items-center gap-3">
@@ -245,8 +255,6 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     {group("presence", "business.settings.profile_presence_title", detailRows("presence"))}
     {sheet ? <BusinessFiscalProfile profile={profile} save={saveFiscal} saveLegalName={saveLegalName} onSaved={sheetSaved} onClose={() => { setSheet(false); onDirtyChange(false); }} onDirtyChange={onDirtyChange}
       onHeldElsewhere={grant => { setSheet(false); onDirtyChange(false); chooseBusiness(grant); openPanel({ kind: "business", tab: "datos", focus: "rnc" }); }} /> : null}
-    {image ? <AdaptivePanel title={t("identity.change_image")} headerSize="large" modal={false} width="lg" onClose={() => setImage(false)} closeLabel={t("common.close")} snaps={["full"]} initialSnap="full" returnFocusRef={imageOpener}><div className="desktop:p-5">
-      <IdentityEditor saved={appearance} name={title} business pictureTransport={server.profile?.picture_transport} onSave={async next => { if (live) return alone(() => server.saveAppearance(next)); saveAppearance(storage(), `business:${businessId}`, next); window.dispatchEvent(new Event(IDENTITY_EVENT)); }} />
-    </div></AdaptivePanel> : null}
+    {imageDialog}
   </div>;
 }

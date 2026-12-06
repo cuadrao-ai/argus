@@ -690,8 +690,9 @@ Which container, screen by screen (Lucas, October 20, 2026):
   This reverses settings as sheets for user settings only; Business settings
   stay on Negocio. See [Ajustes](#ajustes-approved-november-2-2026).
 - **Centered dialog, sheet on a phone:** Comentarios, Exportar registros
-  (Lucas, November 8, 2026), Cerrar negocio, Traspasar negocio and the RNC's
-  own step on [Negocio](#negocio). The phone sheet hugs its content, as rule 1
+  (Lucas, November 8, 2026), Cerrar negocio, Traspasar negocio, and the RNC's
+  own step and «Cambiar imagen» on [Negocio](#negocio) (Lucas, December 6,
+  2026). The phone sheet hugs its content, as rule 1
   says.
 - **Popovers:** pickers (a date, a month, a menu, the period's Personalizado
   range, which opens under its segment and in a sheet on a phone).
