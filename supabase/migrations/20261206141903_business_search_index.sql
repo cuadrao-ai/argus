@@ -56,21 +56,33 @@ alter table public.business_search_index enable row level security;
 revoke all on table public.business_search_index from public, anon, authenticated;
 grant select, insert, delete, update on table public.business_search_index to service_role;
 
--- Text as a search compares it: no case, no accents. The query is folded by
--- financial_search.fold; tests/test_business_search_index_fold_postgres.py
--- holds the two equal.
+-- Text as a search compares it: no case, no accents, one space between
+-- words. The index has no other definition of this: the view folds the text
+-- it stores, and search_index.find folds a query's terms, both through here.
 create function argus_private.business_search_fold(value text) returns text
 language sql immutable parallel safe set search_path = '' as $$
-    select replace(
-        lower(regexp_replace(
-            normalize(value, NFKD),
-            '[̀-ͯ᪰-᫿᷀-᷿⃐-⃿゙゚︠-︯]', '', 'g'
-        )),
-        'ß', 'ss'
-    )
+    select btrim(regexp_replace(
+        replace(
+            lower(regexp_replace(
+                normalize(value, NFKD),
+                '[̀-ͯ᪰-᫿᷀-᷿⃐-⃿゙゚︠-︯]', '', 'g'
+            )),
+            'ß', 'ss'
+        ),
+        '\s+', ' ', 'g'
+    ))
 $$;
 
--- The digits of a fiscal number, as business_search.digits reads a query's.
+-- The LIKE pattern that finds a query term anywhere in folded text, read
+-- literally. Null, which matches nothing, for a term that folds to nothing.
+create function argus_private.business_search_pattern(term text) returns text
+language sql immutable parallel safe set search_path = '' as $$
+    select '%' || replace(replace(replace(
+        nullif(argus_private.business_search_fold(term), ''),
+        '\', '\\'), '%', '\%'), '_', '\_') || '%'
+$$;
+
+-- The digits of a fiscal number, for the view and for a query alike.
 create function argus_private.business_search_digits(value text) returns text
 language sql immutable parallel safe set search_path = '' as $$
     select nullif(regexp_replace(value, '[^0-9]', '', 'g'), '')
@@ -350,7 +362,10 @@ language plpgsql security definer set search_path = '' as $$
 declare
     upload uuid := coalesce(new.connection_id, old.connection_id);
 begin
-    if tg_op = 'UPDATE' and (old.draft->>'filename') is not distinct from (new.draft->>'filename') then
+    if tg_op = 'UPDATE'
+        and old.user_id = new.user_id
+        and (old.draft->>'filename') is not distinct from (new.draft->>'filename')
+    then
         return null;
     end if;
     perform argus_private.business_search_refresh('documents', upload);
@@ -367,9 +382,19 @@ $$;
 create function argus_private.business_search_on_source() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-    perform argus_private.business_search_refresh(
-        'documents', coalesce(new.connection_id, old.connection_id)
-    );
+    perform argus_private.business_search_refresh('documents', u.upload)
+    from (
+        select distinct upload
+        from unnest(array[old.connection_id, new.connection_id]) upload
+    ) u;
+    -- A record's row carries its files. A source is linked after it is
+    -- written and unlinked before it goes, so only a change reaches a record.
+    if tg_op = 'UPDATE' then
+        perform argus_private.business_search_refresh_activity(e.activity_id)
+        from public.business_draft_sources l
+        join public.financial_import_events e on e.id = l.draft_id
+        where l.source_id = new.id and e.activity_id is not null;
+    end if;
     return null;
 end;
 $$;
@@ -414,13 +439,16 @@ $$;
 
 create function argus_private.business_search_on_observation() returns trigger
 language plpgsql security definer set search_path = '' as $$
-declare
-    upload uuid := coalesce(new.connection_id, old.connection_id);
 begin
     -- Only a supporting file's standing depends on an observation.
-    if exists (select 1 from public.business_sources s where s.connection_id = upload) then
-        perform argus_private.business_search_refresh('documents', upload);
-    end if;
+    perform argus_private.business_search_refresh('documents', u.upload)
+    from (
+        select distinct upload
+        from unnest(array[old.connection_id, new.connection_id]) upload
+    ) u
+    where exists (
+        select 1 from public.business_sources s where s.connection_id = u.upload
+    );
     return null;
 end;
 $$;
@@ -444,7 +472,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
     perform argus_private.business_search_refresh('documents', m.original_document_id)
     from public.business_email_deliveries m
-    where m.id = coalesce(new.delivery_id, old.delivery_id)
+    where m.id in (old.delivery_id, new.delivery_id)
         and m.original_document_id is not null;
     return null;
 end;
@@ -459,15 +487,16 @@ end;
 $$;
 
 -- Every record a money row stands in. The owner leads the only index that
--- finds a membership by its record.
-create function argus_private.business_search_refresh_record(p_owner uuid, p_record uuid)
+-- finds a membership by its record; a money row whose owner changes is still
+-- held by its old owner's membership, so both owners are asked.
+create function argus_private.business_search_refresh_record(p_owners uuid[], p_record uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
     perform argus_private.business_search_refresh_activity(m.activity_id)
     from (
         select distinct m.activity_id
         from public.financial_activity_memberships m
-        where m.record_owner_id = p_owner and m.record_id = p_record
+        where m.record_owner_id = any(p_owners) and m.record_id = p_record
     ) m;
 end;
 $$;
@@ -482,7 +511,7 @@ begin
         or old.owner_space_id is distinct from new.owner_space_id
         or old.user_id <> new.user_id
     ) then
-        perform argus_private.business_search_refresh_record(r.user_id, r.id)
+        perform argus_private.business_search_refresh_record(array[r.user_id], r.id)
         from public.financial_records r
         where r.account_id = new.id;
     end if;
@@ -493,7 +522,9 @@ $$;
 create function argus_private.business_search_on_record() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-    perform argus_private.business_search_refresh_record(new.user_id, new.id);
+    perform argus_private.business_search_refresh_record(
+        array[old.user_id, new.user_id], new.id
+    );
     return null;
 end;
 $$;
@@ -501,7 +532,13 @@ $$;
 create function argus_private.business_search_on_record_revision() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-    perform argus_private.business_search_refresh_record(new.user_id, new.record_id);
+    perform argus_private.business_search_refresh_record(
+        array[old.user_id, new.user_id], r.record_id
+    )
+    from (
+        select distinct record_id
+        from unnest(array[old.record_id, new.record_id]) record_id
+    ) r;
     return null;
 end;
 $$;
@@ -526,6 +563,7 @@ $$;
 
 revoke all on function
     argus_private.business_search_fold(text),
+    argus_private.business_search_pattern(text),
     argus_private.business_search_digits(text),
     argus_private.business_search_known(jsonb),
     argus_private.business_search_refresh(text, uuid),
@@ -540,18 +578,25 @@ revoke all on function
     argus_private.business_search_on_email_delivery(),
     argus_private.business_search_on_email_part(),
     argus_private.business_search_on_email_sender(),
-    argus_private.business_search_refresh_record(uuid, uuid),
+    argus_private.business_search_refresh_record(uuid[], uuid),
     argus_private.business_search_on_account(),
     argus_private.business_search_on_record(),
     argus_private.business_search_on_record_revision(),
     argus_private.business_search_on_activity(),
     argus_private.business_search_on_membership()
 from public, anon, authenticated;
+-- search_index.find folds a query's terms and digits as the view does.
+grant execute on function
+    argus_private.business_search_fold(text),
+    argus_private.business_search_pattern(text),
+    argus_private.business_search_digits(text)
+to service_role;
 
--- A lease, a renewal or a read's progress changes none of these columns, so
--- the hot updates of a read fire nothing.
+-- Each trigger names every column the projection reads from its table, bar
+-- the primary key. A lease, a renewal or a read's progress changes none of
+-- these columns, so the hot updates of a read fire nothing.
 create trigger business_search_connection
-after insert or delete or update of source, status, owner_space_id, user_id
+after insert or delete or update of source, status, owner_space_id, user_id, created_at
 on public.financial_source_connections
 for each row execute function argus_private.business_search_on_connection();
 
@@ -561,11 +606,12 @@ on public.financial_document_extractions
 for each row execute function argus_private.business_search_on_extraction();
 
 create trigger business_search_source
-after insert or delete on public.business_sources
+after insert or delete or update of space_id, connection_id, kind, source_key
+on public.business_sources
 for each row execute function argus_private.business_search_on_source();
 
 create trigger business_search_draft_source
-after insert or delete on public.business_draft_sources
+after insert or delete or update of space_id on public.business_draft_sources
 for each row execute function argus_private.business_search_on_draft_source();
 
 create trigger business_search_draft
@@ -574,7 +620,8 @@ on public.financial_import_events
 for each row execute function argus_private.business_search_on_draft();
 
 create trigger business_search_observation
-after insert or delete on public.financial_import_observations
+after insert or delete or update of connection_id
+on public.financial_import_observations
 for each row execute function argus_private.business_search_on_observation();
 
 create trigger business_search_email_delivery
@@ -605,7 +652,7 @@ on public.financial_records
 for each row execute function argus_private.business_search_on_record();
 
 create trigger business_search_record_revision
-after update of amount_minor, as_of, as_of_zone, details, user_id
+after update of record_id, revision, amount_minor, as_of, as_of_zone, details, user_id
 on public.financial_record_revisions
 for each row execute function argus_private.business_search_on_record_revision();
 

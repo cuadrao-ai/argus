@@ -1,21 +1,20 @@
-"""Real PostgreSQL: the search index folds a record's text exactly as the
-query parser folds a query, and reads a fiscal number's digits the same way.
-Two definitions hold each rule (SQL for the stored text, Python for the
-query), and this is what keeps them equal."""
+"""Over HTTP on the real app, Auth and Postgres: the Business search index
+finds a stored text by that same text as typed. One SQL function folds both
+the stored text and the query's terms, so the two cannot disagree."""
 
 from __future__ import annotations
 
-import os
 import unicodedata
 
 import psycopg
-import pytest
-from argus.domain.business.search import digits
-from argus.domain.financial_search import fold
+from argus.domain.business import search_index
+from argus.domain.business.search import parse
 
-DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
-pytestmark = pytest.mark.skipif(
-    not DSN, reason="ARGUS_DISPOSABLE_DATABASE_URL is not configured"
+from tests import test_financial_accounts_postgres as shared
+from tests.test_business_document_type_postgres import (  # noqa: F401
+    _account,
+    pytestmark,
+    web,
 )
 
 CORPUS = (
@@ -39,34 +38,56 @@ CORPUS = (
     "E310000000001",
     "001-1234567-8",
     "ventas@ferreteria-ochoa.com.do",
-    "",
+    "ᾀbc Ελληνικά Ωμέγα",
+    "Ёлка Й Київ",
 )
-# Latin letters with every accent, the punctuation a keyboard or a PDF
-# produces, and the full-width forms a scanned document yields.
-RANGES = ((0x20, 0x250), (0x2000, 0x2070), (0xFF00, 0xFFF0))
+# Latin, Greek and Cyrillic letters with every accent, the combining marks
+# themselves, the punctuation and symbols a keyboard or a PDF produces, and
+# the full-width forms a scanned document yields.
+RANGES = ((0x20, 0x530), (0x1E00, 0x2200), (0xFF00, 0xFFF0))
 
 
 def _texts() -> list[str]:
+    """The corpus, then each sampled character inside a text no other text
+    contains, whichever way the query parser reads the character: as part of
+    a word, as a space between two words, or as punctuation."""
+
     letters = [
         chr(point)
         for start, end in RANGES
         for point in range(start, end)
         if unicodedata.category(chr(point)) != "Cn"
     ]
-    return [*CORPUS, *letters, *(f"a{letter}B" for letter in letters)]
+    return [
+        *CORPUS,
+        *(f"k{place}a{letter}b{place}k" for place, letter in enumerate(letters)),
+    ]
 
 
-def test_the_index_folds_text_as_the_query_parser_does() -> None:
+def test_a_stored_text_is_found_by_its_own_text(web) -> None:  # noqa: ANN001, F811
+    account = _account(web)
     texts = _texts()
-    with psycopg.connect(DSN) as db:
-        rows = db.execute(
-            "select t, argus_private.business_search_fold(t),"
-            " argus_private.business_search_digits(t)"
-            " from unnest(%s::text[]) t",
-            (texts,),
+    with psycopg.connect(shared.DSN) as db:
+        stored = db.execute(
+            "insert into public.financial_accounts"
+            " select (jsonb_populate_record(a, jsonb_build_object("
+            "'id', gen_random_uuid(), 'nickname', t.nickname))).*"
+            " from public.financial_accounts a, unnest(%s::text[]) t(nickname)"
+            " where a.id = %s returning id::text, nickname",
+            (texts, account),
         ).fetchall()
-    assert len(rows) == len(texts)
-    folded = [text for text, stored, _ in rows if stored != fold(text)]
-    assert folded == []
-    numbered = [text for text, _, stored in rows if (stored or "") != digits(text)]
-    assert numbered == []
+        db.commit()
+        assert sorted(text for _, text in stored) == sorted(texts)
+        assert search_index.drift(db, [web.alice.space_id]) == 0
+        missed = [
+            text
+            for record, text in stored
+            if record
+            not in {
+                hit.record_id
+                for hit in search_index.find(
+                    db, web.alice.space_id, parse(text), limit=20
+                )["accounts"].rows
+            }
+        ]
+    assert missed == []

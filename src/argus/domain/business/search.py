@@ -30,10 +30,23 @@ class SearchQuery:
     digits: str
     amount: Decimal | None
     currency: str | None
+    #: The query as typed, and the pieces of it a text must contain. Neither
+    #: is folded: they are for a reader that folds text itself.
+    raw: str = ""
+    terms: tuple[str, ...] = ()
 
 
 def digits(value: str) -> str:
     return "".join(character for character in value if character in "0123456789")
+
+
+def terms(q: str) -> tuple[str, ...]:
+    """The pieces a text must contain to match ``q``: all of it when it has
+    punctuation, which is read literally, and otherwise each of its words."""
+
+    if any(not c.isalnum() and not c.isspace() for c in q):
+        return (q,)
+    return tuple(q.split())
 
 
 def parse(q: str) -> SearchQuery:
@@ -49,7 +62,9 @@ def parse(q: str) -> SearchQuery:
         if read.amount is not None and "direction" not in read.uncertain and bare
         else None
     )
-    return SearchQuery(financial_search.query_text(q), digits(q), amount, read.currency)
+    return SearchQuery(
+        financial_search.query_text(q), digits(q), amount, read.currency, q, terms(q)
+    )
 
 
 def exact(

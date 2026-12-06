@@ -4,7 +4,10 @@ Postgres keeps ``public.business_search_index`` equal to the view
 ``argus_private.business_search_projection`` with triggers on the tables the
 view reads, so no Python writer refreshes it. ``business_search.parse`` stays
 the one owner of what a query means: ``find`` only turns each part of a parsed
-query into a branch one index answers.
+query into a branch one index answers. How text is folded for matching has one
+owner too, the SQL function ``argus_private.business_search_fold``: the view
+folds what it stores with it, and ``find`` passes a query's terms unfolded so
+the statement folds them the same way.
 """
 
 from __future__ import annotations
@@ -21,10 +24,7 @@ from psycopg.rows import dict_row
 from argus.domain.business.search import SearchQuery
 from argus.domain.home_country import currency_codes
 from argus.domain.recording.currency import currency_exponent
-from argus.domain.search_text import (
-    SEARCH_INDEXABLE_TOKEN_MIN_LENGTH,
-    normalize_search_text,
-)
+from argus.domain.search_text import SEARCH_INDEXABLE_TOKEN_MIN_LENGTH
 
 IndexKind = Literal[
     "expenses", "ventas", "documents", "accounts", "email_deliveries", "email_senders"
@@ -51,25 +51,13 @@ class Group:
     rows: tuple[Hit, ...]
 
 
-def _contains(value: str) -> str:
-    """``value`` as a LIKE pattern that finds it anywhere, read literally."""
+def _terms(query: SearchQuery) -> tuple[str, ...]:
+    """What a text column must contain. Nothing when no term reaches the
+    three letters a trigram index needs."""
 
-    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
-def _words(text: str) -> list[str]:
-    """What a text column must contain. Punctuation in a query is literal, so
-    the query is one piece; otherwise each word is. Nothing when no piece
-    reaches the three letters a trigram index needs."""
-
-    if not text:
-        return []
-    literal = any(not c.isalnum() and not c.isspace() for c in text)
-    pieces = [text] if literal else normalize_search_text(text).split()
-    if not any(len(piece) >= SEARCH_INDEXABLE_TOKEN_MIN_LENGTH for piece in pieces):
-        return []
-    return pieces
+    if not any(len(term) >= SEARCH_INDEXABLE_TOKEN_MIN_LENGTH for term in query.terms):
+        return ()
+    return query.terms
 
 
 def _minor_amounts(query: SearchQuery) -> list[tuple[int, list[str]]]:
@@ -96,26 +84,29 @@ def find(
     """Each kind's matches in one Business: how many, and the first ``limit``.
 
     Every branch is one index's question. A document whose record is also a
-    match is left out, because the record opens it.
+    match is left out, because the record opens it. Each term is folded in a
+    subquery, so it is folded once for the statement and not once for a row.
     """
 
     branches: list[str] = []
     params: list[object] = []
-    words = _words(query.text)
+    terms = _terms(query)
     for column, note in (("folded", False), ("note_folded", True)):
-        if words:
+        if terms:
             branches.append(
                 f"select kind, record_id, {note} as note from {_INDEX}"
                 " where space_id = %s"
-                + "".join(f" and {column} like %s" for _ in words)
+                + f" and {column} like (select argus_private.business_search_pattern(%s))"
+                * len(terms)
             )
-            params += [space_id, *map(_contains, words)]
+            params += [space_id, *terms]
     if query.digits:
         branches.append(
             f"select kind, record_id, false from {_INDEX}"
-            " where space_id = %s and fiscal_digits <> '{}' and fiscal_digits @> %s"
+            " where space_id = %s and fiscal_digits <> '{}' and fiscal_digits"
+            " @> (select array[argus_private.business_search_digits(%s)])"
         )
-        params += [space_id, [query.digits]]
+        params += [space_id, query.raw]
     if query.amount is not None:
         branches.append(
             f"select kind, record_id, false from {_INDEX}"

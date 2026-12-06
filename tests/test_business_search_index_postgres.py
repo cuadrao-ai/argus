@@ -370,3 +370,39 @@ def test_a_change_to_a_saved_record_s_money_reaches_the_index(web, change) -> No
         assert after != before, "the change must move a fact the index holds"
         assert search_index.drift(db) == 0
         db.rollback()
+
+
+def test_every_column_the_projection_reads_fires_its_table_s_trigger() -> None:
+    """A change to any column the projection reads must reach the index. A
+    primary key is left out: it names the row, so a new key is a new row."""
+
+    with psycopg.connect(shared.DSN) as db:
+        unwatched = db.execute(
+            """
+            with reads as (
+                select distinct d.refobjid as tbl, d.refobjsubid as col
+                from pg_rewrite w
+                join pg_depend d
+                    on d.classid = 'pg_rewrite'::regclass and d.objid = w.oid
+                where w.ev_class = 'argus_private.business_search_projection'::regclass
+                    and d.refclassid = 'pg_class'::regclass
+                    and d.refobjid <> w.ev_class and d.refobjsubid > 0
+            )
+            select r.tbl::regclass::text, a.attname::text
+            from reads r
+            join pg_attribute a on a.attrelid = r.tbl and a.attnum = r.col
+            where not exists (
+                select 1 from pg_index i
+                where i.indrelid = r.tbl and i.indisprimary
+                    and r.col = any(i.indkey::int2[])
+            ) and not exists (
+                select 1 from pg_trigger t
+                where t.tgrelid = r.tbl and not t.tgisinternal
+                    and t.tgname like 'business\\_search\\_%'
+                    and t.tgtype & 16 > 0
+                    and (t.tgattr = ''::int2vector or r.col = any(t.tgattr::int2[]))
+            )
+            order by 1, 2
+            """
+        ).fetchall()
+    assert unwatched == []

@@ -34,7 +34,10 @@ def test_emails_and_senders_follow_their_owners_through_a_cascade(
 ) -> None:
     runtime, route = _email_runtime(web, monkeypatch, _message(1))
     body = json.dumps(
-        {"type": "email.received", "data": {"email_id": str(uuid4()), "to": [route.recipient]}}
+        {
+            "type": "email.received",
+            "data": {"email_id": str(uuid4()), "to": [route.recipient]},
+        }
     ).encode()
     received = web.client.post(WEBHOOK, content=body, headers=signed(body))
     assert received.status_code == 202, received.text
