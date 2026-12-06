@@ -46,6 +46,7 @@ type Reply=(call:Call)=>Response|null;
 function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsReply,fiscalReply,check,retyped=0,hold,holdFiscalRead}:{fiscal?:Partial<FiscalProfile>;details?:Partial<Details>;directory?:LocationDirectory|null;country?:string;detailsReply?:Reply;fiscalReply?:Reply;check?:(typed:Record<string,string>)=>Response;retyped?:number;/** A save waits for this before the server answers. */hold?:()=>Promise<void>;/** A fiscal read waits for this, then answers with what the server held when it was asked. */holdFiscalRead?:()=>Promise<void>}={}){
   const calls:Call[]=[];
   let revision=1;
+  let appearance:unknown={kind:"default"};
   let saved:Details={address:"",province:"",municipality:"",email:"",phone:"",website:"",description:"",...details};
   let profile:FiscalProfile={name:"La Palma",tax_id:null,legal_name:null,can_edit:true,...fiscal};
   globalThis.fetch=(async(url:string|URL|Request,init?:RequestInit)=>{
@@ -62,9 +63,9 @@ function server({fiscal={},details={},directory=DIRECTORY,country="DO",detailsRe
         if(refusal)return refusal;
         // As the server does: a save names the revision it read, and an older one is a conflict.
         if(body.expected_revision!==revision)return Response.json({code:"business_profile_conflict"},{status:409});
-        saved={...saved,...body.details};revision+=1;
+        saved={...saved,...body.details};appearance=body.appearance??appearance;revision+=1;
       }
-      return Response.json({space_id:SPACE,name:profile.name,country,currency:"DOP",revision,details:saved,appearance:{kind:"default"},image:null,location_directory:directory});
+      return Response.json({space_id:SPACE,name:profile.name,country,currency:"DOP",revision,details:saved,appearance,image:null,location_directory:directory});
     }
     if(path==="/business/fiscal-profile"&&method==="PATCH"){
       await hold?.();
@@ -437,6 +438,26 @@ test("while a pick's save is on its way an open row keeps its text and waits to 
     expect(page.field("profile-website")==null).toBe(true);expect(page.dirty.at(-1)).toBe(false);
     await act(async()=>{answer();});await flush();
     expect(page.value("website")).toBe("https://example.test");
+  }finally{await page.close();}
+});
+
+test("an image save started while a row save is on its way waits its turn and names the fresh revision",async()=>{
+  let answer=()=>{};
+  const {writes}=server({...FILLED,hold:()=>new Promise<void>(resolve=>{answer=resolve;})});
+  const page=await mount();
+  const button=(text:string)=>[...document.querySelectorAll<HTMLButtonElement>("button")].find(item=>item.textContent===text);
+  try{
+    await page.open("address");await page.type("profile-address","Calle Luna 20");await page.save("address");
+    await page.click(button("Cambiar imagen"));
+    await page.click(document.querySelector<HTMLInputElement>('[data-testid="identity-editor"] input[type="radio"][aria-label="Menta"]'));
+    await page.click(button("Guardar imagen"));
+    expect(writes().length).toBe(1);
+    await act(async()=>{answer();});await flush();
+    expect(writes().length).toBe(2);
+    await act(async()=>{answer();});await flush();
+    expect(writes().map(call=>[Object.keys(call.body??{}).filter(key=>key!=="expected_revision"),call.body?.expected_revision])).toEqual([[["details"],1],[["appearance"],2]]);
+    expect(document.querySelector('[data-testid="identity-editor"] [role="alert"]')===null).toBe(true);
+    expect(page.value("address")).toBe("Calle Luna 20");
   }finally{await page.close();}
 });
 

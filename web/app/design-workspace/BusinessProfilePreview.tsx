@@ -100,6 +100,26 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const details = live ? server.profile?.details : sample?.providedDetails;
   const country = live ? server.profile?.country : sample?.country;
 
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // Every write from Perfil takes a turn: details, name, RNC, Razón social and image. A write reads the revision when its
+  // turn comes, so no two name one revision. A row or the RNC step asked for meanwhile waits in `asked` and opens when the
+  // last write lands. A write that fails keeps its own row open, and the wait is dropped.
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
+  const writing = useRef(0);
+  const asked = useRef<(() => void) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const alone = useCallback(<T,>(write: () => Promise<T>): Promise<T> => {
+    writing.current += 1; setBusy(true);
+    const mine = turn.current.then(write);
+    turn.current = mine.then(() => true, () => false).then(landed => {
+      writing.current -= 1;
+      if (writing.current) return;
+      const open = asked.current; asked.current = null;
+      if (mounted.current) { setBusy(false); if (landed) open?.(); }
+    });
+    return mine;
+  }, []);
   // A fiscal write drops the read that was on its way: an answer asked before the write never replaces what it saved.
   const fiscalWrite = useCallback(async <T extends FiscalProfile>(write: () => Promise<T>): Promise<T> => {
     fiscalRequest.current?.abort();
@@ -107,7 +127,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     cache.put(FISCAL, next); setFiscal(next);
     return next;
   }, [cache]);
-  const saveFiscal = useCallback(async (input: FiscalProfileInput, key: string): Promise<FiscalProfileSaved> => {
+  const saveFiscal = useCallback((input: FiscalProfileInput, key: string): Promise<FiscalProfileSaved> => alone(async () => {
     if (!live) {
       const taxId = saveBusinessProfilePreview(storage(), businessId, input);
       renamePreviewBusiness?.(input.name);
@@ -126,26 +146,9 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     // A fiscal save can move the profile's revision, which counts the name. The rows read it again before their next save.
     await server.refresh();
     return next;
-  }, [live, businessId, renamePreviewBusiness, refresh, reloadWorkspace, cache, refuseProfile, server, fiscalWrite]);
+  }), [alone, live, businessId, renamePreviewBusiness, refresh, reloadWorkspace, cache, refuseProfile, server, fiscalWrite]);
   const { saveLegalName: sourceLegalName } = workspace.source;
-  const saveLegalName = useMemo(() => live && sourceLegalName ? (input: Parameters<typeof sourceLegalName>[0], key: string) => fiscalWrite(() => sourceLegalName(input, key)) : undefined, [live, sourceLegalName, fiscalWrite]);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  // One row save is on its way at a time, so no two saves name one revision. A row or the RNC step asked for meanwhile
-  // waits in `asked` and opens when the save lands. A save that fails keeps its own row open, and the wait is dropped.
-  const saving = useRef(false);
-  const asked = useRef<(() => void) | null>(null);
-  const [busy, setBusy] = useState(false);
-  const alone = useCallback(async <T,>(run: () => Promise<T>): Promise<T> => {
-    saving.current = true; setBusy(true);
-    let landed = false;
-    try { const value = await run(); landed = true; return value; }
-    finally {
-      const open = asked.current;
-      saving.current = false; asked.current = null;
-      if (mounted.current) { setBusy(false); if (landed) open?.(); }
-    }
-  }, []);
+  const saveLegalName = useMemo(() => live && sourceLegalName ? (input: Parameters<typeof sourceLegalName>[0], key: string) => alone(() => fiscalWrite(() => sourceLegalName(input, key))) : undefined, [live, sourceLegalName, fiscalWrite, alone]);
   const saveDetails: DetailsSaver = useCallback(changed => alone(async () => {
     if (live) return (await server.save({ details: changed })).details;
     const saved = saveBusinessProvidedDetails(storage(), businessId, { ...readBusinessProfilePreview(storage(), businessId, "", null).providedDetails, ...changed });
@@ -160,7 +163,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const row: OpenRow = useMemo(() => {
     const open = (key: string) => { onDirtyChange(false); setOpenKey(key); };
     return { key: openKey, busy, onDirtyChange,
-      open: key => { if (saving.current) asked.current = () => open(key); else open(key); },
+      open: key => { if (writing.current) asked.current = () => open(key); else open(key); },
       // Only its own row: a save that lands after another row opened leaves that row alone.
       close: key => setOpenKey(current => current === key ? null : current) };
   }, [openKey, busy, onDirtyChange]);
@@ -182,11 +185,11 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   useEffect(() => { if (nameOpen) onDirtyChange(nameDirty); }, [nameOpen, nameDirty, onDirtyChange]);
   const closeName = () => { onDirtyChange(false); row.close("name"); };
   const saveName = async () => {
-    if (!profile || saving.current || !nameDraft.trim()) return;
+    if (!profile || writing.current || !nameDraft.trim()) return;
     if (!nameDirty) { closeName(); return; }
     setNameSaving(true); setNameFailed(false);
     try {
-      await alone(() => saveFiscal({ name: nameDraft.trim(), previous_name: profile.name, tax_id: profile.tax_id, previous_tax_id: profile.tax_id }, randomId()));
+      await saveFiscal({ name: nameDraft.trim(), previous_name: profile.name, tax_id: profile.tax_id, previous_tax_id: profile.tax_id }, randomId());
       if (mounted.current) closeName();
     } catch { if (mounted.current) setNameFailed(true); }
     finally { if (mounted.current) setNameSaving(false); }
@@ -212,7 +215,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
   const nameBelow = !nameOpen ? null : nameNeeded ? <p>{t("business.settings.profile_name_needed_placeholder")}</p> : nameFailed ? <p role="alert" className="text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.settings.profile_details_failed")} <button type="button" className="font-medium underline underline-offset-4" onClick={() => void saveName()}>{t("common.retry")}</button></p> : null;
   const taxIdLabel = taxId ? t(`business.dgii.tax_id_${taxId.type}`) : t("business.dgii.tax_id_label");
   const showSheet = () => { onDirtyChange(false); setOpenKey(null); setSheet(true); };
-  const openSheet = () => { if (saving.current) asked.current = showSheet; else showSheet(); };
+  const openSheet = () => { if (writing.current) asked.current = showSheet; else showSheet(); };
   const sheetSaved = ({ retyped }: TaxIdSaved) => {
     setSheet(false); onDirtyChange(false);
     showToast({ kind: "success", text: [t("business.settings.profile_details_saved"), retyped > 0 ? t("business.settings.profile_drafts_retyped", { count: retyped }) : ""].filter(Boolean).join(" ") });
@@ -243,7 +246,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     {sheet ? <BusinessFiscalProfile profile={profile} save={saveFiscal} saveLegalName={saveLegalName} onSaved={sheetSaved} onClose={() => { setSheet(false); onDirtyChange(false); }} onDirtyChange={onDirtyChange}
       onHeldElsewhere={grant => { setSheet(false); onDirtyChange(false); chooseBusiness(grant); openPanel({ kind: "business", tab: "datos", focus: "rnc" }); }} /> : null}
     {image ? <AdaptivePanel title={t("identity.change_image")} headerSize="large" modal={false} width="lg" onClose={() => setImage(false)} closeLabel={t("common.close")} snaps={["full"]} initialSnap="full" returnFocusRef={imageOpener}><div className="desktop:p-5">
-      <IdentityEditor saved={appearance} name={title} business pictureTransport={server.profile?.picture_transport} onSave={async next => { if (live) return server.saveAppearance(next); saveAppearance(storage(), `business:${businessId}`, next); window.dispatchEvent(new Event(IDENTITY_EVENT)); }} />
+      <IdentityEditor saved={appearance} name={title} business pictureTransport={server.profile?.picture_transport} onSave={async next => { if (live) return alone(() => server.saveAppearance(next)); saveAppearance(storage(), `business:${businessId}`, next); window.dispatchEvent(new Event(IDENTITY_EVENT)); }} />
     </div></AdaptivePanel> : null}
   </div>;
 }
