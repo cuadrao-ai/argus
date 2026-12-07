@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-07-retire-conversation-reader",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "beaf9cb92cd97ffe9d9a43b9eed473c9055695d2",
+  "versions_sha256": "3ef83af82297da0d8484bb57223c74bb211fbfb7752f5ec56924c817be380be1",
+  "issued_at": "2026-12-07T17:09:19Z",
+  "expires_at": "2026-12-08T17:09:19Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-07 applying the #2718 migration to staging (\"yes, is it due now?\", answering whether to apply it). Applies 20261205170327 (retire_conversation_activity_reader: drops public.read_conversation_activity_sources(uuid, uuid[]); no table or row change), merged in integration (beaf9cb92). Precondition from #2718 met: no caller in src or web on main or integration, and staging runs 5dc41656b, which carries the route-free API (#2717). Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
