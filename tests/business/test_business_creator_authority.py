@@ -63,7 +63,7 @@ domain/business/lifecycle.py:_export_history SQL select created_by with (space_i
 domain/business/receipt_consent.py:set SQL select created_by, where created_by=%s with (space_id, owner_id)
 domain/business/receipt_consent.py:status_on_connection SQL select created_by, where created_by=%s with (space_id, owner_id)
 domain/business/reporting_store.py:_recorded_activities stored.account.user_id == context.owner_id
-domain/business/spaces.py:create SQL insert created_by, insert current_owner_id, returning created_by with (name, person_id, person_id, country, business_country(country).currency)
+domain/business/spaces.py:insert_business SQL insert created_by, insert current_owner_id, returning created_by with (business_name(name), owner_id, owner_id, country, business_country(country).currency, legacy_default)
 domain/business/spaces.py:create SQL where current_owner_id = %s with (person_id,)
 domain/business/spaces.py:get SQL select created_by with (space_id,)
 domain/business/spaces.py:_open_space SQL select created_by with (person_id,)
@@ -73,7 +73,6 @@ domain/business/transactions.py:reading user_id != self.context.owner_id
 domain/business/transactions.py:transaction user_id != self.context.owner_id
 domain/business/transfer.py:_resolve SQL set current_owner_id=%s with (actor_id, command[1])
 domain/business/transfer.py:eligibility SQL where s.current_owner_id=g.grantee_id with (grant_id, space_id, owner_id)
-domain/business/workspace_postgres.py:create_additional SQL insert created_by, insert current_owner_id with (name, actor_id, actor_id, country, business_country(country).currency)
 domain/business/workspace_postgres.py:create_additional SQL where current_owner_id=%s with (actor_id,)
 domain/recording/owner_funds_postgres.py:transact SQL where created_by=%s with (row.owner_space_id, row.user_id)
 domain/supabase_public_excerpts.py:create_public_excerpt_snapshot self.get_live_public_excerpt_for_artifact(owner_id=snapshot.owner_id, evidence_artifact_id=snapshot.evidence_artifact_id)
