@@ -1503,22 +1503,118 @@ def test_cli_blocks_when_the_landed_ref_cannot_be_fetched(
     assert report["error"] == "Git candidate read failed: git fetch"
 
 
-def test_cli_redacts_database_failures_and_writes_a_blocked_report(
+class DriverError(Exception):
+    def __init__(self, message: str, sqlstate: str) -> None:
+        super().__init__(message)
+        self.sqlstate = sqlstate
+
+
+def _ledger_failures() -> list[Any]:
+    from psycopg import OperationalError
+    from psycopg import errors as pg_errors
+
+    return [
+        pytest.param(
+            lambda secret, host: pg_errors.InvalidPassword(
+                f'password authentication failed for user "{secret}" on {host}'
+            ),
+            "authentication, SQLSTATE 28P01, InvalidPassword",
+            id="invalid-password",
+        ),
+        pytest.param(
+            lambda secret, host: pg_errors.InvalidAuthorizationSpecification(
+                f'role "{secret}" is not permitted to log in to {host}'
+            ),
+            "authentication, SQLSTATE 28000, InvalidAuthorizationSpecification",
+            id="invalid-authorization",
+        ),
+        pytest.param(
+            lambda secret, host: pg_errors.InsufficientPrivilege(
+                f"permission denied for schema of {secret} on {host}"
+            ),
+            "privilege, SQLSTATE 42501, InsufficientPrivilege",
+            id="insufficient-privilege",
+        ),
+        pytest.param(
+            lambda secret, host: pg_errors.ConnectionFailure(
+                f"server {host} dropped the session for {secret}"
+            ),
+            "connection, SQLSTATE 08006, ConnectionFailure",
+            id="connection-failure",
+        ),
+        pytest.param(
+            lambda secret, host: pg_errors.lookup("XX000")(
+                f"internal error at {host} for {secret}"
+            ),
+            "SQLSTATE XX000, InternalError_",
+            id="unmapped-sqlstate",
+        ),
+        pytest.param(
+            lambda secret, host: OperationalError(
+                f'connection failed: connection to server at "{host}", port 6543 '
+                f'failed: FATAL:  password authentication failed for user "{secret}"'
+            ),
+            "authentication, OperationalError",
+            id="libpq-login",
+        ),
+        pytest.param(
+            lambda secret, host: OperationalError(
+                f'connection failed: connection to server at "{host}" failed: '
+                f"SSL error: certificate verify failed: {secret}"
+            ),
+            "tls, OperationalError",
+            id="libpq-tls",
+        ),
+        pytest.param(
+            lambda secret, host: OperationalError(
+                f'connection is bad: could not translate host name "{host}" '
+                f"to address: {secret}"
+            ),
+            "connection, OperationalError",
+            id="libpq-dns",
+        ),
+        pytest.param(
+            lambda _secret, _host: pg_errors.ConnectionTimeout(
+                "connection timeout expired"
+            ),
+            "connection, ConnectionTimeout",
+            id="connect-timeout",
+        ),
+        pytest.param(
+            lambda secret, host: DriverError(f"{host} {secret}", sqlstate=secret),
+            "DriverError",
+            id="sqlstate-not-a-code",
+        ),
+        pytest.param(
+            lambda secret, _host: RuntimeError(f"driver failed with password {secret}"),
+            "RuntimeError",
+            id="unknown-driver-failure",
+        ),
+    ]
+
+
+@pytest.mark.parametrize("failure,detail", _ledger_failures())
+def test_cli_names_the_ledger_failure_kind_without_leaking_secrets(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    faker: Any,
+    failure: Any,
+    detail: str,
 ) -> None:
     repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
     output_path = tmp_path / "migration-gate.json"
     ssl_root_cert = _ssl_root_cert(tmp_path)
+    secret = faker.password(length=24, special_chars=False)
+    host = faker.hostname()
 
     def fail_connect(*_args: object, **_kwargs: object) -> _FakeConnection:
-        raise RuntimeError("driver failed with password do-not-print")
+        raise failure(secret, host)
 
     exit_code = main(
         ["--candidate-sha", candidate_sha, "--output", str(output_path)],
         environ={
             "ARGUS_PRODUCTION_DATABASE_URL": (
-                "postgresql://postgres:do-not-print@"
+                f"postgresql://postgres:{secret}@"
                 f"db.{'a' * 20}.supabase.co:5432/postgres"
             ),
             "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(ssl_root_cert),
@@ -1532,10 +1628,34 @@ def test_cli_redacts_database_failures_and_writes_a_blocked_report(
     assert exit_code == 2
     assert report["status"] == "blocked"
     assert report["stop_reasons"] == ["gate_execution_failed"]
-    assert report["error"] == "production migration ledger read failed"
+    assert report["error"] == f"production migration ledger read failed ({detail})"
     assert report["migration_apply"] == "never"
-    assert "do-not-print" not in rendered
     assert output_path.read_text(encoding="utf-8") == rendered
+    assert secret not in rendered
+    assert host not in rendered
+    assert "supabase.co" not in rendered
+
+
+def test_cli_names_the_evidence_write_failure_kind(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
+    output_path = tmp_path / "occupied-by-a-directory"
+    output_path.mkdir()
+
+    exit_code = main(
+        ["--candidate-sha", candidate_sha, "--output", str(output_path)],
+        environ={},
+        repo_root=repo,
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert exit_code == 2
+    assert report["stop_reasons"] == ["evidence_write_failed"]
+    assert report["error"] == (
+        "migration gate evidence could not be written (IsADirectoryError)"
+    )
 
 
 def test_cli_rejects_a_candidate_that_is_not_the_clean_checkout_head(
