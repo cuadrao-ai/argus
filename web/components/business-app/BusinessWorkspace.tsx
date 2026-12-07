@@ -378,7 +378,8 @@ function BusinessWorkspaceContent({
   const [closedSpaces, setClosedSpaces] = useState<ClosedGrantedSpace[]>([]);
   const [accessRevision, setAccessRevision] = useState(0);
   const [invitationBusiness, setInvitationBusiness] = useState<string | null>(null);
-  const [invitationsAvailable, setInvitationsAvailable] = useState(false);
+  const [invitationAvailability, setInvitationAvailability] = useState<{ grant: string | null; available: boolean } | null>(null);
+  const invitationsAvailable = invitationAvailability?.grant === chosenGrant && invitationAvailability.available;
   const [canStartBusiness, setCanStartBusiness] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [notificationsAvailable, setNotificationsAvailable] = useState(false);
@@ -430,7 +431,6 @@ function BusinessWorkspaceContent({
         setNotificationsAvailable(bell === true);
         setDirectoryStatus("ready");
         setClosedSpaces(closed);
-        setInvitationsAvailable(capability === true);
         const grant = getChosenGrant();
         const selected = listed.find(space => space.grant_id === grant);
         if (grant && !selected) {
@@ -448,6 +448,7 @@ function BusinessWorkspaceContent({
             if (shown) { setChosenGrant(shown); setAccess("closed"); }
           }
         }
+        setInvitationAvailability({ grant: getChosenGrant(), available: capability === true });
       },
       (error: unknown) => {
         if (cancelled || requestedSelection !== businessSelectionRevision()) return;
@@ -458,7 +459,7 @@ function BusinessWorkspaceContent({
         setSpaces(current => current ?? []);
         setDirectoryStatus("failed");
         setDirectoryReference(referenceCode(error));
-        setInvitationsAvailable(false);
+        setInvitationAvailability(null);
         setCanStartBusiness(false);
         setNotificationsAvailable(false);
       },
@@ -764,7 +765,7 @@ function BusinessWorkspaceContent({
   const exportRegistros = useCallback(() => openRecordsExport(openPanel), [openPanel]);
 
   const visibleSettings = useVisibleBusinessSettings(chosen, {
-    live: source.mode === "live", invitations: source.mode !== "live" || (directoryStatus === "ready" && invitationsAvailable),
+    live: source.mode === "live", invitations: source.mode !== "live" || invitationsAvailable,
     emailAvailable: receivingChannels.email.available, person: userId, revision,
   });
   const value = useMemo<BusinessContextValue>(

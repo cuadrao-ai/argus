@@ -38,14 +38,15 @@ export function useVisibleBusinessSettings(chosen: GrantedSpace | null, options:
 }) {
   const canManage = canManageBusiness(chosen);
   const canOwn = options.live && businessLifecycleControlsEnabled() && chosen?.permissions?.includes("assign_owner") === true;
-  const key = JSON.stringify([options.person, chosen?.grant_id, options.revision]);
+  const inviteKey = JSON.stringify([options.person, chosen?.grant_id]);
+  const key = JSON.stringify([inviteKey, options.revision]);
   const [inviteRead, setInviteRead] = useState<{ key: string; available: boolean } | null>(null);
   const reportInvitations = useCallback((available: boolean | null) => {
     setInviteRead(current => available === null
-      ? (current?.key === key ? null : current)
-      : (current?.key === key && current.available === available ? current : { key, available }));
-  }, [key]);
-  const invitations = options.invitations && (inviteRead?.key === key ? inviteRead.available : true);
+      ? (current?.key === inviteKey ? null : current)
+      : (current?.key === inviteKey && current.available === available ? current : { key: inviteKey, available }));
+  }, [inviteKey]);
+  const invitations = options.invitations && (inviteRead?.key === inviteKey ? inviteRead.available : true);
   const [snapshot, setSnapshot] = useState<{ key: string; state: Ownership }>();
   const read = useRef("");
   const ownership = snapshot?.key === key && canOwn ? snapshot.state : null;
