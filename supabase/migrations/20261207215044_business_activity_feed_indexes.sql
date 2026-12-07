@@ -20,14 +20,31 @@ create index business_receipt_reading_consents_feed_idx
 create index business_document_purges_feed_idx
     on argus_private.business_document_purges (space_id, purged_at desc)
     where reason = 'expiry';
--- Match the API's existing opaque actor key; the inputs are ASCII UUIDs/separators.
+-- This function owns keys for both the feed and its expression index.
+-- UUIDs and separators are ASCII with no escapes: the bytea cast gives the
+-- same bytes as the historical convert_to(..., 'UTF8') and is immutable.
+create function public.business_activity_actor_key(
+    p_space_id uuid, p_actor_kind text, p_actor_id uuid
+) returns text
+language sql
+immutable
+parallel safe
+as $$
+    select case when p_actor_kind = 'extractor'
+        then left(encode(sha256((p_space_id::text || ':extractor')::bytea), 'hex'), 32)
+        else left(encode(sha256((p_space_id::text || ':actor:' || p_actor_id::text)::bytea), 'hex'), 32)
+    end
+$$;
+
+revoke execute on function public.business_activity_actor_key(uuid, text, uuid)
+    from public, anon, authenticated;
+grant execute on function public.business_activity_actor_key(uuid, text, uuid)
+    to service_role;
+
 create index business_action_receipts_feed_actor_idx
     on public.business_action_receipts (
         space_id,
-        (case when actor->>'actor_kind' = 'extractor'
-            then left(encode(sha256((space_id::text || ':extractor')::bytea), 'hex'), 32)
-            else left(encode(sha256((space_id::text || ':actor:' || actor_id::text)::bytea), 'hex'), 32)
-         end),
+        public.business_activity_actor_key(space_id, actor->>'actor_kind', actor_id),
         created_at desc
     )
     where outcome->>'outcome' = 'applied';

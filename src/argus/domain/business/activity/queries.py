@@ -59,22 +59,11 @@ class Cursor:
     filters: str
 
 
-def _key(expression: str) -> str:
-    return f"left(encode(sha256(convert_to({expression}, 'UTF8')), 'hex'), 32)"
-
-
-#: An opaque id per row, from columns a member's departure never rewrites. The
-#: idempotency key itself stays in the ledger.
-_ROW_ID = _key(
-    "space_id::text || ':' || idempotency_key || ':' || extract(epoch from created_at)::text"
-)
-#: An opaque id per person and Business; the extractor is one actor per Business.
-#: These UUIDs and separators are all ASCII with no bytea escapes, so the cast
-#: gives the same bytes as convert_to and lets Postgres index the opaque key.
-_ACTOR_KEY = """case when e.actor_kind = 'extractor'
-    then left(encode(sha256((e.space_id::text || ':extractor')::bytea), 'hex'), 32)
-    else left(encode(sha256((e.space_id::text || ':actor:' || e.actor_id::text)::bytea), 'hex'), 32)
-end"""
+#: The stable event ID is a separate fact from the actor key. Its seed is
+#: source-specific; keep the raw idempotency key in the ledger.
+_EVENT_ID = "left(encode(sha256(convert_to(event.id_seed, 'UTF8')), 'hex'), 32)"
+#: The database function also supplies the expression index's actor key.
+_ACTOR_KEY = "public.business_activity_actor_key(e.space_id, e.actor_kind, e.actor_id)"
 _LIVE_GRANT = (
     "select 1 from public.business_client_grants g"
     " where g.space_id = e.space_id and g.grantee_id = e.actor_id"
@@ -86,30 +75,31 @@ _ANY_GRANT = (
     " where g.space_id = e.space_id and g.grantee_id = e.actor_id"
 )
 _EVENT_SOURCES = (
-    f"""
-    select {_ROW_ID} as id, space_id, created_at, actor_id,
+    """
+    select space_id::text || ':' || idempotency_key || ':'
+           || extract(epoch from created_at)::text as id_seed, space_id, created_at, actor_id,
            actor->>'actor_kind' as actor_kind, command->>'action' as action, command, outcome
     from public.business_action_receipts
     where space_id = %(space_id)s and outcome->>'outcome' = 'applied'
     """,
-    f"""
-    select {_key("space_id::text || ':transfer:' || id::text")} as id, space_id,
+    """
+    select space_id::text || ':transfer:' || id::text as id_seed, space_id,
            resolved_at as created_at, target_id as actor_id, 'member'::text as actor_kind,
-           'ownership_transferred'::text as action, '{{}}'::jsonb as command, null::jsonb as outcome
+           'ownership_transferred'::text as action, '{}'::jsonb as command, null::jsonb as outcome
     from public.business_ownership_transfers
     where space_id = %(space_id)s and status = 'accepted'
     """,
-    f"""
-    select {_key("space_id::text || ':reading:' || id::text")} as id, space_id,
+    """
+    select space_id::text || ':reading:' || id::text as id_seed, space_id,
            consented_at as created_at, owner_id as actor_id, 'member'::text as actor_kind,
-           'receipt_reading_enabled'::text as action, '{{}}'::jsonb as command, null::jsonb as outcome
+           'receipt_reading_enabled'::text as action, '{}'::jsonb as command, null::jsonb as outcome
     from public.business_receipt_reading_consents
     where space_id = %(space_id)s
     """,
-    f"""
-    select {_key("space_id::text || ':purge:' || id::text")} as id, space_id,
+    """
+    select space_id::text || ':purge:' || id::text as id_seed, space_id,
            purged_at as created_at, null::uuid as actor_id, 'extractor'::text as actor_kind,
-           'expire_document'::text as action, '{{}}'::jsonb as command, null::jsonb as outcome
+           'expire_document'::text as action, '{}'::jsonb as command, null::jsonb as outcome
     from argus_private.business_document_purges
     where space_id = %(space_id)s and reason = 'expiry'
     """,
@@ -136,7 +126,9 @@ def _events(*, page: bool) -> str:
     # each source so Postgres can use its ordered timestamp index before
     # merging. Facets still see every visible source row.
     return " union all ".join(
-        f"(select e.* from ({source}) e where "
+        f"(select e.* from (select {_EVENT_ID} as id, event.space_id, event.created_at, "
+        f"event.actor_id, event.actor_kind, event.action, event.command, event.outcome "
+        f"from ({source}) event) e where "
         + _VISIBLE
         + (_PAGE_BOUND if page else "")
         + ")"

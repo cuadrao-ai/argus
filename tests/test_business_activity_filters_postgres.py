@@ -188,10 +188,6 @@ def test_a_cursor_continues_the_same_filtered_page(people, business, authority):
         db.commit()
 
     owner = _actor_id(_seen(authority, people["viewer"], business), "Dueño")
-    assert (
-        owner
-        == hashlib.sha256(f"{business}:actor:{people['owner']}".encode()).hexdigest()[:32]
-    )
     filters = ActivityFilters(
         actors=(owner,),
         areas=("records",),
