@@ -23,7 +23,7 @@ const icons = {
 const labels: Record<BusinessSearchKind, readonly [string, string]> = {
   expenses: ["business.expenses.title", "business.expenses.no_merchant"],
   ventas: ["business.transactions.layout.overview.sales", "business.intake.type_venta"],
-  documents: ["business.search.receipts", "business.search.badge_receipt"],
+  documents: ["business.activity_feed.areas.documents", "business.document_delete.unnamed"],
   accounts: ["business.search.accounts", "settings.account.title"],
   email_deliveries: ["business.search.emails", "business.dossier.email"],
   email_senders: ["business.search.senders", "business.search.badge_sender"],

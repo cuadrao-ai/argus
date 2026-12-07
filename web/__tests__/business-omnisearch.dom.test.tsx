@@ -167,8 +167,8 @@ test("record hits carry their kind, a receipt opens beside the Bandeja, and acco
   try {
     await view.openSearch();
     await type(view.input(), "ferreteria");
-    const receipts = rows(spanish.business.search.receipts);
-    assert.ok(receipts.length > 0 && receipts.every((row) => row.includes(spanish.business.search.badge_receipt)), `receipt rows: ${receipts}`);
+    const receipts = rows(spanish.business.activity_feed.areas.documents);
+    assert.ok(receipts.length > 0 && receipts.every((row) => row.includes(spanish.business.document_delete.unnamed)), `receipt rows: ${receipts}`);
     const active = document.querySelector<HTMLButtonElement>('[data-workspace-group="documents"] [aria-pressed="true"]');
     assert.ok(active);
     await act(async () => active.click());
@@ -186,13 +186,13 @@ test("a search that led to a record comes back as a recent search, and one click
   try {
     await view.openSearch();
     await type(view.input(), "ferreteria");
-    await act(async () => group(spanish.business.search.receipts)!.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    await act(async () => group(spanish.business.activity_feed.areas.documents)!.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
     await view.openSearch();
     assert.deepEqual(Array.from(group("Búsquedas recientes")!.querySelectorAll("[data-recent-search]")).map((row) => row.textContent), ["ferreteria"]);
     await act(async () => (group("Búsquedas recientes")!.querySelector("[data-recent-search]") as HTMLButtonElement).click());
     await settle();
     assert.equal(view.input().value, "ferreteria");
-    assert.ok(rows(spanish.business.search.receipts).length > 0, "the filled query searches");
+    assert.ok(rows(spanish.business.activity_feed.areas.documents).length > 0, "the filled query searches");
   } finally { await view.unmount(); }
 });
 

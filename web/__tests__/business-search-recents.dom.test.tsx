@@ -102,7 +102,7 @@ test("a backend without recents answers 404 and the browser keeps its own, quiet
   try {
     await view.openSearch();
     await type(view.input(), "ferreteria");
-    await click(group(spanish.business.search.receipts)!.querySelector("[data-workspace-hit]"));
+    await click(group(spanish.business.activity_feed.areas.documents)!.querySelector("[data-workspace-hit]"));
     await view.openSearch();
     const shown = () => Array.from(group("Búsquedas recientes")?.querySelectorAll("[data-recent-search]") ?? []).map((row) => row.textContent);
     assert.deepEqual(shown(), ["ferreteria"]);

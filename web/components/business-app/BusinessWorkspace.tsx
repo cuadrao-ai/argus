@@ -34,7 +34,7 @@ import {
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
-import { consumeOverlayEntriesForNavigation } from "@/lib/overlay-history";
+import { replaceUrlFromOverlay } from "@/lib/overlay-history";
 import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { BUSINESSES, createReadCache } from "@/lib/read-cache";
@@ -302,8 +302,8 @@ function writePanelToUrl(panel: BusinessPanelState, fromSearch = false) {
     else if (panel.kind !== "overview") url.searchParams.set("view", panel.kind);
     const next = `${url.pathname}${url.search}`;
     if (next !== `${window.location.pathname}${window.location.search}`) {
-      if (fromSearch) consumeOverlayEntriesForNavigation();
-      window.history.replaceState(null, "", next);
+      if (fromSearch) replaceUrlFromOverlay(next);
+      else window.history.replaceState(null, "", next);
     }
   } catch {
     // The address bar is a convenience; the shell state is the truth.

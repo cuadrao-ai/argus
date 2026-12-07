@@ -80,7 +80,6 @@
     },
     "submit": "Enviar comentarios",
     "success_body": "Leemos cada comentario.",
-    "success_detail": "Comentarios enviados.",
     "success_title": "¡Gracias! Nos ayudas a mejorar Cuadrao.",
     "rating_message_fallback": "Calificación {{rating}} con etiquetas",
     "additional_details": "Detalles adicionales",
@@ -3305,7 +3304,6 @@
       "choose": "Elegir",
       "date": "Fecha",
       "download": "Descargar",
-      "evidence": "Lo que dice el documento",
       "gone": "Ese documento ya no está",
       "prepare_failed": "No pudimos iniciar la preparación. Tu documento está guardado. Reintenta.",
       "reading_off": "Activa la lectura y vuelve a intentarlo.",
@@ -3334,41 +3332,24 @@
       "region": "Registros del negocio",
       "loading": "Buscando en este negocio",
       "failed": "No pudimos buscar en este negocio.",
-      "receipts": "Documentos",
       "go_to": "Ir a",
       "keywords_business": "ajustes datos negocio rnc",
       "keywords_team": "equipo contador contadora personas acceso",
       "keywords_correo": "correos historial reenvío",
-      "keywords_add": "subir recibo foto archivo nota factura",
       "keywords_copy_forward": "correo email",
       "badge_screen": "Pantalla",
       "badge_action": "Acción",
-      "badge_receipt": "Documento",
       "badge_sender": "Remitente",
       "accounts": "Cuentas",
       "emails": "Correos",
       "senders": "Remitentes",
-      "email_from": "De",
-      "email_received": "Recibido",
-      "email_state": "Estado",
-      "sender_kind": {
-        "address": "Dirección",
-        "domain": "Dominio"
-      },
-      "sender_status": {
-        "authorized": "Autorizado",
-        "blocked": "Bloqueado"
-      },
       "recent": "Búsquedas recientes",
       "recent_clear": "Borrar todo",
       "recent_remove": "Quitar «{{query}}» de las búsquedas recientes",
-      "show_more_one": "Ver más ({{count}})",
-      "show_more_other": "Ver más ({{count}})",
       "show_less": "Ver menos",
       "load_more_failed": "No pudimos cargar más resultados. Los que ves siguen aquí.",
       "no_match": "No encontramos nada con «{{query}}».",
-      "keep_typing": "Escribe al menos 3 letras para buscar en tus registros.",
-      "ask": "Preguntar en un chat nuevo"
+      "keep_typing": "Escribe al menos 3 letras para buscar en tus registros."
     },
     "capture": {
       "reopen_retained": "Volver a abrir la nota conservada",
@@ -3386,10 +3367,7 @@
       "stale": "Este registro cambió. Cierra la nota, consulta la revisión actual y vuelve a abrirla. Conservamos tu texto.",
       "refused": "No se pudo guardar la nota. Conservamos tu texto; revisa la solicitud antes de volver a intentarlo.",
       "uncertain": "No pudimos confirmar si la nota se guardó. Conservamos tu solicitud original. Reintenta únicamente la misma solicitud para consultar su resultado.",
-      "reopen": "Volver a abrir la nota sin confirmar",
-      "notes": "Notas originales",
-      "saved_note": "Nota original guardada",
-      "search_failed": "Las notas no están disponibles. Los demás resultados se muestran abajo."
+      "reopen": "Volver a abrir la nota sin confirmar"
     },
     "settings": {
       "title": "Negocio",

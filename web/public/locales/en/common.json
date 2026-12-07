@@ -80,7 +80,6 @@
     },
     "submit": "Submit feedback",
     "success_body": "We read every comment.",
-    "success_detail": "Feedback submitted.",
     "success_title": "Thanks! You're helping us improve Cuadrao.",
     "rating_message_fallback": "{{rating}} rating with tags",
     "additional_details": "Additional details",
@@ -3219,8 +3218,7 @@
       "saved_prepare_only": "Saved, unread. Press “Prepare with AI” so Cuadrao reads it.",
       "saved_waiting": "Saved, unread.",
       "date": "Date",
-      "choose": "Choose",
-      "evidence": "What the document says"
+      "choose": "Choose"
     },
     "create": {
       "label": "Create"
@@ -3334,41 +3332,24 @@
       "region": "Business records",
       "loading": "Searching this business",
       "failed": "We couldn't search this business.",
-      "receipts": "Documents",
       "go_to": "Go to",
       "keywords_business": "settings details business tax",
       "keywords_team": "team accountant people access",
       "keywords_correo": "emails history forwarding",
-      "keywords_add": "upload receipt photo file note invoice",
       "keywords_copy_forward": "email mail",
       "badge_screen": "Screen",
       "badge_action": "Action",
-      "badge_receipt": "Document",
       "badge_sender": "Sender",
       "accounts": "Accounts",
       "emails": "Emails",
       "senders": "Senders",
-      "email_from": "From",
-      "email_received": "Received",
-      "email_state": "Status",
-      "sender_kind": {
-        "address": "Address",
-        "domain": "Domain"
-      },
-      "sender_status": {
-        "authorized": "Authorized",
-        "blocked": "Blocked"
-      },
       "recent": "Recent searches",
       "recent_clear": "Clear all",
       "recent_remove": "Remove “{{query}}” from recent searches",
-      "show_more_one": "See more ({{count}})",
-      "show_more_other": "See more ({{count}})",
       "show_less": "See less",
       "load_more_failed": "We couldn't load more results. The ones shown are still here.",
       "no_match": "Nothing matched “{{query}}”.",
-      "keep_typing": "Type at least 3 letters to search your records.",
-      "ask": "Ask in a new chat"
+      "keep_typing": "Type at least 3 letters to search your records."
     },
     "capture": {
       "reopen_retained": "Reopen retained note",
@@ -3386,10 +3367,7 @@
       "stale": "This record changed. Close this note, check the current revision, then reopen it. Your text is retained.",
       "refused": "The note could not be saved. Your text is retained; review the request before trying again.",
       "uncertain": "We could not confirm whether the note was saved. Your original request is retained. Retry only this same request to check its outcome.",
-      "reopen": "Reopen unconfirmed note",
-      "notes": "Original notes",
-      "saved_note": "Saved original note",
-      "search_failed": "Notes are unavailable. Other record results are shown below."
+      "reopen": "Reopen unconfirmed note"
     },
     "settings": {
       "title": "Business",

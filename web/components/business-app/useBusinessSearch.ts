@@ -86,7 +86,7 @@ export function useBusinessSearch({
         id: "actions",
         label: t("business.document_delete.actions", "Actions"),
         hits: [
-          ...(add ? [{ id: "add", icon: Plus, title: add.label, detail: "", amount: null, badge: action, keywords: t("business.search.keywords_add", "upload receipt photo file note"), open: add.run }] : []),
+          ...(add ? [{ id: "add", icon: Plus, title: add.label, detail: "", amount: null, badge: action, open: add.run }] : []),
           ...(canExport ? [{ id: "export", icon: Download, title: t("business.overview.export_records", "Export records"), detail: "", amount: null, badge: action, keywords: "606 607", open: openExport }] : []),
           ...(copyAddress ? [{ id: "copy_forward", icon: Copy, title: t("business.overview.copy_forward", "Copy forwarding address"), detail: "", amount: null, badge: action, keywords: t("business.search.keywords_copy_forward", "email"), open: () => void copyAddress() }] : []),
         ],
