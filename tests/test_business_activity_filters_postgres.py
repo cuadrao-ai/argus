@@ -163,26 +163,42 @@ def test_each_filter_narrows_the_page_the_reader_may_see(people, business, autho
 def test_a_cursor_continues_the_same_filtered_page(people, business, authority):
     records = [str(uuid4()) for _ in range(30)]
     with Connection.connect(shared.DSN) as db:
-        for index, draft_id in enumerate(records):
+        for draft_id in records:
             receipt(
                 db,
                 business,
                 people["owner"],
                 {"action": "review_draft", "draft_id": draft_id},
-                seconds_ago=100 + index,
+                at=EARLY_MARCH_10,
                 draft_id=draft_id,
+                display_name="Dueño",
             )
-        for index in range(5):
+        for person, action, at in (
+            ("owner", "receipt_upload", EARLY_MARCH_10),
+            ("editor", "review_draft", EARLY_MARCH_10),
+            ("owner", "review_draft", LATE_MARCH_9),
+        ):
             receipt(
                 db,
                 business,
-                people["owner"],
-                {"action": "receipt_upload", "subjects": []},
-                seconds_ago=110 + index * 7,
+                people[person],
+                {"action": action, "draft_id": str(uuid4()), "subjects": []},
+                at=at,
             )
         db.commit()
 
-    filters = ActivityFilters(areas=("records",))
+    owner = _actor_id(_seen(authority, people["viewer"], business), "Dueño")
+    assert (
+        owner
+        == hashlib.sha256(f"{business}:actor:{people['owner']}".encode()).hexdigest()[:32]
+    )
+    filters = ActivityFilters(
+        actors=(owner,),
+        areas=("records",),
+        groups=("reviews",),
+        since=date(2026, 3, 10),
+        until=date(2026, 3, 10),
+    )
     first = _seen(authority, people["viewer"], business, filters)
     assert len(first.items) == 25 and first.next_cursor is not None
     assert first.actors is not None
@@ -196,6 +212,8 @@ def test_a_cursor_continues_the_same_filtered_page(people, business, authority):
     assert len(second.items) == 5 and second.next_cursor is None
     assert second.actors is None
     assert sorted(_drafts(first) | _drafts(second)) == sorted(records)
+    ids = [item.id for item in first.items + second.items]
+    assert ids == sorted(set(ids), reverse=True)
     assert {i.action for i in first.items + second.items} == {"review_draft"}
     assert len(_seen(authority, people["viewer"], business).items) == 25
 
