@@ -74,6 +74,21 @@ describe("Configurar negocio lives in the sidebar, from the server's steps", () 
     } finally { await page.close(); }
   });
 
+  for (const [key, target] of [
+    ["fiscal_identity", { kind: "business", tab: "datos", focus: "rnc" }],
+    ["receipt_reading", { kind: "business", tab: "correo", focus: "reading" }],
+    ["team", { kind: "business", tab: "equipo", focus: "invite" }],
+  ] as const) {
+    test(`the ${key} step opens its tab on the control that finishes it`, async () => {
+      const page = await mount([step("created", true), step(key, false)]);
+      try {
+        await page.act(async () => (page.host.querySelector('[data-testid="sidebar-setup"]') as HTMLButtonElement).click());
+        await page.act(async () => (document.querySelector(`[data-testid="home-setup-step-${key}"]`) as HTMLButtonElement).click());
+        assert.deepEqual(page.opened, [target]);
+      } finally { await page.close(); }
+    });
+  }
+
   test("the dossier lists open required steps, then the optional ones, and every finished step last", async () => {
     const page = await mount(UNDER_WAY);
     try {
@@ -85,7 +100,7 @@ describe("Configurar negocio lives in the sidebar, from the server's steps", () 
       assert.equal(panel.querySelector('[role="img"]')?.getAttribute("aria-label"), "Configurar negocio, 2 de 3 pasos listos");
       assert.equal(panel.querySelectorAll('[data-testid="home-setup-finished"] [data-done]').length, 3, "finished steps are muted cards with a check");
       await page.act(async () => (document.querySelector('[data-testid="home-setup-step-fiscal_identity"]') as HTMLButtonElement).click());
-      assert.deepEqual(page.opened, [{ kind: "business", tab: "datos" }]);
+      assert.deepEqual(page.opened, [{ kind: "business", tab: "datos", focus: "rnc" }], "the step opens Perfil on the RNC row");
       assert.ok(document.querySelector('[data-testid="home-setup-panel"]') === null);
     } finally { await page.close(); }
   });

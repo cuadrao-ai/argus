@@ -161,20 +161,6 @@ def _mutate(
     return row[0]
 
 
-def _read_sources(
-    connection,
-    *,
-    user_id: str,
-    conversation_ids: list[str],
-) -> list[tuple[object, object, object]]:
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "select * from public.read_conversation_activity_sources(%s, %s)",
-            (user_id, conversation_ids),
-        )
-        return cursor.fetchall()
-
-
 def _delete_identity(connection, user_id: str) -> None:
     with connection.cursor() as cursor:
         cursor.execute("delete from auth.users where id = %s", (user_id,))
@@ -280,55 +266,8 @@ def test_stale_read_cursor_cannot_consume_a_newer_completion() -> None:
             )
             assert result["outcome"] == "applied"
 
-            rows = _read_sources(
-                connection,
-                user_id=user_id,
-                conversation_ids=[conversation_id],
-            )
-            assert len(rows) == 1
-            sources = rows[0][1]
-            read_state = rows[0][2]
-            assert sources[-1]["source_id"] == newer_id
-            assert sources[-1]["stage_outcome"] == "await_user_reply"
-            assert read_state["read_through_source_id"] == older_id
-        finally:
-            _delete_identity(connection, user_id)
-
-
-def test_deleted_list_source_read_remains_available_to_owner_batch() -> None:
-    with _connect() as connection:
-        user_id = _seed_identity(connection)
-        conversation_id = _seed_conversation(connection, user_id=user_id)
-        terminal_id = _seed_terminal_turn(
-            connection,
-            user_id=user_id,
-            conversation_id=conversation_id,
-            occurred_at=datetime.now(timezone.utc),
-        )
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "update public.conversations set deleted_at = now() where id = %s",
-                    (conversation_id,),
-                )
-
-            rows = _read_sources(
-                connection,
-                user_id=user_id,
-                conversation_ids=[conversation_id],
-            )
-
-            assert len(rows) == 1
-            assert rows[0][1][-1]["source_id"] == terminal_id
-            assert (
-                _mutate(
-                    connection,
-                    user_id=user_id,
-                    conversation_id=conversation_id,
-                    action="mark_unread",
-                )["outcome"]
-                == "missing"
-            )
+            assert result["read_state"]["read_through_source_id"] == older_id
+            assert older_id != newer_id
         finally:
             _delete_identity(connection, user_id)
 
@@ -498,19 +437,6 @@ def _seed_job(
     return job_id
 
 
-def _projected(connection, *, user_id: str, conversation_id: str):
-    from argus.api.conversation_activity import source_from_row
-    from argus.domain.conversation_activity import project_conversation_activity
-
-    rows = _read_sources(connection, user_id=user_id, conversation_ids=[conversation_id])
-    sources = [source_from_row(raw) for raw in rows[0][1]]
-    return sources, project_conversation_activity(
-        conversation_id=conversation_id,
-        sources=sources,
-        read_state=None,
-    )
-
-
 @pytest.mark.parametrize(
     "scenario",
     JOB_SETTLEMENT_SCENARIOS,
@@ -546,18 +472,6 @@ def test_sql_job_settlement_follows_the_shared_scenario_table(
                         (answer_id, conversation_id, user_id, occurred_at),
                     )
 
-            sources, activity = _projected(
-                connection, user_id=user_id, conversation_id=conversation_id
-            )
-            job_source = next(s for s in sources if s.source_kind == "backtest_job")
-            assert job_source.source_id == job_id
-            assert job_source.status == scenario.status
-            assert job_source.result_hydrateable is scenario.expected_hydrateable
-            assert activity.operation.status == scenario.expected_operation
-            assert activity.attention.status == scenario.expected_attention
-
-            # The read-state mutation revalidates with the same owner, so the
-            # cursor applies exactly when the projection offers it.
             outcome = _mutate(
                 connection,
                 user_id=user_id,
@@ -571,29 +485,5 @@ def test_sql_job_settlement_follows_the_shared_scenario_table(
                 assert outcome["read_state"]["read_through_source_id"] == job_id
             else:
                 assert outcome["outcome"] == "conflict"
-        finally:
-            _delete_identity(connection, user_id)
-
-
-def test_batch_read_is_one_call_for_volume_and_rejects_more_than_100_ids() -> None:
-    with _connect() as connection:
-        user_id = _seed_identity(connection)
-        conversation_ids = [
-            _seed_conversation(connection, user_id=user_id) for _ in range(100)
-        ]
-        try:
-            rows = _read_sources(
-                connection,
-                user_id=user_id,
-                conversation_ids=conversation_ids,
-            )
-            assert len(rows) == 100
-
-            with pytest.raises(psycopg.errors.InvalidParameterValue):
-                _read_sources(
-                    connection,
-                    user_id=user_id,
-                    conversation_ids=conversation_ids + [_id()],
-                )
         finally:
             _delete_identity(connection, user_id)

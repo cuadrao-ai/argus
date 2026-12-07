@@ -31,16 +31,18 @@ rig = list_reads.rig
 
 #: The most statements each route may send on the seeded Business. Before
 #: they were cut: detail 77, list 86, overview 103, mark_seen 101, review 69,
-#: approve 247, delete 117, upload 90.
+#: approve 247, delete 117, upload 90. Before each request read each fact
+#: once: detail 41, list 49, overview 62, mark_seen 42, review 64, approve 198,
+#: delete 78, upload 63.
 CEILINGS = {
-    "detail": 41,
-    "list": 49,
-    "overview": 62,
-    "mark_seen": 42,
-    "review": 64,
-    "approve": 198,
-    "delete": 78,
-    "upload": 63,
+    "detail": 34,
+    "list": 39,
+    "overview": 46,
+    "mark_seen": 40,
+    "review": 60,
+    "approve": 193,
+    "delete": 71,
+    "upload": 58,
 }
 _ACCESS = re.compile(r"status=(\d+) duration_ms=(\d+) .* db_queries=(\d+)")
 

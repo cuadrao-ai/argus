@@ -288,3 +288,183 @@ def test_worker_drift_compares_staging_rules_and_redacts_secrets(
         assert (
             "drift CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS expected=60 actual=5" in lines
         )
+
+
+PRODUCTION = ["--environment", "production"]
+
+
+class _LiveReader(_Reader):
+    def __init__(self, name: str, live: dict[str, str]) -> None:
+        super().__init__(name)
+        self.live = live
+        self.ids: list[str] = []
+
+    def list_env(self, service_id: str) -> dict[str, str]:
+        self.ids.append(service_id)
+        return self.live
+
+
+def _production_live(service: dict, faker: Faker) -> dict[str, str]:
+    """Live settings that satisfy every production rule of one manifest service."""
+    live: dict[str, str] = {}
+    for entry in service["entries"]:
+        rule = entry.get("production", {"not_set": True})
+        if "value" in rule:
+            live[entry["name"]] = str(rule["value"])
+        elif "not_set" not in rule:
+            live[entry["name"]] = faker.unique.pystr()
+    return live
+
+
+def _run_production(
+    monkeypatch: pytest.MonkeyPatch, label: str, reader: _Reader, token: str
+) -> tuple[int, list[str]]:
+    monkeypatch.setenv("RENDER_API_KEY", token)
+    lines: list[str] = []
+    code = drift.run(
+        [label, *PRODUCTION], client_factory=lambda _token: reader, out=lines.append
+    )
+    return code, lines
+
+
+@pytest.mark.parametrize("label", ["api", "web", "documents_worker"])
+def test_production_that_follows_its_rules_has_no_drift_and_shows_no_secret(
+    monkeypatch: pytest.MonkeyPatch, faker: Faker, label: str
+) -> None:
+    service = load_manifest()["services"][label]
+    live = _production_live(service, faker)
+    reader = _LiveReader(service["production"]["service_name"], live)
+    token = faker.unique.pystr()
+
+    code, lines = _run_production(monkeypatch, label, reader, token)
+
+    assert code == 0, [line for line in lines if line.startswith("drift ")]
+    assert reader.puts == []
+    owner = (Path(__file__).resolve().parents[1] / ".github/argus-env.sh").read_text()
+    assert len(reader.ids) == 1
+    assert f'"{reader.ids[0]}"' in owner
+    assert reader.ids[0] != service["service_id"]
+    text = "\n".join(lines)
+    assert token not in text
+    for entry in service["entries"]:
+        rule = entry.get("production", {})
+        name = entry["name"]
+        if "value" in rule:
+            assert f"ok {name}={rule['value']}" in lines
+        elif name in live:
+            assert f"ok {name} present" in lines
+            assert live[name] not in text
+
+
+def test_production_reports_a_changed_switch_and_a_name_that_must_not_be_set(
+    monkeypatch: pytest.MonkeyPatch, faker: Faker
+) -> None:
+    service = load_manifest()["services"]["api"]
+    live = _production_live(service, faker)
+    switch = next(
+        e for e in service["entries"] if e.get("production", {}).get("value") == "false"
+    )
+    banned = next(
+        e
+        for e in service["entries"]
+        if e.get("production", {}).get("not_set") and e["kind"] == "secret"
+    )
+    live[switch["name"]] = "true"
+    live[banned["name"]] = faker.unique.pystr()
+    reader = _LiveReader(service["production"]["service_name"], live)
+
+    code, lines = _run_production(monkeypatch, "api", reader, faker.unique.pystr())
+
+    assert code == 1
+    assert [line for line in lines if line.startswith("drift ")] == [
+        f"drift {switch['name']} expected=false actual=true",
+        f"drift {banned['name']} extra",
+    ]
+    assert live[banned["name"]] not in "\n".join(lines)
+
+
+def test_production_entered_values_are_present_missing_or_absent(
+    monkeypatch: pytest.MonkeyPatch, faker: Faker
+) -> None:
+    secret = faker.unique.pystr()
+    service = {
+        "service_id": "srv-staging",
+        "service_name": "fake-staging",
+        "production": {"service_name": "fake-production"},
+        "entries": [
+            {
+                "name": "CUADRAO_ENTERED",
+                "kind": "secret",
+                "production": {"enter": "the operator"},
+            },
+            {
+                "name": "CUADRAO_REQUIRED",
+                "kind": "plain",
+                "value": "staging-value",
+                "production": {"enter": "the operator"},
+            },
+            {
+                "name": "CUADRAO_UNUSED",
+                "kind": "secret",
+                "production": {"enter": "the operator", "optional": True},
+            },
+            {
+                "name": "CUADRAO_COPIED",
+                "kind": "plain",
+                "production": {"copy_from": "CUADRAO_OLD"},
+            },
+            {"name": "CUADRAO_LOCAL", "kind": "plain", "local_only": True},
+        ],
+        "remove": [{"name": "CUADRAO_STAGING_REMOVAL"}],
+        "hold": [{"name": "CUADRAO_STAGING_HOLD"}],
+    }
+    monkeypatch.setattr(drift, "load_manifest", lambda: {"services": {"api": service}})
+    live = {"CUADRAO_ENTERED": secret, "CUADRAO_STAGING_HOLD": secret}
+    reader = _LiveReader("fake-production", live)
+
+    code, lines = _run_production(monkeypatch, "api", reader, faker.unique.pystr())
+
+    assert code == 1
+    assert lines == [
+        "ok CUADRAO_ENTERED present",
+        "drift CUADRAO_REQUIRED missing",
+        "ok CUADRAO_UNUSED absent",
+        "drift CUADRAO_COPIED missing",
+        "drift CUADRAO_STAGING_HOLD extra",
+    ]
+
+
+@pytest.mark.parametrize("label", ["api", "web", "documents_worker"])
+def test_production_refuses_a_service_with_another_name(
+    monkeypatch: pytest.MonkeyPatch, faker: Faker, label: str
+) -> None:
+    service = load_manifest()["services"][label]
+    reader = _LiveReader(service["service_name"], {"CUADRAO_ANY": "value"})
+
+    code, lines = _run_production(monkeypatch, label, reader, faker.pystr())
+
+    assert code == 2
+    assert reader.ids == []
+    assert lines == []
+
+
+@pytest.mark.parametrize("label", ["api", "web", "documents_worker"])
+def test_staging_is_the_default_environment(
+    monkeypatch: pytest.MonkeyPatch, faker: Faker, label: str
+) -> None:
+    monkeypatch.setenv("RENDER_API_KEY", faker.pystr())
+    service = load_manifest()["services"][label]
+    live = {
+        e["name"]: str(e.get("value", faker.unique.pystr()))
+        for e in drift.staging_entries(service)
+    }
+    reports: list[tuple[int, list[str], list[str]]] = []
+    for argv in ([label], [label, "--environment", "staging"]):
+        reader = _LiveReader(service["service_name"], live)
+        lines: list[str] = []
+        code = drift.run(argv, client_factory=lambda _token, r=reader: r, out=lines.append)
+        reports.append((code, lines, reader.ids))
+
+    assert reports[0] == reports[1]
+    assert reports[0][2] == [service["service_id"]]
+    assert all(line.startswith("ok ") for line in reports[0][1])

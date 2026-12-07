@@ -11,10 +11,8 @@ import { classifyBusinessIdentity, createSessionRecovery, type SessionRecoverySt
 import FullscreenLoading, { FullscreenLoadingBoundary } from "@/components/FullscreenLoading";
 import { SessionRecoveryScreen } from "@/components/status/SessionRecoveryScreen";
 import { SessionRecoveryContext, useSessionRecoveryState } from "@/components/status/session-recovery-context";
-import ChatInterface from "@/components/chat/ChatInterface";
-import ConversationShellGuard from "@/components/chat/ConversationShellGuard";
+import BusinessWorkspaceView from "./BusinessWorkspaceView";
 import BusinessNamingProvider from "./BusinessNamingProvider";
-import ConversationUnavailableNotice from "./ConversationUnavailableNotice";
 import BusinessConsentGate from "./BusinessConsentGate";
 import { BusinessConsentTestProvider } from "./business-consent-context";
 import { MOCK_AUTH_CONSENT_USER_ID } from "@/lib/business-privacy-notice";
@@ -99,9 +97,7 @@ function BusinessAppContent({ sample, transferId, lifecycle, openBusiness }: Bus
     <SessionRecoveryContext.Provider value={recovery}>
       <BusinessWorkspaceProvider key={scopeKey} userId={process.env.NEXT_PUBLIC_MOCK_AUTH === "true" ? MOCK_AUTH_CONSENT_USER_ID : owner ?? null} source={source}>
         <BusinessNamingProvider>
-          <ConversationShellGuard />
-          <ConversationUnavailableNotice />
-          <ChatInterface />
+          <BusinessWorkspaceView />
           {!sample && (transferId || lifecycle) ? <BusinessTransferEntry transferId={transferId} startSpaceId={lifecycle?.spaceId} /> : null}
         </BusinessNamingProvider>
       </BusinessWorkspaceProvider>

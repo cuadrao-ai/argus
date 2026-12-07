@@ -307,6 +307,16 @@ RENDER_API_KEY=... poetry run python -m scripts.ops.settings_drift web
 RENDER_API_KEY=... poetry run python -m scripts.ops.settings_drift documents_worker
 ```
 
+Add `--environment production` to compare the production service of the same label, `cuadrao-api`, `cuadrao-app` or `cuadrao-documents-worker`, with the manifest's production rules. A `value` rule shows the expected value and the live value. An `enter` or `copy_from` rule shows present or missing. A `not_set` name that is live shows as `extra`. `.github/argus-env.sh` owns the production service ids. The command stops with exit 2 when the id does not carry the manifest's production service name.
+
+```
+RENDER_API_KEY=... poetry run python -m scripts.ops.settings_drift api --environment production
+RENDER_API_KEY=... poetry run python -m scripts.ops.settings_drift web --environment production
+RENDER_API_KEY=... poetry run python -m scripts.ops.settings_drift documents_worker --environment production
+```
+
+Run all six commands before each promotion. When you change a switch in the dashboard, change its rule in the manifest the same day.
+
 The [staging deploy workflow](ops/deploy-staging.md) deploys API, documents worker, then web when selected, using one fixed full SHA and stopping on any deploy failure.
 
 `release-config-audit` fails a live key whose production rule is `not_set`, or that the manifest does not name, with `unexpected_live_env`. It also fails a missing or different value for every production `value` rule, and a missing value for every required `enter` or `copy_from` rule.
@@ -426,7 +436,7 @@ After the landed gate reports `status=pass` and the env readbacks above match th
 
 1. Do not Blueprint-sync. Never Blueprint-sync until someone has reviewed the sync diff. The `cuadrao-api-staging` start command is still unconfirmed and is a must-check before that sync. This checklist does not sync. `renderSubdomainPolicy: disabled` stays on `cuadrao-api` in the file. Disabling the live subdomain is the promotion-day item in [item 4](#render-services-and-promotion-day-items). Autodeploy on the production dashboard services stays off.
 2. Set the env in [section 3](#3-render-environment-on-production) on dashboard `cuadrao-api` before that service deploys. Confirm the approved workflow controls through a separate operator readback before restarting the service. The retired API mode commands no longer write those controls. Do not set the business-web contract on dashboard `cuadrao-marketing`.
-3. Run the audit before the deploys:
+3. Run the six commands in the [staging drift check](#staging-drift-check), for the three staging and the three production services. Stop on any `drift` line. Then run the audit before the deploys:
 
 ```bash
 .github/render-env-sync.sh release-config-audit --expect-mode safe-off
@@ -1628,8 +1638,8 @@ Production sets `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` to `false`, so it is
 invite only: permanent signup and login admit only an email with an active
 allowlist row, and the team adds those rows. A disabled row still refuses the
 email. A Business invitation admits an email only while
-`CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true, and production keeps that
-switch false. That third flag is the one that fails closed when unset, so it
+`CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true, and production sets that
+switch to true. That third flag is the one that fails closed when unset, so it
 must be set explicitly on every service that reads it; omitting it denies
 registration.
 

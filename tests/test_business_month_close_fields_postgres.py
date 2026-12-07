@@ -21,6 +21,7 @@ from psycopg import Connection
 
 from tests import test_financial_accounts_postgres as shared
 from tests.business_accept_support import accept
+from tests.tax_id_support import business_rnc
 from tests.test_business_open_items_postgres import (  # noqa: F401
     API,
     PRACTICE,
@@ -45,7 +46,6 @@ def _settlement(settlement_on: None) -> None:
     """These flows read or mark cobrado and pagado: settlement on, as before."""
 
 
-OWN_RNC = "199990013"
 METHODS = ["efectivo", "transferencia", "tarjeta", "credito", "otro"]
 FORMS = ("606", "607")
 
@@ -133,7 +133,7 @@ def _set_own_rnc(world) -> None:  # noqa: ANN001
         json={
             "name": name,
             "previous_name": name,
-            "tax_id": {"type": "rnc", "value": OWN_RNC},
+            "tax_id": {"type": "rnc", "value": business_rnc()},
             "previous_tax_id": None,
         },
         headers={**world.alice.headers, "Idempotency-Key": str(uuid4())},

@@ -46,6 +46,7 @@ from tests.document_extractor_support import admit
 from tests.document_reads_support import read_receipt
 from tests.ingestion.whatsapp_support import ENV, encode, fixture, sign
 from tests.local_supabase_support import local_supabase_gateway
+from tests.tax_id_support import business_rnc
 from tests.test_business_spaces_migration_postgres import owned_space
 from workflows import document_worker
 from workflows.document_job import postgres_documents_service
@@ -160,10 +161,7 @@ def desk(
             spaces, grants = {}, {}
             faker = Faker()
             private_business_name = faker.lexify("????????????")
-            rnc = {
-                key: faker.unique.numerify("1########")
-                for key in (*businesses, "X", "vendor")
-            }
+            rnc = {key: business_rnc() for key in (*businesses, "X", "vendor")}
             for key in businesses:
                 with pool.connection() as db:
                     space = spaces[key] = owned_space(db, users[key])

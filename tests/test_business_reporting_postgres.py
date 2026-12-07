@@ -14,6 +14,7 @@ from argus.domain.business.reporting_store import read_recorded
 from tests import test_business_actions_postgres as shared
 from tests import test_business_export_postgres as export_tests
 from tests.business_accept_support import expense_accept
+from tests.tax_id_support import business_rnc
 from tests.test_business_dgii_postgres import approve, cash_account, reviewed
 from tests.test_business_spaces_migration_postgres import owned_space
 
@@ -590,7 +591,6 @@ def test_registros_judges_the_invoice_date_by_the_dominican_day(actions, monkeyp
     from argus.domain.business.spaces import PostgresSpaceStore
 
     from tests.test_business_declaration_after_approval_postgres import (
-        FILER,
         account_funding,
         approved,
         captured,
@@ -600,7 +600,7 @@ def test_registros_judges_the_invoice_date_by_the_dominican_day(actions, monkeyp
 
     service, context, _ = actions
     PostgresSpaceStore(service.authority.pool).rename(context.owner_id, PRACTICE_NAME)
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     funding = account_funding(cash_account(service, context))
     drafts = {}
     for day, ncf in (("2026-09-03", "B0100000031"), ("2026-09-04", "B0100000032")):
@@ -635,7 +635,6 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
     from argus.domain.business.spaces import PostgresSpaceStore
 
     from tests.test_business_declaration_after_approval_postgres import (
-        FILER,
         account_funding,
         approved,
         captured,
@@ -645,7 +644,7 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
 
     service, context, _ = actions
     PostgresSpaceStore(service.authority.pool).rename(context.owner_id, PRACTICE_NAME)
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     complete, version = captured(
         service, context, "B0100000031", account_funding(cash_account(service, context))
     )

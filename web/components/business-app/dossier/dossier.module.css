@@ -149,6 +149,40 @@ button.value:hover { border-color:var(--d-field-line); background:var(--d-field)
 .link:hover { background:var(--d-hover); }
 .link[data-danger="true"] { color:var(--d-bad); }
 /* Below the desktop stop a record is a page, read by touch: every action is a 44px target. */
+/* Negocio's rows: the same row, with a wide label that carries its help line, no status slot and no card. */
+.help { display:block; margin-top:3px; font-size:14px; line-height:21px; font-weight:400; color:var(--d-muted); }
+.settings .row { grid-template-columns:300px minmax(0,1fr) 72px; column-gap:24px; align-items:start; padding:10px 0; border-bottom:0; border-top:1px solid var(--d-line); }
+.settings .label { padding-top:8px; font-size:16px; line-height:24px; font-weight:500; color:var(--d-ink); }
+.settings .slot { display:none; }
+.settings .value { font-size:16px; line-height:24px; font-weight:400; white-space:normal; overflow-wrap:anywhere; margin-left:-11px; width:calc(100% + 11px); }
+.settings .value[data-empty="true"] { font-size:16px; }
+.settings .field { grid-column:2 / 3; margin-left:-11px; }
+.settings .field :is(input, select, textarea) { font-size:16px; font-weight:400; }
+.settings .field textarea { box-sizing:border-box; display:block; width:100%; min-height:88px; padding:7px 10px; border:1px solid var(--d-green); border-radius:var(--radius-item); background:var(--d-field); line-height:24px; color:var(--d-ink); resize:vertical; }
+.settings .actions { min-height:40px; }
+.settings .pick { grid-column:2 / 4; margin-left:-11px; width:calc(100% + 11px); font-size:16px; }
+/* The list hangs under the pick: the whole row is its box, and it starts where the pick does. */
+.settings .list { grid-column:1 / -1; left:313px; }
+.settings .below { grid-column:2 / 4; padding:0 8px 0 0; font-size:14px; line-height:21px; }
+.settings .row[data-wide] { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+.settings .row[data-wide] .label { padding-top:0; }
+.settings .row[data-wide] .help { max-width:62ch; }
+.settings .row[data-wide] .actions { width:auto; }
+.settings .row[data-wide] .below { grid-column:1 / -1; }
+.settings .row[data-flash]::before { inset:0 -12px; }
+.settings .row[data-flash="a"]::before { animation:settingsFlashA 2.4s ease-out; }
+.settings .row[data-flash="b"]::before { animation:settingsFlashB 2.4s ease-out; }
+@keyframes settingsFlashA { from, 70% { background-color:var(--d-ok-bg); } }
+@keyframes settingsFlashB { from, 70% { background-color:var(--d-ok-bg); } }
+@media (prefers-reduced-motion:reduce) { .settings .row[data-flash]::before { animation:none; background-color:var(--d-ok-bg); } }
+@container (max-width:39.99rem) {
+  .settings .row { grid-template-columns:minmax(0,1fr) auto; column-gap:12px; row-gap:2px; }
+  .settings .label { grid-column:1; grid-row:1; padding-top:0; }
+  .settings .actions { grid-column:2; grid-row:1; width:auto; }
+  .settings .value, .settings .field, .settings .pick { grid-column:1 / -1; grid-row:2; }
+  .settings .below { grid-column:1 / -1; grid-row:3; }
+  .settings .list { left:0; }
+}
 @media (max-width:1023px) {
   .row { grid-template-columns:148px 24px minmax(0,1fr) 92px; }
   .actions { width:92px; }
@@ -203,7 +237,6 @@ button.value:hover { border-color:var(--d-field-line); background:var(--d-field)
 .failedIcon { display:grid; place-items:center; width:44px; height:44px; margin-bottom:14px; background:var(--d-bad-bg); color:var(--d-bad-ink); }
 .failedRead h3 { margin-bottom:6px; font-family:var(--font-display, inherit); font-size:18px; font-weight:600; }
 .failedRead p { max-width:460px; color:var(--d-soft); font-size:14px; line-height:21px; }
-.failedRead .retryConsent { margin-top:10px; color:var(--d-muted); font-size:13px; }
 
 .docStrip { display:flex; align-items:center; gap:4px; flex:none; max-width:100%; overflow-x:auto; padding:6px 12px; background:var(--d-card); border-bottom:1px solid var(--d-line); }
 .docStrip button { flex:0 1 auto; min-width:52px; max-width:190px; min-height:36px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 10px; color:var(--d-muted); font-size:13px; }

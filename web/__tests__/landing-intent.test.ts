@@ -442,65 +442,6 @@ describe("landing intent storage", () => {
 describe("landing starter prefill wiring", () => {
   const root = join(import.meta.dir, "..");
 
-  test("consumes the landing starter once and never auto-sends", () => {
-    const hook = readFileSync(
-      join(root, "components/chat/useLandingStarterPrefill.ts"),
-      "utf-8",
-    );
-    const empty = readFileSync(
-      join(root, "components/chat/EmptyChatSurface.tsx"),
-      "utf-8",
-    );
-    const input = readFileSync(
-      join(root, "components/chat/ChatInput.tsx"),
-      "utf-8",
-    );
-
-    expect(hook).toContain("takeLandingStarterPrefill");
-    expect(hook).toContain("captureLandingIntentFromLocation");
-    expect(hook).toContain("stripLandingStarterFromLocation");
-    expect(hook).toContain("landingStarterAppliedThisRuntime");
-    expect(hook).toContain("landingStarterSurfaceEpoch");
-    expect(hook).toContain("if (!canConsume) return");
-    expect(hook).not.toContain("onSend");
-    expect(hook).not.toContain("admitSend");
-    expect(empty).toContain("useLandingStarterPrefill(canConsumeLandingStarter && !workspace)");
-    expect(empty).toContain("canConsumeLandingStarter");
-    expect(empty).toContain("draftText={draftText}");
-    expect(empty).toContain(
-      "`new-conversation-${landingStarterSurfaceEpoch()}`",
-    );
-    expect(input).toContain("draftText");
-    expect(input).not.toContain("onSend(draftText");
-    expect(input).toContain("if (composerHasContent || composerRawText.trim())");
-    expect(input).toContain("noteLandingStarterComposerMatch");
-
-    const lifecycle = readFileSync(
-      join(root, "components/chat/useChatSurfaceLifecycle.ts"),
-      "utf-8",
-    );
-    const startBlock = lifecycle.slice(
-      lifecycle.indexOf("const startNewChat"),
-      lifecycle.indexOf("const handleConversationRemoved"),
-    );
-    expect(startBlock).toContain("resetLandingStarterRuntime()");
-
-    const init = readFileSync(
-      join(root, "components/chat/useInitialChatSession.ts"),
-      "utf-8",
-    );
-    const chat = readFileSync(
-      join(root, "components/chat/ChatInterface.tsx"),
-      "utf-8",
-    );
-    expect(init).toContain("setInitialRoutingSettled(true)");
-    expect(init).toContain("return initialRoutingSettled");
-    expect(chat).toContain("canConsumeLandingStarter={initialRoutingSettled}");
-    expect(chat).not.toContain("admitSend");
-  });
-
-
-
   test("Playwright config owns the mock-signup network flag instead of webdriver", () => {
     const page = readFileSync(join(root, "app/page.tsx"), "utf-8");
     const playwright = readFileSync(join(root, "playwright.config.ts"), "utf-8");

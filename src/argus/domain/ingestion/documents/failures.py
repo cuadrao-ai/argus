@@ -41,6 +41,31 @@ ANSWER_CUT_OFF = "document_answer_cut_off"
 _CUT_OFF_REASON = "length"
 # The provider failed while it answered, and may answer next time.
 _BROKEN_OFF_REASON = "error"
+# The file itself cannot be read as it is: the same bytes fail the same way.
+UNREADABLE_FILE = frozenset(
+    {
+        "invalid_document",
+        "empty_document",
+        "encrypted_document",
+        "unsupported_image_frames",
+        "unsupported_media_type",
+        "document_too_large",
+        "document_page_limit",
+        "document_text_limit",
+        "document_memory_limit",
+        "document_empty",
+        "document_row_limit",
+        "document_cell_limit",
+        "document_archive_limit",
+        "unsupported_spreadsheet_content",
+        "spreadsheet_formula_unsupported",
+        "document_email_limit",
+        "unsupported_email_attachment",
+    }
+)
+# The codes of a read no other read follows. A file whose stored copy is gone
+# cannot be read at all.
+NEVER_READ_AGAIN = UNREADABLE_FILE | {ANSWER_CUT_OFF, "document_source_unavailable"}
 # The reason of a read that waited past its deadline with the service
 # unavailable. The receipt itself did not fail, so this code must never count
 # against the person's own "Leer de nuevo".
@@ -107,10 +132,11 @@ def read_once_more(error: BaseException) -> bool:
 
 def repeats(code: str | None) -> bool:
     """Whether a read that ended on ``code`` ends the same way every time the
-    same file is read. Nothing reads such a file again: no take of the queue,
-    and no "Leer de nuevo" of a person. What its DGII QR stated is kept as the
-    draft, since no later read will decode it."""
-    return code == ANSWER_CUT_OFF
+    same file is read, or cannot be made. Nothing reads such a file again: no
+    take of the queue, no "Leer de nuevo" of a person and no request to
+    prepare it. A provider read that ends so keeps what its DGII QR stated,
+    since no later read will decode it."""
+    return code in NEVER_READ_AGAIN
 
 
 def classify(error: BaseException) -> ReadFailure:

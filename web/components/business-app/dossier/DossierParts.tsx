@@ -67,8 +67,9 @@ export function DossierCard({ title, aside, children, testId, label, data }: { t
   );
 }
 
-export function DossierRows({ children }: { children: ReactNode }) {
-  return <ul className={styles.rows}>{children}</ul>;
+/** `look="settings"` is Negocio's row: a wide label with its help line, no status slot, and no card around the list. */
+export function DossierRows({ children, look }: { children: ReactNode; look?: "settings" }) {
+  return <ul className={`${styles.rows} ${look === "settings" ? `${styles.scope} ${styles.settings}` : ""}`}>{children}</ul>;
 }
 
 /** How a row edits in place. Absent for a row nobody can edit now. */
@@ -90,8 +91,15 @@ export type DossierRowProps = {
   /** The row's key, as `data-fact`. */
   row: string;
   label: string;
-  /** Text, or text with a second line. An empty value reads "Sin dato". */
+  /** A line under the label that says what the fact is for. */
+  help?: string;
+  /** Text, or text with a second line. An empty value reads `empty`, or "Sin dato". */
   value: ReactNode;
+  empty?: string;
+  /** In the action slot of a row that edits somewhere else. */
+  action?: ReactNode;
+  /** A setting with no value of its own: the label and its help take the value's place, beside the control in `action`. */
+  wide?: boolean;
   status?: RowStatus | null;
   statusAction?: ReactNode;
   look?: "text" | "number" | "mono";
@@ -116,12 +124,12 @@ export type DossierRowProps = {
  * focus, and always on touch. The check or Enter saves; the X or Escape cancels.
  * A save that lands closes the field on the new value and says nothing more.
  */
-export function DossierRow({ row, label, value, status, statusAction, look = "text", total, wrap, edit, below, flash, attention, match, testId, data }: DossierRowProps) {
+export function DossierRow({ row, label, help, value, empty: emptyText, action, wide, status, statusAction, look = "text", total, wrap, edit, below, flash, attention, match, testId, data }: DossierRowProps) {
   const { t } = useTranslation();
   const item = useRef<HTMLLIElement>(null);
   const editing = edit?.open === true;
   useEffect(() => {
-    if (editing) item.current?.querySelector<HTMLElement>("[data-row-open] :is(input, select)")?.focus();
+    if (editing) item.current?.querySelector<HTMLElement>("[data-row-open] :is(input, select, textarea)")?.focus();
   }, [editing]);
   useEffect(() => {
     if (!flash) return;
@@ -131,7 +139,7 @@ export function DossierRow({ row, label, value, status, statusAction, look = "te
   const empty = value === null || value === undefined || value === "";
   // An amount carries the mark Ocultar montos blurs.
   const shape = `${styles.value} ${look === "number" ? `${styles.num} cuadrao-amount` : look === "mono" ? styles.mono : ""}`;
-  const shown = empty ? t("business.dossier.row.no_data") : value;
+  const shown = empty ? emptyText ?? t("business.dossier.row.no_data") : value;
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // The calendar owns its keys, and the portal of a phone's sheet bubbles here too.
     if (!edit || (event.target as Element).closest('[data-testid="date-picker-month"]')) return;
@@ -147,10 +155,10 @@ export function DossierRow({ row, label, value, status, statusAction, look = "te
   const cancel = t("common.cancel", "Cancel");
   const pencil = edit?.onOpen ? <button type="button" aria-label={`${t("business.dossier.edit", "Edit details")} · ${label}`} className={styles.pen} onClick={edit.onOpen}><Pencil size={15} aria-hidden="true" /></button> : null;
   return (
-    <li ref={item} {...data} data-testid={testId} data-fact={row} data-attention={attention ? "true" : undefined} data-flash={flash ? (flash % 2 ? "a" : "b") : undefined} data-match={match} className={`${styles.row} ${total ? styles.total : ""}`}>
-      <span className={styles.label}>{label}</span>
+    <li ref={item} {...data} data-testid={testId} data-fact={row} data-attention={attention ? "true" : undefined} data-flash={flash ? (flash % 2 ? "a" : "b") : undefined} data-match={match} data-wide={wide || undefined} className={`${styles.row} ${total ? styles.total : ""}`}>
+      <span data-row-label="" className={styles.label}>{label}{help ? <span data-row-help="" className={styles.help}>{help}</span> : null}</span>
       <span className={styles.slot}>{status ? <StatusIcon status={status} testId={`row-status-${row}`} /> : statusAction}</span>
-      {editing ? <div data-row-open="" className={styles.field} onKeyDown={onKeyDown}>{edit.editor}</div>
+      {wide ? null : editing ? <div data-row-open="" className={styles.field} onKeyDown={onKeyDown}>{edit.editor}</div>
         : edit?.onOpen ? <button type="button" data-row-value="" data-empty={empty || undefined} data-wrap={wrap || undefined} className={shape} onClick={edit.onOpen}>{shown}</button>
         : <span data-row-value="" data-empty={empty || undefined} data-wrap={wrap || undefined} className={shape}>{shown}</span>}
       <span className={styles.actions}>
@@ -163,7 +171,7 @@ export function DossierRow({ row, label, value, status, statusAction, look = "te
           <Tooltip content={cancel} side="top">
             <button type="button" aria-label={`${cancel} · ${label}`} disabled={edit.saving || edit.locked} className={styles.act} onClick={edit.onCancel}><X size={16} aria-hidden="true" /></button>
           </Tooltip>
-        </> : pencil}
+        </> : action ?? pencil}
       </span>
       {below ? <div className={styles.below}>{below}</div> : null}
     </li>
@@ -223,7 +231,7 @@ export function PickList({ label, value, options, side, onChoose, onLeave }: { l
  * value and its chevron as one button over the value and action slots. The
  * list opens over the form, above the row when there is room, and moves nothing.
  */
-export function DossierPickRow({ row, label, value, status, pick, below, data }: Pick<DossierRowProps, "row" | "label" | "status" | "below" | "data"> & { value: string; pick: RowPick }) {
+export function DossierPickRow({ row, label, help, value, empty, status, pick, below, data }: Pick<DossierRowProps, "row" | "label" | "help" | "empty" | "status" | "below" | "data"> & { value: string; pick: RowPick }) {
   const { t } = useTranslation();
   const item = useRef<HTMLLIElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -249,10 +257,10 @@ export function DossierPickRow({ row, label, value, status, pick, below, data }:
   const chevron = <ChevronDown size={16} aria-hidden="true" />;
   return (
     <li ref={item} {...data} data-fact={row} className={styles.row}>
-      <span className={styles.label}>{label}</span>
+      <span data-row-label="" className={styles.label}>{label}{help ? <span data-row-help="" className={styles.help}>{help}</span> : null}</span>
       <span className={styles.slot}>{status ? <StatusIcon status={status} testId={`row-status-${row}`} /> : null}</span>
-      <button ref={trigger} type="button" className={styles.pick} aria-label={`${label}: ${value || t("business.dossier.row.no_data")}`} aria-haspopup="listbox" aria-expanded={open} aria-busy={pick.saving || undefined} disabled={pick.disabled} onClick={pick.saving ? undefined : toggle}>
-        <span data-row-value="" data-empty={!value || undefined} className={styles.pickText}>{value || t("business.dossier.row.no_data")}</span>
+      <button ref={trigger} type="button" className={styles.pick} aria-label={`${label}: ${value || (empty ?? t("business.dossier.row.no_data"))}`} aria-haspopup="listbox" aria-expanded={open} aria-busy={pick.saving || undefined} disabled={pick.disabled} onClick={pick.saving ? undefined : toggle}>
+        <span data-row-value="" data-empty={!value || undefined} className={styles.pickText}>{value || (empty ?? t("business.dossier.row.no_data"))}</span>
         <span className={styles.pickAction}>
           {pick.saving ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : chevron}
         </span>

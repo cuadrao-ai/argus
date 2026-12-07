@@ -84,7 +84,7 @@ test("the toolbar button shows the applied view's name, and loses it when the vi
   assert.equal(trigger()!.getAttribute("aria-label"), null);
 });
 
-test("each row keeps rename and delete reachable: shown on hover, focus within, or a device without hover", async () => {
+test("each row keeps rename and delete reachable: shown on hover, keyboard focus, or a device without hover", async () => {
   const page = await mount();
   await saveView(page, "Mi vista");
   await saveView(page, "Otra vista");
@@ -103,7 +103,7 @@ test("each row keeps rename and delete reachable: shown on hover, focus within, 
   const coarse = rules.slice(rules.indexOf("(any-pointer: coarse)"));
   assert.match(rules, /^[^@]*\.rowActions \{ opacity: 1; \}/, "shown by default, as on a device without hover");
   assert.match(fine, /\.rowActions \{ opacity: 0; \}/, "a mouse hides them by opacity only, so focus still lands");
-  assert.match(fine, /:global\(\.group:hover\) \.rowActions, :global\(\.group:focus-within\) \.rowActions \{ opacity: 1; \}/, "hover or focus in the row shows them");
+  assert.match(fine, /:global\(\.group:hover\) \.rowActions, :global\(\.group:has\(:focus-visible\)\) \.rowActions \{ opacity: 1; \}/, "hover or keyboard focus in the row shows them, never focus a mouse click leaves behind");
   assert.match(coarse, /\.rowActions \{ opacity: 1; \}/, "any touch input keeps them shown");
 });
 

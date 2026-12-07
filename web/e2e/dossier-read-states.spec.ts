@@ -42,7 +42,7 @@ for (const state of ["reading", "held", "failed"] as const) {
       await expect(drawer.getByText(failed ? "No se pudo leer" : "Leyendo…", { exact: true }).first()).toBeVisible();
       await expect(drawer.getByRole("tab", { name: "Datos fiscales" })).toHaveCount(0);
       if (failed) {
-        await expect(fields.getByText("Esto no parece un recibo", { exact: true })).toBeVisible();
+        await expect(fields.getByText("Esto no parece una factura", { exact: true })).toBeVisible();
         await expect(drawer.getByRole("button", { name: "Subir otro documento", exact: true })).toBeVisible();
         await expect(drawer.getByRole("button", { name: "Leer de nuevo" })).toHaveCount(0);
       } else {

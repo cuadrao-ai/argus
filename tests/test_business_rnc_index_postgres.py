@@ -1,13 +1,14 @@
 """One normalized tax ID per open Business, including when installing the index."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import psycopg
 import pytest
-from faker import Faker
 from psycopg import Connection
 
 from tests import test_business_spaces_migration_postgres as spaces
+from tests.tax_id_support import business_cedula, business_rnc
 
 db = spaces.db
 users = spaces.users
@@ -29,7 +30,7 @@ def _set_tax_id(db: Connection, space_id: str, kind: str, digits: str) -> None:
 
 
 def test_duplicate_preflight_preserves_both_businesses_and_schema(
-    db: Connection, users: dict[str, str], faker: Faker
+    db: Connection, users: dict[str, str]
 ) -> None:
     # Recreate the pre-migration state in a transaction the db fixture rolls back.
     db.execute(f"drop index if exists public.{INDEX}")
@@ -38,7 +39,7 @@ def test_duplicate_preflight_preserves_both_businesses_and_schema(
     )
     first = spaces.space(db, users["owner"])
     second = spaces.space(db, users["other"])
-    digits = faker.numerify("1########")
+    digits = business_rnc()
     for business in (first, second):
         _set_tax_id(db, business, "rnc", digits)
     snapshot = "select * from public.spaces where id in (%s,%s) order by id"
@@ -59,14 +60,14 @@ def test_duplicate_preflight_preserves_both_businesses_and_schema(
 
 
 @pytest.mark.parametrize(
-    ("kind", "pattern"), [("rnc", "1########"), ("cedula", "00########1")]
+    ("kind", "draw"), [("rnc", business_rnc), ("cedula", business_cedula)], ids=["rnc", "cedula"]
 )
 def test_closed_business_releases_its_number_but_cannot_reopen_with_a_duplicate(
-    db: Connection, users: dict[str, str], faker: Faker, kind: str, pattern: str
+    db: Connection, users: dict[str, str], kind: str, draw: Callable[[], str]
 ) -> None:
     first = spaces.owned_space(db, users["owner"])
     second = spaces.owned_space(db, users["other"])
-    digits = faker.numerify(pattern)
+    digits = draw()
     db.execute("set local role service_role")
     _set_tax_id(db, first, kind, digits)
     with pytest.raises(psycopg.errors.UniqueViolation, match=INDEX), db.transaction():

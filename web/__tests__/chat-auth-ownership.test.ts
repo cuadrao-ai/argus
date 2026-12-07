@@ -9,9 +9,3 @@ describe("chat credential ownership", () => {
     expect(requireChatIdentity({ user: { id: "account-a" }, access_token: "refreshed-token" }, "account-a")).toBe("refreshed-token");
   });
 });
-
-test("create and stream enforce ownership before network dispatch", () => {
-  const result = Bun.spawnSync([process.execPath, `${import.meta.dir}/fixtures/chat-auth-ownership/transport.ts`], { cwd: `${import.meta.dir}/..` });
-  expect(result.stderr.toString()).toBe("");
-  expect(result.exitCode).toBe(0);
-});

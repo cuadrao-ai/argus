@@ -19,6 +19,7 @@ from argus.domain.business.contracts.facts import BusinessResolution, Known
 from argus.domain.ingestion.documents.failures import (
     ANSWER_CUT_OFF,
     READ_DEADLINE_PASSED,
+    UNREADABLE_FILE,
     repeats,
 )
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
@@ -42,28 +43,7 @@ CLOSED: frozenset[ReceiptStatus] = frozenset({"confirmed", "dismissed"})
 UNREAD_NEEDS = ("account_id", "amount", "currency", "occurred_on")
 # Preparation failures with nothing read, by the code the draft records.
 _UNREAD_ATTENTION: Mapping[str, Attention] = {
-    **dict.fromkeys(
-        (
-            "invalid_document",
-            "empty_document",
-            "encrypted_document",
-            "unsupported_image_frames",
-            "unsupported_media_type",
-            "document_too_large",
-            "document_page_limit",
-            "document_text_limit",
-            "document_memory_limit",
-            "document_empty",
-            "document_row_limit",
-            "document_cell_limit",
-            "document_archive_limit",
-            "unsupported_spreadsheet_content",
-            "spreadsheet_formula_unsupported",
-            "document_email_limit",
-            "unsupported_email_attachment",
-        ),
-        "unreadable",
-    ),
+    **dict.fromkeys(UNREADABLE_FILE, "unreadable"),
     **dict.fromkeys(
         (
             "missing_vision_model",
@@ -132,8 +112,6 @@ def cant_read(code: str | None) -> bool:
     )
 
 
-# Another read of the same bytes fails the same way, or cannot be made.
-_NO_RETRY: frozenset[Attention] = frozenset({"unreadable", "source_unavailable"})
 _UPDATE_KINDS: Mapping[str, str] = {
     "review_ready": "receipt_ready",
     "needs_attention": "receipt_needs_attention",
@@ -145,7 +123,6 @@ _UPDATE_KINDS: Mapping[str, str] = {
 class Receipt:
     draft: DocumentDraft
     review: ReceiptReview
-    captured: bool
     read_pending: bool
     entered_by_owner: bool = False
     # Deliveries this document arrived in; set at the API boundary from the email queue.
@@ -216,7 +193,6 @@ class Receipt:
             and self.draft.source_available
             and not self.read_pending
             and self.refusal is None
-            and _UNREAD_ATTENTION.get(self.draft.error_code or "") not in _NO_RETRY
             and not repeats(self.draft.error_code)
         )
 
@@ -380,7 +356,6 @@ def compose(
     batch: ExtractionBatch | None,
     events: Iterable[Mapping[str, Any]],
     *,
-    captured: bool = False,
     read_pending: bool,
 ) -> Receipt:
     # Lazy: the action package imports this module.
@@ -398,7 +373,6 @@ def compose(
     return Receipt(
         draft,
         review,
-        captured,
         read_pending=read_pending,
         entered_by_owner=entered,
         deleted=marker,

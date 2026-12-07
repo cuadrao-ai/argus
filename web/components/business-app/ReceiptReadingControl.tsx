@@ -9,6 +9,7 @@ import { getChosenGrant } from "@/lib/business-grant";
 import { normalizeEnabledLanguage, resolveLanguage } from "@/lib/language-features";
 import { useBusiness } from "./BusinessWorkspace";
 import { useBusinessConsent } from "./business-consent-context";
+import { DossierRow, DossierRows } from "./dossier/DossierParts";
 import { primaryButtonClass, quietButtonClass } from "./business-ui";
 import { FOCUS_RING } from "./foundation/presentation";
 import { showToast } from "./foundation/toasts";
@@ -85,16 +86,16 @@ export function useReceiptReading(onChanged?: (next: ReceiptReading) => void): R
 }
 
 /**
- * Document reading on one surface. `variant="inline"` is Ajustes: the switch beside the full words the owner
- * agrees to, and the only place reading turns off. Everywhere else it is the notice that turns reading on in place.
+ * Document reading on one surface. `variant="inline"` is Negocio's Recepción: the switch beside the full words the
+ * owner agrees to, and the only place reading turns off. Everywhere else it is the notice that turns reading on in place.
  */
-export default function ReceiptReadingControl({ variant = "notice", pending = false }: { variant?: "notice" | "inline"; pending?: boolean }) {
+export default function ReceiptReadingControl({ variant = "notice", pending = false, flash }: { variant?: "notice" | "inline"; pending?: boolean; flash?: number }) {
   const { t } = useTranslation();
   const isInline = variant === "inline";
   const state = useReceiptReading(() => {
     if (!isInline) showToast({ kind: "success", text: t("business.activity.turned_on") });
   });
-  if (isInline) return <InlineReading reading={state.reading} failed={state.failed} onChange={state.canSet ? state.change : undefined} />;
+  if (isInline) return <InlineReading reading={state.reading} failed={state.failed} onChange={state.canSet ? state.change : undefined} flash={flash} />;
   return <ReceiptReadingNotice state={state} pending={pending} />;
 }
 
@@ -221,15 +222,23 @@ function ReceiptReadingNotice({ state, pending }: { state: ReadingState; pending
   );
 }
 
-export function InlineReading({reading, failed = false, onChange}: {reading: Pick<ReceiptReading,"enabled"|"can_change"|"available"|"disclosure"> | null; failed?: boolean; onChange?: (enabled: boolean) => Promise<void>}) {
+/**
+ * Negocio's reading row. Whoever may change it gets the switch beside the words the server says they agree to.
+ * Everyone else reads which way it is set. `flash` is another screen sending the person here; it waits for the setting to load.
+ */
+export function InlineReading({reading, failed = false, onChange, flash}: {reading: Pick<ReceiptReading,"enabled"|"can_change"|"available"|"disclosure"> | null; failed?: boolean; onChange?: (enabled: boolean) => Promise<void>; flash?: number}) {
   const {t} = useTranslation();
-  return <div data-testid="receipt-reading-inline" data-enabled={reading ? String(reading.enabled) : "unknown"}>
-    <div className="flex items-center justify-between gap-4">
-      <h2 className="text-[16px] font-medium text-[#172b26] dark:text-white">{t("business.activity.switch_label")}</h2>
-      {reading ? <Switch label={t("business.activity.switch_label")} testId="receipt-reading-switch" checked={reading.enabled} disabled={!reading.can_change || !onChange || (!reading.enabled && !reading.available)} onChange={onChange ?? (() => {})} /> : <span className="text-[14px] text-[#56635e] dark:text-white/70">{t("business.activity.state_unknown")}</span>}
-    </div>
-    {reading?.disclosure ? <p className="mt-2 text-[14px] leading-relaxed text-[#56635e] dark:text-white/70">{reading.disclosure}</p> : null}
-    {reading && !reading.enabled && !reading.available ? <p className="mt-2 text-[14px] text-[#56635e] dark:text-white/70">{t("business.activity.unavailable")}</p> : null}
-    {failed ? <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t("business.activity.error")}</p><button type="button" className={quietButtonClass} onClick={() => void onChange?.(!reading?.enabled).catch(() => undefined)}>{t("common.retry")}</button></div> : null}
-  </div>;
+  const label = t("business.activity.switch_label");
+  const changes = reading?.can_change === true;
+  const help = !reading ? undefined : changes ? reading.disclosure || undefined : t(reading.enabled ? "business.activity.turned_on" : "business.activity.owner_only");
+  const control = !reading ? <span className="text-[14px] text-[#56635e] dark:text-white/70">{t("business.activity.state_unknown")}</span>
+    : changes ? <Switch label={label} testId="receipt-reading-switch" checked={reading.enabled} disabled={!onChange || (!reading.enabled && !reading.available)} onChange={onChange ?? (() => {})} /> : undefined;
+  const below = <>
+    {reading && changes && !reading.enabled && !reading.available ? <p>{t("business.activity.unavailable")}</p> : null}
+    {failed ? <div role="alert" className="flex flex-wrap items-center gap-2 text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t("business.activity.error")}</p><button type="button" className={quietButtonClass} onClick={() => void onChange?.(!reading?.enabled).catch(() => undefined)}>{t("common.retry")}</button></div> : null}
+  </>;
+  return <DossierRows look="settings">
+    <DossierRow row="reading" wide label={label} help={help} value="" action={control} flash={reading ? flash : undefined} testId="receipt-reading-inline" data={{"data-enabled": reading ? String(reading.enabled) : "unknown"}}
+      below={failed || (reading && changes && !reading.enabled && !reading.available) ? below : null} />
+  </DossierRows>;
 }

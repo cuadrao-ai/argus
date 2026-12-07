@@ -1,12 +1,4 @@
 {
-  "conversation_preview": {
-    "result": "Resultado de simulación",
-    "confirmation": "Simulación lista para revisar",
-    "assumptions": "Supuestos de la simulación",
-    "breakdown": "Explicación de la simulación",
-    "empty": "Todavía no hay mensajes",
-    "unavailable": "Abre la conversación para ver los detalles"
-  },
   "cuadrao_invitation": {
     "back": "Volver a la invitación",
     "copied": "Enlace de invitación copiado",
@@ -42,8 +34,6 @@
     "close": "Cerrar",
     "collapse": "Contraer",
     "confirm": "Confirmar",
-    "conversation": "Conversación",
-    "current": "Actual",
     "delete": "Eliminar",
     "done": "Listo",
     "error_occurred": "Ha ocurrido un error",
@@ -54,11 +44,7 @@
     "more": "Más",
     "navigation": "Navegación",
     "no": "No",
-    "no_items": "No se encontraron elementos",
     "offline_banner": "Estás sin conexión. Lo que hagas ahora no se guarda hasta que vuelva.",
-    "or": "o",
-    "pin": "Anclar",
-    "recents": "Recientes",
     "reference": "Ref. {{reference}}",
     "reference_copied": "Referencia copiada.",
     "reference_copy": "Copiar la referencia {{reference}}",
@@ -71,7 +57,6 @@
     "save": "Guardar",
     "search": "Buscar",
     "settings": "Ajustes",
-    "unpin": "Desanclar",
     "yes": "Sí"
   },
   "feedback": {
@@ -85,7 +70,6 @@
     "details": "Detalles",
     "rating_placeholder": "Cuéntanos más sobre tu experiencia...",
     "details_placeholder": "¿Qué tienes en mente?",
-    "include_conversation_context": "Incluir el contexto aprobado de esta conversación",
     "rating_positive_prompt": "¿Qué salió bien?",
     "rating_negative_prompt": "¿Qué salió mal?",
     "subheading": {
@@ -110,8 +94,8 @@
       "message_steps": "Pasos para reproducirlo"
     },
     "error": "Error al enviar comentarios. Inténtalo de nuevo.",
+    "error_too_many_requests": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
     "footer_note": "No se adjunta la conversación ni información de contacto.",
-    "footer_note_conversation": "Se incluirán identificadores aprobados de la conversación. No se adjunta la transcripción.",
     "tags": {
       "positive": {
         "accurate": "Preciso y completo",
@@ -129,566 +113,9 @@
         "other": "Otro"
       }
     },
-    "ask": {
-      "question": "¿Qué tal lo está haciendo Cuadrao?",
-      "answers": {
-        "negative": "Mal",
-        "neutral": "Regular",
-        "positive": "Bien"
-      },
-      "thanks": "Gracias por contarnos.",
-      "tell_more": "Cuéntanos más",
-      "dismiss": "No volver a preguntar en este chat"
-    },
     "close": "Cerrar comentarios"
   },
   "chat": {
-    "account_changed": "Tu cuenta cambió. Este chat se cerró y se borró el texto sin enviar. Vuelve a cargar para continuar.",
-    "account_changed_reload": "Volver a cargar",
-    "artifact_edit_disclosure": {
-      "no_change_applied": "No se aplicó ninguno de los cambios que pediste. Vuelve a decir qué quieres cambiar."
-    },
-    "artifact_assumptions": {
-      "confirmation": "Para la confirmación, estos son los supuestos: {{assumptions}}.",
-      "current_idea": "Para esta idea, estos son los supuestos conocidos: {{assumptions}}.",
-      "unavailable": "El artefacto guardado no incluye los datos necesarios para mostrar sus supuestos.",
-      "starting_capital": "Capital inicial: {{amount}}",
-      "contribution": "Aportación: {{amount}} {{period}}",
-      "contribution_without_period": "Aportación: {{amount}}"
-    },
-    "welcome": "Bienvenido a Cuadrao. Cuéntame una idea de inversión en lenguaje sencillo y te ayudaré a probarla con supuestos seguros de Alpha.",
-    "input_placeholder": "Describe una idea de inversión...",
-    "followup_placeholder": "Haz una pregunta de seguimiento...",
-    "message_empty": "El mensaje está vacío",
-    "send_message": "Enviar mensaje",
-    "text_only_input": "Cuadrao solo puede aceptar texto aquí por ahora.",
-    "disclaimer": "Cuadrao puede equivocarse. Solo con fines educativos. No es asesoría financiera.",
-    "trigger_create_strategy": "Quiero crear una nueva estrategia.",
-    "trigger_create_collection": "Quiero crear una nueva colección.",
-    "view_history": "Ver historial",
-    "chat_options": "Opciones de chat",
-    "jump_to_latest": "Ir a lo más reciente",
-    "activity": {
-      "working": "En curso",
-      "queued": "En espera",
-      "checking": "Consultando el estado",
-      "needs_attention": "Necesita atención",
-      "needs_input": "Necesita tu respuesta",
-      "new_activity": "Actividad nueva",
-      "manual_unread": "Marcada como no leída",
-      "mark_unread": "Marcar como no leída",
-      "mark_read": "Marcar como leída",
-      "jump_working": "Ir a lo más reciente; Cuadrao sigue trabajando abajo",
-      "jump_new": "Ir a la actividad nueva",
-      "jump_needs_input": "Ir a la pregunta más reciente",
-      "jump_needs_attention": "Ir a la recuperación más reciente",
-      "mark_read_error": "No se pudo marcar esta conversación como leída. Inténtalo de nuevo.",
-      "mark_unread_error": "No se pudo marcar esta conversación como no leída. Inténtalo de nuevo.",
-      "mark_read_success": "Marcada como leída.",
-      "mark_unread_success": "Marcada como no leída.",
-      "announce_working": "Cuadrao está trabajando en {{title}}.",
-      "announce_needs_attention": "{{title}} necesita atención.",
-      "announce_needs_input": "{{title}} necesita tu respuesta.",
-      "announce_new_activity": "{{title}} ya está lista."
-    },
-    "error_offline": "Cuadrao no puede conectarse con su servicio en este momento. Revisa tu conexión e inténtalo de nuevo en un momento.",
-    "error_load": "No se pudo abrir esta conversación. Inténtalo de nuevo.",
-    "opening_app": "Cargando Cuadrao",
-    "opening_conversation": "Abriendo la conversación…",
-    "error_open_conversation": "No se pudo abrir esta conversación.",
-    "error_backtest": "No pude terminar ese turno. Inténtalo otra vez o inicia un chat nuevo si esta conversación venía de una sesión local anterior.",
-    "error_generic": "Algo salió mal. Inténtalo de nuevo.",
-    "recovery": {
-      "interpreter_unavailable": "Guardé tu mensaje, pero no pude entender tu pregunta con suficiente claridad. Intenta de nuevo en un momento.",
-      "interpreter_unavailable_not_retryable": "Guardé tu mensaje, pero no pude entender tu pregunta con suficiente claridad. Intenta reformularla para que pueda ayudarte.",
-      "assumption_edit_unapplied": "Guardé tu respuesta, pero no pude aplicar ese cambio de supuesto con confianza, así que dejé la idea actual sin cambios. Intenta el cambio de nuevo en un momento.",
-      "setup_change_unapplied": "Todavía tengo {{setup_phrase}} en este chat, pero no pude aplicar ese cambio con confianza. Intenta de nuevo en un momento.",
-      "confirmation_change_unapplied": "Todavía tengo la confirmación de {{setup_phrase}} en este chat, pero no pude aplicar ese cambio con confianza. {{action_guidance}}",
-      "latest_result_followup_unavailable": "No pude responder ese seguimiento. Tu resultado sigue aquí.",
-      "private_alpha_save_unavailable": "La biblioteca heredada de Estrategias y la acción Guardar se retiraron. Esta ejecución completa sigue disponible en este chat y en Recientes, y puedes usar Refinar idea para seguir probándola.",
-      "confirmation_action_guidance": "La confirmación visible sigue lista. Usa la tarjeta para iniciar la simulación, o usa sus controles para cambiarla.",
-      "confirmation_action_missing_context": "No tengo una confirmación activa para cambiar. Describe la idea de inversión otra vez y prepararé un borrador nuevo.",
-      "confirmation_action_missing_identity": "A esa acción de confirmación le falta la identidad de la tarjeta. Usa la acción de la tarjeta más reciente antes de continuar.",
-      "confirmation_action_stale_card": "Esa confirmación ya se actualizó. Usa la tarjeta visible más reciente y mantendré intacta la confirmación actual.",
-      "confirmation_action_stale_payload": "Ese contenido de confirmación ya quedó desactualizado. Usa la tarjeta visible más reciente y mantendré intacta la confirmación actual.",
-      "confirmation_state_lost": "Perdí el estado activo de confirmación, pero tu conversación está guardada. Puedo volver a plantear la estrategia para que la confirmes otra vez.",
-      "confirmation_cancelled": "Sin problema. Dejaré ese borrador sin ejecutar.",
-      "clarification_generation_unavailable": "No pude formular bien el seguimiento en este momento. Tu borrador sigue aquí; dime el detalle que quieres cambiar, o intenta de nuevo en un momento.",
-      "result_refine_missing": "No tengo un resultado completo para ajustar. Ejecuta una estrategia primero y luego usa Ajustar idea desde la tarjeta de resultado.",
-      "context_macro_recovery": "Las condiciones macro pueden ser contexto útil para una prueba histórica. Elige un símbolo, una estrategia o una ventana de comparación y puedo ayudarte a plantear un experimento compatible.",
-      "context_corporate_events_recovery": "Los eventos corporativos son más útiles cuando están ligados a un símbolo y un período. Elige un ticker de acciones y puedo usar eventos como splits o dividendos como contexto de una prueba histórica compatible.",
-      "context_market_movers_recovery": "Un movimiento del mercado puede ser un buen punto de partida para un experimento. Elige un símbolo o una idea y puedo convertirlo en una prueba histórica compatible, no en un feed en vivo.",
-      "context_market_movers_seed_recovery": "Una foto momentánea de movimientos puede ayudar a elegir semillas para un experimento: {{seeds}}. Trátalas como símbolos por validar, no como recomendaciones ni como un ranking en vivo. Elige uno y puedo plantear una prueba histórica compatible.",
-      "capability_answer_unavailable": "No pude formular esa respuesta de capacidades con claridad en este momento. Dime el activo, período o regla compatible que quieres probar, o intenta de nuevo en un momento.",
-      "runtime_failure": "Algo salió mal. Tu conversación está guardada. Intenta de nuevo.",
-      "turn_abandoned": "Ese turno se detuvo antes de terminar. Tu mensaje está guardado, así que puedes reintentarlo.",
-      "artifact_action_invalid_state": "Esa acción ya no está conectada al estado actual de la conversación. Usa la acción visible más reciente o dime qué quieres hacer ahora.",
-      "artifact_action_retry_stale": "Ese reintento pertenece a una ejecución fallida anterior. Usa la acción de reintento más reciente o confirma la configuración que quieres ejecutar.",
-      "artifact_action_retry_missing_artifact_id": "A ese reintento le falta la referencia de la ejecución fallida. Usa la acción de reintento más reciente o confirma la configuración que quieres ejecutar.",
-      "artifact_action_retry_missing_payload": "No tengo una carga de ejecución fallida para reintentar. Usa de nuevo la acción visible de ejecutar backtest, o confirma la estrategia que quieres ejecutar.",
-      "artifact_action_retry_non_retryable": "Todavía tengo la configuración fallida, pero volver a ejecutar la misma carga encontrará el mismo bloqueo{{blockerSuffix}}. Ajusta la regla, el activo o el rango de fechas y mantendré la idea intacta.",
-      "artifact_action_retry_rebuilt_confirmation": "Todavía tengo esa configuración fallida. Reconstruí el borrador para que puedas revisar la tarjeta y reintentar cuando estés listo.",
-      "artifact_action_retry_inactive": "Ese reintento ya no está conectado a una ejecución fallida activa. Usa la acción de reintento más reciente o confirma la configuración que quieres ejecutar.",
-      "execution_data_unavailable": "La configuración sigue aquí, pero no pude obtener {{dataLabel}} para esa simulación en este momento. Inténtalo de nuevo, cambia las fechas o elige otro activo compatible.",
-      "backtest_capacity_exceeded": "Cuadrao ya está corriendo todas las pruebas que puede en este momento, así que esta no se inició. Nada falló y nada se perdió: tu configuración quedó tal como la dejaste. Vuelve a ejecutarla en unos minutos.",
-      "registered_compute_claim_unavailable": "Cuadrao no pudo iniciar este turno. Inténtalo de nuevo en un momento.",
-      "daily_cap_reached": "Llegaste al límite de preguntas de hoy. Se reinicia a las {{time}}.",
-      "compute_claim_retry_in_one": "Reintentar en {{count}} segundo",
-      "compute_claim_retry_in_other": "Reintentar en {{count}} segundos",
-      "data_kind": {
-        "benchmark": "datos de referencia",
-        "market": "datos de mercado"
-      },
-      "run_result_withheld": "Esta simulación se detuvo antes de poder guardar su resultado, así que no hay un resultado para mostrar. Puedes ejecutar la idea otra vez desde la tarjeta de confirmación, o describirla de nuevo y prepararé una confirmación nueva.",
-      "discovery_unavailable": "La búsqueda actual respaldada por fuentes no está disponible para esta solicitud, y no voy a adivinar de memoria. Dime un símbolo o una empresa que tengas en mente y puedo probarla. Todo en este chat sigue igual.",
-      "discovery_search_failed": "No pude completar la búsqueda respaldada por fuentes en este momento, y no voy a adivinar nombres de memoria. Todo en este chat sigue igual; intenta de nuevo en un momento o dime un símbolo y puedo probarlo.",
-      "research_lookup_failed": "No pude terminar de buscar eso en este momento. Intenta de nuevo en un momento.",
-      "research_lookup_unavailable": "No puedo buscar eso ahora.",
-      "discovery_no_verified_candidates": "No pude verificar ninguna coincidencia operable para esa búsqueda. Dime un símbolo o una empresa que tengas en mente y puedo probarla; todo en este chat sigue igual.",
-      "discovery_limit_reached": "Ya usaste todas las búsquedas fundamentadas disponibles por ahora. El límite se reinicia según su calendario; mientras tanto, dime un símbolo que tengas en mente y puedo probarlo.",
-      "discovery_target_missing": "Dime qué buscar: una categoría como acciones de ciberseguridad, o una empresa para encontrar pares, y te traigo candidatos verificados.",
-      "discovery_suggestions_unavailable": "No pude preparar sugerencias en este momento. Todo en este chat sigue igual; intenta de nuevo en un momento o dime un símbolo y puedo probarlo."
-    },
-    "clarification": {
-      "period": "¿Qué período quieres usar?",
-      "period_for_asset": "¿Qué período quieres usar para {{symbol}}?",
-      "asset_target": "¿Qué activo quieres probar?",
-      "assumption": "¿Qué supuesto quieres ajustar?",
-      "assumption_for_asset": "¿Qué supuesto quieres ajustar para {{symbol}}?",
-      "sizing_amount_schedule": "¿Cuánto quieres invertir en cada compra y cada cuánto?",
-      "sizing_amount": "¿Cuánto quieres invertir?",
-      "schedule": "¿Cada cuánto quieres hacer las compras?",
-      "rule_definition": "¿Qué regla de entrada o salida quieres probar?",
-      "refinement": "¿Qué quieres ajustar de esta idea?",
-      "refinement_for_asset": "¿Qué quieres cambiar, comparar o poner a prueba ahora para {{assetText}}?",
-      "no_progress_actions": {
-        "supply_missing_value": "Proporcionar el dato faltante",
-        "keep_unchanged": "Mantener la idea sin cambios",
-        "cancel": "Cancelar"
-      },
-      "unsupported_recovery": "Cuadrao todavía no puede ejecutar esa regla directamente. ¿Qué camino quieres usar: {{options}}?",
-      "unsupported_recovery_for_asset": "Cuadrao todavía no puede ejecutar esa regla directamente para {{symbol}}. ¿Qué camino quieres usar: {{options}}?",
-      "unsupported_recovery_incomplete": "¿Qué regla quieres probar? ¿Qué camino quieres usar: {{options}}?",
-      "unsupported_recovery_incomplete_for_asset": "¿Qué regla quieres probar para {{symbol}}? ¿Qué camino quieres usar: {{options}}?",
-      "data_window_unavailable": "Ese rango de fechas está fuera del historial de mercado disponible. Elige otro rango de fechas.",
-      "starting_capital_unavailable_bounds": "No se puede usar ese monto inicial para esta prueba. Elige otro monto.",
-      "starting_capital_range": "El capital inicial debe estar entre {{minimum}} y {{maximum}}. ¿Qué monto dentro de ese rango quieres usar?",
-      "starting_capital_floor": "El capital inicial debe ser de al menos {{minimum}}. ¿Qué monto quieres usar?",
-      "unsupported_timeframe": "Ese tamaño de barra no es compatible. Elige barras diarias o de 1 hora.",
-      "unsupported_timeframe_with_raw_value": "{{rawValue}} no es un tamaño de barra compatible. Elige barras diarias o de 1 hora.",
-      "timeframe_actions": {
-        "daily": "Usar barras diarias",
-        "hour_1": "Usar barras de 1 hora"
-      },
-      "future_performance": "No hay datos de mercado para un período que todavía no ocurre, así que no puedo correr una prueba sobre él. Puedo probar cómo se comportó la misma idea en un período histórico, o investigar qué esperan los analistas. ¿Qué período histórico quieres examinar?",
-      "future_performance_with_options": "No hay datos de mercado para un período que todavía no ocurre, así que no puedo correr una prueba sobre él. Puedo probar cómo se comportó la misma idea en un período histórico, o investigar qué esperan los analistas: {{options}}?"
-    },
-    "coverage_recovery": {
-      "no_common_data_window": "Esos activos y la referencia no comparten un rango de datos utilizable para una prueba confiable. Cambia las fechas, un activo o la referencia.",
-      "insufficient_common_data": "Los activos y la referencia comparten muy poco historial para una prueba confiable. Cambia las fechas, un activo o la referencia.",
-      "market_data_unavailable": "El historial compartido no está disponible para una prueba confiable en este momento. Cambia las fechas, un activo o la referencia.",
-      "kraken_ohlc_window_exceeded": "Ese rango de fechas es demasiado largo para este mercado y marco temporal. Acorta las fechas o usa un marco temporal más amplio.",
-      "provider_history_start_unavailable": "El historial del mercado no está disponible desde una fecha tan antigua. Elige una fecha de inicio posterior.",
-      "provider_timeframe_unavailable": "Ese marco temporal no está disponible para este mercado. Elige un marco temporal compatible.",
-      "actions": {
-        "change_dates": "Cambiar fechas",
-        "change_asset": "Cambiar activo",
-        "change_benchmark": "Cambiar referencia"
-      }
-    },
-    "simplification_options": {
-      "rsi_threshold": "Usar una regla RSI compatible",
-      "buy_and_hold": "Comparar con comprar y mantener",
-      "moving_average_crossover": "Usar un cruce de medias móviles compatible",
-      "historical_period": "Probarlo en un período histórico",
-      "supported_symbol": "Usar un símbolo de acción o cripto compatible",
-      "recurring_only": "Ejecutar solo compras recurrentes",
-      "use_as_starting_capital": "Usarlo como capital inicial",
-      "buy_and_hold_with_starting_capital": "Usar comprar y mantener con capital inicial"
-    },
-    "retest": {
-      "strategy_family": {
-        "buy_and_hold": "Comprar y mantener",
-        "dca_accumulation": "Compras recurrentes",
-        "indicator_threshold": "Umbral de indicador",
-        "signal_strategy": "Reglas de señales"
-      },
-      "duration": {
-        "year_one": "misma duración de {{count}} año",
-        "year_other": "misma duración de {{count}} años",
-        "month_one": "misma duración de {{count}} mes",
-        "month_other": "misma duración de {{count}} meses",
-        "day_one": "misma duración de {{count}} día",
-        "day_other": "misma duración de {{count}} días"
-      },
-      "effective_duration": {
-        "exact": {
-          "year_one": "{{formattedCount}} año",
-          "year_other": "{{formattedCount}} años",
-          "month_one": "{{formattedCount}} mes",
-          "month_other": "{{formattedCount}} meses",
-          "day_one": "{{formattedCount}} día",
-          "day_other": "{{formattedCount}} días"
-        },
-        "approximate": {
-          "year_one": "aproximadamente {{formattedCount}} año",
-          "year_other": "aproximadamente {{formattedCount}} años",
-          "month_one": "aproximadamente {{formattedCount}} mes",
-          "month_other": "aproximadamente {{formattedCount}} meses",
-          "day_one": "aproximadamente {{formattedCount}} día",
-          "day_other": "aproximadamente {{formattedCount}} días"
-        }
-      }
-    },
-    "result_readout": {
-      "quick_take": "Lectura rápida",
-      "unavailable": "Los datos guardados no son suficientes para mostrar este resultado. Ábrelo de nuevo cuando su evidencia esté disponible.",
-      "strategy": "Prueba histórica",
-      "assets_unavailable": "activos no disponibles",
-      "tested": "{{strategy}} de {{symbols}}.",
-      "tested_period": "{{strategy}} de {{symbols}}, {{period}}.",
-      "total_return": "El retorno total fue de {{value}}.",
-      "contribution_return": "El retorno sobre los aportes fue de {{value}}.",
-      "beat": "Terminó {{value}} puntos porcentuales por encima de {{symbol}}.",
-      "lagged": "Terminó {{value}} puntos porcentuales por debajo de {{symbol}}.",
-      "matched": "Terminó al mismo nivel que {{symbol}}.",
-      "comparison_unavailable": "La comparación con la referencia no está disponible.",
-      "drawdown": "La peor caída fue de {{value}}.",
-      "starting_capital": "Capital inicial: {{value}}.",
-      "contribution": "Aporte recurrente: {{value}}.",
-      "benchmark_return": "{{symbol}} tuvo un retorno de {{value}} durante el período probado.",
-      "costs": "Costos modelados: {{fee}} puntos básicos de comisión y {{slippage}} de deslizamiento.",
-      "gross_return": "Retorno antes de costos: {{value}}.",
-      "net_return": "Retorno después de costos: {{value}}.",
-      "historical": "Esta es una simulación histórica, no un pronóstico ni asesoría de inversión.",
-      "rsi_entry": "RSI({{period}}) igual o inferior a {{threshold}}.",
-      "rsi_exit": "RSI({{period}}) igual o superior a {{threshold}}.",
-      "parameter_unavailable": "no disponible",
-      "timeframe_units": { "minute": "minutos", "hour": "horas", "day": "días", "week": "semanas", "period": "períodos" },
-      "rule_series": { "open": "Apertura", "high": "Máximo", "low": "Mínimo", "close": "Cierre", "volume": "Volumen" },
-      "rule_outputs": { "macd": "línea", "signal": "línea de señal", "histogram": "histograma", "upper": "banda superior", "lower": "banda inferior", "middle": "banda media", "value": "valor" },
-      "rule_operators": { "lt": "{{left}} es inferior a {{right}}", "lte": "{{left}} es igual o inferior a {{right}}", "gt": "{{left}} es superior a {{right}}", "gte": "{{left}} es igual o superior a {{right}}", "cross_above": "{{left}} cruza por encima de {{right}}", "cross_below": "{{left}} cruza por debajo de {{right}}" },
-      "rule_combinators": { "all": " y ", "any": " o " },
-      "rule_parameters": { "fast": "rápida", "slow": "lenta", "signal": "señal", "length": "período", "std": "desviaciones" },
-      "historical_label": "Simulación histórica",
-      "not_advice": "No es asesoría",
-      "trust": "Simulación histórica · No es asesoría",
-      "costs_trust": "Simulación histórica · {{fee}} puntos básicos de comisión + {{slippage}} de deslizamiento · No es asesoría"
-    },
-    "discovery_results": {
-      "test_candidate": "Simular {{symbol}}",
-      "unsourced_line": "De conocimiento general, no de una búsqueda actual",
-      "search_current": "Buscar resultados actuales",
-      "search_current_asset_equity": "acciones",
-      "search_current_asset_crypto": "criptomonedas",
-      "search_current_asset_currency_pair": "pares de divisas",
-      "search_current_asset_asset": "activos",
-      "search_current_send_category": "Buscar {{assetKind}} actuales para esta categoría: {{query}}",
-      "search_current_send_peer": "Buscar {{assetKind}} actuales similares a {{query}}",
-      "search_current_send_comparison": "Buscar {{assetKind}} actuales comparables con {{query}}",
-      "sources_panel_open_one": "{{count}} fuente ›",
-      "sources_panel_open_other": "{{count}} fuentes ›",
-      "sources_panel_title": "Fuentes que Cuadrao consultó",
-      "sources_panel_note": "Fuentes usadas para fundamentar esta respuesta. Los enlaces se abren en una pestaña nueva.",
-      "sources_panel_open_withheld": "Dónde buscó Cuadrao ›",
-      "sources_panel_title_withheld": "Dónde buscó Cuadrao",
-      "sources_panel_note_withheld": "Cuadrao leyó estas páginas al responder y no pudo verificar la respuesta con ellas. Los enlaces se abren en una pestaña nueva.",
-      "sources_panel_close": "Cerrar fuentes",
-      "sources_panel_external_link_new_tab": "Se abre en una pestaña nueva"
-    },
-    "result_followup": {
-      "headings": {
-        "general": "Qué pasó",
-        "what_tested": "Qué se probó",
-        "next_experiment": "Qué probar después",
-        "assumptions": "Supuestos",
-        "peak_date": "Fecha del máximo",
-        "peak_value": "Valor máximo",
-        "drawdown_date": "Fecha de la caída",
-        "max_drawdown": "Caída máxima",
-        "lowest_date": "Fecha del mínimo",
-        "lowest_value": "Valor más bajo",
-        "final_value": "Valor final",
-        "total_return": "Retorno total",
-        "contribution_return_pct": "Retorno sobre aportes",
-        "benchmark_return": "Retorno de referencia",
-        "benchmark_delta": "Frente a la referencia",
-        "benchmark_symbol": "Referencia",
-        "annualized_return": "Retorno anualizado",
-        "profit": "Ganancia",
-        "volatility": "Volatilidad",
-        "win_rate": "Tasa de aciertos",
-        "profit_factor": "Factor de beneficio",
-        "sharpe_ratio": "Ratio de Sharpe",
-        "trade_count": "Operaciones",
-        "starting_capital": "Capital inicial",
-        "date_range": "Período",
-        "symbols": "Activos",
-        "strategy": "Estrategia"
-      },
-      "options": {
-        "ask_supported": "Pregunta por un dato disponible del resultado"
-      }
-    },
-    "asset_class": {
-      "equity": "Acciones",
-      "crypto": "Cripto",
-      "currency_pair": "Par de divisas"
-    },
-    "new_chat_ready": "Nuevo chat listo. ¿Qué idea deberíamos probar?",
-    "resume_prompt": "Reanudando \"{{title}}\". ¿Qué te gustaría explorar ahora?",
-    "try_new_strategy": "Probar una nueva estrategia",
-    "empty_history": "Tus chats pasados aparecerán aquí.",
-    "history": {
-      "pinned": "Anclados",
-      "today": "Hoy",
-      "yesterday": "Ayer",
-      "last_7_days": "Últimos 7 días",
-      "last_30_days": "Últimos 30 días",
-      "earlier": "Anteriores",
-      "new_activity": "Actividad nueva",
-      "show_more": "Mostrar más",
-      "show_less": "Mostrar menos",
-      "show_more_in": "Mostrar más en {{group}}",
-      "show_less_in": "Mostrar menos en {{group}}",
-      "load_older": "Cargar chats anteriores",
-      "loading_older": "Cargando chats anteriores…",
-      "no_older": "No hay chats anteriores",
-      "load_older_error": "No se pudieron cargar los chats anteriores. Inténtalo de nuevo."
-    },
-    "no_recent_activity": "Aún no hay chats recientes.",
-    "new_chat": "Nuevo chat",
-    "rename_chat": "Renombrar chat",
-    "pin_chat": "Anclar chat",
-    "unpin_chat": "Desanclar chat",
-    "delete_chat": "Eliminar chat",
-    "past_sessions": "Sesiones pasadas",
-    "archive_chat": "Archivar chat",
-    "no_past_sessions": "No hay sesiones pasadas aún.",
-    "good_response": "Buena respuesta",
-    "poor_response": "Mala respuesta",
-    "more_actions": "Más acciones",
-    "copy_plaintext": "Copiar texto",
-    "copy_id": "Copiar ID",
-    "copy_success": "Copiado",
-    "copy_failed": "No se pudo copiar",
-    "report_issue": "Reportar problema",
-    "rename_failed": "No se pudo renombrar este chat. Inténtalo de nuevo.",
-    "activity_rail": {
-      "result": "Resultado",
-      "aria_label": "Actividad de la conversación",
-      "backtest_completed": "Backtest terminado",
-      "needs_attention": "Necesitó atención",
-      "needs_attention_body": "Este turno tuvo un problema y ofreció una forma de seguir.",
-      "jump_hint": "Haz clic para ir a este turno"
-    },
-    "backtest_job": {
-      "queued_title": "Backtest en cola",
-      "queued_status": "En cola",
-      "running_title": "Backtest en ejecución",
-      "running_status": "Ejecutando",
-      "succeeded_title": "Backtest terminado",
-      "succeeded_status": "Resultado listo",
-      "failed_title": "El backtest no pudo terminar",
-      "failed_status": "No se pudo ejecutar",
-      "expired_title": "Backtest no completado",
-      "expired_status": "No completado"
-    },
-    "result_card": {
-      "explain_result": "Explicar resultado",
-      "add_decision": "Agregar decisión",
-      "decision": "Decisión: {{state}}",
-      "decision_note_placeholder": "Nota opcional para tu yo futuro",
-      "save_decision": "Guardar decisión",
-      "decision_saved": "Decisión guardada",
-      "decision_states": {
-        "watching": "Observando",
-        "promising": "Prometedora",
-        "rejected": "Rechazada",
-        "revisit_later": "Revisar luego"
-      },
-      "details": {
-        "starting_capital": "Capital inicial",
-        "peak_value": "Valor máximo",
-        "lowest_value": "Valor mínimo",
-        "date_range": "Rango de fechas",
-        "timeframe": "Temporalidad",
-        "side": "Dirección",
-        "long_only": "Solo posiciones largas",
-        "allocation": "Asignación",
-        "equal_weight": "Pesos iguales",
-        "benchmark": "Referencia",
-        "contribution": "Contribución",
-        "entry_rule": "Regla de entrada",
-        "exit_rule": "Regla de salida",
-        "gross_return": "Retorno bruto",
-        "net_return": "Neto de costos",
-        "modeled_costs": "Costos modelados",
-        "modeled_costs_value": "comisión de {{fee}} bps + deslizamiento de {{slippage}} bps",
-        "benchmark_same_costs": "{{benchmark}} (mismos costos modelados)"
-      },
-      "timeframe": {
-        "daily": "Datos diarios",
-        "hourly": "Datos por hora",
-        "interval": "Datos de {{amount}} {{unit}}",
-        "generic": "Datos {{value}}"
-      }
-    },
-    "result_chart": {
-      "range": {
-        "presets": {
-          "1D": "1D",
-          "1W": "1S",
-          "1M": "1M",
-          "3M": "3M",
-          "YTD": "Este año",
-          "1Y": "1A",
-          "ALL": "Todo"
-        },
-        "event_count_one": "{{count}} operación ejecutada mostrada en este rango.",
-        "event_count_other": "{{count}} operaciones ejecutadas mostradas en este rango."
-      }
-    },
-    "strategy_type": {
-      "buy_and_hold": "Comprar y mantener",
-      "dca_accumulation": "Compras recurrentes",
-      "indicator_threshold": "Umbral RSI",
-      "signal_strategy": "Cruce de medias móviles"
-    },
-    "discovery": {
-      "prompt": "Menciona un activo o indicador",
-      "results": "Resultados de búsqueda",
-      "searching": "Buscando activos compatibles...",
-      "loading": "Revisando símbolos, nombres de compañías, cripto, pares de divisas e indicadores.",
-      "empty": "Escribe después de @ para buscar activos e indicadores compatibles.",
-      "no_results_title": "No hay coincidencias compatibles",
-      "no_results": "No encontramos un activo o indicador compatible para \"{{query}}\". Prueba con el ticker o el nombre oficial de la compañía.",
-      "unavailable_title": "La búsqueda está tardando más de lo esperado",
-      "unavailable": "Prueba con el ticker directamente, o sigue escribiendo. Cuadrao todavía puede razonar sobre tu mensaje.",
-      "sections": {
-        "results": "Resultados de búsqueda",
-        "assets": "Activos populares",
-        "indicators": "Indicadores"
-      },
-      "badges": {
-        "asset": "activo",
-        "indicator": "indicador",
-        "runnable": "compatible",
-        "unavailable": "no disponible",
-        "draft": "borrador"
-      },
-      "descriptions": {
-        "asset": "Activo",
-        "indicator": "Indicador",
-        "currency_pair": "Par de divisas",
-        "asset_classes": {
-          "equity": "Acción",
-          "crypto": "Cripto",
-          "currency_pair": "Par de divisas"
-        }
-      }
-    },
-    "status": {
-      "checking": "Comprobando lo que se guardó...",
-      "working": "En curso..."
-    },
-    "confirmation": {
-      "asset_count_one": "{{count}} activo",
-      "asset_count_other": "{{count}} activos",
-      "undo": "Deshacer",
-      "peer_add_failed": "No se pudo cambiar esa prueba. La tarjeta no cambió.",
-      "status": {
-        "ready_to_run": "Listo para ejecutar",
-        "needs_change": "Necesita ajuste",
-        "running": "Ejecutando",
-        "request_sent": "Solicitud enviada",
-        "run_complete": "Ejecución completa",
-        "could_not_run": "No se pudo ejecutar",
-        "not_completed": "No completado",
-        "editing": "Editando",
-        "draft_canceled": "Borrador cancelado",
-        "updated": "Actualizado"
-      },
-      "rows": {
-        "strategy": "Estrategia",
-        "assets": "Activos",
-        "period": "Período",
-        "buy_rule": "Regla de compra",
-        "exit_rule": "Regla de salida",
-        "starting_capital": "Capital inicial",
-        "contribution": "Aporte"
-      },
-      "actions": {
-        "run_backtest": "Ejecutar backtest",
-        "change_dates": "Cambiar fechas",
-        "change_asset": "Cambiar activo",
-        "adjust_assumptions": "Cambiar supuestos",
-        "cancel": "Cancelar"
-      },
-      "assumptions": {
-        "through": "Hasta {{date}}",
-        "no_fees": "Sin comisiones",
-        "no_slippage": "Sin deslizamiento",
-        "benchmark": "Referencia: {{symbol}}",
-        "modeled_costs": "Costos modelados: comisión de {{fee}} bps + deslizamiento de {{slippage}} bps"
-      },
-      "direct_edit": {
-        "edit_contribution": "Editar aporte"
-      },
-      "contribution_periods": {
-        "daily": "cada día",
-        "weekly": "cada semana",
-        "biweekly": "cada dos semanas",
-        "monthly": "cada mes",
-        "quarterly": "cada trimestre"
-      }
-    },
-    "next_experiments": {
-      "section": "Qué probar después",
-      "labels": {
-        "research_dynamic": "{{defaultValue}}",
-        "calculation_offer": "Calcúlalo con tus propios números",
-        "change_date_range": "Probar otro rango de fechas",
-        "same_setup_peer_asset": "Probar el mismo enfoque en un activo similar",
-        "same_rule_peer_asset": "Probar la misma regla en un activo similar",
-        "supported_rsi_threshold": "Probar una regla de umbral RSI",
-        "supported_ma_crossover": "Probar un cruce de medias móviles",
-        "supported_rsi_or_ma_rule": "Simplificar a una regla RSI o de medias móviles",
-        "adjust_indicator_thresholds": "Probar otros umbrales del indicador",
-        "adjust_signal_periods": "Probar otros períodos de la señal",
-        "adjust_contribution_cadence": "Probar otro calendario de aportes",
-        "compare_buy_and_hold": "Comparar con comprar y mantener",
-        "recurring_monthly_buys": "Probar compras mensuales recurrentes"
-      },
-      "why": {
-        "lost_to_benchmark": "Quedó {{points}} puntos por debajo de la referencia",
-        "beat_benchmark": "Superó la referencia por {{points}} puntos",
-        "deep_drawdown": "La peor caída fue {{drawdown}}%"
-      },
-      "labels_short": {
-        "adjust_contribution_cadence": "Cada cuánto",
-        "adjust_indicator_thresholds": "Otros umbrales",
-        "adjust_signal_periods": "Otros períodos",
-        "change_date_range": "Otras fechas",
-        "compare_buy_and_hold": "Comparar con mantener",
-        "recurring_monthly_buys": "Compras mensuales",
-        "same_rule_peer_asset": "Misma regla, activo similar",
-        "same_setup_peer_asset": "Activo similar",
-        "supported_ma_crossover": "Cruce de medias móviles",
-        "supported_rsi_or_ma_rule": "Simplificar la regla",
-        "supported_rsi_threshold": "Regla RSI"
-      },
-      "test_verb": "Probar"
-    },
-    "memory": {
-      "recall_title": "De tu memoria",
-      "recall_show": "Mostrar",
-      "recall_hide": "Ocultar",
-      "recall_note": "Decisiones guardadas que confirmaste. Adminístralas en Controles de datos.",
-      "private_on": "Chat privado: activado",
-      "private_off": "Chat privado"
-    },
-    "send_busy": "Cuadrao todavía está terminando el mensaje anterior. Inténtalo en un momento.",
     "tools": {
       "backtest": {
         "title": "Prueba histórica: {{asset_universe}}",
@@ -754,7 +181,6 @@
       "setup_title": "Completa el RNC y activa la lectura automática en un negocio",
       "waiting": "Esperando tu mensaje…",
       "title": "WhatsApp",
-      "number": "Número vinculado",
       "loading": "Leyendo tu vínculo…",
       "linked": "Número que termina en {{last4}}",
       "linked_date": "Vinculado el {{date}}",
@@ -766,7 +192,7 @@
       "unlink_held_other": "Los {{count}} archivos sin negocio se quedan aquí hasta que los asignes o venzan.",
       "unlink_reading": "Los que se están leyendo terminan y llegan a su negocio o se quedan aquí.",
       "unlink_no_message": "No le enviaremos ningún mensaje a ese número.",
-      "unlink_empty": "Ya no se aceptarán mensajes nuevos de ese número. Los recibos que ya llegaron siguen en la Bandeja de cada negocio.",
+      "unlink_empty": "Ya no se aceptarán mensajes nuevos de ese número. Los documentos que ya llegaron siguen en la Bandeja de cada negocio.",
       "new_code": "Obtener otro código",
       "send_steps": "Envía este mensaje desde tu propio WhatsApp al número de Cuadrao. El código sirve una vez y vence pronto.",
       "copy_code": "Copiar código",
@@ -774,8 +200,6 @@
       "copy_failed": "No se pudo copiar. Selecciona el texto para copiarlo.",
       "open": "Abrir WhatsApp",
       "unlink": "Desvincular número",
-      "confirm_unlink": "¿Desvincular tu número? Ya no se aceptarán mensajes nuevos de ese número. Los recibos que ya llegaron siguen en tu Bandeja.",
-      "confirm": "Confirmar",
       "cancel": "Cancelar",
       "problem_unavailable": "WhatsApp todavía no está disponible.",
       "problem_rate_limited": "Demasiados códigos. Espera unos minutos e inténtalo de nuevo.",
@@ -911,14 +335,7 @@
           "export": "No se pudieron exportar tus datos de memoria. Intenta de nuevo."
         }
       },
-      "archived_chats": "Chats archivados",
-      "recently_deleted": "Borrados recientemente",
-      "deleted_retention_note": "Los elementos de esta lista se pueden restaurar actualmente.",
-      "deleted_item_note": "Se puede restaurar actualmente.",
-      "no_deleted_items": "No hay elementos borrados recientemente",
-      "security": "Seguridad",
-      "close_archived": "Cerrar chats archivados",
-      "close_deleted": "Cerrar borrados recientemente"
+      "security": "Seguridad"
     },
     "help": {
       "title": "Ayuda y legal",
@@ -931,12 +348,7 @@
   },
   "sidebar": {
     "open": "Abrir barra lateral",
-    "close": "Cerrar barra lateral",
-    "delete_confirm": {
-      "title": "¿Eliminar esta conversación?",
-      "description": "Esto mueve “{{title}}” a Borrados recientemente. Puedes restaurarla antes de que se elimine permanentemente.",
-      "confirm": "Eliminar conversación"
-    }
+    "close": "Cerrar barra lateral"
   },
   "identity": {
     "add_image": "Añadir imagen · Opcional",
@@ -969,203 +381,20 @@
   },
   "keyboard_shortcuts": {
     "title": "Atajos de teclado",
-    "description": "Formas rápidas de moverte por Cuadrao.",
-    "close": "Cerrar atajos de teclado",
-    "groups": {
-      "navigation": "Navegación",
-      "chat": "Chat",
-      "quick_jump": "Salto rápido"
-    },
-    "quick_jump_description": "Mantén presionadas las teclas modificadoras para mostrar números en los elementos visibles.",
-    "shortcuts": {
-      "omnisearch": "Abrir búsqueda",
-      "keyboard_shortcuts": "Mostrar atajos de teclado",
-      "new_chat": "Nuevo chat",
-      "open_recents": "Abrir recientes",
-      "delete_focused_chat": "Eliminar chat actual",
-      "rename_focused_chat": "Cambiar nombre del chat actual",
-      "archive_focused_chat": "Archivar chat actual",
-      "toggle_read_focused_chat": "Marcar el chat actual como leído o no leído",
-      "expand_sidebar_recents": "Alternar barra lateral y Recientes",
-      "open_settings": "Abrir configuración",
-      "toggle_pin_focused_chat": "Fijar o desfijar el chat actual",
-      "quick_jump": "Saltar a elementos visibles"
-    }
-  },
-  "recents_quick_peek": {
-    "title": "Recientes",
-    "close": "Cerrar recientes",
-    "empty": "Aún no hay chats recientes."
+    "close": "Cerrar atajos de teclado"
   },
   "command_palette": {
-    "ask_argus": {
-      "label": "Preguntarle a Cuadrao",
-      "hint": "Presiona Enter para iniciar un chat nuevo con esto"
-    },
-    "answer_dossier": {
-      "type": "Cálculo",
-      "asked": "Preguntaste",
-      "stored": "Respuesta guardada",
-      "latest": "Con tus cambios",
-      "recompute_failed": "No se pudo recalcular. Inténtalo de nuevo.",
-      "decision_saved_on": "Decidido el {{date}}",
-      "refresh": "Volver a buscar los datos citados",
-      "refresh_note": "Esto vuelve a leer las páginas y cuenta para tu uso de investigación.",
-      "refreshing": "Buscando los datos...",
-      "refreshed": "Buscado de nuevo",
-      "refresh_not_found": "Ninguna página indica estos datos hoy, así que no se recalculó nada.",
-      "refresh_limit": "La investigación llegó a su límite por ahora. Inténtalo más tarde.",
-      "refresh_failed": "No se pudieron buscar los datos ahora. Inténtalo de nuevo."
-    },
-    "add_decision": "Agregar decisión · {{run}}",
-    "add_decision_short": "Agregar decisión",
-    "archive_conversation": "Archivar conversación",
-    "asset_rollup": {
-      "results_involving_one": "{{count}} resultado que incluye {{symbol}}",
-      "results_involving_other": "{{count}} resultados que incluyen {{symbol}}",
-      "heading": "Tu historial de Cuadrao",
-      "scope_registered": "En todas tus conversaciones",
-      "runs_involving_one": "{{count}} ejecución que incluye {{symbol}}",
-      "runs_involving_other": "{{count}} ejecuciones que incluyen {{symbol}}",
-      "last_touched": "Última actividad: {{date}}"
-    },
-    "back_to_latest_run": "Volver a la ejecución más reciente",
-    "back_to_run_details": "Volver a los detalles de la ejecución",
-    "change_decision": "Cambiar decisión · {{run}}",
-    "change_decision_short": "Editar",
-    "clear_search": "Borrar búsqueda",
     "close": "Cerrar búsqueda",
     "conversation_count_one": "{{count}} conversación",
     "conversation_count_other": "{{count}} conversaciones",
-    "decision_history": "Historial de decisiones",
-    "decision_history_count": "{{decided}} de {{total}} con decisión",
-    "decision_history_error": "No se pudo cargar el historial de decisiones",
-    "decision_history_loading": "Cargando el historial de decisiones",
-    "decision_history_loading_older": "Cargando decisiones anteriores",
-    "decision_history_retry": "Intentar de nuevo",
-    "decision_note_count_one": "{{count}} / {{max}}",
-    "decision_note_count_other": "{{count}} / {{max}}",
-    "decision_note_editor_label": "Nota de decisión",
-    "decision_note_label": "Nota de decisión: ",
-    "decision_saved": "Guardada",
-    "delete_conversation": "Eliminar conversación",
-    "dossier_values": {
-      "decision_on": "{{state}} · en {{run}}",
-      "run_count_one": "{{count}} ejecución",
-      "run_count_other": "{{count}} ejecuciones",
-      "cadences": {
-        "daily": "Diaria",
-        "weekly": "Semanal",
-        "biweekly": "Quincenal",
-        "monthly": "Mensual",
-        "quarterly": "Trimestral"
-      },
-      "strategy_families": {
-        "buy_and_hold": "Comprar y mantener",
-        "buy_hold": "Comprar y mantener",
-        "buy_the_dip": "Comprar en caídas",
-        "dca": "Compras periódicas",
-        "dca_accumulation": "Compras periódicas",
-        "indicator_threshold": "Umbral RSI",
-        "moving_average_crossover": "Cruce de medias móviles",
-        "rsi_mean_reversion": "Umbral RSI",
-        "signal_strategy": "Cruce de medias móviles",
-        "unknown": "Estrategia"
-      },
-      "nudges": {
-        "stale_result": "El resultado podría necesitar actualización",
-        "suggestion_untaken": "Siguiente paso sugerido",
-        "undecided": "Sin decisión",
-        "unknown": "Siguiente paso guardado"
-      }
-    },
-    "keep_typing": "Sigue escribiendo",
-    "keep_typing_detail": "La búsqueda comienza con un ticker de 2 caracteres o una palabra de 3 caracteres.",
-    "ledger": {
-      "decision_filters": "Filtros de decisión",
-      "no_saved_ideas": "No hay ideas guardadas en este estado"
-    },
-    "load_more_error": "Cuadrao no pudo cargar más resultados. Tus resultados actuales siguen disponibles.",
-    "load_older": "Cargar anteriores",
-    "match_count_one": "{{count}} coincidencia",
-    "match_count_other": "{{count}} coincidencias",
-    "metric_labels": {
-      "benchmark_return_pct": "Rendimiento de referencia",
-      "contribution_return_pct": "Retorno sobre aportes",
-      "delta_vs_benchmark_pct": "Contra referencia",
-      "excess_return_pct": "Contra referencia",
-      "max_drawdown_pct": "Peor caída",
-      "sharpe_ratio": "Sharpe",
-      "total_return_pct": "Rendimiento total",
-      "volatility_pct": "Volatilidad"
-    },
-    "no_conversations": "No hay conversaciones aún",
-    "no_decision_saved": "Sin decisión guardada",
-    "no_results": "No se encontraron resultados",
-    "no_source_conversation": "Sin conversación de origen",
     "shortcut_legend": {
-      "archive": "Archivar",
-      "delete": "Eliminar",
-      "go": "Abrir",
-      "open_left_off": "Continuar",
-      "rename": "Renombrar"
+      "go": "Abrir"
     },
-    "open_conversation": "Abrir conversación",
-    "open_in_conversation": "Abrir en la conversación",
-    "open_source_conversation": "Abrir conversación fuente",
     "preview": "Vista previa",
-    "preview_empty": "Abre la conversación fuente para ver más contexto.",
-    "preview_fields": {
-      "assets": "Activos",
-      "assumptions": "Supuestos",
-      "benchmark": "Referencia",
-      "breakdown": "Desglose",
-      "decision": "Decisión",
-      "digest": "Resumen",
-      "left_off": "Dónde lo dejaste",
-      "metrics": "Métricas",
-      "outcome": "Cómo salió",
-      "preview": "Vista previa",
-      "quick_take": "Lectura rápida",
-      "note": "Tu nota",
-      "tested": "Lo que probaste",
-      "what_happened": "Qué pasó"
-    },
-    "read_error": "Cuadrao no pudo cargar estos resultados.",
-    "rename_conversation": "Renombrar conversación",
     "result_count_one": "{{count}} resultado",
     "result_count_other": "{{count}} resultados",
-    "retest_current_data": "Volver a probar con datos actuales",
-    "retest_tooltip": "Reutiliza esta configuración con los datos más recientes.",
-    "retest_already_current": "Ya está al día",
-    "retry_load_more": "Intentar cargar más",
     "retry_search": "Intentar la búsqueda de nuevo",
-    "search_placeholder": "Buscar en Cuadrao...",
     "select_preview": "Selecciona un resultado para ver sus detalles.",
-    "show_full_note": "Mostrar nota completa",
-    "show_less_note": "Mostrar menos",
-    "status": {
-      "archived": "Archivado",
-      "captured": "Capturado",
-      "decided": "Decidido",
-      "decision": "Decisión",
-      "discarded": "Descartado",
-      "reviewed": "Revisado",
-      "saved": "Guardado"
-    },
-    "try_searching": "Prueba con un ticker, una frase o una nota que recuerdes.",
-    "type": {
-      "backtest": "Backtest",
-      "chat": "Conversación",
-      "conversation": "Conversación",
-      "collection": "Colección",
-      "decision": "Decisión",
-      "evidence": "Evidencia",
-      "idea": "Idea",
-      "run": "Ejecución",
-      "strategy": "Estrategia"
-    },
-    "row_actions": "Acciones de la conversación",
     "close_dossier": "Cerrar el expediente"
   },
   "auth": {
@@ -1738,17 +967,12 @@
         }
       },
       "business_name": "Nombre del negocio",
-      "tax_id_type": "Identificación",
       "tax_id_rnc": "RNC",
       "tax_id_cedula": "Cédula",
-      "tax_id_value": "Número",
       "tax_id_example_rnc": "Ej. 131-23456-7",
       "tax_id_hint_rnc": "9 dígitos. Puedes usar guiones.",
-      "tax_id_example_cedula": "Ej. 001-1234567-8",
       "tax_id_hint_cedula": "11 dígitos. Puedes usar guiones.",
-      "tax_id_length_rnc": "Un RNC tiene 9 dígitos.",
-      "tax_id_length_cedula": "Una cédula tiene 11 dígitos.",
-      "tax_id_none": "606 / 607 · No aplica",
+      "tax_id_label": "RNC o cédula",
       "business_name_required": "Escribe el nombre del negocio.",
       "profile_failed": "No se pudo leer o guardar el RNC. Revisa el negocio abierto antes de intentar de nuevo.",
       "field": {
@@ -1879,8 +1103,7 @@
         "business_owner_required": "Solo el dueño del negocio puede cambiar este perfil.",
         "business_permission_denied": "Puedes ver este perfil. No puedes cambiarlo.",
         "business_rnc_registered": "Este RNC ya está registrado en Cuadrao."
-      },
-      "profile_load_failed": "No pudimos cargar el nombre y el RNC."
+      }
     },
     "activity": {
       "error": "No se pudo actualizar la lectura de documentos. Inténtalo de nuevo.",
@@ -2304,13 +1527,13 @@
       "sign": { "in": "Entrada de", "out": "Salida de" },
       "detail": {
         "igualada": "Igualada con su comprobante",
-        "igualada_recibo": "Recibo {{ncf}}",
+        "igualada_recibo": "Compra {{ncf}}",
         "igualada_venta": "Venta {{ncf}}",
-        "igualada_recibo_sin_ncf": "Recibo sin NCF",
+        "igualada_recibo_sin_ncf": "Compra sin NCF",
         "igualada_venta_sin_ncf": "Venta sin NCF",
-        "suggested_recibo": "Sugerimos el recibo del {{day}}",
+        "suggested_recibo": "Sugerimos la compra del {{day}}",
         "suggested_venta": "Sugerimos la venta del {{day}}",
-        "falta_charge": "No encontramos un recibo de este monto cerca de esa fecha",
+        "falta_charge": "No encontramos una compra de este monto cerca de esa fecha",
         "falta_deposit": "¿De qué venta es este depósito?",
         "sin_movimiento": "Lo marcaste pagado y no aparece en el banco",
         "no_lleva": { "cargo_banco": "Cargo del banco, no lleva comprobante", "entre_cuentas": "Entre tus cuentas, no lleva comprobante", "compra_informal": "Compra informal, sin comprobante", "monto_cero": "Monto cero, no lleva comprobante", "personal": "Personal, no lleva comprobante" }
@@ -2362,7 +1585,7 @@
           "unavailable": "No pudimos guardar este cambio. Lo demás sigue igual."
         }
       },
-      "history": { "match_recibo": "Igualada con un recibo", "match_venta": "Igualada con una venta", "no_receipt": "Sin comprobante: {{reason}}", "between": "del {{from}} al {{until}}", "since": "desde el {{from}}" },
+      "history": { "match_recibo": "Igualada con una compra", "match_venta": "Igualada con una venta", "no_receipt": "Sin comprobante: {{reason}}", "between": "del {{from}} al {{until}}", "since": "desde el {{from}}" },
       "other_currencies_one": "También hay {{count}} movimiento en {{currency}}.",
       "other_currencies_other": "También hay {{count}} movimientos en {{currency}}.",
       "other_currencies_show": "Ver en {{currency}}",
@@ -2517,7 +1740,7 @@
         "count_other": "{{count}} por resolver",
         "list": "Por resolver"
       },
-      "read_purchases_title": "Compras leídas en este recibo",
+      "read_purchases_title": "Compras leídas en este documento",
       "read_purchases_note": "La lectura mostró más de una compra. Completa este registro con una de ellas; las demás quedan aquí como evidencia.",
       "read_purchase": "Compra {{index}}",
       "rnc_registry": {
@@ -2575,11 +1798,11 @@
         "count_other": "{{count}} por resolver"
       },
       "unknown_amount": "Monto desconocido",
-      "read_remainder_one": "Registrado {{recorded}} de un total de {{total}}. {{count}} compra de este recibo sigue sin registrar.",
-      "read_remainder_other": "Registrado {{recorded}} de un total de {{total}}. {{count}} compras de este recibo siguen sin registrar.",
-      "read_unrecorded_one": "{{count}} compra de este recibo sigue sin registrar.",
-      "read_unrecorded_other": "{{count}} compras de este recibo siguen sin registrar.",
-      "read_settled": "El resto de este recibo ya está atendido.",
+      "read_remainder_one": "Registrado {{recorded}} de un total de {{total}}. {{count}} compra de este documento sigue sin registrar.",
+      "read_remainder_other": "Registrado {{recorded}} de un total de {{total}}. {{count}} compras de este documento siguen sin registrar.",
+      "read_unrecorded_one": "{{count}} compra de este documento sigue sin registrar.",
+      "read_unrecorded_other": "{{count}} compras de este documento siguen sin registrar.",
+      "read_settled": "El resto de este documento ya está atendido.",
       "settle_remainder": "El resto ya está atendido",
       "settle_failed": "No se pudo marcar el resto como atendido. Revisa el registro actual antes de intentarlo de nuevo.",
       "type_label": "Tipo",
@@ -2605,8 +1828,8 @@
       "received": "Recibido {{time}}",
       "retry_source": "Intentar abrir de nuevo",
       "download_source": "Descarga el original para leer este archivo.",
-      "no_receipt": "No se proporcionó un recibo.",
-      "no_attachment": "Este registro no tiene un archivo de recibo adjunto.",
+      "no_receipt": "No se proporcionó un documento.",
+      "no_attachment": "Este registro no tiene un archivo de documento adjunto.",
       "not_recorded": "Sin registrar",
       "reviewed_revision": "Se revisó esta versión.",
       "decisions": "Necesita tu decisión",
@@ -2615,7 +1838,7 @@
       "approve_action": "Aceptar",
       "approve_next": "Aceptar y siguiente",
       "approving": "Aceptando…",
-      "prepare_only": "Puedes revisar y preparar este recibo. Lo acepta el dueño o un administrador.",
+      "prepare_only": "Puedes revisar y preparar este documento. Lo acepta el dueño o un administrador.",
       "read_only": "Tu permiso permite ver este registro.",
       "confirm": {
         "accept_anyway": "Aceptar de todos modos",
@@ -2647,7 +1870,7 @@
           "text": "El ITBIS parece alto. Revisa que esté bien."
         }
       },
-      "missing_draft": "El movimiento preparado todavía no está disponible. Revisa el recibo actual antes de continuar.",
+      "missing_draft": "El movimiento preparado todavía no está disponible. Revisa el documento actual antes de continuar.",
       "field_required": "Escribe un valor para {{field}}.",
       "save_unconfirmed": "No pudimos confirmar si se guardó {{field}}.",
       "refused": "No se pudo completar esta acción. Consulta el registro actual antes de intentarlo de nuevo.",
@@ -2753,7 +1976,7 @@
             "text": "Revisa los datos marcados."
           },
           "several_purchases": {
-            "title": "Varias compras en un recibo",
+            "title": "Varias compras en un documento",
             "text": "Completa este registro con una de las compras."
           },
           "sin_comprobante": {
@@ -2776,7 +1999,7 @@
         "save_refused": "No se guardó {{field}}. Revisa el valor.",
         "save_stale": "Este registro cambió mientras editabas. Ya ves la versión actual y tu cambio sigue aquí.",
         "doubtful_read": "revisar",
-        "done_title": "No quedan recibos por revisar",
+        "done_title": "No quedan documentos por revisar",
         "done_back": "Volver a la Bandeja",
         "total_mismatch": "Subtotal + ITBIS = {{sum}}, no {{total}}",
         "save_first": "Guarda o cancela {{fields}} para aceptar.",
@@ -2787,15 +2010,15 @@
         "suggestion_source": {
           "last_choice": "Última vez",
           "reading": "Sugerido por la lectura",
-          "receipt": "Del recibo"
+          "receipt": "Del documento"
         },
-        "mark_no_receipt": "Marcar sin recibo"
+        "mark_no_receipt": "Marcar sin comprobante"
       },
       "place": "{{index}} de {{total}}",
       "receipt": {
         "fiscal_receipt": "Con NCF o e-CF",
-        "informal_receipt": "Recibo sin NCF",
-        "no_receipt": "Sin recibo"
+        "informal_receipt": "Comprobante sin NCF",
+        "no_receipt": "Sin comprobante"
       },
       "section": {
         "collection": "Cobro",
@@ -2838,9 +2061,7 @@
       }
     },
     "actions": {
-      "add": "Agregar",
-      "ask_spending": "¿Cuánto gasté este mes?",
-      "attach_receipt": "Agregar un recibo"
+      "add": "Agregar"
     },
     "category": {
       "none": "Sin categoría",
@@ -2853,20 +2074,16 @@
       "shopping": "Compras",
       "interest_fees": "Intereses y cargos"
     },
-    "composer": {
-      "placeholder_ask": "Pregunta por tus gastos guardados",
-      "placeholder": "Escribe un mensaje"
-    },
     "create": {
       "label": "Crear"
     },
     "file_read": {
       "held_day": "Se lee mañana · Hoy se alcanzó el límite de lecturas.",
       "not_a_receipt_body": "Sube la foto o el PDF de un comprobante.",
-      "not_a_receipt_title": "Esto no parece un recibo",
+      "not_a_receipt_title": "Esto no parece una factura",
       "outcome_unknown_body": "Archivo sin leer: la lectura se cortó. Puedes leerlo de nuevo.",
       "read_deadline_passed_body": "Archivo sin leer: la lectura no estuvo disponible. Puedes leerlo de nuevo.",
-      "unreadable_body": "Archivo borroso, cortado o dañado. Sube una foto clara del recibo completo.",
+      "unreadable_body": "Archivo borroso, cortado o dañado. Sube una foto clara del documento completo.",
       "unreadable_title": "No pudimos leer este archivo",
       "upload_another": "Subir otro documento"
     },
@@ -2879,7 +2096,7 @@
       "no_merchant": "Gasto",
       "title": "Gastos",
       "gone": "Ese gasto ya no está",
-      "no_receipt": "Sin recibo adjunto"
+      "no_receipt": "Sin documento adjunto"
     },
     "guide_cards": {
       "actividad_intro": {
@@ -2970,10 +2187,6 @@
       "today": "Hoy",
       "via_cuadrao": "{{name}} vía Cuadrao",
       "yesterday": "Ayer"
-    },
-    "home": {
-      "body": "Agrega un recibo, registra un gasto o pregunta por lo que ya guardaste.",
-      "title": "¿Qué hacemos hoy por tu negocio?"
     },
     "home_setup": {
       "done": "Listo, tu negocio está configurado",
@@ -3123,8 +2336,8 @@
       "interrupted": "La lectura se detuvo",
       "outcome_unknown": "No recuperamos la lectura",
       "no_purchase_found": "No encontramos una compra",
-      "not_a_receipt": "No parece un recibo",
-      "several_purchases": "Varias compras en un recibo",
+      "not_a_receipt": "No parece una factura",
+      "several_purchases": "Varias compras en un documento",
       "source_unavailable": "Falta el archivo original",
       "check_details": "Revisa los datos",
       "duplicate": "Parece repetido",
@@ -3142,7 +2355,7 @@
       "note_more_one": "{{count}} nota anterior",
       "note_more_other": "{{count}} notas anteriores",
       "reveal_more": "Ver más",
-      "review_receipts": "Revisar recibos",
+      "review_receipts": "Revisar documentos",
       "title": "Bandeja",
       "segments": "Mostrar",
       "segment_review": "Por revisar",
@@ -3150,8 +2363,6 @@
       "segment_all": "Todo",
       "group_new": "Nuevo desde tu última visita",
       "group_earlier": "Antes",
-      "no_problems": "Ningún recibo con problemas",
-      "nothing_to_review": "Tus recibos están al día.",
       "segment_review_short": "Revisar",
       "segment_problem_short": "Problemas",
       "email_row_title": "Correo de {{sender}}",
@@ -3162,7 +2373,7 @@
       "no_address": "Este negocio todavía no tiene una dirección para recibir correos.",
       "activate": "Obtener una dirección",
       "activate_failed": "La recepción por correo todavía no está disponible para este negocio.",
-      "forward_to": "Reenvía los recibos a esta dirección:",
+      "forward_to": "Reenvía los documentos a esta dirección:",
       "copy": "Copiar dirección",
       "copied": "Dirección copiada.",
       "copy_failed": "No se pudo copiar. Selecciona la dirección para copiarla.",
@@ -3196,7 +2407,7 @@
         "rejected": "No guardado"
       },
       "error": {
-        "email_parts_rejected": "Algunos adjuntos no se pudieron guardar como recibos.",
+        "email_parts_rejected": "Algunos adjuntos no se pudieron guardar como documentos.",
         "email_capture_incomplete": "Algunos adjuntos siguen esperando para guardarse.",
         "email_route_unavailable": "Esta dirección no está activa.",
         "email_route_revoked": "Se retiró el acceso detrás de esta dirección.",
@@ -3204,14 +2415,14 @@
         "other": "Una parte de este correo no se pudo guardar."
       },
       "lands_in_bandeja": "Los adjuntos llegan a la Bandeja de este negocio.",
-      "saved_line_one": "{{count}} recibo llegó a la Bandeja.",
-      "saved_line_other": "{{count}} recibos llegaron a la Bandeja.",
+      "saved_line_one": "{{count}} documento llegó a la Bandeja.",
+      "saved_line_other": "{{count}} documentos llegaron a la Bandeja.",
       "message": "Mensaje",
       "files": "Adjuntos",
       "part_error": {
-        "unsupported_media_type": "Este tipo de archivo no se puede guardar como recibo.",
+        "unsupported_media_type": "Este tipo de archivo no se puede guardar como documento.",
         "too_large": "El archivo es demasiado grande.",
-        "other": "No es un archivo que podamos guardar como recibo."
+        "other": "No es un archivo que podamos guardar como documento."
       },
       "no_receipt_reason": {
         "document_email_limit": "El correo o sus adjuntos pasan del tamaño que aceptamos",
@@ -3223,7 +2434,7 @@
         "email_capture_failed": "Algo falló al guardar este correo",
         "email_capture_unavailable": "Algo falló al guardar este correo",
         "email_no_attachment": "No traía adjunto",
-        "email_parts_rejected": "Ningún adjunto se pudo guardar como recibo",
+        "email_parts_rejected": "Ningún adjunto se pudo guardar como documento",
         "email_provider_unavailable": "Algo falló al guardar este correo",
         "email_recipient_mismatch": "El mensaje no coincidió con esta dirección",
         "email_route_ambiguous": "No pudimos saber a qué negocio iba este correo",
@@ -3236,9 +2447,9 @@
         "empty_document": "El archivo está vacío",
         "encrypted_document": "El archivo tiene contraseña",
         "invalid_document": "El archivo está dañado o no se puede abrir",
-        "other": "No trajo un recibo que pudiéramos guardar",
-        "unsupported_email_attachment": "Este tipo de adjunto no se puede guardar como recibo",
-        "unsupported_media_type": "Este tipo de archivo no se puede guardar como recibo"
+        "other": "No trajo un documento que pudiéramos guardar",
+        "unsupported_email_attachment": "Este tipo de adjunto no se puede guardar como documento",
+        "unsupported_media_type": "Este tipo de archivo no se puede guardar como documento"
       },
       "not_found": "No encontramos este correo."
     },
@@ -3246,12 +2457,12 @@
       "replayed": "Ya estaba guardado.",
       "choose_another": "Elegir otro archivo",
       "heic": "Esta es una foto HEIC de iPhone. Súbela desde el navegador de tu iPhone, que la convierte, o expórtala como JPG primero.",
-      "title": "Subir recibo",
+      "title": "Subir documento",
       "type_recibo": "Compra",
       "type_venta": "Venta",
       "camera_way": "Toma una foto",
       "camera_way_help": "Con la cámara de tu teléfono",
-      "drop_title": "Arrastra tu recibo aquí",
+      "drop_title": "Arrastra tu documento aquí",
       "drop_title_multiple": "Sube tus documentos",
       "drop_reject": "Ese tipo de archivo no se puede subir. Usa {{formats}}.",
       "row_waiting": "En cola",
@@ -3303,12 +2514,7 @@
       "keep_tab": "La subida sigue si cierras este panel. No cierres la pestaña.",
       "review_count_one": "Revisar {{count}} documento",
       "review_count_other": "Revisar {{count}} documentos",
-      "whatsapp_way": "Envíalos por WhatsApp",
-      "whatsapp_way_help": "Desde un número vinculado al negocio."
-    },
-    "notice": {
-      "conversation_unavailable": "Esta conversación no está disponible en Cuadrao Business.",
-      "go_business": "Ir a Cuadrao Business"
+      "whatsapp_way": "Envíalos por WhatsApp"
     },
     "naming": {
       "title": "¿Cómo se llama tu negocio?",
@@ -3792,7 +2998,7 @@
       "deletion": {
         "closed_warning": "{{businessName}} está cerrado. Si borras tu cuenta, nadie podrá reabrirlo y sus datos y comprobantes se borrarán el {{purgeDate}} a las {{purgeTime}} (hora de RD).",
         "failed": "No pudimos revisar tus negocios. Intenta otra vez.",
-        "warning": "Eres el único dueño de {{businessName}}. Transfiérelo o ciérralo antes de borrar tu cuenta."
+        "warning": "Eres el único dueño de {{businessName}}. Traspásalo o ciérralo antes de borrar tu cuenta."
       },
       "errors": {
         "accept_uncertain": "No pudimos confirmar la aceptación. Actualiza para comprobar el resultado.",
@@ -3807,10 +3013,10 @@
         "request_uncertain": "No pudimos confirmar la solicitud. Tu selección sigue aquí. Reintenta para comprobar el resultado.",
         "target_invalid": "Esta persona ya no puede recibir el negocio. Elige a otra.",
         "transfer_expired": "Esta solicitud venció.",
-        "transfer_load": "No pudimos cargar la transferencia. Intenta otra vez.",
+        "transfer_load": "No pudimos cargar el traspaso. Intenta otra vez.",
         "transfer_not_pending": "Esta solicitud ya no está pendiente. Actualiza para ver su estado.",
-        "transfer_pending": "Ya hay una transferencia pendiente. Retírala para pedir otra.",
-        "transfer_unavailable": "Esta transferencia no está disponible con tu acceso actual.",
+        "transfer_pending": "Ya hay un traspaso pendiente. Retíralo para pedir otro.",
+        "transfer_unavailable": "Este traspaso no está disponible con tu acceso actual.",
         "withdraw_uncertain": "No pudimos confirmar el retiro. Actualiza para comprobar el resultado."
       },
       "export": {
@@ -3823,21 +3029,20 @@
         "records_other": "{{n}} registros"
       },
       "member_closed": "{{businessName}} está cerrado. Para pedir copias de los comprobantes, contacta al dueño del negocio.",
-      "owner_title": "Dueño del negocio",
       "purge_consequence": "Si sigue cerrado al vencer ese plazo, sus datos y comprobantes se borrarán y no se podrán recuperar.",
       "reopen": {
         "action": "Reabrir negocio"
       },
       "transfer": {
-        "accept": "Aceptar transferencia",
-        "accept_body": "Serás el dueño. Solo tú podrás cerrar o transferir el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.",
+        "accept": "Aceptar traspaso",
+        "accept_body": "Serás el dueño. Solo tú podrás cerrar o traspasar el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.",
         "accept_title": "¿Aceptar {{businessName}}?",
-        "accepted": "Transferencia completada",
-        "cancelled": "Transferencia retirada",
+        "accepted": "Traspaso completado",
+        "cancelled": "Traspaso retirado",
         "decline": "Rechazar",
-        "declined": "{{targetName}} rechazó la transferencia. {{businessName}} sigue siendo tuyo.",
-        "declined_recipient": "Transferencia rechazada",
-        "empty": "Para transferir el negocio, primero invita a un miembro.",
+        "declined": "{{targetName}} rechazó el traspaso. {{businessName}} sigue siendo tuyo.",
+        "declined_recipient": "Traspaso rechazado",
+        "empty": "Para traspasar el negocio, primero invita a un miembro.",
         "expired": "La solicitud a {{targetName}} venció.",
         "help": "Elige un miembro del negocio. Será dueño cuando acepte.",
         "ineligible": {
@@ -3848,8 +3053,8 @@
         "member": "Nuevo dueño",
         "none_eligible": "Ningún miembro puede recibir el negocio ahora. Revisa el motivo junto a cada persona.",
         "pending": "Esperando que {{targetName}} acepte.",
-        "request": "Solicitar transferencia",
-        "title": "Transferir este negocio",
+        "request": "Solicitar traspaso",
+        "title": "Traspasar negocio",
         "withdraw": "Retirar solicitud"
       }
     },
@@ -3868,9 +3073,9 @@
       "show_less": "Ver menos",
       "subtitle": "Ingresos, gastos e ITBIS del mes.",
       "subtitle_in": "Ingresos, gastos e ITBIS del mes en {{currency}}.",
-      "receipts_failed": "No pudimos cargar el conteo de recibos. Aún no se puede cerrar el mes.",
-      "receipts_loading": "Cargando el conteo de recibos. Aún no se puede cerrar el mes.",
-      "receipts_unknown": "El conteo de recibos no está disponible. Aún no se puede cerrar el mes.",
+      "receipts_failed": "No pudimos cargar el conteo de documentos. Aún no se puede cerrar el mes.",
+      "receipts_loading": "Cargando el conteo de documentos. Aún no se puede cerrar el mes.",
+      "receipts_unknown": "El conteo de documentos no está disponible. Aún no se puede cerrar el mes.",
       "receivable_title": "Por cobrar",
       "receivable_empty": "Todo cobrado",
       "receivable_empty_body": "Nadie te debe ahora mismo.",
@@ -4012,8 +3217,8 @@
       "empty_attention": "Nada por resolver",
       "empty_attention_help": "Cuando un documento necesite atención o no se pueda leer, aparece aquí.",
       "empty_help": "Prueba otra vista o cambia los filtros.",
-      "empty_listos": "No hay recibos listos",
-      "empty_listos_help": "Cuando un recibo tenga todo confirmado, aparece aquí para aceptarlo.",
+      "empty_listos": "No hay documentos listos",
+      "empty_listos_help": "Cuando un documento tenga todo confirmado, aparece aquí para aceptarlo.",
       "empty_start": "Tus archivos y notas llegan aquí",
       "empty_start_help": "Agrega un archivo o recibe documentos por correo.",
       "empty_start_upload_help": "Agrega un archivo.",
@@ -4033,12 +3238,12 @@
         "approve_all": "Aceptar todos",
         "approve_confirm_help_one": "Pasa a Registros como gasto aceptado.",
         "approve_confirm_help_other": "Pasan a Registros como gastos aceptados.",
-        "approve_confirm_one": "¿Aceptar {{count}} recibo?",
-        "approve_confirm_other": "¿Aceptar {{count}} recibos?",
+        "approve_confirm_one": "¿Aceptar {{count}} documento?",
+        "approve_confirm_other": "¿Aceptar {{count}} documentos?",
         "approve_failed_one": "No se aceptó {{count}} de {{total}}.",
         "approve_failed_other": "No se aceptaron {{count}} de {{total}}.",
-        "approved_one": "{{count}} recibo aceptado.",
-        "approved_other": "{{count}} recibos aceptados.",
+        "approved_one": "{{count}} documento aceptado.",
+        "approved_other": "{{count}} documentos aceptados.",
         "bulk_actions": "Aceptar selección",
         "listos": "Listos",
         "open": "Abrir",
@@ -4076,31 +3281,28 @@
     },
 
     "review": {
-      "see_original": "Ver el recibo ya guardado",
-      "rebind_note": "El acceso que preparó este recibo ya no es válido. Vincúlalo a tu acceso actual y vuelve a prepararlo.",
+      "see_original": "Ver el documento ya guardado",
+      "rebind_note": "El acceso que preparó este documento ya no es válido. Vincúlalo a tu acceso actual y vuelve a prepararlo.",
       "rebind": "Vincular a mi acceso actual",
-      "rebind_failed": "No pudimos vincular este recibo. Inténtalo de nuevo.",
+      "rebind_failed": "No pudimos vincular este documento. Inténtalo de nuevo.",
       "choose": "Elegir",
       "date": "Fecha",
       "download": "Descargar",
-      "evidence": "Lo que dice el recibo",
-      "gone": "Ese recibo ya no está",
-      "prepare_failed": "No pudimos iniciar la preparación. Tu recibo está guardado. Reintenta.",
+      "evidence": "Lo que dice el documento",
+      "gone": "Ese documento ya no está",
+      "prepare_failed": "No pudimos iniciar la preparación. Tu documento está guardado. Reintenta.",
       "reading_off": "Activa la lectura y vuelve a intentarlo.",
-      "preparing": "Leyendo tu recibo. Puedes salir de esta página; el resultado te esperará en la bandeja.",
+      "preparing": "Leyendo tu documento. Puedes salir de esta página; el resultado te esperará en la bandeja.",
       "poll_stopped": "La lectura sigue en curso. Consulta el registro actual para ver el estado más reciente.",
       "saved_prepare_only": "Guardado, sin leer. Pulsa «Preparar con IA» para que Cuadrao lo lea.",
       "saved_waiting": "Guardado, sin leer.",
       "retry": "Leer de nuevo",
-      "retry_consent": "Si reintentas, el recibo se envía a nuestro proveedor de IA.",
-      "source": "Recibo original",
-      "source_error": "No pudimos abrir el recibo original con tu acceso actual.",
-      "email_original": "Este es el correo en sí. Su adjunto es el recibo que debes revisar."
+      "source": "Documento original",
+      "source_error": "No pudimos abrir el documento original con tu acceso actual.",
+      "email_original": "Este es el correo en sí. Su adjunto es el documento que debes revisar."
     },
     "composer_receipt": {
-      "open": "Abrir recibo",
-      "saved": "Guardado en la Bandeja",
-      "dismiss": "Descartar"
+      "open": "Abrir documento"
     },
     "search": {
       "placeholder": "Busca comercio, monto o nota",
@@ -4117,7 +3319,6 @@
       "failed": "No pudimos buscar en este negocio.",
       "receipts": "Recibos",
       "go_to": "Ir a",
-      "go_team": "Equipo y accesos",
       "keywords_business": "ajustes datos negocio rnc",
       "keywords_team": "equipo contador contadora personas acceso",
       "keywords_correo": "correos historial reenvío",
@@ -4179,27 +3380,17 @@
       "title": "Negocio",
       "tab_datos": "Perfil",
       "tab_equipo": "Acceso",
-      "tab_equipo_short": "Acceso",
-      "profile_additional": "Detalles adicionales",
       "profile_address": "Dirección del negocio",
-      "profile_card_empty_contact": "Todavía no hay datos de contacto guardados.",
-      "profile_checklist_done_placeholder": "Tu perfil está listo",
-      "profile_checklist_help_placeholder": "Más sobre {{field}}",
-      "profile_checklist_legal_help_placeholder": "El nombre que la DGII tiene para tu RNC.",
-      "profile_checklist_optional_placeholder": "Opcional",
-      "profile_checklist_tax_help_placeholder": "Va en tus reportes 606 y 607.",
-      "profile_checklist_tax_id": "RNC o cédula",
-      "profile_contact_empty": "Agrega dirección, correo o teléfono.",
       "profile_contact_title": "Ubicación y contacto",
       "profile_description": "Descripción breve",
       "profile_details_failed": "No pudimos guardar estos datos. Intenta de nuevo.",
-      "profile_details_hint": "Datos opcionales proporcionados por tu negocio.",
       "profile_details_saved": "Datos guardados.",
       "profile_discard": "Descartar cambios",
       "profile_discard_detail": "Los cambios de esta sección no se han guardado.",
       "profile_discard_title": "¿Descartar los cambios?",
       "profile_drafts_retyped_one": "1 borrador pasó a Ventas: lo emitió tu negocio",
       "profile_drafts_retyped_other": "{{count}} borradores pasaron a Ventas: los emitió tu negocio",
+      "profile_edit": "Editar",
       "profile_email": "Correo del negocio",
       "profile_error_email": "Escribe un correo electrónico válido.",
       "profile_error_length_one": "Usa {{count}} carácter o menos.",
@@ -4209,21 +3400,16 @@
       "profile_error_phone_length": "Escribe los 10 dígitos de tu número, incluido el código de área.",
       "profile_error_phone_region": "Usa un número de República Dominicana o Estados Unidos.",
       "profile_error_website": "Escribe un sitio web válido, como lapalma.do.",
-      "profile_finish": "Completa tu perfil",
-      "profile_finish_detail": "Revisa los datos guardados de tu negocio.",
-      "profile_format_email": "Formato de correo válido.",
-      "profile_format_phone_placeholder": "Formato de teléfono válido.",
-      "profile_format_website": "Formato de sitio web válido.",
       "profile_identity_empty": "Agrega el RNC o la cédula del negocio.",
       "profile_identity_title": "Identidad y datos fiscales",
       "profile_invoice_configure": "Configurar facturación",
       "profile_keep_editing": "Seguir editando",
+      "profile_legal_name_help": "El nombre registrado en la DGII.",
       "profile_municipality": "Municipio",
       "profile_municipality_other": "Municipio o ciudad",
       "profile_municipality_pick": "Elige un municipio",
       "profile_municipality_pick_province_first": "Elige primero la provincia",
       "profile_name_needed_placeholder": "El negocio necesita un nombre",
-      "profile_overview": "Perfil del negocio",
       "profile_pending": "Sin agregar",
       "profile_phone": "Teléfono o WhatsApp",
       "profile_placeholder_address": "Ej. Calle Sol 10",
@@ -4233,30 +3419,26 @@
       "profile_placeholder_phone": "+1 809 555 0100",
       "profile_placeholder_province": "Ej. Santiago",
       "profile_placeholder_website": "ejemplo.com",
-      "profile_presence_empty": "Agrega una descripción y el sitio web.",
       "profile_presence_title": "Presencia del negocio",
-      "profile_progress": "{{done}} de {{total}} listos",
       "profile_province": "Provincia",
       "profile_province_other": "Provincia o estado",
       "profile_province_pick": "Elige una provincia",
       "profile_review_province": "Revisa la provincia",
       "profile_save_changes": "Guardar cambios",
       "profile_saved": "Guardado",
-      "profile_unverified": "Sin verificar",
+      "profile_tax_id_help": "Va en tus reportes fiscales.",
       "profile_use_legal_name_placeholder": "Usar «{{name}}» como nombre",
-      "profile_view": "Ver perfil",
       "profile_website": "Sitio web",
+      "read_only": "Solo el dueño o un administrador puede cambiar estos datos.",
       "tab_correo": "Recepción",
-      "tab_correo_short": "Recepción",
-      "correo_history": "Historial",
-      "datos_title": "Nombre y RNC",
-      "datos_body": "Salen en tu 606 y 607 y en lo que exportas."
+      "tab_propiedad": "Propiedad",
+      "correo_history": "Historial"
     },
     "shortcuts": {
       "edit_detail": "Editar dato",
       "go_to": "Ir a {{section}}",
-      "next_receipt": "Recibo siguiente",
-      "previous_receipt": "Recibo anterior",
+      "next_receipt": "Documento siguiente",
+      "previous_receipt": "Documento anterior",
       "sidebar": "Mostrar u ocultar barra lateral"
     },
     "switcher": {
@@ -4337,7 +3519,6 @@
     "access_guard_missing": "Este acceso ya no está disponible.",
     "access_guard_owner_only": "Solo un dueño puede cambiar el acceso de otro dueño.",
     "access_guard_self": "Otro dueño debe cambiar o quitar tu acceso.",
-    "access_members_title": "Colaboradores",
     "access_no_pending": "No hay invitaciones pendientes.",
     "access_pending_title": "Invitaciones pendientes",
     "access_remove": "Quitar acceso",
@@ -4427,8 +3608,6 @@
     "done_for_now": "Listo por ahora",
     "draft_save_error": "No pudimos guardar tu progreso en este navegador.",
     "email": "Correo",
-    "email_detail": "Reenvía tus recibos y facturas",
-    "email_intro": "Reenvía recibos y facturas a esta dirección.",
     "email_title": "Tu correo de documentos",
     "error_detail": "Inténtalo de nuevo. Tu configuración se conserva.",
     "error_status": "No se pudo conectar",
@@ -4637,7 +3816,6 @@
     "unlink": "Desvincular",
     "unlink_number": "Desvincular número",
     "unlink_question": "¿Desvincular el número? Dejarás de recibir nuevos documentos por este canal. Los anteriores se conservan.",
-    "unlinked": "Número desvinculado. Tus recibos anteriores se conservan.",
     "upload": "Subir archivo",
     "upload_denied": "No tienes permiso para agregar documentos en el negocio seleccionado.",
     "upload_detail": "Desde este dispositivo",

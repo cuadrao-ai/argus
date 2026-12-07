@@ -35,6 +35,7 @@ from psycopg.types.json import Jsonb
 
 from tests import test_business_actions_postgres as shared
 from tests import test_business_duplicate_one_comprobante_postgres as repeats
+from tests.tax_id_support import business_rnc
 from tests.test_business_reporting_postgres import record_expense
 from tests.test_registros_annotations_postgres import NoExtraction
 
@@ -786,7 +787,7 @@ def test_an_approved_record_with_a_supporting_file_still_names_its_receipt(
     service, context, _ = filer
     docs, _ = documents
     repeats.set_profile(
-        service.authority, context, repeats.dgii.filer_change(repeats.FILER), str(uuid4())
+        service.authority, context, repeats.dgii.filer_change(business_rnc()), str(uuid4())
     )
     [draft_id] = repeats._prepared(filer, merchants=(fake.company(),))
     account = repeats.dgii.cash_account(service, context)

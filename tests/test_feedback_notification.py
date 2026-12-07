@@ -68,33 +68,10 @@ client = TestClient(app)
 
 USER_ID = "00000000-0000-4000-8000-00000000fb01"
 ACCOUNT_ROUTES = ("memory", "registered")
-ASK_PAYLOAD = {
+SIDEBAR_PAYLOAD = {
     "type": "general",
-    "message": "neutral rating with tags",
-    "context": {
-        "source": "feedback_ask",
-        "surface": "chat",
-        "conversation_id": "conversation-1",
-        "message_id": "result-message-1",
-        "message_kind": "strategy_result",
-        "result_run_id": "run-1",
-        "evidence_artifact_id": "evidence-1",
-        "rating": "neutral",
-        "tags": [],
-        "email": "person@example.com",
-        "transcript": "Test buy and hold on AAPL",
-    },
-}
-# The ask's pointers survive; contact details and conversation text never do.
-SANITIZED_ASK_CONTEXT = {
-    "source": "feedback_ask",
-    "surface": "chat",
-    "conversation_id": "conversation-1",
-    "message_id": "result-message-1",
-    "message_kind": "strategy_result",
-    "result_run_id": "run-1",
-    "evidence_artifact_id": "evidence-1",
-    "rating": "neutral",
+    "message": "La bandeja tarda en abrir.",
+    "context": {"surface": "sidebar", "tags": []},
 }
 
 
@@ -140,7 +117,7 @@ def _feedback_route(
 def _saved(route: str, gateway: MagicMock | None, rows_before: int) -> bool:
     if route == "memory":
         return [row["message"] for row in api_state.store.feedback[rows_before:]] == [
-            ASK_PAYLOAD["message"]
+            SIDEBAR_PAYLOAD["message"]
         ]
     assert gateway is not None
     return gateway.create_feedback.call_count == 1
@@ -177,6 +154,41 @@ def test_notification_carries_the_submission_with_header_safe_escaped_text() -> 
     assert "Line &lt;two&gt; &amp; more" in notification.html
     assert "<two>" not in notification.html
     assert "—" not in notification.subject + notification.plain_text
+
+
+def test_search_notification_lists_the_search_by_ids_only() -> None:
+    business_id = "5b0c9a1e-3f2d-4e6a-8c7b-1d2e3f4a5b6c"
+    expense_id = "4f1c2b8e-7d0a-4c3e-9b1f-2a6d5e8c7b90"
+    receipt_id = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+
+    notification = build_feedback_notification(
+        feedback_type="search",
+        message="No sale la factura de enero.",
+        context={
+            "business_id": business_id,
+            "query": "factura enero",
+            "scope": "transactions",
+            "topic": "missing",
+            "records": [
+                {"kind": "expenses", "id": expense_id},
+                {"kind": "receipts", "id": receipt_id},
+            ],
+        },
+        account_kind="registered",
+        language="es-419",
+    )
+
+    assert notification.subject == "Cuadrao feedback (search): No sale la factura de enero."
+    body = notification.plain_text.split("Context:\n", 1)[1].splitlines()
+    assert body == [
+        f"  business_id: {business_id}",
+        "  query: factura enero",
+        "  scope: transactions",
+        "  topic: missing",
+        "  records:",
+        f"    expenses {expense_id}",
+        f"    receipts {receipt_id}",
+    ]
 
 
 def test_notification_goes_to_support_through_the_shared_resend_transport(
@@ -259,15 +271,15 @@ def test_each_accepted_submission_schedules_one_notification_of_the_saved_row(
     rows_before = len(api_state.store.feedback)
 
     with _feedback_route(route) as (gateway, headers):
-        response = client.post("/api/v1/feedback", json=ASK_PAYLOAD, headers=headers)
+        response = client.post("/api/v1/feedback", json=SIDEBAR_PAYLOAD, headers=headers)
 
         assert response.status_code == 200
         assert _saved(route, gateway, rows_before)
     notify.assert_called_once()
     kwargs = notify.call_args.kwargs
-    assert kwargs["feedback_type"] == ASK_PAYLOAD["type"]
-    assert kwargs["message"] == ASK_PAYLOAD["message"]
-    assert kwargs["context"] == SANITIZED_ASK_CONTEXT
+    assert kwargs["feedback_type"] == SIDEBAR_PAYLOAD["type"]
+    assert kwargs["message"] == SIDEBAR_PAYLOAD["message"]
+    assert kwargs["context"] == SIDEBAR_PAYLOAD["context"]
     assert kwargs["account_kind"] == "registered"
     assert "person@example.com" not in repr(kwargs)
 
@@ -282,7 +294,7 @@ def test_a_failed_email_still_saves_the_feedback(
     rows_before = len(api_state.store.feedback)
 
     with _feedback_route(route) as (gateway, headers):
-        response = client.post("/api/v1/feedback", json=ASK_PAYLOAD, headers=headers)
+        response = client.post("/api/v1/feedback", json=SIDEBAR_PAYLOAD, headers=headers)
 
         assert response.status_code == 200
         assert response.json() == {"success": True}
@@ -301,7 +313,7 @@ def test_a_rejected_submission_sends_no_notification(
         gateway.check_and_increment_usage_limits.side_effect = QuotaExceededError(
             "Quota exceeded for feedback (hour)"
         )
-        response = client.post("/api/v1/feedback", json=ASK_PAYLOAD, headers=headers)
+        response = client.post("/api/v1/feedback", json=SIDEBAR_PAYLOAD, headers=headers)
 
     assert response.status_code == 429
     notify.assert_not_called()

@@ -41,7 +41,7 @@ services:
       - key: CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_BUSINESS_SUPPLIER_FAST_PATH_ENABLED
         value: "false"
       - key: CUADRAO_APPLE_REVOCATION_CAPTURE_ENABLED
@@ -99,7 +99,7 @@ services:
       - key: CUADRAO_APP_ORIGIN
         sync: false
       - key: CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS
         value: "60"
       - key: CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE
@@ -114,10 +114,12 @@ services:
         value: "true"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
         value: "false"
+      - key: CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED
+        value: "false"
       - key: CUADRAO_BUSINESS_INVOICING_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_BUSINESS_SETTLEMENT_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_TYPED_NOTES_ENABLED
@@ -147,11 +149,11 @@ services:
       - key: CUADRAO_WHATSAPP_HELD_READS_PER_DAY
         value: "100"
       - key: CUADRAO_WHATSAPP_INTAKE_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_WHATSAPP_NUMBER_ID
         sync: false
       - key: CUADRAO_WHATSAPP_OUTBOUND_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_WHATSAPP_SENDER_KEY
         sync: false
       - key: CUADRAO_WHATSAPP_VERIFY_TOKEN
@@ -247,7 +249,7 @@ services:
       - key: CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS
         value: "5"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
-        value: "3"
+        value: "6"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_PROD
@@ -259,11 +261,11 @@ services:
       - key: CUADRAO_WHATSAPP_HELD_READS_PER_DAY
         value: "100"
       - key: CUADRAO_WHATSAPP_INTAKE_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_WHATSAPP_NUMBER_ID
         sync: false
       - key: CUADRAO_WHATSAPP_OUTBOUND_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_WHATSAPP_SENDER_KEY
         sync: false
       - key: DATABASE_URL
@@ -307,7 +309,7 @@ services:
       - key: CUADRAO_APP_ORIGIN
         sync: false
       - key: CUADRAO_BUSINESS_INVITE_EMAIL_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_BUSINESS_INVITE_RESEND_COOLDOWN_SECONDS
         value: "60"
       - key: CUADRAO_BUSINESS_INVITE_SENDS_PER_INVITE
@@ -321,13 +323,15 @@ services:
       - key: CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
-        value: "true"
+        value: "false"
       - key: CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED
+        value: "true"
+      - key: CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_INVOICING_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_NOTIFICATIONS_ENABLED
-        value: "false"
+        value: "true"
       - key: CUADRAO_BUSINESS_SETTLEMENT_ENABLED
         value: "false"
       - key: CUADRAO_BUSINESS_TYPED_NOTES_ENABLED
@@ -341,7 +345,7 @@ services:
       - key: CUADRAO_DOCUMENT_EXTRACTION_ENABLED
         value: "true"
       - key: CUADRAO_ECF_CHECKS_PANEL_ENABLED
-        value: "true"
+        value: "false"
       - key: CUADRAO_FISCAL_SANDBOX_API_TOKEN
         sync: false
       - key: CUADRAO_FISCAL_SANDBOX_BUSINESS_ID
@@ -416,7 +420,7 @@ services:
       - key: CUADRAO_BETA_INVITES_ENABLED
         value: "false"
       - key: CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED
-        value: "true"
+        value: "false"
       - key: CUADRAO_INVITE_CODE_SECRET
         sync: false
       - key: CUADRAO_INGESTION_SECRET_KEY
@@ -462,7 +466,7 @@ services:
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_BANK_MATCHING_ENABLED
         value: "false"
       - key: NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED
-        value: "false"
+        value: "true"
       - key: NEXT_PUBLIC_CUADRAO_API_URL
         value: https://cuadrao-api-staging.onrender.com/api/v1
       - key: NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY
@@ -494,7 +498,7 @@ services:
       - key: CUADRAO_DOCUMENT_JOBS_IDLE_POLL_SECONDS
         value: "60"
       - key: CUADRAO_DOCUMENT_JOBS_MAX_READS
-        value: "3"
+        value: "6"
       - key: CUADRAO_INGESTION_SECRET_KEY
         sync: false
       - key: CUADRAO_OPENROUTER_API_KEY_STG

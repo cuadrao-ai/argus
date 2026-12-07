@@ -19,6 +19,8 @@ export type BusinessActivityItem = {
   area?: "documents" | "records" | "invoicing" | "business" | null;
   group?: "uploads" | "reading" | "reviews" | "approvals" | "edits" | "files" | "invoices" | "access" | "settings" | null;
   restricted?: boolean;
+  /** How an uploaded receipt came in when not through the web. The server says it; nothing here infers it. */
+  channel?: "whatsapp" | null;
   /** `purged`: the document is gone for good, so it has no label and nothing opens it. */
   object: { kind: "draft" | "receipt" | "grant" | "invite"; id: string; label?: string; purged?: boolean } | null;
 };

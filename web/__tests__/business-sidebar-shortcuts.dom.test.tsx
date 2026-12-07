@@ -9,7 +9,7 @@ import BusinessSidebarNav from "@/components/business-app/BusinessSidebarNav";
 import { BusinessContext, type BusinessContextValue, type BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
 import { useBusinessKeyboardShortcuts } from "@/components/business-app/business-keyboard-shortcuts";
 import { ChatWorkspaceProvider, type ChatWorkspace, type ChatShellBridge } from "@/components/chat/ChatWorkspace";
-import { useChatKeyboardShortcuts } from "@/components/keyboard/useChatKeyboardShortcuts";
+import { useWorkspaceKeyboardShortcuts } from "@/components/keyboard/useWorkspaceKeyboardShortcuts";
 import { workspaceShortcutKeys, type WorkspaceKeyboardShortcut } from "@/lib/keyboard-shortcuts";
 import spanish from "@/public/locales/es-419/common.json";
 
@@ -27,12 +27,12 @@ async function mount(command: boolean) {
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   let registry: readonly WorkspaceKeyboardShortcut[] = [];
   function KeyboardHandler() {
-    useChatKeyboardShortcuts({ enabled: true } as Parameters<typeof useChatKeyboardShortcuts>[0]);
+    useWorkspaceKeyboardShortcuts({ enabled: true });
     return null;
   }
   function Harness() {
     const [panel, openPanel] = useState<BusinessPanelState>({ kind: "overview" });
-    registry = useBusinessKeyboardShortcuts({ openPanel, actions: { create: [], composer: [], starterEntries: [] }, chosen: null });
+    registry = useBusinessKeyboardShortcuts({ openPanel, actions: { create: [] }, chosen: null });
     const business = { panel, openPanel, records: { inbox: [] } } as unknown as BusinessContextValue;
     const shell = { currentView: "workspace", sidebarCollapsed: false, isBelowTablet: false } as ChatShellBridge;
     return <ChatWorkspaceProvider value={{ keyboardShortcuts: registry, chatAvailable: false } as ChatWorkspace}>

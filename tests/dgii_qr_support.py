@@ -10,9 +10,10 @@ from datetime import date
 from email.message import EmailMessage
 
 import segno
-from argus.domain.business.fiscal_identity import rnc_check_digit_ok
 from faker import Faker
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+from tests.tax_id_support import fake_rnc
 
 RNC = "131111222"
 ENCF = "E320000001234"
@@ -75,15 +76,6 @@ def blank_png(size: tuple[int, int] = (800, 600)) -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", size, "white").save(buffer, format="PNG")
     return buffer.getvalue()
-
-
-def fake_rnc(faker: Faker) -> str:
-    """A made-up RNC whose check digit holds, by the rule's own owner."""
-
-    body = faker.numerify("1#######")
-    return next(
-        body + digit for digit in "0123456789" if rnc_check_digit_ok(body + digit)
-    )
 
 
 def timbre_url(faker: Faker, *, issued: date) -> str:

@@ -9,6 +9,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Protocol
 
+from psycopg import Connection
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from argus.domain.business.access import ensure_owner_grant
@@ -36,6 +38,7 @@ from argus.domain.business.workspace import (
     command_payload,
 )
 from argus.domain.business.workspace_images import (
+    Appearance,
     DefaultAppearance,
     ImageAppearance,
     WorkspaceAsset,
@@ -46,6 +49,7 @@ from argus.domain.profile_images.objects import (
     ProfileImageObjects,
     ProfileImageStorageUnavailable,
 )
+from argus.domain.request_reads import once
 
 MAX_NAME_LENGTH = 80
 
@@ -61,6 +65,30 @@ class Space:
     @property
     def name_required(self) -> bool:
         return given_name(self.name) is None
+
+
+def write_business_name(
+    db: Connection,
+    space_id: str,
+    name: str,
+    *,
+    details: BusinessDetails | None = None,
+    appearance: Appearance | None = None,
+) -> None:
+    """The one write of a Business's name. A profile save passes its details and
+    appearance too, so one statement moves the profile revision once."""
+
+    db.execute(
+        "update public.spaces set name=%s,"
+        " business_provided_details=coalesce(%s,business_provided_details),"
+        " business_appearance=coalesce(%s,business_appearance) where id=%s",
+        (
+            name,
+            None if details is None else Jsonb(details.model_dump()),
+            None if appearance is None else Jsonb(appearance.model_dump(mode="json")),
+            space_id,
+        ),
+    )
 
 
 class SpaceStore(Protocol):
@@ -130,6 +158,9 @@ class PostgresSpaceStore:
         self._pool = pool
 
     def open_space(self, person_id: str) -> Space | None:
+        return once(("open_space", person_id), lambda: self._open_space(person_id))
+
+    def _open_space(self, person_id: str) -> Space | None:
         with self._pool.connection() as connection:
             row = connection.execute(
                 "select id::text, name, created_by::text, country, currency from public.spaces"
@@ -259,10 +290,11 @@ class PostgresSpaceStore:
             if space_id is None:
                 return None
             require_manager(connection, space_id, person_id)
+            write_business_name(connection, space_id, name)
             row = connection.execute(
-                "update public.spaces set name=%s where id=%s"
-                " returning id::text,name,created_by::text,country,currency",
-                (name, space_id),
+                "select id::text,name,created_by::text,country,currency"
+                " from public.spaces where id=%s",
+                (space_id,),
             ).fetchone()
         return Space(*row) if row else None
 

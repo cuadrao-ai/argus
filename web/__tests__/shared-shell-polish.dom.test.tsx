@@ -33,25 +33,10 @@ async function i18nFor(lng: "en" | "es-419") {
   return i18n;
 }
 
-describe("chat header heading", () => {
-  test("renders no h1 when the shell has no title to show", async () => {
-    const { ChatHeaderHeading } = await import("../components/chat/ChatInterface");
-    const empty = renderToStaticMarkup(<ChatHeaderHeading>{false}</ChatHeaderHeading>);
-    assert.equal(empty, "");
-    assert.equal(renderToStaticMarkup(<ChatHeaderHeading>{null}</ChatHeaderHeading>), "");
-  });
-
-  test("keeps the heading when there is a title", async () => {
-    const { ChatHeaderHeading } = await import("../components/chat/ChatInterface");
-    const html = renderToStaticMarkup(<ChatHeaderHeading>Mi chat</ChatHeaderHeading>);
-    assert.match(html, /^<h1 [^>]*>Mi chat<\/h1>$/);
-  });
-});
-
 test("the action cluster keeps the right edge without a heading to push it", async () => {
   const { readFileSync } = await import("node:fs");
-  const source = readFileSync(new URL("../components/chat/ChatInterface.tsx", import.meta.url), "utf8");
-  assert.ok(source.includes("`ml-auto flex shrink-0 justify-end pointer-events-auto"));
+  const source = readFileSync(new URL("../components/business-app/BusinessWorkspaceView.tsx", import.meta.url), "utf8");
+  assert.ok(source.includes("ml-auto flex shrink-0 justify-end pointer-events-auto"));
 });
 
 describe("sidebar header toggle label", () => {

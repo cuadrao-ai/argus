@@ -1,4 +1,4 @@
-import type { SidebarMode } from "@/components/sidebar/ChatSidebar";
+import type { SidebarMode } from "@/components/settings/SidebarPreferenceModal";
 
 type SidebarNavigationState = {
   currentOpen: boolean;

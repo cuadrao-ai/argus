@@ -31,7 +31,7 @@ from argus.api.whatsapp import (
     require_whatsapp_surface,
     sender_businesses_with_tax_ids,
     unavailable_problem,
-    whatsapp_receiving_available,
+    whatsapp_settings_available,
 )
 from argus.domain.business.contracts.deletion import PURGE_AFTER
 from argus.domain.business.contracts.dgii import TaxId
@@ -434,7 +434,9 @@ def get_whatsapp_link(
     held = held_files(documents.store).list_for_user(context.person_id)
     held_count = waiting_count(held)
     link = context.link
-    if not link and not held_count and not whatsapp_receiving_available(context.person_id):
+    if not whatsapp_settings_available(
+        context.person_id, linked=link is not None, held_count=held_count
+    ):
         raise unavailable_problem(request)
     businesses = sender_businesses_with_tax_ids(context.person_id)
     disclosure, disclosure_token = link_disclosure(context.person_id, language)

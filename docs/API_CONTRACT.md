@@ -9,23 +9,26 @@
 > [!IMPORTANT]
 > **Locked Status**: No breaking changes (structural JSON shape changes) are allowed without explicit approval or critical implementation blockers. Additive changes and clarifications are permitted.
 
-## Active conversation endpoint table
+## Retired conversation endpoints (#2701)
 
-After #1996 and #2001, `business_conversations.py` owns the retained conversation
-and history operations below. This table lists mounted operations, not
-permission to start a chat: Business creation remains flag-gated, and Personal
-chat creation is closed. Other API families remain documented in their sections.
-The generic conversation catch-all is a refusal handler, not a restored operation.
+Business opens the workspace directly, including links to `/biz?conversation=<id>`.
+The following paths return 404. Existing stored conversations and messages are retained.
 
-| Method | Path | Status |
-| --- | --- | --- |
-| `GET` | `/api/v1/conversations` | Active |
-| `POST` | `/api/v1/conversations` | Active |
-| `DELETE` | `/api/v1/conversations` | Active |
-| `PATCH` | `/api/v1/conversations/{conversation_id}` | Active |
-| `DELETE` | `/api/v1/conversations/{conversation_id}` | Active |
-| `GET` | `/api/v1/conversations/{conversation_id}/messages` | Active |
-| `GET` | `/api/v1/history` | Active |
+| Method | Path |
+| --- | --- |
+| GET, POST, DELETE | `/api/v1/conversations` |
+| PATCH, DELETE | `/api/v1/conversations/{conversation_id}` |
+| GET, PATCH | `/api/v1/conversations/{conversation_id}/activity` |
+| GET | `/api/v1/conversations/{conversation_id}/messages` |
+| GET | `/api/v1/history` |
+
+The production migration gate checks the exact candidate. First promote and deploy
+the route-free API in a candidate that excludes the function drop. Verify that
+all instances of the old API have drained. Then promote a later candidate with
+the reviewed drop and apply it in ledger order using the production migration
+gate. Rolling back to the old API after the drop requires restoring
+`public.read_conversation_activity_sources(uuid, uuid[])` and its original
+grants before deploying the old API. See [the production migration gate](PRIVATE_LAUNCH_RUNBOOK.md#before-tester-sessions).
 
 ## Retired operations (#1996)
 
@@ -174,12 +177,6 @@ All list endpoints must use cursor-based pagination.
 
 **Cursor format:**
 `opaque base64(timestamp + id)`
-
-**Required for:**
-- `GET /conversations`
-- `GET /conversations/{id}/messages`
-- `GET /history`
-- future archived/deleted lists
 
 **Standard response shape:**
 ```json
@@ -592,7 +589,7 @@ response, or `404` lookup alone must never produce `could_not_run`.
 <a id="contract-chat-turn-lifecycle"></a>
 ### Retained chat-turn lifecycle reads
 
-Existing lifecycle rows remain readable through Business conversation history.
+Existing lifecycle rows remain in storage.
 The retired web chat request boundary and runtime no longer create these turns.
 The persisted terminal metadata and read-time recovery rules below continue to
 interpret historical rows; they do not expose a new chat writer.
@@ -633,10 +630,7 @@ disconnect/cancellation never marks a turn failed or abandoned by itself;
 process loss and incomplete terminal persistence belong to reconciliation.
 
 An `accepted` or `running` row becomes stale after `15 minutes` according to the
-database clock and `stale_since = COALESCE(running_at, accepted_at)`. Before returning
-`GET /conversations/{id}/messages`, the server selects at most `20` stale rows
-for that conversation in deterministic `stale_since ASC, turn_id ASC` order;
-private alpha adds no background sweeper.
+database clock and `stale_since = COALESCE(running_at, accepted_at)`. The retired transcript endpoint used to select at most `20` stale rows in `stale_since ASC, turn_id ASC` order for reconciliation. Business workspace requests do not reconcile historical conversations.
 
 For each locked row, the reconciler rechecks staleness and queries immutable
 messages using this complete predicate: message `user_id` and `conversation_id`
@@ -2258,12 +2252,7 @@ The canonical backtest config used by the engine for execution and reproducibili
   removed in #2694.
 - The `unsupported_starting_capital` recovery offers the nearest accepted
   amount: the minimum for an amount under it, the maximum for one over it.
-- **Retired result money display:** backend result-card generation and its money
-  formatter were removed in #2001. The web result card was removed in #2694, and
-  the web drops stored investing rows from the transcript. The formatters
-  `web/lib/argus-api.ts` still calls read `web/lib/result-money.ts`, which uses
-  `web/argus_display_contract/result_display_policy.json` until the chat-shell
-  retirement. Business search and receipt amounts do not use this policy.
+- Backend result-card generation was retired in #2001 and the web result card in #2694. #2701 removed the stored-transcript reader, its web formatter and its display policy.
 
 ### DCA / Recurring-Buy Capital Semantics
 
@@ -2616,7 +2605,11 @@ The following guest authentication operations were removed in #2170.
 
 `GET /api/v1/me` returns the registered profile, `account_kind: "registered"`,
 `capabilities`, the `public_account_access_enabled` presentation permission
-and the person's dismissed Business guide cards. It also returns nullable `apple_identity: {"subject": "..."}`
+and the person's dismissed Business guide cards. Its boolean `whatsapp_settings`
+says whether Ajustes lists WhatsApp for this person. It is true when WhatsApp
+receiving is on and the person has `prepare` in a Business, a linked number or a
+held file waiting. `GET /api/v1/whatsapp/link` answers 404 exactly when it is
+false. It also returns nullable `apple_identity: {"subject": "..."}`
 beside `user`. For registered owners it derives from the shared `auth.identities`
 reader. A successful read without an Apple identity returns null; unavailable,
 malformed or conflicting identity data returns `503 apple_identity_unavailable`.
@@ -2632,7 +2625,7 @@ It is not a profile preference.
 signup and login admit active allowlist roles and, while
 `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED=true`, the emails a live Business
 invitation or grant names, as the private-alpha access rules above describe.
-Production keeps the invitation switch false, and explicitly disabled rows stay
+Production sets the invitation switch to true, and explicitly disabled rows stay
 blocked. If the flag is true, unlisted ordinary accounts may authenticate
 without role elevation. Before that flag may be enabled, founder-approved production-parity evidence
 must prove that every enabled permanent Auth provider supplies a verified email
@@ -3407,226 +3400,7 @@ What remains is inert compatibility state only:
 
 # 11. Conversations
 
-**Current route scope:** See the [active endpoint table](#active-conversation-endpoint-table).
-The Personal chat, guest replacement and card-action descriptions below are
-historical where they conflict with the #1996 or #2001 retirement ledger.
-
-**Conversation surface (#2001).** Only `business` remains available, and it is
-now the default for create, list, bulk delete, history and search. Explicit
-`surface=personal` returns 404 without reading or modifying saved Personal data.
-The server resolves Business scope through `resolve_business_scope`; the existing
-Business availability and space-required refusals still apply. Reads, updates
-and deletes by conversation id also refuse saved Personal conversations with 404.
-Stored `Conversation.surface` values retain their historical type; no rows or
-tables are migrated or deleted by this retirement. Business transcript and
-preview responses keep their existing shape.
-
-Personal artifacts never attach to a Business conversation. The decision,
-computation re-run, evidence decision, sharing (`public-excerpt*`) and receipt
-fork routes answer 404 `not_found` ("Conversation not found.") for a Business
-conversation, or for evidence a Business conversation produced. A Business
-chat turn recalls no saved memory, and `POST /memory/candidates` and
-`POST /memory/candidates/saved-decision` answer 400 `invalid_memory_request`
-when a source is a Business conversation, one of its messages, or evidence it
-produced.
-
-**Business conversation creation.** `CUADRAO_BUSINESS_CHAT_ENABLED` (older
-`ARGUS_BUSINESS_CHAT_ENABLED`) remains default-off inside the Business pilot
-switch. `POST /conversations` refuses with `business_chat_unavailable` while
-it is off; the pilot check runs first and returns `business_unavailable` when
-appropriate. `GET /business/workspace` reports `chat_available`. Reading,
-renaming and deleting existing Business conversations remain available under
-their existing scope checks. This capability does not restore retired stream,
-starter-prompt or card-action endpoints. WhatsApp intake uses its separate
-Business runtime, not a web chat endpoint.
-
-## `GET /conversations`
-
-**Query Params:**
-- `limit`, `cursor`, `archived`, `deleted`
-- `surface=business` (Optional; default `business`; `personal` is retired and returns 404)
-
-**Response:**
-```json
-{
-  "items": [
-    {
-      "id": "uuid",
-      "title": "...",
-      "updated_at": "timestamp",
-      "activity": {
-        "operation": {
-          "status": "idle",
-          "kind": null,
-          "updated_at": null
-        },
-        "attention": {
-          "status": "none",
-          "cursor": null
-        }
-      }
-    }
-  ],
-  "next_cursor": null
-}
-```
-
-## `POST /conversations`
-
-Create new chat thread.
-
-**Request:**
-```json
-{
-  "title": null,
-  "language": "es",
-  "surface": "business"
-}
-```
-*Note: `language` is optional; if omitted, backend resolves from user profile or fallback.*
-*Note: `surface` is optional (`business` by default); `personal` is retired and returns 404.*
-*Note: If title is not provided, backend may use a system placeholder until AI-generated title is available.*
-
-**Response:**
-```json
-{
-  "conversation": {
-    "id": "uuid",
-    "updated_at": "timestamp"
-  }
-}
-```
-
-## `DELETE /conversations`
-
-Soft delete all non-deleted conversations owned by the authenticated user on
-the Business surface (`?surface=business`, the default), including
-active and archived conversations. Deleting all in `/chat` leaves Business
-chats alone, and the reverse. Already-deleted conversations are ignored so
-repeated calls are safe and return `deleted_count: 0`.
-
-**Response:**
-```json
-{
-  "success": true,
-  "deleted_count": 3
-}
-```
-
-## `PATCH /conversations/{id}`
-
-Rename, pin, archive, or restore a soft-deleted conversation.
-
-**Request:**
-```json
-{
-  "title": "New Name",
-  "pinned": true,
-  "archived": false,
-  "deleted_at": null
-}
-```
-*Note: User-provided title changes set `title_source = user_renamed`.*
-*Note: Recently deleted restore actions clear `deleted_at` by sending `null`.*
-
-Every emitted `Conversation` includes the additive `activity` projection,
-including create, patch, and paginated list responses. The
-schema field remains optional for wire compatibility, but this API version does
-not omit it from emitted conversation records.
-
-## Conversation activity
-
-`GET /api/v1/conversations/{id}/activity` returns the current projection.
-`PATCH /api/v1/conversations/{id}/activity` accepts exactly one of:
-
-```json
-{ "action": "mark_unread" }
-```
-
-```json
-{
-  "action": "mark_read",
-  "through_attention_cursor": "opaque-cursor-or-null"
-}
-```
-
-Both endpoints return:
-
-```json
-{
-  "latest_message_id": "saved-message-uuid-or-null",
-  "operation": {
-    "status": "idle | queued | running | checking",
-    "kind": "chat_turn | backtest_job | null",
-    "updated_at": "timestamp-or-null"
-  },
-  "attention": {
-    "status": "none | new_activity | manual_unread | needs_input | needs_attention",
-    "cursor": "opaque-cursor-or-null"
-  }
-}
-```
-
-`latest_message_id` identifies the latest owner-scoped saved message in the
-canonical message ordering (`created_at`, then `id`), excluding legacy onboarding
-markers. It is null for an empty transcript. The same field appears in history
-and conversation-list activity projections. It changes for an ordinary saved
-reply even without a job or lifecycle row, and marking read does not clear it.
-Clients compare this opaque identity with the last raw API message they loaded
-and reload saved messages when it differs, including on focus/visibility
-refreshes. Neither operation timestamps nor attention cursors represent
-transcript freshness. A refresh preserves the current message anchor and scroll.
-
-Operation precedence is `running > queued > checking > idle`; equal states use
-the newest source timestamp, then prefer a backtest job. Accepted turns and
-queued jobs are `queued`; running turns/jobs are `running`. A succeeded job is
-`checking` until its result is hydrateable: for a backtest, its completed Run
-and evidence identity; for a `chat.research` job, the answer message named by
-`execution_metadata.research_result_message_id`. That rule has one owner,
-`argus.domain.job_settlement`: the memory store evaluates it directly and the
-SQL predicate `argus_private.backtest_job_result_hydrateable` (private to
-`service_role`, never a PostgREST computed column) is rendered from it and
-shared by the projection, the read-state mutation, and the baseline. Only a
-succeeded row can hydrate; a research answer is persisted before its row
-flips, so an early message never settles in-flight work. A settled research
-job is therefore `idle` and its answer produces `new_activity` with the job as
-the cursor source; clients treat `checking` as a working lock, so a research
-job that never settled kept its conversation locked after the answer landed.
-
-Completed turns and hydrateable succeeded jobs produce `new_activity` beyond
-the read boundary. Existing typed `await_user_reply`, `needs_clarification`,
-and `await_approval` outcomes produce `needs_input`. Existing terminal
-lifecycle/job failures produce `needs_attention`; this contract adds no failure
-taxonomy or recovery behavior. Classification never matches message prose.
-
-`mark_unread` preserves the read-through boundary and is idempotent while the
-manual flag is already set. It requires a registered account. `mark_read(null)`
-clears only that manual flag. `mark_read(cursor)` also advances monotonically
-through the server-verified terminal boundary; a newer completion therefore
-remains unseen.
-
-Attention cursors are versioned and opaque and encode only source kind and
-UUID. The server reloads the timestamp and revalidates owner, conversation, and
-terminal eligibility under lock. Missing, deleted or foreign conversations
-return `404 not_found`. A Business grant without owner access returns 403.
-An invalid or stale source returns `409 attention_cursor_conflict`. Malformed
-actions or cursor shapes return 422. Errors use RFC 9457 Problem Details.
-
-Activity reads may perform the existing evidence-based stale-turn
-reconciliation, bounded to 20 rows across at most 100 supplied task ids. They
-never mutate read state. Conversation ordering, pagination cursors, previews,
-and `conversations.updated_at` are unchanged.
-
-## `DELETE /conversations/{id}`
-
-Soft delete conversation.
-
-**Response:**
-```json
-{
-  "success": true
-}
-```
+The conversation API was retired in #2701. See the [retired endpoints](#retired-conversation-endpoints-2701).
 
 ## `GET /api/v1/conversations/{conversation_id}/run-dossiers`
 
@@ -3713,36 +3487,6 @@ falls back to the latest owned assistant pointer for legacy history; it is
 within the existing 2,000-character bound. Actions are deterministic, bounded
 to two, and always target the same run/evidence pair as their row. The endpoint
 stores nothing and makes no LLM, provider, or market-data call.
-
-## `GET /conversations/{id}/messages`
-
-**Query Params:**
-- `limit`
-- `cursor`
-- `anchor_message_id`: optional owner-scoped message id. It is mutually
-  exclusive with `cursor` and returns one bounded page beginning with the
-  anchor (inclusive), followed by later messages in canonical
-  `(created_at, id)` order. Missing, foreign, or cross-conversation anchors
-  return `404` without revealing whether the message exists. Clients that need
-  the complete later transcript must follow `next_cursor` without repeating
-  `anchor_message_id`.
-
-**Response:**
-```json
-{
-  "items": [
-    {
-      "id": "uuid",
-      "role": "user",
-      "content": "...",
-      "created_at": "timestamp"
-    }
-  ],
-  "next_cursor": null
-}
-```
-
----
 
 # 12. Retained conversation payload compatibility
 
@@ -5476,61 +5220,7 @@ results in both languages.
 
 # 16. History / Recents
 
-## `GET /history`
-
-Mixed recent activity feed.
-
-**Query Params:**
-- `limit`
-- `cursor`
-- `type=all|chat|strategy|collection|run`
-- `asset_class=equity|crypto|currency_pair` (Optional filter)
-- `archived=false` (Optional; archived conversations are excluded by default)
-- `deleted=false` (Optional; soft-deleted items are excluded by default)
-- `surface=business` (Optional; default `business`; `personal` is retired and returns 404). Business returns
-  only Business chats and the runs of Business chats; strategies, collections
-  and runs without a conversation are Personal.
-
-**Response:**
-```json
-{
-  "items": [
-    {
-      "type": "chat",
-      "id": "uuid",
-      "title": "Tesla dip thread",
-      "title_source": "ai_generated",
-      "subtitle": "",
-      "preview": { "kind": "result", "symbols": ["TSLA"], "text": null },
-      "pinned": false,
-      "created_at": "timestamp",
-      "conversation_id": "uuid",
-      "expires_at": "timestamp or null",
-      "activity": {
-        "operation": {
-          "status": "idle",
-          "kind": null,
-          "updated_at": null
-        },
-        "attention": {
-          "status": "none",
-          "cursor": null
-        }
-      }
-    }
-  ],
-  "next_cursor": null
-}
-```
-
-`title_source` is present on `chat` items only (`system_default | ai_generated
-| user_renamed`, mirroring the conversation record). While it is
-`system_default`, clients should render a localized "New chat" placeholder
-instead of the stored default title.
-
-`activity` is present on every `chat` item and omitted from `run` items and
-read-compatible legacy `strategy` and `collection` items. The API projects activity
-in one owner-scoped batch after selecting the page, preserving order and cursors.
+The mixed conversation feed and its activity reader were retired in #2701. `GET /api/v1/history` returns 404. Business record search, notification activity and WhatsApp document intake use their own endpoints.
 
 ---
 
@@ -6158,55 +5848,81 @@ the existing refusal shape. No production client holds a direct write grant.
 **Request:**
 ```json
 {
-  "type": "bug",
-  "message": "Search is slow",
+  "type": "general",
+  "message": "La bandeja tarda en abrir.",
   "context": {
-    "surface": "chat"
+    "surface": "sidebar",
+    "tags": []
   }
 }
 ```
 
 **Types:**
-- `bug`
-- `feature`
-- `general`
+- `bug`, `feature`, `general`: the feedback dialog.
+- `search`: the feedback dialog opened from the search window.
+- `account_deletion_request`: the account-deletion fallback below.
 
-`message` is capped at 5,000 characters.
+`message` is required, 1 to 5,000 characters.
 
-Authenticated feedback submissions are quota protected through Supabase usage
-counters: 50 submissions per day and 20 submissions per hour. Exceeding either
-limit returns `429` with `code: "too_many_requests"` and `Retry-After`.
+**Accepted context.** The API is the one owner of what `context` may carry. Each
+type accepts only the keys below. An unknown key, a value of the wrong shape, or
+a context over 8,192 bytes returns `422` `validation_error`, and
+`context.errors[].loc` names the refused key. The API never drops a key quietly.
+`source`, `surface`, `scope`, `kind` and each tag are ids: lowercase letters,
+digits and `_`, at most 32 characters.
 
-Feedback context is privacy-sanitized by the backend before persistence. The
-backend keeps only known scalar artifact/app keys such as `source`, `surface`,
-`message_id`, `conversation_id`, `artifact_id`, `artifact_type`,
-`evidence_artifact_id`, result, confirmation, backtest-job, rating, tag, timestamp,
-and attachment-count
-metadata. Raw browser URLs are not persisted; when a URL or legacy
-`metadata.path` is provided, the backend stores only a queryless `page_path`
-with UUID-like path segments redacted. Unknown nested blobs, prompts, emails,
-tokens, and arbitrary browser metadata are dropped.
+- `bug`, `feature`, `general`: `source`, `surface`, `rating` (`positive`,
+  `neutral` or `negative`) and `tags` (at most 12). All are optional.
+- `account_deletion_request`: `source` and `profile_language`. Both are
+  optional. The API stores the profile's language, not the sent one.
+- `search`: the context is required.
 
-A one-tap rating, from message thumbs or the chat's feedback ask,
-carries the identifiers of the message it rates. Written feedback from the
-feedback dialog attaches conversation and artifact identifiers only after the
-user opts in. Raw transcript content is never attached.
+```json
+{
+  "type": "search",
+  "message": "No sale la factura de enero.",
+  "context": {
+    "business_id": "5b0c9a1e-3f2d-4e6a-8c7b-1d2e3f4a5b6c",
+    "query": "factura enero",
+    "scope": "transactions",
+    "topic": "missing",
+    "records": [
+      { "kind": "expenses", "id": "4f1c2b8e-7d0a-4c3e-9b1f-2a6d5e8c7b90" }
+    ]
+  }
+}
+```
 
-The chat's feedback ask sends `context.source: "feedback_ask"` with a one-tap
-`context.rating` of `positive`, `neutral`, or `negative`, plus the identifiers
-message thumbs send for the result it follows, such as `conversation_id` and
-`message_id`. Its optional detail goes through the feedback dialog under the
-opt-in above. The detail keeps the ask's `source` but carries no rating, so only
-the tap's row holds the rating. Message thumbs send `positive` or `negative`.
+- `business_id` is required. The caller must hold a live grant on that
+  Business. Any other id returns `403` `business_grant_not_live`, and nothing is
+  saved or counted.
+- `query` is the search text, at most 512 characters, the same cap as
+  `GET /business/search`. It defaults to `""`.
+- `scope` names the list the search was scoped to. It is absent for a search of
+  the whole Business.
+- `topic` is required: `helpful`, `missing`, `confusing`, `wrong_order`,
+  `slow`, `missing_feature`, `not_working` or `other`.
+- `records` lists the rows the window showed, at most 30, each as a `kind` and
+  a UUID `id`. A record carries no title, amount, RNC or name.
+
+The topic ids and the record cap live in
+`shared/cuadrao_shared/search_feedback.json`.
+
+**Limits.** With the Supabase store, each person (user id) may send 5 feedback
+submissions per hour and 20 per day, across `bug`, `feature`, `general` and
+`search`. The `account_deletion_request` fallback has its own counter: 20 per
+hour and 50 per day, so feedback never blocks it. Exceeding a limit returns
+`429` with `code: "too_many_requests"` and `Retry-After: 60`.
 
 Every accepted submission is emailed to
 the support address (`shared/cuadrao_shared/support_contact.json`) after
 the response is sent, through the Resend SMTP
 credential the access welcome email already uses
 (`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`). The email carries the type, account kind,
-profile language, message, and the sanitized context above, and adds no contact
-details the submission did not already carry. A missing credential or a failed
-delivery is logged and never changes the response or the saved feedback.
+profile language, message, and the saved context. A search email lists each
+record as its kind and id. The email adds no contact details the submission did
+not already carry. A missing credential or a failed delivery is logged and never
+changes the response or the saved feedback.
 
 `account_deletion_request` is the support-ticket fallback while the in-app
 command (`POST /account/delete`) is off: the web sends it when that route
@@ -7981,8 +7697,9 @@ Santo Domingo day. Other unlinked text is silent.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 after the file reaches
   the selected Business. A completed read travels with the file. A held read
-  that was cut off travels too: the file lands `needs_attention` with
-  `document_answer_cut_off` and is not read again. Its original
+  that ended on a code no other read follows (a cut-off answer, or a file that
+  cannot be read) travels too: the file lands `needs_attention` with that code
+  and is not read again. Its original
   charge moves to the Business in the same transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
@@ -9389,7 +9106,9 @@ Some actions carry one typed field of the stored command, `null` elsewhere:
 `change_role`; `personal` on `mark_personal` (`true`: marked personal; `false`:
 returned to the Business); `include` on `decide_606` (`true`: included in the
 606); `decision` on `resolve_duplicate` (`different_purchase`, or
-`same_purchase`: the document was deleted as a duplicate). The client
+`same_purchase`: the document was deleted as a duplicate); `channel` on
+`receipt_upload` (`whatsapp`: the receipt came in from the actor's linked
+WhatsApp number; `null`: a web upload). The client
 localizes them.
 
 Filters, all optional query parameters, narrow the page on the server:
@@ -9596,6 +9315,9 @@ and when it was confirmed. `can_edit` is true for a person with `manage` in that
 
 `PATCH /business/fiscal-profile` requires a person with `manage` and
 `Idempotency-Key`. The body is `{name, previous_name, tax_id, previous_tax_id}`.
+A tax id in a request is `{value}`, and `type` is optional. The server names the type
+from the length of the number: 9 digits is an RNC and 11 is a cédula. A sent `type`
+must be the one the length names. The answer carries the type the server named.
 `name` is 1 to 80 characters after trimming. `previous_name` and `previous_tax_id` must
 match the stored profile. `previous_name` is null for a Business that keeps a default name, and a default name sent there is read as null. A mismatch is 409 `stale_version`. Spaces and hyphens in
 `value` are removed before storage. `tax_id: null` clears the filer id. The 606 and 607
@@ -9618,9 +9340,9 @@ and resets on restart.
 
 Validation failures are 422 and the problem `code` says what to fix.
 
-- `tax_id_type` means the type is not `rnc` or `cedula`.
+- `tax_id_type` means a sent type is not `rnc` or `cedula`.
 - `tax_id_not_digits` means the value has a character other than a digit, a space, or a hyphen.
-- `tax_id_length` means an RNC is not 9 digits or a cédula is not 11 digits.
+- `tax_id_length` means the number is not 9 or 11 digits, or a sent type names the other length.
 - `tax_id_all_zero` means every digit is zero.
 - `business_name_invalid` means the name is blank or longer than 80 characters.
 
@@ -9642,8 +9364,8 @@ again: only documents read after it are compared with it. A change of tax id, or
 clears the stored legal name; a change of name alone keeps it.
 
 `POST /business/fiscal-profile/registry` checks a tax id against the DGII registry, through
-the same registry reader that verifies counterparties. The body is `{tax_id: {type, value}}`,
-validated and cleaned as in `PATCH`, with the same 422 codes. Any member whose live grant
+the same registry reader that verifies counterparties. The body is `{tax_id: {value}}`,
+typed by its length, validated and cleaned as in `PATCH`, with the same 422 codes. Any member whose live grant
 allows `read` may ask, so the receipt review can check a supplier's RNC for every role.
 It writes nothing. The answer is
 `{tax_id, verification, record, checked_at}`. `verification` uses the counterparty words:
@@ -9834,11 +9556,14 @@ person starts their space, every route below except POST `/space` answers 404
   lifecycle spaces and account deletion. Each client shows its own localized
   title for an unnamed Business. Concurrent calls create one space. A name is 1 to 80
   characters after trimming, else 422.
-  `country` is `DO`, `US` or `CA`, default `DO`, else 422. It is set once: a
-  later call with another country returns the existing space unchanged. The
+  `country` is one of the countries the server offers (`countries` on GET
+  `/business/spaces`), default `DO`, else 422: `DO` alone while
+  `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is off (the default), and `DO`,
+  `US` or `CA` while it is on. It is set once: a later call with another
+  offered country returns the existing space unchanged. The
   space's `currency` follows its country (`DOP`, `USD`, `CAD`).
 - POST `/api/v1/business/spaces` explicitly creates an additional empty Business.
-  Required JSON is `{name, country}`; country is `DO`, `US` or `CA` and name uses
+  Required JSON is `{name, country}`; country is one the server offers, by the rule above, and name uses
   the existing trimmed 1–80 character rule. `Idempotency-Key` is required, 1–200
   nonblank characters. The actor must have an existing open legacy default slot,
   otherwise `409 business_default_required`. Slot existence does not expose its
@@ -10031,7 +9756,14 @@ person starts their space, every route below except POST `/space` answers 404
     through a live grant, their own first: `{spaces: [{space_id, name,
     logo_url, grant_id, role: owner|accountant, capabilities, business_role,
     permissions, access_seen}], closed_spaces, invitations_available,
-    can_start_business, notifications_available}`; names come from the spaces.
+    can_start_business, notifications_available, countries}`; names come from the spaces.
+    `countries` lists the countries a new Business can be started in:
+    `["DO"]` while `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is
+    off (the default), `["DO", "US", "CA"]` while it is on. The web builds its
+    country choice from this list and keeps none of its own. `POST
+    /business/space` and `POST /business/spaces` refuse a `country` outside
+    the list with 422 `validation_error`, before any lookup. A Business
+    already saved in another country keeps it on every read and save.
     `notifications_available` says whether the person's bell is on; the web
     shows the bell and asks for notices only when it is true. `can_start_business` is
     the server's answer to "may this account start a Business of its own" (the
@@ -10054,23 +9786,14 @@ person starts their space, every route below except POST `/space` answers 404
     (`receipt_upload`, `receipt_review`, `receipt_confirm`) naming the grant
     and its issuer.
   - The chosen grant binds every Business route, including the draft, note,
-    export, chat and legacy receipt routes: a record (receipt, draft, source,
+    export and legacy receipt routes: a record (receipt, draft, source,
     export anchor) of any other Business is 404 `business_record_not_found`
     under it, whatever other grants the caller holds, and with no header the
     own Business is the only one in scope. Notes (`/business/captures`) and
     exports (`/business/exports`) run in the chosen Business under the
-    grantee's permissions. Business chat requires the current Owner role. A stored conversation belongs to its space's creator
-    (`conversations_owner_space_fkey`). A caller with a non-Owner grant receives
-    403 `business_permission_denied` for Business chat: `POST`
-    and `GET /conversations` with `surface=business`, and on a Business
-    conversation `PATCH` and `DELETE /conversations/{id}`, `GET
-    /conversations/{id}/messages`. Retired chat, action and run endpoints
-    are not restored by a grant. Personal conversation access refuses with
-    404 regardless of the selected Business. The web client sends
-    `X-Business-Grant` only on `/business` calls and on `/conversations`
-    with `surface=business`, never on Personal chat. A
-    non-Owner member's `GET /business/workspace` reports
-    `chat_available: false`. With no header and no own Business nothing is
+    grantee's permissions. Stored conversations retain their original ownership
+    (`conversations_owner_space_fkey`). The retired conversation routes return
+    404 for every grant. With no header and no own Business nothing is
     in scope: the Business routes answer 404 `business_space_missing`, record
     ids included. `GET /business/spaces` reports effective capabilities:
     `approve` appears on Dueño and Admin grants. Creating or stopping a receiving
@@ -10431,7 +10154,7 @@ accept path recorded.
   [month-close contract](contracts/business-month-close.md).
 - Receiving channel availability is owned by the server. GET
   `/api/v1/business/workspace` includes required
-  `receiving_channels: {email: {available: boolean}, whatsapp: {available: boolean}}`.
+  `receiving_channels: {email: {available: boolean}, whatsapp: {available: boolean, linked: boolean, last4: string | null}}`.
   Each channel has one predicate shared by this response and its API dependency.
   Email requires current capture and receiving readiness, a runtime with its
   receiving adapter, and a configured domain. It does not require an existing
@@ -10439,6 +10162,10 @@ accept path recorded.
   Business (live `prepare`, tax ID and automatic reading). Link status, link codes and consent always use
   the authenticated person's identity, including after a Business transfer.
   A missing address or linked number is setup state, not channel availability.
+  `whatsapp.linked` and `whatsapp.last4` state the authenticated person's own
+  linked number, from the same read as GET `/api/v1/whatsapp/link`. The number
+  belongs to the person, not to a Business. While `whatsapp.available` is false
+  they are `false` and `null`.
   The Business web context treats unknown or false as unavailable for channel
   offers, preferences, sender management, email reads and new intake requests.
   It asks for no email route before the workspace answer arrives or while
@@ -10978,7 +10705,9 @@ accept path recorded.
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
   `document_entered_by_owner`. A receipt
-  whose last read was cut off is 422 `document_answer_cut_off`: nothing is queued and its `error_code` stays. It queues preparation as an
+  whose last read ended on a code no other read follows (`NEVER_READ_AGAIN` in
+  `failures.py`: a file that cannot be read, a cut-off answer, or a stored copy
+  that is gone) is 422 with that code: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the
@@ -11277,17 +11006,26 @@ accept path recorded.
   fiscal totals. Currency eligibility for a DGII line does not remove foreign
   purchases from their own currency's coverage.
 
+  A purchase adds up when it has Servicios or Bienes and the two, a blank one
+  as zero, are its `net_amount`. The 606 export makes the same check
+  (`billed_is_net` in `dgii_validation.py`). In a purchase that adds up, a
+  blank side is a known zero: it adds no money and no `unknown_count`, and
+  stays out of `populated_count`. In a purchase that does not add up, each
+  side increments `unknown_count`, so neither total is complete. A typed side
+  still adds its amount to `known_amount_minor`; a blank one adds nothing.
+  ITBIS does not take this rule.
+
   `known_amount_minor` is the exact signed sum of known effects, with decimal
-  `known_amount` for display. Missing values, unknown currency/family, or unknown
-  effects increment `unknown_count`; unsupported effects increment
-  `unsupported_count`. Fiscal amounts with only redundant fractional zeroes
+  `known_amount` for display. Missing ITBIS, the sides of a purchase that does
+  not add up, unknown currency/family, or unknown effects increment
+  `unknown_count`; unsupported effects increment `unsupported_count`. Fiscal amounts with only redundant fractional zeroes
   are normalized exactly to the currency's precision and counted. A populated
   fiscal amount that the exact minor-unit parser cannot represent, including
   real extra precision such as DOP `1.234`, contributes no money and increments
   `unsupported_count` without failing the query or changing other records.
   It is never rounded. `complete` requires both counts to be zero, otherwise
-  final `amount_minor` and `amount` are null. A zero known subtotal with no
-  populated values is not a complete zero amount. Coverage counts field presence
+  final `amount_minor` and `amount` are null. A goods or services total
+  is a complete zero only when every purchase it covers adds up. Coverage counts field presence
   even when an effect cannot be included safely. A validated linked credit is
   negative, using the existing document adjustment effect; an unresolved credit
   leaves the sum incomplete. Unknown currency is null and has no display amount.
@@ -11605,7 +11343,47 @@ accept path recorded.
   broken-link button sends the restore command for that source. Unlinking it
   again gives the row a new deadline. Historial records “Archivo quitado”.
 
-- GET `/api/v1/business/search?q&limit&kind&cursor` returns
+- GET `/api/v1/business/search?q` returns `{groups: SearchGroup[]}` from the
+  Business search index (`public.business_search_index`, `docs/DATA_MODEL.md`).
+  `q` is 1 to 512 characters. `business_search.parse` decides what `q` means
+  (its words, its digits and its amount), and the SQL fold
+  `argus_private.business_search_fold` decides what matches. A word under three
+  letters matches nothing. Search covers only the Business in the request, by
+  the same access check as every Business read.
+  - A group is `{kind, total, rows}`, one for each kind with a match, in this
+    order: `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries`,
+    `email_senders`. `total` counts every match of the kind. `rows` holds the
+    first 5, newest first by date, then by arrival. A document whose record
+    (expense or venta) is also a match is left out, because the record opens it.
+    The web names each group and badge (`documents` is «Documentos»).
+  - Email deliveries are found only while email receiving is on, and only those
+    the member may read (a member who manages reads all of them; anyone else
+    reads only the mail sent from their own account address). Sender rules are
+    found only by a member who holds `manage`.
+  - A row is `{id, kind, title, label, amount, currency, date, received_at,
+    dgii_606, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
+    `amount` (a decimal string, a record's always positive), `currency`, `date`
+    (the day it happened), `received_at` (documents and email deliveries) and
+    the ids that open it. The rest is read at answer time for the rows shown
+    only, from each fact's owner: `title` through `record_title` for an expense,
+    a venta or a document (an expense no draft recorded takes the note it was
+    entered with), the stored name for an account, an email (its subject) and a
+    sender rule; `label` is the Bandeja label of a document, as the Bandeja
+    shows it now, so a label that moves with the clock (a read in progress)
+    moves here too; `dgii_606` is the value the Registros row of the approved
+    record carries (an expense, a venta, or a document's `expense_id`), null for
+    anything else. The number of reads never grows with the number of matches.
+  - `note_snippet` is null unless the words matched the record's current note
+    (`resolution.current_note`). Then it is `{text, highlights: [{start,
+    end}]}`: `text` is the whole note as written (500 characters at most) and
+    each highlight gives character offsets into it (Unicode code points, `end`
+    exclusive), so an accent, a ñ or a decomposed letter never moves an offset.
+    The words a person typed to start a document are never searched.
+  - There are no cursors and no paging. A Business without the Postgres record
+    store has no index and answers `{groups: []}`.
+- GET `/api/v1/business/search?q&limit&kind&cursor`, asked with `limit`, `kind`
+  or `cursor`, still answers with the lists the web reads until it moves to
+  groups (#2744). It returns
   `{expenses: ExpenseHit[], ventas: ExpenseHit[], receipts: ReceiptHit[],
   accounts: BusinessAccount[], email_deliveries: EmailDeliveryHit[],
   email_senders: EmailSenderHit[], next_cursors}`. `ExpenseHit` is a

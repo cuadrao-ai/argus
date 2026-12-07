@@ -117,6 +117,12 @@ def settlement_on(monkeypatch):
 
 
 @pytest.fixture
+def extra_countries_on(monkeypatch):
+    """Every registry country offered, for a flow that starts a Business outside the Dominican Republic."""
+    monkeypatch.setenv("CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED", "true")
+
+
+@pytest.fixture
 def typed_notes_on(monkeypatch):
     """Nota escrita on, for a flow that creates a draft by typing it."""
     monkeypatch.setenv("CUADRAO_BUSINESS_TYPED_NOTES_ENABLED", "true")

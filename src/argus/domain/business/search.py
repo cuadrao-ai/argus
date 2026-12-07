@@ -20,6 +20,7 @@ SearchKind = Literal[
     "expenses", "ventas", "receipts", "accounts", "email_deliveries", "email_senders"
 ]
 KINDS: tuple[SearchKind, ...] = get_args(SearchKind)
+MAX_QUERY_LENGTH = 512
 # Characters a bare amount may carry besides its digits when no marker names its currency.
 _BARE_AMOUNT = frozenset("0123456789.,$ ")
 
@@ -30,10 +31,25 @@ class SearchQuery:
     digits: str
     amount: Decimal | None
     currency: str | None
+    #: The query as typed, and the pieces of it a text must contain. Neither
+    #: is folded: they are for a reader that folds text itself.
+    raw: str = ""
+    terms: tuple[str, ...] = ()
 
 
 def digits(value: str) -> str:
     return "".join(character for character in value if character in "0123456789")
+
+
+def terms(q: str, text: str) -> tuple[str, ...]:
+    """The pieces a text must contain to match ``q``, as typed: all of it when
+    the query has punctuation, which is read literally, and otherwise each of
+    its words. ``text`` is the query as the parser reads it, which decides: an
+    accent typed as its own character is no punctuation."""
+
+    if any(not c.isalnum() and not c.isspace() for c in text):
+        return (q,)
+    return tuple(q.split())
 
 
 def parse(q: str) -> SearchQuery:
@@ -49,7 +65,8 @@ def parse(q: str) -> SearchQuery:
         if read.amount is not None and "direction" not in read.uncertain and bare
         else None
     )
-    return SearchQuery(financial_search.query_text(q), digits(q), amount, read.currency)
+    text = financial_search.query_text(q)
+    return SearchQuery(text, digits(q), amount, read.currency, q, terms(q, text))
 
 
 def exact(

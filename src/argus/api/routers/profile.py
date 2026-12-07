@@ -38,6 +38,7 @@ from argus.api.schemas import (
     User,
     UserResponse,
 )
+from argus.api.whatsapp import whatsapp_settings_available
 from argus.domain.apple_sign_in.identity import LinkedAppleIdentity, linked_apple_identity
 from argus.domain.postgres_history_reader import history_reader_for_database_url
 from argus.domain.profile_images import (
@@ -70,6 +71,7 @@ def _user_response(
         capabilities=context.capabilities,
         public_account_access_enabled=public_account_access_enabled(),
         dismissed_guide_cards=guides,
+        whatsapp_settings=whatsapp_settings_available(user.id),
     )
 
 

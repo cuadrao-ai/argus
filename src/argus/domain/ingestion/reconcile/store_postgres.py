@@ -157,10 +157,10 @@ class _PostgresTx:
         ]
 
     def receipt_events(
-        self, states: tuple[str, ...], connection_id: str
+        self, states: tuple[str, ...], connection_ids: Sequence[str]
     ) -> list[ImportEvent]:
-        """The events in ``states`` one document observes, and the events they
-        may repeat: all a receipt's review reads."""
+        """The events in ``states`` these documents observe, and the events
+        they may repeat: all their reviews read."""
 
         return [
             _event(r)
@@ -171,7 +171,7 @@ class _PostgresTx:
                     and exists (
                         select 1 from public.financial_import_observations o
                         where o.user_id = e.user_id and o.event_id = e.id
-                        and o.connection_id = %s::uuid
+                        and o.connection_id = any(%s::uuid[])
                     )
                 )
                 select {_EVENT} from public.financial_import_events
@@ -185,7 +185,7 @@ class _PostgresTx:
                     self._user,
                     list(states),
                     *self._scope_params,
-                    connection_id,
+                    list(connection_ids),
                     self._user,
                     list(states),
                     *self._scope_params,

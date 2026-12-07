@@ -1610,7 +1610,12 @@ class DocumentsService:
     def _adopt_locked(
         self, db: Connection, row: HeldFile, grant: GrantedSpace
     ) -> tuple[DocumentOutcome, DocumentDraft]:
-        from argus.domain.business.transactions import lock_owner
+        from argus.domain.business.authority import ActionError
+        from argus.domain.business.transactions import (
+            lock_owner,
+            record_whatsapp_upload,
+            whatsapp_uploader,
+        )
         from argus.domain.ingestion.documents.objects import source_path
         from argus.domain.ingestion.documents.store_postgres import lock_sources
 
@@ -1639,6 +1644,12 @@ class DocumentsService:
                     self._settle_held_charge(db, connection, draft, grant.space_id, now)
                 destination = self.for_sender(user, scope)
                 result = destination._receive_held(grant, draft, source, rebuilt, batch)
+                if not result.replayed:
+                    try:
+                        sender = whatsapp_uploader(db, user, grant.space_id)
+                    except ActionError:
+                        raise DocumentServiceError("business_permission_denied") from None
+                    record_whatsapp_upload(db, sender, result.connection_id)
                 # Older captures can share one Personal connection. The assignment
                 # lock settles all its original messages with the same single read.
                 siblings = db.execute(

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, beforeEach, mock, test } from "bun:test";
+import { afterAll, beforeAll, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 
@@ -17,8 +17,6 @@ mock.module("@/components/business-app/receipt-pdf-renderer", () => ({
   }),
 }));
 
-// Each test counts its own downloads, so none starts with a preview an earlier one kept.
-beforeEach(async () => (await import("@/lib/receipt-preview-cache")).clearReceiptPreviews());
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost", settings: { disableIframePageLoading: true } });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -88,7 +86,7 @@ test("an image source keeps the existing image and viewer controls", async () =>
   const env = await setup("image/png");
   try {
     assert.equal(env.host.querySelectorAll("iframe").length, 0);
-    assert.ok(env.host.querySelector('img[alt="Recibo original"]'));
+    assert.ok(env.host.querySelector('img[alt="Documento original"]'));
     assert.equal(env.host.querySelectorAll('[data-testid="receipt-viewer-toolbar"]').length, 1);
     assert.ok(env.button("Girar a la derecha"));
     assert.ok(env.button("Página siguiente") === null);

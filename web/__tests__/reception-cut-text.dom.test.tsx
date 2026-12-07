@@ -34,14 +34,14 @@ test("text that fits takes no focus and no tooltip", async () => {
 
 test("cut-off text takes keyboard focus and shows the full text on it", async () => {
   SIDE.width = 240; SIDE.height = 20;
-  const page = await line("Este tipo de archivo no se puede guardar como recibo");
+  const page = await line("Este tipo de archivo no se puede guardar como documento");
   assert.equal(page.node().getAttribute("tabindex"), "0");
   const matches = HTMLElement.prototype.matches;
   HTMLElement.prototype.matches = function (selector: string) { return selector === ":focus-visible" ? true : matches.call(this, selector); };
   await page.act(async () => { page.node().focus(); });
   await wait(page.act);
   HTMLElement.prototype.matches = matches;
-  assert.equal(tip()?.textContent, "Este tipo de archivo no se puede guardar como recibo");
+  assert.equal(tip()?.textContent, "Este tipo de archivo no se puede guardar como documento");
   await page.act(async () => { page.node().blur(); });
   assert.ok(tip() === null);
   await page.close();

@@ -68,6 +68,7 @@ from argus.api.business_schemas import (
     BusinessNamingState,
     BusinessOverview,
     BusinessSearch,
+    BusinessSearchGroups,
     BusinessSpaceInfo,
     BusinessSpaces,
     BusinessWorkspace,
@@ -90,6 +91,7 @@ from argus.api.business_schemas import (
     StartBusinessSpace,
     UpdatePage,
 )
+from argus.api.business_search_groups import search_groups
 from argus.api.business_spaces import (
     business_access,
     business_spaces,
@@ -131,7 +133,7 @@ from argus.api.routers.business_notifications import (
 from argus.api.routers.business_search import router as business_search_router
 from argus.api.routers.business_setup import router as business_setup_router
 from argus.api.schemas import User
-from argus.api.whatsapp import whatsapp_receiving_available
+from argus.api.whatsapp import whatsapp_receiving_channel
 from argus.domain.business.access import (
     AccessList,
     AccessStore,
@@ -144,14 +146,14 @@ from argus.domain.business.config import (
     business_settlement_enabled,
     business_typed_notes_enabled,
 )
-from argus.domain.business.country import DEFAULT_COUNTRY
+from argus.domain.business.country import DEFAULT_COUNTRY, offered_countries
 from argus.domain.business.document_type import parse_document_type
 from argus.domain.business.lifecycle import REOPEN_WINDOW
 from argus.domain.business.notifications.config import notifications_available
 from argus.domain.business.receipt_consent import RECEIPT_READING_PERMISSION
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
 from argus.domain.business.scope import BusinessScope
-from argus.domain.business.search import SearchKind
+from argus.domain.business.search import MAX_QUERY_LENGTH, SearchKind
 from argus.domain.business.service import BusinessError
 from argus.domain.business.space_name import GivenName, default_space_name
 from argus.domain.business.spaces import Space
@@ -388,6 +390,7 @@ def list_spaces(
         "invitations_available": invitations_available(),
         "can_start_business": standing_account(request),
         "notifications_available": notifications_available(),
+        "countries": list(offered_countries()),
     }
 
 
@@ -860,9 +863,7 @@ def get_workspace(
         "typed_notes_available": business_typed_notes_enabled(),
         "receiving_channels": {
             "email": {"available": email_receiving_available()},
-            "whatsapp": {
-                "available": whatsapp_receiving_available(context.scope.acting_person_id, space_id),
-            },
+            "whatsapp": whatsapp_receiving_channel(context.scope.acting_person_id, space_id),
         },
         "logo_url": picture_urls("business", [space_id])[space_id],
         "receipt_reading": (
@@ -1335,17 +1336,22 @@ def record_expense(
         raise _problem(request, error) from None
 
 
-@router.get("/search", response_model=BusinessSearch)
+@router.get("/search", response_model=BusinessSearchGroups | BusinessSearch)
 def search(
     request: Request,
-    q: Annotated[str, Query(min_length=1, max_length=512)],
-    limit: Annotated[int, Query(ge=1, le=20)] = 5,
+    q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_LENGTH)],
+    limit: Annotated[int | None, Query(ge=1, le=20)] = None,
     kind: SearchKind | None = None,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     context: BusinessContext = Depends(require_business),  # noqa: B008
 ) -> dict[str, Any]:
     try:
-        return business_search.search(context, q, kind=kind, limit=limit, cursor=cursor)
+        # The web asks with ``limit`` for the lists until it reads groups (#2744).
+        if limit is None and kind is None and cursor is None:
+            return search_groups(context, q)
+        return business_search.search(
+            context, q, kind=kind, limit=limit or 5, cursor=cursor
+        )
     except (InvalidCursor, StaleCursor) as error:
         stale = isinstance(error, StaleCursor)
         raise problem(

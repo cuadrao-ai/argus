@@ -134,7 +134,7 @@ describe("the Bandeja views", () => {
     assert.equal(tab("listos")?.getAttribute("aria-selected"), "true");
     const empty = reception.querySelector(receptionEvidence.empty);
     assert.equal(empty?.getAttribute("data-empty-kind"), "done");
-    assert.equal(empty?.querySelector("h3")?.textContent, "No hay recibos listos");
+    assert.equal(empty?.querySelector("h3")?.textContent, "No hay documentos listos");
     assert.equal(reception.querySelectorAll(receptionEvidence.row).length, 0);
     assert.doesNotMatch(empty?.textContent ?? "", /Ver todo/, "the tabs and Todas las fechas already lead back");
     await page.act(async () => tab("all")!.click());
@@ -175,7 +175,7 @@ describe("the Bandeja views", () => {
     await page.choose("listos");
     const empty = page.host.querySelector('[data-testid="reception-empty"]');
     assert.equal(empty?.getAttribute("data-empty-kind"), "done");
-    assert.equal(empty?.querySelector("h3")?.textContent, "No hay recibos listos");
+    assert.equal(empty?.querySelector("h3")?.textContent, "No hay documentos listos");
     assert.doesNotMatch(empty?.textContent ?? "", /Ver todo/);
     await page.choose("all");
     assert.ok(page.names().includes("Papelería Central"));
@@ -433,7 +433,7 @@ describe("emails in the Bandeja", () => {
     for (const subject of ["Boletín semanal", "Factura Farmacia Carol"]) {
       const row = emailRow(page, subject)!;
       assert.equal(rowState(row), "Necesita atención");
-      assert.doesNotMatch(row.textContent ?? "", /Este tipo de archivo no se puede guardar como recibo|Esta dirección no está activa/, "why it brought nothing waits in the record");
+      assert.doesNotMatch(row.textContent ?? "", /Este tipo de archivo no se puede guardar como documento|Esta dirección no está activa/, "why it brought nothing waits in the record");
     }
   });
 

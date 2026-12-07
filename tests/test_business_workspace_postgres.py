@@ -240,6 +240,33 @@ def test_legacy_rename_and_fiscal_writer_bump_profile_revision(pool, users):
         )
 
 
+def test_rename_and_profile_save_land_the_name_and_move_the_revision_once(pool, users):
+    store = PostgresSpaceStore(pool)
+    actor = users["owner"]
+    space, _ = store.create(actor, "Original")
+    renamed = store.rename(actor, "Renamed", space.id)
+    assert (renamed.id, renamed.name, renamed.country) == (space.id, "Renamed", space.country)
+    assert store.read_workspace(actor, space.id).revision == 1
+    saved = store.save_workspace(
+        actor,
+        space.id,
+        SaveWorkspace(
+            expected_revision=1, name="  Saved  ", details={"address": "Calle Sol"}
+        ),
+        "name-and-details",
+    )
+    assert (saved.name, saved.details.address, saved.revision) == ("Saved", "Calle Sol", 2)
+    store.rename(actor, "Saved", space.id)
+    unchanged = store.save_workspace(
+        actor, space.id, SaveWorkspace(expected_revision=2, name="Saved"), "same-name"
+    )
+    assert (unchanged.name, unchanged.details.address, unchanged.revision) == (
+        "Saved",
+        "Calle Sol",
+        2,
+    )
+
+
 def test_default_required_and_client_roles_cannot_read_private_receipts(pool, users):
     store = PostgresSpaceStore(pool)
     with pytest.raises(WorkspaceError, match="business_default_required"):
@@ -446,7 +473,9 @@ def test_actual_local_storage_reads_and_paginates_exact_identity_prefix(pool, us
 @pytest.mark.skipif(
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="Local Auth required"
 )
-def test_same_creator_additional_business_starts_empty_on_existing_api(web):
+def test_same_creator_additional_business_starts_empty_on_existing_api(
+    web, extra_countries_on
+):
     from tests.business.test_business_api import RECEIPT
     from tests.test_business_scope_switch_routes_postgres import _upload
 

@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import i18next from "i18next";
-import { I18nextProvider } from "react-i18next";
 import { reviewPurchase, reviewSalePayment } from "@/lib/business-dgii";
 import { dgiiOptionLabel } from "@/components/business-app/receipt-fact-presentation";
-import BusinessFiscalProfile from "@/components/business-app/BusinessFiscalProfile";
 import type { BusinessDossier } from "@/lib/business-dossier";
 import spanish from "@/public/locales/es-419/common.json";
 import english from "@/public/locales/en/common.json";
-import { field, fullForm, mountEditor, registerDom } from "./fixtures/fiscal-editor";
+import { field, fullForm, mountEditor } from "./fixtures/fiscal-editor";
 
 test("the form holds the rest of the 606: the facts with their own row are not fields here, and it sends them unchanged", async () => {
   const view = await mountEditor();
@@ -201,107 +197,6 @@ test("a sale's payment pick sends the form alone: no amount and no declaration",
   } finally { globalThis.fetch = original; }
 });
 
-test("an absent Business RNC shows No aplica and a read-only accountant cannot edit it", async () => {
-  const release = registerDom();
-  globalThis.fetch = async () => Response.json({ name: "Taller Norte", tax_id: null, can_edit: false });
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  try {
-    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessFiscalProfile /></I18nextProvider>));
-    assert.match(host.textContent ?? "", /Taller Norte/);
-    assert.match(host.textContent ?? "", /No aplica/);
-    assert.equal(host.querySelectorAll("input, button, select").length, 0);
-  } finally { await act(async () => root.unmount()); host.remove(); await release(); }
-});
-
-test("a read-only member reads an unnamed Business by the name every screen gives it", async () => {
-  const release = registerDom();
-  globalThis.fetch = async () => Response.json({ name: null, tax_id: null, can_edit: false });
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  try {
-    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessFiscalProfile /></I18nextProvider>));
-    assert.match(host.textContent ?? "", /^Mi negocio · /);
-  } finally { await act(async () => root.unmount()); host.remove(); await release(); }
-});
-
-test("the owner can save an eleven-digit filer cedula without losing leading zeros", async () => {
-  const release = registerDom();
-  const writes: unknown[] = [];
-  globalThis.fetch = async (_url, init) => {
-    if (!init?.body) return Response.json({ name: null, tax_id: null, can_edit: true });
-    writes.push(JSON.parse(String(init.body)));
-    return Response.json({ name: "Taller Norte", tax_id: { type: "cedula", value: "00100000001" }, can_edit: true });
-  };
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  try {
-    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessFiscalProfile /></I18nextProvider>));
-    const name = host.querySelector<HTMLInputElement>('input[name="business-name"]');
-    const kind = host.querySelector<HTMLSelectElement>('select[name="tax-id-type"]');
-    const value = host.querySelector<HTMLInputElement>('input[name="tax-id-value"]');
-    const button = host.querySelector("button");
-    assert.ok(name && kind && value && button);
-    assert.equal(value.maxLength, 13);
-    assert.equal(name.value, "", "an unnamed Business starts with an empty name field");
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      assert.ok(setter);
-      setter.call(name, "Taller Norte");
-      name.dispatchEvent(new Event("input", { bubbles: true }));
-      kind.value = "cedula";
-      kind.dispatchEvent(new Event("change", { bubbles: true }));
-      setter.call(value, "001-0000000-1");
-      value.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    assert.equal(button.disabled, false);
-    await act(async () => button.click());
-    assert.deepEqual(writes, [{
-      name: "Taller Norte",
-      previous_name: null,
-      tax_id: { type: "cedula", value: "001-0000000-1" },
-      previous_tax_id: null,
-    }]);
-    assert.equal(value.value, "00100000001", "the saved number keeps its leading zeros");
-    assert.equal(kind.value, "cedula");
-  } finally { await act(async () => root.unmount()); host.remove(); await release(); }
-});
-
-test("an unnamed Business opens the Negocio card with nothing to save", async () => {
-  const release = registerDom();
-  globalThis.fetch = async () => Response.json({ name: null, tax_id: null, can_edit: true });
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  const dirty: boolean[] = [];
-  try {
-    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessFiscalProfile onDirtyChange={(value) => dirty.push(value)} /></I18nextProvider>));
-    const name = host.querySelector<HTMLInputElement>('input[name="business-name"]');
-    const save = host.querySelector<HTMLButtonElement>('button[type="submit"]');
-    assert.ok(name && save);
-    assert.equal(name.value, "");
-    assert.equal(dirty.at(-1), false, "an untouched form has no changes to discard");
-    assert.equal(save.disabled, true, "an untouched form has nothing to save");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Taller Norte");
-      name.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    assert.equal(dirty.at(-1), true);
-    assert.equal(save.disabled, false);
-  } finally { await act(async () => root.unmount()); host.remove(); await release(); }
-});
-
-test("the Negocio card fills the name field with a real name as saved", async () => {
-  const release = registerDom();
-  globalThis.fetch = async () => Response.json({ name: "My business supplies", tax_id: null, can_edit: true });
-  const i18n = i18next.createInstance(); await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
-  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  try {
-    await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessFiscalProfile /></I18nextProvider>));
-    assert.equal(host.querySelector<HTMLInputElement>('input[name="business-name"]')?.value, "My business supplies");
-  } finally { await act(async () => root.unmount()); host.remove(); await release(); }
-});
-
-
 test("the 606 editor names its rows as the board does, in both languages", async () => {
   const view = await mountEditor({ fields: fullForm });
   try {
@@ -393,35 +288,5 @@ for (const form of ["606", "607"] as const) {
       assert.equal(view.writes.length, 1, "the row has one save");
       assert.equal(latest.input.dgii.declaration[name], codes[1]);
     } finally { await view.dispose(); }
-  });
-}
-
-for (const [moved, es, en] of [
-  [0, null, null],
-  [1, "1 borrador pasó a Ventas: lo emitió tu negocio", "1 draft moved to Sales: your business issued it"],
-  [2, "2 borradores pasaron a Ventas: los emitió tu negocio", "2 drafts moved to Sales: your business issued them"],
-] as const) {
-  test(`saving the Business RNC says the server moved ${moved} drafts to Ventas`, async () => {
-    for (const [lng, translation, words] of [["es-419", spanish, es], ["en", english, en]] as const) {
-      const release = registerDom();
-      globalThis.fetch = async (_url, init) => init?.body
-        ? Response.json({ name: "Taller Norte", tax_id: { type: "rnc", value: "199990013" }, legal_name: null, can_edit: true, retyped_drafts: moved })
-        : Response.json({ name: "Taller Norte", tax_id: null, legal_name: null, can_edit: true });
-      const i18n = i18next.createInstance(); await i18n.init({ lng, resources: { [lng]: { translation } } });
-      const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-      try {
-        await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessFiscalProfile /></I18nextProvider>));
-        const value = host.querySelector<HTMLInputElement>('input[name="tax-id-value"]');
-        assert.ok(value);
-        await act(async () => {
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(value, "199990013");
-          value.dispatchEvent(new Event("input", { bubbles: true }));
-        });
-        await act(async () => host.querySelector("button")?.click());
-        const status = host.querySelector('[role="status"]');
-        assert.match(status?.textContent ?? "", lng === "en" ? /^Details saved\./ : /^Datos guardados\./);
-        assert.equal(host.querySelector('[data-testid="profile-drafts-retyped"]')?.textContent?.trim() ?? null, words);
-      } finally { await act(async () => root.unmount()); host.remove(); await release(); }
-    }
   });
 }

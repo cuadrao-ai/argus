@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -18,11 +19,13 @@ from argus.domain.business.authority import (
     authorize,
     proven,
 )
-from argus.domain.business.contracts.authority import Capability
+from argus.domain.business.contracts.activity import UploadChannel
+from argus.domain.business.contracts.authority import Capability, TrustedActor
 from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions_legacy import LegacyImportTransaction
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
 from argus.domain.owner_scope import OwnerScope
+from argus.domain.request_reads import writing
 
 
 @dataclass
@@ -89,7 +92,10 @@ def transaction(
     between. Only an end time can pass meanwhile: a grant with one is proved
     again before the commit."""
 
-    with authority.pool.connection() as connection, connection.transaction():
+    if _shared.get() is not None:
+        # It would wait for the lock its own request shares, forever.
+        raise RuntimeError("a Business write inside shared_reading")
+    with writing(), authority.pool.connection() as connection, connection.transaction():
         lock_owner(connection, context.owner_id)
         live = authorize(connection, context.actor, context.grant_id)
         if live.context.owner_id != context.owner_id:
@@ -106,6 +112,19 @@ def transaction(
             authorize(connection, context.actor, context.grant_id).require(capability)
 
 
+def trusted(context: ActionContext) -> Authorization | None:
+    """The proof a ``reading`` of ``context`` trusts without proving it again:
+    the one this request already made, unless its grant has an end time."""
+
+    live = proven(context.actor, context.grant_id)
+    if live is None or live.expires:
+        return None
+    if live.context.owner_id != context.owner_id:
+        raise ActionError("not_found", "business_record_not_found")
+    live.require("read")
+    return live
+
+
 @contextmanager
 def reading(
     authority: BusinessAuthority, context: ActionContext
@@ -113,16 +132,18 @@ def reading(
     """A read. In a request that already proved the caller's authority it
     trusts that proof, as the request's answer already does, shares the
     owner lock with other reads, and the database refuses any write in it.
-    Elsewhere, and for a grant with an end time, it is a ``transaction``."""
+    Elsewhere, and for a grant with an end time, it is a ``transaction``.
+    Inside ``shared_reading`` of the same Business it is that transaction."""
 
-    live = proven(context.actor, context.grant_id)
-    if live is None or live.expires:
+    shared = _shared.get()
+    if shared is not None and _same_business(shared.context, context):
+        yield shared
+        return
+    live = trusted(context)
+    if live is None:
         with transaction(authority, context) as tx:
             yield tx
         return
-    if live.context.owner_id != context.owner_id:
-        raise ActionError("not_found", "business_record_not_found")
-    live.require("read")
     with authority.pool.connection() as connection, connection.transaction():
         lock_owner(connection, context.owner_id, read_only=True)
         yield ActionTransaction(
@@ -131,6 +152,43 @@ def reading(
             _PostgresTx(connection, context.owner_id, context.scope),
             read_only=True,
         )
+
+
+def _same_business(held: ActionContext, asked: ActionContext) -> bool:
+    """The same person through the same grant; the actor names the Business."""
+
+    return (held.actor, held.grant_id) == (asked.actor, asked.grant_id)
+
+
+#: The read transaction this request's thread holds open in ``shared_reading``.
+_shared: ContextVar[ActionTransaction | None] = ContextVar(
+    "business_shared_reading", default=None
+)
+
+
+@contextmanager
+def shared_reading(
+    authority: BusinessAuthority, context: ActionContext
+) -> Iterator[ActionTransaction]:
+    """One ``reading`` that every ``reading`` of the same Business inside it
+    joins: one transaction, one owner lock, one commit. Nothing inside may
+    borrow another connection from the pool, or start a ``transaction``."""
+
+    with reading(authority, context) as tx:
+        token = _shared.set(tx)
+        try:
+            yield tx
+        finally:
+            _shared.reset(token)
+
+
+def one_read(store: object) -> AbstractContextManager[ActionTransaction | None]:
+    """``shared_reading`` of the Business an import store is bound to. The
+    in-memory app has no transaction to share."""
+
+    if isinstance(store, GrantImportStore):
+        return shared_reading(store.authority, store.context)
+    return nullcontext()
 
 
 LegacyAction = Literal["receipt_upload", "receipt_review", "receipt_confirm"]
@@ -188,12 +246,16 @@ def record_legacy_action(
     action: LegacyAction,
     subjects: list[str],
     request_key: str | None = None,
+    channel: UploadChannel | None = None,
 ) -> None:
     """One ledger row for a write on the legacy receipt surface: who, through
     which grant, issued by whom, what. The key names the request too, so a
-    replay repeats its row and a second write on the same record gets its own."""
+    replay repeats its row and a second write on the same record gets its own.
+    ``channel``: how the receipt came in, when not through the web."""
 
     command = {"action": action, "subjects": subjects}
+    if channel is not None:
+        command["channel"] = channel
     digest = hashlib.sha256(
         ",".join(subjects).encode() + b"\n" + (request_key or "").encode()
     ).hexdigest()
@@ -210,4 +272,34 @@ def record_legacy_action(
             Jsonb(command),
             Jsonb({"outcome": "applied"}),
         ),
+    )
+
+
+def whatsapp_uploader(connection: Connection, person_id: str, space_id: str) -> Authorization:
+    """The linked member a WhatsApp receipt is saved for, held to the rule a
+    web upload runs under. The proof locks their grant until the transaction
+    ends, so the row written with it names a member who still may upload."""
+
+    live = authorize(
+        connection,
+        TrustedActor(actor_id=person_id, actor_kind="member", space_id=space_id),
+    )
+    live.require("prepare")
+    return live
+
+
+def record_whatsapp_upload(
+    connection: Connection, live: Authorization, receipt_id: str
+) -> None:
+    """The ledger row of a receipt WhatsApp brought into a Business, written in
+    the transaction that publishes it there. The key names the receipt and
+    never a delivery, so the receipt keeps one row."""
+
+    record_legacy_action(
+        connection,
+        live,
+        "receipt_upload",
+        [receipt_id],
+        request_key="whatsapp",
+        channel="whatsapp",
     )

@@ -5,169 +5,6 @@ import es419 from "../public/locales/es-419/common.json";
 
 type LocaleTree = Record<string, unknown>;
 
-const dossierCopy = {
-  "command_palette.no_decision_saved": {
-    en: "No decision saved",
-    es419: "Sin decisión guardada",
-  },
-  "command_palette.open_in_conversation": {
-    en: "Open in conversation",
-    es419: "Abrir en la conversación",
-  },
-  "command_palette.decision_note_label": {
-    en: "Decision note: ",
-    es419: "Nota de decisión: ",
-  },
-  "command_palette.retest_current_data": {
-    en: "Retest with current data",
-    es419: "Volver a probar con datos actuales",
-  },
-  "command_palette.show_full_note": {
-    en: "Show full note",
-    es419: "Mostrar nota completa",
-  },
-  "command_palette.show_less_note": {
-    en: "Show less",
-    es419: "Mostrar menos",
-  },
-  "command_palette.decision_note_count_other": {
-    en: "{{count}} / {{max}}",
-    es419: "{{count}} / {{max}}",
-  },
-  "command_palette.asset_rollup.heading": {
-    en: "Your Cuadrao history",
-    es419: "Tu historial de Cuadrao",
-  },
-  "command_palette.asset_rollup.scope_registered": {
-    en: "Across your conversations",
-    es419: "En todas tus conversaciones",
-  },
-  "command_palette.keep_typing_detail": {
-    en: "Search starts with a 2-character ticker or a 3-character word.",
-    es419: "La búsqueda comienza con un ticker de 2 caracteres o una palabra de 3 caracteres.",
-  },
-  "command_palette.dossier_values.cadences.daily": {
-    en: "Daily",
-    es419: "Diaria",
-  },
-  "command_palette.dossier_values.cadences.weekly": {
-    en: "Weekly",
-    es419: "Semanal",
-  },
-  "command_palette.dossier_values.cadences.biweekly": {
-    en: "Biweekly",
-    es419: "Quincenal",
-  },
-  "command_palette.dossier_values.cadences.monthly": {
-    en: "Monthly",
-    es419: "Mensual",
-  },
-  "command_palette.dossier_values.cadences.quarterly": {
-    en: "Quarterly",
-    es419: "Trimestral",
-  },
-  "command_palette.dossier_values.strategy_families.indicator_threshold": {
-    en: "RSI threshold",
-    es419: "Umbral RSI",
-  },
-  "command_palette.dossier_values.strategy_families.signal_strategy": {
-    en: "Moving-average crossover",
-    es419: "Cruce de medias móviles",
-  },
-} as const;
-
-const conversationActivityCopy = {
-  "chat.jump_to_latest": {
-    en: "Jump to latest",
-    es419: "Ir a lo más reciente",
-  },
-  "chat.activity.working": {
-    en: "Working",
-    es419: "En curso",
-  },
-  "chat.activity.queued": {
-    en: "Queued",
-    es419: "En espera",
-  },
-  "chat.activity.checking": {
-    en: "Checking status",
-    es419: "Consultando el estado",
-  },
-  "chat.activity.needs_attention": {
-    en: "Needs attention",
-    es419: "Necesita atención",
-  },
-  "chat.activity.needs_input": {
-    en: "Needs your input",
-    es419: "Necesita tu respuesta",
-  },
-  "chat.activity.new_activity": {
-    en: "New activity",
-    es419: "Actividad nueva",
-  },
-  "chat.activity.manual_unread": {
-    en: "Marked unread",
-    es419: "Marcada como no leída",
-  },
-  "chat.activity.mark_unread": {
-    en: "Mark as unread",
-    es419: "Marcar como no leída",
-  },
-  "chat.activity.mark_read": {
-    en: "Mark as read",
-    es419: "Marcar como leída",
-  },
-  "chat.activity.jump_working": {
-    en: "Jump to latest; Cuadrao is working below",
-    es419: "Ir a lo más reciente; Cuadrao sigue trabajando abajo",
-  },
-  "chat.activity.jump_new": {
-    en: "Jump to new activity",
-    es419: "Ir a la actividad nueva",
-  },
-  "chat.activity.jump_needs_input": {
-    en: "Jump to the latest question",
-    es419: "Ir a la pregunta más reciente",
-  },
-  "chat.activity.jump_needs_attention": {
-    en: "Jump to the latest recovery",
-    es419: "Ir a la recuperación más reciente",
-  },
-  "chat.activity.mark_read_error": {
-    en: "Couldn’t mark this conversation as read. Try again.",
-    es419: "No se pudo marcar esta conversación como leída. Inténtalo de nuevo.",
-  },
-  "chat.activity.mark_unread_error": {
-    en: "Couldn’t mark this conversation as unread. Try again.",
-    es419:
-      "No se pudo marcar esta conversación como no leída. Inténtalo de nuevo.",
-  },
-  "chat.activity.mark_read_success": {
-    en: "Marked as read.",
-    es419: "Marcada como leída.",
-  },
-  "chat.activity.mark_unread_success": {
-    en: "Marked as unread.",
-    es419: "Marcada como no leída.",
-  },
-  "chat.activity.announce_working": {
-    en: "Cuadrao is working on {{title}}.",
-    es419: "Cuadrao está trabajando en {{title}}.",
-  },
-  "chat.activity.announce_needs_attention": {
-    en: "{{title}} needs attention.",
-    es419: "{{title}} necesita atención.",
-  },
-  "chat.activity.announce_needs_input": {
-    en: "{{title}} needs your input.",
-    es419: "{{title}} necesita tu respuesta.",
-  },
-  "chat.activity.announce_new_activity": {
-    en: "{{title}} is ready.",
-    es419: "{{title}} ya está lista.",
-  },
-} as const;
-
 function translationAt(locale: LocaleTree, dottedKey: string): string | undefined {
   let value: unknown = locale;
   for (const segment of dottedKey.split(".")) {
@@ -179,59 +16,6 @@ function translationAt(locale: LocaleTree, dottedKey: string): string | undefine
   return typeof value === "string" ? value : undefined;
 }
 
-function interpolationVariables(value: string): string[] {
-  return [...value.matchAll(/{{\s*([a-zA-Z0-9_]+)\s*}}/g)]
-    .map((match) => match[1])
-    .sort();
-}
-
-describe("Omnisearch dossier-history locales", () => {
-  test("provides the locked English and natural es-419 copy", () => {
-    for (const [key, expected] of Object.entries(dossierCopy)) {
-      expect(translationAt(en, key), `${key} English copy`).toBe(expected.en);
-      expect(translationAt(es419, key), `${key} es-419 copy`).toBe(
-        expected.es419,
-      );
-    }
-  });
-
-  test("keeps interpolation variables equivalent across supported locales", () => {
-    for (const key of Object.keys(dossierCopy)) {
-      const english = translationAt(en, key);
-      const spanish = translationAt(es419, key);
-
-      expect(english, `${key} English copy`).toBeDefined();
-      expect(spanish, `${key} es-419 copy`).toBeDefined();
-      expect(interpolationVariables(spanish ?? ""), key).toEqual(
-        interpolationVariables(english ?? ""),
-      );
-    }
-  });
-});
-
-describe("conversation activity locales", () => {
-  test("provides exact English and product-reviewed es-419 activity copy", () => {
-    for (const [key, expected] of Object.entries(conversationActivityCopy)) {
-      expect(translationAt(en, key), `${key} English copy`).toBe(expected.en);
-      expect(translationAt(es419, key), `${key} es-419 copy`).toBe(
-        expected.es419,
-      );
-    }
-  });
-
-  test("keeps activity announcement interpolation equivalent", () => {
-    for (const key of Object.keys(conversationActivityCopy)) {
-      const english = translationAt(en, key);
-      const spanish = translationAt(es419, key);
-
-      expect(interpolationVariables(spanish ?? ""), key).toEqual(
-        interpolationVariables(english ?? ""),
-      );
-    }
-  });
-});
-
-
 describe("business dossier refresh copy", () => {
   test("es-419 supplies the Spanish label and English stays the fallback", () => {
     expect(translationAt(es419, "business.dossier.refresh")).toBe("Consultar registro actual");
@@ -239,23 +23,12 @@ describe("business dossier refresh copy", () => {
   });
 });
 
-describe("daily question limit copy", () => {
-  test.each([
-    [en, "You've reached today's question limit. It resets at {{time}}."],
-    [es419, "Llegaste al límite de preguntas de hoy. Se reinicia a las {{time}}."],
-  ] as const)("uses Iris's exact copy with no vague wait or em dash", (catalog, expected) => {
-    expect(catalog.chat.recovery.daily_cap_reached).toBe(expected);
-    expect(catalog.chat.recovery.daily_cap_reached).not.toContain("\u2014");
-    expect(catalog.chat.recovery.registered_compute_claim_unavailable).not.toContain("\u2014");
-    expect(catalog.chat).not.toHaveProperty("rate_limit_error");
-  });
-});
 describe("Business access copy", () => {
   test.each([
     ["workspace_setup_preview.permission_admin_detail", "Configura el negocio, gestiona colaboradores y acepta registros.", "Sets up the business, manages collaborators and accepts records."],
-    ["business.dossier.prepare_only", "Puedes revisar y preparar este recibo. Lo acepta el dueño o un administrador.", "Your permission allows preparing this record. A person with acceptance permission must accept it."],
+    ["business.dossier.prepare_only", "Puedes revisar y preparar este documento. Lo acepta el dueño o un administrador.", "Your permission allows preparing this record. A person with acceptance permission must accept it."],
     ["business.switcher.access_line", "Ahora tienes acceso a {{name}} · {{role}}", "You now have access to {{name}} · {{role}}"],
-    ["business.lifecycle.transfer.accept_body", "Serás el dueño. Solo tú podrás cerrar o transferir el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.", "You will become the owner. Only you can close or transfer the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone."],
+    ["business.lifecycle.transfer.accept_body", "Serás el dueño. Solo tú podrás cerrar o traspasar el negocio. {{ownerName}} podrá seguir editando. La lectura automática de documentos se apaga hasta que tú o un administrador la activen. No se puede deshacer.", "You will become the owner. Only you can close or hand over the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone."],
   ])("%s carries the approved words", (key, spanish, english) => {
     expect(translationAt(es419, key)).toBe(spanish);
     expect(translationAt(en, key)).toBe(english);
@@ -275,4 +48,79 @@ describe("Business access copy", () => {
 test("Spanish period words carry their accent throughout the locale", () => {
   const text = JSON.stringify(es419);
   expect(text.match(/periodo/gi) ?? []).toEqual([]);
+});
+
+function stringsUnder(tree: unknown, path: string): [string, string][] {
+  if (typeof tree === "string") return [[path, tree]];
+  if (typeof tree !== "object" || tree === null) return [];
+  return Object.entries(tree).flatMap(([key, value]) => stringsUnder(value, `${path}.${key}`));
+}
+
+describe("handing over a Business", () => {
+  test.each([
+    ["es-419", es419, /transf/i],
+    ["en", en, /transfer/i],
+  ])("%s never calls it a transfer, the bank word", (_name, locale, bankWord) => {
+    const strays = stringsUnder(locale.business.lifecycle, "business.lifecycle").filter(([, value]) => bankWord.test(value));
+    expect(strays).toEqual([]);
+  });
+
+  test.each([
+    ["business.lifecycle.transfer.title", "Traspasar negocio", "Hand over business"],
+    ["business.lifecycle.transfer.request", "Solicitar traspaso", "Request handover"],
+    ["business.lifecycle.deletion.warning", "Eres el único dueño de {{businessName}}. Traspásalo o ciérralo antes de borrar tu cuenta.", "You are the sole owner of {{businessName}}. Hand it over or close it before deleting your account."],
+  ])("%s carries the hand-over words", (key, spanish, english) => {
+    expect(translationAt(es419, key)).toBe(spanish);
+    expect(translationAt(en, key)).toBe(english);
+  });
+
+  test.each([
+    ["business.dossier.kind.transfer", "Transferencia", "Transfer"],
+    ["business.invoicing_preview.method_transfer", "Transferencia", "Bank transfer"],
+  ])("%s keeps the bank word", (key, spanish, english) => {
+    expect(translationAt(es419, key)).toBe(spanish);
+    expect(translationAt(en, key)).toBe(english);
+  });
+});
+
+describe("the Negocio page's words", () => {
+  const settings = (locale: LocaleTree) => (locale.business as LocaleTree).settings as LocaleTree;
+
+  test.each([["es-419", es419], ["en", en]] as const)("%s keeps no checklist key and no «Completa tu perfil»", (_name, locale) => {
+    expect(Object.keys(settings(locale)).filter((key) => key.startsWith("profile_checklist"))).toEqual([]);
+    expect(JSON.stringify(settings(locale)).includes("Completa tu perfil")).toBe(false);
+  });
+
+  test("the locked words are the ones the page reads", () => {
+    expect(translationAt(es419, "business.settings.tab_propiedad")).toBe("Propiedad");
+    expect(translationAt(es419, "business.settings.profile_tax_id_help")).toBe("Va en tus reportes fiscales.");
+    expect(translationAt(es419, "business.settings.profile_legal_name_help")).toBe("El nombre registrado en la DGII.");
+    expect(translationAt(es419, "business.settings.read_only")).toBe("Solo el dueño o un administrador puede cambiar estos datos.");
+    expect(translationAt(es419, "business.dgii.tax_id_label")).toBe("RNC o cédula");
+    expect(translationAt(es419, "business.search.go_team")).toBeUndefined();
+  });
+});
+
+describe("«documento», not «recibo» (#2753)", () => {
+  const KEPT_RECIBO: Record<string, string> = {
+    "business.consent.body": "Legal consent text; it changes only with the founder's sign-off.",
+    "settings.whatsapp.intro_body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.guide_cards.bandeja_intro.upload.body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.home_setup.steps.receipt_reading.body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.home_setup.steps.receiving_address.body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.inicio.attention.first_day_body": "Founder lock: lists of what people send keep «facturas y recibos».",
+    "business.search.receipts": "The search rebuild (#2744) owns this key and removes it.",
+    "business.search.keywords_add": "The search rebuild (#2744) owns this key and removes it.",
+    "business.search.badge_receipt": "The search rebuild (#2744) owns this key and removes it.",
+  };
+  const recibo = /\brecibos?\b/i;
+  const spanish = stringsUnder(es419, "").map(([path, value]) => [path.slice(1), value] as const);
+
+  test("es-419 says «recibo» only where a lock keeps it", () => {
+    expect(spanish.filter(([key, value]) => recibo.test(value) && !(key in KEPT_RECIBO)).map(([key]) => key)).toEqual([]);
+  });
+
+  test("every kept key still says «recibo», so a stale entry leaves the list", () => {
+    expect(Object.keys(KEPT_RECIBO).filter((key) => !recibo.test(translationAt(es419, key) ?? ""))).toEqual([]);
+  });
 });

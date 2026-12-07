@@ -1,94 +1,36 @@
-"""Business chat reads keep the shapes the web app already parses.
-
-getConversationMessages, receipt follow-up paging and listHistory
-all read these routes. The keys are the ones the base memory handlers return.
-"""
+"""Retired Business routes cannot serve or mutate a saved transcript."""
 
 from __future__ import annotations
 
+from argus.api import state as api_state
+from argus.api.schemas import Conversation
+
 from tests.conversation_fixtures import seed_message
-from tests.test_conversation_surfaces import (
-    ALICE,
-    _as,
-    _create,
-    _start_space,
-    client,
-)
+from tests.test_conversation_surfaces import ALICE, NOW, _as, _start_space, client
 
 _ = client
 
 
-def test_business_messages_and_history_match_the_base_shape(client) -> None:
-    _start_space(ALICE)
-    conversation_id = _create(client, ALICE, "Shop ledger", surface="business")
-    seed_message(
-        conversation_id=conversation_id,
-        role="assistant",
-        content="Anotado.",
-    )
-
-    messages = client.get(
-        f"/api/v1/conversations/{conversation_id}/messages",
-        params={"limit": 1},
-        headers=_as(ALICE),
-    )
-    assert messages.status_code == 200, messages.text
-    page = messages.json()
-    assert set(page) == {"items", "next_cursor", "surface"}
-    assert page["surface"] == "business"
-    assert set(page["items"][0]) == {
-        "id",
-        "conversation_id",
-        "role",
-        "content",
-        "created_at",
-        "metadata",
-    }
-    assert page["next_cursor"]
-    follow = client.get(
-        f"/api/v1/conversations/{conversation_id}/messages",
-        params={"limit": 1, "cursor": page["next_cursor"]},
-        headers=_as(ALICE),
-    )
-    assert follow.status_code == 200, follow.text
-    assert follow.json()["next_cursor"] is None
-    assert len(follow.json()["items"]) == 1
-
-    history = client.get(
-        "/api/v1/history", params={"limit": 50, "surface": "business"}, headers=_as(ALICE)
-    )
-    assert history.status_code == 200, history.text
-    body = history.json()
-    assert set(body) == {"items", "next_cursor"}
-    assert body["next_cursor"] is None
-    item = body["items"][0]
-    assert item["type"] == "chat"
-    assert item["id"] == conversation_id
-    assert set(item) >= {
-        "type",
-        "id",
-        "title",
-        "title_source",
-        "subtitle",
-        "pinned",
-        "created_at",
-        "conversation_id",
-        "expires_at",
-        "activity",
-        "preview",
-    }
-    assert set(item["activity"]) == {"operation", "attention", "latest_message_id"}
-    assert set(item["preview"]) >= {"kind", "text", "symbols"}
-
-    activity = client.get(
-        f"/api/v1/conversations/{conversation_id}/activity", headers=_as(ALICE)
-    )
-    assert activity.status_code == 200, activity.text
-    assert activity.json()["attention"]["status"] == "none"
-    unread = client.patch(
-        f"/api/v1/conversations/{conversation_id}/activity",
-        json={"action": "mark_unread"},
-        headers=_as(ALICE),
-    )
-    assert unread.status_code == 200, unread.text
-    assert unread.json()["attention"]["status"] == "manual_unread"
+def test_retired_routes_leave_the_saved_conversation_intact(client) -> None:
+    space = _start_space(ALICE)
+    store = api_state.store
+    item = Conversation(id=store.new_id(), title="Ledger", surface="business", created_at=NOW, updated_at=NOW)
+    store.conversations[item.id] = item
+    store.conversation_spaces[item.id] = space
+    store.conversation_owners[item.id] = ALICE
+    row = seed_message(conversation_id=item.id, role="assistant", content="Hidden legacy prose",
+                       metadata={"strategy_result": {"kind": "backtest"}})
+    before = store.conversations[item.id].model_dump()
+    path = f"/api/v1/conversations/{item.id}"
+    for method, url in [
+        ("GET", "/api/v1/history"), ("GET", "/api/v1/conversations"),
+        ("POST", "/api/v1/conversations"), ("DELETE", "/api/v1/conversations"),
+        ("GET", f"{path}/messages"), ("GET", f"{path}/activity"), ("PATCH", f"{path}/activity"),
+        ("PATCH", path), ("DELETE", path),
+    ]:
+        response = client.request(method, url, headers=_as(ALICE))
+        assert response.status_code == 404, (method, url, response.text)
+        assert row.content not in response.text
+        assert "strategy_result" not in response.text
+    assert store.conversations[item.id].model_dump() == before
+    assert store.messages[item.id] == [row]

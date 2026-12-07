@@ -55,8 +55,10 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
   const BusinessSidebarNav = (await import("@/components/business-app/BusinessSidebarNav")).default;
   const { setChosenGrant } = await import("@/lib/business-grant");
   const { clearBackgroundAccepts } = await import("@/components/business-app/dossier/background-accepts");
+  const { clearToasts, useToasts } = await import("@/components/business-app/foundation/toasts");
   setChosenGrant(null);
   clearBackgroundAccepts();
+  clearToasts();
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
 
@@ -84,7 +86,8 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
       { ...structuredClone(ready), draft_id: item.draft_id!, title: item.merchant, capabilities: capabilities as BusinessDossier["capabilities"], facts: { ...ready.facts, counterparty: { ...ready.facts.counterparty, state: "known", value: item.merchant! } } as BusinessDossier["facts"] },
     ]),
   );
-  const pending = () => receipts.filter((item) => item.status !== "confirmed");
+  const removed = new Map<string, "eliminados" | "purged">();
+  const pending = () => receipts.filter((item) => item.status !== "confirmed" && !removed.has(item.draft_id ?? ""));
   const approvals: [string, number, string][] = [];
   let pageReads = 0;
   let bandejaReads = 0;
@@ -110,7 +113,7 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
     },
     receiptPage: async (view: "inbox" | "all") => {
       pageReads += 1;
-      return { items: (view === "all" ? receipts : pending()) as ReceiptSummary[], activity: counts() };
+      return { items: (view === "all" ? receipts.filter((item) => !removed.has(item.draft_id ?? "")) : pending()) as ReceiptSummary[], activity: counts() };
     },
     receipt: async (id: string) => {
       receiptReads += 1;
@@ -124,12 +127,15 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
       dossierReads.push(id);
       if (id === "draft-rcpt-dos" && hold === "next-dossier") await held;
       if (id === "draft-rcpt-dos" && nextUnavailable === "dossier") throw Object.assign(new Error("unavailable"), { status: 503 });
+      if (removed.get(id) === "purged") throw Object.assign(new Error("gone"), { status: 404, code: "business_record_not_found" });
       return structuredClone(dossiers.get(id)!);
     },
     approveDraft: async (id: string, version: number, key: string) => {
       approvals.push([id, version, key]);
       if (hold === "approval") await held;
       if (refuse) throw Object.assign(new Error(refuse.code), refuse);
+      const removal = removed.get(id);
+      if (removal) throw Object.assign(new Error("deleted"), removal === "purged" ? { status: 404, code: "business_record_not_found" } : { status: 409, code: "stale_version" });
       const current = dossiers.get(id)!;
       if (unrecorded) return { ...structuredClone(current), approval_result: { status: unrecorded, code: "ledger_unavailable", reviewed_version: current.version }, inbox_counts: counts() } as BusinessDossier & CountedAnswer;
       const recorded: BusinessDossier = { ...current, version: current.version + 1, review_state: "accepted", approval_result: { status: "recorded", activity_id: `expense-${id}`, reviewed_version: current.version, approved_revision: current.version, approved_at: "2026-10-10T14:40:00Z", actor: { actor_id: "a", actor_kind: "owner", display_name: "Lucía", grant_id: "g", issuer_id: "a", issuer_display_name: "Lucía" } } as BusinessDossier["approval_result"] };
@@ -140,9 +146,11 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
   };
 
   let api: ReturnType<typeof useBusiness> | null = null;
+  const toasts = new Map<number, string>();
   const shell = { currentView: "workspace" as const, conversationId: null, isBelowTablet: false, sidebarCollapsed: false, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined };
   function Probe() {
     api = useBusiness();
+    for (const toast of useToasts()) toasts.set(toast.id, toast.text);
     return (
       <div>
         <div data-testid="sidebar"><BusinessSidebarNav shell={shell} /></div>
@@ -197,6 +205,12 @@ async function mount({ width = 800, strict = false, role = "owner", refuse = nul
     sourceReads,
     panel: () => api!.panel,
     workspace: () => api!,
+    toasts: () => [...toasts.values()],
+    remove: (draftId: string, how: "eliminados" | "purged") => {
+      removed.set(draftId, how);
+      const current = dossiers.get(draftId)!;
+      if (how === "eliminados") dossiers.set(draftId, { ...current, version: current.version + 1, deleted: { actor: { actor_id: "b", display_name: "Marta", shown_as: "name" }, at: "2026-12-05T10:00:00Z", purge_at: "2027-01-04T10:00:00Z", key: "k", previous_state: { state: "open", group: "attention" } } } as BusinessDossier);
+    },
     release: async () => {
       await act(async () => release());
       await settle(() => false);
@@ -359,7 +373,7 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     await page.settle(() => page.heading() === "Tres" && page.button("Aceptar") !== null);
     assert.ok(page.button("Aceptar y siguiente") === null);
     await page.click("Aceptar", () => page.host.querySelector('[data-testid="receipt-review-done"]') !== null);
-    assert.ok(page.host.querySelector('[data-testid="receipt-review-done"]')?.textContent?.includes("No quedan recibos por revisar"));
+    assert.ok(page.host.querySelector('[data-testid="receipt-review-done"]')?.textContent?.includes("No quedan documentos por revisar"));
     assert.ok(document.activeElement?.contains(page.host.querySelector('[data-testid="receipt-review-done"]')), "focus lands on the done state");
     await page.click("Volver a la Bandeja", () => page.panel().kind === "inbox" && page.host.querySelector("#reception-tab-attention")?.textContent === "Por resolver0");
     assert.deepEqual(page.panel(), { kind: "inbox" });
@@ -497,6 +511,100 @@ describe("Aceptar y siguiente on the receipt review page", () => {
     assert.ok(page.button("Aceptar") === null);
     await page.act(async () => page.root.unmount());
   });
+});
+
+describe("a record someone else deleted while it was open", () => {
+  type Page = Awaited<ReturnType<typeof mount>>;
+  const closedOntoList = (page: Page) => {
+    assert.deepEqual(page.panel(), { kind: "inbox" }, "back on the list the record was opened from");
+    assert.deepEqual(page.toasts(), ["Ese documento ya no está"]);
+    assert.equal(page.badge(), "2", "the list dropped the row at once");
+    assert.ok(!receptionRows(page.host).some((row) => row.textContent?.includes("Uno")), "the row is gone");
+    assert.ok(document.querySelector('[role="alertdialog"]') === null, "nothing asks to discard changes");
+    assert.ok(page.host.querySelector('[data-testid="accept-failed"], [data-testid="receipt-load-error"]') === null, "no failure line");
+  };
+
+  for (const how of ["eliminados", "purged"] as const) {
+    test(`Aceptar closes onto its list with the gone notice (${how})`, async () => {
+      const page = await mount();
+      try {
+        await page.open("rcpt-uno");
+        page.remove("draft-rcpt-uno", how);
+        await page.click("Aceptar", () => page.panel().kind === "inbox" && receptionRows(page.host).length > 0 && page.badge() === "2");
+        closedOntoList(page);
+      } finally { await page.act(async () => page.root.unmount()); }
+    });
+
+    test(`Aceptar y siguiente closes onto its list with the gone notice and leaves no failed-accept line (${how})`, async () => {
+      const page = await mount();
+      try {
+        await page.open("rcpt-uno");
+        page.remove("draft-rcpt-uno", how);
+        await page.click("Aceptar y siguiente", () => page.panel().kind === "inbox" && receptionRows(page.host).length > 0 && page.badge() === "2");
+        closedOntoList(page);
+      } finally { await page.act(async () => page.root.unmount()); }
+    });
+  }
+
+  const stayedWhereTheyWent = (page: Page, where: unknown) => {
+    assert.deepEqual(opened(page.panel()), where, "the person stays where they went");
+    assert.deepEqual(page.toasts(), [], "no notice about a record they left");
+    assert.equal(page.badge(), "2", "the list still dropped the row");
+    assert.ok(page.host.querySelector('[data-testid="accept-failed"]') === null, "no failed-accept line");
+  };
+
+  for (const how of ["eliminados", "purged"] as const) {
+    test(`a deleted answer to Aceptar that lands after the person opened another record leaves them there (${how})`, async () => {
+      const page = await mount({ hold: "approval" });
+      try {
+        await page.open("rcpt-uno");
+        page.remove("draft-rcpt-uno", how);
+        await page.click("Aceptar", () => page.approvals.length === 1);
+        await page.open("rcpt-dos");
+        assert.equal(page.badge(), "3", "nothing dropped the row yet");
+        await page.release();
+        await page.settle(() => page.badge() === "2");
+        stayedWhereTheyWent(page, { kind: "receipt", receiptId: "rcpt-dos" });
+      } finally { await page.act(async () => page.root.unmount()); }
+    });
+
+    test(`a deleted answer to Aceptar y siguiente that lands after the person left the next record leaves them there (${how})`, async () => {
+      const page = await mount({ hold: "approval" });
+      try {
+        await page.open("rcpt-uno");
+        page.remove("draft-rcpt-uno", how);
+        await page.click("Aceptar y siguiente", () => page.heading() === "Dos");
+        await page.open("rcpt-tres");
+        assert.equal(page.badge(), "3", "nothing dropped the row yet");
+        await page.release();
+        await page.settle(() => page.badge() === "2");
+        stayedWhereTheyWent(page, { kind: "receipt", receiptId: "rcpt-tres" });
+      } finally { await page.act(async () => page.root.unmount()); }
+    });
+  }
+
+  test("a real version conflict on Aceptar keeps today's line and the record", async () => {
+    const page = await mount({ refuse: { status: 409, code: "stale_version" } });
+    try {
+      await page.open("rcpt-uno");
+      await page.click("Aceptar", () => (page.host.textContent ?? "").includes("Este registro cambió"));
+      assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-uno" });
+      assert.deepEqual(page.toasts(), []);
+    } finally { await page.act(async () => page.root.unmount()); }
+  });
+
+  for (const refuse of [{ status: 403, code: "permission_denied" }, { status: 404, code: "business_unavailable" }]) {
+    test(`lost access on Aceptar keeps the access line (${refuse.status} ${refuse.code})`, async () => {
+      const page = await mount({ refuse });
+      try {
+        await page.open("rcpt-uno");
+        await page.click("Aceptar", () => page.host.querySelector('[data-testid="receipt-load-error"]') !== null);
+        assert.ok(page.host.querySelector('[data-testid="receipt-load-error"]')?.textContent?.includes("Este registro no está disponible con tu acceso actual."));
+        assert.deepEqual(opened(page.panel()), { kind: "receipt", receiptId: "rcpt-uno" });
+        assert.deepEqual(page.toasts(), []);
+      } finally { await page.act(async () => page.root.unmount()); }
+    });
+  }
 });
 
 describe("opening and moving between records from the list on screen", () => {

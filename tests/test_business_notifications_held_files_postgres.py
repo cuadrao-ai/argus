@@ -263,7 +263,7 @@ def ajustes(pool, monkeypatch):
         store=PostgresDocumentStore(pool, InMemorySourceObjects())
     )
     monkeypatch.setattr(routes, "documents_service", lambda: documents)
-    monkeypatch.setattr(routes, "whatsapp_receiving_available", lambda *_: True)
+    monkeypatch.setattr(whatsapp, "whatsapp_receiving_available", lambda *_: True)
     monkeypatch.setattr(routes, "sender_businesses_with_tax_ids", lambda _: ())
     person = {"id": ""}
     app = FastAPI()

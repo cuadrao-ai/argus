@@ -59,7 +59,7 @@ def management(actions, monkeypatch, request):
             grant_id=str(grant),
         )
         context = BusinessContext(
-            scope, BusinessService(Mock(), service.imports, lambda _: frozenset())
+            scope, BusinessService(Mock(), service.imports)
         )
         monkeypatch.setattr(service.imports.money.accounts._repository, "_pool", pool)
         runtime = EmailCapture(

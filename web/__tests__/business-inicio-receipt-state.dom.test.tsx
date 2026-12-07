@@ -141,7 +141,7 @@ describe("Inicio names a row with the Bandeja's label", () => {
     const page = await mount([], ["read", "prepare"], "es-419", [email]);
     try {
       const row = rowFor(page.host, "Boletín semanal");
-      assert.doesNotMatch(row.textContent ?? "", /Este tipo de archivo no se puede guardar como recibo/);
+      assert.doesNotMatch(row.textContent ?? "", /Este tipo de archivo no se puede guardar como documento/);
       assert.equal(pill(row)?.textContent, "Necesita atención");
       assert.equal(verb(row), "Resolver");
       const button = row.querySelector("button");

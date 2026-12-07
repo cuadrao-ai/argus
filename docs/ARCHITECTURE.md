@@ -649,6 +649,13 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   that came back wrong: the read ends with `extraction_provider_failed`, the
   queue does not take it again, and the owner can still ask for the read.
   Every failed provider call logs its finish reason.
+- **A read no other read follows.** `NEVER_READ_AGAIN` in `failures.py` owns
+  which codes end a document for good: every code in `UNREADABLE_FILE` (the
+  same bytes fail the same way), `document_answer_cut_off`, and
+  `document_source_unavailable`. `repeats` answers from it, so the queue does
+  not take such a draft again, `preparable` is false, and `refuse_repeat`
+  refuses `/prepare` with the draft's own code. The receipt attention map
+  reads `UNREADABLE_FILE` too; nothing else lists these codes.
 - **A cut-off answer.** A finish reason of `length` is an answer that reached
   the output cap of 16,000 tokens. Only that reason ends the read with the
   code `document_answer_cut_off` (attention `answer_cut_off`). The failure is
@@ -925,6 +932,91 @@ fiscal field its one name, which Datos fiscales and Historial both read.
 rules for them. A sample write keeps what was sent and moves no linked,
 calculated or standing value. A test that needs one sets the field.
 
+### Negocio
+
+Negocio is the settings page of the selected Business. What the person sees
+lives in
+[the Business web app design](../.agent/designs/cuadrao-business-app/DESIGN.md#negocio).
+Request and response shapes are in `docs/API_CONTRACT.md`.
+
+**The server owns every fact, rule and limit.** The web holds no format rule,
+no role table and no setup status. `BusinessSettingsPanel.tsx` in
+`web/components/business-app/` draws the tabs from the person's `permissions`
+for the Business: Acceso needs `manage` and Propiedad needs `assign_owner`.
+
+**Each tab reads only its own facts, when it opens.** A tab that is not shown
+sends no request. Reads that do not need each other go out together.
+
+| Tab | Read | Owner on the server |
+| --- | --- | --- |
+| Perfil | `GET /business/spaces/{space_id}/profile`: details, country, image and the province directory | `src/argus/api/business_workspace.py`, `BusinessDetails` in `src/argus/domain/business/workspace.py` |
+| Perfil | `GET /business/fiscal-profile`: name, tax id with its kind, Razón social, `can_edit` | `src/argus/api/routers/business_fiscal.py`, `src/argus/domain/business/fiscal_profile.py` |
+| Recepción | None. `receipt_reading` and `receiving_channels` arrive with the workspace. Email reads its address and senders only while `receiving_channels.email.available`. | `src/argus/api/routers/business.py` |
+| Acceso | `GET /business/access`: people and pending invitations | `src/argus/api/routers/business.py`, `src/argus/domain/business/roles.py` |
+| Propiedad | `GET /business/owned-spaces` | `src/argus/api/routers/business_lifecycle.py` |
+
+The RNC's own step asks two more things while the person types.
+`POST /business/fiscal-profile/registry` runs only for a whole number, 9 or 11
+digits, and answers with the kind and the registry's name.
+`POST /business/profile-details/check` asks the save rules about one typed
+detail when its field is left.
+
+**Two writes hold Perfil.** Each answers with the saved state, and the web
+keeps that answer.
+
+- `PATCH /business/fiscal-profile` saves the name and the tax id. The server
+  names the kind from the number's length (`filer_tax_id` in
+  `src/argus/domain/business/fiscal_identity.py`). `PUT /business/fiscal-profile/legal-name`
+  then confirms the Razón social for that number. The profile's revision
+  counts the name, and this answer does not carry it. So this save is followed
+  by one read of `GET /business/spaces/{space_id}/profile`, and the next
+  details save names the fresh revision. A fiscal write also drops the fiscal
+  read that was on its way (`fiscalWrite`), so an answer asked before the
+  write never replaces what it saved.
+- `PATCH /business/spaces/{space_id}/profile` saves the details. A row sends
+  the one field it changed with `expected_revision`. No read follows it. A 409
+  reads the profile again and the row says so.
+
+Every write from Perfil takes a turn in one queue (`alone` in
+`BusinessProfilePreview.tsx`): a detail, the name, the RNC, the Razón social
+and the image. A write reads the revision when its turn comes, so no two name
+one revision. A row or the RNC step asked for meanwhile waits and opens when
+the last write lands. A failed write drops the wait. A pick stays off until
+then. A row closes only itself (`OpenRow.close`), so an answer never closes
+another row.
+
+**Shared numbers have one file each.** `shared/cuadrao_shared/filer_tax_id.json`
+holds how many digits an RNC and a cédula have.
+`shared/cuadrao_shared/business_details_limits.json` holds the longest each
+detail may be. The server validates with them and the web sizes its fields
+with them.
+
+**The cache.** Perfil and Acceso keep their answers in the
+[web data cache](#web-data-cache) (`useBusinessCache`). A tab opened before
+draws what it kept in the same turn and asks again behind it. Every save puts
+the server's answer into the cache. A name, tax id or image save also ends in
+the workspace's `reload`, so the switcher and the setup guide read the
+Business again. A details save does not: no workspace read shows a detail.
+
+**Unsaved text.** `BusinessSettingsPanel.tsx` registers one guard with the
+workspace (`guardPanel`) while Negocio is open. A row or the RNC step reports
+unsaved text through `onDirtyChange`, and the guard reads that report at the
+moment someone leaves: another tab, another screen or another Business. A step
+that reports itself clean and leaves in the same turn is not held.
+
+**Jumps from other screens.** The panel state is
+`{ kind: "business", tab?, focus? }` in `BusinessWorkspace.tsx`. `focus` is
+`rnc`, `reading` or `invite`. It names the control another screen sends the
+person to, and it is never part of the address. `HomeSetup.tsx` maps each setup
+step to its tab and focus. The settings panel passes a counter to that row
+(`flash` on `DossierRow`), which washes the row and focuses its first control.
+A focus on a tab the person does not have lands on Perfil with nothing washed.
+
+**Rows.** Perfil and Recepción draw `DossierRow` and `DossierPickRow` with
+`look="settings"` from `dossier/DossierParts.tsx`, the same row the record
+dossier uses. `foundation/SettingsLayout.tsx` holds the frame every tab shares
+and the read-only line.
+
 ### WhatsApp intake
 
 WhatsApp is a way in for documents, not a conversation. A person links one
@@ -1134,6 +1226,26 @@ on another server connection.
   grant with an end time, is a `transaction`. The document worker holds the
   lock only in short transactions, never while it waits on the provider or
   storage. `tests/test_business_owner_lock_postgres.py` proves both.
+- **One read per fact.** A GET keeps each Business fact it reads until it
+  ends: `once` in `src/argus/domain/request_reads.py`, opened by
+  `BusinessRequestAuthorityMiddleware`. Each fact has one owner:
+  `UploadIntake.stored` (WhatsApp and email arrivals), `people`,
+  `record_context` (accounts), `PostgresSpaceStore.open_space` and
+  `PostgresAccessStore.spaces_for`. A request of any other method reads every
+  time and proves its authority again in `resolve_actor`, and a `transaction`
+  drops what the request kept. The one exception is `READ_ONLY_REQUESTS` in
+  `src/argus/api/app_setup.py`: a request of another method listed there
+  reads as a GET does. It lists only the export preview, and
+  `tests/test_business_export_preview_postgres.py` proves that the preview
+  changes no row and sends the same statements however many 606 lines and
+  suppliers the month holds. A route joins the list only with that proof.
+  `registry_snapshot` reads the DGII register for every supplier of Registros
+  in one statement. `shared_reading`
+  holds one read transaction that every `reading` of the same Business inside
+  it joins. The receipt list, one receipt and the overview read their views
+  in one. Nothing inside it borrows a second connection, and a `transaction`
+  inside it raises (#2633).
+  `tests/test_business_one_read_postgres.py` proves the answers stay the same.
 - **The identity pool.** The per-request identity read and the legacy History
   readers borrow from `CappedReadPool`. Each borrow is one read-only
   transaction that sets its own statement timeout, because the pooler drops a
@@ -1624,7 +1736,15 @@ user-facing trade explanations consume fills, not raw triggers.
 
 # 14. Search Architecture
 
+`search_groups` in `src/argus/api/business_search_groups.py` answers
+`GET /business/search?q=` in groups from `public.business_search_index`. The
+index decides which records match, each group's total and their order. The
+title, the Bandeja label and the 606 answers of the rows shown come from their
+owners (`record_title`, the Bandeja projection, `answers_606`), read together for
+those rows only.
+
 `search` in `src/argus/api/business_search.py` returns ranked, paginated Business results for the current member.
+It answers only an ask with `limit`, `kind` or `cursor`, until the web reads groups (#2744).
 
 # 15. Deletion / Archival Model
 
@@ -1807,7 +1927,7 @@ production, the allowlist owns signup and login admission: only an email with an
 active row enters, and a disabled row still refuses it. When the flag is true,
 the allowlist owns role elevation and explicit denial only, and an absent row no
 longer blocks. With the flag false and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`
-true (default false; production keeps it false), the Business invitation and grant tables admit exactly the email a live
+true (default false; staging and production set it to true), the Business invitation and grant tables admit exactly the email a live
 invitation or grant on an open Business names; a disabled allowlist row still
 refuses it, and an email admitted only that way cannot start a Business or
 invite anyone.

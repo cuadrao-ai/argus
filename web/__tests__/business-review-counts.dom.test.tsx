@@ -155,7 +155,7 @@ describe("the Bandeja and the Resumen on one saved state", () => {
     await page.act(async () => page.root.unmount());
   });
 
-  test("desktop Inicio and Bandeja each offer one Agregar, in the top bar, and the accountant's Bandeja keeps one Revisar recibos", async () => {
+  test("desktop Inicio and Bandeja each offer one Agregar, in the top bar, and the accountant's Bandeja keeps one Revisar documentos", async () => {
     const owner = await mount({ bars: true });
     for (const id of ["resumen", "bandeja"]) {
       const bar = owner.host.querySelector(`[data-testid="bar-${id}"] [data-testid="business-bar-tools"]`)!;
@@ -174,7 +174,7 @@ describe("the Bandeja and the Resumen on one saved state", () => {
     assert.ok(resumen.querySelector('[data-testid="inicio-primary-review"]') === null);
     const review = accountant.host.querySelectorAll('[data-testid="bandeja"] [data-testid="business-primary-review"]');
     assert.equal(review.length, 1);
-    assert.equal(review[0]?.textContent, "Revisar recibos");
+    assert.equal(review[0]?.textContent, "Revisar documentos");
     assert.ok(accountant.host.querySelector('[data-testid="business-primary-upload"]') === null);
     await accountant.act(async () => accountant.root.unmount());
   });

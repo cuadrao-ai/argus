@@ -104,7 +104,9 @@ def route(faker, monkeypatch):
     Bandeja, with the Bandeja reader recorded."""
 
     business = SimpleNamespace(scope=SimpleNamespace(currency="DOP"))
-    actor = SimpleNamespace(actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()))
+    actor = SimpleNamespace(
+        actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()), space_name=None
+    )
     actions = SimpleNamespace(authority=None)
     read = []
 
@@ -135,7 +137,7 @@ def route(faker, monkeypatch):
     )
     app.dependency_overrides[require_business_person] = lambda: SimpleNamespace(
         person_id=str(actor.actor.actor_id),
-        spaces=SimpleNamespace(get=lambda space_id: None),
+        spaces=SimpleNamespace(),
     )
 
     def post():

@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-06-search-and-feedback",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "5dc41656bbffe15da103f6b712dfd580af85aee0",
+  "versions_sha256": "b0fca7ccad4b893d4da1378982b94f0bdb6fa5a5240124a581a3b68232d83d5c",
+  "issued_at": "2026-12-06T21:20:01Z",
+  "expires_at": "2026-12-07T21:20:01Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-06 applying the integration migrations to staging (\"Yes, walk now\", answering whether to apply the two migrations so he can deploy and walk staging), merged in integration (5dc41656b). Applies 20261206140239 (feedback_search_and_deletion_allowance: widens the feedback type and usage-counter check constraints; no row change) and 20261206141903 (business_search_index: new service-role-only table with row security, its refresh functions and triggers, filled from its projection in the same transaction) to staging skedzwocnmrhfigiwyzi ahead of the next staging deploy. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}

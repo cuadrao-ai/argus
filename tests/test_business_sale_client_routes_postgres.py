@@ -11,15 +11,16 @@ from faker import Faker
 from tests import test_business_document_type_postgres as documents
 from tests.business.receipt_stub import receipt_date, receipt_details, receipt_purchase
 from tests.business.sale_client_support import (
-    BUSINESS_RNC,
     CLIENT_RNC,
     OTHER_CLIENT_RNC,
     SUPPLIER_RNC,
 )
+from tests.tax_id_support import business_rnc
 from tests.test_business_scope_switch_routes_postgres import API
 
 pytestmark = documents.pytestmark
 web = documents.web
+BUSINESS_RNC = business_rnc()
 fake = Faker("es")
 TOTAL = "2360.00"
 
@@ -99,7 +100,7 @@ def test_every_list_names_a_sales_client(web) -> None:  # noqa: ANN001
         for item in _get(web, "/business/receipts", view="all")["items"]
         if item["id"] == receipt["id"]
     ]
-    [hit] = _get(web, "/business/search", q=client)["receipts"]
+    [hit] = _get(web, "/business/search", q=client, limit=5)["receipts"]
     [update] = [
         item
         for item in _get(web, "/business/updates")["items"]
@@ -125,7 +126,7 @@ def test_every_list_names_a_sales_client(web) -> None:  # noqa: ANN001
     assert reviewed.json()["approval_available"] is True, reviewed.json()["blockers"]
     documents._approve(web, draft, "record_income")
     [saved] = _get(web, "/business/expenses", **{"from": day, "to": day, "kind": "income"})["items"]
-    found = _get(web, "/business/search", q=client)
+    found = _get(web, "/business/search", q=client, limit=5)
     [report] = web.client.post(
         f"{API}/business/reports/query", json={}, headers=web.alice.headers
     ).json()["items"]

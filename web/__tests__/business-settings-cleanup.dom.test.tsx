@@ -47,7 +47,7 @@ async function mount(content: ReactNode, business = true) {
 const button = (text: string) => [...document.body.querySelectorAll("button")].find((item) => item.textContent?.trim() === text);
 
 for (const business of [true, false]) {
-  test(`${business ? "Business hides" : "Personal preserves"} country, legacy legal, and archived chats; neither offers retired Usage`, async () => {
+  test(`${business ? "Business hides" : "Personal preserves"} country settings; neither offers retired chat or Usage controls`, async () => {
     const { default: ProfileMenu } = await import("@/components/sidebar/ProfileMenu");
     const anchor = document.createElement("button");
     document.body.appendChild(anchor);
@@ -65,9 +65,9 @@ for (const business of [true, false]) {
     }
     await act(async () => button("Ajustes")!.click());
     assert.equal(Boolean(button("País y moneda")), !business);
-    assert.equal(Boolean(button("Chats archivados")), !business);
+    assert.equal(Boolean(button("Chats archivados")), false);
     assert.ok(button("Uso") === undefined);
-    assert.equal(Boolean(button("Borrados recientemente")), !business, "Business keeps no deleted chats");
+    assert.equal(Boolean(button("Borrados recientemente")), false);
     assert.ok(button("Eliminar todas las conversaciones") === undefined);
     // Seguridad and Eliminar cuenta live in Cuenta, the last section (#1495).
     assert.ok(button("Cuenta"));
@@ -152,7 +152,9 @@ async function openWhatsAppPreferences(business: boolean, canPrepare: boolean) {
   const { useState } = await import("react");
   const profileFetch = globalThis.fetch;
   globalThis.fetch = (async (input, init) => {
-    if (!new URL(String(input), "http://localhost").pathname.endsWith("/whatsapp/link")) return profileFetch(input, init);
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (path.endsWith("/me")) return Response.json({ ...await (await profileFetch(input, init)).json(), whatsapp_settings: canPrepare });
+    if (!path.endsWith("/whatsapp/link")) return profileFetch(input, init);
     return canPrepare
       ? Response.json({ ...whatsappDisclosure["es-419"], linked: false, last4: null, linked_at: null, reply_language: null, receiving_businesses: [{ space_id: "eligible", name: "Taller" }], held_count: 0 })
       : Response.json({ code: "whatsapp_unavailable" }, { status: 404 });

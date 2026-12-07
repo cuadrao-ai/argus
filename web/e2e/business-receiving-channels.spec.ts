@@ -6,14 +6,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { createFixtureBusinessDataSource } from "../components/business-app/fixture-data";
 import { FREEZE_CSS, fulfillAcceptedBusinessConsent, installBreakpointFixture } from "./support/breakpoint-fixture";
 
-async function setup(page: Page, available: boolean, history = false, language: "es-419" | "en" = "es-419", theme: "light" | "dark" = "light") {
+async function setup(page: Page, available: boolean, history = false, language: "es-419" | "en" = "es-419", theme: "light" | "dark" = "light", whatsappSettings = false) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const requests: string[] = [];
   const historyRequests: string[] = [];
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
-  await installBreakpointFixture(page, { language, theme, emptyChat: true });
+  await installBreakpointFixture(page, { language, theme, emptyChat: true, whatsappSettings });
   const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { can_change: false } });
   await page.route("**/api/v1/whatsapp/**", route => {
     requests.push(new URL(route.request().url()).pathname);
@@ -62,7 +62,7 @@ for (const width of [1440, 390]) {
     for (const language of ["es-419", "en"] as const) test(`linked WhatsApp settings and unlink in ${language}`, async ({ page }, info) => {
       const catalog = language === "en" ? english : spanish;
       const words = catalog.settings.whatsapp;
-      const observed = await setup(page, false, false, language, theme);
+      const observed = await setup(page, false, false, language, theme, true);
       await page.clock.setFixedTime(new Date("2026-11-23T12:00:00Z"));
       let count = 3;
       let linked = true;
@@ -174,7 +174,7 @@ for (const width of [1440, 390]) {
 
   for (const moment of ["opens", "fills"] as const) test(`Escape in the frame the held list ${moment} returns to the number at ${width}px`, async ({ page }) => {
     const words = english.settings.whatsapp;
-    const observed = await setup(page, false, false, "en");
+    const observed = await setup(page, false, false, "en", "light", true);
     await page.route(url => url.pathname.endsWith("/api/v1/whatsapp/link"), route => route.fulfill({ json: { ...whatsappDisclosure.en,
       linked: true, last4: "4821", linked_at: "2026-11-12T12:00:00Z", reply_language: "en", receiving_businesses: businesses, held_count: 3 } }));
     await page.route("**/api/v1/whatsapp/held-files", route => route.fulfill({ json: { files: heldFiles(3), receiving_businesses: businesses } }));
@@ -263,7 +263,7 @@ for (const { width, language } of [
 ] as const) {
   test(`link a number from account settings in ${language} at ${width}px`, async ({ page }, info) => {
     const words = (language === "en" ? english : spanish).settings.whatsapp;
-    await setup(page, false, false, language);
+    await setup(page, false, false, language, "light", true);
     await page.clock.install();
     // Local design captures use the disclosures exported by the running backend version.
     const source = process.env.WHATSAPP_CAPTURE_DISCLOSURES;
