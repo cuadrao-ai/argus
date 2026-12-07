@@ -43,7 +43,7 @@ NOW = datetime(2026, 11, 13, tzinfo=timezone.utc)
 
 
 def answer(request, **options):
-    return run_query(IDENTITY, (), request, NOW, **options)
+    return run_query(IDENTITY, (), request, NOW, matching_ids=frozenset(), **options)
 
 
 def test_the_registry_is_the_one_ordered_key_list():

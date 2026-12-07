@@ -36,7 +36,7 @@ async function mount(prepared: boolean, width: number) {
   const outside: ReceiptDetail = { ...arrivals[0], id: "outside-tab", merchant: "Fuera de la pestaña", bandeja_group: { group: "listo", reason: null, draft_id: seed.draft_id, version: seed.version } };
   let inbox = [outside, ...arrivals.toReversed()];
   const activity = (await fixture.receiptPage!("all")).activity;
-  const source = { ...fixture, receipts: async () => inbox, receiptPage: async () => ({ items: inbox, activity }), emailDeliveries: async () => [], receipt: async (id: string) => {
+  const source = { ...fixture, searchListMatches: async () => ({ documents: ["origin-27"], email_deliveries: [] }), receipts: async () => inbox, receiptPage: async () => ({ items: inbox, activity }), emailDeliveries: async () => [], receipt: async (id: string) => {
     const receipt = inbox.find(row => row.id === id); assert.ok(receipt); return receipt;
   } };
   const i18n = (await import("i18next")).default.createInstance();

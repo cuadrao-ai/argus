@@ -10,7 +10,7 @@ test("the sample's Bandeja counts equal the receipts it flags plus the emails th
   const all = await source.receipts("all");
   const flagged = (bucket: "por_revisar" | "con_problema" | "leyendo") => page.items.filter((item) => item.bandeja?.[bucket]).length;
   assert.ok(page.items.every((item) => item.bandeja), "every receipt carries its flags");
-  const notes = new Set((await source.captures("", 50, "inbox")).items.map((note) => note.draft_id)).size;
+  const notes = new Set((await source.captures(50, "inbox")).items.map((note) => note.draft_id)).size;
   assert.equal(notes, 1, "the sample has one note awaiting review");
   assert.equal(page.activity?.ready_to_review_count, flagged("por_revisar") + notes);
   assert.equal(page.activity?.reading_count, flagged("leyendo") + emails.filter((email) => email.standing === "reading").length);

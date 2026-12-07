@@ -23,7 +23,7 @@ test("verbatim notes reject blanks/NUL and count Unicode characters like the ser
   assert.equal(validCaptureText("  ayer pagué pintura\nno sé cuánto  "), true);
 });
 
-test("capture transport preserves body and exact retry key, and list encodes literal search", async () => {
+test("capture transport preserves body and exact retry key, and list does not search notes", async () => {
   const originalFetch = globalThis.fetch;
   const originalAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
   const calls: { url: string; method: string; body: unknown; key: string | null }[] = [];
@@ -37,14 +37,14 @@ test("capture transport preserves body and exact retry key, and list encodes lit
     await captureBusinessNote(input, "intent-once");
     await captureBusinessNote(input, "intent-once");
     await captureBusinessNote({ text: "otra nota" }, "new-intent");
-    await listBusinessCaptures("%_ á", 20);
+    await listBusinessCaptures(20, "inbox", 3);
     assert.deepEqual(calls[0].body, input);
     assert.equal(calls[0].key, "intent-once");
     assert.deepEqual(calls[1], calls[0]);
     assert.deepEqual(calls[2].body, { text: "otra nota" });
     assert.equal(calls[2].key, "new-intent");
     assert.ok((calls[0].url).endsWith("/business/captures"));
-    assert.equal(new URL(calls[3].url).searchParams.get("q"), "%_ á");
+    assert.deepEqual(Object.fromEntries(new URL(calls[3].url).searchParams), { limit: "20", view: "inbox", offset: "3" });
   } finally {
     globalThis.fetch = originalFetch;
     if (originalAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH;
@@ -56,7 +56,7 @@ test("raw capture and list adapters never bootstrap a Business", async () => {
   let starts = 0;
   const source = withBusinessSpace({ ...createFixtureBusinessDataSource(), ensureSpace: async () => { starts++; throw new Error("must not bootstrap"); } }, () => "es-419");
   const note = await source.captureNote({ text: "nota original" }, "note-once");
-  assert.equal((await source.captures("original")).items[0].draft_id, note.draft_id);
+  assert.equal((await source.captures()).items[0].draft_id, note.draft_id);
   assert.equal(starts, 0);
 });
 
@@ -80,10 +80,10 @@ test("synthetic notes keep sparse facts, immutable sources, version-bound append
   assert.deepEqual(hits.map((hit) => hit.draft_id), [first.draft_id, first.draft_id]);
   assert.deepEqual(hits.map((hit) => hit.earlier_count), [1, 0], "the newest note counts the one before it");
   assert.equal(has_more, false);
-  assert.equal((await source.captures("", 1)).has_more, true, "a page smaller than the notes says more exist");
-  const searched = (await source.captures("%_")).items;
-  assert.equal(searched[0].text, "  mi dinero %_  ");
-  assert.equal(searched[0].earlier_count, 1, "counted over every note of the draft, not only the ones the search keeps");
+  assert.equal((await source.captures(1)).has_more, true, "a page smaller than the notes says more exist");
+  const firstPage = (await source.captures(1)).items;
+  assert.equal(firstPage[0].text, "  mi dinero %_  ");
+  assert.equal(firstPage[0].earlier_count, 1, "counted over every note of the draft, not only those on the page");
   await assert.rejects(source.captureNote({ text: "changed" }, "one"), { code: "idempotency_conflict" });
   await assert.rejects(source.captureNote({ text: "stale", draft: { draft_id: first.draft_id, version: 1 } }, "three"), { code: "stale_version" });
 });

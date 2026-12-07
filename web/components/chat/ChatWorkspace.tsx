@@ -2,7 +2,6 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import type { WorkspaceKeyboardShortcut } from "@/lib/keyboard-shortcuts";
-import type { LucideIcon } from "lucide-react";
 type ConversationSurface = "business" | "personal";
 import type { StorageKey } from "@/lib/browser-storage";
 import type { BusinessGuideCardId } from "@/lib/business-guide-api";
@@ -35,12 +34,13 @@ export type ChatShellBridge = Readonly<{
 
 export type WorkspaceSearchHit = Readonly<{
   id: string;
-  icon: LucideIcon;
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   title: string;
   detail: string;
   amount: string | null;
   /** What the hit is, in a word on the row. */
   badge: string;
+  snippet?: { text: string; highlights: readonly { start: number; end: number }[] };
   /** More words a screen or action answers to, beyond its title. */
   keywords?: string;
   /** Absent when the record has no screen of its own: the row shows it and goes nowhere. */
@@ -60,6 +60,8 @@ export type WorkspaceSearchGroup = Readonly<{
   id: string;
   label: string;
   hits: readonly WorkspaceSearchHit[];
+  total?: number;
+  filter?: { title: string; open: () => void };
   error?: string;
   /** Present while the backend holds more rows for this group; Cargar más calls it. */
   loadMore?: () => Promise<WorkspaceSearchPage>;
@@ -82,6 +84,7 @@ export type WorkspaceRecentSearchesServer = Readonly<{
  * searches everything. `apply` hands the query to the list's own filter, so the list stays its query's one owner.
  */
 export type WorkspaceSearchScope = Readonly<{
+  id?: string;
   chip: string;
   clearLabel: string;
   groups: readonly string[];
@@ -93,15 +96,9 @@ export type WorkspaceSearchScope = Readonly<{
 export type WorkspaceSearch = Readonly<{
   /** Changes when the result scope or permitted groups change. */
   identity?: string;
-  /** Hits carry previews, so the palette keeps its dossier pane and sheet. */
-  previewAvailable?: boolean;
-  /**
-   * The window sizes itself (compact, the preview pane only beside a result that has one, no manual toggle) and
-   * lists screens only when typed text matches them. Business redesign preview only; other searches keep theirs.
-   */
-  adaptive?: boolean;
+  businessId?: string;
   scope?: WorkspaceSearchScope;
-  find: (query: string) => Promise<readonly WorkspaceSearchGroup[]>;
+  find: (query: string, signal?: AbortSignal, scope?: string) => Promise<readonly WorkspaceSearchGroup[]>;
   /**
    * Screens and actions, listed before a query and matched by it on the
    * device, so a short or mistyped query still has somewhere to go.
@@ -117,8 +114,6 @@ export type WorkspaceSearch = Readonly<{
     failed: string;
     retry: string;
     recent: string;
-    showMore: (count: number) => string;
-    showLess: string;
     loadMore: string;
     loadMoreFailed: string;
     retryLoad: string;
@@ -126,9 +121,6 @@ export type WorkspaceSearch = Readonly<{
     clearRecents: string;
     noMatch: (query: string) => string;
     keepTyping: string;
-    readError: string;
-    loadMoreError: string;
-    ask: string;
     close: string;
   }>;
 }>;
