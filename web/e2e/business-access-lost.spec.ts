@@ -93,13 +93,13 @@ for (const screen of ["activity", "search", "dossier"] as const) {
       }
       if (path === "search") return Promise.resolve({ groups: [{ kind: "accounts", total: 1, rows: [searchRow("accounts", "synthetic-account", { title: privateLabel, currency: "DOP" })] }] });
       if (path === "activity") return Promise.resolve({
-        items: [{
-          id: "synthetic-activity",
+        items: Array.from({ length: 25 }, (_, index) => ({
+          id: `synthetic-activity-${index}`,
           occurred_at: new Date().toISOString(),
           actor: { kind: "member", shown_as: "name", display_name: privateLabel },
           action: "approve_expense",
           object: { id: "synthetic-receipt", kind: "receipt", label: privateLabel },
-        }],
+        })),
         next_cursor: "next",
       });
       return undefined;
@@ -113,7 +113,7 @@ for (const screen of ["activity", "search", "dossier"] as const) {
     } else if (screen === "activity") {
       await expect(page.getByText(privateLabel, { exact: true }).first()).toBeVisible();
       revoked = true;
-      await page.getByRole("button", { name: spanish.business.activity_feed.load_more, exact: true }).click();
+      await page.locator('[data-surface-block="history"] li').last().scrollIntoViewIfNeeded();
     } else {
       await page.getByTestId("header-search").click();
       const query = page.getByPlaceholder(spanish.business.search.placeholder);
