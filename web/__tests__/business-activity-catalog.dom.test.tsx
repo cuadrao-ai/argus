@@ -29,9 +29,13 @@ const items = [...actions, "untranslated_action"].map((action, i) => ({
 
 const withoutPhotos = items.map(item => ({ ...item, actor: { ...item.actor, photo_url: null } }));
 let liveItems = withoutPhotos;
+const pageSchema = openapi.match(/^    ActivityPage:\n(?: {5,}.*\n)+/m);
+assert.ok(pageSchema, "the published activity page");
+const facets = Bun.YAML.parse(pageSchema[0]).ActivityPage.properties;
+const facetValues = { areas: facets.areas.items.enum as string[], action_groups: facets.action_groups.items.enum as string[] };
 let activityReads = 0;
 mock.module("@/lib/business-activity-api", () => ({
-  getBusinessActivity: async () => { activityReads++; return { items: liveItems, next_cursor: null }; },
+  getBusinessActivity: async () => { activityReads++; return { items: liveItems, next_cursor: null, ...facetValues }; },
 }));
 mock.module("@/components/business-app/actividad/activity-sample", () => ({
   fixtureItems: () => withoutPhotos,
@@ -88,6 +92,19 @@ test("every feed action uses the supplied area and managers-only mark", async ()
     assert.equal(!!row.querySelector(`[aria-label="${copy.managers_only}"]`), item.restricted, item.action);
   });
   assert.ok(rows.at(-1)?.textContent.includes(copy.actions.other));
+});
+
+test("every server area and action group facet has a localized picker label", async () => {
+  const page = await mount("live");
+  await page.click("button", spanish.business.transactions.layout.filters.title);
+  for (const [field, label] of [["areas", words.filters.area], ["action_groups", words.filters.action]] as const) {
+    await page.click('[role="tab"]', label);
+    const options = [...document.querySelectorAll('[role="tabpanel"] label')]
+      .slice(1).map(option => option.textContent?.trim());
+    assert.equal(options.length, facetValues[field].length);
+    assert.equal(options.every(option => !!option && !option.startsWith("business.")), true);
+    assert.equal(new Set(options).size, options.length);
+  }
 });
 
 test("Actividad filters every feed action by its supplied area and group", async () => {

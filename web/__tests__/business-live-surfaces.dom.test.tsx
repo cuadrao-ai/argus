@@ -126,24 +126,36 @@ describe("Actividad on a live Business", () => {
   test("a server facet finds a person past the loaded page and restarts from the first cursor", async () => {
     const old = item("old", "Lucía Peña", "receipt_upload", 5);
     const match = item("match", "Carlos Méndez", "receipt_upload", 500);
-    const actors = [{ id: "actor-hidden", ...match.actor }];
+    // Deliberately differ from the row labels: live facets and membership come from the response, never the loaded rows.
+    const actors = [{ id: "actor-hidden", ...match.actor, display_name: "Cecilia Lugo" }];
+    const facets = { actors, areas: ["documents"], action_groups: ["reviews"] };
     feed = async (_cursor, filters) => filters?.actor?.includes("actor-hidden")
-      ? { items: [match], next_cursor: null, actors }
-      : { items: [old], next_cursor: "unfiltered-2", actors };
+      ? { items: [match], next_cursor: null, ...facets, actors: [] }
+      : { items: [old], next_cursor: "unfiltered-2", ...facets };
     const page = await mount("view=activity");
     try {
       await page.settle(() => page.host.textContent?.includes("Lucía Peña") === true);
       assert.equal(page.host.textContent?.includes("Carlos Méndez"), false);
       const button = (label: string) => [...document.querySelectorAll("button")].find(row => row.textContent?.trim() === label)!;
       await page.click(button("Filtros"));
+      const labels = () => [...document.querySelectorAll('[role="tabpanel"] label')].map(label => label.textContent?.trim());
+      await page.click(button("Área"));
+      assert.deepEqual(labels(), ["Seleccionar todo", "Documentos"]);
+      await page.click(button("Acción"));
+      assert.deepEqual(labels(), ["Seleccionar todo", spanish.business.activity_feed.groups.reviews]);
       await page.click(button("Persona"));
-      const choice = [...document.querySelectorAll("label")].find(label => label.textContent?.includes("Carlos Méndez"));
+      assert.deepEqual(labels(), ["Seleccionar todo", "Cecilia Lugo"]);
+      const choice = [...document.querySelectorAll("label")].find(label => label.textContent?.includes("Cecilia Lugo"));
       assert.equal(Boolean(choice), true);
       await page.click(choice!.querySelector("input")!);
       await page.click(button("Aplicar filtros") ?? button("Aplicar"));
       await page.settle(() => page.host.querySelector("li")?.textContent?.includes("Carlos Méndez") === true);
       assert.equal(page.host.textContent?.includes("Lucía Peña"), false);
       assert.match(page.host.querySelector("li")?.textContent ?? "", /Carlos Méndez/);
+      assert.match(page.host.querySelector('[data-testid="activity-filter-chips"]')?.textContent ?? "", /Cecilia Lugo/);
+      await page.click([...page.host.querySelectorAll("button")].find(control => control.textContent?.trim().startsWith("Filtros"))!);
+      await page.click([...document.querySelectorAll('[role="tab"]')].find(control => control.textContent?.trim().startsWith("Persona"))!);
+      assert.deepEqual(labels(), ["Seleccionar todo"]);
       assert.deepEqual(requested, [null, null]);
     } finally { await page.close(); }
   });
@@ -156,7 +168,7 @@ describe("Actividad on a live Business", () => {
       ? new Promise((resolve) => { finish = resolve; })
       : Promise.resolve(filters?.area?.length
         ? { items: [], next_cursor: null, actors: [] }
-        : { items: [recent], next_cursor: "unfiltered-2", actors: [] });
+        : { items: [recent], next_cursor: "unfiltered-2", actors: [], areas: ["documents"] });
     const page = await mount("view=activity");
     try {
       await page.settle(() => Boolean(observer));

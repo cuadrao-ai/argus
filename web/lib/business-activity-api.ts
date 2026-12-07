@@ -10,14 +10,16 @@ import type { PersonName } from "./person-name";
 export type BusinessActivityActor =
   | (PersonName & { kind: "member" | "owner_via_agent"; photo_url?: string | null; photo_version?: string | null; avatar_theme?: AvatarTheme | null })
   | { kind: "extractor"; display_name: null; email?: null; shown_as: null };
+export type BusinessActivityArea = "documents" | "records" | "invoicing" | "business";
+export type BusinessActivityActionGroup = "uploads" | "reading" | "reviews" | "approvals" | "edits" | "files" | "invoices" | "access" | "settings";
 export type BusinessActivityItem = {
   id: string;
   occurred_at: string;
   /** null when the source recorded no actor. */
   actor: BusinessActivityActor | null;
   action: string;
-  area?: "documents" | "records" | "invoicing" | "business" | null;
-  group?: "uploads" | "reading" | "reviews" | "approvals" | "edits" | "files" | "invoices" | "access" | "settings" | null;
+  area?: BusinessActivityArea | null;
+  group?: BusinessActivityActionGroup | null;
   restricted?: boolean;
   /** How an uploaded receipt came in when not through the web. The server says it; nothing here infers it. */
   channel?: "whatsapp" | null;
@@ -28,6 +30,8 @@ export type BusinessActivityPage = {
   items: BusinessActivityItem[];
   next_cursor: string | null;
   actors?: (BusinessActivityActor & { id: string })[] | null;
+  areas?: BusinessActivityArea[];
+  action_groups?: BusinessActivityActionGroup[];
 };
 export type BusinessActivityQuery = {
   q?: string;

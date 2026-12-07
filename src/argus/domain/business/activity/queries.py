@@ -23,6 +23,7 @@ from argus.domain.business.access import live_access_grants, seen_access_person_
 from argus.domain.business.activity.catalog import (
     LEGACY,
     EventRow,
+    filter_facets,
     project,
     visibility,
     with_labels,
@@ -217,6 +218,7 @@ def read_activity(
     limit: PageSize,
     filters: ActivityFilters | None = None,
     before: Cursor | None = None,
+    invoicing: bool = False,
     appearances: Callable[[Connection, list[str]], Mapping[str, PersonAppearance]]
     | None = None,
 ) -> ActivityPage:
@@ -226,7 +228,8 @@ def read_activity(
         live.require("read")
         if live.context.owner_id != context.owner_id:
             raise ActionError("not_found", "business_record_not_found")
-        visible = visibility(manager="manage" in live.permissions, filters=filters)
+        manager = "manage" in live.permissions
+        visible = visibility(manager=manager, filters=filters)
         since, until = day_bounds(filters)
         scope = {
             "space_id": context.actor.space_id,
@@ -249,8 +252,11 @@ def read_activity(
                 last = items[-1] if more else None
             if appearances is not None:
                 items = read.with_appearances(items, appearances)
+    areas, groups = filter_facets(manager=manager, invoicing=invoicing)
     return ActivityPage(
         items=items,
+        areas=areas,
+        action_groups=groups,
         next_cursor=None if last is None else encode_cursor(last, filters),
         actors=None if facets is None else _facet(facets),
     )

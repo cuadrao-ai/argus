@@ -6,7 +6,10 @@ import { getBusinessActivity, type BusinessActivityItem, type BusinessActivityPa
 import { referenceCode } from "@/lib/failure-screen";
 import { useBusinessCache } from "../read-cache-context";
 
-type Feed = { key: string; status: "ready" | "error"; items: BusinessActivityItem[]; next: string | null; more: "idle" | "loading" | "error"; reference?: string; moreReference?: string };
+type Choices = Pick<BusinessActivityPage, "areas" | "action_groups">;
+type Actor = NonNullable<BusinessActivityPage["actors"]>[number];
+const pageChoices = ({ areas, action_groups }: BusinessActivityPage): Choices => ({ areas, action_groups });
+type Feed = { choices?: Choices; key: string; status: "ready" | "error"; items: BusinessActivityItem[]; next: string | null; more: "idle" | "loading" | "error"; reference?: string; moreReference?: string };
 
 /**
  * The live Actividad history: the first page per Business (and per retry), then load near the end via next_cursor. A failed
@@ -16,7 +19,7 @@ type Feed = { key: string; status: "ready" | "error"; items: BusinessActivityIte
 export function useActivityFeed(enabled: boolean, businessId: string | null, filters: BusinessActivityQuery, change: number, filtered: boolean) {
   const [attempt, setAttempt] = useState(0);
   const key = `${businessId ?? "none"}:${attempt}:${change}`;
-  const [facet, setFacet] = useState<{ businessId: string; actors: NonNullable<BusinessActivityPage["actors"]> }>();
+  const [facet, setFacet] = useState<{ businessId: string; actors: Actor[]; known: Map<string, Actor> }>();
   const [feed, setFeed] = useState<Feed | null>(null);
   const requests = useRef<{ key: string; controller: AbortController; loadingMore: boolean } | null>(null);
   const cache = useBusinessCache(getBusinessActivity);
@@ -31,12 +34,15 @@ export function useActivityFeed(enabled: boolean, businessId: string | null, fil
       (page) => {
         if (controller.signal.aborted) return;
         keep?.(page);
-        if (page.actors) setFacet((previous) =>
-          previous?.businessId === businessId && filtered
-            ? previous
-            : { businessId, actors: page.actors ?? [] },
-        );
-        setFeed({ key, status: "ready", items: page.items, next: page.next_cursor, more: "idle" });
+        if (page.actors) {
+          const actors = page.actors;
+          setFacet((previous) => {
+            const known = new Map(previous?.businessId === businessId ? previous.known : undefined);
+            for (const actor of actors) known.set(actor.id, actor);
+            return { businessId, actors, known };
+          });
+        }
+        setFeed({ key, status: "ready", items: page.items, choices: pageChoices(page), next: page.next_cursor, more: "idle" });
       },
       (error) => { if (!controller.signal.aborted) setFeed({ key, status: "error", items: [], next: null, more: "idle", reference: referenceCode(error) }); },
     );
@@ -53,7 +59,7 @@ export function useActivityFeed(enabled: boolean, businessId: string | null, fil
   }, [enabled, businessId, key, cache, filtered, filters]);
   const current = useMemo<Feed | null>(() => {
     if (feed?.key === key) return feed;
-    return kept ? { key, status: "ready", items: kept.items, next: kept.next_cursor, more: "idle" } : null;
+    return kept ? { key, status: "ready", items: kept.items, choices: pageChoices(kept), next: kept.next_cursor, more: "idle" } : null;
   }, [feed, kept, key]);
   const loadMore = useCallback(() => {
     const pending = requests.current;
@@ -63,7 +69,7 @@ export function useActivityFeed(enabled: boolean, businessId: string | null, fil
     setFeed({ ...current, more: "loading" });
     getBusinessActivity(cursor, pending.controller.signal, filters).then(
       (page) => {
-        if (!pending.controller.signal.aborted) setFeed((state) => (state?.key === key && state.next === cursor ? { ...state, items: [...state.items, ...page.items], next: page.next_cursor, more: "idle" } : state));
+        if (!pending.controller.signal.aborted) setFeed((state) => (state?.key === key && state.next === cursor ? { ...state, items: [...state.items, ...page.items], choices: pageChoices(page), next: page.next_cursor, more: "idle" } : state));
       },
       (error) => {
         if (!pending.controller.signal.aborted) setFeed((state) => (state?.key === key ? { ...state, more: "error", moreReference: referenceCode(error) } : state));
@@ -73,7 +79,10 @@ export function useActivityFeed(enabled: boolean, businessId: string | null, fil
   return {
     status: current?.status ?? "loading",
     items: current?.items ?? [],
+    areas: current?.choices?.areas ?? [],
+    actionGroups: current?.choices?.action_groups ?? [],
     actors: (facet?.businessId === businessId ? facet?.actors : kept?.actors) ?? [],
+    knownActors: facet?.businessId === businessId ? facet?.known : undefined,
     next: current?.next ?? null,
     more: current?.more ?? "idle",
     reference: current?.reference,

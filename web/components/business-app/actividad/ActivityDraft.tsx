@@ -209,9 +209,16 @@ function ActivityHistoryScreen() {
 
   const filterOptions = {
     people: live ? feed.actors.map((actor) => ({ value: actor.id, label: activityActorName(t, actor) })) : [...new Set(all.map((item) => activityActorName(t, item.actor)))].map((name) => ({ value: name, label: name })),
-    areas: Object.entries(c.areas).filter(([value]) => value !== "invoicing" || invoicingShown(invoicing)).map(([value, label]) => ({ value, label })),
-    actions: Object.entries(c.groups).filter(([value]) => live || all.some((item) => item.group === value)).map(([value, label]) => ({ value, label })),
+    areas: live ? feed.areas.map(value => ({ value, label: c.areas[value] })) : Object.entries(c.areas).filter(([value]) => value !== "invoicing" || invoicingShown(invoicing)).map(([value, label]) => ({ value, label })),
+    actions: live ? feed.actionGroups.map(value => ({ value, label: c.groups[value] })) : Object.entries(c.groups).filter(([value]) => all.some((item) => item.group === value)).map(([value, label]) => ({ value, label })),
   };
+  const chipOptions = live ? {
+    ...filterOptions,
+    people: [...filterOptions.people, ...people.flatMap(value => {
+      const actor = feed.knownActors?.get(value);
+      return actor ? [{ value, label: activityActorName(t, actor) }] : [];
+    })],
+  } : filterOptions;
   const filterWords: ActivityFilterWords = {
     date: c.filters.date, people: c.filters.person, areas: c.filters.area, actions: c.filters.action,
     clear: c.filters.clear, remove: (label) => `${c.filters.remove} ${label}`,
@@ -232,7 +239,7 @@ function ActivityHistoryScreen() {
       <div className="flex flex-wrap items-center gap-2">
         <ActivityFilters value={filters} onChange={applyFilters} options={filterOptions} words={filterWords} datePicker={datePicker} />
       </div>
-      <ActivityFilterChips value={filters} onChange={applyFilters} options={filterOptions} words={filterWords} />
+      <ActivityFilterChips value={filters} onChange={applyFilters} options={chipOptions} words={filterWords} />
     </div>
   );
 
