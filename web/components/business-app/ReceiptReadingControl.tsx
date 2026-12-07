@@ -93,10 +93,11 @@ export function useReceiptReading(onChanged?: (next: ReceiptReading) => void): R
 export default function ReceiptReadingControl({ variant = "notice", pending = false, flash }: { variant?: "notice" | "inline"; pending?: boolean; flash?: number }) {
   const { t } = useTranslation();
   const isInline = variant === "inline";
+  const { records } = useBusiness();
   const state = useReceiptReading(() => {
     if (!isInline) showToast({ kind: "success", text: t("business.activity.turned_on") });
   });
-  if (isInline) return <InlineReading reading={state.reading} failed={state.failed} onChange={state.canSet ? state.change : undefined} flash={flash} />;
+  if (isInline) return <InlineReading reading={state.reading} failed={state.failed} onChange={state.canSet ? state.change : undefined} pending={(!records.workspace || records.workspaceGrant !== getChosenGrant()) && !records.error} flash={flash} />;
   return <ReceiptReadingNotice state={state} pending={pending} />;
 }
 
@@ -227,7 +228,7 @@ function ReceiptReadingNotice({ state, pending }: { state: ReadingState; pending
  * Negocio's reading row. Whoever may change it gets the switch beside the words the server says they agree to.
  * Everyone else reads which way it is set. `flash` is another screen sending the person here; it waits for the setting to load.
  */
-export function InlineReading({reading, failed = false, onChange, flash}: {reading: Pick<ReceiptReading,"enabled"|"can_change"|"available"|"disclosure"> | null; failed?: boolean; onChange?: (enabled: boolean) => Promise<void>; flash?: number}) {
+export function InlineReading({reading, failed = false, onChange, flash, pending = false}: {reading: Pick<ReceiptReading,"enabled"|"can_change"|"available"|"disclosure"> | null; failed?: boolean; pending?: boolean; onChange?: (enabled: boolean) => Promise<void>; flash?: number}) {
   const {t} = useTranslation();
   const label = t(BUSINESS_SETTING_ROWS.reading.label);
   const changes = reading?.can_change === true;
@@ -239,7 +240,7 @@ export function InlineReading({reading, failed = false, onChange, flash}: {readi
     {failed ? <div role="alert" className="flex flex-wrap items-center gap-2 text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t("business.activity.error")}</p><button type="button" className={quietButtonClass} onClick={() => void onChange?.(!reading?.enabled).catch(() => undefined)}>{t("common.retry")}</button></div> : null}
   </>;
   return <DossierRows look="settings">
-    <DossierRow row="reading" wide label={label} help={help} value="" action={control} flash={reading ? flash : undefined} testId="receipt-reading-inline" data={{"data-enabled": reading ? String(reading.enabled) : "unknown"}}
+    <DossierRow row="reading" wide label={label} help={help} value="" action={control} flash={reading ? flash : undefined} testId="receipt-reading-inline" data={{"data-enabled": reading ? String(reading.enabled) : "unknown", "data-setting-pending": String(pending)}}
       below={failed || (reading && changes && !reading.enabled && !reading.available) ? below : null} />
   </DossierRows>;
 }

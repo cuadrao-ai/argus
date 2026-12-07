@@ -16,7 +16,7 @@ export function useBusinessSettingFocus(root: RefObject<HTMLElement | null>, req
     function land() {
       frame = 0;
       const row = section?.querySelector<HTMLElement>(`[data-setting-row="${setting}"], [data-fact="${setting}"]`);
-      if (!row) return;
+      if (!row || row.getAttribute("data-setting-pending") === "true") return;
       const control = row.matches(CONTROLS) ? row : row.querySelector<HTMLElement>(CONTROLS);
       if (!control) row.tabIndex = -1;
       row.scrollIntoView?.({ block: "center" });
@@ -24,7 +24,7 @@ export function useBusinessSettingFocus(root: RefObject<HTMLElement | null>, req
       observer.disconnect();
     }
     // Palette close can return focus to its opener in the same turn.
-    observer.observe(section, { childList: true, subtree: true });
+    observer.observe(section, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-setting-pending"] });
     frame = requestAnimationFrame(land);
     const cancel = () => { cancelAnimationFrame(frame); observer.disconnect(); };
     window.addEventListener("pointerdown", cancel, { once: true });

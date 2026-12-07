@@ -32,6 +32,7 @@ export function useBusinessSearch({
   listScope = null,
   emailAvailable = false,
   canManage = false,
+  canInvite = false,
   canOwn = false,
   country,
   settingsRevision = 0,
@@ -53,6 +54,7 @@ export function useBusinessSearch({
   emailAvailable?: boolean;
   /** The server's manage permission: Negocio shows Acceso to nobody else, so neither does the search. */
   canManage?: boolean;
+  canInvite?: boolean;
   canOwn?: boolean;
   country?: string;
   settingsRevision?: number;
@@ -61,7 +63,7 @@ export function useBusinessSearch({
   const forwardAddress = useSourceForwardAddress(canAdd && emailAvailable ? source : null);
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
 
-  const settingsKey = JSON.stringify([scope, settingsRevision]);
+  const settingsKey = JSON.stringify([person, scope, settingsRevision]);
   const [taxIdentity, setTaxIdentity] = useState<{ key: string; type: "rnc" | "cedula" | null }>();
   const [ownership, setOwnership] = useState<{ key: string; canTransfer: boolean; canClose: boolean }>();
   const metadataReads = useRef({ tax: "", ownership: "" });
@@ -89,14 +91,14 @@ export function useBusinessSearch({
         : (id === "province" || id === "municipality") && source.mode === "live" && country && country !== "DO"
           ? profileDetailLabelKey(id, true) : row.label;
       return {
-        ...go(`business-setting-${id}`, SCREEN_ICON.business, t(key), { kind: "business", tab: row.tab, setting: id }),
+        id: `business-setting-${id}`, icon: SCREEN_ICON.business, title: t(key), amount: null, badge: screen,
         open: () => openPanel({ kind: "business", tab: row.tab, setting: id }),
         detail: `${t("business.nav.business")} › ${t(BUSINESS_TAB_LABELS[row.tab])}`,
         queryOnly: true,
       };
     };
     const ownershipCurrent = ownership?.key === settingsKey ? ownership : null;
-    const settings = visibleBusinessSettings({ canManage, emailAvailable, canOwn: canOwn && ownershipCurrent?.canClose === true, canTransfer: ownershipCurrent?.canTransfer === true });
+    const settings = visibleBusinessSettings({ canManage, canInvite, emailAvailable, canOwn: canOwn && ownershipCurrent?.canClose === true, canTransfer: ownershipCurrent?.canTransfer === true });
     const readSettings = (query: string) => {
       if (source.mode !== "live") return;
       const includes = (...hits: WorkspaceSearchHit[]) => matchShortcuts([{ id: "screens", label: "", hits }], query).length > 0;
@@ -186,5 +188,5 @@ export function useBusinessSearch({
         return searchKindGroups({ t, locale, openPanel, filterList }, query, await source.search(query, signal, activeScope === "inbox" ? "bandeja" : undefined));
       },
     };
-  }, [emailAvailable, canManage, canOwn, country, settingsKey, taxIdentity, ownership, filterList, actions.create, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, person, source, t]);
+  }, [emailAvailable, canManage, canInvite, canOwn, country, settingsKey, taxIdentity, ownership, filterList, actions.create, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, person, source, t]);
 }

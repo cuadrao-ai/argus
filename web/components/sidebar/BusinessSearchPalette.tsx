@@ -13,7 +13,7 @@ import type { SearchFeedbackContext } from "@/components/feedback/FeedbackDialog
 import { primaryButtonClass, quietButtonClass } from "@/components/business-app/business-ui";
 import { CommandPaletteShortcutLegend, useCommandPaletteShortcutLegend } from "./command-palette/CommandPaletteShortcutLegend";
 import { ScopeFilterRow, useWorkspaceSearchScope, WorkspaceScopeChip } from "./command-palette/WorkspaceSearchScope";
-import { RecentSearchIcon, useRecentSearches, useWorkspaceSearch, WorkspaceSearchHome, WorkspaceSearchNoMatch, WorkspaceSearchResults } from "./command-palette/WorkspaceSearchResults";
+import { RecentSearchIcon, suggestedShortcuts, useRecentSearches, useWorkspaceSearch, WorkspaceSearchHome, WorkspaceSearchNoMatch, WorkspaceSearchResults } from "./command-palette/WorkspaceSearchResults";
 
 type Highlight = { key: string; hit: WorkspaceSearchHit };
 
@@ -72,7 +72,7 @@ function BusinessSearchPalette({ search, initialQuery, onClose, onFeedback }: {
   const fill = (query: string) => { select(null); setQuery(query); input.current?.focus(); };
   const filter = (title: string, open: () => void): WorkspaceSearchHit => ({ id: "filter", title, icon: ListFilter, detail: "", amount: null, badge: "", open });
   const filterHit = filtering && scope?.apply ? filter(scope.filterLabel(text), () => scope.apply?.(text)) : null;
-  const shownShortcuts = !filtering ? homeGroups : results.quiet && !short ? shortcuts : results.shortcuts;
+  const shownShortcuts = !filtering ? homeGroups : results.quiet && !short ? suggestedShortcuts(shortcuts) : results.shortcuts;
   const items: Highlight[] = [
     ...(filterHit ? [{ key: "scope:filter", hit: filterHit }] : []),
     ...(!filtering ? recents.items.map(({ q }) => ({ key: `recent:${q}`, hit: { id: q, title: q, icon: RecentSearchIcon, detail: "", amount: null, badge: "", open: () => fill(q) } })) : []),

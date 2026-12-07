@@ -76,7 +76,7 @@ import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
 import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } from "./useReceiptInboxRefresh";
 import { useBusinessSearch } from "./useBusinessSearch";
-import { canSeeBusinessOwnership, type BusinessSetting, type BusinessTab } from "./business-settings-navigation";
+import { BUSINESS_TAB_LABELS, canSeeBusinessOwnership, type BusinessSetting, type BusinessTab } from "./business-settings-navigation";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
 import { countChanges, NO_CHANGES, WorkspaceChangesContext, type WorkspaceChange } from "./workspace-changes";
@@ -118,7 +118,7 @@ export type BusinessPanelState =
 export type RecordList = "inbox" | "transactions";
 export type { BusinessTab } from "./business-settings-navigation";
 export type BusinessFocus = "rnc" | "reading" | "invite";
-const BUSINESS_TABS = new Set<string>(["datos", "correo", "equipo", "propiedad"]);
+const BUSINESS_TABS = new Set(Object.keys(BUSINESS_TAB_LABELS));
 
 type Records = {
   workspace: BusinessWorkspaceInfo | null;
@@ -821,8 +821,9 @@ function BusinessWorkspaceContent({
     listScope,
     emailAvailable: receivingChannels.email.available,
     canManage: canManageBusiness(chosen),
+    canInvite,
     canOwn: canSeeBusinessOwnership(chosen, source.mode),
-    country: records.workspace?.country,
+    country: workspaceAnswer?.country,
     settingsRevision: revision,
   });
 

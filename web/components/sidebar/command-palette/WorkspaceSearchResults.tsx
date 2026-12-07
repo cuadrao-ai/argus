@@ -239,7 +239,7 @@ function ShortcutGroups({ search, groups, onOpened, handlers }: { search: Worksp
   return <>{groups.map((group) => <HitGroup key={group.id} group={group} handlers={handlers ?? { onOpened }} copy={search.copy} />)}</>;
 }
 
-function suggestedShortcuts(groups: readonly WorkspaceSearchGroup[]) {
+export function suggestedShortcuts(groups: readonly WorkspaceSearchGroup[]) {
   return groups.map(group => ({ ...group, hits: group.hits.filter(hit => !hit.queryOnly) })).filter(group => group.hits.length > 0);
 }
 
