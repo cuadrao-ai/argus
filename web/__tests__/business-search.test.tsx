@@ -84,9 +84,10 @@ test("the stored media type draws the PDF and image icons, and a missing file ke
   await i18n.init({ lng: "en", resources: { en: { translation: (await import("@/public/locales/en/common.json")).default } } });
   const groups = searchKindGroups({ t: i18n.t, locale: "en", openPanel: noop }, "format", {
     groups: [
-      { kind: "documents", total: 2, rows: [
+      { kind: "documents", total: 3, rows: [
         { ...searchRow("documents", "pdf", { title: "Format.png" }), media_type: "application/pdf" },
         { ...searchRow("documents", "image", { title: "Format.pdf" }), media_type: "image/png" },
+        { ...searchRow("documents", "unavailable", { title: "Old.pdf" }), media_type: null },
       ] },
       { kind: "expenses", total: 1, rows: [
         { ...searchRow("expenses", "nofile", { title: "Format", receipt_id: "missing" }), media_type: null },
@@ -95,6 +96,6 @@ test("the stored media type draws the PDF and image icons, and a missing file ke
   });
   const html = rendered({ status: "ready", groups });
   const icons = Array.from(html.matchAll(/class="lucide lucide-([\w-]+) h-4/g), (match) => match[1]);
-  expect(icons).toEqual(["file-text", "image", "banknote"]);
+  expect(icons).toEqual(["file-text", "image", "file-minus", "banknote"]);
   expect(groups[1].hits[0].preview === undefined).toBe(true);
 });
