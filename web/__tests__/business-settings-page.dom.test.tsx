@@ -67,6 +67,13 @@ async function mount(query: string, space: GrantedSpace, overrides: Partial<Busi
     selected=context.chosen;reload=context.reload;openPanel=context.openPanel;
     const connect = workspace?.onShellChange;
     useEffect(() => { connect?.(shell); }, [connect]);
+    useEffect(() => {
+      const openSearch = (event: KeyboardEvent) => {
+        if (event.metaKey && event.key === "k") setSearchOpen(true);
+      };
+      window.addEventListener("keydown", openSearch);
+      return () => window.removeEventListener("keydown", openSearch);
+    }, []);
     return <main>{workspace?.panel(shell)}
       <button type="button" data-testid="settings-search-opener" onClick={() => setSearchOpen(true)}>Buscar</button>
       {searchOpen && workspace?.search ? <BusinessSearchPalette search={workspace.search} initialQuery="" onClose={() => setSearchOpen(false)} /> : null}
@@ -595,16 +602,21 @@ describe("Negocio is never slower than its facts need", () => {
 });
 
 describe("search jumps to the Negocio row without opening its editor", () => {
-  for (const [query, title, tab, selector] of [
+  const targets = [
     ["rnc", "RNC", "Perfil", '[data-testid="business-tax-id-edit"]'],
     ["automáticamente", "Leer mis documentos automáticamente", "Recepción", '[data-testid="receipt-reading-switch"]'],
     ["colaboradores", "Invita a colaboradores", "Acceso", '[data-testid="business-access-invite"]'],
     ["cerrar negocio", "Cerrar negocio", "Propiedad", '[data-setting-row="close"] a'],
-  ] as const) test(`finds ${title} and moves focus there`, async () => {
+  ] as const;
+
+  async function jump([query, title, tab, selector]: typeof targets[number], openerKind: "shortcut" | "click", choose: "enter" | "click") {
     await counted("view=business", async page => {
       if (tab === "Perfil") await page.choose("Recepción");
       const opener = page.host.querySelector<HTMLButtonElement>('[data-testid="settings-search-opener"]')!;
-      await act(async () => { opener.focus(); opener.click(); });
+      await act(async () => {
+        if (openerKind === "shortcut") window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+        else { opener.focus(); opener.click(); }
+      });
       const selectorOfPalette = '[data-testid="workspace-search-panel"]';
       const input = document.querySelector<HTMLInputElement>(`${selectorOfPalette} input[type="search"]`)!;
       await act(async () => {
@@ -617,14 +629,22 @@ describe("search jumps to the Negocio row without opening its editor", () => {
       const match = hit();
       assert.ok(match);
       assert.equal(match.textContent?.includes(`Negocio › ${tab}`), true);
-      await page.click(match);
+      if (choose === "click") await page.click(match);
+      else {
+        assert.equal(match.getAttribute("aria-pressed"), "true", "Enter chooses the setting, not a keyword-only tab match");
+        await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+      }
+      assert.equal(document.querySelector(selectorOfPalette) === null, true);
       await page.settle(() => document.activeElement === page.host.querySelector(selector));
       assert.equal(page.chosenTab(), tab);
-      assert.ok(document.activeElement === page.host.querySelector(selector), `focus: ${document.activeElement?.getAttribute("data-testid")}; row: ${page.host.querySelector(selector)?.outerHTML}; text: ${page.host.textContent?.slice(-560)}`);
-      assert.equal(document.querySelector(selectorOfPalette) === null, true);
+      assert.ok(document.activeElement === page.host.querySelector(selector), `focus lands on ${tab}: active=${(document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName}, expected=${page.host.querySelector(selector)?.outerHTML}, state=${page.host.querySelector('[data-fact="reading"]')?.getAttribute("data-setting-pending")}`);
       assert.equal(page.host.querySelector('[role="dialog"]') !== null, false);
     }, withReceiptReading({ can_change: true, available: true }));
-  });
+  }
+
+  for (const target of targets) test(`Cmd+K, type and Enter focuses ${target[1]}`, () => jump(target, "shortcut", "enter"));
+  test("clicking Buscar, then typing and pressing Enter leaves focus on the setting", () => jump(targets[2], "click", "enter"));
+  test("clicking the result still focuses the setting without opening an editor", () => jump(targets[1], "click", "click"));
 
   for (const [role, emailAvailable] of [[OWN, false], [OWN, true], [CLIENT, true], [CLIENT, false]] as const) {
     test(`setting search follows ${role.business_role} access and email availability (${emailAvailable})`, async () => {

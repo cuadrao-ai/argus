@@ -33,14 +33,15 @@ export type WorkspaceSearchState =
 export function matchShortcuts(groups: readonly WorkspaceSearchGroup[], query: string): WorkspaceSearchGroup[] {
   const typed = foldedWords(query);
   if (typed.length === 0) return [];
+  const matches = (words: string[]) => typed.every((part) => words.some((word) => word.startsWith(part)));
   return groups
-    .map((group) => ({
-      ...group,
-      hits: group.hits.filter((hit) => {
-        const words = foldedWords(searchableQuery(query) ? `${hit.title} ${hit.keywords ?? ""}` : hit.title);
-        return typed.every((part) => words.some((word) => word.startsWith(part)));
-      }),
-    }))
+    .map((group) => {
+      const hits = group.hits.filter(hit => matches(foldedWords(searchableQuery(query) ? `${hit.title} ${hit.keywords ?? ""}` : hit.title)));
+      // A setting's visible label wins over an alias on its enclosing tab (RNC
+      // vs Negocio), without reordering hits that match by their visible label.
+      const byTitle = hits.filter(hit => matches(foldedWords(hit.title)));
+      return { ...group, hits: byTitle.some(hit => hit.queryOnly) ? [...byTitle, ...hits.filter(hit => !byTitle.includes(hit))] : hits };
+    })
     .filter((group) => group.hits.length > 0);
 }
 
