@@ -111,4 +111,3 @@ test("a backend without recents answers 404 and the browser keeps its own, quiet
     assert.ok(group("Búsquedas recientes") === null);
   } finally { await view.unmount(); }
 });
-
