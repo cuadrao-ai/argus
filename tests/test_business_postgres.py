@@ -21,7 +21,6 @@ from argus.api.business import BusinessContext, require_business, require_busine
 from argus.api.routers.business import router as business_router
 from argus.domain import financial_search
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
-from argus.domain.business.search import parse
 from argus.domain.business.service import BusinessService
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.ingestion.connections import ConnectionNotFound
@@ -371,13 +370,10 @@ def test_entry_by_hand_after_a_read_records_one_expense_across_tabs_and_a_restar
     assert (states, _written(rig)) == ([("accepted", 1), ("dismissed", 2)], 1)
 
 
-def test_search_finds_the_business_expense_and_its_source_never_personal(
+def test_confirmed_business_receipt_can_open_its_source_and_is_never_personal(
     rig: dict,
 ) -> None:
-    from argus.api.business_drafts import search_with_drafts
-
     service, scope = rig["service"], rig["owner"]
-    context = BusinessContext(scope, service)
     accounts = service.accounts
     personal = accounts.create(
         user_id=scope.person_id,
@@ -402,28 +398,12 @@ def test_search_finds_the_business_expense_and_its_source_never_personal(
         scope=PERSONAL,
     )["activity"]["activity_id"]
     receipt_id, version = _reviewed(rig)
-    expense_id = service.confirm(scope, receipt_id, version, "k").review.expense_id
+    assert service.confirm(scope, receipt_id, version, "k").review.expense_id
 
-    found = search_with_drafts(context, parse("ferreteria"))
-
-    assert [(e["id"], e["receipt_id"]) for e in found["expenses"]] == [
-        (expense_id, receipt_id)
-    ]
-    assert (found["receipts"], found["accounts"]) == ([], [])
     media_type, content = service.source(scope, receipt_id)
     assert media_type == "image/jpeg" and content.startswith(b"\xff\xd8")
     assert content != RECEIPT
     assert service.documents.store.source(user_id=scope.person_id, connection_id=receipt_id) == RECEIPT
-    assert [r["id"] for r in search_with_drafts(context, parse("recibo"))["receipts"]] == [
-        receipt_id
-    ]
-    assert [a["nickname"] for a in search_with_drafts(context, parse("ops"))["accounts"]] == ["Ops"]
-    assert search_with_drafts(BusinessContext(rig["other"], service), parse("ferreteria")) == {
-        "expenses": [],
-        "ventas": [],
-        "receipts": [],
-        "accounts": [],
-    }
     personal_hits = financial_search.search(
         accounts, scope.person_id, q="ferreteria"
     ).items

@@ -171,7 +171,6 @@
   "tests/test_business_sale_payment_postgres.py": 0.859033,
   "tests/test_business_scope_switch_postgres.py": 0.38334,
   "tests/test_business_scope_switch_routes_postgres.py": 17.143428,
-  "tests/test_business_search_email_postgres.py": 1.014204,
   "tests/test_business_search_memory_postgres.py": 6.104549,
   "tests/test_business_search_routes_postgres.py": 6.440538,
   "tests/test_business_sender_standing_postgres.py": 14.105252,

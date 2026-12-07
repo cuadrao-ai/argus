@@ -100,7 +100,7 @@ def test_full_reviewed_title_survives_approval_and_finds_the_saved_record(
     reviewed = listos._review(
         rig, item, {"facts": {"counterparty": {"state": "known", "value": counterparty}}}
     )
-    pending = listos._get(rig, "/business/search", q=suffix, limit=5)["receipts"]
+    pending = listos._get(rig, "/business/search", q=suffix)["groups"][0]["rows"]
     detail = listos._get(rig, f"/business/receipts/{receipt}")
     assert (detail["merchant"], detail["title"]) == (counterparty, counterparty)
     assert [hit["title"] for hit in pending] == [reviewed["title"]] == [counterparty]
@@ -111,7 +111,7 @@ def test_full_reviewed_title_survives_approval_and_finds_the_saved_record(
     day = dossier["facts"]["occurred_on"]["value"]
     [listed] = listos._get(rig, "/business/expenses", **{"from": day, "to": day})["items"]
     detail = listos._get(rig, f"/business/expenses/{activity}")
-    hits = listos._get(rig, "/business/search", q=suffix, limit=5)
+    hits = listos._get(rig, "/business/search", q=suffix)
     titles = {
         "Bandeja": listos._row(rig, receipt)["title"],
         "dossier": dossier["title"],
@@ -119,7 +119,14 @@ def test_full_reviewed_title_survives_approval_and_finds_the_saved_record(
         "saved list": listed["merchant"],
         "saved detail": detail["merchant"],
         "saved search": next(
-            (row["merchant"] for row in hits["expenses"] if row["id"] == activity), None
+            (
+                row["title"]
+                for group in hits["groups"]
+                if group["kind"] == "expenses"
+                for row in group["rows"]
+                if row["id"] == activity
+            ),
+            None,
         ),
     }
     assert titles == dict.fromkeys(titles, counterparty)
@@ -140,8 +147,8 @@ def test_registros_names_a_file_without_making_it_the_supplier(web) -> None:  # 
 
     report = _report(web)
     assert listos._row(web, receipt["id"])["title"] == filename
-    [saved_hit] = listos._get(web, "/business/search", q=filename, limit=5)["expenses"]
-    assert saved_hit["merchant"] == filename
+    [saved_hit] = listos._get(web, "/business/search", q=filename)["groups"][0]["rows"]
+    assert saved_hit["title"] == filename
     assert report["counterparty"] is None
     _, [record], _ = _export(web)
     assert record["Proveedor"] == ""

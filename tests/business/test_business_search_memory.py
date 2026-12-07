@@ -6,7 +6,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 from tests.business.test_business_api import Owner, alice, bob  # noqa: F401
-from tests.business.test_business_search import manual
 
 
 def remember(owner: Owner, q: str) -> dict:
@@ -73,71 +72,13 @@ def test_a_recent_query_is_bounded(alice: Owner) -> None:  # noqa: F811
     assert recents(alice) == []
 
 
-def ranked(owner: Owner, **params: str) -> list[str]:
-    found = owner.get("/search", q="gasolina", **{"limit": "5", **params})
-    assert found.status_code == 200, found.text
-    return [item["id"] for item in found.json()["expenses"]]
-
-
-def opened(owner: Owner, kind: str, record_id: str) -> None:
-    sent = owner.post("/search/opens", {"kind": kind, "id": record_id})
-    assert sent.status_code == 204, sent.text
-
-
-def test_opened_records_rank_first_for_the_member(alice: Owner, bob: Owner) -> None:  # noqa: F811
-    account = alice.account()
-    old, middle, new = (
-        manual(alice, account, day) for day in ("2026-10-01", "2026-10-02", "2026-10-03")
-    )
-    assert ranked(alice) == [new, middle, old]
-    # An open counts for its own list only.
-    opened(alice, "receipts", old)
-    assert ranked(alice) == [new, middle, old]
-
-    opened(alice, "expenses", old)
-    assert ranked(alice) == [old, new, middle]
-    opened(alice, "expenses", middle)
-    assert ranked(alice) == [middle, old, new]
-    opened(alice, "expenses", old)
-    assert ranked(alice) == [old, middle, new]
-    opened(alice, "expenses", middle)
-    assert ranked(alice) == [middle, old, new]
-    opened(alice, "expenses", new)
-    assert ranked(alice) == [middle, old, new]
-
-    bob_account = bob.account()
-    bobs = [manual(bob, bob_account, day) for day in ("2026-10-02", "2026-10-01")]
-    opened(bob, "expenses", old)
-    assert ranked(bob) == bobs
-
-
-def test_an_open_since_the_first_page_makes_its_cursor_stale(alice: Owner) -> None:  # noqa: F811
-    account = alice.account()
-    old = manual(alice, account, "2026-10-01")
-    manual(alice, account, "2026-10-02")
-    cursor = alice.get("/search", q="gasolina", limit="1").json()["next_cursors"][
-        "expenses"
-    ]
-    opened(alice, "expenses", old)
-    stale = alice.get("/search", q="gasolina", limit="1", kind="expenses", cursor=cursor)
-    assert (stale.status_code, stale.json()["code"]) == (
-        409,
-        "business_search_stale_cursor",
-    )
-
-
-def test_an_open_names_a_known_list_and_a_record_id(alice: Owner) -> None:  # noqa: F811
-    for body in (
-        {"kind": "expense", "id": str(uuid4())},
-        {"kind": "expenses", "id": "not-an-id"},
-        {"kind": "expenses"},
-    ):
-        assert alice.post("/search/opens", body).status_code == 422
-
-
 def test_a_query_that_folds_to_nothing_is_refused_and_a_long_fold_is_kept(
     alice: Owner,  # noqa: F811
 ) -> None:
     assert alice.post("/search/recents", {"q": "́"}).status_code == 422
     remember(alice, "ﬃ" * 200)
     assert recents(alice) == ["ﬃ" * 200]
+
+
+def test_old_search_open_route_is_gone(alice: Owner) -> None:  # noqa: F811
+    assert alice.post("/search/opens", {}).status_code == 404

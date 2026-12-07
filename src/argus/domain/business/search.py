@@ -11,15 +11,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Literal, get_args
 
 from argus.domain import financial_search
 from argus.domain.ingestion.shortcuts.amounts import parse_amount
 
-SearchKind = Literal[
-    "expenses", "ventas", "receipts", "accounts", "email_deliveries", "email_senders"
-]
-KINDS: tuple[SearchKind, ...] = get_args(SearchKind)
 MAX_QUERY_LENGTH = 512
 # Characters a bare amount may carry besides its digits when no marker names its currency.
 _BARE_AMOUNT = frozenset("0123456789.,$ ")

@@ -8,7 +8,7 @@ activity. Every method takes a ``BusinessScope`` from ``resolve_business_scope``
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time
 from typing import Any
@@ -16,10 +16,8 @@ from zoneinfo import ZoneInfo
 
 from psycopg import Connection
 
-from argus.domain import financial_search
 from argus.domain.business import analytics as business_analytics
 from argus.domain.business import ledger
-from argus.domain.business import search as business_search
 from argus.domain.business.authority import ActionError
 from argus.domain.business.config import business_chat_enabled
 from argus.domain.business.document_type import DocumentType
@@ -517,81 +515,6 @@ class BusinessService:
             for item in ledger.expenses(activities, receipt_of, start, end, kind=kind)
         ]
 
-    def search(
-        self,
-        scope: BusinessScope,
-        query: business_search.SearchQuery,
-        views: Mapping[str, dict[str, Any]],
-        numbers: Mapping[str, tuple[str, ...]] | None = None,
-        *,
-        with_records: Callable[[list[dict]], list[dict]] = list,
-    ) -> dict[str, list[dict[str, Any]]]:
-        """Every match, unpaged: expenses, ventas (saved income) and accounts
-        through the canonical financial search, an expense or a venta also by
-        its amount or a fiscal number, and receipts by the same rules on
-        merchant, filename and amount.
-
-        ``views`` are the receipt summaries as the API shows them (a linked draft
-        owns merchant, amount and expense), so the match sees what the person
-        sees. ``numbers`` are the fiscal numbers each record's draft carries, by
-        activity or receipt id. A receipt whose record is already a hit is left
-        out: the record opens it. An email original is left out: it is the
-        email, and its delivery is the hit.
-        """
-
-        known = numbers or {}
-        found = financial_search.hits(
-            self.accounts, scope.person_id, scope=scope.owner, query=query.text, kind="account"
-        )
-        activities = self._activities(scope)
-        by_id = {row["activity_id"]: row for row in activities}
-        records = with_records(
-            self._expenses(scope, activities, date.min, date.max)
-            + self._expenses(scope, activities, date.min, date.max, kind="income")
-        )
-        matches: dict[str, list[dict]] = {"expense": [], "income": []}
-        for row in records:
-            activity = by_id[row["id"]]
-            words = financial_search.activity_text(
-                row["merchant"], activity["kind"], row["category_id"], activity.get("source_id")
-            )
-            if business_search.matches(
-                query, words, amount=row["amount"], currency=row["currency"],
-                numbers=known.get(row["id"], ()),
-            ):
-                matches[activity["kind"]].append(row)
-        expenses, ventas = matches["expense"], matches["income"]
-        listed = {item["id"] for item in [*expenses, *ventas]}
-        receipts = [
-            summary
-            for summary in views.values()
-            if summary["expense_id"] not in listed
-            and not summary["email_original"]
-            and business_search.matches(
-                query,
-                _summary_text(summary),
-                amount=summary["amount"],
-                currency=summary["currency"],
-                numbers=known.get(summary["id"], ()),
-            )
-        ]
-        accounts = [
-            {
-                "id": hit.account.id,
-                "nickname": hit.account.nickname,
-                "type": hit.account.type,
-                "currency": hit.account.currency,
-            }
-            for hit in found
-            if isinstance(hit, financial_search.AccountHit)
-        ]
-        return {
-            "expenses": expenses,
-            "ventas": ventas,
-            "receipts": receipts,
-            "accounts": accounts,
-        }
-
     def record_expense(
         self, scope: BusinessScope, entered: Mapping[str, Any], key: str
     ) -> dict[str, Any]:
@@ -666,12 +589,6 @@ class BusinessService:
         return current_activities(
             self.accounts.list_accounts(user_id=scope.person_id, scope=scope.owner)
         )
-
-
-def _summary_text(summary: Mapping[str, Any]) -> str:
-    return " ".join(
-        filter(None, [summary["title"], summary["merchant"], summary["filename"], summary["amount"]])
-    )
 
 
 def _wire(expense: dict[str, Any]) -> dict[str, Any]:

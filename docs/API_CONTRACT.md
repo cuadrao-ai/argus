@@ -11389,65 +11389,8 @@ accept path recorded.
     each highlight gives character offsets into it (Unicode code points, `end`
     exclusive), so an accent, a ñ or a decomposed letter never moves an offset.
     The words a person typed to start a document are never searched.
-  - There are no cursors and no paging. A Business without the Postgres record
-    store has no index and answers `{groups: []}`.
-- GET `/api/v1/business/search?q&limit&kind&cursor`, asked with `limit`, `kind`
-  or `cursor`, still answers with the lists the web reads until it moves to
-  groups (#2744). It returns
-  `{expenses: ExpenseHit[], ventas: ExpenseHit[], receipts: ReceiptHit[],
-  accounts: BusinessAccount[], email_deliveries: EmailDeliveryHit[],
-  email_senders: EmailSenderHit[], next_cursors}`. `ExpenseHit` is a
-  `BusinessExpense` and `ReceiptHit` a `ReceiptSummary`, each with `dgii_606`:
-  the value the Registros row of its approved record carries (above), read
-  for the page's records only. A receipt names that record by `expense_id`;
-  a receipt not yet approved has `expense_id` and `dgii_606` null, and the web
-  shows no Tipo de gasto for it. `q` is
-  1 to 512 characters and `limit` is 1 to 20 (default 5), applied to each
-  list. There is no index of its own: every request reads the records from
-  their owners. Expenses and ventas match the reviewed record title, kind, category
-  and source ID. Standalone activities use their activity note for the name. Accounts
-  match nickname, type and currency. Both use the financial search text matcher.
-  A Business space has no plans, so no plan hits. Ventas are
-  saved income (an approved Venta); `merchant` is the client, as on a Venta's
-  receipt. Receipts match by the same rule on the reviewed merchant, the
-  filename and the reviewed amount as written.
-  An expense, a venta or a receipt also matches by value. Its amount matches
-  when the canonical amount reader reads `q` as exactly one amount (`3450`,
-  `3,450`, `3,450.00`, `1,234,567`, `$ 3450`, `RD$ 3,450`, `RD$3,450.00`)
-  equal to it, in its currency when `q` names one. In a search query a comma
-  before exactly three digits groups thousands; a signed amount, a number
-  grouped any other way (`1234,567`, `3.450`) or one inside words (`taller
-  3450`) is no amount. The RNC, NCF and e-CF its bridge draft knows
-  match when their digits equal all of `q`'s digits (`B0100000001`,
-  `b01-0000-0001`, `199-99002-1`); part of a number never matches. A receipt
-  takes the numbers of the draft it is linked to, and the latest draft of a
-  saved record speaks for it.
-  Email deliveries match on sender and subject, among the newest 200 the
-  caller may read; sender rules match on their address, for a member holding
-  `manage` only. Both lists are empty while email receiving is off. `EmailDeliveryHit` is `{id, sender, subject, received_at,
-  state, inbox_group}`; GET `/business/email/deliveries/{id}` opens it.
-  `EmailSenderHit` is `{id, kind, value, status}`, as
-  `/business/email/senders` lists it.
-  Expenses and ventas are newest first, receipts as the Bandeja lists them,
-  deliveries newest first and senders in the order they were added. A receipt
-  whose expense or venta is a hit on any page is left out, because the
-  record's `receipt_id` opens it and its source. An email original
-  (`email_original`) is left out before the page is cut: it is the email
-  itself, and its delivery is the hit under `email_deliveries`.
-  `next_cursors` names every list; each value is the cursor to that list's
-  next page, or null. Load more sends the same `q` and `limit` with `kind`
-  (`expenses`, `ventas`, `receipts`, `accounts`, `email_deliveries` or
-  `email_senders`) and that list's `cursor`; the answer fills only that list.
-  `kind` without a cursor returns the first page of that list alone. A cursor
-  is bound to its Business, its member, `q` and its list: any other use, or
-  one with no `kind`, answers 422 `business_search_invalid_cursor`. When the
-  list's records changed since the cursor was issued it answers 409
-  `business_search_stale_cursor`; search again from the first page.
-  Each list ranks the records this member opened before first (most opened,
-  then most recently opened); the rest keep the order above. Opens are per
-  member and per Business: the owner and a grantee in the same Business rank
-  by their own. An open recorded after a first page reorders that list, so
-  its cursor answers 409.
+  - There are no per-kind lists, cursors or paging. A Business without the
+    Postgres record store has no index and answers `{groups: []}`.
 - GET `/api/v1/business/search/matches?q&list` returns all matching IDs for
   one list, using the grouped search matcher and its Business and email read
   permissions, with no five-row cap, cursor or paging. The query is 1 to 512
@@ -11475,10 +11418,6 @@ accept path recorded.
     `business_search_recent_not_found`. DELETE
     `/api/v1/business/search/recents` removes all of the member's recents in
     this Business (204).
-  - POST `/api/v1/business/search/opens` with `{kind, id}` records that the
-    member opened that record from a result (204). `kind` is one of the
-    search lists and `id` the record's id as the list gives it. The member's
-    200 most recently opened records are kept.
 
 Another person's receipt id answers 404 `receipt_not_found` on every receipt
 route. 

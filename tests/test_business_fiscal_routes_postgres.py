@@ -583,13 +583,6 @@ def test_every_route_carrying_marks_answers_200_with_the_same_marks(world) -> No
     [expense] = expenses.json()["items"]
     detail = client.get(f"{API}/business/expenses/{expense['id']}", headers=alice.headers)
     assert detail.status_code == 200, detail.text
-    search = client.get(
-        f"{API}/business/search",
-        params={"q": "Prueba", "limit": 5},
-        headers=alice.headers,
-    )
-    assert search.status_code == 200, search.text
-    [found] = search.json()["expenses"]
     record = client.get(f"{API}/business/drafts/{draft}/dossier", headers=alice.headers)
     assert record.status_code == 200, record.text
     receipts = client.get(
@@ -609,7 +602,7 @@ def test_every_route_carrying_marks_answers_200_with_the_same_marks(world) -> No
     assert marks(expense)["personal"] is True
     assert marks(expense)["fiscal_known"] is True
     assert marks(expense)["personal_marked_by"]
-    assert marks(expense) == marks(detail.json()) == marks(found) == marks(record.json())
+    assert marks(expense) == marks(detail.json()) == marks(record.json())
     # Left out of Gastos reales, kept in the list with its mark.
     assert overview.json()["totals"] == []
 

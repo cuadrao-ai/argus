@@ -1,6 +1,6 @@
 """A member's Business search memory routes. Mounted from the Business router.
 
-Recents and opens belong to the signed-in member in the Business their live
+Recents belong to the signed-in member in the Business their live
 grant names; another member, in this Business or another, never sees them.
 """
 
@@ -14,7 +14,6 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from argus.api.business import BusinessContext, require_business
 from argus.api.business_schemas import (
-    OpenSearchResult,
     RecentSearch,
     RecentSearches,
     RememberSearch,
@@ -91,14 +90,4 @@ def forget_all(
     context: Annotated[BusinessContext, Depends(require_business)],
 ) -> Response:
     _memory(request).forget_all(*_member(context))
-    return Response(status_code=204, headers=NO_STORE)
-
-
-@router.post("/opens", status_code=204)
-def opened(
-    request: Request,
-    body: OpenSearchResult,
-    context: Annotated[BusinessContext, Depends(require_business)],
-) -> Response:
-    _memory(request).open(*_member(context), body.kind, str(body.id))
     return Response(status_code=204, headers=NO_STORE)

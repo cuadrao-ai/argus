@@ -24,7 +24,6 @@ from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
-from argus.api import business_search
 from argus.api.business import (
     BusinessContext,
     BusinessPerson,
@@ -67,7 +66,6 @@ from argus.api.business_schemas import (
     BusinessInvitationBatchResult,
     BusinessNamingState,
     BusinessOverview,
-    BusinessSearch,
     BusinessSearchGroups,
     BusinessSpaceInfo,
     BusinessSpaces,
@@ -153,13 +151,12 @@ from argus.domain.business.notifications.config import notifications_available
 from argus.domain.business.receipt_consent import RECEIPT_READING_PERMISSION
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
 from argus.domain.business.scope import BusinessScope
-from argus.domain.business.search import MAX_QUERY_LENGTH, SearchKind
+from argus.domain.business.search import MAX_QUERY_LENGTH
 from argus.domain.business.search_index import IndexKind
 from argus.domain.business.service import BusinessError
 from argus.domain.business.space_name import GivenName, default_space_name
 from argus.domain.business.spaces import Space
 from argus.domain.business.transactions import GrantImportStore
-from argus.domain.financial_search import InvalidCursor, StaleCursor
 from argus.domain.ingestion.connections import ConnectionNotFound
 from argus.domain.ingestion.documents.config import SOURCE_MEDIA_TYPES
 from argus.domain.ingestion.documents.models import DocumentExtractionError
@@ -1337,34 +1334,15 @@ def record_expense(
         raise _problem(request, error) from None
 
 
-@router.get("/search", response_model=BusinessSearchGroups | BusinessSearch)
+@router.get("/search", response_model=BusinessSearchGroups)
 def search(
     request: Request,
     q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_LENGTH)],
-    limit: Annotated[int | None, Query(ge=1, le=20)] = None,
-    kind: SearchKind | None = None,
-    cursor: Annotated[str | None, Query(max_length=2048)] = None,
     scope: Literal["bandeja"] | None = None,
     context: BusinessContext = Depends(require_business),  # noqa: B008
 ) -> dict[str, Any]:
     try:
-        # The web asks with ``limit`` for the lists until it reads groups (#2744).
-        if limit is None and kind is None and cursor is None:
-            return search_groups(context, q, bandeja_only=scope == "bandeja")
-        return business_search.search(
-            context, q, kind=kind, limit=limit or 5, cursor=cursor
-        )
-    except (InvalidCursor, StaleCursor) as error:
-        stale = isinstance(error, StaleCursor)
-        raise problem(
-            request,
-            status_code=409 if stale else 422,
-            code="business_search_stale_cursor"
-            if stale
-            else "business_search_invalid_cursor",
-            title="Search changed" if stale else "Invalid cursor",
-            detail="Search again from the first page.",
-        ) from None
+        return search_groups(context, q, bandeja_only=scope == "bandeja")
     except Exception as error:
         raise _problem(request, error) from None
 
