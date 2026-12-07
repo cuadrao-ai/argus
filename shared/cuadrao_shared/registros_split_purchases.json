@@ -508,7 +508,6 @@
    "ready_for_export": 0,
    "needs_fiscal_data": 3,
    "not_ready": 3,
-   "exported": 0,
    "export_lines": 0
   },
   "effective_sort": "date_desc",

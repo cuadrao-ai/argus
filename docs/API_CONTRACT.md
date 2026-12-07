@@ -10821,8 +10821,7 @@ accept path recorded.
   missing predicate, including when a downloaded line has since been edited.
   The filter menu offers attachment, amount, counterparty and, on purchases,
   tipo de gasto. The Faltan datos card controls readiness. The request multiselects are
-  `review_stages` (`needs_review`, `needs_fiscal_data`, `ready_for_export`,
-  `exported`),
+  `review_stages` (`needs_review`, `needs_fiscal_data`, `ready_for_export`),
   `currencies`, `counterparties`, `categories` and `expense_types`.
   The server drops `funding_sources`, `document_kinds` and `fiscal_classifications`
   on read and logs each retired field name. `expense_types` takes 606 tipo de
@@ -10928,8 +10927,8 @@ accept path recorded.
   `duplicate`; `duplicate_document` stays the fiscal number already
   recorded.
   Unmapped blockers yield `detail_missing` and log a warning. Technical failures
-  also yield `detail_missing`. Blocker rows and old exported rows receive the
-  current verdict; export history cannot make missing data ready. Rows excluded
+  also yield `detail_missing`. Blocker rows and rows downloaded in the retired
+  DGII TXT receive the current verdict; export history cannot make missing data ready. Rows excluded
   by a fiscal rule are ready unless they have a blocker or technical failure.
   `fiscal_conversion_required` alone leaves a complete foreign-currency row
   ready. Other fiscal issues still make it not ready, with their usual reasons.
@@ -10950,10 +10949,12 @@ accept path recorded.
   modificado whose sequence is not 0; a cédula on a B11; and no ITBIS on a B13
   or E43. The verdict is computed on each read, so a rule applies to every
   row from the moment it deploys.
-  `exported` is a recorded row with a line in `business_dgii_export_lines`; it
-  carries `export_line` true. No download writes that table now, so the stage
-  is history: rows marked before the DGII TXT was retired keep it, and no new
-  row reaches it.
+  A line in `business_dgii_export_lines`, written by a download of the retired
+  DGII TXT, changes nothing in this answer: the row shows the stage, fiscal
+  data and `export_line` of its current verdict. There is no `exported` stage.
+  The server drops `awaiting_approval` and `exported` from `review_stages` on
+  read, so a saved view that names one keeps its other stages; any other
+  unknown stage is refused.
   Processing, unsettled approval or unavailable evidence uses a separate
   `technical_state` and null stage; failed evidence never becomes empty readiness.
   Missing tax identity or generic document subtype alone creates no human task.
@@ -11214,11 +11215,10 @@ accept path recorded.
   and `business-reports-connected.dom.test.tsx` enforce these boundaries.
 
   Every report answer adds `overview` with `not_ready`, `needs_review`, `needs_fiscal_data`,
-  `ready_for_export`, `exported` and `export_lines` counts from the authorized
+  `ready_for_export` and `export_lines` counts from the authorized
   projection. `needs_fiscal_data` counts rows whose current `fiscal_data` is
   `missing`, matching every table filter, including search, fiscal choice and
-  legacy review stages, before pagination. A row can count here while its
-  historical stage is `exported`. The Faltan datos card renders `not_ready`
+  legacy review stages, before pagination. The Faltan datos card renders `not_ready`
   and applies `ready: false` when selected.
   `not_ready` uses the row readiness predicate and every table filter before
   pagination, including the `ready` filter. The other overview counts remain scoped to

@@ -46,14 +46,14 @@ def test_v1_remains_strict_and_v2_hides_purchase_fields_by_default():
 def test_search_uses_index_ids_and_other_stage_counts_keep_period_scope():
     rows = [
         row("1", counterparty="José", stage="needs_review", linked_activity_ids=("one",)),
-        row("2", stage="exported", linked_activity_ids=("two",)),
+        row("2", stage="ready_for_export", linked_activity_ids=("two",)),
     ]
     answer = run_query(
         IDENTITY, rows, ReportRequestV2(filters={"q": "JOSE"}), NOW, matching_ids={"two"}
     )
     assert [r.row_id for r in answer.items] == ["2"]
     assert answer.overview.needs_review == 1
-    assert answer.overview.exported == 1
+    assert answer.overview.ready_for_export == 1
     assert not run_query(
         IDENTITY, rows, ReportRequestV2(filters={"q": "%"}), NOW, matching_ids=frozenset()
     ).items

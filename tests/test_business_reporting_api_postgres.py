@@ -93,6 +93,8 @@ def test_query_rejects_authority_and_unsupported_fields(client, actions):
         {"filters": {"payment_status": "paid"}},
         {"page_size": 20},
         {"filters": {"amount_min": 1.1}},
+        {"filters": {"review_stages": [{}]}},
+        {"filters": {"review_stages": [["exported"]]}},
     ):
         assert http.post("/business/reports/query", json=payload).status_code == 422
     assert query(http)["matching_count"] == 0

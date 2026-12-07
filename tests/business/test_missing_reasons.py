@@ -78,7 +78,7 @@ def judged(records, *, blockers: tuple[str, ...] = ()) -> ReportRecord:
         )
         for subject in records
     )
-    return with_export_verdicts(rows, verdicts, frozenset())[0]
+    return with_export_verdicts(rows, verdicts)[0]
 
 
 def without(subject, name: str):

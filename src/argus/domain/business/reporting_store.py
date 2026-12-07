@@ -616,19 +616,7 @@ def projected_records(
             captured_on=business_day(snapshot.observed_at),
             registry=rnc_snapshot,
         )
-    exported = frozenset(
-        row[0]
-        for row in connection.execute(
-            "select activity_id::text from public.business_dgii_export_lines"
-            " where space_id=%s and (%s::uuid is null or activity_id=%s)",
-            (context.actor.space_id, activity_id, activity_id),
-        ).fetchall()
-    )
-    return (
-        snapshot,
-        with_export_verdicts(tuple(public_rows), verdicts, exported),
-        rnc_snapshot,
-    )
+    return snapshot, with_export_verdicts(tuple(public_rows), verdicts), rnc_snapshot
 
 
 def read_record_detail(tx: ActionTransaction, activity_id: str) -> ReportRecord | None:

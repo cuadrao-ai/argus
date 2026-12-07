@@ -712,7 +712,7 @@ class TestRegistrosAndTheExcelAgree:
             )
             for index, subject in enumerate(case.records)
         )
-        judged = with_export_verdicts(rows, verdicts, frozenset())
+        judged = with_export_verdicts(rows, verdicts)
         start, end = month_of(case.subject)
         built = build_file(
             ExportSource(
