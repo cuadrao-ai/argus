@@ -61,6 +61,7 @@ on:
       - web/public/images/invoicing/customer-directory.png
       - web/public/images/invoicing/first-invoice.png
       - web/public/images/invoicing/schedule-calendar.png
+      - web/public/images/feedback/feedback-thanks.png
       - web/public/images/notifications/quiet-bell.png
       - web/public/locales/en/common.json
       - web/public/locales/es-419/common.json
