@@ -528,7 +528,7 @@ export function createFixtureBusinessDataSource(
   // the Bandeja lists (never the email itself), notes no receipt carries,
   // and each email that is a row of its own.
   const countsNow = async () => {
-    const notes = new Map((await dossierSource.captures("", 50, "inbox")).items.map((note) => [note.draft_id, note.bandeja_group]));
+    const notes = new Map((await dossierSource.captures(50, "inbox")).items.map((note) => [note.draft_id, note.bandeja_group]));
     return servedCounts(receipts, [...notes.values()], sampleEmails.map((email) => servedEmail(email).standing));
   };
 

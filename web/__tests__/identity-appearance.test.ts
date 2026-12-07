@@ -92,7 +92,6 @@ describe("local identity and business ownership", () => {
       ...fixture,
       receiptPage: undefined,
       receiptActivity: undefined,
-      searchMore: undefined,
       spaces: async () => [
         {
           space_id: "original",

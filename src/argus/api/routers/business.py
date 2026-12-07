@@ -91,7 +91,7 @@ from argus.api.business_schemas import (
     StartBusinessSpace,
     UpdatePage,
 )
-from argus.api.business_search_groups import search_groups
+from argus.api.business_search_groups import list_matches, search_groups
 from argus.api.business_spaces import (
     business_access,
     business_spaces,
@@ -154,6 +154,7 @@ from argus.domain.business.receipt_consent import RECEIPT_READING_PERMISSION
 from argus.domain.business.roles import ROLE_PERMISSIONS, BusinessRole
 from argus.domain.business.scope import BusinessScope
 from argus.domain.business.search import MAX_QUERY_LENGTH, SearchKind
+from argus.domain.business.search_index import IndexKind
 from argus.domain.business.service import BusinessError
 from argus.domain.business.space_name import GivenName, default_space_name
 from argus.domain.business.spaces import Space
@@ -1343,12 +1344,13 @@ def search(
     limit: Annotated[int | None, Query(ge=1, le=20)] = None,
     kind: SearchKind | None = None,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
+    scope: Literal["bandeja"] | None = None,
     context: BusinessContext = Depends(require_business),  # noqa: B008
 ) -> dict[str, Any]:
     try:
         # The web asks with ``limit`` for the lists until it reads groups (#2744).
         if limit is None and kind is None and cursor is None:
-            return search_groups(context, q)
+            return search_groups(context, q, bandeja_only=scope == "bandeja")
         return business_search.search(
             context, q, kind=kind, limit=limit or 5, cursor=cursor
         )
@@ -1363,6 +1365,19 @@ def search(
             title="Search changed" if stale else "Invalid cursor",
             detail="Search again from the first page.",
         ) from None
+    except Exception as error:
+        raise _problem(request, error) from None
+
+
+@router.get("/search/matches", response_model=dict[IndexKind, list[str]])
+def search_matches(
+    request: Request,
+    q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_LENGTH)],
+    place: Annotated[Literal["bandeja", "registros"], Query(alias="list")],
+    context: BusinessContext = Depends(require_business),  # noqa: B008
+) -> dict[IndexKind, list[str]]:
+    try:
+        return list_matches(context, q, place=place)
     except Exception as error:
         raise _problem(request, error) from None
 

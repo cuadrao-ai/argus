@@ -4,9 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import {
-  effectivePaletteLayout,
-} from "../components/sidebar/command-palette/paletteLayout";
 
 import {
   BELOW_DESKTOP_QUERY,
@@ -395,23 +392,10 @@ describe("mobile top bar", () => {
 });
 
 describe("omnisearch below threshold", () => {
-  test("is collapsed-only", () => {
-    expect(commandPalette).toContain("effectivePaletteLayout(layoutMode, isBelowTablet)");
-    expect(effectivePaletteLayout("expanded", true)).toBe("collapsed");
-    expect(effectivePaletteLayout("expanded", false)).toBe("expanded");
-  });
-
-  test("hides the layout toggle where the band forces collapsed", () => {
-    expect(commandPalette).toContain(
-      "onToggleLayout={isBelowTablet || !hasPreviewPane ? undefined : toggleLayout}",
-    );
-  });
-
-  test("a row tap opens the dossier sheet rather than a third pane", () => {
-    expect(commandPalette).toContain("setWorkspaceSheet(true)");
-    expect(commandPalette).toContain(
-      '{effectiveLayoutMode === "expanded" && !isBelowDesktop && (',
-    );
+  test("phone uses the full viewport with no preview pane or layout toggle", () => {
+    expect(commandPalette).toContain('phone ? "h-[100dvh] w-full"');
+    expect(commandPalette).toContain('{!phone ? <aside data-dossier-pane="true"');
+    expect(commandPalette).not.toContain("onToggleLayout");
   });
 
   test("Escape ownership is depth, not a list of named children", () => {
@@ -664,7 +648,7 @@ describe("omnisearch below threshold", () => {
     // while the palette is topmost. A sheet or a row menu above it therefore
     // answers first without the palette knowing they exist, which is what the
     // named-child guard and then the depth guard were both trying to do.
-    expect(commandPalette).toContain("onKeyDown: onPaletteKeyDown,");
+    expect(commandPalette).toContain("containerRef: root, onKeyDown, onDismiss: onClose");
     expect(commandPalette).not.toContain('document.addEventListener("keydown"');
     expect(commandPalette).not.toContain("hasOverlayAbove");
     expect(commandPalette).not.toContain("if (isDossierSheetOpen) return;");

@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from argus.api.business import BusinessContext
-from argus.api.business_drafts import answers_606, linked_records, receipt_views
+from argus.api.business_drafts import answers_606, linked_records, search_receipt_facts
 from argus.api.email_intake import (
     email_history,
     email_receiving_available,
@@ -19,12 +19,12 @@ from argus.api.email_intake import (
 )
 from argus.domain.business import search_index
 from argus.domain.business.search import parse
-from argus.domain.business.search_index import KINDS, Group, Hit, IndexKind
+from argus.domain.business.search_index import KINDS, Group, Hit, IndexedList, IndexKind
 from argus.domain.business.transactions import GrantImportStore, reading
 from argus.domain.recording.currency import format_minor_units
 
 GROUP_ROWS = 5
-RECORDS: tuple[IndexKind, ...] = ("expenses", "ventas")
+RECORDS = search_index.REGISTROS_KINDS
 EMAIL: tuple[IndexKind, ...] = ("email_deliveries", "email_senders")
 
 
@@ -43,6 +43,27 @@ def _visible(context: BusinessContext) -> tuple[list[IndexKind], str | None]:
     if "manage" in context.scope.permissions:
         kinds.append("email_senders")
     return kinds, (readable or {}).get("sender")
+
+
+def list_matches(
+    context: BusinessContext, q: str, *, place: IndexedList
+) -> dict[IndexKind, list[str]]:
+    kinds = search_index.LIST_KINDS[place]
+    visible, sender = _visible(context) if place == "bandeja" else (kinds, None)
+    store = context.service.imports.store
+    matches: dict[IndexKind, list[str]] = {kind: [] for kind in kinds}
+    if isinstance(store, GrantImportStore):
+        with reading(store.authority, store.context) as tx:
+            matches.update(
+                search_index.matching_ids(
+                    tx.connection,
+                    context.scope.owner.space_id,
+                    q,
+                    kinds=[kind for kind in kinds if kind in visible],
+                    sender=sender,
+                )
+            )
+    return matches
 
 
 def _names(tx, space_id: str, found: dict[IndexKind, Group]) -> dict[str, str | None]:  # noqa: ANN001
@@ -95,7 +116,9 @@ def _amount(hit: Hit) -> str | None:
     return None
 
 
-def search_groups(context: BusinessContext, q: str) -> dict[str, Any]:
+def search_groups(
+    context: BusinessContext, q: str, *, bandeja_only: bool = False
+) -> dict[str, Any]:
     """Each kind with a match, in the index's order: its total and its first
     rows. A Business without the Postgres record store has no index."""
 
@@ -104,6 +127,12 @@ def search_groups(context: BusinessContext, q: str) -> dict[str, Any]:
         return {"groups": []}
     query = parse(q)
     kinds, sender = _visible(context)
+    if bandeja_only:
+        kinds = [
+            kind
+            for kind in kinds
+            if kind in (*search_index.BANDEJA_KINDS, "email_senders")
+        ]
     space_id = str(context.scope.owner.space_id)
     with reading(store.authority, store.context) as tx:
         found = search_index.find(
@@ -126,10 +155,11 @@ def search_groups(context: BusinessContext, q: str) -> dict[str, Any]:
     titles |= {activity: link.get("merchant") for activity, link in linked.items()}
     titles |= _unnamed_records(context, [id_ for id_ in records if id_ not in linked])
     documents = found["documents"].rows
-    views = {
-        view["id"]: view
-        for view in receipt_views(context, [hit.record_id for hit in documents])
-    }
+    views, media_types = search_receipt_facts(
+        context,
+        {hit.record_id for hit in documents},
+        {hit.receipt_id for kind in RECORDS for hit in found[kind].rows if hit.receipt_id},
+    )
     titles |= {document_id: view.get("title") for document_id, view in views.items()}
     answers = answers_606(
         context, [*records, *(hit.expense_id for hit in documents if hit.expense_id)]
@@ -138,12 +168,14 @@ def search_groups(context: BusinessContext, q: str) -> dict[str, Any]:
     def row(kind: IndexKind, hit: Hit) -> dict[str, Any]:
         view = views.get(hit.record_id, {})
         activity = hit.record_id if kind in RECORDS else hit.expense_id
+        receipt_id = hit.record_id if kind == "documents" else hit.receipt_id
         return {
             "id": hit.record_id,
             "kind": kind,
             "title": titles.get(hit.record_id),
             "label": (view.get("bandeja_group") or {}).get("label"),
             "amount": _amount(hit),
+            "media_type": media_types.get(receipt_id) if receipt_id else None,
             "currency": hit.currency,
             "date": hit.occurred_on,
             "received_at": hit.received_at,

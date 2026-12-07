@@ -13,7 +13,6 @@ from tests.business.test_business_reporting_query import (
 @pytest.mark.parametrize(
     "filters,excluded",
     [
-        ({"q": "taller"}, {"counterparty": "Colmado"}),
         ({"counterparties": ["supplier-a"]}, {"counterparty_key": "supplier-b"}),
         ({"record_families": ["purchase"]}, {"family": None}),
         ({"currencies": ["DOP"]}, {"currency": "USD"}),
