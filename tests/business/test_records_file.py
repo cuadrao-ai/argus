@@ -217,8 +217,14 @@ def test_lo_que_ves_follows_every_filter_and_the_chosen_columns(fake):
         row(fake, counterparty="Ferretería Ozama", report_date=date(2026, 10, 2)),
     )
     request = report(q="ozama", currencies=["DOP"])
-    built = build_file(
+    indexed = replace(
         source(*rows),
+        matching_ids=frozenset(
+            row.linked_activity_ids[0] for index, row in enumerate(rows) if index != 2
+        ),
+    )
+    built = build_file(
+        indexed,
         table(request, ("note", "date", "gross_amount"), currencies="current"),
     )
     cells = xlsx(built.content)
@@ -237,7 +243,7 @@ def test_lo_que_ves_follows_every_filter_and_the_chosen_columns(fake):
         ]
     ]
     every = build_file(
-        source(*rows), table(request, ("gross_amount",), currencies="all", format="csv")
+        indexed, table(request, ("gross_amount",), currencies="all", format="csv")
     )
     lines = list(csv.reader(io.StringIO(every.content.decode("utf-8-sig"))))
     assert lines[0] == ["Emisor", "Total", "Moneda"]
@@ -704,6 +710,7 @@ def test_dgii_follows_only_tab_and_period_and_holds_only_complete_pesos_lines():
         month.records,
         report(currencies=["DOP"]),
         NOW,
+        matching_ids=frozenset(),
     ).overview.needs_fiscal_data
     foreign_cards = sum(
         run_query(
@@ -711,6 +718,7 @@ def test_dgii_follows_only_tab_and_period_and_holds_only_complete_pesos_lines():
             month.records,
             report(currencies=[code]),
             NOW,
+            matching_ids=frozenset(),
         ).overview.needs_fiscal_data
         for code in ("USD", "EUR")
     )
@@ -771,6 +779,7 @@ def test_an_exported_line_that_is_now_incomplete_counts_as_pending_like_the_card
         month.records,
         report(currencies=["DOP"]),
         NOW,
+        matching_ids=frozenset(),
     ).overview.needs_fiscal_data
     assert summarize_export(month, report()).dgii.pending_fiscal_count == card == 3
 

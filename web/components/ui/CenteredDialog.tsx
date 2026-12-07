@@ -24,11 +24,13 @@ type CenteredDialogProps = {
   initialFocusRef?: RefObject<HTMLElement | null>;
   returnFocusRef?: RefObject<HTMLElement | null>;
   footer?: ReactNode;
+  /** Optional minimum for a task that keeps its height across steps. */
+  minHeight?: number;
   testId?: string;
   children: ReactNode;
 };
 
-function DesktopSurface({ title, closeLabel, onClose, dismissible = true, initialFocusRef, returnFocusRef, footer, testId, children }: CenteredDialogProps) {
+function DesktopSurface({ title, closeLabel, onClose, dismissible = true, initialFocusRef, returnFocusRef, footer, testId, minHeight, children }: CenteredDialogProps) {
   const overlayId = useId();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -49,6 +51,7 @@ function DesktopSurface({ title, closeLabel, onClose, dismissible = true, initia
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid={testId}
+        style={minHeight === undefined ? undefined : { minHeight: `min(${minHeight}px, calc(100dvh - 64px))` }}
         className={`relative flex max-h-[calc(100dvh-64px)] w-[min(520px,100%)] flex-col overflow-hidden rounded-surface border border-[#DCE0DA] bg-white text-[#172b26] dark:border-white/10 dark:bg-[#1b1d20] dark:text-white ${styles.dialog}`}
       >
         <header className="flex shrink-0 items-start justify-between gap-3 pl-6 pr-3 pt-3">
@@ -75,9 +78,9 @@ const DesktopDialog = withViewportPortal(DesktopSurface);
 export default function CenteredDialog(props: CenteredDialogProps) {
   const { isBelowDesktop } = useResponsiveLayout();
   if (!isBelowDesktop) return <DesktopDialog {...props} />;
-  const { title, closeLabel, onClose, dismissible, initialFocusRef, returnFocusRef, footer, children } = props;
+  const { title, closeLabel, onClose, dismissible, initialFocusRef, returnFocusRef, footer, minHeight, children } = props;
   return (
-    <AdaptivePanel title={title} closeLabel={closeLabel} onClose={onClose} dismissible={dismissible} initialFocusRef={initialFocusRef} returnFocusRef={returnFocusRef} footer={footer} width="lg">
+    <AdaptivePanel title={title} closeLabel={closeLabel} onClose={onClose} dismissible={dismissible} initialFocusRef={initialFocusRef} returnFocusRef={returnFocusRef} footer={footer} width="lg" sheetMinHeight={minHeight}>
       {children}
     </AdaptivePanel>
   );

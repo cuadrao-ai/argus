@@ -111,6 +111,7 @@ def test_query_returns_backend_default_presentation(version):
         (),
         request,
         datetime(2026, 11, 6, tzinfo=timezone.utc),
+        matching_ids=frozenset(),
     )
     assert answer.presentation == Presentation()
     assert [
@@ -148,12 +149,18 @@ def test_query_preserves_explicit_layout_without_changing_fingerprint():
         order=tuple(reversed(TABLE_COLUMNS)), hidden=(), density=40
     )
     answer = run_query(
-        identity, (), ReportRequestV2(presentation=presentation), observed_at
+        identity,
+        (),
+        ReportRequestV2(presentation=presentation),
+        observed_at,
+        matching_ids=frozenset(),
     )
     assert answer.presentation == presentation
     assert (
         answer.fingerprint
-        == run_query(identity, (), ReportRequestV2(), observed_at).fingerprint
+        == run_query(
+            identity, (), ReportRequestV2(), observed_at, matching_ids=frozenset()
+        ).fingerprint
     )
 
 
@@ -179,6 +186,7 @@ def test_recorded_preview_answer_matches_backend():
         (),
         ReportRequest(),
         datetime(2026, 11, 6, tzinfo=timezone.utc),
+        matching_ids=frozenset(),
     )
     fixture = (
         Path(__file__).resolve().parents[1]

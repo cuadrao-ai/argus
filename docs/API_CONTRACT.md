@@ -10792,10 +10792,12 @@ accept path recorded.
   descending, then stable row ID ascending, with unknown dates last. No query
   parameters or extra body/filter fields are accepted (422).
 
-  `filters` supports literal normalized case-insensitive `q` (at most 200
-  characters) across the appropriate approved/current counterparty label,
-  canonical note, explicit counterparty tax identity and NCF/e-CF only. Original
-  text, private messages and OCR are not searched. Structured groups combine with
+  Registros resolves `filters.q` (at most 512 characters) to expense and venta
+  activity IDs using the same Business search index matcher as grouped
+  `GET /api/v1/business/search`. A blank query does not restrict those IDs.
+  The report and the «Lo que ves» preview and file apply the same text query;
+  Formato DGII ignores it. Original text, private messages and OCR are not
+  searched. Structured groups combine with
   AND; each multiselect combines with OR. `record_families` accepts `sale` and
   `purchase`. Omitted or empty selections leave the type unrestricted, so server
   callers receive both types. The Registros screen selects one type explicitly,
@@ -11354,14 +11356,19 @@ accept path recorded.
     order: `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries`,
     `email_senders`. `total` counts every match of the kind. `rows` holds the
     first 5, newest first by date, then by arrival. A document whose record
-    (expense or venta) is also a match is left out, because the record opens it.
-    The web names each group and badge (`documents` is «Documentos»).
+    (expense or venta) is also a match in the returned kinds is left out,
+    because the record opens it. Optional `scope=bandeja` restricts grouped search
+    to documents, email deliveries and sender rules; it keeps matching accepted
+    documents because their records are outside that scope.
+    The web names each group and badge (`documents` is «Documentos»). A group
+    offers a list filter only if that list's match read returns IDs of its kind.
+    Sender rules stay in scoped Bandeja search without a group filter.
   - Email deliveries are found only while email receiving is on, and only those
     the member may read (a member who manages reads all of them; anyone else
     reads only the mail sent from their own account address). Sender rules are
     found only by a member who holds `manage`.
   - A row is `{id, kind, title, label, amount, currency, date, received_at,
-    dgii_606, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
+    dgii_606, media_type, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
     `amount` (a decimal string, a record's always positive), `currency`, `date`
     (the day it happened), `received_at` (documents and email deliveries) and
     the ids that open it. The rest is read at answer time for the rows shown
@@ -11372,7 +11379,10 @@ accept path recorded.
     shows it now, so a label that moves with the clock (a read in progress)
     moves here too; `dgii_606` is the value the Registros row of the approved
     record carries (an expense, a venta, or a document's `expense_id`), null for
-    anything else. The number of reads never grows with the number of matches.
+    anything else. `media_type` is the stored type of the available original
+    for a document or linked receipt, otherwise null. It is read in the same
+    batch for the rows shown, not indexed or inferred from the filename. The
+    number of reads never grows with the number of matches.
   - `note_snippet` is null unless the words matched the record's current note
     (`resolution.current_note`). Then it is `{text, highlights: [{start,
     end}]}`: `text` is the whole note as written (500 characters at most) and
@@ -11438,6 +11448,17 @@ accept path recorded.
   member and per Business: the owner and a grantee in the same Business rank
   by their own. An open recorded after a first page reorders that list, so
   its cursor answers 409.
+- GET `/api/v1/business/search/matches?q&list` returns all matching IDs for
+  one list, using the grouped search matcher and its Business and email read
+  permissions, with no five-row cap, cursor or paging. The query is 1 to 512
+  characters. `list=bandeja` returns `{documents, email_deliveries}`;
+  `list=registros` returns `{expenses, ventas}`. Each field is an array of
+  IDs, empty when the kind is unavailable or has no matches. A document remains
+  a match even when its expense or sale also matches; only the palette hides
+  the duplicate. The lists keep
+  their normal tab and structured filters. Standalone typed notes stay visible
+  in Bandeja without a query but do not match search. An attachment that is only
+  a supporting file does not contribute its filename or content to the index.
 - Search memory belongs to the signed-in member in the Business their live
   grant names; any live grant may keep its own, a read-only one included.
   No member ever reads or changes another member's.

@@ -1,5 +1,6 @@
 "use client";
 
+import { BUSINESS_SEARCH_QUERY_LIMIT } from "@/lib/business-search-api";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, Check, ChevronDown, Search, X } from "lucide-react";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -102,10 +103,10 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
   const searchInput = useRef<HTMLInputElement>(null);
   const { isBelowTablet: phone, isBelowDesktop } = useResponsiveLayout();
   // On a wide screen with the bar's search on, the search lives in the top bar: this list lends it the query (and the
-  // same 200-character cap), and ⌘K reaches the search window scoped to Registros. A phone, or a build without
+  // same search query cap), and ⌘K reaches the search window scoped to Registros. A phone, or a build without
   // Business search, keeps its own field.
   const searchInBar = !phone && barSearchAvailable;
-  useLendListSearch("transactions", searchInBar ? { query: filter.query, setQuery: (query) => onChange({ ...filter, query }), maxLength: connected ? 200 : undefined } : null);
+  useLendListSearch("transactions", { query: filter.query, setQuery: (query, kind) => onChange({ kind: kind ?? filter.kind, query }), maxLength: connected ? BUSINESS_SEARCH_QUERY_LIMIT : undefined, inBar: searchInBar });
   useRecordsSearchShortcut(searchInput);
   const datePreview = Boolean(connected) || process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true";
   const preview = datePreview && !isBelowDesktop;
@@ -149,7 +150,7 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
     {searchInBar ? null : (
       <div className={styles.toolbarSearch} data-phone={phone}>
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#56635e] dark:text-white/60" aria-hidden="true" />
-        <input ref={searchInput} type="search" maxLength={connected ? 200 : undefined} value={filter.query} onChange={(event) => onChange({ ...filter, query: event.target.value })} aria-label={t("business.transactions.layout.search")} placeholder={t("business.transactions.layout.search")} className="h-11 w-full rounded-full border border-[#DCE0DA] bg-white pl-10 pr-3 text-[16px] text-[#172b26] placeholder:text-[#7d8a84] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:border-white/15 dark:bg-[#1f2225] dark:text-white dark:placeholder:text-white/45" />
+        <input ref={searchInput} type="search" maxLength={connected ? BUSINESS_SEARCH_QUERY_LIMIT : undefined} value={filter.query} onChange={(event) => onChange({ ...filter, query: event.target.value })} aria-label={t("business.transactions.layout.search")} placeholder={t("business.transactions.layout.search")} className="h-11 w-full rounded-full border border-[#DCE0DA] bg-white pl-10 pr-3 text-[16px] text-[#172b26] placeholder:text-[#7d8a84] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--cuadrao-green)] dark:border-white/15 dark:bg-[#1f2225] dark:text-white dark:placeholder:text-white/45" />
       </div>
     )}
     {datePreview ? <RecordsDatePreview reportPeriod={connected?.reportPeriod} period={period} value={previewPeriod} onChange={(next) => { setPreviewPeriod(next); onPreviewChange?.(); }} /> : <ToolbarPicker label={t("business.period.label")} value={periodName(period)} icon={<CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />} wide>

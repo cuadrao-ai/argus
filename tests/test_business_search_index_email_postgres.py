@@ -16,6 +16,7 @@ from argus.domain.business.search import parse
 from tests import test_financial_accounts_postgres as shared
 from tests.business.test_business_email_api import WEBHOOK, signed
 from tests.test_business_reading_setting_postgres import (  # noqa: F401
+    API,
     _email_runtime,
     pytestmark,
     web,
@@ -76,3 +77,66 @@ def test_emails_and_senders_follow_their_owners_through_a_cascade(
     assert [hit.record_id for hit in _find(web, "forwarded")["documents"].rows] == [
         attachment.record_id
     ]
+
+
+def test_bandeja_matches_the_group_total_for_email_sender(
+    web,  # noqa: ANN001, F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, route = _email_runtime(web, monkeypatch, _message(1))
+    # A rejected delivery with no original is an email row in Bandeja.
+    with psycopg.connect(shared.DSN) as db:
+        db.execute(
+            "insert into public.business_email_deliveries "
+            "(provider, external_id, recipients, route_id, space_id, principal_id, state, sender, subject, error_code) "
+            "values ('resend', %s, '[]', %s, %s, %s, 'rejected', %s, 'Comprobante de prueba', 'email_no_attachment')",
+            (
+                str(uuid4()),
+                route.id,
+                web.alice.space_id,
+                web.alice.id,
+                "proveedor@example.test",
+            ),
+        )
+    query = "proveedor@example.test"
+    group = _find(web, query)["email_deliveries"]
+    matches = web.client.get(
+        f"{API}/business/search/matches",
+        params={"q": query, "list": "bandeja"},
+        headers=web.alice.headers,
+    )
+    assert matches.status_code == 200, matches.text
+    ids = set(matches.json()["email_deliveries"])
+    response = web.client.get(
+        f"{API}/business/email/deliveries", headers=web.alice.headers
+    )
+    assert response.status_code == 200, response.text
+    assert {
+        delivery["id"] for delivery in response.json()["items"] if delivery["standing"]
+    } == ids
+    assert len(ids) == group.total == 1
+
+
+@pytest.mark.parametrize("scope", [None, "bandeja"])
+def test_sender_rule_stays_in_search_without_a_bandeja_list_match(
+    web,  # noqa: ANN001, F811
+    monkeypatch: pytest.MonkeyPatch,
+    scope: str | None,
+) -> None:
+    _email_runtime(web, monkeypatch, _message(1))
+    query = "proveedor@example.test"
+    params = {"q": query}
+    if scope:
+        params["scope"] = scope
+    answer = web.client.get(
+        f"{API}/business/search", params=params, headers=web.alice.headers
+    )
+    assert answer.status_code == 200, answer.text
+    assert [group["kind"] for group in answer.json()["groups"]] == ["email_senders"]
+    matches = web.client.get(
+        f"{API}/business/search/matches",
+        params={"q": query, "list": "bandeja"},
+        headers=web.alice.headers,
+    )
+    assert matches.status_code == 200, matches.text
+    assert matches.json() == {"documents": [], "email_deliveries": []}

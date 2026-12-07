@@ -1,9 +1,12 @@
 """Business API fixtures: the real auth dependency, documents on, a local receipt stub."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from argus.api.documents import documents_service
+from argus.domain.business import reporting_file
+from argus.domain.business.authority import ActionContext, ActionError, BusinessAuthority
+from argus.domain.business.reporting_store import ExportSource
 from fastapi.testclient import TestClient
 
 from tests.business.receipt_stub import ReceiptStub
@@ -71,3 +74,22 @@ def stored_whatsapp_dossier(monkeypatch: pytest.MonkeyPatch):
         return owners
 
     return seed
+
+
+@pytest.fixture
+def stub_report_export_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[ExportSource | ActionError], None]:
+    """An export source for route contract tests that do not use Postgres."""
+
+    def install(result: ExportSource | ActionError) -> None:
+        def read(
+            _authority: BusinessAuthority, _context: ActionContext, *, query: str = ""
+        ) -> ExportSource:
+            if isinstance(result, ActionError):
+                raise result
+            return result
+
+        monkeypatch.setattr(reporting_file, "read_export_source", read)
+
+    return install

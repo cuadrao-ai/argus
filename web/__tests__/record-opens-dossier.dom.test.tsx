@@ -1,3 +1,4 @@
+import { searchRow } from "./fixtures/grouped-business-search";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, describe, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -232,7 +233,10 @@ test("receipt, draft, expense, search and deep links show the dossier's own orig
     size_bytes: 18700,
   };
   const title = "Suministros de muestra";
-  const found = { receipts: [receipt], expenses: [record], ventas: [], accounts: [], email_deliveries: [], email_senders: [], next_cursors: {} };
+  const found = { groups: [
+    { kind: "documents" as const, total: 1, rows: [searchRow("documents", receipt.id, { title: receipt.title })] },
+    { kind: "expenses" as const, total: 1, rows: [searchRow("expenses", record.id, { title: record.merchant, receipt_id: record.receipt_id, draft_id: record.draft_id })] },
+  ] };
   const note = (await fixture.captures()).items[0];
   const spaces = await fixture.spaces();
   const dossier = await fixture.dossier(draftId);
@@ -264,7 +268,7 @@ test("receipt, draft, expense, search and deep links show the dossier's own orig
   };
   const expectedBytes = Buffer.from(await file.arrayBuffer()).toString("base64");
   const links = { receipt: receipt.id, draft: draftId, expense: record.id };
-  const routes = ["receipt", "draft", "expense", "search-receipts", "search-expenses", "search-captures", "?receipt", "?draft", "?expense"] as const;
+  const routes = ["receipt", "draft", "expense", "search-documents", "search-expenses", "?receipt", "?draft", "?expense"] as const;
   for (const route of routes) {
     asked.length = 0;
     const query = route.startsWith("?") ? route.slice(1) as keyof typeof links : null;

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { KeyboardShortcutKeycap } from "@/components/keyboard/KeyboardShortcutKeycap";
 import { isKeyboardShortcutHintModifierActive } from "@/lib/keyboard-shortcuts";
@@ -34,7 +33,7 @@ export function useCommandPaletteShortcutLegend() {
   };
 }
 
-function CommandPaletteShortcutLegend({ compact = false }: { compact?: boolean }) {
+export function CommandPaletteShortcutLegend({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
   return (
     <div
@@ -77,85 +76,5 @@ function ShortcutAction({
         {shortcut}
       </KeyboardShortcutKeycap>
     </span>
-  );
-}
-
-export function CommandPaletteFooter({
-  footerCount,
-  isFiltering,
-  layoutMode,
-  onToggleLayout,
-  shortcutLegendVisible,
-}: {
-  footerCount: number;
-  isFiltering: boolean;
-  layoutMode: "expanded" | "collapsed";
-  /** Absent below the mobile threshold, where the layout is collapsed-only. */
-  onToggleLayout?: () => void;
-  shortcutLegendVisible: boolean;
-
-}) {
-  const { t } = useTranslation();
-  const collapsedLegendVisible =
-    layoutMode === "collapsed" && shortcutLegendVisible;
-  return (
-    <div
-      className={`items-center gap-3 border-t border-black/5 px-4 py-2 dark:border-white/5 ${
-        collapsedLegendVisible
-          ? "flex"
-          : "grid grid-cols-[minmax(0,1fr)_auto]"
-      }`}
-    >
-      {!collapsedLegendVisible && (
-        <span className="text-[11px] text-black/30 dark:text-white/30">
-          {footerCount > 0 &&
-            t(
-              isFiltering
-                ? "command_palette.result_count"
-                : "command_palette.conversation_count",
-              {
-                count: footerCount,
-                defaultValue_one: isFiltering
-                  ? "{{count}} result"
-                  : "{{count}} conversation",
-                defaultValue_other: isFiltering
-                  ? "{{count}} results"
-                  : "{{count}} conversations",
-              },
-            )}
-        </span>
-      )}
-      <div
-        className={`flex min-w-0 items-center gap-3 ${
-          collapsedLegendVisible ? "w-full justify-between" : "justify-end"
-        }`}
-      >
-        {shortcutLegendVisible && (
-          <CommandPaletteShortcutLegend
-            compact={layoutMode === "collapsed"}
-
-          />
-        )}
-        {onToggleLayout ? (
-        <button
-          type="button"
-          onClick={onToggleLayout}
-          className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-black/40 hover:bg-black/5 dark:text-white/40 dark:hover:bg-white/5"
-        >
-          {layoutMode === "expanded" ? (
-            <>
-              <Minimize2 className="h-3 w-3" />
-              {t("common.collapse", "Collapse")}
-            </>
-          ) : (
-            <>
-              <Maximize2 className="h-3 w-3" />
-              {t("common.expand", "Expand")}
-            </>
-          )}
-        </button>
-        ) : null}
-      </div>
-    </div>
   );
 }

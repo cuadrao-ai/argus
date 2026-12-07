@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createFixtureBusinessDataSource } from "../components/business-app/fixture-data";
+import spanish from "../public/locales/es-419/common.json";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
 import type { BusinessCaptureInput } from "../lib/business-api";
 import { fulfillAcceptedBusinessConsent, installBreakpointFixture } from "./support/breakpoint-fixture";
@@ -10,7 +11,7 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
   const source = createFixtureBusinessDataSource({ chatAvailable: false });
-  const state = { mode: "ok" as CaptureMode, notesUnavailable: false, workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, requests: [] as string[], captures: [] as { input: BusinessCaptureInput; key: string }[] };
+  const state = { mode: "ok" as CaptureMode, notesUnavailable: false, captureQueries: [] as string[], workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, requests: [] as string[], captures: [] as { input: BusinessCaptureInput; key: string }[] };
   if (listedDraftId) await source.captureNote({ text: LISTED_NOTE, draft: { draft_id: listedDraftId, version: (await source.dossier(listedDraftId)).version } }, "fixture-listed-note");
   await page.route("**/api/v1/business/**", async (route) => {
     const url = new URL(route.request().url());
@@ -31,8 +32,10 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
       if (path === "receipts") return route.fulfill({ json: { items: [] } });
       if (path === "search") return route.fulfill({ json: await source.search(url.searchParams.get("q") ?? "") });
       if (path === "captures" && method === "GET") {
-        if (state.notesUnavailable) return route.fulfill({ status: 503, json: { code: "private-internal-payload" } });
-        return route.fulfill({ json: await source.captures(url.searchParams.get("q") ?? "") });
+        const query = url.searchParams.get("q") ?? "";
+        state.captureQueries.push(query);
+        if (state.notesUnavailable && query) return route.fulfill({ status: 503, json: { code: "private-internal-payload" } });
+        return route.fulfill({ json: await source.captures() });
       }
       if (path === "captures") {
         const input = route.request().postDataJSON() as BusinessCaptureInput;
@@ -179,16 +182,25 @@ test("Agregar has no door to a typed note", async ({ page }) => {
   expect(state.captures).toEqual([]);
 });
 
-test("notes unavailable preserves Spanish real record search and displays an honest partial error", async ({ page }) => {
+test("grouped search does not ask for original typed notes", async ({ page }) => {
   const { state } = await setup(page);
   state.notesUnavailable = true;
   await page.getByTestId("header-search").click();
   await page.getByPlaceholder("Busca comercio, monto o nota").fill("comedor");
   const results = page.getByTestId("workspace-search-results");
   await expect(results.getByRole("button", { name: /Comedor Doña Ana/ })).toBeVisible();
-  await expect(results.getByRole("alert")).toContainText("Las notas no están disponibles");
+  await expect(results.getByRole("alert")).toHaveCount(0);
+  expect(state.captureQueries.filter(Boolean)).toEqual([]);
   await expect(results).not.toContainText("private-internal-payload");
-  await screenshot(page, "notes-outage-real-records-spanish");
+  await screenshot(page, "grouped-search-without-typed-notes");
+  const filter = results.locator("[data-group-filter]").first();
+  const place = await filter.textContent();
+  const view = place?.includes("Registros") ? "transactions" : "inbox";
+  await filter.click();
+  await expect(page.getByTestId("workspace-search-panel")).toHaveCount(0);
+  await expect(page.getByTestId("scoped-search-open")).toContainText("comedor");
+  // The closing overlay's deferred back must not undo the selected list URL.
+  await expect(page).toHaveURL(new RegExp(`[?&]view=${view}(?:&|$)`));
 });
 
 
@@ -232,3 +244,41 @@ test("nested idempotency conflict is a refusal with editable retained text, not 
   await expect(dialog.getByRole("button", { name: "Reintentar la misma nota", exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("textbox", { name: "Nota original", exact: true })).toHaveValue("Texto conservado tras conflicto");
 });
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`search feedback at ${width}px keeps all eight topics above the footer and its height after sending`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setup(page);
+    await page.route("**/api/v1/feedback", (route) => route.fulfill({ json: { success: true } }));
+    await (width < 640 ? page.getByRole("button", { name: spanish.common.search, exact: true }) : page.getByTestId("header-search")).click();
+    await page.getByTestId("workspace-search-panel").getByRole("button", { name: spanish.feedback.title, exact: true }).click();
+    const feedback = page.getByRole("dialog", { name: spanish.feedback.title, exact: true });
+    await expect(feedback).toBeVisible();
+    const button = feedback.getByRole("button", { name: spanish.common.send, exact: true });
+    const link = feedback.getByRole("link", { name: spanish.landing.privacy });
+    const first = (await feedback.boundingBox())!;
+    const footer = (await button.boundingBox())!;
+    const privacy = (await link.boundingBox())!;
+    expect(privacy.x + privacy.width).toBeLessThan(footer.x);
+    await feedback.locator("[data-feedback-picker]").click();
+    const options = feedback.getByRole("option");
+    await expect(options).toHaveCount(8);
+    for (const option of await options.all()) {
+      await expect(option).toBeInViewport({ ratio: 0.98 });
+      const bounds = (await option.boundingBox())!;
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(footer.y);
+      expect(await option.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height - 2));
+      })).toBe(true);
+    }
+    expect(first.height).toBeGreaterThanOrEqual(620);
+    await options.last().click();
+    await feedback.locator("textarea").fill("Los resultados de prueba.");
+    await button.click();
+    const thanks = page.getByRole("dialog", { name: spanish.feedback.success_title, exact: true });
+    await expect(thanks).toBeVisible();
+    expect((await thanks.boundingBox())!.height).toBeCloseTo(first.height, 0);
+  });
+}

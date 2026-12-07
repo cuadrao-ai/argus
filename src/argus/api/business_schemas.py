@@ -685,6 +685,7 @@ class SearchRow(_Wire):
     date: date | None
     received_at: datetime | None
     dgii_606: Purchase606 | None
+    media_type: str | None
     note_snippet: NoteSnippet | None
     receipt_id: str | None
     draft_id: str | None

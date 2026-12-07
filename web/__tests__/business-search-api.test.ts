@@ -3,25 +3,19 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { liveBusinessDataSource } from "@/components/business-app/business-data";
 import {
   addBusinessSearchRecent,
-  BUSINESS_SEARCH_KINDS,
   clearBusinessSearchRecents,
-  isInvalidSearchCursor,
-  isStaleSearchCursor,
   listBusinessSearchRecents,
-  parseBusinessSearch,
-  recordBusinessSearchOpen,
   removeBusinessSearchRecent,
   searchBusiness,
-  searchBusinessMore,
 } from "@/lib/business-search-api";
 
-type Call = { url: string; method: string; body: unknown };
+type Call = { url: string; method: string; body: unknown; signal?: AbortSignal | null };
 type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
 
 function respond(...replies: Reply[]): Call[] {
   const calls: Call[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push({ url: String(input), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+    calls.push({ signal: init?.signal, url: String(input), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
     const reply = replies.shift();
     if (!reply) throw new Error("Unexpected request");
     if (reply.body === undefined) return new Response(null, { status: reply.status, headers: reply.headers });
@@ -42,58 +36,27 @@ describe("Business search client", () => {
     else process.env.NEXT_PUBLIC_MOCK_AUTH = originalMockAuth;
   });
 
-  test("reads every list the backend sends, with each list's cursor", async () => {
-    const body = {
-      expenses: [{ id: "e1" }],
-      ventas: [{ id: "v1", merchant: "Cliente Peña" }],
-      receipts: [{ id: "r1" }],
-      accounts: [{ id: "a1" }],
-      email_deliveries: [{ id: "m1", sender: null, subject: null, received_at: "2026-10-01T10:00:00Z", state: "received", inbox_group: null }],
-      email_senders: [{ id: "s1", kind: "domain", value: "proveedor.example", status: "blocked" }],
-      next_cursors: { expenses: "c-e", ventas: null, email_senders: "c-s" },
-    };
-    const calls = respond({ status: 200, body });
-    const found = await searchBusiness("peña");
-    expect(params(calls[0])).toEqual({ q: "peña", limit: "5" });
-    for (const kind of BUSINESS_SEARCH_KINDS) expect(found[kind].length).toBe(1);
-    expect(found.email_deliveries[0].subject).toBeNull();
-    expect(found.next_cursors).toEqual({ expenses: "c-e", email_senders: "c-s" });
+  test("grouped search sends only q and forwards cancellation", async () => {
+    const controller = new AbortController();
+    const groups = [{ kind: "documents", total: 23, rows: [{ id: "r1" }] }];
+    const calls = respond({ status: 200, body: { groups } });
+    const reply = await searchBusiness("peña", controller.signal);
+    expect(params(calls[0])).toEqual({ q: "peña" });
+    expect(calls[0].signal === controller.signal).toBe(true);
+    expect(reply).toEqual({ groups });
   });
 
-  test("a backend that predates the new lists answers with them empty", async () => {
-    respond({ status: 200, body: { expenses: [{ id: "e1" }], receipts: [], accounts: [] } });
-    const found = await searchBusiness("hosting");
-    expect(found.expenses.length).toBe(1);
-    expect([found.ventas, found.email_deliveries, found.email_senders, found.next_cursors]).toEqual([[], [], [], {}]);
-    expect(parseBusinessSearch(null).expenses).toEqual([]);
-    expect(parseBusinessSearch({ expenses: "no", next_cursors: [] }).next_cursors).toEqual({});
-  });
-
-  test.each(BUSINESS_SEARCH_KINDS)("load more for %s asks for that list alone with the same query and limit", async (kind) => {
-    const calls = respond({ status: 200, body: { [kind]: [{ id: "x" }], next_cursors: { [kind]: null } } });
-    const page = await searchBusinessMore("cliente", kind, "cursor-1");
-    expect(params(calls[0])).toEqual({ q: "cliente", limit: "5", kind, cursor: "cursor-1" });
-    expect(page[kind].length).toBe(1);
-    expect(page.next_cursors[kind]).toBeUndefined();
-  });
-
-  test("a 409 is a stale cursor and a 422 with its code is an invalid one", async () => {
-    respond(
-      { status: 409, body: { code: "business_search_stale_cursor" } },
-      { status: 422, body: { code: "business_search_invalid_cursor" } },
-    );
-    const stale = await searchBusinessMore("a b", "ventas", "old").catch((error) => error);
-    const invalid = await searchBusinessMore("a b", "ventas", "bad").catch((error) => error);
-    expect([isStaleSearchCursor(stale), isInvalidSearchCursor(stale)]).toEqual([true, false]);
-    expect([isStaleSearchCursor(invalid), isInvalidSearchCursor(invalid)]).toEqual([false, true]);
+  test("Bandeja asks the server for only its palette kinds", async () => {
+    const calls = respond({ status: 200, body: { groups: [] } });
+    await liveBusinessDataSource.search("peña", undefined, "bandeja");
+    expect(params(calls[0])).toEqual({ q: "peña", scope: "bandeja" });
   });
 
   test("the query goes as typed; the server reads grouped amounts like 3,450", async () => {
-    const calls = respond({ status: 200, body: {} }, { status: 200, body: {} }, { status: 200, body: {} });
+    const calls = respond({ status: 200, body: { groups: [] } }, { status: 200, body: { groups: [] } });
     await searchBusiness("RD$ 3,450");
-    await searchBusinessMore("3,450", "expenses", "c");
     await liveBusinessDataSource.search("3,450.00");
-    expect(calls.map((call) => params(call).q)).toEqual(["RD$ 3,450", "3,450", "3,450.00"]);
+    expect(calls.map(params)).toEqual([{ q: "RD$ 3,450" }, { q: "3,450.00" }]);
   });
 
   test("recents list, add, remove and clear use the recents routes, and empty answers do not break", async () => {
@@ -116,12 +79,6 @@ describe("Business search client", () => {
       ["DELETE", "/business/search/recents/r%201", null],
       ["DELETE", "/business/search/recents", null],
     ]);
-  });
-
-  test("an open is posted with its list and id and needs no body back", async () => {
-    const calls = respond({ status: 204 });
-    await recordBusinessSearchOpen("email_deliveries", "m1");
-    expect([calls[0].method, new URL(calls[0].url).pathname.endsWith("/business/search/opens"), calls[0].body]).toEqual(["POST", true, { kind: "email_deliveries", id: "m1" }]);
   });
 
   test("a backend without the recents routes answers 404 and the call rejects for the caller to degrade", async () => {
