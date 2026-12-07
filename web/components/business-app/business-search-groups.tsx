@@ -1,166 +1,82 @@
-import { createElement, type ReactNode } from "react";
-import { AtSign, Banknote, FileText, HandCoins, ImageIcon, Landmark, Mail } from "lucide-react";
+import { AtSign, Banknote, FileMinus, FileText, HandCoins, ImageIcon, Landmark, Mail } from "lucide-react";
 import type { TFunction } from "i18next";
-import type { WorkspaceSearchGroup, WorkspaceSearchHit, WorkspaceSearchPage } from "@/components/chat/ChatWorkspace";
-import type { BusinessAccount } from "@/lib/business-api";
-import {
-  isInvalidSearchCursor,
-  isStaleSearchCursor,
-  type BusinessSearchEmail,
-  type BusinessSearchExpense,
-  type BusinessSearchKind,
-  type BusinessSearchReceipt,
-  type BusinessSearchResult,
-  type BusinessSearchSender,
-} from "@/lib/business-search-api";
-import type { BusinessDataSource } from "./business-data";
-import BusinessSearchDossier, { type BusinessSearchRecord } from "./BusinessSearchDossier";
-import { expensePanel } from "./business-expense-target";
-import { formatDay, formatMoney, UNKNOWN_VALUE } from "./business-format";
-import { dgiiAnswerText } from "./transacciones/RecordDgiiCell";
+import type { WorkspaceSearchGroup, WorkspaceSearchHit } from "@/components/chat/ChatWorkspace";
+import { INDEXED_LIST_KINDS, type BusinessSearchKind, type BusinessSearchResult, type BusinessSearchRow, type IndexedList } from "@/lib/business-search-api";
 import type { BusinessPanelState } from "./BusinessWorkspace";
+import { expensePanel } from "./business-expense-target";
+import { formatDay, formatMoney } from "./business-format";
+import { BandejaLabelPill } from "./dossier/DossierHeader";
+import { SEARCHABLE_LISTS, type RecordSearchKind, type SearchResultList } from "./foundation/list-search";
+import { DgiiAnswer } from "./transacciones/RecordDgiiCell";
 
-type Items = {
-  expenses: BusinessSearchExpense;
-  ventas: BusinessSearchExpense;
-  receipts: BusinessSearchReceipt;
-  accounts: BusinessAccount;
-  email_deliveries: BusinessSearchEmail;
-  email_senders: BusinessSearchSender;
-};
-
-export type SearchGroupContext = Readonly<{
+type Context = {
   t: TFunction;
   locale: string;
-  source: BusinessDataSource;
-  accounts: readonly BusinessAccount[];
   openPanel: (panel: BusinessPanelState) => void;
-}>;
+  filterList?: (list: SearchResultList, query: string, kind?: RecordSearchKind) => void;
+};
 
-/** A receipt hit's status in words: the server's Bandeja label, or that it is deleted. A hit with neither says nothing. */
-export function receiptStatusWord(t: TFunction, receipt: BusinessSearchReceipt): string | null {
-  const label = receipt.bandeja_group?.label;
-  if (label) return t(`business.bandeja.label.${label}`);
-  return receipt.deleted ? t("business.document_delete.deleted_state") : null;
+const icons = {
+  expenses: Banknote, ventas: HandCoins, documents: FileMinus,
+  accounts: Landmark, email_deliveries: Mail, email_senders: AtSign,
+};
+const labels: Record<BusinessSearchKind, readonly [string, string]> = {
+  expenses: ["business.expenses.title", "business.expenses.no_merchant"],
+  ventas: ["business.transactions.layout.overview.sales", "business.intake.type_venta"],
+  documents: ["business.activity_feed.areas.documents", "business.document_delete.unnamed"],
+  accounts: ["business.search.accounts", "settings.account.title"],
+  email_deliveries: ["business.search.emails", "business.dossier.email"],
+  email_senders: ["business.search.senders", "business.search.badge_sender"],
+};
+const destination: Record<IndexedList, SearchResultList> = { bandeja: "inbox", registros: "transactions" };
+const indexedLists = Object.keys(destination) as IndexedList[];
+
+function target(row: BusinessSearchRow): BusinessPanelState | null {
+  switch (row.kind) {
+    case "expenses":
+    case "ventas": return expensePanel(row);
+    case "documents": return { kind: "receipt", receiptId: row.receipt_id ?? row.id, list: "inbox" };
+    case "email_deliveries": return { kind: "email", emailId: row.id };
+    case "email_senders": return { kind: "business", tab: "correo" };
+    case "accounts": return null;
+  }
 }
 
-const line = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
-
-/**
- * A group's next page. A stale cursor (the results changed under it) searches
- * again from page 1 without a word; an invalid one can never work, so its
- * retry does the same. Any other failure leaves the rows and keeps this step
- * for a retry.
- */
-function pager<K extends BusinessSearchKind>(
-  source: BusinessDataSource,
-  query: string,
-  kind: K,
-  cursor: string | null | undefined,
-  toHits: (items: Items[K][]) => WorkspaceSearchHit[],
-): (() => Promise<WorkspaceSearchPage>) | undefined {
-  if (!cursor || !source.searchMore) return undefined;
-  const more = source.searchMore;
-  let restartNext = false;
-  const restart = async (): Promise<WorkspaceSearchPage> => {
-    const first = await source.search(query);
-    restartNext = false;
-    return { restarted: true, hits: toHits(first[kind] as Items[K][]), loadMore: pager(source, query, kind, first.next_cursors[kind], toHits) };
-  };
-  return async () => {
-    if (restartNext) return restart();
-    try {
-      const page = await more(query, kind, cursor);
-      return { hits: toHits(page[kind] as Items[K][]), loadMore: pager(source, query, kind, page.next_cursors[kind], toHits) };
-    } catch (error) {
-      if (isStaleSearchCursor(error)) return restart();
-      if (isInvalidSearchCursor(error)) restartNext = true;
-      throw error;
-    }
-  };
-}
-
-/** The six record groups of one answer, in the order the owner reads them. */
-export function searchKindGroups(ctx: SearchGroupContext, query: string, found: BusinessSearchResult): Record<BusinessSearchKind, WorkspaceSearchGroup> {
-  const { t, locale, source, accounts, openPanel } = ctx;
-  const empty = t("business.dossier.row.no_data");
-  const nickname = new Map(accounts.map((account) => [account.id, account.nickname]));
-  const preview = (record: BusinessSearchRecord): ReactNode => createElement(BusinessSearchDossier, { record, source, accounts });
-  // Opening a result tells the backend, so it ranks first next time; a miss never reaches the person.
-  const opened = (kind: BusinessSearchKind, id: string, open: () => void) => () => {
-    open();
-    void source.recordSearchOpen?.(kind, id)?.catch(() => undefined);
-  };
-  const group = <K extends BusinessSearchKind>(kind: K, label: string, toHits: (items: Items[K][]) => WorkspaceSearchHit[]): WorkspaceSearchGroup => {
-    const loadMore = pager(source, query, kind, found.next_cursors[kind], toHits);
-    return { id: kind, label, hits: toHits(found[kind] as Items[K][]), ...(loadMore ? { loadMore } : {}) };
-  };
-  const money = (amount: string | null, currency: string | null) => formatMoney(amount, currency, locale) || UNKNOWN_VALUE;
-
-  // The line names the tipo de gasto of a purchase the 606 lists; the preview also says when none applies.
-  const expenseHit = (kind: "expenses" | "ventas") => (expense: BusinessSearchExpense): WorkspaceSearchHit => {
-    const sale = kind === "ventas";
-    return {
-      id: expense.id,
-      icon: sale ? HandCoins : Banknote,
-      title: expense.merchant ?? (sale ? empty : t("business.expenses.no_merchant", "Expense")),
-      detail: line(expense.occurred_on ? formatDay(expense.occurred_on, locale) : empty, expense.dgii_606 ? dgiiAnswerText(t, expense.dgii_606, "expense_type") : null, expense.funding === "owner_funds" ? t("business.dossier.owner_funds", "Owner's money") : expense.account_id ? nickname.get(expense.account_id) : null),
-      amount: money(expense.amount, expense.currency),
-      badge: sale ? t("business.intake.type_venta", "Sale") : t("business.expenses.no_merchant", "Expense"),
-      preview: preview({ kind: "expense", expense }),
-      open: opened(kind, expense.id, () => openPanel(expensePanel(expense))),
-    };
-  };
-
+function hit({ t, locale, openPanel }: Context, row: BusinessSearchRow): WorkspaceSearchHit {
+  const title = row.title ?? t("business.document_delete.unnamed");
+  const amount = row.amount !== null ? formatMoney(row.amount, row.currency, locale) || null : null;
+  const date = row.date || row.received_at;
+  const formattedDate = date ? formatDay(date, locale) : "";
+  const panel = target(row);
+  const record = row.kind === "documents" || row.kind === "expenses" || row.kind === "ventas";
   return {
-    expenses: group("expenses", t("business.expenses.title", "Expenses"), (items) => items.map(expenseHit("expenses"))),
-    ventas: group("ventas", t("business.transactions.layout.overview.sales", "Sales"), (items) => items.map(expenseHit("ventas"))),
-    receipts: group("receipts", t("business.search.receipts", "Receipts"), (items) =>
-      items.map((receipt) => ({
-        id: receipt.id,
-        icon: receipt.media_type === "application/pdf" ? FileText : ImageIcon,
-        title: receipt.title ?? t("business.document_delete.unnamed"),
-        detail: line(receiptStatusWord(t, receipt), formatDay(receipt.occurred_on ?? receipt.received_at, locale)),
-        amount: money(receipt.amount, receipt.currency),
-        badge: t("business.search.badge_receipt", "Receipt"),
-        preview: preview({ kind: "receipt", receipt }),
-        open: opened("receipts", receipt.id, () => openPanel({ kind: "receipt", receiptId: receipt.id, list: "inbox" })),
-      })),
-    ),
-    // An account has no screen of its own, so its row only shows it.
-    accounts: group("accounts", t("business.search.accounts", "Accounts"), (items) =>
-      items.map((account) => ({
-        id: account.id,
-        icon: Landmark,
-        title: account.nickname ?? t("settings.account.title", "Account"),
-        detail: account.currency,
-        amount: null,
-        badge: t("settings.account.title", "Account"),
-      })),
-    ),
-    email_deliveries: group("email_deliveries", t("business.search.emails", "Emails"), (items) =>
-      items.map((email) => ({
-        id: email.id,
-        icon: Mail,
-        title: email.subject ?? empty,
-        detail: line(email.sender ?? empty, email.received_at ? formatDay(email.received_at, locale) : empty, t(`business.email.state.${email.state}`, email.state)),
-        amount: null,
-        badge: t("business.dossier.email", "Email"),
-        preview: preview({ kind: "email", email }),
-        open: opened("email_deliveries", email.id, () => openPanel({ kind: "email", emailId: email.id })),
-      })),
-    ),
-    email_senders: group("email_senders", t("business.search.senders", "Senders"), (items) =>
-      items.map((sender) => ({
-        id: sender.id,
-        icon: AtSign,
-        title: sender.value || empty,
-        detail: line(t(`business.search.sender_kind.${sender.kind}`, sender.kind), t(`business.search.sender_status.${sender.status}`, sender.status)),
-        amount: null,
-        badge: t("business.search.badge_sender", "Sender"),
-        preview: preview({ kind: "sender", sender }),
-        open: opened("email_senders", sender.id, () => openPanel({ kind: "business", tab: "correo" })),
-      })),
-    ),
+    id: row.id, title, amount, icon: row.media_type === "application/pdf" ? FileText : row.media_type?.startsWith("image/") ? ImageIcon : icons[row.kind], badge: t(labels[row.kind][1]),
+    detail: [row.label ? t(`business.bandeja.label.${row.label}`) : "", formattedDate].filter(Boolean).join(" · "),
+    snippet: row.note_snippet?.highlights.length ? row.note_snippet : undefined,
+    open: panel ? () => openPanel(panel) : undefined,
+    preview: record && row.media_type ? <section className="space-y-5">
+      <h2 className="break-words font-display text-2xl font-medium">{title}</h2>
+      {row.label ? <BandejaLabelPill label={row.label} /> : null}
+      {amount ? <p className="cuadrao-amount text-3xl font-medium">{amount}</p> : null}
+      <dl className="space-y-4">
+        <div><dt className="text-sm text-[#56635e] dark:text-white/70">{t("business.review.date")}</dt><dd>{formattedDate || t("business.dossier.row.no_data")}</dd></div>
+        {row.dgii_606 ? <div><dt className="text-sm text-[#56635e] dark:text-white/70">{t("business.dossier.placeholder.expense_type")}</dt><dd><DgiiAnswer purchase={row.dgii_606} field="expense_type" /></dd></div> : null}
+      </dl>
+    </section> : undefined,
   };
+}
+
+export function searchKindGroups(ctx: Context, query: string, found: BusinessSearchResult): WorkspaceSearchGroup[] {
+  return found.groups.map((group) => {
+    const indexedList = indexedLists.find((list) => INDEXED_LIST_KINDS[list].includes(group.kind));
+    const list = indexedList ? destination[indexedList] : undefined;
+    return {
+      id: group.kind, label: ctx.t(labels[group.kind][0]), total: group.total,
+      hits: group.rows.map((row) => hit(ctx, row)),
+      filter: list && ctx.filterList ? {
+        title: ctx.t("business.search.filter_list", { place: ctx.t(SEARCHABLE_LISTS[list].place), query }),
+        open: () => ctx.filterList?.(list, query, group.kind === "ventas" ? "venta" : group.kind === "expenses" ? "gasto" : undefined),
+      } : undefined,
+    };
+  });
 }

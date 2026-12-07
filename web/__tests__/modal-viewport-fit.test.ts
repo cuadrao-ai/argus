@@ -18,26 +18,26 @@ describe("modal viewport fit", () => {
     const panelClass = dialog.match(/role="dialog"[\s\S]*?className=\{`([^`]*)`\}/)?.[1] ?? "";
     expect(panelClass).toContain("max-h-[calc(100dvh-64px)]");
     expect(panelClass).not.toMatch(/\d+px,calc/);
-    // Only a ceiling: a short dialog keeps its own height.
+    // The shell stays content-sized unless its caller asks for a floor.
     expect(panelClass).not.toMatch(/(^|\s)(min-)?h-/);
     expect(dialog).toContain('<AdaptivePanel title={title}');
-    expect(source).toContain("flex-1 overflow-y-auto");
+    expect(dialog).toContain("min-h-0 flex-1 flex-col overflow-y-auto");
+    expect(source).toContain("minHeight={Math.max(FEEDBACK_MIN_HEIGHT, measuredHeight)}");
     // The actions are pinned outside the scrolling body, so a long form cannot
     // push Submit off the bottom of the screen.
     expect(source).toContain("footer={");
     expect(source).toContain("form={formId}");
   });
 
-  test("keeps both Omnisearch layouts inside a quieter viewport footprint", () => {
+  test("keeps the fixed Omnisearch window and full-screen phone within the viewport", () => {
     const source = readFileSync(
       join(webRoot, "components/sidebar/BusinessSearchPalette.tsx"),
       "utf8",
     );
 
     expect(source).toContain("h-[100dvh] w-full");
-    expect(source).toContain("max-h-[84dvh]");
-    expect(source).toContain("h-[78dvh] w-[94vw] max-w-6xl");
-    expect(source).toContain("h-[60dvh] w-full max-w-lg");
+    expect(source).toContain("h-[720px] max-h-[calc(100dvh-28px)] w-[1040px]");
+    expect(source).toContain("max-w-[calc(100vw-32px)]");
     expect(source).toContain("flex-1 overflow-y-auto");
   });
 });

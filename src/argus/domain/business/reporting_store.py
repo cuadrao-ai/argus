@@ -37,6 +37,7 @@ from argus.domain.business.reporting_query import (
     ReportRequest,
 )
 from argus.domain.business.rnc_registry import RncRegistrySnapshot
+from argus.domain.business.search_index import REGISTROS_KINDS, matching_ids
 from argus.domain.recording.canonical_groups import VisibleAccounts, load
 from argus.domain.recording.money_reads import current_activities
 from argus.domain.recording.postgres_repository import PostgresFinancialAccountRepository
@@ -692,6 +693,17 @@ def read_606(
         return answers
 
 
+def _report_match_ids(
+    connection: Connection, context: ActionContext, query: str
+) -> frozenset[str]:
+    if not query.strip():
+        return frozenset()
+    groups = matching_ids(
+        connection, context.actor.space_id, query, kinds=REGISTROS_KINDS
+    )
+    return frozenset(identifier for ids in groups.values() for identifier in ids)
+
+
 @dataclass(frozen=True)
 class ExportSource:
     """Every projected row with the approved record its 606 or 607 line reads."""
@@ -701,19 +713,22 @@ class ExportSource:
     observed_at: datetime
     rnc_registry: RncRegistrySnapshot = field(default_factory=RncRegistrySnapshot)
     country: str = DEFAULT_COUNTRY
+    matching_ids: frozenset[str] = frozenset()
 
 
 def read_export_source(
-    authority: BusinessAuthority, context: ActionContext
+    authority: BusinessAuthority, context: ActionContext, *, query: str = ""
 ) -> ExportSource:
     with _snapshot(authority, context, "export") as (connection, live):
         snapshot, records, rnc_registry = projected_records(authority, live, connection)
+        indexed = _report_match_ids(connection, live.context, query)
     return ExportSource(
         records,
         {record.approved.activity_id: record.approved for record in snapshot.records},
         snapshot.observed_at,
         rnc_registry,
         context.country,
+        indexed,
     )
 
 
@@ -735,14 +750,18 @@ def read_report_snapshot(
 
     with _snapshot(authority, context, capability) as (connection, live):
         snapshot, records, _ = projected_records(authority, live, connection)
+        indexed = _report_match_ids(connection, live.context, request.filters.q)
         result = run_query(
             snapshot.identity(""),
             records,
             request,
             snapshot.observed_at,
             country=context.country,
+            matching_ids=indexed,
         )
-        return result, matching_records(records, request, snapshot.observed_at)
+        return result, matching_records(
+            records, request, snapshot.observed_at, matching_ids=indexed
+        )
 
 
 def read_report(

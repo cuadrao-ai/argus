@@ -29,9 +29,15 @@ def test_table_file_state_uses_only_ready(fake, ready, expected):
 @pytest.mark.parametrize("ready,matching", [(None, 3), (False, 2), (True, 3)])
 def test_overview_count_matches_the_current_report_filters(fake, ready, matching):
     dataset = (
-        row(fake, ready=False, counterparty="selected"),
-        row(fake, ready=False, counterparty="selected", stage="needs_fiscal_data"),
-        row(fake, ready=True, counterparty="selected"),
+        row(fake, ready=False, counterparty="selected", counterparty_key="selected"),
+        row(
+            fake,
+            ready=False,
+            counterparty="selected",
+            counterparty_key="selected",
+            stage="needs_fiscal_data",
+        ),
+        row(fake, ready=True, counterparty="selected", counterparty_key="selected"),
         row(fake, ready=False, counterparty="outside"),
         row(fake, ready=False, counterparty="selected", currency="USD"),
         row(fake, ready=False, counterparty="selected", family="sale"),
@@ -40,8 +46,9 @@ def test_overview_count_matches_the_current_report_filters(fake, ready, matching
     answer = run_query(
         ReportIdentity("b", "a", "o", "g", ""),
         dataset,
-        report(q="selected", currencies=["DOP"], ready=ready),
+        report(counterparties=["selected"], currencies=["DOP"], ready=ready),
         NOW,
+        matching_ids=frozenset(),
     )
     assert answer.matching_count == matching
     assert answer.overview.not_ready == 2
@@ -72,6 +79,7 @@ def test_inicio_groups_current_month_report_readiness_by_family_and_currency(fak
                 ready=False,
             ),
             NOW,
+            matching_ids=frozenset(),
         )
         assert answer.overview.not_ready == item["count"]
 

@@ -1,7 +1,8 @@
+import type { BusinessCapture } from "@/lib/business-api";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
-import { receptionMatches, receptionRows, receptionSearchText, receptionDocumentTitle, receptionTarget, listoItem, rowLabel } from "@/components/business-app/recepcion/reception-model";
+import { receptionMatches, receptionRows, receptionIndexMatches, receptionDocumentTitle, receptionTarget, listoItem, rowLabel } from "@/components/business-app/recepcion/reception-model";
 
 async function sample() {
   const source = createFixtureBusinessDataSource({ chatAvailable: true });
@@ -12,7 +13,7 @@ async function sample() {
 
 test("a receipt, a note and an email each show the label the server sent, and the sample has a row of every label", async () => {
   const source = createFixtureBusinessDataSource({ chatAvailable: true });
-  const rows = receptionRows(await source.receipts("all"), (await source.captures("", 50, "inbox")).items, await source.emailDeliveries());
+  const rows = receptionRows(await source.receipts("all"), (await source.captures(50, "inbox")).items, await source.emailDeliveries());
   for (const kind of ["receipt", "note", "email"] as const) {
     const row = rows.find(item => item.kind === kind);
     assert.ok(row, kind);
@@ -61,19 +62,19 @@ test("an arrival keeps source identity searchable without making its amount prim
   const { rows } = await sample();
   const emailReceipt = rows.find(row => row.kind === "receipt" && row.receipt.sent_by?.kind === "email");
   assert.ok(emailReceipt?.kind === "receipt");
-  assert.ok(receptionSearchText(emailReceipt).includes(emailReceipt.receipt.sent_by!.address!));
+  assert.equal(receptionIndexMatches(emailReceipt, new Set([`documents:${emailReceipt.id}`])), true);
   assert.deepEqual(rows.map(row => row.receivedAt), [...rows].map(row => row.receivedAt).sort().reverse());
 });
 
 
-test("Bandeja search finds the displayed receipt title when the editable merchant is empty", async () => {
+test("Bandeja search matches a receipt only by an indexed document id", async () => {
   const { rows } = await sample();
   const row = rows.find(item => item.id === "rcpt-ambiguous");
   assert.ok(row?.kind === "receipt");
   assert.equal(row.receipt.draft_id, null);
   assert.equal(row.receipt.merchant, null);
   assert.equal(row.receipt.title, "COLMADO DON PEDRO");
-  assert.ok(receptionSearchText(row).includes(row.receipt.title));
+  assert.equal(receptionIndexMatches(row, new Set([`email_deliveries:${row.id}`])), false);
 });
 
 test("independent attachments keep distinct rows while their original email stays context", async () => {
@@ -108,6 +109,12 @@ test("a typed note keeps its text, needs attention, and claims no file or sender
   assert.equal(receptionMatches(note, "all"), true);
   assert.equal(listoItem(note), null);
   assert.equal("receipt" in note, false);
+});
+
+test("a standalone note stays in the unfiltered list but never matches an indexed query", () => {
+  const [note] = receptionRows([], [{ draft_id: "unindexed", text: "café", review_state: "open", received_at: "2026-12-05T08:00:00Z", revision: 1 } as BusinessCapture], []);
+  assert.equal(receptionIndexMatches(note, null), true);
+  assert.equal(receptionIndexMatches(note, new Set(["documents:unindexed", "email_deliveries:unindexed"])), false);
 });
 
 test("a note being approved is on Listos, as the server groups it, and names nothing to approve again", () => {

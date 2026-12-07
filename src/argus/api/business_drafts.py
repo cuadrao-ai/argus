@@ -674,11 +674,22 @@ def _origin_views(
     return views, intake
 
 
-def receipt_views(context: BusinessContext, ids: list[str]) -> list[dict]:
-    """These receipts as the Bandeja shows them, read together whatever their
-    number. A receipt no longer live is left out."""
-
-    return _receipt_views(context, context.service.receipts(context.scope, ids)) if ids else []
+def search_receipt_facts(
+    context: BusinessContext, document_ids: set[str], linked_receipt_ids: set[str]
+) -> tuple[dict[str, dict], dict[str, str]]:
+    """Read the shown receipts once for their Bandeja views and stored types."""
+    ids = document_ids | linked_receipt_ids
+    if not ids:
+        return {}, {}
+    receipts = context.service.receipts(context.scope, sorted(ids))
+    views = _receipt_views(
+        context, [receipt for receipt in receipts if receipt.id in document_ids]
+    )
+    return {view["id"]: view for view in views}, {
+        receipt.id: receipt.draft.media_type
+        for receipt in receipts
+        if receipt.draft.source_available
+    }
 
 
 def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:

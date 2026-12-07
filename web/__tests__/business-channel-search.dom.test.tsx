@@ -1,3 +1,4 @@
+import { searchRow } from "./fixtures/grouped-business-search";
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -15,17 +16,16 @@ for (const held of [false, true]) test(`email off removes sender search results 
   const { useBusinessSearch } = await import("@/components/business-app/useBusinessSearch");
   const { useWorkspaceSearch } = await import("@/components/sidebar/command-palette/WorkspaceSearchResults");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-  const response: BusinessSearchResult = { next_cursors: {}, expenses: [], ventas: [], accounts: [], receipts: [],
-    email_deliveries: [{ id: "history", sender: "sender@cuadrao.example", subject: "Historical email", state: "captured", received_at: "2026-11-04T00:00:00Z", inbox_group: "bandeja" }],
-    email_senders: [{ id: "sender", kind: "address", value: "sender@cuadrao.example", status: "authorized" }] };
+  const deliveries = { kind: "email_deliveries" as const, total: 1, rows: [searchRow("email_deliveries", "history", { title: "Historical email" })] };
+  const senders = { kind: "email_senders" as const, total: 1, rows: [searchRow("email_senders", "sender", { title: "sender@cuadrao.example" })] };
   let release: (() => void) | undefined;
   let requests = 0;
-  const source = { ...createFixtureBusinessDataSource(), captures: async () => ({ items: [], has_more: false }), search: async () => { requests += 1; if (held && requests === 1) await new Promise<void>(resolve => { release = resolve; }); return response; } };
+  const source = { ...createFixtureBusinessDataSource(), captures: async () => ({ items: [], has_more: false }), search: async () => { const request = ++requests; if (held && request === 1) await new Promise<void>(resolve => { release = resolve; }); return { groups: request === 1 ? [deliveries, senders] : [deliveries] } satisfies BusinessSearchResult; } };
   let disable = () => {};
   function Harness() {
     const [emailAvailable, setAvailable] = useState(true);
     disable = () => setAvailable(false);
-    const search = useBusinessSearch({ source, accounts: [], actions: { create: [], composer: [], starterEntries: [] }, canAdd: false, scope: "business", canExport: false, openExport: () => {}, openPanel: () => {}, emailAvailable });
+    const search = useBusinessSearch({ source, actions: { create: [], composer: [], starterEntries: [] }, canAdd: false, scope: "business", canExport: false, openExport: () => {}, openPanel: () => {}, emailAvailable });
     const result = useWorkspaceSearch(search, "sender");
     return <output>{result.state.status === "ready" ? result.state.groups.map(group => group.id).join(" ") : result.state.status}</output>;
   }

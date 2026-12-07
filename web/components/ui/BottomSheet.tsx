@@ -102,6 +102,8 @@ type BottomSheetProps = {
   snaps?: SheetSnaps;
   /** How tall a `fit` sheet may grow before its body scrolls: 70% of the screen unless it names a snap. */
   fitUpTo?: SheetSnap;
+  /** A content-height floor for a fit sheet, bounded by its maximum. */
+  fitMinHeight?: number;
   /** Where the sheet opens; the first allowed snap by default. */
   initialSnap?: SheetSnap;
   /** Use the whole viewport for a focused full-height task. Other snaps are unchanged. */
@@ -127,6 +129,7 @@ export function BottomSheetSurface({
   dismissible = true,
   snaps = ["half", "full"],
   fitUpTo,
+  fitMinHeight,
   initialSnap,
   fullScreen = false,
   titleHidden = false,
@@ -218,6 +221,7 @@ export function BottomSheetSurface({
 
   const height = dragHeight ?? (snap === "fit" ? null : snapHeight(snap));
   const dragging = dragHeight !== null;
+  const fitCeiling = Math.round(viewport * (fitUpTo ? SHEET_SNAP_SHARE[fitUpTo] : FIT_MAX_SHARE));
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center" hidden={!drawn} data-sheet-stacked={hasBelow ? "true" : undefined}>
@@ -234,7 +238,7 @@ export function BottomSheetSurface({
         aria-describedby={description ? descriptionId : undefined}
         data-snap={snap}
         data-full-screen={fullScreen && snap === "full" ? "true" : undefined}
-        style={height === null ? { maxHeight: `${Math.round(viewport * (fitUpTo ? SHEET_SNAP_SHARE[fitUpTo] : FIT_MAX_SHARE))}px` } : { height: `${height}px`, ...(fullScreen && snap === "full" ? { borderRadius: 0, paddingTop: "env(safe-area-inset-top)" } : {}) }}
+        style={height === null ? { maxHeight: fitCeiling, minHeight: fitMinHeight === undefined ? undefined : Math.min(fitMinHeight, fitCeiling) } : { height: `${height}px`, ...(fullScreen && snap === "full" ? { borderRadius: 0, paddingTop: "env(safe-area-inset-top)" } : {}) }}
         className={`argus-sheet relative flex w-full max-w-[720px] flex-col overflow-hidden rounded-t-surface border-t border-black/[0.06] bg-white dark:border-white/10 dark:bg-[#1f2225] ${dragging ? "" : "transition-[height] duration-300 ease-[cubic-bezier(0.2,0.9,0.3,1.08)] motion-reduce:transition-none"} ${hasBelow ? "" : "argus-sheet-enter"}`}
       >
         <div

@@ -37,7 +37,7 @@ def one_stem(filenames: dict[str, str]) -> str:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch, stub_report_export_source) -> TestClient:
     fake = Faker("es")
     fake.seed_instance(2202)
     month = books()
@@ -47,7 +47,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         *month.records,
         approved=month.approved,
     )
-    monkeypatch.setattr(reporting_file, "read_export_source", lambda *args: unbounded)
+    stub_report_export_source(unbounded)
     monkeypatch.setattr(reporting_file, "require_export", lambda *args: None)
     actor = SimpleNamespace(
         actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()), space_name=BUSINESS

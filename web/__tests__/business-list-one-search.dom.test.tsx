@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ReactNode } from "react";
-import type { GrantedSpace, ReceiptSummary } from "@/lib/business-api";
+import type { BusinessCapture, GrantedSpace, ReceiptSummary } from "@/lib/business-api";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { invoiceScope, savedCustomer } from "./fixtures/business-invoice-fixture";
@@ -30,7 +30,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 type Screen = "inbox" | "invoicing" | "activity";
 
-async function mount(screen: Screen, list: (parts: { act: typeof import("react").act }) => Promise<ReactNode>, { width }: { width: number }) {
+async function mount(screen: Screen, list: (parts: { act: typeof import("react").act }) => Promise<ReactNode>, { width, indexProof = false }: { width: number; indexProof?: boolean }) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -42,10 +42,18 @@ async function mount(screen: Screen, list: (parts: { act: typeof import("react")
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } }, interpolation: { escapeValue: false } });
   const seed = (await source.receipts("all"))[0];
   const receipts: ReceiptSummary[] = [{ ...seed, id: "review-receipt", merchant: "Recibo admitido", bandeja: { por_revisar: true, leyendo: false, con_problema: false } }];
+  const matching = Array.from({ length: 6 }, (_, index) => ({ ...receipts[0], id: `from-index-${index}`, title: `Documento de prueba ${index}` }));
+  const notes: BusinessCapture[] = indexProof ? [{ draft_id: "note-id", review_state: "open", revision: 1, text: "cafe en una nota suelta", received_at: "2026-11-26T09:00:00Z" } as BusinessCapture] : [];
+  if (indexProof) receipts.push(...matching);
+  const requests: string[] = [];
+  const searchListMatches = indexProof ? async (list: string, q: string) => {
+    requests.push(`${list}:${q}`);
+    return { documents: matching.map(row => row.id), email_deliveries: [] };
+  } : undefined;
   const chosen: GrantedSpace = { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Negocio sintético", role: "owner", capabilities: ["read", "prepare"], permissions: ["read", "prepare", "approve", "manage", "download", "export"], access_seen: true };
   const context: BusinessContextValue = {
-    userId: invoiceScope.userId, source: { ...source, receiptPage: async () => ({ items: receipts }) },
-    records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes: [], notesTruncated: false, emails: [], error: false },
+    userId: invoiceScope.userId, source: { ...source, receiptPage: async () => ({ items: receipts }), searchListMatches },
+    records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes, notesTruncated: false, emails: [], error: false },
     spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel: { kind: screen }, openPanel: () => {},
     actions: { create: [], composer: [], starterEntries: [] },
@@ -65,7 +73,7 @@ async function mount(screen: Screen, list: (parts: { act: typeof import("react")
     own: [...host.querySelectorAll('input[type="search"]')].filter(input => !input.closest('[data-testid="top-bar"]')).length,
   });
   const scope = () => bar()?.querySelector('[data-testid="scoped-search"]')?.textContent ?? null;
-  return { host, act, settle, click, section, searches, scope };
+  return { host, act, settle, click, section, searches, scope, requests };
 }
 
 function invoiceServer() {
@@ -187,4 +195,20 @@ test("without the bar's search every list keeps its own field and the bar lends 
     assert.equal(preview.searches().own, 1, name);
     assert.equal(preview.scope(), null, name);
   }
+});
+
+test("Bandeja uses all the indexed IDs without matching any standalone note", async () => {
+  barSearch(true);
+  const page = await mount("inbox", bandeja, { width: 1440, indexProof: true });
+  const count = () => page.host.querySelectorAll('[data-testid="reception-row"]').length;
+  await page.settle(() => count() === 8);
+  assert.match(page.host.textContent ?? "", /cafe en una nota suelta/);
+  await page.act(async () => { realListSearch.requestListSearch("inbox", "cafe"); });
+  await page.settle(() => count() === 6);
+  assert.deepEqual(page.requests, ["bandeja:cafe"]);
+  assert.doesNotMatch(page.host.textContent ?? "", /cafe en una nota suelta/);
+  assert.match(page.host.textContent ?? "", /Documento de prueba 5/);
+  await page.act(async () => { realListSearch.requestListSearch("inbox", ""); });
+  await page.settle(() => count() === 8);
+  assert.match(page.host.textContent ?? "", /cafe en una nota suelta/);
 });

@@ -1,3 +1,4 @@
+import { searchRow } from "./fixtures/grouped-business-search";
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, describe, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -176,9 +177,9 @@ async function mount({ width = 1280, record = "fiscal", missing, serve = () => u
     const { searchKindGroups } = await import("@/components/business-app/business-search-groups");
     const expense = await source.expense(row.linked_activity_ids[0]);
     const groups = searchKindGroups({
-      t: i18n.t.bind(i18n), locale: "es-419", source, accounts: [], openPanel: api!.openPanel, stateWord: () => "",
-    }, "Registro", { expenses: [expense], ventas: [], accounts: [], receipts: [], email_deliveries: [], email_senders: [], next_cursors: {} });
-    await act(async () => groups.expenses.hits[0].open!());
+      t: i18n.t.bind(i18n), locale: "es-419", openPanel: api!.openPanel,
+    }, "Registro", { groups: [{ kind: "expenses", total: 1, rows: [searchRow("expenses", expense.id, { receipt_id: expense.receipt_id, draft_id: expense.draft_id, title: expense.merchant })] }] });
+    await act(async () => groups[0].hits[0].open!());
     await wait(() => facts() !== null, "the search result's detail");
   };
   const openOtherExpense = async () => {
