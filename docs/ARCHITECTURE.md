@@ -1743,8 +1743,7 @@ title, the Bandeja label and the 606 answers of the rows shown come from their
 owners (`record_title`, the Bandeja projection, `answers_606`), read together for
 those rows only.
 
-`search` in `src/argus/api/business_search.py` returns ranked, paginated Business results for the current member.
-It answers only an ask with `limit`, `kind` or `cursor`, until the web reads groups (#2744).
+There is no per-kind paging; the list match read uses the same index and returns IDs, not pages.
 
 # 15. Deletion / Archival Model
 
