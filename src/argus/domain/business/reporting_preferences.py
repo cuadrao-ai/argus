@@ -101,7 +101,11 @@ class ReportFilters(Contract):
         its other stages."""
 
         if isinstance(value, (list, tuple)):
-            return [stage for stage in value if stage not in RETIRED_STAGES]
+            return [
+                stage
+                for stage in value
+                if not (isinstance(stage, str) and stage in RETIRED_STAGES)
+            ]
         return value
 
     @model_validator(mode="after")
