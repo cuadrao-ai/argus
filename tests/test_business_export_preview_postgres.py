@@ -32,8 +32,9 @@ PREVIEW = "/business/reports/export/preview"
 #: The most statements the preview may send, however many lines and suppliers
 #: the month holds. Before it read each fact once: 70 on one round of
 #: ``SCALING_KINDS`` and 80 on three, one more for each supplier. Before its
-#: snapshot proved the grant once: 60.
-CEILING = 52
+#: snapshot proved the grant once: 60. Before the Bandeja count read only what
+#: it counts: 52.
+CEILING = 41
 #: What the preview and the 606 file answered before the statements were cut,
 #: on one round of ``SCALING_KINDS`` and on three. Rewrite them only for a
 #: change of answer that is meant: ``CUADRAO_CAPTURE_EXPORT_PREVIEW_FACTS=1``
