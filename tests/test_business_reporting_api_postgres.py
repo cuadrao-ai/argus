@@ -206,6 +206,19 @@ def test_dgii_export_formats_the_same_606_records_and_ignores_other_filters(
         str(pending): (False, ["expense_type"]),
     }
     card = answer["overview"]["needs_fiscal_data"]
+    assert card == 1
+    blank = query(http, filters={**month, "q": "    "})
+    for field in ("items", "overview", "matching_count", "fiscal_totals"):
+        assert blank[field] == answer[field]
+    for draft, ncf, missing in (
+        (complete, "B0100000031", 0),
+        (pending, "B0100000032", 1),
+    ):
+        filtered = query(http, filters={**month, "q": ncf})
+        assert filtered["matching_count"] == 1
+        assert filtered["items"][0]["draft_id"] == str(draft)
+        assert filtered["overview"]["needs_fiscal_data"] == missing
+        assert filtered["overview"]["not_ready"] == missing
     unrelated = {**month, "q": "nothing matches this", "has_document": True}
     summary = preview(http, unrelated)["dgii"]
     assert (
@@ -725,7 +738,9 @@ def test_fiscal_totals_use_current_hand_entered_declaration_and_filtered_records
     second = approve(service, context, reviewed(service, context, account, 1))
     sale = approve(service, context, reviewed(service, context, account, 4))
     assert first.outcome == second.outcome == sale.outcome == "applied"
+    assert query(http)["matching_count"] == 3
     before = query(http, filters={"q": "P01"})
+    assert before["matching_count"] == 1
     net = Decimal(before["items"][0]["net_amount"])
 
     def typed(goods: str, services: str) -> dict:

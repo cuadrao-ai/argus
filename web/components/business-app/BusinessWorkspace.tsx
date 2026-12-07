@@ -34,6 +34,7 @@ import {
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
+import { replaceUrlFromOverlay } from "@/lib/overlay-history";
 import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { BUSINESSES, createReadCache } from "@/lib/read-cache";
@@ -87,7 +88,7 @@ import { emailDeliveriesNeedRefresh, type BusinessEmailDelivery } from "@/lib/bu
 import { canEnterBusiness } from "@/lib/business-privacy-notice";
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, canManageBusiness } from "./business-ui";
-import { applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
+import { clearPendingListSearch, requestListSearch, type RecordSearchKind, type SearchResultList, applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
 import { loadFailure, type BandejaSource, type LoadFailure } from "./bandeja-sources";
 import { beginBusinessAppearance, clearBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
 
@@ -213,7 +214,6 @@ export type PanelGuard = (next: BusinessPanelState, proceed: () => void) => void
 
 export { BusinessContext, useBusiness } from "./business-context";
 
-const NO_ACCOUNTS: never[] = [];
 // A closed Business offers no screen or search to reach, and an empty list also keeps the shell's own ⌘K off.
 const NO_SHORTCUTS: never[] = [];
 // The captures endpoint's largest page; it has no cursor, so `has_more` sends the rest to search.
@@ -282,7 +282,7 @@ function onBandeja(panel: BusinessPanelState): boolean | undefined {
   return recordList(panel) === "inbox";
 }
 
-function writePanelToUrl(panel: BusinessPanelState) {
+function writePanelToUrl(panel: BusinessPanelState, fromSearch = false) {
   try {
     const url = new URL(window.location.href);
     url.searchParams.delete("conversation");
@@ -303,7 +303,8 @@ function writePanelToUrl(panel: BusinessPanelState) {
     else if (panel.kind !== "overview") url.searchParams.set("view", panel.kind);
     const next = `${url.pathname}${url.search}`;
     if (next !== `${window.location.pathname}${window.location.search}`) {
-      window.history.replaceState(null, "", next);
+      if (fromSearch) replaceUrlFromOverlay(next);
+      else window.history.replaceState(null, "", next);
     }
   } catch {
     // The address bar is a convenience; the shell state is the truth.
@@ -684,7 +685,7 @@ function BusinessWorkspaceContent({
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
-    source.captures("", NOTES_PAGE, "inbox").then(
+    source.captures(NOTES_PAGE, "inbox").then(
       (page) => {
         if (cancelled) return;
         setRecords((current) => ({ ...current, notes: page.items, notesFailure: null, notesTruncated: page.has_more === true }));
@@ -716,8 +717,11 @@ function BusinessWorkspaceContent({
   const panelNow = useCallback(() => panelOnScreen.current, []);
 
   const openPanel = useCallback(
-    (next: BusinessPanelState) => {
+    (next: BusinessPanelState, search?: { query?: string; kind?: RecordSearchKind }) => {
       const go = () => {
+        clearPendingListSearch();
+        if (search?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, search.query, search.kind);
+        if (search) writePanelToUrl(next, true);
         clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : undefined);
         setPanel(next);
         bridge?.showWorkspace();
@@ -802,17 +806,19 @@ function BusinessWorkspaceContent({
   // Actividad has no query to lend, so its scope has nothing to filter the screen by.
   const scopedList = useScopedList(screen);
   const listScope = useMemo(() => (scopedList ? { list: scopedList, apply: SEARCHABLE_LISTS[scopedList].ownQuery === false ? undefined : (query: string) => applyListSearch(scopedList, query) } : null), [scopedList]);
+  const openSearchResult = useCallback((target: BusinessPanelState) => openPanel(target, {}), [openPanel]);
+  const filterSearchList = useCallback((list: SearchResultList, query: string, kind?: RecordSearchKind) => openPanel({ kind: list }, { query, kind }), [openPanel]);
   const businessSearch = useBusinessSearch({
     source,
-    accounts: records.workspace?.accounts ?? NO_ACCOUNTS,
-    openPanel,
+    filterList: filterSearchList,
+    openPanel: openSearchResult,
     actions,
     canAdd: canAddRecords(chosen),
     scope: chosen?.space_id ?? "own",
+    person: userId ?? undefined,
     canExport: chosen?.permissions?.includes("export") === true,
     openExport: exportRegistros,
     listScope,
-    adaptive: true,
     emailAvailable: receivingChannels.email.available,
     canManage: canManageBusiness(chosen),
     canOwn: canSeeBusinessOwnership(chosen, source.mode),

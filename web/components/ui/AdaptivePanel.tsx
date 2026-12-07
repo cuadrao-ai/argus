@@ -62,6 +62,7 @@ export default function AdaptivePanel({
   width = "sm",
   snaps = ["half", "full"],
   initialSnap,
+  sheetMinHeight,
   footer,
   returnFocusRef,
   initialFocusRef,
@@ -106,6 +107,7 @@ export default function AdaptivePanel({
   /** The bottom sheet's snap points on a phone. */
   snaps?: readonly SheetSnap[];
   initialSnap?: SheetSnap;
+  sheetMinHeight?: number;
   footer?: ReactNode;
   /** Where focus lands on close when the opener has gone with the parent. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
@@ -151,7 +153,9 @@ export default function AdaptivePanel({
         headerSize={headerSize}
         closeLabel={closeLabel}
         backLabel={stackBackLabel}
-        snaps={snaps}
+        snaps={sheetMinHeight === undefined ? snaps : "fit"}
+        fitUpTo={sheetMinHeight === undefined ? undefined : "full"}
+        fitMinHeight={sheetMinHeight}
         initialSnap={initialSnap}
         footer={footer}
         initialFocusRef={initialFocusRef}

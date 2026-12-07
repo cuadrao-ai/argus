@@ -69,7 +69,7 @@ async function mount(role: "owner" | "admin" | "editor" | "viewer" = "owner", fa
         declaration_editable: !dossierDeleted, document_type_editable: !dossierDeleted,
       } : { ...current, delete_available: true, restore_available: false, ...(dossierLabel === undefined ? {} : { bandeja_group: { group: "attention" as const, reason: "missing_ncf" as const, label: dossierLabel, draft_id: id, version: current.version } }) };
     },
-    captures: async (_query, limit = 20, view, offset = 0) => {
+    captures: async (limit = 20, view, offset = 0) => {
       if (view === "eliminados") captureOffsets.push(offset);
       const matching = notes.filter(note => view === "eliminados" ? !!note.deleted : !note.deleted);
       return { items: matching.slice(offset, offset + limit), has_more: offset + limit < matching.length };

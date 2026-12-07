@@ -24,6 +24,7 @@ from argus.domain.business.reporting_columns import (
     TableColumn,
     every_table_shows_one,
 )
+from argus.domain.business.search import MAX_QUERY_LENGTH
 from argus.domain.recording.currency import normalize_currency, parse_minor_units
 from argus.domain.recording.errors import RecordingInputError
 
@@ -60,7 +61,7 @@ class Period(Contract):
 
 
 class ReportFilters(Contract):
-    q: str = Field(default="", max_length=200)
+    q: str = Field(default="", max_length=MAX_QUERY_LENGTH)
     period: Period = Period()
     record_families: tuple[Family, ...] = ()
     ready: Literal[False] | None = None

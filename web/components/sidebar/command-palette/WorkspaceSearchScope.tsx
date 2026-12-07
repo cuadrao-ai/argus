@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useMemo, useState } from "react";
 import { ListFilter, X } from "lucide-react";
 import type { WorkspaceSearch, WorkspaceSearchScope } from "@/components/chat/ChatWorkspace";
 
@@ -21,21 +21,12 @@ export function useWorkspaceSearchScope(search: WorkspaceSearch | null) {
       ...search,
       // The scope narrows the results, so removing it is a new search of the text already typed.
       identity: JSON.stringify([search.identity, groups]),
-      find: async (text: string) => (await search.find(text)).filter((group) => groups.includes(group.id)),
-      shortcuts: search.shortcuts.flatMap((group) => (group.id === "actions" ? [{ ...group, hits: group.hits.filter((hit) => actions.includes(hit.id)) }] : [])),
+      find: async (text: string, signal?: AbortSignal) => (await search.find(text, signal, scope.id)).filter((group) => groups.includes(group.id)),
+      shortcuts: search.shortcuts.flatMap((group) => (group.id === "actions" ? [{ ...group, hits: group.hits.filter((hit) => actions.includes(hit.id)) }] : [])).filter((group) => group.hits.length > 0),
     };
   }, [search, scope]);
   const searchesRecords = !scope || scope.groups.length > 0;
   return { scope, scopedSearch, searchesRecords, remove: () => setRemoved(true) };
-}
-
-/** In a scope, Backspace on an empty field removes it and Enter filters the list by the query, then closes. */
-export function scopeKeyDown(scope: WorkspaceSearchScope | null, query: string, remove: () => void, close: () => void) {
-  if (!scope) return undefined;
-  return (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Backspace" && !query) { event.preventDefault(); remove(); }
-    else if (event.key === "Enter" && query.trim() && scope.apply && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); scope.apply(query.trim()); close(); }
-  };
 }
 
 export function WorkspaceScopeChip({ scope, onRemove }: { scope: WorkspaceSearchScope; onRemove: () => void }) {
@@ -50,10 +41,10 @@ export function WorkspaceScopeChip({ scope, onRemove }: { scope: WorkspaceSearch
 }
 
 /** The scoped window's first row: hand the query to the list on screen and close, as Enter does. */
-export function ScopeFilterRow({ label, onApply }: { label: string; onApply: () => void }) {
+export function ScopeFilterRow({ label, onApply, selected, onPoint }: { label: string; onApply: () => void; selected?: boolean; onPoint?: () => void }) {
   return (
     <div className="px-3 pt-3">
-      <button type="button" data-workspace-hit="" data-testid="workspace-search-filter-list" onClick={onApply} className="flex min-h-11 w-full items-center gap-3 rounded-item px-3 text-left text-[15px] font-medium text-[#172b26] hover:bg-black/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2f5a49] dark:text-white dark:hover:bg-white/[0.05]">
+      <button type="button" data-workspace-hit="" data-testid="workspace-search-filter-list" data-search-key="scope:filter" aria-pressed={selected} onMouseEnter={onPoint} onFocus={onPoint} onClick={onApply} className="flex min-h-11 w-full items-center gap-3 rounded-item px-3 text-left aria-pressed:bg-[#e3ebe1] dark:aria-pressed:bg-white/[0.09] text-[15px] font-medium text-[#172b26] hover:bg-black/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2f5a49] dark:text-white dark:hover:bg-white/[0.05]">
         <ListFilter className="h-4 w-4 shrink-0 text-[#56635e] dark:text-white/70" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <kbd className="shrink-0 rounded-mark border border-black/10 px-1.5 font-sans text-[12px] text-[#56635e] dark:border-white/15 dark:text-white/60">↵</kbd>

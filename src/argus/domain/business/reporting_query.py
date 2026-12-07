@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from collections.abc import Set
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -325,19 +326,6 @@ def _matches(row: ReportRecord, filters: ReportFilters, period: ResolvedPeriod) 
         return False
     if not _matches_period(row, period):
         return False
-    if filters.q and not any(
-        _text(filters.q) in _text(value or "")
-        for value in (
-            row.title,
-            row.counterparty,
-            row.note,
-            row.counterparty_key,
-            row.fiscal_number,
-            *row.document_identifiers,
-            *row.attachment_filenames,
-        )
-    ):
-        return False
     for values, value in (
         (filters.record_families, row.family),
         (filters.review_stages, row.stage),
@@ -626,13 +614,24 @@ def count_not_ready(records: tuple[ReportRecord, ...] | list[ReportRecord]) -> i
     return sum(not row.ready for row in records)
 
 
+def _indexed(row: ReportRecord, query: str, ids: Set[str]) -> bool:
+    return not query.strip() or any(id_ in ids for id_ in row.linked_activity_ids)
+
+
 def matching_records(
     records: tuple[ReportRecord, ...] | list[ReportRecord],
     request: ReportRequest | ReportRequestV2,
     observed_at: datetime,
+    *,
+    matching_ids: Set[str],
 ) -> tuple[ReportRecord, ...]:
     period = resolve_period(request.filters.period, records, observed_at)
-    rows = [row for row in records if _matches(row, request.filters, period)]
+    rows = [
+        row
+        for row in records
+        if _indexed(row, request.filters.q, matching_ids)
+        and _matches(row, request.filters, period)
+    ]
     sort, _ = effective_sort(rows, request.sort)
     field, direction = sort.split("_")
 
@@ -670,13 +669,14 @@ def run_query(
     observed_at: datetime,
     *,
     country: str = DEFAULT_COUNTRY,
+    matching_ids: Set[str],
 ) -> ReportAnswer:
     ids = [row.row_id for row in records]
     effects = [effect for row in records for effect in row.linked_activity_ids]
     if len(ids) != len(set(ids)) or len(effects) != len(set(effects)):
         raise ValueError("duplicate canonical report record or activity")
     period = resolve_period(request.filters.period, records, observed_at)
-    rows = matching_records(records, request, observed_at)
+    rows = matching_records(records, request, observed_at, matching_ids=matching_ids)
     semantic = request.model_dump(
         mode="json", exclude={"page", "page_size", "presentation"}
     )
@@ -688,6 +688,7 @@ def run_query(
     excluded_unknown_dates = (
         sum(
             row.report_date is None
+            and _indexed(row, request.filters.q, matching_ids)
             and _matches(
                 row, request.filters, ResolvedPeriod(from_date=None, to_date=None)
             )

@@ -12,7 +12,6 @@ from argus.api import business_receipt_activity, business_reports
 from argus.api.business import require_business_person, require_business_surface
 from argus.api.business_drafts import require_drafts
 from argus.api.business_receipt_activity import unreviewed_days
-from argus.domain.business import reporting_file
 from argus.domain.business.authority import ActionError
 from argus.domain.business.month_close import (
     month_period,
@@ -99,7 +98,7 @@ def test_the_preview_count_is_the_month_closes_documents_in_bandeja(faker):
 
 
 @pytest.fixture
-def route(faker, monkeypatch):
+def route(faker, monkeypatch, stub_report_export_source):
     """The preview route over the dependencies it had before it counted the
     Bandeja, with the Bandeja reader recorded."""
 
@@ -120,9 +119,7 @@ def route(faker, monkeypatch):
         "bandeja_days",
         lambda context: BANDEJA if context is business else [],
     )
-    monkeypatch.setattr(
-        reporting_file, "read_export_source", lambda *args: source(row(faker))
-    )
+    stub_report_export_source(source(row(faker)))
     app = FastAPI()
 
     @app.middleware("http")
@@ -165,14 +162,11 @@ def test_the_preview_route_counts_the_bandeja_as_the_grant_it_resolved(route):
     ],
 )
 def test_a_reader_the_export_refuses_never_reaches_the_bandeja(
-    route, monkeypatch, outcome, code, status
+    route, stub_report_export_source, outcome, code, status
 ):
     post, read, _ = route
 
-    def refuse(*args):
-        raise ActionError(outcome, code)
-
-    monkeypatch.setattr(reporting_file, "read_export_source", refuse)
+    stub_report_export_source(ActionError(outcome, code))
     answer = post()
     assert answer.status_code == status
     assert answer.json()["detail"]["code"] == code

@@ -381,17 +381,17 @@ export function createDossierFixtures(accounts: BusinessAccount[]) {
       captureReceipts.set(key, { input, draftId: id });
       return get(id);
     },
-    captures: async (query = "", limit = 20, view: "inbox" | "all" | "eliminados" = "all") => {
+    captures: async (limit = 20, view: "inbox" | "all" | "eliminados" = "all", offset = 0) => {
       if (view === "eliminados") return { items: [], has_more: false };
-      if (query.includes("\0") || [...query].length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) fail(422, "invalid_request");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) fail(422, "invalid_request");
       // The Bandeja's notes, as the API answers them: drafts awaiting review that no receipt carries.
       const listed = (note: BusinessCapture) => view === "all" || (["open", "accepting"].includes(get(note.draft_id).review_state) && !get(note.draft_id).sources.some((item) => item.kind === "attachment"));
       const newestFirst = (a: BusinessCapture, b: BusinessCapture) => b.received_at.localeCompare(a.received_at) || b.source_id.localeCompare(a.source_id);
-      // As the server counts it: every note of the draft before this one, whatever the query or the page keeps.
+      // As the server counts it: every note of the draft before this one, whatever page is shown.
       const earlier = (note: BusinessCapture) => captures.filter((other) => other.draft_id === note.draft_id && newestFirst(other, note) > 0).length;
-      const found = captures.filter((note) => listed(note) && note.text.toLowerCase().includes(query.toLowerCase())).sort(newestFirst);
-      const items = found.slice(0, limit).map((note) => { const current = get(note.draft_id); return { ...note, version: current.version, review_state: current.review_state, earlier_count: earlier(note), bandeja_group: noteGroup(current.review_state, note.draft_id, current.version) }; });
-      return { items, has_more: found.length > limit };
+      const found = captures.filter(listed).sort(newestFirst);
+      const items = found.slice(offset, offset + limit).map((note) => { const current = get(note.draft_id); return { ...note, version: current.version, review_state: current.review_state, earlier_count: earlier(note), bandeja_group: noteGroup(current.review_state, note.draft_id, current.version) }; });
+      return { items, has_more: found.length > offset + limit };
     },
     /**
      * The draft of a sample receipt, with the history the server writes. A read

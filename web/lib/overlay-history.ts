@@ -238,6 +238,13 @@ export function navigateFromOverlay(
   window.location.assign(href);
 }
 
+/** Keep the overlay's entry as the destination for an in-app URL change. */
+export function replaceUrlFromOverlay(href: string): void {
+  if (typeof window === "undefined") return;
+  consumeOverlayEntriesForNavigation();
+  window.history.replaceState(null, "", href);
+}
+
 export function overlayHistoryState(
   currentState: unknown,
   overlayId: string,

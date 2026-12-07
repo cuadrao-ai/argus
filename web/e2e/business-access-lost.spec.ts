@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createBusinessReportHttpFixture } from "../__tests__/fixtures/business-report-http-fixture";
+import { searchRow } from "../__tests__/fixtures/grouped-business-search";
 import type { BusinessCapture } from "../lib/business-api";
 import spanish from "../public/locales/es-419/common.json";
 import { installReceiptBusiness } from "./support/business-receipt-fixture";
@@ -90,7 +91,7 @@ for (const screen of ["activity", "search", "dossier"] as const) {
         refused = true;
         return route.fulfill({ status: 404, json: { code: "business_unavailable" } }).then(() => null);
       }
-      if (path === "search") return Promise.resolve({ accounts: [{ id: "synthetic-account", nickname: privateLabel, type: "checking", currency: "DOP" }] });
+      if (path === "search") return Promise.resolve({ groups: [{ kind: "accounts", total: 1, rows: [searchRow("accounts", "synthetic-account", { title: privateLabel, currency: "DOP" })] }] });
       if (path === "activity") return Promise.resolve({
         items: [{
           id: "synthetic-activity",

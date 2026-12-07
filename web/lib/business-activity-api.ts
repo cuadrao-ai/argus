@@ -37,8 +37,8 @@ export function getBusinessActivity(cursor: string | null, signal?: AbortSignal,
  * The rows whose person or named object holds `q`, matched by the server. One answer scans a bounded stretch of the
  * history, so it can come back empty with a cursor: this follows it to the first rows, or to the end.
  */
-export async function searchBusinessActivity(q: string, cursor: string | null = null): Promise<BusinessActivityPage> {
-  let page = await getBusinessActivity(cursor, undefined, q);
-  while (page.items.length === 0 && page.next_cursor) page = await getBusinessActivity(page.next_cursor, undefined, q);
+export async function searchBusinessActivity(q: string, cursor: string | null = null, signal?: AbortSignal): Promise<BusinessActivityPage> {
+  let page = await getBusinessActivity(cursor, signal, q);
+  while (page.items.length === 0 && page.next_cursor) page = await getBusinessActivity(page.next_cursor, signal, q);
   return page;
 }

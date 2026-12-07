@@ -166,7 +166,9 @@ def not_ready_rows(
     return fiscal_rows(
         [
             {"document_kind": roles[row.family], "currency": row.currency}
-            for row in matching_records(records, request, observed_at)
+            for row in matching_records(
+                records, request, observed_at, matching_ids=frozenset()
+            )
             if row.family in roles and row.currency
         ]
     )

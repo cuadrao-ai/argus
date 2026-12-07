@@ -147,15 +147,7 @@ export function withLocalBusinessPreview(
     pending_review_count: 0,
     ready_to_review_count: 0,
   };
-  const emptySearch = {
-    expenses: [],
-    ventas: [],
-    receipts: [],
-    accounts: [],
-    email_deliveries: [],
-    email_senders: [],
-    next_cursors: {},
-  };
+  const emptySearch = { groups: [] };
   const local: Partial<BusinessDataSource> = {
     ensureSpace: async () => ({
       id: current()!.id,
@@ -199,7 +191,6 @@ export function withLocalBusinessPreview(
     receiptPage: async () => ({ items: [], activity: blankActivity }),
     receiptChanges: undefined,
     search: async () => emptySearch,
-    searchMore: async () => emptySearch,
     searchRecents: async () => [],
     emailDeliveries: async () => [],
     access: async () => ({ grants: [], invites: [] }),

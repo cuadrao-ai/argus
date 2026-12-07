@@ -5,9 +5,11 @@
   "exports": {
     "./brand.json": "./cuadrao_shared/brand.json",
     "./business-details-limits.json": "./cuadrao_shared/business_details_limits.json",
+    "./business-search-lists.json": "./cuadrao_shared/business_search_lists.json",
     "./filer-tax-id.json": "./cuadrao_shared/filer_tax_id.json",
     "./registros-split-purchases.json": "./cuadrao_shared/registros_split_purchases.json",
     "./records-file-words.json": "./cuadrao_shared/records_file_words.generated.json",
+    "./search-feedback.json": "./cuadrao_shared/search_feedback.json",
     "./support-contact.json": "./cuadrao_shared/support_contact.json"
   }
 }
