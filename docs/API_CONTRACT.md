@@ -11361,7 +11361,7 @@ accept path recorded.
     reads only the mail sent from their own account address). Sender rules are
     found only by a member who holds `manage`.
   - A row is `{id, kind, title, label, amount, currency, date, received_at,
-    dgii_606, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
+    dgii_606, media_type, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
     `amount` (a decimal string, a record's always positive), `currency`, `date`
     (the day it happened), `received_at` (documents and email deliveries) and
     the ids that open it. The rest is read at answer time for the rows shown
@@ -11372,7 +11372,10 @@ accept path recorded.
     shows it now, so a label that moves with the clock (a read in progress)
     moves here too; `dgii_606` is the value the Registros row of the approved
     record carries (an expense, a venta, or a document's `expense_id`), null for
-    anything else. The number of reads never grows with the number of matches.
+    anything else. `media_type` is the stored type of the available original
+    for a document or linked receipt, otherwise null. It is read in the same
+    batch for the rows shown, not indexed or inferred from the filename. The
+    number of reads never grows with the number of matches.
   - `note_snippet` is null unless the words matched the record's current note
     (`resolution.current_note`). Then it is `{text, highlights: [{start,
     end}]}`: `text` is the whole note as written (500 characters at most) and

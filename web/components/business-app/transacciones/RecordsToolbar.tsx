@@ -105,7 +105,7 @@ export function RecordsToolbar({ connected, filter, onChange, period, setPeriod,
   // same 200-character cap), and ⌘K reaches the search window scoped to Registros. A phone, or a build without
   // Business search, keeps its own field.
   const searchInBar = !phone && barSearchAvailable;
-  useLendListSearch("transactions", searchInBar ? { query: filter.query, setQuery: (query) => onChange({ ...filter, query }), maxLength: connected ? 200 : undefined } : null);
+  useLendListSearch("transactions", { query: filter.query, setQuery: (query) => onChange({ ...filter, query }), maxLength: connected ? 200 : undefined, inBar: searchInBar });
   useRecordsSearchShortcut(searchInput);
   const datePreview = Boolean(connected) || process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MOCK_AUTH === "true";
   const preview = datePreview && !isBelowDesktop;

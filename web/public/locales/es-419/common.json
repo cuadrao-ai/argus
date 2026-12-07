@@ -63,8 +63,25 @@
     "title": "Enviar comentarios",
     "eyebrow": "Comentarios",
     "type_label": "Tipo de comentario",
+    "search": {
+      "attached": "Incluimos tu búsqueda y los resultados que viste.",
+      "label": "¿Cómo describirías los resultados que estás viendo?",
+      "submit": "Enviar",
+      "topics": {
+        "confusing": "Los resultados me confunden",
+        "helpful": "Los resultados me sirven",
+        "missing": "Falta algo",
+        "missing_feature": "Le falta una función a la búsqueda",
+        "not_working": "La búsqueda no funciona",
+        "other": "Otra cosa",
+        "slow": "Tardó mucho",
+        "wrong_order": "Los resultados están en mal orden"
+      }
+    },
     "submit": "Enviar comentarios",
+    "success_body": "Leemos cada comentario.",
     "success_detail": "Comentarios enviados.",
+    "success_title": "¡Gracias! Nos ayudas a mejorar Cuadrao.",
     "rating_message_fallback": "Calificación {{rating}} con etiquetas",
     "additional_details": "Detalles adicionales",
     "details": "Detalles",
@@ -3317,7 +3334,7 @@
       "region": "Registros del negocio",
       "loading": "Buscando en este negocio",
       "failed": "No pudimos buscar en este negocio.",
-      "receipts": "Recibos",
+      "receipts": "Documentos",
       "go_to": "Ir a",
       "keywords_business": "ajustes datos negocio rnc",
       "keywords_team": "equipo contador contadora personas acceso",
@@ -3326,7 +3343,7 @@
       "keywords_copy_forward": "correo email",
       "badge_screen": "Pantalla",
       "badge_action": "Acción",
-      "badge_receipt": "Recibo",
+      "badge_receipt": "Documento",
       "badge_sender": "Remitente",
       "accounts": "Cuentas",
       "emails": "Correos",
@@ -3351,8 +3368,6 @@
       "load_more_failed": "No pudimos cargar más resultados. Los que ves siguen aquí.",
       "no_match": "No encontramos nada con «{{query}}».",
       "keep_typing": "Escribe al menos 3 letras para buscar en tus registros.",
-      "chats_failed": "No pudimos cargar tus chats. Tus registros siguen aquí.",
-      "chats_more_failed": "No pudimos cargar más chats. Los que ves siguen aquí.",
       "ask": "Preguntar en un chat nuevo"
     },
     "capture": {

@@ -5,7 +5,7 @@ import { searchBusinessActivity, type BusinessActivityPage } from "@/lib/busines
 import { getChosenGrant } from "@/lib/business-grant";
 import { getBusinessSetup } from "@/lib/business-setup-api";
 import * as searchApi from "@/lib/business-search-api";
-import type { BusinessSearchKind, BusinessSearchRecent, BusinessSearchResult } from "@/lib/business-search-api";
+import type { BusinessSearchRecent, BusinessSearchResult } from "@/lib/business-search-api";
 import type { ArgusLanguage } from "@/lib/language-features";
 import type { BusinessDossier, BusinessFactPatch } from "@/lib/business-dossier";
 import { getDgiiFields, getFiscalProfile, lookupRegistry, reviewDgii, reviewPurchase, reviewSalePayment, setFiscalProfile, setLegalName, type DgiiFields, type DgiiReview, type FiscalProfile, type FiscalProfileInput, type FiscalProfileSaved, type LegalNameInput, type PurchaseChoice, type RegistryAnswer, type TaxIdDraft } from "@/lib/business-dgii";
@@ -75,18 +75,14 @@ export type BusinessDataSource = Readonly<{
   receiptSource: typeof api.fetchBusinessReceiptSource;
   expenses: (from: string, to: string | null) => Promise<BusinessExpense[]>;
   expense: (id: string) => Promise<BusinessExpenseDetail>;
-  search: (query: string) => Promise<BusinessSearchResult>;
-  /** The next page of one list, by the cursor the last answer gave for it. */
-  searchMore?: (query: string, kind: BusinessSearchKind, cursor: string) => Promise<BusinessSearchResult>;
+  search: (query: string, signal?: AbortSignal) => Promise<BusinessSearchResult>;
   /** What this person searched lately; a backend without them answers 404 and the browser keeps its own. */
   searchRecents?: () => Promise<BusinessSearchRecent[]>;
   addSearchRecent?: (query: string) => Promise<void>;
   removeSearchRecent?: (id: string) => Promise<void>;
   clearSearchRecents?: () => Promise<void>;
   /** Actividad's rows that hold the query, newest first; `cursor` continues the last answer. */
-  searchActivity?: (query: string, cursor?: string) => Promise<BusinessActivityPage>;
-  /** A result was opened, so it ranks first next time. Best effort. */
-  recordSearchOpen?: (kind: BusinessSearchKind, id: string) => Promise<void>;
+  searchActivity?: (query: string, cursor?: string, signal?: AbortSignal) => Promise<BusinessActivityPage>;
   /** `grant` is the Business the note was written in; omitted, the call binds the chosen Business before it awaits. */
   captureNote: (input: BusinessCaptureInput, key: string, grant?: string | null) => Promise<BusinessDossier>;
   captures: (query?: string, limit?: number, view?: "inbox" | "all" | "eliminados", offset?: number) => Promise<BusinessCapturePage>;
@@ -147,14 +143,12 @@ export const liveBusinessDataSource: BusinessDataSource = {
   receiptSource: api.fetchBusinessReceiptSource,
   expenses: api.listBusinessExpenses,
   expense: api.getBusinessExpense,
-  search: (query) => searchApi.searchBusiness(query),
-  searchMore: (query, kind, cursor) => searchApi.searchBusinessMore(query, kind, cursor),
+  search: searchApi.searchBusiness,
   searchRecents: searchApi.listBusinessSearchRecents,
   addSearchRecent: searchApi.addBusinessSearchRecent,
   removeSearchRecent: searchApi.removeBusinessSearchRecent,
   clearSearchRecents: searchApi.clearBusinessSearchRecents,
   searchActivity: searchBusinessActivity,
-  recordSearchOpen: searchApi.recordBusinessSearchOpen,
   captureNote: api.captureBusinessNote,
   captures: api.listBusinessCaptures,
   uploadReceipt: api.uploadBusinessReceipt,

@@ -1,3 +1,4 @@
+import { searchRow } from "./fixtures/grouped-business-search";
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -29,24 +30,24 @@ afterEach(async () => {
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const actions: BusinessActions = { create: [], composer: [], starterEntries: [] };
-const NONE: BusinessSearchResult = { expenses: [], ventas: [], receipts: [], accounts: [], email_deliveries: [], email_senders: [], next_cursors: {} };
+const NONE: BusinessSearchResult = { groups: [] };
 
 type ActivityServer = (query: string, cursor?: string) => Promise<BusinessActivityPage>;
 
-async function mount(list: SearchableList | null, search: () => Promise<BusinessSearchResult>, activity: ActivityServer = async () => ({ items: [], next_cursor: null })) {
+async function mount(list: SearchableList | null, search: (query: string, signal?: AbortSignal) => Promise<BusinessSearchResult>, activity: ActivityServer = async () => ({ items: [], next_cursor: null })) {
   const queries: string[] = [];
   const applied: string[] = [];
   const activityReads: [string, string | undefined][] = [];
   const source = {
     ...createFixtureBusinessDataSource(),
-    search: async (query: string) => { queries.push(query); return search(); },
+    search: async (query: string, signal?: AbortSignal) => { queries.push(query); return search(query, signal); },
     searchActivity: async (query: string, cursor?: string) => { activityReads.push([query, cursor]); return activity(query, cursor); },
   };
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   function Harness() {
     const workspaceSearch = useBusinessSearch({ emailAvailable: true,
-      source, accounts: [], openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined,
+      source, openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined,
       listScope: list ? { list, apply: list === "activity" ? undefined : (query) => applied.push(query) } : null,
     });
     const [open, setOpen] = useState(false);
@@ -140,17 +141,14 @@ test("a Bandeja window whose search fails shows the failure alert", async () => 
 const panel = () => document.querySelector('[data-testid="workspace-search-panel"]');
 const headerButton = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${name}"]`)].find((button) => button.tabIndex !== -1);
 
-test("the X closes the Business search window, with text in the box or without", async () => {
-  for (const text of ["Brisa", ""]) {
-    const view = await mount("inbox", async () => NONE);
-    try {
-      if (text) await type(text);
-      assert.ok(panel());
-      assert.ok(headerButton("Borrar búsqueda") === undefined, "nothing here only clears the text");
-      await act(async () => headerButton("Cerrar búsqueda")!.click());
-      assert.ok(panel() === null, `closed with ${text ? "text" : "an empty box"}`);
-    } finally { await view.unmount(); }
-  }
+test("the X clears the search without closing", async () => {
+  const view = await mount("inbox", async () => NONE);
+  try {
+    await type("Brisa");
+    await act(async () => headerButton(spanish.business.transactions.layout.clear_search)!.click());
+    assert.ok(panel());
+    assert.equal(document.querySelector("input")?.value, "");
+  } finally { await view.unmount(); }
 });
 
 test("Esc still closes the Business search window", async () => {
@@ -163,7 +161,7 @@ test("Esc still closes the Business search window", async () => {
 });
 
 const change = (id: string, who: string, action: string, label?: string) => ({ id, occurred_at: "2026-11-10T14:00:00Z", actor: { display_name: who, shown_as: "name" as const, kind: "member" as const }, action, object: label ? { kind: "draft" as const, id: `draft-${id}`, label } : null });
-const ACCOUNT: BusinessSearchResult = { ...NONE, accounts: [{ id: "account-1", nickname: "Cuenta de Lucía", type: "checking", currency: "DOP" }] };
+const ACCOUNT: BusinessSearchResult = { groups: [{ kind: "accounts", total: 1, rows: [searchRow("accounts", "account-1", { title: "Cuenta de Lucía" })] }] };
 const rows = () => [...document.querySelectorAll('[data-testid="workspace-search-results"] [data-workspace-group] :is([data-testid="workspace-hit-static"], [data-workspace-hit]:not([data-group-reveal], [data-group-load]))')].map((row) => row.textContent ?? "");
 const removeChip = () => act(async () => document.querySelector<HTMLButtonElement>('[data-testid="workspace-search-scope"] button')!.click());
 
@@ -192,7 +190,7 @@ test("removing the Actividad chip searches the whole Business, as removing a lis
       await wait(500);
       assert.equal(window_().chip, null, list);
       assert.ok(rows().some((row) => row.includes("Cuenta de Lucía")), `${list}: the whole Business is searched`);
-      assert.equal(rows().some((row) => row.includes("Lucía Peña subió un documento")), list === "activity", `${list}: Actividad's rows stay only on its screen`);
+      assert.equal(rows().some((row) => row.includes("Lucía Peña subió un documento")), false, `${list}: unscoped search does not include Actividad`);
     } finally { await view.unmount(); }
   }
 });
@@ -229,5 +227,64 @@ test("Cargar más reads Actividad's next rows by the server's cursor", async () 
     await wait(50);
     assert.deepEqual(view.activityReads, [["Lucía", undefined], ["Lucía", "next"]]);
     assert.deepEqual(rows().map((row) => row.includes("revisó un registro")), [false, true]);
+  } finally { await view.unmount(); }
+});
+
+test("only visible shortcut titles match one or two letters, without a grouped request", async () => {
+  const view = await mount(null, async () => NONE);
+  try {
+    await type("in");
+    await wait(220);
+    assert.equal(view.queries.length, 0);
+    assert.ok(document.querySelector('[data-workspace-group="screens"]')?.textContent?.includes(spanish.business.nav.overview));
+    await type("ta");
+    await wait(220);
+    assert.equal(view.queries.length, 0);
+    assert.equal(document.querySelector('[data-workspace-group="screens"]')?.textContent?.includes(spanish.business.nav.business) ?? false, false);
+  } finally { await view.unmount(); }
+});
+
+test("loading keeps the previous five grouped rows while a new answer is pending", async () => {
+  const items = Array.from({ length: 5 }, (_, i) => searchRow("documents", `file-${i}`, { title: `Brisa ${i}`, note_snippet: { text: "🏠 café", highlights: [{ start: 2, end: 6 }] } }));
+  let release: (answer: BusinessSearchResult) => void = () => undefined;
+  let calls = 0;
+  const view = await mount("inbox", async () => {
+    if (++calls === 1) return { groups: [{ kind: "documents", total: 23, rows: items }] };
+    return new Promise((resolve) => { release = resolve; });
+  });
+  try {
+    await type("Brisa");
+    await wait(230);
+    const group = () => document.querySelector('[data-workspace-group="documents"]');
+    assert.equal(group()?.querySelectorAll("[data-workspace-hit]").length, 5);
+    assert.ok(group()?.textContent?.includes("23"));
+    assert.ok([...group()!.querySelectorAll("strong")].some((mark) => mark.textContent === "café"));
+    assert.equal(document.querySelector('[data-testid="workspace-search-filter-list"]')?.getAttribute("aria-pressed"), "true");
+    await type("Café");
+    await wait(230);
+    assert.equal(group()?.querySelectorAll("[data-workspace-hit]").length, 5);
+    assert.equal(document.querySelector('[role="status"] svg') === null, true);
+    await act(async () => release(NONE));
+    assert.equal(group() === null, true);
+  } finally { await view.unmount(); }
+});
+
+
+test("a superseded query is aborted; a late response cannot overwrite the new rows", async () => {
+  const pending = new Map<string, { signal?: AbortSignal; finish: (result: BusinessSearchResult) => void }>();
+  const view = await mount(null, (query, signal) => new Promise((finish) => pending.set(query, { signal, finish })));
+  const found = (title: string): BusinessSearchResult => ({ groups: [{ kind: "documents", total: 1, rows: [searchRow("documents", title, { title })] }] });
+  try {
+    await type("Viejo");
+    await wait(220);
+    await type("Nuevo");
+    await wait(220);
+    assert.equal(pending.get("Viejo")?.signal?.aborted, true);
+    await act(async () => pending.get("Nuevo")?.finish(found("Nuevo")));
+    await act(async () => pending.get("Viejo")?.finish(found("Viejo")));
+    assert.deepEqual(view.queries, ["Viejo", "Nuevo"]);
+    const results = document.querySelector('[data-workspace-group="documents"]');
+    assert.equal(results?.textContent?.includes("Nuevo"), true);
+    assert.equal(results?.textContent?.includes("Viejo"), false);
   } finally { await view.unmount(); }
 });

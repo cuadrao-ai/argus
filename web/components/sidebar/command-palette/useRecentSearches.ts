@@ -45,6 +45,8 @@ function writeLocal(recents: WorkspaceSearch["recents"], next: string[]) {
  * the local one, and a server that cannot answer leaves the local list as is.
  */
 export function useRecentSearches(recents: WorkspaceSearch["recents"] | null): RecentSearches {
+  const [resultScope, setResultScope] = useState(recents?.scope);
+  const activeScope = useRef(recents?.scope);
   const [items, setItems] = useState<RecentSearch[]>(() => local(recents));
   const server = recents?.server;
   const key = recents?.key;
@@ -56,16 +58,18 @@ export function useRecentSearches(recents: WorkspaceSearch["recents"] | null): R
   }, []);
 
   const pull = useCallback(async () => {
-    if (!server) return;
+    if (!server || activeScope.current !== scope) return;
     try {
       const rows = await server.list();
-      if (alive.current) setItems(rows.slice(0, RECENT_SEARCHES).map(({ id, q }) => ({ id, q })));
+      if (alive.current && activeScope.current === scope) setItems(rows.slice(0, RECENT_SEARCHES).map(({ id, q }) => ({ id, q })));
     } catch {
       // The local list stays.
     }
-  }, [server]);
+  }, [scope, server]);
 
   useEffect(() => {
+    activeScope.current = scope;
+    setResultScope(scope);
     setItems(local(recents));
     void pull();
     // Another Business is another list.
@@ -95,5 +99,5 @@ export function useRecentSearches(recents: WorkspaceSearch["recents"] | null): R
     if (server) server.clear().then(pull, pull);
   }, [pull, recents, server]);
 
-  return { items, remember, remove, clear };
+  return { items: resultScope === scope ? items : [], remember, remove, clear };
 }

@@ -32,7 +32,7 @@ import KeyboardShortcutsOverlay from "@/components/sidebar/KeyboardShortcutsOver
 import { useWorkspaceKeyboardShortcuts } from "@/components/keyboard/useWorkspaceKeyboardShortcuts";
 import type { InvitationOpenRequest } from "@/components/sidebar/ProfileMenu";
 import BusinessPhoneAccount from "./foundation/BusinessPhoneAccount";
-import FeedbackDialog from "@/components/feedback/FeedbackDialog";
+import FeedbackDialog, { type SearchFeedbackContext } from "@/components/feedback/FeedbackDialog";
 import SidebarMenuTrigger from "@/components/sidebar/SidebarMenuTrigger";
 
 export default function BusinessWorkspaceView() {
@@ -109,6 +109,7 @@ export default function BusinessWorkspaceView() {
   }), [mobileShell.isBelowTablet, layout.sidebarCollapsed, greetingName, account, dismissGuideCard,
     openSearch, openPersonalInvitation, openHeldFiles, closeTransientSidebar]);
   useEffect(() => { workspace?.onShellChange(shellBridge); }, [workspace, shellBridge]);
+  const [searchFeedback, setSearchFeedback] = useState<SearchFeedbackContext>();
   const [feedback, setFeedback] = useState<"general" | "bug" | "feature" | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpenRequest, setSettingsOpenRequest] = useState(0);
@@ -116,7 +117,7 @@ export default function BusinessWorkspaceView() {
     if (mobileShell.isBelowTablet) setShortcutsOpen(false);
   }, [mobileShell.isBelowTablet]);
   useWorkspaceKeyboardShortcuts({
-    enabled: !mobileShell.isBelowTablet && !mobileShell.isDrawerOpen && !feedback && !searchOverlayOpen && !shortcutsOpen,
+    enabled: !mobileShell.isBelowTablet && !mobileShell.isDrawerOpen && !feedback && !searchFeedback && !searchOverlayOpen && !shortcutsOpen,
     openHelp: () => setShortcutsOpen(true),
     toggleSidebar: () => { if (!layout.railLocked) chooseSidebarMode(isSidebarOpen ? "collapsed" : "expanded"); },
     openSettings: () => setSettingsOpenRequest(n => n + 1),
@@ -157,7 +158,7 @@ export default function BusinessWorkspaceView() {
       />
       </SidebarShell>
       {shortcutsOpen && <KeyboardShortcutsOverlay onClose={() => setShortcutsOpen(false)} />}
-      {searchOverlayOpen && workspace.search && <BusinessSearchPalette search={workspace.search} initialQuery={searchSeed} onClose={() => setSearchOverlayOpen(false)} />}
+      {searchOverlayOpen && workspace.search && <BusinessSearchPalette search={workspace.search} initialQuery={searchSeed} onFeedback={setSearchFeedback} onClose={() => setSearchOverlayOpen(false)} />}
       <section style={{ "--cuadrao-banner-space": `${bannerSpace}px` } as React.CSSProperties} className={`relative z-10 flex h-full flex-1 flex-col overflow-hidden dark:bg-[#141517] ${layout.businessShell ? "bg-[#F7F5EE]" : "bg-[#f9f9f9]"}`}>
         {bannerSpace ? <ConnectionBanner /> : null}
           <div data-testid="header-fade" className={`workspace-bar-fade pointer-events-none absolute inset-x-0 top-[var(--cuadrao-banner-space,0px)] z-[40] h-32 tablet:h-[calc(var(--workspace-bar,5rem)+2rem)] backdrop-blur-[0.8px] [mask-image:linear-gradient(to_bottom,black_48%,transparent_100%)] ${surfaceFade}`} />
@@ -177,7 +178,7 @@ export default function BusinessWorkspaceView() {
         <BusinessWorkspaceCanvas phone={mobileShell.isBelowTablet}>{workspace.panel(shellBridge)}</BusinessWorkspaceCanvas>
         <ChatToast message={toast?.message ?? null} variant={toast?.variant} action={toast?.action} />
       </section>
-      <FeedbackDialog isOpen={feedback !== null} onClose={() => setFeedback(null)} type={feedback ?? "general"} context={{ surface: "sidebar" }} />
+      <FeedbackDialog isOpen={feedback !== null || searchFeedback !== undefined} onClose={() => { setFeedback(null); setSearchFeedback(undefined); }} type={feedback ?? "general"} search={searchFeedback} context={{ surface: "sidebar" }} />
       {workspace.bottomNavigation?.(shellBridge)}
     </div>
   );

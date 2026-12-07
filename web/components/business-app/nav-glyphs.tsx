@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ClockCounterClockwise, House, Receipt, Table, Tray, type Icon } from "@phosphor-icons/react";
+import { Briefcase, ClockCounterClockwise, Envelope, House, Receipt, Table, Tray, UsersThree, type Icon } from "@phosphor-icons/react";
 import styles from "./nav-glyphs.module.css";
 
 type Weight = "regular" | "fill";
@@ -38,7 +38,7 @@ const TABLE: Record<Weight, string> = {
  * Which Phosphor icon means each screen. The rail draws these same icons in parts (below) so they can move;
  * everywhere else a screen's icon appears, such as its heading sentence, it uses this map.
  */
-export const SCREEN_ICON: Record<NavGlyph["name"], Icon> = { overview: House, inbox: Tray, transactions: Table, invoicing: Receipt, activity: ClockCounterClockwise };
+export const SCREEN_ICON: Record<NavGlyph["name"] | "business" | "team" | "correo", Icon> = { overview: House, inbox: Tray, transactions: Table, invoicing: Receipt, activity: ClockCounterClockwise, business: Briefcase, team: UsersThree, correo: Envelope };
 
 /** Phosphor's clock-counter-clockwise, split into its hands and its dial with the rewind arrow, so the hands can turn back. */
 const CLOCK: Record<Weight, { hands: string; dial: string }> = {

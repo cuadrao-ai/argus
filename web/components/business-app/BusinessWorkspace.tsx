@@ -86,7 +86,7 @@ import { emailDeliveriesNeedRefresh, type BusinessEmailDelivery } from "@/lib/bu
 import { canEnterBusiness } from "@/lib/business-privacy-notice";
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, canManageBusiness } from "./business-ui";
-import { applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
+import { clearPendingListSearch, requestListSearch, type SearchResultList, applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
 import { loadFailure, type BandejaSource, type LoadFailure } from "./bandeja-sources";
 import { beginBusinessAppearance, clearBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
 
@@ -212,7 +212,6 @@ export type PanelGuard = (next: BusinessPanelState, proceed: () => void) => void
 
 export { BusinessContext, useBusiness } from "./business-context";
 
-const NO_ACCOUNTS: never[] = [];
 // A closed Business offers no screen or search to reach, and an empty list also keeps the shell's own ⌘K off.
 const NO_SHORTCUTS: never[] = [];
 // The captures endpoint's largest page; it has no cursor, so `has_more` sends the rest to search.
@@ -715,8 +714,10 @@ function BusinessWorkspaceContent({
   const panelNow = useCallback(() => panelOnScreen.current, []);
 
   const openPanel = useCallback(
-    (next: BusinessPanelState) => {
+    (next: BusinessPanelState, filterQuery?: string) => {
       const go = () => {
+        clearPendingListSearch();
+        if (filterQuery !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, filterQuery);
         clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : undefined);
         setPanel(next);
         bridge?.showWorkspace();
@@ -801,17 +802,18 @@ function BusinessWorkspaceContent({
   // Actividad has no query to lend, so its scope has nothing to filter the screen by.
   const scopedList = useScopedList(screen);
   const listScope = useMemo(() => (scopedList ? { list: scopedList, apply: SEARCHABLE_LISTS[scopedList].ownQuery === false ? undefined : (query: string) => applyListSearch(scopedList, query) } : null), [scopedList]);
+  const filterSearchList = useCallback((list: SearchResultList, query: string) => openPanel({ kind: list }, query), [openPanel]);
   const businessSearch = useBusinessSearch({
     source,
-    accounts: records.workspace?.accounts ?? NO_ACCOUNTS,
+    filterList: filterSearchList,
     openPanel,
     actions,
     canAdd: canAddRecords(chosen),
     scope: chosen?.space_id ?? "own",
+    person: userId ?? undefined,
     canExport: chosen?.permissions?.includes("export") === true,
     openExport: exportRegistros,
     listScope,
-    adaptive: true,
     emailAvailable: receivingChannels.email.available,
     canManage: canManageBusiness(chosen),
   });

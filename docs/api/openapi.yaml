@@ -32201,6 +32201,11 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Purchase606'
           - type: 'null'
+        media_type:
+          description: Stored type of the available original; null if the row has no file.
+          anyOf:
+          - type: string
+          - type: 'null'
         note_snippet:
           anyOf:
           - $ref: '#/components/schemas/NoteSnippet'
@@ -32229,6 +32234,7 @@ components:
       - date
       - received_at
       - dgii_606
+      - media_type
       - note_snippet
       - receipt_id
       - draft_id

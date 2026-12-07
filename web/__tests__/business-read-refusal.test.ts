@@ -12,7 +12,7 @@ import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
 import { getBusinessProfile } from "@/lib/business-profile-api";
 import { createHttpMonthCloseClient } from "@/lib/business-month-close";
 import { downloadRecordsExport, fetchBusinessReportAttachment, listBusinessReportViews, previewRecordsExport, queryBusinessReport, reportRequestSchema } from "@/lib/business-reports-api";
-import { searchBusiness, searchBusinessMore } from "@/lib/business-search-api";
+import { searchBusiness } from "@/lib/business-search-api";
 import { subscribeBusinessReadRefusal } from "@/lib/failure-screen";
 
 const grant = "00000000-0000-4000-8000-000000000001";
@@ -65,7 +65,6 @@ const reads = {
   emailRecord: () => getBusinessEmailDelivery("email"),
   dossier: () => getBusinessDossier("record"),
   search: () => searchBusiness("factura"),
-  searchMore: () => searchBusinessMore("factura", "expenses", "cursor"),
   report: () => queryBusinessReport(scope, reportRequestSchema.parse({})),
   preview: () => fetchBusinessReceiptSource("receipt", { purpose: "preview" }),
 };

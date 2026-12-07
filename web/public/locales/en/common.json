@@ -63,8 +63,25 @@
     "title": "Provide feedback",
     "eyebrow": "Feedback",
     "type_label": "Feedback type",
+    "search": {
+      "attached": "We include your search and the results you saw.",
+      "label": "How would you describe the results you're seeing?",
+      "submit": "Send",
+      "topics": {
+        "confusing": "The results are confusing",
+        "helpful": "The results are helpful",
+        "missing": "Something is missing",
+        "missing_feature": "Search is missing a feature",
+        "not_working": "Search isn't working",
+        "other": "Something else",
+        "slow": "It took too long",
+        "wrong_order": "The results are in the wrong order"
+      }
+    },
     "submit": "Submit feedback",
+    "success_body": "We read every comment.",
     "success_detail": "Feedback submitted.",
+    "success_title": "Thanks! You're helping us improve Cuadrao.",
     "rating_message_fallback": "{{rating}} rating with tags",
     "additional_details": "Additional details",
     "details": "Details",
@@ -3317,7 +3334,7 @@
       "region": "Business records",
       "loading": "Searching this business",
       "failed": "We couldn't search this business.",
-      "receipts": "Receipts",
+      "receipts": "Documents",
       "go_to": "Go to",
       "keywords_business": "settings details business tax",
       "keywords_team": "team accountant people access",
@@ -3326,7 +3343,7 @@
       "keywords_copy_forward": "email mail",
       "badge_screen": "Screen",
       "badge_action": "Action",
-      "badge_receipt": "Receipt",
+      "badge_receipt": "Document",
       "badge_sender": "Sender",
       "accounts": "Accounts",
       "emails": "Emails",
@@ -3351,8 +3368,6 @@
       "load_more_failed": "We couldn't load more results. The ones shown are still here.",
       "no_match": "Nothing matched “{{query}}”.",
       "keep_typing": "Type at least 3 letters to search your records.",
-      "chats_failed": "We couldn't load your chats. Your records are still here.",
-      "chats_more_failed": "We couldn't load more chats. The ones shown are still here.",
       "ask": "Ask in a new chat"
     },
     "capture": {

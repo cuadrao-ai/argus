@@ -11,14 +11,14 @@ import {
 import { useTranslation } from "react-i18next";
 import { useConversationSurface } from "@/components/chat/ChatWorkspace";
 import { primaryButtonClass, quietButtonClass } from "@/components/business-app/business-ui";
-import { showToast } from "@/components/business-app/foundation/toasts";
+import searchFeedback from "@cuadrao/shared/search-feedback.json";
+import { cuadraoLegalLinks } from "@/lib/cuadrao-legal-links";
 import CenteredDialog from "@/components/ui/CenteredDialog";
 import { fieldClass, fieldErrorClass, fieldHintClass, fieldLabelClass } from "@/components/ui/form-field";
 import {
   AlertCircle,
   Bug,
   Check,
-  CircleCheck,
   ChevronDown,
   Lightbulb,
   MessageCircle,
@@ -27,12 +27,20 @@ import { postFeedback } from "@/lib/argus-api";
 
 type FeedbackType = "bug" | "feature" | "general" | "rating";
 
+export type SearchFeedbackContext = {
+  business_id: string;
+  query: string;
+  scope?: string;
+  records: { kind: string; id: string }[];
+};
+
 interface FeedbackDialogProps {
   isOpen: boolean;
   onClose: () => void;
   type: FeedbackType;
   rating?: "positive" | "negative";
   context?: Record<string, unknown>;
+  search?: SearchFeedbackContext;
 }
 
 type FeedbackTypeOption = {
@@ -49,8 +57,9 @@ export default function FeedbackDialog({
   type: initialType,
   rating,
   context,
+  search,
 }: FeedbackDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isBusiness = useConversationSurface() === "business";
   // The actions sit outside the form so they can stay pinned, so they submit
   // it by name instead of by containment.
@@ -65,6 +74,9 @@ export default function FeedbackDialog({
   const [actual, setActual] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [topic, setTopic] = useState("");
+  const [checked, setChecked] = useState(false);
+  const checkedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState<{ text: string; retry: boolean } | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -86,20 +98,10 @@ export default function FeedbackDialog({
     setIsSuccess(false);
     setError(null);
     setDropdownOpen(false);
+    setChecked(false);
+    setTopic("");
+    return () => { if (checkedTimer.current) clearTimeout(checkedTimer.current); };
   }, [initialType, isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -127,6 +129,18 @@ export default function FeedbackDialog({
   const currentType =
     typeOptions.find((option) => option.value === type) ?? typeOptions[0];
 
+  const pickerOptions = search ? searchFeedback.topics.map((value) => ({ value, label: t(`feedback.search.topics.${value}`), icon: null })) : typeOptions;
+  const pickerValue = search ? pickerOptions.find((option) => option.value === topic) ?? { label: t("business.invoicing.unset"), icon: null } : currentType;
+  const selectedType = search ? topic : type;
+  const chooseType = (value: string) => {
+    if (search) setTopic(value);
+    else {
+      const found = typeOptions.find((option) => option.value === value);
+      if (found) setType(found.value);
+    }
+    setDropdownOpen(false);
+  };
+
   const ratingTags =
     rating === "positive"
       ? [
@@ -147,6 +161,7 @@ export default function FeedbackDialog({
         ];
 
   const canSubmit = () => {
+    if (search) return Boolean(topic) && message.trim().length > 0;
     if (isRating) return selectedTags.length > 0 || message.trim().length > 0;
     if (isBug) return bugTitle.trim().length > 0 && steps.trim().length > 0;
     return message.trim().length > 0;
@@ -162,7 +177,7 @@ export default function FeedbackDialog({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canSubmit()) return;
+    if (!canSubmit() || isSubmitting || checked) return;
 
     setIsSubmitting(true);
     setError(null);
@@ -178,20 +193,14 @@ export default function FeedbackDialog({
 
     try {
       await postFeedback({
-        type: isRating ? "general" : type,
+        type: search ? "search" : isRating ? "general" : type,
         message:
           finalMessage ||
           (isRating ? t("feedback.rating_message_fallback", "{{rating}} rating with tags", { rating }) : ""),
-        context: { ...context, ...(rating ? { rating } : {}), tags: selectedTags },
+        context: search ? { ...search, topic } : { ...context, ...(rating ? { rating } : {}), tags: selectedTags },
       });
-      // Business shows the one toast presenter; the older chat surface has none, so it confirms in the panel.
-      if (isBusiness) {
-        showToast({ kind: "success", text: t("feedback.success_detail", "Feedback submitted.") });
-        onClose();
-        return;
-      }
-      setIsSuccess(true);
-      setTimeout(() => onClose(), 2000);
+      setChecked(true);
+      checkedTimer.current = setTimeout(() => { setChecked(false); setIsSuccess(true); }, 600);
     } catch (err) {
       // A refused send answers the same until the limit resets, so it offers no Retry.
       setError(
@@ -221,38 +230,41 @@ export default function FeedbackDialog({
 
   return (
     <CenteredDialog
-      title={displayTitle}
+      title={isSuccess ? <span className="sr-only">{t("feedback.success_title")}</span> : displayTitle}
       closeLabel={t("feedback.close", "Close feedback")}
       onClose={onClose}
       testId="feedback-dialog"
-      initialFocusRef={isRating ? undefined : messageRef}
+      initialFocusRef={isRating || isSuccess ? undefined : messageRef}
+      dismissible={!isSubmitting && !checked}
       footer={
         isSuccess ? null : (
-          <div className="flex justify-end">
+          <div className="flex items-center justify-end gap-3">
+            {search ? <a href={cuadraoLegalLinks(i18n.resolvedLanguage ?? i18n.language).privacy} target="_blank" rel="noreferrer" className="mr-auto text-sm underline underline-offset-2">{t("landing.privacy")}</a> : null}
             <button
               type="submit"
               form={formId}
-              disabled={!canSubmit() || isSubmitting}
-              className={`${primaryButtonClass} max-tablet:w-full`}
+              disabled={!canSubmit() || isSubmitting || checked}
+              aria-busy={isSubmitting || checked}
+              className={`${primaryButtonClass} relative max-tablet:w-full`}
             >
-              {isSubmitting ? (
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" aria-hidden="true" />
-              ) : null}
-              {t("feedback.submit", "Submit feedback")}
+              <span className={checked ? "invisible" : undefined}>{search ? t("feedback.search.submit") : t("feedback.submit", "Submit feedback")}</span>
+              {isSubmitting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" aria-hidden="true" /> : null}
+              {checked ? <span className="absolute inset-0 grid place-items-center"><Check size={20} aria-hidden="true" data-feedback-sent="" /></span> : null}
             </button>
           </div>
         )
       }
     >
-      <p className={`px-5 pt-4 sm:px-6 sm:pt-1 ${fieldHintClass}`}>
+      {!search && !isSuccess ? <p className={`px-5 pt-4 sm:px-6 sm:pt-1 ${fieldHintClass}`}>
         {subheading}
-      </p>
+      </p> : null}
         <div className="argus-thin-scrollbar flex-1 overflow-y-auto p-5 sm:p-6">
           {isSuccess ? (
-            <p role="status" className="flex items-start gap-2 rounded-item bg-[#e3ebe1] px-4 py-3 text-[16px] text-[#2f5a49] dark:bg-[#8fcbb0]/10 dark:text-[#8fcbb0]">
-              <CircleCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              {t("feedback.success_detail", "Feedback submitted.")}
-            </p>
+            <div role="status" className="flex flex-col items-center gap-4 pb-6 text-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/images/feedback/feedback-thanks.png" alt="" width={168} height={168} />
+              <div><h2 className="font-display text-[21px] font-medium">{t("feedback.success_title")}</h2><p className={`mt-2 ${fieldHintClass}`}>{t("feedback.success_body")}</p></div>
+            </div>
           ) : (
             <form
               ref={formRef}
@@ -264,7 +276,7 @@ export default function FeedbackDialog({
               {!isRating && (
                 <div className="relative">
                   <span id={`${typeMenuId}-label`} className={fieldLabelClass}>
-                    {t("feedback.type_label", "Feedback type")}
+                    {search ? t("feedback.search.label") : t("feedback.type_label", "Feedback type")}
                   </span>
                   <button
                     type="button"
@@ -273,13 +285,12 @@ export default function FeedbackDialog({
                     aria-controls={typeMenuId}
                     aria-labelledby={`${typeMenuId}-label ${typeMenuId}-value`}
                     onClick={() => setDropdownOpen((open) => !open)}
-                    className={`${fieldClass} flex items-center justify-between gap-3 text-left`}
+                    data-feedback-picker=""
+                    className={`${fieldClass} flex items-center justify-between gap-3 text-left ${search ? "mt-2" : ""}`}
                   >
                     <span id={`${typeMenuId}-value`} className="flex items-center gap-3">
-                      <span className="text-[#56635e] dark:text-white/60" aria-hidden="true">
-                        {currentType.icon}
-                      </span>
-                      <span>{currentType.label}</span>
+                      {pickerValue.icon ? <span className="text-[#56635e] dark:text-white/60" aria-hidden="true">{pickerValue.icon}</span> : null}
+                      <span>{pickerValue.label}</span>
                     </span>
                     <ChevronDown
                       aria-hidden="true"
@@ -296,23 +307,19 @@ export default function FeedbackDialog({
                       aria-labelledby={`${typeMenuId}-label`}
                       className="absolute left-0 top-[calc(100%+8px)] z-10 w-full origin-top rounded-surface border border-[#DCE0DA] bg-[var(--cuadrao-menu-surface)] p-1 dark:border-white/10"
                     >
-                      {typeOptions.map((option) => (
+                      {pickerOptions.map((option) => (
                         <button
                           key={option.value}
                           type="button"
                           role="option"
-                          aria-selected={type === option.value}
-                          onClick={() => {
-                            setType(option.value);
-                            setDropdownOpen(false);
-                          }}
+                          aria-selected={selectedType === option.value}
+                          data-feedback-option={option.value}
+                          onClick={() => chooseType(option.value)}
                           className="flex min-h-11 w-full items-center gap-3 rounded-item px-3 text-left text-[16px] text-[#172b26] transition-colors hover:bg-[#F7F5EE] dark:text-white dark:hover:bg-white/[0.06]"
                         >
-                          <span className="text-[#56635e] dark:text-white/60" aria-hidden="true">
-                            {option.icon}
-                          </span>
+                          {option.icon ? <span className="text-[#56635e] dark:text-white/60" aria-hidden="true">{option.icon}</span> : null}
                           <span className="flex-1">{option.label}</span>
-                          {type === option.value && (
+                          {selectedType === option.value && (
                             <Check className="h-4 w-4 text-[var(--cuadrao-green)]" aria-hidden="true" />
                           )}
                         </button>
@@ -322,7 +329,7 @@ export default function FeedbackDialog({
                 </div>
               )}
 
-              {isBug && !isRating ? (
+              {!search && isBug && !isRating ? (
                 <>
                   <div>
                     <label htmlFor={`${formId}-bug-title`} className={fieldLabelClass}>
@@ -421,7 +428,7 @@ export default function FeedbackDialog({
                     <label htmlFor={`${formId}-message`} className={fieldLabelClass}>
                       {isRating
                         ? t("feedback.additional_details", "Additional details")
-                        : `${t("feedback.details", "Details")} *`}
+                        : search ? t("feedback.details") : `${t("feedback.details", "Details")} *`}
                     </label>
                     <textarea
                       id={`${formId}-message`}
@@ -463,7 +470,7 @@ export default function FeedbackDialog({
               )}
 
               {/* The note says no conversation is attached; Business has none to attach. */}
-              {!isBusiness ? (
+              {search ? <p className={fieldHintClass}>{t("feedback.search.attached")}</p> : !isBusiness ? (
                 <p className={fieldHintClass}>
                   {t(
                     "feedback.footer_note",

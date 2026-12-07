@@ -91,3 +91,59 @@ test("the dialog sends its caller's context as is, for the API to accept or refu
   assert.deepEqual(request.body, { type: "general", message: "La bandeja tarda en abrir.", context: { surface: "sidebar", tags: [] } });
   await unmount();
 });
+
+test("search feedback requires a topic, posts only the approved context, then shows the shared success view", async () => {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: FeedbackDialog } = await import("@/components/feedback/FeedbackDialog");
+  const english = (await import("@/public/locales/en/common.json")).default;
+  const i18n = createInstance();
+  await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish }, en: { translation: english } } });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const context = {
+    business_id: "918f4ea0-7387-4800-ad84-0413005e94f1",
+    query: "mandarina",
+    scope: "inbox",
+    records: [{ kind: "documents", id: "c4d00f23-1b67-47f1-92b4-d02440967b83" }],
+  };
+  const button = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const picker = () => document.querySelector<HTMLButtonElement>("[data-feedback-picker]")!;
+  let respond: (response: Response) => void = () => undefined;
+  const prior = globalThis.fetch;
+  globalThis.fetch = ((url, init) => {
+    sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+    return new Promise<Response>((resolve) => { respond = resolve; });
+  }) as typeof fetch;
+  try {
+    await act(async () => root.render(<I18nextProvider i18n={i18n}><FeedbackDialog isOpen onClose={() => undefined} type="general" search={context} /></I18nextProvider>));
+    assert.equal(button().disabled, true);
+    await act(async () => picker().click());
+    for (const [language, copy] of [["en", english], ["es-419", spanish]] as const) {
+      await act(async () => { await i18n.changeLanguage(language); });
+      assert.ok(document.body.textContent?.includes(copy.feedback.search.label));
+      assert.ok(document.body.textContent?.includes(copy.feedback.search.attached));
+      const options = [...document.querySelectorAll("[data-feedback-option]")].map((option) => option.textContent);
+      assert.deepEqual(options, ["helpful", "missing", "confusing", "wrong_order", "slow", "missing_feature", "not_working", "other"].map((topic) => copy.feedback.search.topics[topic as keyof typeof copy.feedback.search.topics]));
+      assert.ok(document.querySelector<HTMLAnchorElement>("a")?.textContent?.includes(copy.landing.privacy));
+    }
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-feedback-option="missing"]')!.click());
+    assert.equal(button().disabled, true);
+    const details = document.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(details, "Falta el gasto.");
+      details.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    assert.equal(button().disabled, false);
+    await act(async () => (document.querySelector("form") as HTMLFormElement).requestSubmit());
+    assert.equal(button().getAttribute("aria-busy"), "true");
+    assert.deepEqual(sent[0].body, { type: "search", message: "Falta el gasto.", context: { ...context, topic: "missing" } });
+    await act(async () => respond(Response.json({ success: true })));
+    assert.equal(document.querySelector("[data-feedback-sent]") !== null, true);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 650)); });
+    assert.ok(document.body.textContent?.includes(spanish.feedback.success_title));
+    assert.ok(document.body.textContent?.includes(spanish.feedback.success_body));
+    assert.equal(document.querySelector("img")?.getAttribute("width"), "168");
+  } finally { await act(async () => root.unmount()); globalThis.fetch = prior; }
+});

@@ -659,11 +659,10 @@ def _origin_views(
     return views, intake
 
 
-def receipt_views(context: BusinessContext, ids: list[str]) -> list[dict]:
-    """These receipts as the Bandeja shows them, read together whatever their
-    number. A receipt no longer live is left out."""
+def receipt_views(context: BusinessContext, receipts: list[Receipt]) -> list[dict]:
+    """The Bandeja view of this already loaded group of live receipts."""
 
-    return _receipt_views(context, context.service.receipts(context.scope, ids)) if ids else []
+    return _receipt_views(context, receipts)
 
 
 def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:

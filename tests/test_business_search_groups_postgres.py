@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -36,6 +37,7 @@ ROW = {
     "kind",
     "title",
     "label",
+    "media_type",
     "amount",
     "currency",
     "date",
@@ -209,6 +211,7 @@ def test_groups_carry_totals_five_rows_and_each_fact_from_its_owner(web) -> None
             shown["currency"],
             shown["occurred_on"],
         )
+        assert row["media_type"] == shown["media_type"] == "image/png"
         assert row["dgii_606"] is None
 
     [expense] = groups["expenses"]["rows"]
@@ -216,6 +219,7 @@ def test_groups_carry_totals_five_rows_and_each_fact_from_its_owner(web) -> None
         f"{API}/business/expenses/{expense['id']}", headers=web.alice.headers
     ).json()
     assert expense["title"] == detail["merchant"] == "Ferretería Ochoa"
+    assert expense["media_type"] == "image/png"
     assert expense["dgii_606"] == detail["dgii_606"] is not None
     assert (expense["amount"], expense["currency"], expense["date"]) == (
         "1180.00",
@@ -234,6 +238,44 @@ def test_groups_carry_totals_five_rows_and_each_fact_from_its_owner(web) -> None
         "PRÁCTICA caja",
         "DOP",
     )
+
+
+def test_grouped_documents_use_the_stored_type_not_the_file_name(web) -> None:  # noqa: ANN001, F811
+    pdf = (
+        Path(__file__).parent / "document_extraction_fixtures/statement-dop.pdf"
+    ).read_bytes()
+    image = (
+        Path(__file__).parent / "synthetic_ingestion/samples/receipt.png"
+    ).read_bytes()
+    expected = {}
+    for content, media_type, filename in (
+        (pdf, "application/pdf", "formato-alondra.png"),
+        (image, "image/png", "formato-alondra.pdf"),
+    ):
+        uploaded = web.client.post(
+            f"{API}/business/receipts",
+            content=content,
+            headers={
+                **_headers(web),
+                "Content-Type": media_type,
+                "X-Document-Filename": filename,
+            },
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        expected[uploaded.json()["id"]] = media_type
+    rows = _groups(web, "alondra")["documents"]["rows"]
+    assert {row["id"]: row["media_type"] for row in rows} == expected
+
+    missing = next(iter(expected))
+    with psycopg.connect(shared.DSN) as db:
+        db.execute(
+            "update public.financial_document_extractions "
+            "set draft = jsonb_set(draft, '{source_available}', 'false') "
+            "where connection_id = %s",
+            (missing,),
+        )
+    rows = _groups(web, "alondra")["documents"]["rows"]
+    assert {row["id"]: row["media_type"] for row in rows} == {**expected, missing: None}
 
 
 def test_a_word_under_three_letters_finds_nothing(web) -> None:  # noqa: ANN001, F811
@@ -303,7 +345,11 @@ def test_typed_note_words_never_appear(web, typed_notes_on) -> None:  # noqa: AN
     assert _groups(web, "zafiro") == {}
     assert _groups(web, "tornillos") == {}
     [record] = _groups(web, "duarte")["expenses"]["rows"]
-    assert (record["title"], record["note_snippet"]) == ("Tornillería Duarte", None)
+    assert (record["title"], record["note_snippet"], record["media_type"]) == (
+        "Tornillería Duarte",
+        None,
+        None,
+    )
 
 
 def test_a_label_that_moves_with_the_clock_shows_with_no_write(web) -> None:  # noqa: ANN001, F811

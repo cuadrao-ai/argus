@@ -263,7 +263,7 @@ function ReceptionWorkspace() {
   const barTools = !phone;
   const searchInBar = barTools && barSearchAvailable;
   const guide = (key: string) => t(`business.guide_cards.bandeja_intro.${key}`);
-  useLendListSearch("inbox", searchInBar ? { query, setQuery: searchQuery } : null);
+  useLendListSearch("inbox", { query, setQuery: searchQuery, inBar: searchInBar });
   return <PullToRefresh onRefresh={refresh}>
     <section className={styles.workspace} aria-label={t("business.inbox.title")} data-testid="reception-preview" data-selectable={selectable} data-status={columns.includes("status")} data-density={preferences.density} data-columns={columns.join(" ")} style={{ ...receptionGrid(preferences, { select: selectable }, amountSize.width), "--row-height": `${DENSITY_ROW_PX[preferences.density]}px` } as CSSProperties}>
       {phone ? <div className={styles.phoneHeading} data-surface-block="heading"><h2 className="font-display">{t("business.inbox.title")}</h2></div> : null}

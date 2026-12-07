@@ -1,19 +1,6 @@
 import type { BusinessAccount, BusinessExpense, ReceiptSummary } from "@/lib/business-api";
-import {
-  SEARCH_INVALID_CURSOR,
-  SEARCH_STALE_CURSOR,
-  type BusinessSearchEmail,
-  type BusinessSearchKind,
-  type BusinessSearchRecent,
-  type BusinessSearchResult,
-  type BusinessSearchSender,
-} from "@/lib/business-search-api";
+import type { BusinessSearchKind, BusinessSearchRecent, BusinessSearchResult, BusinessSearchRow } from "@/lib/business-search-api";
 import type { BusinessDataSource } from "./business-data";
-
-/**
- * The sample's Business search: the same lists, cursors, recents and opens as
- * the API, over invented records, for the local preview and the browser tests.
- */
 
 const PAGE = 5;
 const RECENTS = 10;
@@ -45,7 +32,7 @@ export const SAMPLE_VENTAS: BusinessExpense[] = [
   draft_id: null,
 }));
 
-export const SAMPLE_SENDERS: BusinessSearchSender[] = [
+export const SAMPLE_SENDERS = [
   { id: "sender-ferreteria", kind: "address", value: "ventas@ferreterialaesquina.example", status: "authorized" },
   { id: "sender-colmado", kind: "domain", value: "colmadoelprimo.example", status: "authorized" },
   { id: "sender-boletin", kind: "address", value: "noticias@proveedor.example", status: "blocked" },
@@ -55,86 +42,45 @@ type Env = Readonly<{
   expenses: () => readonly BusinessExpense[];
   receipts: () => readonly ReceiptSummary[];
   accounts: () => readonly BusinessAccount[];
-  emails: () => readonly BusinessSearchEmail[];
+  emails: () => readonly { id: string; subject: string | null; sender: string | null; received_at: string }[];
   matches: (query: string, text: string) => boolean;
   delay: () => Promise<unknown>;
   /** A write error a test asked for, if one is waiting. */
   injected: () => Error | null;
 }>;
 
-type Search = Pick<BusinessDataSource, "search" | "searchMore" | "searchRecents" | "addSearchRecent" | "removeSearchRecent" | "clearSearchRecents" | "recordSearchOpen">;
-
-const EMPTY: BusinessSearchResult = { expenses: [], ventas: [], receipts: [], accounts: [], email_deliveries: [], email_senders: [], next_cursors: {} };
-
-/**
- * A test or a person in the preview can make the next load-more page fail:
- * `globalThis.__businessFixtureFailNextSearchMore = "business_search_stale_cursor"`
- * (409), `"business_search_invalid_cursor"` (422) or `"network"` (500).
- */
-function injectedPageError(): Error | null {
-  const holder = globalThis as { __businessFixtureFailNextSearchMore?: string };
-  const code = holder.__businessFixtureFailNextSearchMore;
-  if (!code) return null;
-  delete holder.__businessFixtureFailNextSearchMore;
-  const status = code === SEARCH_STALE_CURSOR ? 409 : code === SEARCH_INVALID_CURSOR ? 422 : 500;
-  return Object.assign(new Error(code), { status, code });
-}
+type Search = Pick<BusinessDataSource, "search" | "searchRecents" | "addSearchRecent" | "removeSearchRecent" | "clearSearchRecents">;
+const emptyRow = { title: null, label: null, media_type: null, amount: null, currency: null, date: null, received_at: null, dgii_606: null, note_snippet: null, receipt_id: null, draft_id: null, expense_id: null };
 
 export function createFixtureSearch(env: Env): Search {
   let recents: BusinessSearchRecent[] = [];
-  const opened = new Map<BusinessSearchKind, string[]>();
   let counter = 0;
-
-  /** Opened records first, in the order they were opened last. */
-  const ranked = <T extends { id: string }>(kind: BusinessSearchKind, items: T[]): T[] => {
-    const order = opened.get(kind) ?? [];
-    const rank = (item: T) => {
-      const at = order.indexOf(item.id);
-      return at < 0 ? order.length : at;
-    };
-    return items.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map(({ item }) => item);
-  };
-
-  const lists = (query: string): Omit<BusinessSearchResult, "next_cursors"> => {
-    const text = query.trim();
-    const found = env.expenses().filter((item) => env.matches(text, [item.merchant, item.category_id, item.amount].join(" "))).sort((a, b) => b.occurred_on.localeCompare(a.occurred_on));
-    const listed = new Set(found.map((item) => item.id));
-    return {
-      expenses: found,
-      ventas: SAMPLE_VENTAS.filter((item) => env.matches(text, [item.merchant, item.amount].join(" "))),
-      receipts: env.receipts().filter((item) => !listed.has(item.expense_id ?? "")).filter((item) => env.matches(text, [item.title, item.merchant, item.filename, item.amount].join(" "))) as ReceiptSummary[],
-      accounts: env.accounts().filter((item) => env.matches(text, [item.nickname, item.type, item.currency].join(" "))) as BusinessAccount[],
-      email_deliveries: env.emails().filter((item) => env.matches(text, [item.subject, item.sender].join(" "))) as BusinessSearchEmail[],
-      email_senders: SAMPLE_SENDERS.filter((item) => env.matches(text, item.value)),
-    };
-  };
-
-  const page = (query: string, only: BusinessSearchKind | null, offset: number): BusinessSearchResult => {
-    const all = lists(query);
-    const out: BusinessSearchResult = { ...EMPTY, next_cursors: {} };
-    for (const kind of Object.keys(all) as BusinessSearchKind[]) {
-      if (only && kind !== only) continue;
-      const rows = ranked(kind, all[kind] as { id: string }[]);
-      (out[kind] as unknown[]) = rows.slice(offset, offset + PAGE);
-      out.next_cursors[kind] = offset + PAGE < rows.length ? `offset:${offset + PAGE}` : null;
-    }
-    return out;
-  };
-
   return {
-    search: async (query) => {
+    search: async (query, signal): Promise<BusinessSearchResult> => {
       await env.delay();
+      signal?.throwIfAborted();
       const failure = env.injected();
       if (failure) throw failure;
-      return page(query, null, 0);
-    },
-    searchMore: async (query, kind, cursor) => {
-      await env.delay();
-      const failure = injectedPageError();
-      if (failure) throw failure;
-      const match = /^offset:(\d+)$/.exec(cursor);
-      if (!match) throw Object.assign(new Error(SEARCH_INVALID_CURSOR), { status: 422, code: SEARCH_INVALID_CURSOR });
-      return page(query, kind, Number(match[1]));
+      const group = (kind: BusinessSearchKind, all: Array<Partial<BusinessSearchRow> & { id: string }>) => ({
+        kind, total: all.length, rows: all.slice(0, PAGE).map((row) => ({ ...emptyRow, ...row, kind })),
+      });
+      const matching = (text: readonly unknown[]) => env.matches(query.trim(), text.join(" "));
+      const receiptsById = new Map(env.receipts().map((receipt) => [receipt.id, receipt]));
+      const expenseRows = (items: readonly BusinessExpense[]) => items.filter((row) => matching([row.merchant, row.category_id, row.amount])).map((row) => ({
+        id: row.id, title: row.merchant, amount: row.amount, currency: row.currency, date: row.occurred_on, receipt_id: row.receipt_id, draft_id: row.draft_id, media_type: row.receipt_id ? receiptsById.get(row.receipt_id)?.media_type ?? null : null,
+      }));
+      const expenses = expenseRows(env.expenses());
+      const listed = new Set(expenses.map((row) => row.id));
+      return { groups: [
+        group("expenses", expenses),
+        group("ventas", expenseRows(SAMPLE_VENTAS)),
+        group("documents", env.receipts().filter((row) => !listed.has(row.expense_id ?? "") && matching([row.title, row.filename, row.amount])).map((row) => ({
+          id: row.id, title: row.title, media_type: row.media_type, label: row.bandeja_group?.label, amount: row.amount, date: row.occurred_on, currency: row.currency, received_at: row.received_at,
+        }))),
+        group("accounts", env.accounts().filter((row) => matching([row.nickname, row.currency])).map((row) => ({ id: row.id, title: row.nickname }))),
+        group("email_deliveries", env.emails().filter((row) => matching([row.subject, row.sender])).map((row) => ({ id: row.id, title: row.subject, received_at: row.received_at }))),
+        group("email_senders", SAMPLE_SENDERS.filter((row) => matching([row.value])).map((row) => ({ id: row.id, title: row.value }))),
+      ].filter((group) => group.total > 0) };
     },
     searchRecents: async () => {
       await env.delay();
@@ -150,9 +96,6 @@ export function createFixtureSearch(env: Env): Search {
     },
     clearSearchRecents: async () => {
       recents = [];
-    },
-    recordSearchOpen: async (kind, id) => {
-      opened.set(kind, [id, ...(opened.get(kind) ?? []).filter((item) => item !== id)]);
     },
   };
 }

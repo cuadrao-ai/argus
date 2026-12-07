@@ -82,8 +82,8 @@ describe("Argus Alpha frontend contract", () => {
     expect(dialog).toContain("General Feedback");
     expect(dialog).toContain("Report a Bug");
     expect(dialog).toContain("Request a Feature");
-    expect(dialog).toContain('event.key === "Escape"');
-    expect(dialog).toContain('document.addEventListener("keydown"');
+    expect(dialog).toContain("<CenteredDialog");
+    expect(dialog).not.toContain('document.addEventListener("keydown"');
     expect(dialog).toContain('type === "bug"');
     expect(dialog).toContain('const title = "Provide feedback";');
     expect(dialog).toContain('"File a bug report."');

@@ -10,7 +10,7 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
   const source = createFixtureBusinessDataSource({ chatAvailable: false });
-  const state = { mode: "ok" as CaptureMode, notesUnavailable: false, workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, requests: [] as string[], captures: [] as { input: BusinessCaptureInput; key: string }[] };
+  const state = { mode: "ok" as CaptureMode, notesUnavailable: false, captureQueries: [] as string[], workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, requests: [] as string[], captures: [] as { input: BusinessCaptureInput; key: string }[] };
   if (listedDraftId) await source.captureNote({ text: LISTED_NOTE, draft: { draft_id: listedDraftId, version: (await source.dossier(listedDraftId)).version } }, "fixture-listed-note");
   await page.route("**/api/v1/business/**", async (route) => {
     const url = new URL(route.request().url());
@@ -31,8 +31,10 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
       if (path === "receipts") return route.fulfill({ json: { items: [] } });
       if (path === "search") return route.fulfill({ json: await source.search(url.searchParams.get("q") ?? "") });
       if (path === "captures" && method === "GET") {
-        if (state.notesUnavailable) return route.fulfill({ status: 503, json: { code: "private-internal-payload" } });
-        return route.fulfill({ json: await source.captures(url.searchParams.get("q") ?? "") });
+        const query = url.searchParams.get("q") ?? "";
+        state.captureQueries.push(query);
+        if (state.notesUnavailable && query) return route.fulfill({ status: 503, json: { code: "private-internal-payload" } });
+        return route.fulfill({ json: await source.captures(query) });
       }
       if (path === "captures") {
         const input = route.request().postDataJSON() as BusinessCaptureInput;
@@ -179,16 +181,17 @@ test("Agregar has no door to a typed note", async ({ page }) => {
   expect(state.captures).toEqual([]);
 });
 
-test("notes unavailable preserves Spanish real record search and displays an honest partial error", async ({ page }) => {
+test("grouped search does not ask for original typed notes", async ({ page }) => {
   const { state } = await setup(page);
   state.notesUnavailable = true;
   await page.getByTestId("header-search").click();
   await page.getByPlaceholder("Busca comercio, monto o nota").fill("comedor");
   const results = page.getByTestId("workspace-search-results");
   await expect(results.getByRole("button", { name: /Comedor Doña Ana/ })).toBeVisible();
-  await expect(results.getByRole("alert")).toContainText("Las notas no están disponibles");
+  await expect(results.getByRole("alert")).toHaveCount(0);
+  expect(state.captureQueries.filter(Boolean)).toEqual([]);
   await expect(results).not.toContainText("private-internal-payload");
-  await screenshot(page, "notes-outage-real-records-spanish");
+  await screenshot(page, "grouped-search-without-typed-notes");
 });
 
 
