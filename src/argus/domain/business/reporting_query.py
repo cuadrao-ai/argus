@@ -623,7 +623,7 @@ def matching_records(
     request: ReportRequest | ReportRequestV2,
     observed_at: datetime,
     *,
-    matching_ids: Set[str] = frozenset(),
+    matching_ids: Set[str],
 ) -> tuple[ReportRecord, ...]:
     period = resolve_period(request.filters.period, records, observed_at)
     rows = [
@@ -669,7 +669,7 @@ def run_query(
     observed_at: datetime,
     *,
     country: str = DEFAULT_COUNTRY,
-    matching_ids: Set[str] = frozenset(),
+    matching_ids: Set[str],
 ) -> ReportAnswer:
     ids = [row.row_id for row in records]
     effects = [effect for row in records for effect in row.linked_activity_ids]

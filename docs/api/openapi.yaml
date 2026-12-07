@@ -6804,6 +6804,15 @@ paths:
           - type: string
             maxLength: 2048
           - type: 'null'
+      - name: scope
+        in: query
+        required: false
+        description: Limits grouped search to Bandeja kinds when set to bandeja.
+        schema:
+          anyOf:
+          - const: bandeja
+            type: string
+          - type: 'null'
       - name: X-Business-Grant
         in: header
         required: false

@@ -11356,7 +11356,10 @@ accept path recorded.
     order: `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries`,
     `email_senders`. `total` counts every match of the kind. `rows` holds the
     first 5, newest first by date, then by arrival. A document whose record
-    (expense or venta) is also a match is left out, because the record opens it.
+    (expense or venta) is also a match in the returned kinds is left out,
+    because the record opens it. Optional `scope=bandeja` restricts grouped search
+    to documents, email deliveries and sender rules; it keeps matching accepted
+    documents because their records are outside that scope.
     The web names each group and badge (`documents` is «Documentos»).
   - Email deliveries are found only while email receiving is on, and only those
     the member may read (a member who manages reads all of them; anyone else
@@ -11452,7 +11455,8 @@ accept path recorded.
   a match even when its expense or sale also matches; only the palette hides
   the duplicate. The lists keep
   their normal tab and structured filters. Standalone typed notes stay visible
-  in Bandeja without a query but do not match search.
+  in Bandeja without a query but do not match search. An attachment that is only
+  a supporting file does not contribute its filename or content to the index.
 - Search memory belongs to the signed-in member in the Business their live
   grant names; any live grant may keep its own, a read-only one included.
   No member ever reads or changes another member's.

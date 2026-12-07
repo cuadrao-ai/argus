@@ -76,7 +76,7 @@ export type BusinessDataSource = Readonly<{
   expenses: (from: string, to: string | null) => Promise<BusinessExpense[]>;
   expense: (id: string) => Promise<BusinessExpenseDetail>;
   searchListMatches?: typeof searchApi.searchListMatches;
-  search: (query: string, signal?: AbortSignal) => Promise<BusinessSearchResult>;
+  search: (query: string, signal?: AbortSignal, scope?: "bandeja") => Promise<BusinessSearchResult>;
   /** What this person searched lately; a backend without them answers 404 and the browser keeps its own. */
   searchRecents?: () => Promise<BusinessSearchRecent[]>;
   addSearchRecent?: (query: string) => Promise<void>;

@@ -26,8 +26,10 @@ export type BusinessSearchRow = {
 export type BusinessSearchGroup = { kind: BusinessSearchKind; total: number; rows: BusinessSearchRow[] };
 export type BusinessSearchResult = { groups: BusinessSearchGroup[] };
 
-export function searchBusiness(q: string, signal?: AbortSignal): Promise<BusinessSearchResult> {
-  return apiFetch(`/business/search?${new URLSearchParams({ q })}`, { businessRead: "collection", signal });
+export function searchBusiness(q: string, signal?: AbortSignal, scope?: "bandeja"): Promise<BusinessSearchResult> {
+  const params = new URLSearchParams({ q });
+  if (scope) params.set("scope", scope);
+  return apiFetch(`/business/search?${params}`, { businessRead: "collection", signal });
 }
 
 export type IndexedList = "bandeja" | "registros";

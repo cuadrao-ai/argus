@@ -46,6 +46,12 @@ describe("Business search client", () => {
     expect(reply).toEqual({ groups });
   });
 
+  test("Bandeja asks the server for only its palette kinds", async () => {
+    const calls = respond({ status: 200, body: { groups: [] } });
+    await liveBusinessDataSource.search("peña", undefined, "bandeja");
+    expect(params(calls[0])).toEqual({ q: "peña", scope: "bandeja" });
+  });
+
   test("the query goes as typed; the server reads grouped amounts like 3,450", async () => {
     const calls = respond({ status: 200, body: { groups: [] } }, { status: 200, body: { groups: [] } });
     await searchBusiness("RD$ 3,450");

@@ -43,7 +43,11 @@ def record(identifier="draft:one", **changes):
 
 def run(rows, filters=None, **changes):
     return run_query(
-        IDENTITY, rows, ReportRequest(filters=filters or ReportFilters(), **changes), NOW
+        IDENTITY,
+        rows,
+        ReportRequest(filters=filters or ReportFilters(), **changes),
+        NOW,
+        matching_ids=frozenset(),
     )
 
 
@@ -109,7 +113,10 @@ def test_the_records_and_the_answer_share_the_latest_month():
         record("august", report_date=date(2026, 8, 2)),
     ]
     request = ReportRequest(filters=latest_month())
-    assert [row.row_id for row in matching_records(rows, request, NOW)] == ["august"]
+    assert [
+        row.row_id
+        for row in matching_records(rows, request, NOW, matching_ids=frozenset())
+    ] == ["august"]
 
 
 def test_latest_month_ignores_records_dated_after_today():
@@ -187,9 +194,13 @@ def test_exact_counterparty_does_not_merge_names():
 def test_relative_recipe_rolls_forward_and_fingerprint_ignores_page():
     request = ReportRequest(filters={"period": {"kind": "this_month"}})
     rows = [record()]
-    first = run_query(IDENTITY, rows, request, NOW)
+    first = run_query(IDENTITY, rows, request, NOW, matching_ids=frozenset())
     second = run_query(
-        IDENTITY, rows, request, datetime(2026, 11, 1, 5, tzinfo=timezone.utc)
+        IDENTITY,
+        rows,
+        request,
+        datetime(2026, 11, 1, 5, tzinfo=timezone.utc),
+        matching_ids=frozenset(),
     )
     assert first.resolved_period.from_date == date(2026, 10, 1)
     assert second.resolved_period.from_date == date(2026, 11, 1)
@@ -197,7 +208,11 @@ def test_relative_recipe_rolls_forward_and_fingerprint_ignores_page():
     assert (
         first.fingerprint
         == run_query(
-            IDENTITY, rows, request.model_copy(update={"page": 2}), NOW
+            IDENTITY,
+            rows,
+            request.model_copy(update={"page": 2}),
+            NOW,
+            matching_ids=frozenset(),
         ).fingerprint
     )
 

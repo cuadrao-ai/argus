@@ -588,3 +588,18 @@ def test_lists_keep_each_match_while_the_palette_deduplicates_the_document(web) 
         assert expense["receipt_id"] == receipt["id"]
         assert _list_matches(web, query, "bandeja")["documents"] == [receipt["id"]]
         assert _list_matches(web, query, "registros")["expenses"] == [expense["id"]]
+
+
+def test_bandeja_palette_keeps_a_document_when_its_record_is_outside_scope(web) -> None:  # noqa: ANN001, F811
+    _own_rnc(web)
+    receipt = _bought(web, _account(web), "Ferretería Comparación")
+    answer = web.client.get(
+        f"{API}/business/search",
+        params={"q": "comparacion", "scope": "bandeja"},
+        headers=_headers(web),
+    )
+    assert answer.status_code == 200, answer.text
+    groups = {group["kind"]: group for group in answer.json()["groups"]}
+    assert set(groups) == {"documents"}
+    assert groups["documents"]["total"] == 1
+    assert [row["id"] for row in groups["documents"]["rows"]] == [receipt["id"]]

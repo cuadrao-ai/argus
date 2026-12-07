@@ -37,12 +37,13 @@ type ActivityServer = (query: string, cursor?: string) => Promise<BusinessActivi
 
 async function mount(list: SearchableList | null, search: (query: string, signal?: AbortSignal) => Promise<BusinessSearchResult>, activity: ActivityServer = async () => ({ items: [], next_cursor: null })) {
   const queries: string[] = [];
+  const serverScopes: (string | undefined)[] = [];
   const applied: string[] = [];
   const groupFilters: [SearchResultList, string, ...string[]][] = [];
   const activityReads: [string, string | undefined][] = [];
   const source = {
     ...createFixtureBusinessDataSource(),
-    search: async (query: string, signal?: AbortSignal) => { queries.push(query); return search(query, signal); },
+    search: async (query: string, signal?: AbortSignal, scope?: "bandeja") => { queries.push(query); serverScopes.push(scope); return search(query, signal); },
     searchActivity: async (query: string, cursor?: string) => { activityReads.push([query, cursor]); return activity(query, cursor); },
   };
   const i18n = i18next.createInstance();
@@ -67,7 +68,7 @@ async function mount(list: SearchableList | null, search: (query: string, signal
   const root = createRoot(host);
   await act(async () => root.render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>));
   await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="opener"]')!.click());
-  return { queries, applied, groupFilters, activityReads, unmount: () => act(async () => root.unmount()) };
+  return { queries, serverScopes, applied, groupFilters, activityReads, unmount: () => act(async () => root.unmount()) };
 }
 
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
@@ -192,6 +193,7 @@ test("removing the Actividad chip searches the whole Business, as removing a lis
       await removeChip();
       await wait(500);
       assert.equal(window_().chip, null, list);
+      assert.deepEqual(view.serverScopes, list === "inbox" ? ["bandeja", undefined] : [undefined]);
       assert.ok(rows().some((row) => row.includes("Cuenta de Lucía")), `${list}: the whole Business is searched`);
       assert.equal(rows().some((row) => row.includes("Lucía Peña subió un documento")), false, `${list}: unscoped search does not include Actividad`);
     } finally { await view.unmount(); }

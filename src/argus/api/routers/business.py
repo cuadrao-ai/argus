@@ -1344,12 +1344,13 @@ def search(
     limit: Annotated[int | None, Query(ge=1, le=20)] = None,
     kind: SearchKind | None = None,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
+    scope: Literal["bandeja"] | None = None,
     context: BusinessContext = Depends(require_business),  # noqa: B008
 ) -> dict[str, Any]:
     try:
         # The web asks with ``limit`` for the lists until it reads groups (#2744).
         if limit is None and kind is None and cursor is None:
-            return search_groups(context, q)
+            return search_groups(context, q, bandeja_only=scope == "bandeja")
         return business_search.search(
             context, q, kind=kind, limit=limit or 5, cursor=cursor
         )

@@ -118,7 +118,9 @@ def _amount(hit: Hit) -> str | None:
     return None
 
 
-def search_groups(context: BusinessContext, q: str) -> dict[str, Any]:
+def search_groups(
+    context: BusinessContext, q: str, *, bandeja_only: bool = False
+) -> dict[str, Any]:
     """Each kind with a match, in the index's order: its total and its first
     rows. A Business without the Postgres record store has no index."""
 
@@ -127,6 +129,12 @@ def search_groups(context: BusinessContext, q: str) -> dict[str, Any]:
         return {"groups": []}
     query = parse(q)
     kinds, sender = _visible(context)
+    if bandeja_only:
+        kinds = [
+            kind
+            for kind in kinds
+            if kind in (*search_index.BANDEJA_KINDS, "email_senders")
+        ]
     space_id = str(context.scope.owner.space_id)
     with reading(store.authority, store.context) as tx:
         found = search_index.find(

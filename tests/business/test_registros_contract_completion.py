@@ -54,7 +54,9 @@ def test_search_uses_index_ids_and_other_stage_counts_keep_period_scope():
     assert [r.row_id for r in answer.items] == ["2"]
     assert answer.overview.needs_review == 1
     assert answer.overview.exported == 1
-    assert not run_query(IDENTITY, rows, ReportRequestV2(filters={"q": "%"}), NOW).items
+    assert not run_query(
+        IDENTITY, rows, ReportRequestV2(filters={"q": "%"}), NOW, matching_ids=frozenset()
+    ).items
 
 
 def test_sort_nulls_last_stable_ties_and_currency_guard():
@@ -64,10 +66,14 @@ def test_sort_nulls_last_stable_ties_and_currency_guard():
         row("c", counterparty=None),
     ]
     for order in ("name_asc", "name_desc"):
-        answer = run_query(IDENTITY, rows, ReportRequestV2(sort=order), NOW)
+        answer = run_query(
+            IDENTITY, rows, ReportRequestV2(sort=order), NOW, matching_ids=frozenset()
+        )
         assert [r.row_id for r in answer.items] == ["a", "b", "c"]
     mixed = [*rows, rows[0].model_copy(update={"row_id": "usd", "currency": "USD"})]
-    answer = run_query(IDENTITY, mixed, ReportRequestV2(sort="amount_asc"), NOW)
+    answer = run_query(
+        IDENTITY, mixed, ReportRequestV2(sort="amount_asc"), NOW, matching_ids=frozenset()
+    )
     assert answer.effective_sort == "date_desc"
     assert answer.sort_unavailable_reason == "amount_sort_requires_single_known_currency"
 
@@ -90,7 +96,9 @@ def test_all_time_search_and_overview_cover_rows_beyond_a_hundred():
         ).model_copy(update={"report_date": date(2020 + index % 6, 1, 1)})
         for index in range(103)
     ]
-    answer = run_query(IDENTITY, rows, ReportRequestV2(page_size=100), NOW)
+    answer = run_query(
+        IDENTITY, rows, ReportRequestV2(page_size=100), NOW, matching_ids=frozenset()
+    )
     assert answer.matching_count == 103 and len(answer.items) == 100
     assert answer.resolved_period.from_date is None
     assert answer.overview.needs_review == 103
@@ -123,6 +131,10 @@ def test_exact_amount_and_date_sort_orders_with_null_last(sort, expected):
     )
     missing = row("null").model_copy(update={"gross_amount": None, "report_date": None})
     answer = run_query(
-        IDENTITY, [second, missing, first], ReportRequestV2(sort=sort), NOW
+        IDENTITY,
+        [second, missing, first],
+        ReportRequestV2(sort=sort),
+        NOW,
+        matching_ids=frozenset(),
     )
     assert [record.row_id for record in answer.items] == expected

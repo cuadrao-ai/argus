@@ -132,7 +132,7 @@ export function useBusinessSearch({
           const found = await activity(query, undefined, signal).catch(() => null);
           return [activitySearchGroup({ t, locale, openPanel }, found, (cursor) => activity(query, cursor))];
         }
-        return searchKindGroups({ t, locale, openPanel, filterList }, query, await source.search(query, signal));
+        return searchKindGroups({ t, locale, openPanel, filterList }, query, await source.search(query, signal, activeScope === "inbox" ? "bandeja" : undefined));
       },
     };
   }, [emailAvailable, canManage, filterList, actions.create, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, person, source, t]);

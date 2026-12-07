@@ -178,9 +178,9 @@ def find(
     Only ``kinds`` are found, and only the email deliveries ``sender`` sent
     when one is named.
 
-    Every branch is one index's question. A document whose record is also a
-    match is left out, because the record opens it. Each term is folded in a
-    subquery, so it is folded once for the statement and not once for a row.
+    Every branch is one index's question. A document is left out only if its
+    record also matches within the requested kinds, because the record opens it.
+    Each term is folded once for the statement in a subquery, not once per row.
     """
 
     groups: dict[IndexKind, Group] = {kind: Group(0, ()) for kind in KINDS}
@@ -203,7 +203,7 @@ def find(
             join {_INDEX} i on i.kind = h.kind and i.record_id = h.record_id
             where not (
                 i.kind = 'documents' and i.expense_id is not null and exists (
-                    select 1 from matched r
+                    select 1 from hits r
                     where r.record_id = i.expense_id and r.kind in ('expenses', 'ventas')
                 )
             )

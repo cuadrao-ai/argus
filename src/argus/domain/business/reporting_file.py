@@ -279,7 +279,12 @@ class _DgiiSelection:
 def _dgii_selection(
     source: ExportSource, request: ReportRequest | ReportRequestV2
 ) -> _DgiiSelection:
-    rows = matching_records(source.records, _dgii_request(request), source.observed_at)
+    rows = matching_records(
+        source.records,
+        _dgii_request(request),
+        source.observed_at,
+        matching_ids=frozenset(),
+    )
     lines = tuple(row for row in rows if row.fiscal_data == "complete")
     suppliers: dict[str, RncSupplier] = {}
     if _family(request) == "purchase":

@@ -94,7 +94,7 @@ def mixed_rows(approved_rows):
     ):
         projected[index] = projected[index].model_copy(update=changes)
     projected = tuple(
-        row.model_copy(update={"counterparty": row.counterparty or "selected"})
+        row.model_copy(update={"counterparty_key": row.counterparty or "selected"})
         for row in projected
     )
     return judge(records, projected, frozenset({exported.activity_id}))
@@ -106,14 +106,14 @@ def test_row_filter_and_count_agree_before_pagination(mixed_rows, ready):
         period=SEPTEMBER,
         currencies=("DOP",),
         record_families=("purchase",),
-        q="selected",
+        counterparties=("selected",),
         ready=ready,
     )
     answer = run(mixed_rows, filters)
     expected = [
         r
         for r in mixed_rows
-        if r.counterparty == "selected"
+        if r.counterparty_key == "selected"
         and r.currency == "DOP"
         and r.family == "purchase"
         and r.report_date.month == 9

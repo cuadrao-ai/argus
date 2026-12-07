@@ -158,14 +158,20 @@ def test_current_note_and_supporting_public_contract(client, actions):
         ).status_code
         == 415
     )
-    query = http.post(
-        "/business/reports/query", json={"schema_version": 2, "filters": {"q": "jose"}}
-    ).json()
+    query = http.post("/business/reports/query", json={"schema_version": 2})
+    assert query.status_code == 200, query.text
+    [record] = query.json()["items"]
     assert (
-        query["items"][0]["attachment_sources"][0]["receipt_id"]
+        record["attachment_sources"][0]["receipt_id"]
         == first.json()["result"]["receipt_id"]
     )
-    assert query["items"][0]["can_append_supporting"]
+    assert record["can_append_supporting"]
+
+    filename_match = http.post(
+        "/business/reports/query", json={"schema_version": 2, "filters": {"q": "jose"}}
+    )
+    assert filename_match.status_code == 200, filename_match.text
+    assert filename_match.json()["items"] == []
 
 
 def test_v2_layout_does_not_change_export_fingerprint(client, actions):
