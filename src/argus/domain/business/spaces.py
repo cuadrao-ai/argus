@@ -28,7 +28,7 @@ from argus.domain.business.locations import (
     bundled_locations,
     merge_workspace_details,
 )
-from argus.domain.business.space_name import given_name
+from argus.domain.business.space_name import business_name, given_name
 from argus.domain.business.workspace import (
     BusinessDetails,
     SaveWorkspace,
@@ -50,8 +50,6 @@ from argus.domain.profile_images.objects import (
     ProfileImageStorageUnavailable,
 )
 from argus.domain.request_reads import once
-
-MAX_NAME_LENGTH = 80
 
 
 @dataclass(frozen=True)
@@ -83,12 +81,34 @@ def write_business_name(
         " business_provided_details=coalesce(%s,business_provided_details),"
         " business_appearance=coalesce(%s,business_appearance) where id=%s",
         (
-            name,
+            business_name(name),
             None if details is None else Jsonb(details.model_dump()),
             None if appearance is None else Jsonb(appearance.model_dump(mode="json")),
             space_id,
         ),
     )
+
+
+def insert_business(
+    db: Connection, name: str, owner_id: str, country: str, *, legacy_default: bool
+) -> Space:
+    """The one insert of a Business, under the name rule."""
+
+    row = db.execute(
+        "insert into public.spaces"
+        " (kind,name,created_by,current_owner_id,country,currency,business_legacy_default)"
+        " values ('business',%s,%s,%s,%s,%s,%s)"
+        " returning id::text,name,created_by::text,country,currency",
+        (
+            business_name(name),
+            owner_id,
+            owner_id,
+            country,
+            business_country(country).currency,
+            legacy_default,
+        ),
+    ).fetchone()
+    return Space(*row)
 
 
 class SpaceStore(Protocol):
@@ -197,24 +217,15 @@ class PostgresSpaceStore:
             created = (
                 None
                 if started
-                else connection.execute(
-                    "insert into public.spaces (kind, name, created_by, current_owner_id, country, currency)"
-                    " values ('business', %s, %s, %s, %s, %s)"
-                    " returning id::text, name, created_by::text, country, currency",
-                    (
-                        name,
-                        person_id,
-                        person_id,
-                        country,
-                        business_country(country).currency,
-                    ),
-                ).fetchone()
+                else insert_business(
+                    connection, name, person_id, country, legacy_default=True
+                )
             )
             if created is not None:
                 # The owner's grant is born with the space, in the same transaction.
-                ensure_owner_grant(connection, created[0], person_id)
+                ensure_owner_grant(connection, created.id, person_id)
         if created is not None:
-            return Space(*created), True
+            return created, True
         existing = self.open_space(person_id)
         if existing is None:
             raise BusinessLifecycleError("business_record_not_found")
@@ -362,7 +373,7 @@ class InMemorySpaceStore:
                 return existing, False
             space = Space(
                 str(uuid.uuid4()),
-                name,
+                business_name(name),
                 person_id,
                 country=country,
                 currency=business_country(country).currency,
@@ -388,7 +399,7 @@ class InMemorySpaceStore:
                 raise WorkspaceError("business_default_required")
             space = Space(
                 str(uuid.uuid4()),
-                name,
+                business_name(name),
                 person_id,
                 country=country,
                 currency=business_country(country).currency,
@@ -530,7 +541,7 @@ class InMemorySpaceStore:
                 current = self._spaces.get(space_id)
             if current is None or (space_id is not None and current.id != space_id):
                 return None
-            space = replace(current, name=name)
+            space = replace(current, name=business_name(name))
             self._spaces[current.id] = space
             if space.name != current.name:
                 self._revisions[current.id] = self._revisions.get(current.id, 0) + 1

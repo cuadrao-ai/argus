@@ -578,7 +578,7 @@ def test_a_recorded_expense_without_an_ncf_needs_fiscal_data(actions):
         False,
     )
     assert (result.overview.ready_for_export, result.overview.export_lines) == (0, 0)
-    assert (result.overview.needs_fiscal_data, result.overview.exported) == (1, 0)
+    assert result.overview.needs_fiscal_data == 1
 
 
 def test_registros_judges_the_invoice_date_by_the_dominican_day(actions, monkeypatch):
@@ -657,11 +657,7 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
 
     def cards():
         overview = read_report(service.authority, context, ReportRequest()).overview
-        return (
-            overview.needs_fiscal_data,
-            overview.ready_for_export,
-            overview.exported,
-        )
+        return (overview.needs_fiscal_data, overview.ready_for_export)
 
     def matching(stage):
         answer = read_report(
@@ -672,37 +668,9 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
         assert all(row.stage == stage for row in answer.items), stage
         return [row.draft_id for row in answer.items]
 
-    assert cards() == (1, 1, 0)
+    assert cards() == (1, 1)
     assert matching("needs_fiscal_data") == [str(missing_ncf)]
     assert matching("ready_for_export") == [str(complete)]
-    assert matching("exported") == []
-
-    before_download = read_report(
-        service.authority, context, ReportRequest(filters={"fiscal_data": "complete"})
-    )
-    assert [row.draft_id for row in before_download.items] == [str(complete)]
-    with service.authority.pool.connection() as db:
-        db.execute(
-            "insert into public.business_dgii_export_lines(space_id,activity_id,form,period,actor_id)"
-            " values(%s,%s,'606','202609',%s)",
-            (
-                context.actor.space_id,
-                view.approval_result.activity_id,
-                context.actor.actor_id,
-            ),
-        )
-    assert cards() == (1, 0, 1)
-    assert matching("ready_for_export") == []
-    [exported] = read_report(
-        service.authority,
-        context,
-        ReportRequest(filters={"review_stages": ["exported"]}),
-    ).items
-    assert (exported.draft_id, exported.stage, exported.export_line) == (
-        str(complete),
-        "exported",
-        True,
-    )
 
     def fiscal_matches(choice):
         answer = read_report(
@@ -716,18 +684,6 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
     missing_answer, missing_ids = fiscal_matches("missing")
     assert missing_ids == {str(missing_ncf)}
     assert missing_answer.overview.needs_fiscal_data == missing_answer.matching_count == 1
-    current = service.dossier(context, complete)
-    changed = declared(service, context, complete, current.version, category=None)
-    assert changed.outcome == "applied"
-    assert fiscal_matches("complete")[1] == set()
-    missing_answer, missing_ids = fiscal_matches("missing")
-    assert missing_ids == {str(complete), str(missing_ncf)}
-    assert missing_answer.overview.needs_fiscal_data == 2
-    edited_exported = next(
-        row for row in missing_answer.items if row.draft_id == str(complete)
-    )
-    assert edited_exported.stage == "exported"
-    assert edited_exported.fiscal_data == "missing"
 
 
 def test_purchase_rows_carry_their_606_answers_and_a_sale_carries_none(actions, users):

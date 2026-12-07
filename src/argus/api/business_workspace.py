@@ -10,7 +10,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict
 
 from argus.api.business import BusinessPerson, chosen_scope, require_business_person
-from argus.api.business_schemas import BusinessSpaceInfo, SpaceName
+from argus.api.business_schemas import BusinessSpaceInfo
 from argus.api.business_spaces import space_payload
 from argus.api.business_workspace_images import (
     BusinessProfile,
@@ -24,6 +24,7 @@ from argus.domain.business.authority import ActionError
 from argus.domain.business.country import OfferedCountryCode
 from argus.domain.business.lifecycle import BusinessLifecycleError
 from argus.domain.business.memberships import MembershipError
+from argus.domain.business.space_name import BusinessName
 from argus.domain.business.workspace import (
     PHONE_REFUSAL_CODES,
     BusinessDetails,
@@ -104,7 +105,7 @@ DETAILS_REFUSED = {
 class CreateAdditionalBusiness(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: SpaceName
+    name: BusinessName
     country: OfferedCountryCode
 
 

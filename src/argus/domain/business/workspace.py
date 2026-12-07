@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import re
 from importlib.resources import files
-from typing import Annotated, get_args
+from typing import get_args
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from argus.domain.business.phone import PhoneRefusal, PhoneRefused, display_phone
+from argus.domain.business.space_name import BusinessName
 from argus.domain.business.workspace_images import Appearance, DefaultAppearance
 
 # The longest each detail may be. The app reads the same file.
@@ -115,12 +116,7 @@ class SaveWorkspace(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     expected_revision: int = Field(ge=0, strict=True)
-    name: (
-        Annotated[
-            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
-        ]
-        | None
-    ) = None
+    name: BusinessName | None = None
     details: BusinessDetailsInput | None = None
     appearance: Appearance | None = None
 

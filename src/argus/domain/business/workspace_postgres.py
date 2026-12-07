@@ -12,7 +12,6 @@ from psycopg_pool import ConnectionPool
 from argus.domain.business.access import ensure_owner_grant
 from argus.domain.business.authority import authorize
 from argus.domain.business.contracts.authority import TrustedActor
-from argus.domain.business.country import business_country
 from argus.domain.business.lifecycle import require_ownership_admission
 from argus.domain.business.locations import (
     LocationDirectory,
@@ -20,7 +19,7 @@ from argus.domain.business.locations import (
     merge_workspace_details,
 )
 from argus.domain.business.memberships import require_manager
-from argus.domain.business.spaces import write_business_name
+from argus.domain.business.spaces import insert_business, write_business_name
 from argus.domain.business.workspace import (
     BusinessDetails,
     SaveWorkspace,
@@ -134,13 +133,9 @@ def create_additional(
         ).fetchone()
         if default is None:
             raise WorkspaceError("business_default_required")
-        row = db.execute(
-            "insert into public.spaces"
-            " (kind,name,created_by,current_owner_id,country,currency,business_legacy_default)"
-            " values ('business',%s,%s,%s,%s,%s,false) returning id::text",
-            (name, actor_id, actor_id, country, business_country(country).currency),
-        ).fetchone()
-        space_id = row[0]
+        space_id = insert_business(
+            db, name, actor_id, country, legacy_default=False
+        ).id
         ensure_owner_grant(db, space_id, actor_id)
         _remember(db, actor_id, "create", key, payload, space_id)
         return space_id, True

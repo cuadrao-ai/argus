@@ -51,16 +51,16 @@ def approved_rows():
     )
 
 
-def judge(records, projected=None, exported=frozenset()):
+def judge(records, projected=None):
     verdicts = line_assessments(records, rnc="199990013", captured_on=CAPTURED)
-    return with_export_verdicts(projected or rows(records), verdicts, exported)
+    return with_export_verdicts(projected or rows(records), verdicts)
 
 
 @pytest.fixture
 def mixed_rows(approved_rows):
-    good, blocked, exported, several, *others = approved_rows
-    exported = replace(
-        exported, declaration=exported.declaration.model_copy(update={"category": None})
+    good, blocked, typeless, several, *others = approved_rows
+    typeless = replace(
+        typeless, declaration=typeless.declaration.model_copy(update={"category": None})
     )
     several = replace(
         supplier(several, None),
@@ -74,7 +74,7 @@ def mixed_rows(approved_rows):
         )
         for subject in others[:4]
     )
-    records = (good, blocked, exported, several, *outside, *others[4:])
+    records = (good, blocked, typeless, several, *outside, *others[4:])
     projected = list(rows(records))
     projected[1] = projected[1].model_copy(
         update={
@@ -97,7 +97,7 @@ def mixed_rows(approved_rows):
         row.model_copy(update={"counterparty_key": row.counterparty or "selected"})
         for row in projected
     )
-    return judge(records, projected, frozenset({exported.activity_id}))
+    return judge(records, projected)
 
 
 @pytest.mark.parametrize("ready", [None, True, False])
@@ -130,16 +130,16 @@ def test_row_filter_and_count_agree_before_pagination(mixed_rows, ready):
     }
     assert all(page.overview == answer.overview for page in pages)
     assert all(row.ready == (not row.missing) for row in expected)
-    blocked, exported, several = mixed_rows[1:4]
+    blocked, typeless, several = mixed_rows[1:4]
     assert (blocked.ready, blocked.missing, blocked.stage) == (
         False,
         ("detail_missing",),
         "needs_review",
     )
-    assert (exported.ready, exported.missing, exported.stage) == (
+    assert (typeless.ready, typeless.missing, typeless.stage) == (
         False,
         ("expense_type_missing",),
-        "exported",
+        "needs_fiscal_data",
     )
     assert several.missing == (
         "expense_type_missing",
@@ -306,7 +306,7 @@ def test_foreign_amount_mismatch_matches_dop_without_changing_export(
             row.model_copy(update={"currency": record.currency})
             for row, record in zip(rows(records), records, strict=True)
         )
-        judged = with_export_verdicts(projected, assessments, frozenset())
+        judged = with_export_verdicts(projected, assessments)
         dataset = source(
             *judged, approved={record.activity_id: record for record in records}
         )
@@ -396,7 +396,7 @@ def test_foreign_duplicates_match_dop_without_changing_export(approved_rows, fam
             for row, record in zip(rows(records), records, strict=True)
         )
         dataset = source(
-            *with_export_verdicts(projected, assessments, frozenset()),
+            *with_export_verdicts(projected, assessments),
             approved={record.activity_id: record for record in records},
         )
         files = tuple(
