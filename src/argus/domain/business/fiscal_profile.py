@@ -14,8 +14,8 @@ from argus.domain.business.authority import ActionContext, ActionError, Business
 from argus.domain.business.contracts.actions import Applied
 from argus.domain.business.contracts.dgii import TaxId
 from argus.domain.business.fiscal_identity import filer_tax_id
-from argus.domain.business.space_name import given_name
-from argus.domain.business.spaces import MAX_NAME_LENGTH, write_business_name
+from argus.domain.business.space_name import business_name, given_name
+from argus.domain.business.spaces import write_business_name
 from argus.domain.business.transactions import reading, transaction
 
 _CODES = (
@@ -72,10 +72,10 @@ class FiscalProfileChange(BaseModel):
     def business_name(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        cleaned = value.strip()
-        if not cleaned or len(cleaned) > MAX_NAME_LENGTH:
-            raise ValueError("business_name_invalid")
-        return cleaned
+        try:
+            return business_name(value)
+        except ValueError:
+            raise ValueError("business_name_invalid") from None
 
     @field_validator("previous_name")
     @classmethod

@@ -42,8 +42,7 @@ from argus.domain.business.roles import BusinessRole, Permission
 from argus.domain.business.search import SearchKind
 from argus.domain.business.search_index import IndexKind
 from argus.domain.business.sent_by import SentBy
-from argus.domain.business.space_name import GivenName
-from argus.domain.business.spaces import MAX_NAME_LENGTH
+from argus.domain.business.space_name import BusinessName, GivenName
 from argus.domain.financial_search import query_text
 from argus.domain.ingestion.receipt_review import ReceiptStatus
 from argus.domain.profile_images.appearance import AvatarTheme
@@ -53,12 +52,6 @@ ExpenseAccountType = Literal["cash", "checking", "savings", "credit_card"]
 
 class _Wire(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-SpaceName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_NAME_LENGTH),
-]
 
 
 class BusinessSpaceInfo(_Wire):
@@ -81,7 +74,7 @@ class BusinessNameTarget(_Wire):
 
 
 class SaveBusinessName(BusinessNameTarget):
-    name: SpaceName
+    name: BusinessName
 
 
 class GrantedSpaceInfo(_Wire):
@@ -113,13 +106,13 @@ class BusinessSpaces(_Wire):
 class StartBusinessSpace(_Wire):
     """No name starts the space with the default name in ``language``."""
 
-    name: SpaceName | None = None
+    name: BusinessName | None = None
     language: Language | None = None
     country: OfferedCountryCode | None = None
 
 
 class RenameBusinessSpace(_Wire):
-    name: SpaceName
+    name: BusinessName
 
 
 #: Names one wording of the Business consent screen; the web derives it from the copy.

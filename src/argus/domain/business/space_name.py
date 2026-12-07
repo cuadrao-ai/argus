@@ -4,7 +4,22 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, StringConstraints, TypeAdapter
+
+MAX_NAME_LENGTH = 80
+
+#: A Business name as every door takes it and every write stores it.
+BusinessName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_NAME_LENGTH),
+]
+_NAME = TypeAdapter(BusinessName)
+
+
+def business_name(value: str) -> str:
+    """``value`` trimmed, or a ``ValueError`` when it is blank or too long."""
+
+    return _NAME.validate_python(value)
 
 # Founder-approved October 8: the name a space starts with until renamed.
 DEFAULT_SPACE_NAMES = {"es": "Mi negocio", "en": "My business"}
