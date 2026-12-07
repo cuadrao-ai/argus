@@ -58,13 +58,9 @@ def project(
                 + (" for update of c,d" if acknowledge_id else ""),
                 (person, business, context.scope.person_id, ids),
             )
-            from argus.api.business_drafts import draft_overlay, linked_drafts
+            from argus.api.business_drafts import overlaid
 
-            drafts = linked_drafts(tx, [view["id"] for view in views], intake)
-            views = [
-                draft_overlay(view, drafts.get(view["id"], []))
-                for view in views
-            ]
+            views, drafts = overlaid(tx, views, intake)
             states = {str(row["connection_id"]): row for row in rows}
             baseline = tx.rows(
                 "select established_at from public.business_receipt_activity_baseline where singleton=true"
