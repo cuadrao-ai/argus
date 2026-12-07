@@ -192,6 +192,14 @@ test("grouped search does not ask for original typed notes", async ({ page }) =>
   expect(state.captureQueries.filter(Boolean)).toEqual([]);
   await expect(results).not.toContainText("private-internal-payload");
   await screenshot(page, "grouped-search-without-typed-notes");
+  const filter = results.locator("[data-group-filter]").first();
+  const place = await filter.textContent();
+  const view = place?.includes("Registros") ? "transactions" : "inbox";
+  await filter.click();
+  await expect(page.getByTestId("workspace-search-panel")).toHaveCount(0);
+  await expect(page.getByTestId("scoped-search-open")).toContainText("comedor");
+  // The closing overlay's deferred back must not undo the selected list URL.
+  await expect(page).toHaveURL(new RegExp(`[?&]view=${view}(?:&|$)`));
 });
 
 

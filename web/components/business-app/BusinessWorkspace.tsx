@@ -34,6 +34,7 @@ import {
   type ReceiptActivityCounts,
 } from "@/lib/business-api";
 import { businessSelectionRevision, closedGrantToShow, enteredIn, getChosenGrant, setChosenGrant, soleClientGrantId, subscribeChosenGrant } from "@/lib/business-grant";
+import { consumeOverlayEntriesForNavigation } from "@/lib/overlay-history";
 import { classifyFailure, referenceCode, subscribeBusinessReadRefusal, runQuietRetries } from "@/lib/failure-screen";
 import { normalizeEnabledLanguage } from "@/lib/language-features";
 import { BUSINESSES, createReadCache } from "@/lib/read-cache";
@@ -280,7 +281,7 @@ function onBandeja(panel: BusinessPanelState): boolean | undefined {
   return recordList(panel) === "inbox";
 }
 
-function writePanelToUrl(panel: BusinessPanelState) {
+function writePanelToUrl(panel: BusinessPanelState, fromSearch = false) {
   try {
     const url = new URL(window.location.href);
     url.searchParams.delete("conversation");
@@ -301,6 +302,7 @@ function writePanelToUrl(panel: BusinessPanelState) {
     else if (panel.kind !== "overview") url.searchParams.set("view", panel.kind);
     const next = `${url.pathname}${url.search}`;
     if (next !== `${window.location.pathname}${window.location.search}`) {
+      if (fromSearch) consumeOverlayEntriesForNavigation();
       window.history.replaceState(null, "", next);
     }
   } catch {
@@ -714,10 +716,11 @@ function BusinessWorkspaceContent({
   const panelNow = useCallback(() => panelOnScreen.current, []);
 
   const openPanel = useCallback(
-    (next: BusinessPanelState, filterQuery?: string) => {
+    (next: BusinessPanelState, search?: { query?: string }) => {
       const go = () => {
         clearPendingListSearch();
-        if (filterQuery !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, filterQuery);
+        if (search?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, search.query);
+        if (search) writePanelToUrl(next, true);
         clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : undefined);
         setPanel(next);
         bridge?.showWorkspace();
@@ -802,11 +805,12 @@ function BusinessWorkspaceContent({
   // Actividad has no query to lend, so its scope has nothing to filter the screen by.
   const scopedList = useScopedList(screen);
   const listScope = useMemo(() => (scopedList ? { list: scopedList, apply: SEARCHABLE_LISTS[scopedList].ownQuery === false ? undefined : (query: string) => applyListSearch(scopedList, query) } : null), [scopedList]);
-  const filterSearchList = useCallback((list: SearchResultList, query: string) => openPanel({ kind: list }, query), [openPanel]);
+  const openSearchResult = useCallback((target: BusinessPanelState) => openPanel(target, {}), [openPanel]);
+  const filterSearchList = useCallback((list: SearchResultList, query: string) => openPanel({ kind: list }, { query }), [openPanel]);
   const businessSearch = useBusinessSearch({
     source,
     filterList: filterSearchList,
-    openPanel,
+    openPanel: openSearchResult,
     actions,
     canAdd: canAddRecords(chosen),
     scope: chosen?.space_id ?? "own",
