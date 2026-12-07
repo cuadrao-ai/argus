@@ -18404,7 +18404,10 @@ components:
       type: object
       required:
       - groups
-      description: 'Each kind with a match, in a fixed order: its total and first rows.'
+      description: >-
+        Each kind with a match, in a fixed order: its total and first rows.
+        Only kinds returned by a list's match read offer that list's group filter.
+        Sender rules are searchable in Bandeja but are not Bandeja rows.
     BusinessSetup:
       properties:
         steps:

@@ -1,5 +1,5 @@
 import type { BusinessAccount, BusinessExpense, ReceiptSummary } from "@/lib/business-api";
-import type { BusinessSearchKind, BusinessSearchRecent, BusinessSearchResult, BusinessSearchRow } from "@/lib/business-search-api";
+import { INDEXED_LIST_KINDS, type BusinessSearchKind, type BusinessSearchRecent, type BusinessSearchResult, type BusinessSearchRow } from "@/lib/business-search-api";
 import type { BusinessDataSource } from "./business-data";
 
 const PAGE = 5;
@@ -49,38 +49,57 @@ type Env = Readonly<{
   injected: () => Error | null;
 }>;
 
-type Search = Pick<BusinessDataSource, "search" | "searchRecents" | "addSearchRecent" | "removeSearchRecent" | "clearSearchRecents">;
+type Search = Pick<BusinessDataSource, "search" | "searchListMatches" | "searchRecents" | "addSearchRecent" | "removeSearchRecent" | "clearSearchRecents">;
 const emptyRow = { title: null, label: null, media_type: null, amount: null, currency: null, date: null, received_at: null, dgii_606: null, note_snippet: null, receipt_id: null, draft_id: null, expense_id: null };
 
 export function createFixtureSearch(env: Env): Search {
   let recents: BusinessSearchRecent[] = [];
   let counter = 0;
-  return {
-    search: async (query, signal): Promise<BusinessSearchResult> => {
-      await env.delay();
-      signal?.throwIfAborted();
-      const failure = env.injected();
-      if (failure) throw failure;
-      const group = (kind: BusinessSearchKind, all: Array<Partial<BusinessSearchRow> & { id: string }>) => ({
-        kind, total: all.length, rows: all.slice(0, PAGE).map((row) => ({ ...emptyRow, ...row, kind })),
-      });
-      const matching = (text: readonly unknown[]) => env.matches(query.trim(), text.join(" "));
-      const receiptsById = new Map(env.receipts().map((receipt) => [receipt.id, receipt]));
-      const expenseRows = (items: readonly BusinessExpense[]) => items.filter((row) => matching([row.merchant, row.category_id, row.amount])).map((row) => ({
-        id: row.id, title: row.merchant, amount: row.amount, currency: row.currency, date: row.occurred_on, receipt_id: row.receipt_id, draft_id: row.draft_id, media_type: row.receipt_id ? receiptsById.get(row.receipt_id)?.media_type ?? null : null,
+  async function matchingRows(query: string, signal?: AbortSignal): Promise<Record<BusinessSearchKind, BusinessSearchRow[]>> {
+    await env.delay();
+    signal?.throwIfAborted();
+    const failure = env.injected();
+    if (failure) throw failure;
+    const row = (kind: BusinessSearchKind, fields: Partial<BusinessSearchRow> & { id: string }): BusinessSearchRow => ({ ...emptyRow, ...fields, kind });
+    const matching = (text: readonly unknown[]) => env.matches(query.trim(), text.join(" "));
+    const receiptsById = new Map(env.receipts().map((receipt) => [receipt.id, receipt]));
+    const recordRows = (kind: "expenses" | "ventas", items: readonly BusinessExpense[]) => items
+      .filter((item) => matching([item.merchant, item.category_id, item.amount]))
+      .map((item) => row(kind, {
+        id: item.id, title: item.merchant, amount: item.amount, currency: item.currency, date: item.occurred_on,
+        receipt_id: item.receipt_id, draft_id: item.draft_id, media_type: item.receipt_id ? receiptsById.get(item.receipt_id)?.media_type ?? null : null,
       }));
-      const expenses = expenseRows(env.expenses());
-      const listed = new Set(expenses.map((row) => row.id));
-      return { groups: [
-        group("expenses", expenses),
-        group("ventas", expenseRows(SAMPLE_VENTAS)),
-        group("documents", env.receipts().filter((row) => !listed.has(row.expense_id ?? "") && matching([row.title, row.filename, row.amount])).map((row) => ({
-          id: row.id, title: row.title, media_type: row.media_type, label: row.bandeja_group?.label, amount: row.amount, date: row.occurred_on, currency: row.currency, received_at: row.received_at,
-        }))),
-        group("accounts", env.accounts().filter((row) => matching([row.nickname, row.currency])).map((row) => ({ id: row.id, title: row.nickname }))),
-        group("email_deliveries", env.emails().filter((row) => matching([row.subject, row.sender])).map((row) => ({ id: row.id, title: row.subject, received_at: row.received_at }))),
-        group("email_senders", SAMPLE_SENDERS.filter((row) => matching([row.value])).map((row) => ({ id: row.id, title: row.value }))),
-      ].filter((group) => group.total > 0) };
+    return {
+      expenses: recordRows("expenses", env.expenses()),
+      ventas: recordRows("ventas", SAMPLE_VENTAS),
+      documents: env.receipts().filter((item) => matching([item.title, item.filename, item.amount])).map((item) => row("documents", {
+        id: item.id, title: item.title, media_type: item.media_type, label: item.bandeja_group?.label, amount: item.amount, date: item.occurred_on,
+        currency: item.currency, received_at: item.received_at, expense_id: item.expense_id ?? null,
+      })),
+      accounts: env.accounts().filter((item) => matching([item.nickname, item.currency])).map((item) => row("accounts", { id: item.id, title: item.nickname })),
+      email_deliveries: env.emails().filter((item) => matching([item.subject, item.sender])).map((item) => row("email_deliveries", {
+        id: item.id, title: item.subject, received_at: item.received_at,
+      })),
+      email_senders: SAMPLE_SENDERS.filter((item) => matching([item.value])).map((item) => row("email_senders", { id: item.id, title: item.value })),
+    };
+  }
+
+  return {
+    search: async (query, signal, scope): Promise<BusinessSearchResult> => {
+      const matching = await matchingRows(query, signal);
+      if (scope !== "bandeja") {
+        const listed = new Set([...matching.expenses, ...matching.ventas].map(({ id }) => id));
+        matching.documents = matching.documents.filter(({ expense_id }) => !listed.has(expense_id ?? ""));
+      }
+      const kinds = scope === "bandeja" ? [...INDEXED_LIST_KINDS.bandeja, "email_senders"] as const : Object.keys(matching) as BusinessSearchKind[];
+      return { groups: kinds.flatMap((kind) => {
+        const all = matching[kind];
+        return all.length ? [{ kind, total: all.length, rows: all.slice(0, PAGE) }] : [];
+      }) };
+    },
+    searchListMatches: async (list, query, signal) => {
+      const matching = await matchingRows(query, signal);
+      return Object.fromEntries(INDEXED_LIST_KINDS[list].map((kind) => [kind, matching[kind].map(({ id }) => id)]));
     },
     searchRecents: async () => {
       await env.delay();

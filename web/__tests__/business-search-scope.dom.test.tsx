@@ -294,8 +294,25 @@ test("a superseded query is aborted; a late response cannot overwrite the new ro
   } finally { await view.unmount(); }
 });
 
+test("a sender-only search has no group filter and stays visible in scoped Bandeja", async () => {
+  const result: BusinessSearchResult = { groups: [{
+    kind: "email_senders", total: 1, rows: [searchRow("email_senders", "sender", { title: "proveedor@example.test" })],
+  }] };
+  for (const scope of [null, "inbox"] as const) {
+    const view = await mount(scope, async () => result);
+    try {
+      await type("proveedor");
+      await wait(350);
+      const group = document.querySelector('[data-workspace-group="email_senders"]');
+      assert.equal(group?.textContent?.includes("proveedor@example.test"), true);
+      assert.equal(group?.querySelector("[data-group-filter]") === null, true);
+      assert.deepEqual(view.serverScopes, [scope ? "bandeja" : undefined]);
+    } finally { await view.unmount(); }
+  }
+});
+
 test("unscoped group filters are last and close search when they apply to the destination list", async () => {
-  const filters = { documents: "inbox", email_deliveries: "inbox", email_senders: "inbox", expenses: "transactions", ventas: "transactions" } as const;
+  const filters = { documents: "inbox", email_deliveries: "inbox", expenses: "transactions", ventas: "transactions" } as const;
   const kinds = [...Object.keys(filters) as (keyof typeof filters)[], "accounts" as const];
   const result: BusinessSearchResult = { groups: kinds.map((kind) => ({ kind, total: 1, rows: [searchRow(kind, kind, { title: "Brisa" })] })) };
   const view = await mount(null, async () => result);

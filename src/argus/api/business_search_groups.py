@@ -8,7 +8,7 @@ number of reads never grows with the number of matches.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from argus.api.business import BusinessContext
 from argus.api.business_drafts import answers_606, linked_records, search_receipt_facts
@@ -19,7 +19,7 @@ from argus.api.email_intake import (
 )
 from argus.domain.business import search_index
 from argus.domain.business.search import parse
-from argus.domain.business.search_index import KINDS, Group, Hit, IndexKind
+from argus.domain.business.search_index import KINDS, Group, Hit, IndexedList, IndexKind
 from argus.domain.business.transactions import GrantImportStore, reading
 from argus.domain.recording.currency import format_minor_units
 
@@ -46,11 +46,9 @@ def _visible(context: BusinessContext) -> tuple[list[IndexKind], str | None]:
 
 
 def list_matches(
-    context: BusinessContext, q: str, *, place: Literal["bandeja", "registros"]
+    context: BusinessContext, q: str, *, place: IndexedList
 ) -> dict[IndexKind, list[str]]:
-    kinds = (
-        search_index.BANDEJA_KINDS if place == "bandeja" else search_index.REGISTROS_KINDS
-    )
+    kinds = search_index.LIST_KINDS[place]
     visible, sender = _visible(context) if place == "bandeja" else (kinds, None)
     store = context.service.imports.store
     matches: dict[IndexKind, list[str]] = {kind: [] for kind in kinds}

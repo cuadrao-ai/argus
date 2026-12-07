@@ -1,3 +1,4 @@
+import indexedListKinds from "@cuadrao/shared/business-search-lists.json";
 import { apiFetch } from "./argus-api-transport";
 import type { BandejaLabel } from "./business-api";
 import type { Purchase606 } from "./business-reports-api";
@@ -32,7 +33,9 @@ export function searchBusiness(q: string, signal?: AbortSignal, scope?: "bandeja
   return apiFetch(`/business/search?${params}`, { businessRead: "collection", signal });
 }
 
-export type IndexedList = "bandeja" | "registros";
+export type IndexedList = keyof typeof indexedListKinds;
+// JSON imports widen arrays to string[]; the shared catalog contains index kinds.
+export const INDEXED_LIST_KINDS = indexedListKinds as Readonly<Record<IndexedList, readonly BusinessSearchKind[]>>;
 
 export function searchListMatches(list: IndexedList, q: string, signal?: AbortSignal): Promise<Partial<Record<BusinessSearchKind, string[]>>> {
   return apiFetch(`/business/search/matches?${new URLSearchParams({ q, list })}`, { businessRead: "collection", signal });

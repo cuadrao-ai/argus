@@ -12,10 +12,12 @@ the statement folds them the same way.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from importlib.resources import files
 from typing import Literal, get_args
 from uuid import UUID
 
@@ -86,8 +88,15 @@ def _minor_amounts(query: SearchQuery) -> list[tuple[int, list[str]]]:
     return found
 
 
-BANDEJA_KINDS: tuple[IndexKind, ...] = ("documents", "email_deliveries")
-REGISTROS_KINDS: tuple[IndexKind, ...] = ("expenses", "ventas")
+IndexedList = Literal["bandeja", "registros"]
+_list_kinds: dict[IndexedList, list[IndexKind]] = json.loads(
+    files("cuadrao_shared").joinpath("business_search_lists.json").read_text("utf-8")
+)
+LIST_KINDS: dict[IndexedList, tuple[IndexKind, ...]] = {
+    place: tuple(kinds) for place, kinds in _list_kinds.items()
+}
+BANDEJA_KINDS = LIST_KINDS["bandeja"]
+REGISTROS_KINDS = LIST_KINDS["registros"]
 
 
 def _matches(

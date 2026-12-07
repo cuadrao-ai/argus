@@ -11360,7 +11360,9 @@ accept path recorded.
     because the record opens it. Optional `scope=bandeja` restricts grouped search
     to documents, email deliveries and sender rules; it keeps matching accepted
     documents because their records are outside that scope.
-    The web names each group and badge (`documents` is «Documentos»).
+    The web names each group and badge (`documents` is «Documentos»). A group
+    offers a list filter only if that list's match read returns IDs of its kind.
+    Sender rules stay in scoped Bandeja search without a group filter.
   - Email deliveries are found only while email receiving is on, and only those
     the member may read (a member who manages reads all of them; anyone else
     reads only the mail sent from their own account address). Sender rules are

@@ -1,7 +1,7 @@
 import { AtSign, Banknote, FileMinus, FileText, HandCoins, ImageIcon, Landmark, Mail } from "lucide-react";
 import type { TFunction } from "i18next";
 import type { WorkspaceSearchGroup, WorkspaceSearchHit } from "@/components/chat/ChatWorkspace";
-import type { BusinessSearchKind, BusinessSearchResult, BusinessSearchRow } from "@/lib/business-search-api";
+import { INDEXED_LIST_KINDS, type BusinessSearchKind, type BusinessSearchResult, type BusinessSearchRow, type IndexedList } from "@/lib/business-search-api";
 import type { BusinessPanelState } from "./BusinessWorkspace";
 import { expensePanel } from "./business-expense-target";
 import { formatDay, formatMoney } from "./business-format";
@@ -28,7 +28,8 @@ const labels: Record<BusinessSearchKind, readonly [string, string]> = {
   email_deliveries: ["business.search.emails", "business.dossier.email"],
   email_senders: ["business.search.senders", "business.search.badge_sender"],
 };
-const lists = ["inbox", "transactions"] as const;
+const destination: Record<IndexedList, SearchResultList> = { bandeja: "inbox", registros: "transactions" };
+const indexedLists = Object.keys(destination) as IndexedList[];
 
 function target(row: BusinessSearchRow): BusinessPanelState | null {
   switch (row.kind) {
@@ -67,7 +68,8 @@ function hit({ t, locale, openPanel }: Context, row: BusinessSearchRow): Workspa
 
 export function searchKindGroups(ctx: Context, query: string, found: BusinessSearchResult): WorkspaceSearchGroup[] {
   return found.groups.map((group) => {
-    const list = lists.find((list) => SEARCHABLE_LISTS[list].groups.includes(group.kind));
+    const indexedList = indexedLists.find((list) => INDEXED_LIST_KINDS[list].includes(group.kind));
+    const list = indexedList ? destination[indexedList] : undefined;
     return {
       id: group.kind, label: ctx.t(labels[group.kind][0]), total: group.total,
       hits: group.rows.map((row) => hit(ctx, row)),

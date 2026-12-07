@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import { INDEXED_LIST_KINDS } from "@/lib/business-search-api";
 import { getChosenGrant } from "@/lib/business-grant";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
 import type { RecordKind } from "../transacciones/transacciones-model";
@@ -21,8 +22,8 @@ export type SearchableList = "inbox" | "transactions" | "invoices" | "customers"
  * has no query of its own (`ownQuery: false`): its screen alone scopes the search, to the rows the server finds.
  */
 export const SEARCHABLE_LISTS: Readonly<Record<SearchableList, { screen: string; place: string; groups: readonly string[]; actions: readonly string[]; ownQuery?: false }>> = {
-  inbox: { screen: "inbox", place: "business.nav.inbox", groups: ["documents", "email_deliveries", "email_senders"], actions: ["add", "copy_forward"] },
-  transactions: { screen: "transactions", place: "business.nav.transactions", groups: ["expenses", "ventas"], actions: ["add", "export"] },
+  inbox: { screen: "inbox", place: "business.nav.inbox", groups: [...INDEXED_LIST_KINDS.bandeja, "email_senders"], actions: ["add", "copy_forward"] },
+  transactions: { screen: "transactions", place: "business.nav.transactions", groups: INDEXED_LIST_KINDS.registros, actions: ["add", "export"] },
   invoices: { screen: "invoicing", place: "business.invoicing_preview.invoices_tab", groups: [], actions: [] },
   customers: { screen: "invoicing", place: "business.invoicing_preview.customers_tab", groups: [], actions: [] },
   schedules: { screen: "invoicing", place: "business.invoicing_preview.schedules_tab", groups: [], actions: [] },

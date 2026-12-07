@@ -115,3 +115,28 @@ def test_bandeja_matches_the_group_total_for_email_sender(
         delivery["id"] for delivery in response.json()["items"] if delivery["standing"]
     } == ids
     assert len(ids) == group.total == 1
+
+
+@pytest.mark.parametrize("scope", [None, "bandeja"])
+def test_sender_rule_stays_in_search_without_a_bandeja_list_match(
+    web,  # noqa: ANN001, F811
+    monkeypatch: pytest.MonkeyPatch,
+    scope: str | None,
+) -> None:
+    _email_runtime(web, monkeypatch, _message(1))
+    query = "proveedor@example.test"
+    params = {"q": query}
+    if scope:
+        params["scope"] = scope
+    answer = web.client.get(
+        f"{API}/business/search", params=params, headers=web.alice.headers
+    )
+    assert answer.status_code == 200, answer.text
+    assert [group["kind"] for group in answer.json()["groups"]] == ["email_senders"]
+    matches = web.client.get(
+        f"{API}/business/search/matches",
+        params={"q": query, "list": "bandeja"},
+        headers=web.alice.headers,
+    )
+    assert matches.status_code == 200, matches.text
+    assert matches.json() == {"documents": [], "email_deliveries": []}

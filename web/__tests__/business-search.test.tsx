@@ -99,3 +99,15 @@ test("the stored media type draws the PDF and image icons, and a missing file ke
   expect(icons).toEqual(["file-text", "image", "file-minus", "banknote"]);
   expect(groups[1].hits[0].preview === undefined).toBe(true);
 });
+
+test("the fixture lists uncapped IDs for the same sale matches shown in the palette", async () => {
+  const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+  const source = createFixtureBusinessDataSource();
+  const { groups } = await source.search("cliente");
+  const sales = groups.find(({ kind }) => kind === "ventas");
+  const matches = await source.searchListMatches?.("registros", "cliente");
+  expect(sales?.rows.length).toBe(5);
+  expect(matches?.ventas?.length).toBe(sales?.total);
+  expect(matches?.ventas?.slice(0, 5)).toEqual(sales?.rows.map(({ id }) => id));
+  expect(await source.searchListMatches?.("bandeja", "boletin")).toEqual({ documents: [], email_deliveries: ["email-boletin"] });
+});
