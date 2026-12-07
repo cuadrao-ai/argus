@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from argus.api.business import BusinessContext
-from argus.api.business_drafts import answers_606, linked_records, receipt_views
+from argus.api.business_drafts import answers_606, linked_records, search_receipt_facts
 from argus.api.email_intake import (
     email_history,
     email_receiving_available,
@@ -126,26 +126,11 @@ def search_groups(context: BusinessContext, q: str) -> dict[str, Any]:
     titles |= {activity: link.get("merchant") for activity, link in linked.items()}
     titles |= _unnamed_records(context, [id_ for id_ in records if id_ not in linked])
     documents = found["documents"].rows
-    document_ids = {hit.record_id for hit in documents}
-    receipt_ids = document_ids | {
-        hit.receipt_id for kind in RECORDS for hit in found[kind].rows if hit.receipt_id
-    }
-    receipts = (
-        context.service.receipts(context.scope, sorted(receipt_ids))
-        if receipt_ids
-        else []
+    views, media_types = search_receipt_facts(
+        context,
+        {hit.record_id for hit in documents},
+        {hit.receipt_id for kind in RECORDS for hit in found[kind].rows if hit.receipt_id},
     )
-    media_types = {
-        receipt.id: receipt.draft.media_type
-        for receipt in receipts
-        if receipt.draft.source_available
-    }
-    views = {
-        view["id"]: view
-        for view in receipt_views(
-            context, [receipt for receipt in receipts if receipt.id in document_ids]
-        )
-    }
     titles |= {document_id: view.get("title") for document_id, view in views.items()}
     answers = answers_606(
         context, [*records, *(hit.expense_id for hit in documents if hit.expense_id)]
