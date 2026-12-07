@@ -7,7 +7,7 @@
   ],
   "database": "postgres",
   "candidate_sha": "beaf9cb92cd97ffe9d9a43b9eed473c9055695d2",
-  "versions_sha256": "556d39197c419b08846787fbfa3472ed76b7427ccb1dd6b1185a38277b19f12c",
+  "versions_sha256": "3ef83af82297da0d8484bb57223c74bb211fbfb7752f5ec56924c817be380be1",
   "issued_at": "2026-12-07T17:09:19Z",
   "expires_at": "2026-12-08T17:09:19Z",
   "approved_by": "Lucas",
