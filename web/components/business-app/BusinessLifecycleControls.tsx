@@ -45,12 +45,12 @@ export default function BusinessLifecycleControls({ spaceId }: { spaceId?: strin
     {open.map(business => <div key={business.space_id}>
       {!spaceId ? <p className="break-words pb-3 text-[15px] font-medium">{formatBusinessName(business.name, t("business.overview.title", "My business"))}</p> : null}
       {/* A Business with another owner has nobody to hand it to: the server says so. */}
-      {business.has_other_owner ? null : <div className={blockClass} data-testid="business-transfer-block">
+      {business.has_other_owner ? null : <div className={blockClass} data-testid="business-transfer-block" data-setting-row="transfer">
         <h3 className={blockTitle}>{copy.transfer}</h3>
         <p className={blockHelp}>{t("business.lifecycle.transfer.help")}</p>
         <a className={`${secondaryButtonClass} mt-4`} href={businessLifecycleHref(business.space_id, "transfer")}>{copy.transfer}</a>
       </div>}
-      <div className={blockClass} data-testid="business-close-block">
+      <div className={blockClass} data-testid="business-close-block" data-setting-row="close">
         <h3 className={blockTitle}>{copy.close}</h3>
         <p className={blockHelp}>{t("business.lifecycle.close.warning")}</p>
         <a className={`${dangerButtonClass} mt-4`} href={businessLifecycleHref(business.space_id, "close")}>{copy.close}</a>

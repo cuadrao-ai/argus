@@ -1,5 +1,6 @@
 "use client";
 
+import { BUSINESS_SETTING_ROWS } from "@/components/business-app/business-settings-navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Trash2, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -185,7 +186,7 @@ function BusinessAccessLive({flashInvite}:{flashInvite?:number}){
     </li>;
   };
   return <section data-testid="business-access-preview" aria-label={t("business.settings.tab_equipo")}>
-    <div className="flex min-h-11 flex-wrap items-center justify-end gap-3">{canInvite?<button ref={inviteButton} type="button" data-testid="business-access-invite" className={`${secondaryButtonClass} ${inviteWashed?inviteWash:""}`} disabled={busy||refused} onBlur={()=>setInviteWashed(false)} onClick={()=>setInviting(true)}><UserPlus className="h-4 w-4"/>{t("workspace_setup_preview.batch_title")}</button>:null}</div>
+    <div className="flex min-h-11 flex-wrap items-center justify-end gap-3">{canInvite?<button ref={inviteButton} type="button" data-testid="business-access-invite" data-setting-row="invite" className={`${secondaryButtonClass} ${inviteWashed?inviteWash:""}`} disabled={busy||refused} onBlur={()=>setInviteWashed(false)} onClick={()=>setInviting(true)}><UserPlus className="h-4 w-4"/>{t(BUSINESS_SETTING_ROWS.invite.label)}</button>:null}</div>
     <ul className="mt-[13px]">{access.grants.map(person=>personRow({...person,role:person.business_role,pending:false}))}</ul>
     {access.invites.length?<PendingGroup count={access.invites.length}>{access.invites.map(person=>personRow({...person,role:person.requested_role,pending:true,expired:person.state==="expired"}))}</PendingGroup>:null}
     {failed?<div role="alert" className="mt-4 text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t(actionError??"business_access.error")}</p>{reference?<ReferenceCode reference={reference}/>:null}</div>:null}
@@ -245,7 +246,7 @@ function BusinessAccessSketch() {
   }
   return <section data-testid="business-access-preview" aria-label={t("business.settings.tab_equipo")}>
     <div className="flex min-h-11 flex-wrap items-center justify-end gap-3">
-      <button type="button" className={secondaryButtonClass} disabled={!actor} onClick={() => setInviting(true)}><UserPlus className="h-4 w-4" aria-hidden="true" />{t("workspace_setup_preview.batch_title")}</button>
+      <button type="button" className={secondaryButtonClass} disabled={!actor} onClick={() => setInviting(true)}><UserPlus className="h-4 w-4" aria-hidden="true" />{t(BUSINESS_SETTING_ROWS.invite.label)}</button>
     </div>
     <ul className="mt-[13px]">{snapshot.members.map(personRow)}</ul>
     {snapshot.pending.length ? <PendingGroup count={snapshot.pending.length}>{snapshot.pending.map(personRow)}</PendingGroup> : null}

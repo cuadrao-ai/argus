@@ -75,6 +75,7 @@ import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
 import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } from "./useReceiptInboxRefresh";
 import { useBusinessSearch } from "./useBusinessSearch";
+import { canSeeBusinessOwnership, type BusinessSetting, type BusinessTab } from "./business-settings-navigation";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
 import { countChanges, NO_CHANGES, WorkspaceChangesContext, type WorkspaceChange } from "./workspace-changes";
@@ -106,7 +107,7 @@ export type BusinessPanelState =
   | { kind: "expense"; expenseId: string; detailsCard?: DossierDetailsCard }
   // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Acceso.
   // `focus` names the row a guide step or another screen sends the person to; it is never in the address.
-  | { kind: "business"; tab?: BusinessTab; focus?: BusinessFocus }
+  | { kind: "business"; tab?: BusinessTab; focus?: BusinessFocus; setting?: BusinessSetting }
   // `list` is the screen behind the dossier and the screen it closes to. `dossierTab` is the tab the person tapped while the record resolved from its own id.
   | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
   | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
@@ -114,7 +115,7 @@ export type BusinessPanelState =
   | { kind: "email"; emailId: string };
 
 export type RecordList = "inbox" | "transactions";
-export type BusinessTab = "datos" | "correo" | "equipo" | "propiedad";
+export type { BusinessTab } from "./business-settings-navigation";
 export type BusinessFocus = "rnc" | "reading" | "invite";
 const BUSINESS_TABS = new Set<string>(["datos", "correo", "equipo", "propiedad"]);
 
@@ -814,6 +815,9 @@ function BusinessWorkspaceContent({
     adaptive: true,
     emailAvailable: receivingChannels.email.available,
     canManage: canManageBusiness(chosen),
+    canOwn: canSeeBusinessOwnership(chosen, source.mode),
+    country: records.workspace?.country,
+    settingsRevision: revision,
   });
 
   const keyboardShortcuts = useBusinessKeyboardShortcuts({ openPanel, actions, chosen });

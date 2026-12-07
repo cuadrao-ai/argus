@@ -5,7 +5,7 @@ import { act } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { GrantedSpace, ReceiptReading } from "@/lib/business-api";
 import type { BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
-import type { ChatShellBridge } from "@/components/chat/ChatWorkspace";
+import type { ChatShellBridge, WorkspaceSearch } from "@/components/chat/ChatWorkspace";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
 
 // The Negocio page on the real workspace provider over the sample data: the
@@ -54,9 +54,11 @@ async function mount(query: string, space: GrantedSpace, overrides: Partial<Busi
   let chosenReady = false;
   let selected:GrantedSpace|null=null;
   let reload=()=>{};
+  let workspaceSearch: WorkspaceSearch | undefined;
   let openPanel:(next:BusinessPanelState)=>void=()=>{};
   function Shell() {
     const workspace = useChatWorkspace();
+    workspaceSearch = workspace?.search;
     const context = useBusiness();
     panel = context.panel;
     chosenReady = context.chosen?.grant_id === space.grant_id;
@@ -93,7 +95,7 @@ async function mount(query: string, space: GrantedSpace, overrides: Partial<Busi
   };
   await settle(() => chosenReady && host.querySelector('[data-testid="business-settings"]') !== null);
   const click = (element: Element) => act(async () => { (element as HTMLElement).click(); });
-  return { host, settle, tabs, chosenTab, choose, click, open: (next: BusinessPanelState) => act(async () => openPanel(next)), panel: () => panel,chosen:()=>selected,reload:()=>act(async()=>reload()), close: () => act(async () => root.unmount()) };
+  return { host, settle, tabs, chosenTab, choose, click, workspaceSearch: () => workspaceSearch!, open: (next: BusinessPanelState) => act(async () => openPanel(next)), panel: () => panel,chosen:()=>selected,reload:()=>act(async()=>reload()), close: () => act(async () => root.unmount()) };
 }
 
 const params = () => new URLSearchParams(window.location.search);
@@ -584,5 +586,47 @@ describe("Negocio is never slower than its facts need", () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
       assert.equal(workspaceReads, before, "no workspace read shows an address, so none is asked again");
     });
+  });
+});
+
+describe("search jumps to the Negocio row without opening its editor", () => {
+  for (const [query, title, tab, selector] of [
+    ["rnc", "RNC", "Perfil", '[data-testid="business-tax-id-edit"]'],
+    ["automáticamente", "Leer mis documentos automáticamente", "Recepción", '[data-testid="receipt-reading-switch"]'],
+    ["colaboradores", "Invita a colaboradores", "Acceso", '[data-testid="business-access-invite"]'],
+    ["cerrar negocio", "Cerrar negocio", "Propiedad", '[data-setting-row="close"] a'],
+  ] as const) test(`finds ${title} and moves focus there`, async () => {
+    await counted("view=business", async page => {
+      const { matchShortcuts } = await import("@/components/sidebar/command-palette/WorkspaceSearchResults");
+      if (tab === "Perfil") await page.choose("Recepción");
+      const hits = () => matchShortcuts(page.workspaceSearch().shortcuts, query).find(group => group.id === "screens")?.hits ?? [];
+      await act(async () => { await page.workspaceSearch().find(query).catch(() => []); });
+      await page.settle(() => hits().some(hit => hit.title === title));
+      const hit = hits().find(hit => hit.title === title);
+      assert.equal(hit?.detail, `Negocio › ${tab}`);
+      assert.ok(hit?.open);
+      await act(async () => hit.open!());
+      await page.settle(() => document.activeElement === page.host.querySelector(selector));
+      assert.equal(page.chosenTab(), tab);
+      assert.ok(document.activeElement === page.host.querySelector(selector));
+      assert.equal(page.host.querySelector('[role="dialog"]') !== null, false);
+    });
+  });
+
+  test("a member without manage cannot find Acceso or invite, and email-off removes the email rows only", async () => {
+    const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
+    const page = await mount("view=business", CLIENT, {
+      workspace: async () => ({ ...await fixture.workspace(), receiving_channels: { email: { available: false } } }) as Awaited<ReturnType<BusinessDataSource["workspace"]>>,
+    });
+    try {
+      const { matchShortcuts } = await import("@/components/sidebar/command-palette/WorkspaceSearchResults");
+      const hits = (query: string) => matchShortcuts(page.workspaceSearch().shortcuts, query).flatMap(group => group.hits);
+      assert.equal(hits("colaboradores").some(hit => hit.id === "business-setting-invite"), false);
+      assert.equal(hits("acceso").some(hit => hit.id === "team"), false);
+      assert.equal(hits("correo").some(hit => hit.id === "business-setting-reception_email"), false);
+      assert.equal(hits("remitentes").some(hit => hit.id === "business-setting-senders"), false);
+      assert.equal(hits("automáticamente").some(hit => hit.id === "business-setting-reading"), true);
+      assert.equal(hits("cerrar negocio").some(hit => hit.id === "business-setting-close"), false);
+    } finally { await page.close(); }
   });
 });

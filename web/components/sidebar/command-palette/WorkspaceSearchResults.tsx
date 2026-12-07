@@ -252,6 +252,10 @@ function ShortcutGroups({ search, groups, onOpened }: { search: WorkspaceSearch;
   return <>{groups.map((group) => <HitGroup key={group.id} group={group} rows={null} handlers={{ onOpened }} copy={search.copy} />)}</>;
 }
 
+function suggestedShortcuts(groups: readonly WorkspaceSearchGroup[]) {
+  return groups.map(group => ({ ...group, hits: group.hits.filter(hit => !hit.queryOnly) })).filter(group => group.hits.length > 0);
+}
+
 /** Before a query: what was searched lately, then where to go and what to do (`groups`, when the window trims them). */
 export function WorkspaceSearchHome({ search, groups = search.shortcuts, recents, onFill, onOpened }: { search: WorkspaceSearch; groups?: readonly WorkspaceSearchGroup[]; recents: RecentSearches; onFill: (query: string) => void; onOpened: () => void }) {
   return (
@@ -277,7 +281,7 @@ export function WorkspaceSearchHome({ search, groups = search.shortcuts, recents
           ))}
         </div>
       ) : null}
-      <ShortcutGroups search={search} groups={groups} onOpened={onOpened} />
+      <ShortcutGroups search={search} groups={suggestedShortcuts(groups)} onOpened={onOpened} />
     </section>
   );
 }
@@ -290,7 +294,7 @@ export function WorkspaceSearchNoMatch({ search, query, waiting, onOpened }: { s
         <p className="text-[15px] font-medium text-[#172b26] dark:text-white">{waiting ? search.copy.keepTyping : search.copy.noMatch(query.trim())}</p>
         <p className={`mt-1 text-[13px] ${MUTED_CLASS}`}>{search.copy.noResultsHint}</p>
       </div>
-      <ShortcutGroups search={search} groups={search.shortcuts} onOpened={onOpened} />
+      <ShortcutGroups search={search} groups={suggestedShortcuts(search.shortcuts)} onOpened={onOpened} />
     </section>
   );
 }

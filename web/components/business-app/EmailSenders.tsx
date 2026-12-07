@@ -1,5 +1,6 @@
 "use client";
 
+import { BUSINESS_SETTING_ROWS } from "./business-settings-navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldHintClass } from "@/components/ui/form-field";
@@ -147,8 +148,8 @@ function AvailableEmailSenders({ client }: { client?: EmailSenderClient }) {
   ) : null;
 
   return (
-    <section data-testid="email-senders" aria-labelledby="email-senders-title">
-      <h2 id="email-senders-title" className="font-display text-[21px] font-medium text-[#172b26] dark:text-white">{t(copy("list_title"))}</h2>
+    <section data-testid="email-senders" data-setting-row="senders" aria-labelledby="email-senders-title">
+      <h2 id="email-senders-title" className="font-display text-[21px] font-medium text-[#172b26] dark:text-white">{t(BUSINESS_SETTING_ROWS.senders.label)}</h2>
       {failure ? (
         <div className="mt-3" role="alert" data-testid="email-senders-error">
           <p className="text-[14px] text-[#56635e] dark:text-white/70">{t(copy("error"))}</p>

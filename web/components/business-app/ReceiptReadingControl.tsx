@@ -1,5 +1,6 @@
 "use client";
 
+import { BUSINESS_SETTING_ROWS } from "./business-settings-navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -228,7 +229,7 @@ function ReceiptReadingNotice({ state, pending }: { state: ReadingState; pending
  */
 export function InlineReading({reading, failed = false, onChange, flash}: {reading: Pick<ReceiptReading,"enabled"|"can_change"|"available"|"disclosure"> | null; failed?: boolean; onChange?: (enabled: boolean) => Promise<void>; flash?: number}) {
   const {t} = useTranslation();
-  const label = t("business.activity.switch_label");
+  const label = t(BUSINESS_SETTING_ROWS.reading.label);
   const changes = reading?.can_change === true;
   const help = !reading ? undefined : changes ? reading.disclosure || undefined : t(reading.enabled ? "business.activity.turned_on" : "business.activity.owner_only");
   const control = !reading ? <span className="text-[14px] text-[#56635e] dark:text-white/70">{t("business.activity.state_unknown")}</span>
