@@ -610,8 +610,14 @@ describe("search jumps to the Negocio row without opening its editor", () => {
   ] as const;
 
   async function jump([query, title, tab, selector]: typeof targets[number], openerKind: "shortcut" | "click", choose: "enter" | "click") {
-    await counted("view=business", async page => {
-      if (tab === "Perfil") await page.choose("Recepción");
+    const startTab = { Perfil: "correo", Recepción: "correo", Acceso: "equipo", Propiedad: "propiedad" }[tab];
+    await counted(`view=business&tab=${startTab}`, async page => {
+      // Let the fixture answer each tab before testing focus order. The local
+      // browser walk also enters unloaded tabs and waits for their controls.
+      if (tab !== "Perfil") {
+        await page.settle(() => page.host.querySelector(selector) !== null);
+        assert.ok(page.host.querySelector(selector) !== null);
+      }
       const opener = page.host.querySelector<HTMLButtonElement>('[data-testid="settings-search-opener"]')!;
       await act(async () => {
         if (openerKind === "shortcut") window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
@@ -619,6 +625,7 @@ describe("search jumps to the Negocio row without opening its editor", () => {
       });
       const selectorOfPalette = '[data-testid="workspace-search-panel"]';
       const input = document.querySelector<HTMLInputElement>(`${selectorOfPalette} input[type="search"]`)!;
+      assert.ok(document.activeElement === input);
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
         input.dispatchEvent(new Event("input", { bubbles: true }));
