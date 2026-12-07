@@ -330,13 +330,13 @@ def main() -> int:
     parser.add_argument("report", type=Path, help="untracked local output file")
     parser.add_argument("--sizes", type=int, nargs="+", default=SIZES)
     parser.add_argument("--samples", type=int, default=30)
-    args = parser.parse_args()
     parser.add_argument(
         "--wide-list-samples",
         type=int,
         default=15,
         help="cap the samples for the unpaged Bandeja ≥5k (p95 is max if n<20)",
     )
+    args = parser.parse_args()
     if min(args.samples, args.wide_list_samples) < 1 or min(args.sizes) < 10:
         parser.error("at least one sample and at least ten records at every size")
     require_isolated_local()
