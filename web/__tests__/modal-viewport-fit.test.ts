@@ -28,16 +28,15 @@ describe("modal viewport fit", () => {
     expect(source).toContain("form={formId}");
   });
 
-  test("keeps both Omnisearch layouts inside a quieter viewport footprint", () => {
+  test("keeps the fixed Omnisearch window and full-screen phone within the viewport", () => {
     const source = readFileSync(
       join(webRoot, "components/sidebar/BusinessSearchPalette.tsx"),
       "utf8",
     );
 
     expect(source).toContain("h-[100dvh] w-full");
-    expect(source).toContain("max-h-[84dvh]");
-    expect(source).toContain("h-[78dvh] w-[94vw] max-w-6xl");
-    expect(source).toContain("h-[60dvh] w-full max-w-lg");
+    expect(source).toContain("h-[720px] max-h-[calc(100dvh-28px)] w-[1040px]");
+    expect(source).toContain("max-w-[calc(100vw-32px)]");
     expect(source).toContain("flex-1 overflow-y-auto");
   });
 });
