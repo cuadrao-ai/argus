@@ -24,12 +24,30 @@ export type BusinessActivityItem = {
   /** `purged`: the document is gone for good, so it has no label and nothing opens it. */
   object: { kind: "draft" | "receipt" | "grant" | "invite"; id: string; label?: string; purged?: boolean } | null;
 };
-export type BusinessActivityPage = { items: BusinessActivityItem[]; next_cursor: string | null };
+export type BusinessActivityPage = {
+  items: BusinessActivityItem[];
+  next_cursor: string | null;
+  actors?: (BusinessActivityActor & { id: string })[] | null;
+};
+export type BusinessActivityQuery = {
+  q?: string;
+  from?: string;
+  to?: string;
+  actor?: readonly string[];
+  area?: readonly string[];
+  action_group?: readonly string[];
+};
 
-export function getBusinessActivity(cursor: string | null, signal?: AbortSignal, q?: string): Promise<BusinessActivityPage> {
+export function getBusinessActivity(cursor: string | null, signal?: AbortSignal, filters: BusinessActivityQuery = {}): Promise<BusinessActivityPage> {
   const query = new URLSearchParams({ limit: "25" });
   if (cursor) query.set("cursor", cursor);
-  if (q) query.set("q", q);
+  for (const field of ["q", "from", "to"] as const) {
+    const value = filters[field];
+    if (value) query.set(field, value);
+  }
+  for (const field of ["actor", "area", "action_group"] as const) {
+    for (const value of filters[field] ?? []) query.append(field, value);
+  }
   return apiFetch(`/business/activity?${query}`, { signal, businessRead: "collection" });
 }
 
@@ -38,7 +56,7 @@ export function getBusinessActivity(cursor: string | null, signal?: AbortSignal,
  * history, so it can come back empty with a cursor: this follows it to the first rows, or to the end.
  */
 export async function searchBusinessActivity(q: string, cursor: string | null = null, signal?: AbortSignal): Promise<BusinessActivityPage> {
-  let page = await getBusinessActivity(cursor, signal, q);
-  while (page.items.length === 0 && page.next_cursor) page = await getBusinessActivity(page.next_cursor, signal, q);
+  let page = await getBusinessActivity(cursor, signal, { q });
+  while (page.items.length === 0 && page.next_cursor) page = await getBusinessActivity(page.next_cursor, signal, { q });
   return page;
 }

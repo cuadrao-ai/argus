@@ -205,15 +205,25 @@ test("a refusal in flight from the previous Business leaves the new rows intact"
 });
 
 test("Actividad discards the first page when the next page is refused", async () => {
-  const page = await mount();
-  await page.act(async () => open({ kind: "activity" })(page));
-  const more = () => [...page.host.querySelectorAll("button")].find(button => button.textContent === spanish.business.activity_feed.load_more);
-  await page.settle(() => Boolean(more()));
-  page.respond("activity/next", () => Response.json({ code: "business_unavailable" }, { status: 403 }));
-  await page.act(async () => more()!.click());
-  await page.settle(() => page.host.querySelector('[role="alert"]')?.textContent === line);
-  assert.equal(page.context(), null);
-  assert.ok(more() === undefined);
+  const originalObserver = window.IntersectionObserver;
+  let observer: IntersectionObserverCallback | undefined;
+  window.IntersectionObserver = class {
+    constructor(callback: IntersectionObserverCallback) { observer = callback; }
+    observe() {}
+    disconnect() { observer = undefined; }
+  } as unknown as typeof IntersectionObserver;
+  try {
+    const page = await mount();
+    await page.act(async () => open({ kind: "activity" })(page));
+    await page.settle(() => Boolean(observer));
+    page.respond("activity/next", () => Response.json({ code: "business_unavailable" }, { status: 403 }));
+    await page.act(async () => { observer?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver); });
+    await page.settle(() => page.host.querySelector('[role="alert"]')?.textContent === line);
+    assert.equal(page.context(), null);
+    assert.equal(Boolean(observer), false);
+  } finally {
+    window.IntersectionObserver = originalObserver;
+  }
 });
 
 test("after returning to the directory, only the new Business supplies rows", async () => {

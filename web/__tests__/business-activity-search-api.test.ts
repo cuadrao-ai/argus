@@ -42,3 +42,27 @@ test("a search that reaches the end with nothing answers an empty page", async (
   respond({ items: [], next_cursor: "c1" }, { items: [], next_cursor: null });
   expect(await searchBusinessActivity("nadie", "c0")).toEqual({ items: [], next_cursor: null });
 });
+
+test("the same server filters go on the first request and its next cursor", async () => {
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    requested.push(url.search);
+    return Response.json({ items: [], next_cursor: null, actors: [] });
+  }) as typeof fetch;
+  const filters = {
+    actor: ["person-a", "person-b"], area: ["documents", "records"], action_group: ["uploads", "edits"],
+    from: "2026-11-01", to: "2026-11-30",
+  };
+  await getBusinessActivity(null, undefined, filters);
+  await getBusinessActivity("cursor-2", undefined, filters);
+  for (const query of requested.map((query) => new URLSearchParams(query))) {
+    expect(query.get("limit")).toBe("25");
+    expect(query.getAll("actor")).toEqual(filters.actor);
+    expect(query.getAll("area")).toEqual(filters.area);
+    expect(query.getAll("action_group")).toEqual(filters.action_group);
+    expect(query.get("from")).toBe(filters.from);
+    expect(query.get("to")).toBe(filters.to);
+  }
+  expect(requested.map((query) => new URLSearchParams(query).get("cursor"))).toEqual([null, "cursor-2"]);
+});

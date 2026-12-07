@@ -4,7 +4,8 @@
 // preview (sample data, `?activity=contract|empty|loading|error`) also shows the fields #1410 and ACT-2a add.
 // UI copy lives in the locale files (`business.activity_feed`).
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { businessDay } from "@/lib/business-day";
 import { useTranslation } from "react-i18next";
 import { resolveLanguage } from "@/lib/language-features";
 import { Check, CalendarBlank, Lock } from "@phosphor-icons/react";
@@ -109,10 +110,14 @@ const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFull
 const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 export default function ActivityDraft() {
+  const { chosen } = useBusiness();
+  return <ActivityHistoryScreen key={chosen?.grant_id ?? ""} />;
+}
+
+function ActivityHistoryScreen() {
   const { t, i18n } = useTranslation();
   const { openPanel, source, chosen, invoicing, userId } = useBusiness();
   const live = source.mode === "live";
-  const feed = useActivityFeed(live, chosen?.space_id ?? null);
   const lang = (i18n.resolvedLanguage ?? resolveLanguage({})) === "en" ? "en" : "es";
   const locale = lang === "en" ? "en-US" : "es-419";
   const c = {
@@ -141,16 +146,38 @@ export default function ActivityDraft() {
     recordPlaceholder: t("business.activity_feed.record_placeholder"),
   };
   const mode = live || typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("activity");
-  const [filters, setFilters] = useState<ActivityFilterValue>(EMPTY_ACTIVITY_FILTERS);
+  const [{ filters, revision }, setSelection] = useState({ filters: EMPTY_ACTIVITY_FILTERS, revision: 0 });
   const [shown, setShown] = useState(PAGE);
-  // Applying a filter starts the history over: first page, newest first (live: a new first cursor).
-  const applyFilters = (next: ActivityFilterValue) => { setFilters(next); setShown(PAGE); };
+  const applyFilters = (next: ActivityFilterValue) => {
+    setSelection((previous) => JSON.stringify(previous.filters) === JSON.stringify(next) ? previous : { filters: next, revision: previous.revision + 1 });
+    setShown(PAGE);
+  };
   const { date, people, areas, actions: groups } = filters;
+  const active = date !== "all" || people.length > 0 || areas.length > 0 || groups.length > 0;
+  const query = useMemo(() => {
+    if (date === "all") return { actor: people, area: areas, action_group: groups };
+    const end = businessDay();
+    const start = new Date(`${end}T00:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - DATE_DAYS[date]);
+    return { from: start.toISOString().slice(0, 10), to: end, actor: people, area: areas, action_group: groups };
+  }, [date, people, areas, groups]);
+  const feed = useActivityFeed(live, chosen?.space_id ?? null, query, revision, active);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { next, more, loadMore } = feed;
+  useEffect(() => {
+    if (!live || !next || more !== "idle" || !sentinel.current || !window.IntersectionObserver) return;
+    const observer = new window.IntersectionObserver(
+      (entries) => { if (entries.some((entry) => entry.isIntersecting)) loadMore(); },
+      { rootMargin: "0px 0px 240px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [live, next, more, loadMore]);
   const liveItems = feed.items;
   const all = useMemo<DraftItem[]>(() => live ? liveItems : mode === "empty" ? [] : mode === "contract" ? toContract(fixtureItems()) : fixtureItems(), [live, liveItems, mode]);
 
   const today = localDay(new Date().toISOString());
-  const filtered = all.filter((item) => {
+  const filtered = live ? all : all.filter((item) => {
     if (date !== "all") {
       const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - DATE_DAYS[date]);
       if (new Date(item.occurred_at) < since) return false;
@@ -181,9 +208,9 @@ export default function ActivityDraft() {
   };
 
   const filterOptions = {
-    people: [...new Set(all.map((item) => activityActorName(t, item.actor)))].map((name) => ({ value: name, label: name })),
+    people: live ? feed.actors.map((actor) => ({ value: actor.id, label: activityActorName(t, actor) })) : [...new Set(all.map((item) => activityActorName(t, item.actor)))].map((name) => ({ value: name, label: name })),
     areas: Object.entries(c.areas).filter(([value]) => value !== "invoicing" || invoicingShown(invoicing)).map(([value, label]) => ({ value, label })),
-    actions: Object.entries(c.groups).filter(([value]) => all.some((item) => item.group === value)).map(([value, label]) => ({ value, label })),
+    actions: Object.entries(c.groups).filter(([value]) => live || all.some((item) => item.group === value)).map(([value, label]) => ({ value, label })),
   };
   const filterWords: ActivityFilterWords = {
     date: c.filters.date, people: c.filters.person, areas: c.filters.area, actions: c.filters.action,
@@ -243,9 +270,9 @@ export default function ActivityDraft() {
     </div>;
   } else if (loading) {
     body = <ActivityHistory columns={columns} withRecord={!live} pending={{ shown: placeholdersShown }} />;
-  } else if (all.length === 0) {
+  } else if (all.length === 0 && !active && !feed.next) {
     body = <div className="rounded-surface border border-black/[0.06] bg-white dark:border-white/[0.06] dark:bg-[#1f2225]"><EmptyState kind="first_run" mark="calendar" title={c.firstRunTitle} body={c.firstRunBody} /></div>;
-  } else if (filtered.length === 0) {
+  } else if (filtered.length === 0 && !feed.next) {
     body = <div className="rounded-surface border border-black/[0.06] bg-white dark:border-white/[0.06] dark:bg-[#1f2225]"><EmptyState kind="filtered" title={c.filteredTitle} body={c.filteredBody} action={{ label: c.filters.clear, run: clear }} /></div>;
   } else {
     body = <>
@@ -283,7 +310,7 @@ export default function ActivityDraft() {
       {live ? (feed.next ? <div className="mt-4 flex flex-col items-center gap-2">
         {feed.more === "error" ? <p role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{c.loadMoreFailed}</p> : null}
         {feed.more === "error" && feed.moreReference ? <ReferenceCode reference={feed.moreReference} /> : null}
-        <button type="button" onClick={feed.loadMore} disabled={feed.more === "loading"} aria-busy={feed.more === "loading"} className={secondaryButtonClass}>{c.loadMore}</button>
+        {feed.more === "error" ? <button type="button" onClick={feed.loadMore} className={secondaryButtonClass}>{c.retry}</button> : <div ref={sentinel} className="h-px w-full" aria-hidden="true" />}
       </div> : null) : filtered.length > shown ? <div className="mt-4 flex justify-center"><button type="button" onClick={() => setShown((n) => n + PAGE)} className={secondaryButtonClass}>{c.loadMore}</button></div> : null}
     </>;
   }
@@ -298,8 +325,7 @@ export default function ActivityDraft() {
           { label: t("business.guide_cards.actividad_intro.deleted.label"), body: t("business.guide_cards.actividad_intro.deleted.body") },
         ]} />
       ) : null}
-      {/* The controls stay while the history loads; empty and failed states have nothing to filter. */}
-      {live || mode === "empty" || mode === "error" ? null : toolbar}
+      {mode === "empty" || mode === "error" || (live && feed.status === "error") ? null : toolbar}
       {body}
     </div>
   );
