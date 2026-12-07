@@ -6,14 +6,14 @@ import type { BusinessPanelState } from "./BusinessWorkspace";
 import { expensePanel } from "./business-expense-target";
 import { formatDay, formatMoney } from "./business-format";
 import { BandejaLabelPill } from "./dossier/DossierHeader";
-import { SEARCHABLE_LISTS, type SearchResultList } from "./foundation/list-search";
+import { SEARCHABLE_LISTS, type RecordSearchKind, type SearchResultList } from "./foundation/list-search";
 import { DgiiAnswer } from "./transacciones/RecordDgiiCell";
 
 type Context = {
   t: TFunction;
   locale: string;
   openPanel: (panel: BusinessPanelState) => void;
-  filterList?: (list: SearchResultList, query: string) => void;
+  filterList?: (list: SearchResultList, query: string, kind?: RecordSearchKind) => void;
 };
 
 const icons = {
@@ -73,7 +73,7 @@ export function searchKindGroups(ctx: Context, query: string, found: BusinessSea
       hits: group.rows.map((row) => hit(ctx, row)),
       filter: list && ctx.filterList ? {
         title: ctx.t("business.search.filter_list", { place: ctx.t(SEARCHABLE_LISTS[list].place), query }),
-        open: () => ctx.filterList?.(list, query),
+        open: () => ctx.filterList?.(list, query, group.kind === "ventas" ? "venta" : group.kind === "expenses" ? "gasto" : undefined),
       } : undefined,
     };
   });

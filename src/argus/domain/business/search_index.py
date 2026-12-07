@@ -22,7 +22,7 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg.rows import dict_row
 
-from argus.domain.business.search import SearchQuery
+from argus.domain.business.search import SearchQuery, parse
 from argus.domain.home_country import currency_codes
 from argus.domain.recording.currency import currency_exponent
 from argus.domain.search_text import SEARCH_INDEXABLE_TOKEN_MIN_LENGTH
@@ -86,23 +86,17 @@ def _minor_amounts(query: SearchQuery) -> list[tuple[int, list[str]]]:
     return found
 
 
-def find(
-    connection: Connection,
+BANDEJA_KINDS: tuple[IndexKind, ...] = ("documents", "email_deliveries")
+REGISTROS_KINDS: tuple[IndexKind, ...] = ("expenses", "ventas")
+
+
+def _matches(
     space_id: UUID | str,
     query: SearchQuery,
-    *,
-    limit: int = 5,
-    kinds: Sequence[IndexKind] = KINDS,
-    sender: str | None = None,
-) -> dict[IndexKind, Group]:
-    """Each kind's matches in one Business: how many, and the first ``limit``.
-    Only ``kinds`` are found, and only the email deliveries ``sender`` sent
-    when one is named.
-
-    Every branch is one index's question. A document whose record is also a
-    match is left out, because the record opens it. Each term is folded in a
-    subquery, so it is folded once for the statement and not once for a row.
-    """
+    kinds: Sequence[IndexKind],
+    sender: str | None,
+) -> tuple[str, list[object]]:
+    """The one set of matching rows, before presentation or a row limit."""
 
     branches: list[str] = []
     params: list[object] = []
@@ -136,9 +130,8 @@ def find(
             " where space_id = %s and amount_minor = %s and currency = any(%s)"
         )
         params += [space_id, minor, currencies]
-    groups: dict[IndexKind, Group] = {kind: Group(0, ()) for kind in KINDS}
     if not branches:
-        return groups
+        return "", []
     statement = f"""
         with matched as ({" union all ".join(branches)}),
         hits as (
@@ -160,7 +153,56 @@ def find(
                     where r.record_id = i.expense_id and r.kind in ('expenses', 'ventas')
                 )
             )
-        ),
+        )
+    """
+    return statement, [*params, list(kinds), sender, sender]
+
+
+def matching_ids(
+    connection: Connection,
+    space_id: UUID | str,
+    q: str,
+    *,
+    kinds: Sequence[IndexKind],
+    sender: str | None = None,
+) -> dict[IndexKind, list[str]]:
+    """Every matching id of the requested kinds, with no palette cap."""
+    result: dict[IndexKind, list[str]] = {kind: [] for kind in kinds}
+    cte, params = _matches(space_id, parse(q), kinds, sender)
+    if cte:
+        for kind, identifier in connection.execute(
+            cte + "select kind, record_id::text from kept order by kind, record_id",
+            params,
+        ):
+            result[kind].append(identifier)
+    return result
+
+
+def find(
+    connection: Connection,
+    space_id: UUID | str,
+    query: SearchQuery,
+    *,
+    limit: int = 5,
+    kinds: Sequence[IndexKind] = KINDS,
+    sender: str | None = None,
+) -> dict[IndexKind, Group]:
+    """Each kind's matches in one Business: how many, and the first ``limit``.
+    Only ``kinds`` are found, and only the email deliveries ``sender`` sent
+    when one is named.
+
+    Every branch is one index's question. A document whose record is also a
+    match is left out, because the record opens it. Each term is folded in a
+    subquery, so it is folded once for the statement and not once for a row.
+    """
+
+    groups: dict[IndexKind, Group] = {kind: Group(0, ()) for kind in KINDS}
+    cte, params = _matches(space_id, query, kinds, sender)
+    if not cte:
+        return groups
+    statement = (
+        cte
+        + """,
         ranked as (
             select *, count(*) over (partition by kind) as total,
                 row_number() over (
@@ -174,10 +216,9 @@ def find(
             amount, amount_minor, currency, occurred_on, received_at, total
         from ranked where place <= %s order by kind, place
     """
+    )
     with connection.cursor(row_factory=dict_row) as cursor:
-        rows = cursor.execute(
-            statement, [*params, list(kinds), sender, sender, limit]
-        ).fetchall()
+        rows = cursor.execute(statement, [*params, limit]).fetchall()
     for row in rows:
         group = groups[row["kind"]]
         hit = Hit(

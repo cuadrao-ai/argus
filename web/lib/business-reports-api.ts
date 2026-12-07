@@ -1,3 +1,4 @@
+import { BUSINESS_SEARCH_QUERY_LIMIT } from "./business-search-api";
 import { onBusinessReadFailure, type BusinessReadScope } from "./failure-screen";
 import type { ReceiptFilePurpose } from "./business-api";
 import { z } from "zod";
@@ -47,7 +48,7 @@ export const reportFiltersSchema = z.preprocess((value) => {
   for (const key of ["funding_sources", "document_kinds", "fiscal_classifications"]) delete filters[key];
   return filters;
 }, z.strictObject({
-  q: z.string().refine((value) => Array.from(value).length <= 200).default(""), period: reportPeriodSchema.default({ kind: "all" }),
+  q: z.string().refine((value) => Array.from(value).length <= BUSINESS_SEARCH_QUERY_LIMIT).default(""), period: reportPeriodSchema.default({ kind: "all" }),
   record_families: z.preprocess((value) => Array.isArray(value) && (value.length === 0 || value.length === 2 && value.includes("sale") && value.includes("purchase")) ? ["purchase"] : value, z.tuple([family]).default(["purchase"])),
   // A saved view or address bar may still name a stage the server dropped when drafts left Registros; it reads as no stage filter, never as a 422.
   review_stages: z.array(z.string()).default([]).transform((values): ReportStage[] => values.filter((value): value is ReportStage => stage.safeParse(value).success)),

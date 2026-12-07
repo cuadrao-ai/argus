@@ -87,7 +87,7 @@ import { emailDeliveriesNeedRefresh, type BusinessEmailDelivery } from "@/lib/bu
 import { canEnterBusiness } from "@/lib/business-privacy-notice";
 import { useBusinessConsent } from "./business-consent-context";
 import { canAddRecords, canManageBusiness } from "./business-ui";
-import { clearPendingListSearch, requestListSearch, type SearchResultList, applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
+import { clearPendingListSearch, requestListSearch, type RecordSearchKind, type SearchResultList, applyListSearch, SEARCHABLE_LISTS, useScopedList } from "./foundation/list-search";
 import { loadFailure, type BandejaSource, type LoadFailure } from "./bandeja-sources";
 import { beginBusinessAppearance, clearBusinessAppearance, failBusinessAppearance, getBusinessProfile, publishBusinessAppearance } from "@/lib/business-profile-api";
 
@@ -716,10 +716,10 @@ function BusinessWorkspaceContent({
   const panelNow = useCallback(() => panelOnScreen.current, []);
 
   const openPanel = useCallback(
-    (next: BusinessPanelState, search?: { query?: string }) => {
+    (next: BusinessPanelState, search?: { query?: string; kind?: RecordSearchKind }) => {
       const go = () => {
         clearPendingListSearch();
-        if (search?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, search.query);
+        if (search?.query !== undefined && (next.kind === "inbox" || next.kind === "transactions")) requestListSearch(next.kind, search.query, search.kind);
         if (search) writePanelToUrl(next, true);
         clearTitleFocusUnless(next.kind === "receipt" ? next.receiptId : undefined);
         setPanel(next);
@@ -806,7 +806,7 @@ function BusinessWorkspaceContent({
   const scopedList = useScopedList(screen);
   const listScope = useMemo(() => (scopedList ? { list: scopedList, apply: SEARCHABLE_LISTS[scopedList].ownQuery === false ? undefined : (query: string) => applyListSearch(scopedList, query) } : null), [scopedList]);
   const openSearchResult = useCallback((target: BusinessPanelState) => openPanel(target, {}), [openPanel]);
-  const filterSearchList = useCallback((list: SearchResultList, query: string) => openPanel({ kind: list }, { query }), [openPanel]);
+  const filterSearchList = useCallback((list: SearchResultList, query: string, kind?: RecordSearchKind) => openPanel({ kind: list }, { query, kind }), [openPanel]);
   const businessSearch = useBusinessSearch({
     source,
     filterList: filterSearchList,

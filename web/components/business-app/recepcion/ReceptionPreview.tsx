@@ -27,6 +27,7 @@ import { useListosApproval } from "./useListosApproval";
 import type { ListoTarget } from "./reception-approval";
 import ReceptionAddMenu from "./ReceptionAddMenu";
 import { useListArrivals } from "../foundation/list-arrivals";
+import { useIndexedListSearch } from "../foundation/useIndexedListSearch";
 import { useListFollow } from "../list-follow";
 import { useBusinessCache } from "../read-cache-context";
 import { barSearchAvailable, useLendListSearch } from "../foundation/list-search";
@@ -34,7 +35,7 @@ import ReceptionFilters, { ReceptionFilterChips } from "./ReceptionFilters";
 import { emptyReceptionFilters, receptionFilterMatches, receptionArrivedInPeriod, type SenderOption, type ReceptionFiltersValue } from "./reception-filters";
 import ReceptionEmptyState from "./ReceptionEmptyState";
 import { canAddRecords, quietButtonClass } from "../business-ui";
-import { listoItem, receptionDocumentTitle, receptionMatches, receptionRows, receptionSearchText, receptionSentBy, receptionTarget, rowDeleteTarget, rowLabel, type ReceptionRow, type ReceptionView } from "./reception-model";
+import { listoItem, receptionDocumentTitle, receptionMatches, receptionRows, receptionIndexMatches, receptionSentBy, receptionTarget, rowDeleteTarget, rowLabel, type ReceptionRow, type ReceptionView } from "./reception-model";
 import { bandejaAttentionCount, bandejaListoCount } from "../inbox-count";
 import ReceptionArrivalRow, { ReceptionPendingRow } from "./ReceptionArrivalRow";
 import ReceptionDeletedRow, { DeletedColumns } from "./ReceptionDeletedRow";
@@ -134,6 +135,9 @@ function ReceptionWorkspace() {
   const chooseTab = (next: ReceptionView) => { writeView(next); setSelectedIds([]); setPage(1); };
   const applyFilters = (next: ReceptionFiltersValue) => { setFilters(next); setSelectedIds([]); setPage(1); };
   const [query, setQuery] = useState(returnPosition?.query ?? "");
+  const queryText = query.trim();
+  const search = useIndexedListSearch(source, "bandeja", query, records.listVersion, revision);
+  const searchFailure = search.failure;
   const [preferences, setPreferences] = useReceptionPreferences();
   const { begin, owed } = useListFollow(records);
   useEffect(() => {
@@ -166,19 +170,20 @@ function ReceptionWorkspace() {
     window.addEventListener("online", askAgain);
     return () => window.removeEventListener("online", askAgain);
   }, []);
-  const pending = !arrivals || records.notes === null || records.emails === null || (view === "eliminados" && deletedNotes.items === null);
-  const failed = !!arrivals?.failure || records.error || !!records.notesFailure || !!records.emailsFailure || (view === "eliminados" && !!deletedNotes.failure);
+  const pending = search.pending || !arrivals || records.notes === null || records.emails === null || (view === "eliminados" && deletedNotes.items === null);
+  const failed = !!searchFailure || !!arrivals?.failure || records.error || !!records.notesFailure || !!records.emailsFailure || (view === "eliminados" && !!deletedNotes.failure);
   // The first page's wait: the screen is its own layout, with placeholder rows shown after the shared delay.
   const waiting = pending && !failed;
   const placeholdersShown = useDelayedPending(waiting);
-  const reference = deletedNotes.failure?.reference ?? arrivals?.failure?.reference ?? records.notesFailure?.reference ?? records.emailsFailure?.reference ?? null;
+  const reference = searchFailure?.reference ?? deletedNotes.failure?.reference ?? arrivals?.failure?.reference ?? records.notesFailure?.reference ?? records.emailsFailure?.reference ?? null;
   const retryableSources = (["notes", "emails"] as const).filter(key => {
     const failure = key === "notes" ? records.notesFailure : records.emailsFailure;
     return failure && !failure.refused && !failure.offline;
   });
   const retryableArrivals = arrivals?.failure && !arrivals.failure.offline;
-  const canRetry = retryableArrivals || records.error || retryableSources.length > 0 || !!deletedNotes.failure;
-  const onlySourcesFailed = !arrivals?.failure && !records.error && (!!records.notesFailure || !!records.emailsFailure);
+  const retryableSearch = searchFailure && !searchFailure.refused && !searchFailure.offline;
+  const canRetry = retryableSearch || retryableArrivals || records.error || retryableSources.length > 0 || !!deletedNotes.failure;
+  const onlySourcesFailed = !searchFailure && !arrivals?.failure && !records.error && (!!records.notesFailure || !!records.emailsFailure);
   const sourcesLine = records.notesFailure && records.emailsFailure ? "failed_notes_emails" : records.notesFailure ? "failed_notes" : "failed_emails";
   const emailUnavailable = !canRetry && records.emailsFailure?.refused;
   const latestRows = receptionRows(arrivals?.items ?? [], [...(records.notes ?? []), ...(deletedNotes.items ?? [])], records.emails ?? []);
@@ -200,10 +205,9 @@ function ReceptionWorkspace() {
   const byId = new Map(latestRows.map(row => [`${row.kind}:${row.id}`, row]));
   const rows = (admittedIds ?? latestIds).map(id => byId.get(id)).filter((row): row is ReceptionRow => !!row);
   const senders = [...new Map(rows.flatMap((row): [string, SenderOption][] => { const sender = receptionSentBy(row); return sender ? [[sender.id, { id: sender.id, name: sentByName(t, sender) }]] : []; })).values()].sort((a, b) => a.name.localeCompare(b.name, locale));
-  const queryText = query.trim().toLocaleLowerCase(locale);
   // An Eliminados row shows no channel, sender or arrival date, so the tab has none of those controls and only search narrows it.
   const searchOnly = view === "eliminados";
-  const matched = rows.filter(row => receptionMatches(row, view) && (searchOnly || (receptionFilterMatches(row, filters) && receptionArrivedInPeriod(row, period))) && (!queryText || receptionSearchText(row).toLocaleLowerCase(locale).includes(queryText)));
+  const matched = rows.filter(row => receptionMatches(row, view) && (searchOnly || (receptionFilterMatches(row, filters) && receptionArrivedInPeriod(row, period))) && receptionIndexMatches(row, search.ids));
   const pages = Math.max(1, Math.ceil(matched.length / pageSize));
   const currentPage = Math.min(page, pages);
   const shown = matched.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -245,6 +249,7 @@ function ReceptionWorkspace() {
   const unseenIds = new Set(rows.filter(row => row.kind === "receipt" && row.receipt.activity?.unread === true && row.receipt.bandeja?.leyendo !== true).map(rowKey));
   const reviewNext = canAddRecords(chosen) && !chosen?.capabilities.includes("approve") ? rows.find(row => row.kind === "receipt" && row.receipt.bandeja?.por_revisar === true) : undefined;
   const retry = () => {
+    if (retryableSearch) search.retry();
     if (deletedNotes.failure) deletedNotes.retry();
     if (retryableArrivals) setAttempt(value => value + 1);
     if (records.error) reload();
@@ -257,7 +262,7 @@ function ReceptionWorkspace() {
     : view === "attention" ? { kind: "done" as const, title: word("empty_attention"), body: word("empty_attention_help") }
     : view === "listos" ? { kind: "done" as const, title: word("empty_listos"), body: word("empty_listos_help") }
     : { kind: "first_run" as const, title: word("empty_start"), body: word(emailAvailable ? "empty_start_help" : "empty_start_upload_help") };
-  const searchQuery = (next: string) => { setSelectedIds([]); setPage(1); setQuery(next); };
+  const searchQuery = (next: string) => { if (next.trim() !== queryText) search.reset(); setSelectedIds([]); setPage(1); setQuery(next); };
   // A wide screen keeps Agregar in the top bar; with the bar's search on, it also searches from there, scoped to
   // Bandeja, through the query this list lends. A phone keeps both.
   const barTools = !phone;

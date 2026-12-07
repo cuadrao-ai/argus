@@ -75,6 +75,7 @@ export type BusinessDataSource = Readonly<{
   receiptSource: typeof api.fetchBusinessReceiptSource;
   expenses: (from: string, to: string | null) => Promise<BusinessExpense[]>;
   expense: (id: string) => Promise<BusinessExpenseDetail>;
+  searchListMatches?: typeof searchApi.searchListMatches;
   search: (query: string, signal?: AbortSignal) => Promise<BusinessSearchResult>;
   /** What this person searched lately; a backend without them answers 404 and the browser keeps its own. */
   searchRecents?: () => Promise<BusinessSearchRecent[]>;
@@ -144,6 +145,7 @@ export const liveBusinessDataSource: BusinessDataSource = {
   expenses: api.listBusinessExpenses,
   expense: api.getBusinessExpense,
   search: searchApi.searchBusiness,
+  searchListMatches: searchApi.searchListMatches,
   searchRecents: searchApi.listBusinessSearchRecents,
   addSearchRecent: searchApi.addBusinessSearchRecent,
   removeSearchRecent: searchApi.removeBusinessSearchRecent,

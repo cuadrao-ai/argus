@@ -384,7 +384,9 @@ def summarize_export(
     def selection(
         selected: ReportRequest | ReportRequestV2, all_: bool
     ) -> CurrencySelection:
-        rows = matching_records(source.records, selected, source.observed_at)
+        rows = matching_records(
+            source.records, selected, source.observed_at, matching_ids=source.matching_ids
+        )
         return CurrencySelection(
             record_count=len(rows),
             currencies=_currencies(rows),
@@ -649,7 +651,9 @@ def build_file(
             words[column.label_key].replace("{{currency}}", "").strip()
             for column in chosen
         ]
-        matching = matching_records(source.records, selected, source.observed_at)
+        matching = matching_records(
+            source.records, selected, source.observed_at, matching_ids=source.matching_ids
+        )
         rows = [[_table_cell(row, key, locale) for key in keys] for row in matching]
         dates = _table_dates(matching)
         sheet = words[
@@ -675,7 +679,7 @@ def preview_export(
 ) -> ExportPreview:
     """``bandeja`` is read only once the grant has proven it exports."""
 
-    source = read_export_source(authority, context)
+    source = read_export_source(authority, context, query=request.filters.q)
     return summarize_export(
         source,
         request,
@@ -694,7 +698,11 @@ def export_file(
     locale: FileLocale = "es-419",
 ) -> RecordsFile:
     built = build_file(
-        read_export_source(authority, context),
+        read_export_source(
+            authority,
+            context,
+            query=choice.report.filters.q if choice.mode == "table" else "",
+        ),
         choice,
         business_name=business_name,
         locale=locale,

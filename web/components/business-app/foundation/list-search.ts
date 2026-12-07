@@ -3,6 +3,7 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { getChosenGrant } from "@/lib/business-grant";
 import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
+import type { RecordKind } from "../transacciones/transacciones-model";
 
 /**
  * A list keeps owning its text query: Registros' lives in its report request and URL, Bandeja's in its return
@@ -10,6 +11,7 @@ import { useResponsiveLayout } from "@/components/layout/useResponsiveLayout";
  * here, and the top bar's search button and the search window read and write through the loan. No loan, no scope.
  */
 export type SearchResultList = "inbox" | "transactions";
+export type RecordSearchKind = RecordKind;
 export type SearchableList = "inbox" | "transactions" | "invoices" | "customers" | "schedules" | "activity";
 
 /**
@@ -35,14 +37,14 @@ export function useSearchInBar(): boolean {
   return !useResponsiveLayout().isBelowTablet && barSearchAvailable;
 }
 
-type Loan = { query: string; setQuery: (query: string) => void; maxLength?: number; inBar?: boolean };
+type Loan = { query: string; setQuery: (query: string, kind?: RecordSearchKind) => void; maxLength?: number; inBar?: boolean };
 
 const loans = new Map<SearchableList, Loan>();
-let pending: { list: SearchResultList; query: string; grant: string | null } | null = null;
+let pending: { list: SearchResultList; query: string; kind?: RecordSearchKind; grant: string | null } | null = null;
 
-export function requestListSearch(list: SearchResultList, query: string) {
-  if (loans.has(list)) applyListSearch(list, query);
-  else pending = { list, query, grant: getChosenGrant() };
+export function requestListSearch(list: SearchResultList, query: string, kind?: RecordSearchKind) {
+  if (loans.has(list)) applyListSearch(list, query, kind);
+  else pending = { list, query, kind, grant: getChosenGrant() };
 }
 
 export function clearPendingListSearch() { pending = null; }
@@ -55,9 +57,9 @@ function subscribe(listener: () => void) {
 }
 
 /** Writes `query` through the list's current setter: the search window's "filter this list" row. */
-export function applyListSearch(list: SearchableList, query: string) {
+export function applyListSearch(list: SearchableList, query: string, kind?: RecordSearchKind) {
   const loan = loans.get(list);
-  loan?.setQuery(loan.maxLength ? query.slice(0, loan.maxLength) : query);
+  loan?.setQuery(loan.maxLength ? query.slice(0, loan.maxLength) : query, kind);
 }
 
 /** Called by the list on every render; `loan` is null while the list keeps its own search field. */
@@ -76,9 +78,9 @@ export function useLendListSearch(list: SearchableList, loan: Loan | null) {
     if (current && current.query === query && current.maxLength === maxLength && current.inBar === inBar) { current.setQuery = setQuery; return; }
     loans.set(list, { query, setQuery, maxLength, inBar });
     if (pending?.list === list) {
-      const { query: requested, grant } = pending;
+      const { query: requested, kind, grant } = pending;
       pending = null;
-      if (grant === getChosenGrant()) applyListSearch(list, requested);
+      if (grant === getChosenGrant()) applyListSearch(list, requested, kind);
     }
     emit();
   }, [list, query, setQuery, maxLength, inBar]);

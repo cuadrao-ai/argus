@@ -175,11 +175,9 @@ def test_amount_uses_original_gross_and_exact_currency():
         ReportFilters(currencies=("DOP", "USD"), amount_min="1")
 
 
-def test_literal_search_and_exact_counterparty_do_not_merge_names():
+def test_exact_counterparty_does_not_merge_names():
     one = record("one", counterparty="Same % shop", counterparty_key="101234567")
     two = record("two", counterparty="Same % shop", counterparty_key=None)
-    assert run([one, two], ReportFilters(q="%")).matching_count == 2
-    assert run([one, two], ReportFilters(q="_")).matching_count == 0
     assert (
         run([one, two], ReportFilters(counterparties=("101234567",))).matching_count == 1
     )

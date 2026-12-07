@@ -10,7 +10,7 @@ import { searchKindGroups } from "./business-search-groups";
 import type { BusinessPanelState } from "./BusinessWorkspace";
 import { copyText } from "./foundation/CopyButton";
 import { activitySearchGroup } from "./actividad/activity-search";
-import { SEARCHABLE_LISTS, type SearchableList, type SearchResultList } from "./foundation/list-search";
+import { SEARCHABLE_LISTS, type SearchableList, type RecordSearchKind, type SearchResultList } from "./foundation/list-search";
 import { showToast } from "./foundation/toasts";
 import { useSourceForwardAddress } from "./useForwardAddress";
 import { SCREEN_ICON } from "./nav-glyphs";
@@ -31,7 +31,7 @@ export function useBusinessSearch({
   canManage = false,
 }: {
   source: BusinessDataSource;
-  filterList?: (list: SearchResultList, query: string) => void;
+  filterList?: (list: SearchResultList, query: string, kind?: RecordSearchKind) => void;
   openPanel: (panel: BusinessPanelState) => void;
   actions: BusinessActions;
   /** The server's prepare capability: who may add records and hand out the forwarding address. */

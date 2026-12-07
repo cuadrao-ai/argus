@@ -38,7 +38,7 @@ type ActivityServer = (query: string, cursor?: string) => Promise<BusinessActivi
 async function mount(list: SearchableList | null, search: (query: string, signal?: AbortSignal) => Promise<BusinessSearchResult>, activity: ActivityServer = async () => ({ items: [], next_cursor: null })) {
   const queries: string[] = [];
   const applied: string[] = [];
-  const groupFilters: [SearchResultList, string][] = [];
+  const groupFilters: [SearchResultList, string, ...string[]][] = [];
   const activityReads: [string, string | undefined][] = [];
   const source = {
     ...createFixtureBusinessDataSource(),
@@ -50,7 +50,7 @@ async function mount(list: SearchableList | null, search: (query: string, signal
   function Harness() {
     const workspaceSearch = useBusinessSearch({ emailAvailable: true,
       source, openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined,
-      filterList: (target, query) => groupFilters.push([target, query]),
+      filterList: (target, query, kind) => groupFilters.push([target, query, ...(kind ? [kind] : [])]),
       listScope: list ? { list, apply: list === "activity" ? undefined : (query) => applied.push(query) } : null,
     });
     const [open, setOpen] = useState(false);
@@ -309,7 +309,8 @@ test("unscoped group filters are last and close search when they apply to the de
       assert.equal(document.querySelector('[data-workspace-group="accounts"] [data-group-filter]') === null, true);
       await act(async () => filter!.click());
       assert.equal(panel() === null, true);
-      assert.deepEqual(view.groupFilters.at(-1), [destination, "Brisa"]);
+      const recordKind = kind === "ventas" ? ["venta"] : kind === "expenses" ? ["gasto"] : [];
+      assert.deepEqual(view.groupFilters.at(-1), [destination, "Brisa", ...recordKind]);
       await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="opener"]')!.click());
     }
   } finally { await view.unmount(); }

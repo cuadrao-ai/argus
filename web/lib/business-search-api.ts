@@ -2,6 +2,7 @@ import { apiFetch } from "./argus-api-transport";
 import type { BandejaLabel } from "./business-api";
 import type { Purchase606 } from "./business-reports-api";
 
+export const BUSINESS_SEARCH_QUERY_LIMIT = 512;
 export const BUSINESS_SEARCH_KINDS = ["expenses", "ventas", "documents", "accounts", "email_deliveries", "email_senders"] as const;
 export type BusinessSearchKind = (typeof BUSINESS_SEARCH_KINDS)[number];
 
@@ -27,6 +28,12 @@ export type BusinessSearchResult = { groups: BusinessSearchGroup[] };
 
 export function searchBusiness(q: string, signal?: AbortSignal): Promise<BusinessSearchResult> {
   return apiFetch(`/business/search?${new URLSearchParams({ q })}`, { businessRead: "collection", signal });
+}
+
+export type IndexedList = "bandeja" | "registros";
+
+export function searchListMatches(list: IndexedList, q: string, signal?: AbortSignal): Promise<Partial<Record<BusinessSearchKind, string[]>>> {
+  return apiFetch(`/business/search/matches?${new URLSearchParams({ q, list })}`, { businessRead: "collection", signal });
 }
 
 export type BusinessSearchRecent = { id: string; q: string; searched_at: string };

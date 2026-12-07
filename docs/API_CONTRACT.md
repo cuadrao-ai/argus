@@ -10792,10 +10792,12 @@ accept path recorded.
   descending, then stable row ID ascending, with unknown dates last. No query
   parameters or extra body/filter fields are accepted (422).
 
-  `filters` supports literal normalized case-insensitive `q` (at most 200
-  characters) across the appropriate approved/current counterparty label,
-  canonical note, explicit counterparty tax identity and NCF/e-CF only. Original
-  text, private messages and OCR are not searched. Structured groups combine with
+  Registros resolves `filters.q` (at most 512 characters) to expense and venta
+  activity IDs using the same Business search index matcher as grouped
+  `GET /api/v1/business/search`. A blank query does not restrict those IDs.
+  The report and the «Lo que ves» preview and file apply the same text query;
+  Formato DGII ignores it. Original text, private messages and OCR are not
+  searched. Structured groups combine with
   AND; each multiselect combines with OR. `record_families` accepts `sale` and
   `purchase`. Omitted or empty selections leave the type unrestricted, so server
   callers receive both types. The Registros screen selects one type explicitly,
@@ -11441,6 +11443,14 @@ accept path recorded.
   member and per Business: the owner and a grantee in the same Business rank
   by their own. An open recorded after a first page reorders that list, so
   its cursor answers 409.
+- GET `/api/v1/business/search/matches?q&list` returns all matching IDs for
+  one list, using the grouped search matcher and its Business and email read
+  permissions, with no five-row cap, cursor or paging. The query is 1 to 512
+  characters. `list=bandeja` returns `{documents, email_deliveries}`;
+  `list=registros` returns `{expenses, ventas}`. Each field is an array of
+  IDs, empty when the kind is unavailable or has no matches. The lists keep
+  their normal tab and structured filters. Standalone typed notes stay visible
+  in Bandeja without a query but do not match search.
 - Search memory belongs to the signed-in member in the Business their live
   grant names; any live grant may keep its own, a read-only one included.
   No member ever reads or changes another member's.

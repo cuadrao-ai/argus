@@ -8,7 +8,7 @@ number of reads never grows with the number of matches.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from argus.api.business import BusinessContext
 from argus.api.business_drafts import answers_606, linked_records, search_receipt_facts
@@ -24,7 +24,7 @@ from argus.domain.business.transactions import GrantImportStore, reading
 from argus.domain.recording.currency import format_minor_units
 
 GROUP_ROWS = 5
-RECORDS: tuple[IndexKind, ...] = ("expenses", "ventas")
+RECORDS = search_index.REGISTROS_KINDS
 EMAIL: tuple[IndexKind, ...] = ("email_deliveries", "email_senders")
 
 
@@ -43,6 +43,29 @@ def _visible(context: BusinessContext) -> tuple[list[IndexKind], str | None]:
     if "manage" in context.scope.permissions:
         kinds.append("email_senders")
     return kinds, (readable or {}).get("sender")
+
+
+def list_matches(
+    context: BusinessContext, q: str, *, place: Literal["bandeja", "registros"]
+) -> dict[IndexKind, list[str]]:
+    kinds = (
+        search_index.BANDEJA_KINDS if place == "bandeja" else search_index.REGISTROS_KINDS
+    )
+    visible, sender = _visible(context) if place == "bandeja" else (kinds, None)
+    store = context.service.imports.store
+    matches: dict[IndexKind, list[str]] = {kind: [] for kind in kinds}
+    if isinstance(store, GrantImportStore):
+        with reading(store.authority, store.context) as tx:
+            matches.update(
+                search_index.matching_ids(
+                    tx.connection,
+                    context.scope.owner.space_id,
+                    q,
+                    kinds=[kind for kind in kinds if kind in visible],
+                    sender=sender,
+                )
+            )
+    return matches
 
 
 def _names(tx, space_id: str, found: dict[IndexKind, Group]) -> dict[str, str | None]:  # noqa: ANN001

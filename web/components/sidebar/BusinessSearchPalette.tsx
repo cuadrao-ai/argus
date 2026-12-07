@@ -1,5 +1,6 @@
 "use client";
 
+import { BUSINESS_SEARCH_QUERY_LIMIT } from "@/lib/business-search-api";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ListFilter, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -130,7 +131,7 @@ function BusinessSearchPalette({ search, initialQuery, onClose, onFeedback }: {
         <div className="flex items-center gap-3 border-b border-black/5 px-5 py-3.5 dark:border-white/10">
           <Search className="h-4 w-4 shrink-0 text-black/40 dark:text-white/50" aria-hidden="true" />
           {scope ? <WorkspaceScopeChip scope={scope} onRemove={() => { remove(); select(null); input.current?.focus(); }} /> : null}
-          <input ref={input} type="search" value={query} maxLength={512} onChange={(event) => fill(event.target.value)}
+          <input ref={input} type="search" value={query} maxLength={BUSINESS_SEARCH_QUERY_LIMIT} onChange={(event) => fill(event.target.value)}
             placeholder={search.copy.placeholder} className="min-h-11 min-w-0 flex-1 bg-transparent font-display text-[16px] font-medium outline-none [&::-webkit-search-cancel-button]:hidden" />
           {query ? <button type="button" onClick={() => fill("")} className={quietButtonClass} aria-label={t("business.transactions.layout.clear_search")}><X size={16} aria-hidden="true" /></button> : null}
           {phone ? <button type="button" onClick={onClose} className={quietButtonClass}>{search.copy.close}</button> : null}

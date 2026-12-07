@@ -217,8 +217,14 @@ def test_lo_que_ves_follows_every_filter_and_the_chosen_columns(fake):
         row(fake, counterparty="Ferretería Ozama", report_date=date(2026, 10, 2)),
     )
     request = report(q="ozama", currencies=["DOP"])
-    built = build_file(
+    indexed = replace(
         source(*rows),
+        matching_ids=frozenset(
+            row.linked_activity_ids[0] for index, row in enumerate(rows) if index != 2
+        ),
+    )
+    built = build_file(
+        indexed,
         table(request, ("note", "date", "gross_amount"), currencies="current"),
     )
     cells = xlsx(built.content)
@@ -237,7 +243,7 @@ def test_lo_que_ves_follows_every_filter_and_the_chosen_columns(fake):
         ]
     ]
     every = build_file(
-        source(*rows), table(request, ("gross_amount",), currencies="all", format="csv")
+        indexed, table(request, ("gross_amount",), currencies="all", format="csv")
     )
     lines = list(csv.reader(io.StringIO(every.content.decode("utf-8-sig"))))
     assert lines[0] == ["Emisor", "Total", "Moneda"]
