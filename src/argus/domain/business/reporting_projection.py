@@ -404,10 +404,8 @@ def readiness(
 def with_export_verdicts(
     rows: tuple[ReportRecord, ...],
     verdicts: dict[str, LineAssessment],
-    exported: frozenset[str],
 ) -> tuple[ReportRecord, ...]:
-    """Current fiscal data uses the current verdict. Export stage separately
-    keeps the history of downloaded lines."""
+    """Each row's stage and fiscal data follow its current verdict."""
 
     def judged(row: ReportRecord) -> ReportRecord:
         identifier = row.linked_activity_ids[0]
@@ -430,8 +428,6 @@ def with_export_verdicts(
                     "fiscal_data": "complete" if assessment.missing is None else "missing"
                 }
             )
-        if identifier in exported:
-            return row.model_copy(update={"stage": "exported", "export_line": True})
         if assessment is None:
             return row
         missing = assessment.missing

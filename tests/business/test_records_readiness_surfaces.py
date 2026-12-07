@@ -22,7 +22,7 @@ def fake():
 
 @pytest.mark.parametrize("ready,expected", [(True, "Listo"), (False, "Faltan datos")])
 def test_table_file_state_uses_only_ready(fake, ready, expected):
-    record = row(fake, ready=ready, stage="exported", missing=("missing_ncf",))
+    record = row(fake, ready=ready, stage="ready_for_export", missing=("missing_ncf",))
     assert _table_cell(record, "stage", "es-419") == expected
 
 
@@ -30,7 +30,7 @@ def test_table_file_state_uses_only_ready(fake, ready, expected):
 def test_overview_count_matches_the_current_report_filters(fake, ready, matching):
     dataset = (
         row(fake, ready=False, counterparty="selected"),
-        row(fake, ready=False, counterparty="selected", stage="exported"),
+        row(fake, ready=False, counterparty="selected", stage="needs_fiscal_data"),
         row(fake, ready=True, counterparty="selected"),
         row(fake, ready=False, counterparty="outside"),
         row(fake, ready=False, counterparty="selected", currency="USD"),
@@ -50,7 +50,7 @@ def test_overview_count_matches_the_current_report_filters(fake, ready, matching
 def test_inicio_groups_current_month_report_readiness_by_family_and_currency(fake):
     records = (
         row(fake, ready=False, currency="DOP"),
-        row(fake, ready=False, currency="DOP", stage="exported"),
+        row(fake, ready=False, currency="DOP", stage="needs_fiscal_data"),
         row(fake, ready=False, currency="USD"),
         row(fake, ready=False, family="sale", currency="USD"),
         row(fake, ready=True),

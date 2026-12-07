@@ -30452,7 +30452,6 @@ components:
             ready_for_export: 0
             needs_fiscal_data: 0
             not_ready: 0
-            exported: 0
             export_lines: 0
         effective_sort:
           type: string
@@ -30628,7 +30627,6 @@ components:
             - needs_review
             - needs_fiscal_data
             - ready_for_export
-            - exported
           type: array
           default: []
         fiscal_data:
@@ -30720,7 +30718,6 @@ components:
             - needs_review
             - needs_fiscal_data
             - ready_for_export
-            - exported
           type: array
           default: []
         fiscal_data:
@@ -30794,9 +30791,6 @@ components:
           type: integer
           default: 0
         not_ready:
-          type: integer
-          default: 0
-        exported:
           type: integer
           default: 0
         export_lines:
@@ -31018,7 +31012,6 @@ components:
             - needs_review
             - needs_fiscal_data
             - ready_for_export
-            - exported
           - type: 'null'
         fiscal_data:
           anyOf:

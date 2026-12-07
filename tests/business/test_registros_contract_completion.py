@@ -46,12 +46,12 @@ def test_v1_remains_strict_and_v2_hides_purchase_fields_by_default():
 def test_search_is_literal_accent_insensitive_and_other_stage_counts_keep_period_scope():
     rows = [
         row("1", counterparty="Café", stage="needs_review"),
-        row("2", attachment_filenames=("José.pdf",), stage="exported"),
+        row("2", attachment_filenames=("José.pdf",), stage="ready_for_export"),
     ]
     answer = run_query(IDENTITY, rows, ReportRequestV2(filters={"q": "JOSE"}), NOW)
     assert [r.row_id for r in answer.items] == ["2"]
     assert answer.overview.needs_review == 1
-    assert answer.overview.exported == 1
+    assert answer.overview.ready_for_export == 1
     assert not run_query(IDENTITY, rows, ReportRequestV2(filters={"q": "%"}), NOW).items
 
 

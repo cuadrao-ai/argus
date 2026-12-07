@@ -195,7 +195,6 @@ class ReportOverview(Contract):
     ready_for_export: int = 0
     needs_fiscal_data: int = 0
     not_ready: int = 0
-    exported: int = 0
     export_lines: int = 0
 
 
@@ -742,14 +741,8 @@ def run_query(
     overview = ReportOverview(
         not_ready=count_not_ready(rows),
         needs_fiscal_data=sum(row.fiscal_data == "missing" for row in rows),
-        **{
-            stage: sum(row.stage == stage for row in overview_rows)
-            for stage in (
-                "needs_review",
-                "ready_for_export",
-                "exported",
-            )
-        },
+        needs_review=sum(row.stage == "needs_review" for row in overview_rows),
+        ready_for_export=sum(row.stage == "ready_for_export" for row in overview_rows),
         export_lines=sum(row.export_line for row in overview_rows),
     )
     chosen_sort, reason = effective_sort(rows, request.sort)

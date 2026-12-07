@@ -105,7 +105,7 @@ def test_store_row_filter_and_count_share_current_readiness(readiness_records, r
         indexed[exported].ready,
         indexed[exported].missing,
         indexed[exported].stage,
-    ) == (False, ("expense_type_missing",), "exported")
+    ) == (False, ("expense_type_missing",), "needs_fiscal_data")
     assert (indexed[dollars].ready, indexed[dollars].missing) == (True, ())
     result = read_report(
         service.authority, context, ReportRequest(filters={"ready": ready})

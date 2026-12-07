@@ -107,11 +107,11 @@ def source(*records: ReportRecord, approved=None) -> ExportSource:
     return ExportSource(tuple(records), approved or {}, NOW)
 
 
-def books(*, exported_then_duplicated: bool = False) -> ExportSource:
+def books(*, duplicated: bool = False) -> ExportSource:
     """The practice month plus a pesos purchase missing its NCF and two in
     dollars and euros, projected the way the store projects them. Optionally
-    the first purchase's line was already exported and a second purchase with
-    the same RNC and NCF arrived since, so both now fail the duplicate check."""
+    a second purchase with the first one's RNC and NCF arrived since, so both
+    now fail the duplicate check."""
 
     practice = practice_records()
     purchase = practice[0]
@@ -132,10 +132,7 @@ def books(*, exported_then_duplicated: bool = False) -> ExportSource:
         copy(170, Unknown()),
         copy(171, ncf("B0100000171"), currency="USD"),
         copy(172, ncf("B0100000172"), currency="EUR"),
-        *((copy(173, purchase.facts.fiscal.ncf),) if exported_then_duplicated else ()),
-    )
-    exported = (
-        frozenset({purchase.activity_id}) if exported_then_duplicated else frozenset()
+        *((copy(173, purchase.facts.fiscal.ncf),) if duplicated else ()),
     )
     verdicts = line_assessments(records, rnc=FILER, captured_on=NOW.date())
     rows = tuple(
@@ -155,7 +152,7 @@ def books(*, exported_then_duplicated: bool = False) -> ExportSource:
         for index, record in enumerate(records)
     )
     return ExportSource(
-        with_export_verdicts(rows, verdicts, exported),
+        with_export_verdicts(rows, verdicts),
         {record.activity_id: record for record in records},
         NOW,
     )
@@ -762,10 +759,9 @@ def test_dgii_follows_only_tab_and_period_and_holds_only_complete_pesos_lines():
     assert sales.dgii is None
 
 
-def test_an_exported_line_that_is_now_incomplete_counts_as_pending_like_the_card():
-    month = books(exported_then_duplicated=True)
-    exported = next(row for row in month.records if row.stage == "exported")
-    assert exported.fiscal_data == "missing"
+def test_a_line_a_duplicate_made_incomplete_counts_as_pending_like_the_card():
+    month = books(duplicated=True)
+    assert month.records[0].fiscal_data == "missing"
     card = run_query(
         ReportIdentity("b", "a", "o", "g", ""),
         month.records,

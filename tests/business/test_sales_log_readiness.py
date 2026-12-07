@@ -58,9 +58,7 @@ def test_sale_light_check(
         report_date=day,
         linked_activity_ids=(sale.activity_id,),
     )
-    (judged,) = with_export_verdicts(
-        (projected,), {sale.activity_id: assessment}, frozenset()
-    )
+    (judged,) = with_export_verdicts((projected,), {sale.activity_id: assessment})
     assert (judged.ready, judged.missing) == (not expected, expected)
     assert readiness(projected, None) == (not expected, expected)
     assert judged.missing_fields == tuple(

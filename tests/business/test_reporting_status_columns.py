@@ -65,7 +65,7 @@ def test_each_reason_marks_the_report_row_column_its_family_offers(
         family=family,
     )
     monkeypatch.setattr(reporting_projection, "readiness", lambda *_: (False, (code,)))
-    [judged] = reporting_projection.with_export_verdicts((row,), {}, frozenset())
+    [judged] = reporting_projection.with_export_verdicts((row,), {})
     expected = FIELD_COLUMNS.get(REASONS[code].field)
     if family == "sale" and expected in {"expense_type", "payment_form"}:
         expected = None

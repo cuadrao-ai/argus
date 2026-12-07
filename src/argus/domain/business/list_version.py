@@ -33,7 +33,6 @@ LIST_VERSION_TABLES = (
     "public.business_receipt_read_states",
     "public.business_receipt_reading_consents",
     "public.business_document_settlements",
-    "public.business_dgii_export_lines",
     "argus_private.business_document_purges",
     "public.business_client_grants",
     "public.profiles",
@@ -94,9 +93,6 @@ select md5(concat_ws('|',
   (select row(count(*), max(t.updated_at))::text
      from public.business_document_settlements t
     where t.space_id = %(space)s),
-  (select count(*)::text
-     from public.business_dgii_export_lines x
-    where x.space_id = %(space)s),
   (select row(count(*), max(p.purged_at))::text
      from argus_private.business_document_purges p
     where p.space_id = %(space)s),
