@@ -53,7 +53,7 @@ afterEach(async () => {
   search = "";
 });
 
-async function mount({ enabled = true, width = 1440, language = "es-419", transacciones, view = "transactions", porIgualarCount, businessCurrency, recordsDefaultCurrency = "DOP", expenseRead }: { expenseRead?: BusinessDataSource["expense"]; enabled?: boolean; width?: number; language?: TestLanguage; transacciones?: TransaccionesSource; view?: string | null; porIgualarCount?: number | null; businessCurrency?: string; recordsDefaultCurrency?: string } = {}) {
+async function mount({ enabled = true, width = 1440, language = "es-419", transacciones, view = "transactions", porIgualarCount, businessCurrency, recordsDefaultCurrency = "DOP", expenseRead, searchListMatches }: { expenseRead?: BusinessDataSource["expense"]; searchListMatches?: BusinessDataSource["searchListMatches"]; enabled?: boolean; width?: number; language?: TestLanguage; transacciones?: TransaccionesSource; view?: string | null; porIgualarCount?: number | null; businessCurrency?: string; recordsDefaultCurrency?: string } = {}) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   search = view ? `view=${view}` : "";
   const { act } = await import("react");
@@ -74,6 +74,7 @@ async function mount({ enabled = true, width = 1440, language = "es-419", transa
   const source = {
     ...fixture,
     ...(expenseRead ? { expense: expenseRead } : {}),
+    searchListMatches,
     // The Business currency only when a test names it; without it the table lists every currency, as with an older server.
     workspace: async () => {
       const workspace: Record<string, unknown> = { ...(await fixture.workspace()) };
@@ -220,7 +221,14 @@ describe("the gate", () => {
     Object.assign(process.env, { NODE_ENV: "development", NEXT_PUBLIC_MOCK_AUTH: "true" });
     try {
       const items = Array.from({ length: 65 }, (_, index) => ({ id: `page-${index}`, merchant: `Sample ${index}`, amount: "24.00", currency: "USD", category_id: null, account_id: null, occurred_on: `2026-10-${String(index % 20 + 1).padStart(2, "0")}`, receipt_id: null }));
-      const page = await mount({ enabled: false, recordsDefaultCurrency: "USD", transacciones: await recordsOf(items) });
+      const indexReads: string[] = [];
+      const page = await mount({
+        enabled: false, recordsDefaultCurrency: "USD", transacciones: await recordsOf(items),
+        searchListMatches: async (_list, q) => {
+          indexReads.push(q);
+          return { expenses: q === "Sample 6" ? ["page-6", "page-60", "page-61", "page-62", "page-63", "page-64"] : [] };
+        },
+      });
       await page.settle(() => page.records().length === 25, "first local page");
       const footer = () => document.querySelector<HTMLElement>('[data-testid="records-pagination"]')!;
       assert.match(footer().textContent ?? "", /1–25 de 65/);
@@ -323,8 +331,10 @@ describe("the gate", () => {
       assert.notEqual(page.records()[0].querySelector('[data-col="date"]')?.textContent, firstDate);
       const input = document.querySelector<HTMLInputElement>('[data-testid="records-toolbar"] input')!;
       await page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Sample 6"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.settle(() => page.records().length === 6, "indexed preview rows");
       assert.equal(footer().dataset.page, "1"); assert.equal(page.records().length, 6);
       assert.match(footer().textContent ?? "", /1–6 de 6/);
+      assert.deepEqual(indexReads, ["Sample 6"], "a preview render does not repeat the same index read");
       assert.equal(resultSummary(), null);
       await page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, ""); input.dispatchEvent(new Event("input", { bubbles: true })); });
       await page.click(document.querySelector('button[aria-label="Última página"]'));
@@ -333,6 +343,7 @@ describe("the gate", () => {
       await page.click([...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent === "50 por página")!);
       assert.equal(footer().dataset.page, "1"); assert.equal(page.records().length, 50);
       await page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "no-match"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.settle(() => document.querySelector('[data-empty-kind="no_results"]') !== null, "no index matches");
       assert.match(footer().textContent ?? "", /0–0 de 0/);
       await page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, ""); input.dispatchEvent(new Event("input", { bubbles: true })); });
       assert.equal(page.records().length, 50, "no-result recovery keeps page size");
@@ -350,7 +361,10 @@ describe("the gate", () => {
         { id: "exp-hosting", merchant: "Nube Hosting", amount: "24.00", currency: "USD", category_id: null, account_id: null, occurred_on: "2026-10-24", receipt_id: null },
         { id: "exp-lunch", merchant: "Comedor Doña Ana", amount: "1250.00", currency: "DOP", category_id: null, account_id: null, occurred_on: "2026-10-23", receipt_id: null },
       ];
-      const page = await mount({ enabled: false, transacciones: await recordsOf(items, {}, items) });
+      const page = await mount({
+        enabled: false, transacciones: await recordsOf(items, {}, items),
+        searchListMatches: async () => ({ expenses: ["exp-gas"], ventas: ["exp-gas"] }),
+      });
       const summary = () => document.querySelector('[data-testid="records-results-summary"]');
       await page.settle(() => page.records().length === 2, "purchase scope summary");
       assert.ok(summary() === null, "Total has no subcard");
@@ -372,6 +386,7 @@ describe("the gate", () => {
       assert.ok(summary() === null);
       const input = document.querySelector<HTMLInputElement>('[data-testid="records-toolbar"] input')!;
       await page.act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Estación"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.settle(() => page.records().length === 1, "indexed expense");
       assert.equal(page.records().length, 1);
       assert.deepEqual([...total.querySelectorAll(".cuadrao-amount")].map((node) => node.getAttribute("aria-label")), ["DOP 1,779.66"]);
       await chooseRecordKind(page, "venta");
@@ -431,7 +446,10 @@ describe("the gate", () => {
     const item = { id: "shared-id", merchant: "Nube Hosting", amount: "24.00", currency: "USD", category_id: null, account_id: null, occurred_on: "2026-10-04", receipt_id: null };
     for (const width of [1440, 390]) {
       const source = await recordsOf([item, { ...item, id: "other-id", merchant: "Comedor" }], {}, [item]);
-      const page = await mount({ enabled: false, width, transacciones: source });
+      const page = await mount({
+        enabled: false, width, transacciones: source,
+        searchListMatches: async () => ({ expenses: ["shared-id"], ventas: ["shared-id"] }),
+      });
       await page.settle(() => page.records().length === 2, "two saved purchases");
       assert.equal(new Set(page.records().map((row) => row.dataset.recordKey)).size, 2);
       const input = document.querySelector<HTMLInputElement>('[data-testid="records-toolbar"] input')!;
@@ -439,6 +457,7 @@ describe("the gate", () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Nube");
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      await page.settle(() => page.records().length === 1, "indexed shared ID");
       assert.equal(page.records().length, 1);
       assert.equal(page.records()[0].dataset.kind, "gasto");
       const purchaseKey = page.records()[0].dataset.recordKey;
@@ -1001,7 +1020,13 @@ for (const language of ["es-419", "en"] as const) test(`shared currency filter u
       { id: "exp-hosting", merchant: "Nube Hosting", amount: "24.00", currency: "USD", category_id: null, account_id: null, occurred_on: "2026-10-24", receipt_id: null },
       { id: "exp-lunch", merchant: "Comedor Doña Ana", amount: "1250.00", currency: "DOP", category_id: null, account_id: null, occurred_on: "2026-10-23", receipt_id: null },
     ];
-    const page = await mount({ enabled: false, language, transacciones: await recordsOf(items, {}, items) });
+    const page = await mount({
+      enabled: false, language, transacciones: await recordsOf(items, {}, items),
+      searchListMatches: async (_list, q) => {
+        const ids = q === "Nube" ? ["exp-hosting"] : [];
+        return { expenses: ids, ventas: ids };
+      },
+    });
     await page.settle(() => page.records().length === 2, "loaded purchase default-currency records");
     const es = language === "es-419";
     const clickText = (text: string) => page.click([...document.querySelectorAll("button")].find((node) => node.textContent === text)!);
@@ -1019,10 +1044,16 @@ for (const language of ["es-419", "en"] as const) test(`shared currency filter u
     assert.ok(document.querySelector(`button[aria-label="${removeCurrency}"]`) === null);
     assert.ok(document.querySelector(`button[aria-label="${es ? "Moneda" : "Currency"}: USD"]`));
     const query = document.querySelector<HTMLInputElement>('[data-testid="records-toolbar"] input[type="search"]')!;
-    const typeSearch = (value: string) => page.act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(query, value);
-      query.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    const typeSearch = async (value: string) => {
+      await page.act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(query, value);
+        query.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.settle(
+        () => value === "Nube" ? page.records().length === 1 : document.querySelector('[data-empty-kind="no_results"], [data-testid="transacciones-records-empty"]') !== null,
+        "indexed currency-filtered results",
+      );
+    };
     const clearSearch = es ? "Borrar búsqueda" : "Clear search";
     const clearFilters = es ? "Limpiar filtros" : "Clear filters";
     const minimumAmount = async (value: string) => {

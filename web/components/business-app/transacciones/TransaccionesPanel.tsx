@@ -224,10 +224,10 @@ function LegacyTransaccionesPanel() {
           <div className={cardClass}>
             <EmptyState kind="error" compact testId="transacciones-error" title={igualar ? t("business.transactions.error.load_title") : t("business.transactions.records.error_title")} body={igualar ? t("business.transactions.error.load_body") : t("business.empty.error_body")} action={{ label: t("common.retry", "Reintentar"), run: search.failure ? search.retry : controller.retryLoad }} />
           </div>
-        ) : list.kind === "loading" || search.pending ? (
+        ) : list.kind === "loading" || (search.pending && !localPaging) ? (
           igualar ? <LoadingRows density={phone ? "amplio" : density} /> : <RecordsLoadingPreview density={localPaging && viewPreferences ? viewPreferences.density : density} preferences={localPaging ? shownPreferences : undefined} />
         ) : saved ? (
-          localPaging && shownPreferences ? <RecordsPagePreview onSortChange={(sort) => setViewPreferences((current) => current ? { ...current, sort } : current)} preferences={shownPreferences} records={visibleRecords ?? saved} density={shownPreferences.density} rowRef={rowRef} resetKey={pageResetKey} emptyContent={recordsEmptyContent} />
+          localPaging && shownPreferences ? <RecordsPagePreview onSortChange={(sort) => setViewPreferences((current) => current ? { ...current, sort } : current)} preferences={shownPreferences} records={visibleRecords ?? saved} density={shownPreferences.density} rowRef={rowRef} resetKey={pageResetKey} emptyContent={search.pending ? <RecordsLoadingPreview density={shownPreferences.density} preferences={shownPreferences} /> : recordsEmptyContent} />
             : saved.length === 0 || visibleRecords?.length === 0 ? recordsEmptyContent
               : phone ? <RecordsList records={visibleRecords ?? saved} rowRef={rowRef} /> : <RecordsTable records={visibleRecords ?? saved} density={density} rowRef={rowRef} />
         ) : !bank ? null : bank.counts !== null && bank.counts.movimientos + bank.counts.sinMovimiento === 0 ? (

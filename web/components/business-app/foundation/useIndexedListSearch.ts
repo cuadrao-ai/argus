@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { IndexedList } from "@/lib/business-search-api";
 import { loadFailure, type LoadFailure } from "../bandeja-sources";
 import type { BusinessDataSource } from "../business-data";
@@ -14,11 +14,13 @@ export function useIndexedListSearch(source: BusinessDataSource, list: IndexedLi
   const [attempt, retry] = useState(0);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const key = JSON.stringify([q, version, revision, attempt]);
-  const read = source.searchListMatches;
+  const available = Boolean(source.searchListMatches);
+  // The preview source wraps its methods. A new wrapper is not a new query.
+  const read = useEffectEvent((signal: AbortSignal) => source.searchListMatches!(list, q, signal));
   useEffect(() => {
-    if (!q || !read) return;
+    if (!q || !available) return;
     const controller = new AbortController();
-    void read(list, q, controller.signal).then(
+    void read(controller.signal).then(
       result => {
         if (!controller.signal.aborted) {
           setAnswer({ key, ids: new Set(Object.entries(result).flatMap(([kind, ids]) => ids.map(id => `${kind}:${id}`))) });
@@ -27,11 +29,11 @@ export function useIndexedListSearch(source: BusinessDataSource, list: IndexedLi
       error => { if (!controller.signal.aborted) setAnswer({ key, failure: loadFailure(error) }); },
     );
     return () => controller.abort();
-  }, [key, list, q, read]);
+  }, [key, list, q, available]);
   const current = answer?.key === key ? answer : null;
   return {
     ids: q ? current?.ids ?? NONE : null,
-    pending: Boolean(q && read && !current),
+    pending: Boolean(q && available && !current),
     failure: q ? current?.failure : undefined,
     retry: () => retry(value => value + 1),
     reset: () => setAnswer(null),
