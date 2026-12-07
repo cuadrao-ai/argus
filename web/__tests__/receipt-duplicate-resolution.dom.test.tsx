@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, beforeEach, test } from "bun:test";
+import { afterAll, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import type { BusinessComparedField, BusinessDossier, BusinessDuplicateCandidate, BusinessDuplicateDecision, ListoGap } from "@/lib/business-dossier";
 import { formatTimestamp } from "@/components/business-app/business-format";
 
-// Each test counts its own downloads, so none starts with a preview an earlier one kept.
-beforeEach(async () => (await import("@/lib/receipt-preview-cache")).clearReceiptPreviews());
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/biz" });
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";

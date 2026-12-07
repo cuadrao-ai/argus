@@ -172,6 +172,8 @@ function loadedExports(specifier: string): Resettable | null {
 // traversals. A finished sign-out leaves its flag set, and the chosen Business
 // grant stays selected. A Business appearance load that failed stays failed, and
 // the next sample Business with that id shows the failure in place of its mark.
+// A receipt preview download whose DOM timer a closed window dropped never ends,
+// and the next record with that id waits on it for good.
 // A file that sets one without clearing it leaves it for the next file.
 afterEach(() => {
   pinTestClock();
@@ -183,6 +185,7 @@ afterEach(() => {
   reset("../lib/overlay-history", "resetOverlayEntries");
   reset("../lib/logout-flow", "resetLeavingSession");
   reset("../lib/business-profile-api", "resetBusinessAppearances");
+  reset("../lib/receipt-preview-cache", "clearReceiptPreviews");
   const clearGrant = loadedExports("../lib/business-grant")?.setChosenGrant;
   if (typeof clearGrant === "function") clearGrant(null);
 });
