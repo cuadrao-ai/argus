@@ -2,6 +2,7 @@ import { searchRow } from "./fixtures/grouped-business-search";
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Plus } from "lucide-react";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import i18next from "i18next";
@@ -10,7 +11,7 @@ import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/Cha
 import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
 import { useBusinessSearch } from "@/components/business-app/useBusinessSearch";
-import type { SearchableList } from "@/components/business-app/foundation/list-search";
+import type { SearchableList, SearchResultList } from "@/components/business-app/foundation/list-search";
 import type { BusinessActions } from "@/components/business-app/business-actions";
 import type { BusinessActivityPage } from "@/lib/business-activity-api";
 import type { BusinessSearchResult } from "@/lib/business-search-api";
@@ -29,7 +30,7 @@ afterEach(async () => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const actions: BusinessActions = { create: [], composer: [], starterEntries: [] };
+const actions: BusinessActions = { create: [{ id: "upload_receipt", label: "Agregar", icon: Plus, run: () => undefined }], composer: [], starterEntries: [] };
 const NONE: BusinessSearchResult = { groups: [] };
 
 type ActivityServer = (query: string, cursor?: string) => Promise<BusinessActivityPage>;
@@ -37,6 +38,7 @@ type ActivityServer = (query: string, cursor?: string) => Promise<BusinessActivi
 async function mount(list: SearchableList | null, search: (query: string, signal?: AbortSignal) => Promise<BusinessSearchResult>, activity: ActivityServer = async () => ({ items: [], next_cursor: null })) {
   const queries: string[] = [];
   const applied: string[] = [];
+  const groupFilters: [SearchResultList, string][] = [];
   const activityReads: [string, string | undefined][] = [];
   const source = {
     ...createFixtureBusinessDataSource(),
@@ -48,6 +50,7 @@ async function mount(list: SearchableList | null, search: (query: string, signal
   function Harness() {
     const workspaceSearch = useBusinessSearch({ emailAvailable: true,
       source, openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined,
+      filterList: (target, query) => groupFilters.push([target, query]),
       listScope: list ? { list, apply: list === "activity" ? undefined : (query) => applied.push(query) } : null,
     });
     const [open, setOpen] = useState(false);
@@ -64,7 +67,7 @@ async function mount(list: SearchableList | null, search: (query: string, signal
   const root = createRoot(host);
   await act(async () => root.render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>));
   await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="opener"]')!.click());
-  return { queries, applied, activityReads, unmount: () => act(async () => root.unmount()) };
+  return { queries, applied, groupFilters, activityReads, unmount: () => act(async () => root.unmount()) };
 }
 
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
@@ -287,4 +290,42 @@ test("a superseded query is aborted; a late response cannot overwrite the new ro
     assert.equal(results?.textContent?.includes("Nuevo"), true);
     assert.equal(results?.textContent?.includes("Viejo"), false);
   } finally { await view.unmount(); }
+});
+
+test("unscoped group filters are last and close search when they apply to the destination list", async () => {
+  const filters = { documents: "inbox", email_deliveries: "inbox", email_senders: "inbox", expenses: "transactions", ventas: "transactions" } as const;
+  const kinds = [...Object.keys(filters) as (keyof typeof filters)[], "accounts" as const];
+  const result: BusinessSearchResult = { groups: kinds.map((kind) => ({ kind, total: 1, rows: [searchRow(kind, kind, { title: "Brisa" })] })) };
+  const view = await mount(null, async () => result);
+  try {
+    for (const [kind, destination] of Object.entries(filters)) {
+      await type("Brisa");
+      await wait(350);
+      const group = document.querySelector(`[data-workspace-group="${kind}"]`);
+      const filter = group?.querySelector<HTMLButtonElement>("[data-group-filter]");
+      const name = spanish.business.nav[destination];
+      assert.equal(filter?.textContent, spanish.business.search.filter_list.replace("{{place}}", name).replace("{{query}}", "Brisa"));
+      assert.equal(group?.lastElementChild === filter, true);
+      assert.equal(document.querySelector('[data-workspace-group="accounts"] [data-group-filter]') === null, true);
+      await act(async () => filter!.click());
+      assert.equal(panel() === null, true);
+      assert.deepEqual(view.groupFilters.at(-1), [destination, "Brisa"]);
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="opener"]')!.click());
+    }
+  } finally { await view.unmount(); }
+});
+
+test("an empty scoped search offers only that scope's filter and actions, never screens", async () => {
+  for (const [list, allowed] of [["inbox", ["add", "copy_forward"]], ["transactions", ["add", "export"]]] as const) {
+    const view = await mount(list, async () => NONE);
+    try {
+      await type("Brisa");
+      await wait(350);
+      assert.ok(window_().noMatch?.includes("Brisa"));
+      assert.ok(window_().filterRow?.includes("Brisa"));
+      assert.equal(document.querySelector('[data-workspace-group="screens"]') === null, true);
+      const actions = [...document.querySelectorAll<HTMLElement>('[data-testid="workspace-search-no-match"] [data-search-key]')].map((row) => row.dataset.searchKey);
+      assert.deepEqual(actions, allowed.map((id) => `actions:${id}`));
+    } finally { await view.unmount(); }
+  }
 });

@@ -12,7 +12,7 @@ async function sample() {
 
 test("a receipt, a note and an email each show the label the server sent, and the sample has a row of every label", async () => {
   const source = createFixtureBusinessDataSource({ chatAvailable: true });
-  const rows = receptionRows(await source.receipts("all"), (await source.captures("", 50, "inbox")).items, await source.emailDeliveries());
+  const rows = receptionRows(await source.receipts("all"), (await source.captures(50, "inbox")).items, await source.emailDeliveries());
   for (const kind of ["receipt", "note", "email"] as const) {
     const row = rows.find(item => item.kind === kind);
     assert.ok(row, kind);

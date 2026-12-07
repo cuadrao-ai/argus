@@ -254,7 +254,7 @@ test("phone fills the viewport without a preview, while tablet keeps the fitting
         const window_ = document.querySelector<HTMLElement>('[data-testid="workspace-search-panel"]')!;
         assert.equal(document.querySelector("[data-dossier-pane]") !== null, pane);
         assert.equal(window_.className.includes("h-[100dvh]"), !pane);
-        if (pane) assert.equal(window_.style.width, "846px");
+        if (pane) assert.equal(window_.style.width, "868px");
       } finally { await view.unmount(); }
     }
   } finally { viewport.setViewport({ width: 1024, height: 768 }); }

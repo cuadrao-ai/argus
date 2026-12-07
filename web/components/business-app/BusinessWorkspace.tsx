@@ -684,7 +684,7 @@ function BusinessWorkspaceContent({
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
-    source.captures("", NOTES_PAGE, "inbox").then(
+    source.captures(NOTES_PAGE, "inbox").then(
       (page) => {
         if (cancelled) return;
         setRecords((current) => ({ ...current, notes: page.items, notesFailure: null, notesTruncated: page.has_more === true }));

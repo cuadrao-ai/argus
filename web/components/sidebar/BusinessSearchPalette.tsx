@@ -12,7 +12,7 @@ import type { SearchFeedbackContext } from "@/components/feedback/FeedbackDialog
 import { primaryButtonClass, quietButtonClass } from "@/components/business-app/business-ui";
 import { CommandPaletteShortcutLegend, useCommandPaletteShortcutLegend } from "./command-palette/CommandPaletteShortcutLegend";
 import { ScopeFilterRow, useWorkspaceSearchScope, WorkspaceScopeChip } from "./command-palette/WorkspaceSearchScope";
-import { useRecentSearches, useWorkspaceSearch, WorkspaceSearchHome, WorkspaceSearchNoMatch, WorkspaceSearchResults } from "./command-palette/WorkspaceSearchResults";
+import { RecentSearchIcon, useRecentSearches, useWorkspaceSearch, WorkspaceSearchHome, WorkspaceSearchNoMatch, WorkspaceSearchResults } from "./command-palette/WorkspaceSearchResults";
 
 type Highlight = { key: string; hit: WorkspaceSearchHit };
 
@@ -24,7 +24,7 @@ function useSearchBox(phone: boolean, tablet: boolean) {
     const place = () => {
       const viewport = window.innerWidth;
       const rect = canvas?.getBoundingClientRect();
-      const width = tablet ? Math.round(viewport * 0.94) : Math.min(1040, viewport - 32);
+      const width = Math.min(1040, viewport - 32);
       const center = !tablet && rect?.width ? rect.left + rect.width / 2 : viewport / 2;
       const left = Math.max(16, Math.min(viewport - 16 - width, center - width / 2));
       setBox({ width, marginLeft: 2 * (left - (viewport - width) / 2) });
@@ -74,7 +74,7 @@ function BusinessSearchPalette({ search, initialQuery, onClose, onFeedback }: {
   const shownShortcuts = !filtering ? homeGroups : results.quiet && !short ? shortcuts : results.shortcuts;
   const items: Highlight[] = [
     ...(filterHit ? [{ key: "scope:filter", hit: filterHit }] : []),
-    ...(!filtering ? recents.items.map(({ q }) => ({ key: `recent:${q}`, hit: { id: q, title: q, icon: Search, detail: "", amount: null, badge: "", open: () => fill(q) } })) : []),
+    ...(!filtering ? recents.items.map(({ q }) => ({ key: `recent:${q}`, hit: { id: q, title: q, icon: RecentSearchIcon, detail: "", amount: null, badge: "", open: () => fill(q) } })) : []),
     ...shownShortcuts.flatMap((group) => group.hits.map((hit) => ({ key: `${group.id}:${hit.id}`, hit }))),
     ...groups.flatMap((group) => [
       ...group.hits.filter((hit) => hit.open).map((hit) => ({ key: `${group.id}:${hit.id}`, hit })),

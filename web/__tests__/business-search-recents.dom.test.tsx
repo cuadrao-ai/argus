@@ -86,6 +86,11 @@ test("recents come from the server, one can be removed and all can be cleared", 
     await view.openSearch();
     const shown = () => Array.from(group("Búsquedas recientes")?.querySelectorAll("[data-recent-search]") ?? []).map((row) => row.textContent);
     assert.deepEqual(shown(), ["ferretería", "colmado", "láminas", "repuestos", "motor"]);
+    const nextRecent = group("Búsquedas recientes")?.querySelector('[data-search-key="recent:colmado"]');
+    assert.equal(nextRecent?.querySelector("svg.lucide-history") !== null, true);
+    await act(async () => nextRecent!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    assert.equal(document.querySelector("[data-dossier-pane] p")?.textContent, "colmado");
+    assert.equal(document.querySelector("[data-dossier-pane] svg.lucide-history") !== null, true);
     assert.equal(group("Búsquedas recientes")?.querySelectorAll("[data-recent-remove]").length, 5);
     await click(group("Búsquedas recientes")!.querySelector('[aria-label="Quitar «ferretería» de las búsquedas recientes"]'));
     assert.deepEqual(removed, ["r1"]);

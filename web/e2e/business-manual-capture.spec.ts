@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createFixtureBusinessDataSource } from "../components/business-app/fixture-data";
+import spanish from "../public/locales/es-419/common.json";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
 import type { BusinessCaptureInput } from "../lib/business-api";
 import { fulfillAcceptedBusinessConsent, installBreakpointFixture } from "./support/breakpoint-fixture";
@@ -34,7 +35,7 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
         const query = url.searchParams.get("q") ?? "";
         state.captureQueries.push(query);
         if (state.notesUnavailable && query) return route.fulfill({ status: 503, json: { code: "private-internal-payload" } });
-        return route.fulfill({ json: await source.captures(query) });
+        return route.fulfill({ json: await source.captures() });
       }
       if (path === "captures") {
         const input = route.request().postDataJSON() as BusinessCaptureInput;
@@ -243,3 +244,41 @@ test("nested idempotency conflict is a refusal with editable retained text, not 
   await expect(dialog.getByRole("button", { name: "Reintentar la misma nota", exact: true })).toHaveCount(0);
   await expect(dialog.getByRole("textbox", { name: "Nota original", exact: true })).toHaveValue("Texto conservado tras conflicto");
 });
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`search feedback at ${width}px keeps all eight topics above the footer and its height after sending`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setup(page);
+    await page.route("**/api/v1/feedback", (route) => route.fulfill({ json: { success: true } }));
+    await (width < 640 ? page.getByRole("button", { name: spanish.common.search, exact: true }) : page.getByTestId("header-search")).click();
+    await page.getByTestId("workspace-search-panel").getByRole("button", { name: spanish.feedback.title, exact: true }).click();
+    const feedback = page.getByRole("dialog", { name: spanish.feedback.title, exact: true });
+    await expect(feedback).toBeVisible();
+    const button = feedback.getByRole("button", { name: spanish.common.send, exact: true });
+    const link = feedback.getByRole("link", { name: spanish.landing.privacy });
+    const first = (await feedback.boundingBox())!;
+    const footer = (await button.boundingBox())!;
+    const privacy = (await link.boundingBox())!;
+    expect(privacy.x + privacy.width).toBeLessThan(footer.x);
+    await feedback.locator("[data-feedback-picker]").click();
+    const options = feedback.getByRole("option");
+    await expect(options).toHaveCount(8);
+    for (const option of await options.all()) {
+      await expect(option).toBeInViewport({ ratio: 0.98 });
+      const bounds = (await option.boundingBox())!;
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(footer.y);
+      expect(await option.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height - 2));
+      })).toBe(true);
+    }
+    expect(first.height).toBeGreaterThanOrEqual(620);
+    await options.last().click();
+    await feedback.locator("textarea").fill("Los resultados de prueba.");
+    await button.click();
+    const thanks = page.getByRole("dialog", { name: spanish.feedback.success_title, exact: true });
+    await expect(thanks).toBeVisible();
+    expect((await thanks.boundingBox())!.height).toBeCloseTo(first.height, 0);
+  });
+}

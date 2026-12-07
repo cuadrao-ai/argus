@@ -18,10 +18,11 @@ describe("modal viewport fit", () => {
     const panelClass = dialog.match(/role="dialog"[\s\S]*?className=\{`([^`]*)`\}/)?.[1] ?? "";
     expect(panelClass).toContain("max-h-[calc(100dvh-64px)]");
     expect(panelClass).not.toMatch(/\d+px,calc/);
-    // Only a ceiling: a short dialog keeps its own height.
+    // The shell stays content-sized unless its caller asks for a floor.
     expect(panelClass).not.toMatch(/(^|\s)(min-)?h-/);
     expect(dialog).toContain('<AdaptivePanel title={title}');
-    expect(source).toContain("flex-1 overflow-y-auto");
+    expect(dialog).toContain("min-h-0 flex-1 flex-col overflow-y-auto");
+    expect(source).toContain("minHeight={Math.max(FEEDBACK_MIN_HEIGHT, measuredHeight)}");
     // The actions are pinned outside the scrolling body, so a long form cannot
     // push Submit off the bottom of the screen.
     expect(source).toContain("footer={");

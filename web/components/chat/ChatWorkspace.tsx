@@ -114,7 +114,6 @@ export type WorkspaceSearch = Readonly<{
     failed: string;
     retry: string;
     recent: string;
-
     loadMore: string;
     loadMoreFailed: string;
     retryLoad: string;
@@ -122,8 +121,6 @@ export type WorkspaceSearch = Readonly<{
     clearRecents: string;
     noMatch: (query: string) => string;
     keepTyping: string;
-
-
     close: string;
   }>;
 }>;

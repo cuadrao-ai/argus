@@ -56,6 +56,7 @@
     "retry": "Retry",
     "save": "Save",
     "search": "Search",
+    "send": "Send",
     "settings": "Settings",
     "yes": "Yes"
   },
@@ -66,7 +67,7 @@
     "search": {
       "attached": "We include your search and the results you saw.",
       "label": "How would you describe the results you're seeing?",
-      "submit": "Send",
+      "placeholder": "Choose an option",
       "topics": {
         "confusing": "The results are confusing",
         "helpful": "The results are helpful",

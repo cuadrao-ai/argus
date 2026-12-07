@@ -49,6 +49,7 @@ type FeedbackTypeOption = {
   icon: ReactNode;
 };
 
+const FEEDBACK_MIN_HEIGHT = 620;
 const counterClass = "mt-1 text-right text-[13px] tabular-nums text-[#56635e] dark:text-white/55";
 
 export default function FeedbackDialog({
@@ -78,6 +79,7 @@ export default function FeedbackDialog({
   const [checked, setChecked] = useState(false);
   const checkedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [measuredHeight, setMeasuredHeight] = useState(0);
   const [error, setError] = useState<{ text: string; retry: boolean } | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   /* Only for the types that open straight into writing. A rating opens on the
@@ -96,6 +98,7 @@ export default function FeedbackDialog({
     setSelectedTags([]);
     setIsSubmitting(false);
     setIsSuccess(false);
+    setMeasuredHeight(0);
     setError(null);
     setDropdownOpen(false);
     setChecked(false);
@@ -130,7 +133,7 @@ export default function FeedbackDialog({
     typeOptions.find((option) => option.value === type) ?? typeOptions[0];
 
   const pickerOptions = search ? searchFeedback.topics.map((value) => ({ value, label: t(`feedback.search.topics.${value}`), icon: null })) : typeOptions;
-  const pickerValue = search ? pickerOptions.find((option) => option.value === topic) ?? { label: t("business.invoicing.unset"), icon: null } : currentType;
+  const pickerValue = search ? pickerOptions.find((option) => option.value === topic) ?? { label: t("feedback.search.placeholder"), icon: null } : currentType;
   const selectedType = search ? topic : type;
   const chooseType = (value: string) => {
     if (search) setTopic(value);
@@ -179,6 +182,8 @@ export default function FeedbackDialog({
     event.preventDefault();
     if (!canSubmit() || isSubmitting || checked) return;
 
+    setMeasuredHeight(event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.offsetHeight ?? 0);
+    setDropdownOpen(false);
     setIsSubmitting(true);
     setError(null);
 
@@ -236,18 +241,19 @@ export default function FeedbackDialog({
       testId="feedback-dialog"
       initialFocusRef={isRating || isSuccess ? undefined : messageRef}
       dismissible={!isSubmitting && !checked}
+      minHeight={Math.max(FEEDBACK_MIN_HEIGHT, measuredHeight)}
       footer={
         isSuccess ? null : (
           <div className="flex items-center justify-end gap-3">
-            {search ? <a href={cuadraoLegalLinks(i18n.resolvedLanguage ?? i18n.language).privacy} target="_blank" rel="noreferrer" className="mr-auto text-sm underline underline-offset-2">{t("landing.privacy")}</a> : null}
+            {search ? <a href={cuadraoLegalLinks(i18n.resolvedLanguage ?? i18n.language).privacy} target="_blank" rel="noreferrer" className="mr-auto shrink-0 whitespace-nowrap text-sm underline underline-offset-2">{t("landing.privacy")}</a> : null}
             <button
               type="submit"
               form={formId}
               disabled={!canSubmit() || isSubmitting || checked}
               aria-busy={isSubmitting || checked}
-              className={`${primaryButtonClass} relative max-tablet:w-full`}
+              className={`${primaryButtonClass} relative ${search ? "w-auto shrink-0" : "max-tablet:w-full"}`}
             >
-              <span className={checked ? "invisible" : undefined}>{search ? t("feedback.search.submit") : t("feedback.submit", "Submit feedback")}</span>
+              <span className={checked ? "invisible" : undefined}>{search ? t("common.send") : t("feedback.submit", "Submit feedback")}</span>
               {isSubmitting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" aria-hidden="true" /> : null}
               {checked ? <span className="absolute inset-0 grid place-items-center"><Check size={20} aria-hidden="true" data-feedback-sent="" /></span> : null}
             </button>
@@ -258,7 +264,7 @@ export default function FeedbackDialog({
       {!search && !isSuccess ? <p className={`px-5 pt-4 sm:px-6 sm:pt-1 ${fieldHintClass}`}>
         {subheading}
       </p> : null}
-        <div className="argus-thin-scrollbar flex-1 overflow-y-auto p-5 sm:p-6">
+        <div className={`flex-1 p-5 sm:p-6 ${search ? "max-desktop:px-2 max-desktop:pt-0" : ""}`}>
           {isSuccess ? (
             <div role="status" className="flex flex-col items-center gap-4 pb-6 text-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -124,6 +124,8 @@ test("search feedback requires a topic, posts only the approved context, then sh
       await act(async () => { await i18n.changeLanguage(language); });
       assert.ok(document.body.textContent?.includes(copy.feedback.search.label));
       assert.ok(document.body.textContent?.includes(copy.feedback.search.attached));
+      assert.equal(button().textContent?.trim(), copy.common.send);
+      assert.equal(picker().textContent?.trim(), copy.feedback.search.placeholder);
       const options = [...document.querySelectorAll("[data-feedback-option]")].map((option) => option.textContent);
       assert.deepEqual(options, ["helpful", "missing", "confusing", "wrong_order", "slow", "missing_feature", "not_working", "other"].map((topic) => copy.feedback.search.topics[topic as keyof typeof copy.feedback.search.topics]));
       assert.ok(document.querySelector<HTMLAnchorElement>("a")?.textContent?.includes(copy.landing.privacy));

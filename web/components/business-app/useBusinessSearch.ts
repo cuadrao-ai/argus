@@ -116,7 +116,6 @@ export function useBusinessSearch({
         failed: t("business.search.failed", "We couldn't search this business."),
         retry: t("command_palette.retry_search", "Try searching again"),
         recent: t("business.search.recent", "Recent searches"),
-
         loadMore: t("business.activity_feed.load_more", "Load more"),
         loadMoreFailed: t("business.search.load_more_failed", "We couldn't load more results. The ones shown are still here."),
         retryLoad: t("common.retry", "Retry"),
@@ -124,8 +123,6 @@ export function useBusinessSearch({
         clearRecents: t("business.search.recent_clear", "Clear all"),
         noMatch: (query) => t("business.search.no_match", { query, defaultValue: "Nothing matched “{{query}}”." }),
         keepTyping: t("business.search.keep_typing", "Type at least 3 letters to search your records."),
-
-
         close: t("common.close", "Close"),
       },
       find: async (query, signal, activeScope) => {

@@ -8,6 +8,7 @@ import { searchQueryIsIndexable } from "@/lib/search-text";
 import { foldedWords } from "./search-fold";
 import type { RecentSearches } from "./useRecentSearches";
 
+export const RecentSearchIcon = History;
 export { useRecentSearches } from "./useRecentSearches";
 
 const DEBOUNCE_MS = 150;
@@ -252,8 +253,8 @@ export function WorkspaceSearchHome({ search, groups = search.shortcuts, recents
           </div>
           {recents.items.map((item) => (
             <div key={item.id ?? item.q} className="flex items-center">
-              <button type="button" {...{ [HIT]: "" }} data-row-action data-recent-search data-search-key={`recent:${item.q}`} aria-pressed={selectedKey === `recent:${item.q}`} onMouseEnter={() => onPreview?.("recent", { id: item.q, title: item.q, icon: History, detail: "", amount: null, badge: "" })} onClick={() => onFill(item.q)} className={`${ROW_CLASS} flex-1`}>
-                <History className={`h-4 w-4 shrink-0 ${MUTED_CLASS}`} aria-hidden="true" />
+              <button type="button" {...{ [HIT]: "" }} data-row-action data-recent-search data-search-key={`recent:${item.q}`} aria-pressed={selectedKey === `recent:${item.q}`} onMouseEnter={() => onPreview?.("recent", { id: item.q, title: item.q, icon: RecentSearchIcon, detail: "", amount: null, badge: "" })} onClick={() => onFill(item.q)} className={`${ROW_CLASS} flex-1`}>
+                <RecentSearchIcon className={`h-4 w-4 shrink-0 ${MUTED_CLASS}`} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-[14px] text-[#172b26] dark:text-white">{item.q}</span>
               </button>
               <button type="button" {...{ [HIT]: "" }} data-row-action data-recent-remove aria-label={search.copy.removeRecent(item.q)} onClick={() => recents.remove(item)} className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full ${MUTED_CLASS} hover:bg-black/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2f5a49] dark:hover:bg-white/[0.05] dark:focus-visible:outline-[#8fcbb0]`}>
