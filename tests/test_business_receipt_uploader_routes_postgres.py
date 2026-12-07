@@ -27,6 +27,7 @@ from tests.business_reading_support import ROUTE
 from tests.ingestion import whatsapp_support as wa
 from tests.ingestion.test_whatsapp_api import UNSHOWN_LINK, link_body
 from tests.ingestion.whatsapp_cases import image
+from tests.tax_id_support import business_rnc
 from tests.test_business_reading_setting_postgres import (
     _email,
     _email_runtime,
@@ -251,7 +252,7 @@ def _set_whatsapp_tax_id(world) -> None:
     saved = world.client.patch(
         path,
         json={"name": profile["name"] or fake.company(), "previous_name": profile["name"],
-              "tax_id": {"type": "rnc", "value": "131234567"}, "previous_tax_id": None},
+              "tax_id": {"type": "rnc", "value": business_rnc()}, "previous_tax_id": None},
         headers={**world.alice.headers, "Idempotency-Key": str(uuid4())},
     )
     assert saved.status_code == 200, saved.text

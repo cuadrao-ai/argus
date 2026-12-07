@@ -24,13 +24,13 @@ from tests import test_business_actions_postgres as shared
 from tests import test_business_attachment_preparation_postgres as reading
 from tests import test_business_declaration_after_approval_postgres as records
 from tests import test_business_dgii_postgres as dgii
+from tests.tax_id_support import business_rnc
 
 users = shared.users
 shared_actions = shared.actions
 actions = dgii.actions
 prepared = reading.prepared
 pytestmark = [shared.pytestmark, pytest.mark.owner_acts]
-FILER = "199990013"
 CONFLICT = ("fiscal_invoice_total_conflict", "amount")
 
 
@@ -121,7 +121,7 @@ def drafted(service, context, ncf="B0100000061", *, side: str | None = "goods", 
     last typed for its supplier on an earlier, still open receipt: the one
     source of a side a typed purchase has. None leaves it with no source."""
 
-    set_profile(service.authority, context, dgii.filer_change(FILER), "rnc")
+    set_profile(service.authority, context, dgii.filer_change(business_rnc()), "rnc")
     funding = records.account_funding(dgii.cash_account(service, context))
     if side is not None:
         records.remembered_side(service, context, funding, side, "B0100000060")

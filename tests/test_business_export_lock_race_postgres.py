@@ -22,6 +22,7 @@ from argus.domain.business.contracts.dgii import PurchaseDeclaration
 from argus.domain.ingestion.documents import store_postgres
 
 from tests.business_accept_support import accepting
+from tests.tax_id_support import business_rnc
 from tests.test_business_fiscal_routes_postgres import (  # noqa: F401
     API,
     _known,
@@ -35,7 +36,6 @@ from tests.test_business_scope_switch_routes_postgres import (
 )
 
 pytestmark = _local_supabase
-FILER = "199990013"
 SUPPLIER = "199990021"
 
 
@@ -52,7 +52,7 @@ def _configured_filer(world) -> None:  # noqa: ANN001, F811
         json={
             "name": "Ferretería Prueba",
             "previous_name": "Ferretería Prueba",
-            "tax_id": {"type": "rnc", "value": FILER},
+            "tax_id": {"type": "rnc", "value": business_rnc()},
             "previous_tax_id": None,
         },
         headers={**alice.headers, "Idempotency-Key": str(uuid4())},

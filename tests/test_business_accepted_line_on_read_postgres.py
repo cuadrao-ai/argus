@@ -12,6 +12,7 @@ from argus.domain.recording.schemas import EditFinancialAccountRequest
 
 from tests import test_business_actions_postgres as shared
 from tests import test_business_declaration_after_approval_postgres as after_approval
+from tests.tax_id_support import business_rnc
 from tests.test_business_dgii_postgres import cash_account, filer_change
 
 users = shared.users
@@ -77,7 +78,7 @@ def approved_with_no_line(service, context, ncf, overrides, account=None):  # no
 )
 def test_an_expense_approved_with_no_saved_line_reads_the_one_its_facts_state(actions, overrides):  # noqa: ANN001
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(after_approval.FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     draft_id = approved_with_no_line(service, context, "B0100000051", overrides)
     before = stored(service, draft_id)
     assert '"after_dgii": null' in before
@@ -120,7 +121,7 @@ def test_an_expense_approved_with_no_saved_line_reads_the_one_its_facts_state(ac
 
 def test_archiving_the_paying_account_keeps_the_forma_de_pago_its_facts_state(actions):  # noqa: ANN001
     service, context, _ = actions
-    set_profile(service.authority, context, filer_change(after_approval.FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     cash = cash_account(service, context)
     draft_id = approved_with_no_line(service, context, "B0100000052", "{}", cash)
     archived(service, context, cash)

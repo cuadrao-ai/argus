@@ -30,6 +30,7 @@ from tests.business.test_records_export_filename import one_stem
 from tests.business_accept_support import seen_gaps
 from tests.document_sources_support import source_objects
 from tests.ingestion.whatsapp_support import RefusingExtractor
+from tests.tax_id_support import business_rnc
 from tests.test_business_dgii_postgres import cash_account
 from tests.test_business_reporting_postgres import record_expense, viewer_context
 
@@ -168,7 +169,6 @@ def test_dgii_export_formats_the_same_606_records_and_ignores_other_filters(
     from argus.domain.business.fiscal_profile import set_profile
 
     from tests.test_business_declaration_after_approval_postgres import (
-        FILER,
         PERIOD,
         account_funding,
         approved,
@@ -184,7 +184,7 @@ def test_dgii_export_formats_the_same_606_records_and_ignores_other_filters(
     http, _ = client
     service, context, _ = actions
     PostgresSpaceStore(service.authority.pool).rename(context.owner_id, PRACTICE_NAME)
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     funding = account_funding(cash_account(service, context))
     complete, version = captured(service, context, "B0100000031", funding)
     view = approved(service, context, complete, version)
@@ -774,7 +774,6 @@ def test_export_source_carries_rnc_registry_after_its_database_transaction(actio
     from argus.domain.business.reporting_store import read_export_source
 
     from tests.test_business_declaration_after_approval_postgres import (
-        FILER,
         SUPPLIER,
         account_funding,
         approved,
@@ -789,7 +788,7 @@ def test_export_source_carries_rnc_registry_after_its_database_transaction(actio
     set_profile(
         service.authority,
         context,
-        filer_change(FILER, name=space.name, previous_name=space.name),
+        filer_change(business_rnc(), name=space.name, previous_name=space.name),
         "rnc",
     )
     funding = account_funding(cash_account(service, context))

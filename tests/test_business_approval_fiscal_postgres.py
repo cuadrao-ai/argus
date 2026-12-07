@@ -30,6 +30,7 @@ from tests.business.action_counts import count_no_rows
 from tests.business.receipt_stub import receipt_date
 from tests.business_accept_support import accept, seen_gaps, shown_side
 from tests.business_reading_support import turn_reading
+from tests.tax_id_support import business_rnc
 from tests.test_business_dgii_postgres import handover_dgii
 from tests.test_business_postgres import _service
 from tests.test_business_spaces_migration_postgres import connection
@@ -37,7 +38,6 @@ from tests.test_business_spaces_migration_postgres import connection
 users = shared.users
 shared_actions = shared.actions
 pytestmark = [shared.pytestmark, pytest.mark.owner_acts]
-FILER = "199990013"
 SUPPLIER = "199990021"
 EDITED_SUPPLIER = "199990048"
 NCF = "B0100000001"
@@ -64,7 +64,7 @@ def actions(shared_actions):
         FiscalProfileChange(
             name=name,
             previous_name=name,
-            tax_id={"type": "rnc", "value": FILER},
+            tax_id={"type": "rnc", "value": business_rnc()},
             previous_tax_id=None,
         ),
         "rnc",

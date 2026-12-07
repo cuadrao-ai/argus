@@ -13,6 +13,7 @@ from argus.domain.business.fiscal_profile import set_profile
 from argus.domain.ingestion.documents.objects import InMemorySourceObjects
 
 from tests import test_business_dgii_postgres as dgii
+from tests.tax_id_support import business_rnc
 
 users = dgii.users
 shared_actions = dgii.shared_actions
@@ -128,7 +129,7 @@ class TestConfirmedApproval:
 
     def test_the_export_still_refuses_a_confirmed_bad_rnc(self, actions):
         service, context, _ = actions
-        set_profile(service.authority, context, dgii.filer_change("199990013"), "rnc")
+        set_profile(service.authority, context, dgii.filer_change(business_rnc()), "rnc")
         draft = dgii.reviewed(
             service,
             context,

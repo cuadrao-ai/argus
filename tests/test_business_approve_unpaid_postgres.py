@@ -27,6 +27,7 @@ from tests import test_business_actions_postgres as business
 from tests import test_business_fiscal_routes_postgres as routes
 from tests import test_financial_accounts_postgres as shared
 from tests.business_accept_support import accept, seen_gaps
+from tests.tax_id_support import business_rnc
 from tests.test_business_fiscal_routes_postgres import _known, _review
 from tests.test_business_scope_switch_routes_postgres import API, _note
 from tests.test_business_scope_switch_routes_postgres import (
@@ -49,7 +50,6 @@ def _settlement(settlement_on: None) -> None:
     """These flows read or mark cobrado and pagado: settlement on, as before."""
 
 
-FILER = "199990013"
 BUYER_OR_SUPPLIER = "199990021"
 MONTH = "2026-09"
 SPAN = {"from": "2026-09-01", "to": "2026-09-30"}
@@ -177,7 +177,7 @@ def _fiscal_profile(world) -> None:  # noqa: ANN001
         json={
             "name": "Ferretería Prueba",
             "previous_name": "Ferretería Prueba",
-            "tax_id": {"type": "rnc", "value": FILER},
+            "tax_id": {"type": "rnc", "value": business_rnc()},
             "previous_tax_id": None,
         },
         headers={**world.alice.headers, "Idempotency-Key": str(uuid4())},

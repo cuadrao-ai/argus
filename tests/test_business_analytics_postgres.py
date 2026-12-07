@@ -24,6 +24,7 @@ from argus.domain.business.contracts.actions import (
     ReviewDraft,
 )
 from argus.domain.business.contracts.facts import BusinessFactPatch
+from argus.domain.business.fiscal_profile import read_profile
 from argus.domain.business.transactions import ActionTransaction, transaction
 from argus.domain.ingestion.documents.models import DocumentDraft, ExtractionBatch
 from argus.observability import envelope
@@ -289,10 +290,11 @@ def test_approval_reads_the_filled_names_and_the_first_arrival(actions, sent):  
         assert body["properties"]["business_hash"] == business_hash_for_id(
             str(context.actor.space_id)
         )
+    own_rnc = read_profile(service.authority, context)["tax_id"]["value"]
     leaked = json.dumps(sent)
     for value in (
         fiscal.SUPPLIER,
-        fiscal.FILER,
+        own_rnc,
         fiscal.NCF,
         read["merchant"],
         str(context.actor.space_id),
