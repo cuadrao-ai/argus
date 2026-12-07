@@ -6,6 +6,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { GrantedSpace, ReceiptReading } from "@/lib/business-api";
 import type { BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
 import type { ChatShellBridge, WorkspaceSearch } from "@/components/chat/ChatWorkspace";
+import { BUSINESS_SETTING_ROWS, type BusinessSetting } from "@/components/business-app/business-settings-navigation";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
 
 // The Negocio page on the real workspace provider over the sample data: the
@@ -467,7 +468,7 @@ test("returning from an owner lifecycle action does not report removed access", 
 /** How many times the workspace read the person's Businesses: once at the start, and once more for each `reload`. */
 let workspaceReads = 0;
 /** The page over a counting fake server, with a real wait on every answer. */
-async function counted<T>(query: string, run: (page: Awaited<ReturnType<typeof mount>>, requests: string[]) => Promise<T>, sourceOverrides: Partial<BusinessDataSource> = {}) {
+async function counted<T>(query: string, run: (page: Awaited<ReturnType<typeof mount>>, requests: string[]) => Promise<T>, sourceOverrides: Partial<BusinessDataSource> = {}, { space = OWNED, invitations = true, hasOtherOwner = false, stillOwned = true } = {}) {
   const previousFetch = globalThis.fetch; const previousAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   process.env[LIFECYCLE_SWITCH] = "true";
@@ -476,13 +477,13 @@ async function counted<T>(query: string, run: (page: Awaited<ReturnType<typeof m
     const path = new URL(String(url), "http://localhost").pathname.replace(/^.*\/api\/v1/, "");
     requests.push(`${init?.method ?? "GET"} ${path}`);
     await new Promise((resolve) => setTimeout(resolve, 15));
-    if (path.endsWith("/profile")) return Response.json({ space_id: OWNED.space_id, name: OWNED.name, country: "DO", currency: "DOP", revision: 3, details: { address: "Calle Sol 8" }, appearance: { kind: "default" }, image: null, location_directory: { version: "2020-01", provinces: [] } });
-    if (path === "/business/fiscal-profile") return Response.json({ name: OWNED.name, tax_id: { type: "rnc", value: "131245678" }, legal_name: null, can_edit: true });
-    if (path === "/business/access") return Response.json({ grants: [{ id: "g-own", email: "duena@example.test", display_name: null, capabilities: ["read"], created_at: "2026-11-20", owner: true, business_role: "owner", permissions: OWN.permissions }], invites: [], invitations_available: true });
-    if (path.includes("owned-spaces")) return Response.json({ spaces: [{ space_id: OWNED.space_id, name: OWNED.name, grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", has_other_owner: false, member_count: 0, reopen_until: "2026-11-20T17:45:00Z", export_windows: [], members: [] }] });
+    if (path.endsWith("/profile")) return Response.json({ space_id: space.space_id, name: space.name, country: "DO", currency: "DOP", revision: 3, details: { address: "Calle Sol 8" }, appearance: { kind: "default" }, image: null, location_directory: { version: "2020-01", provinces: [] } });
+    if (path === "/business/fiscal-profile") return Response.json({ name: space.name, tax_id: { type: "rnc", value: "131245678" }, legal_name: null, can_edit: true });
+    if (path === "/business/access") return Response.json({ grants: [{ id: "g-own", email: "duena@example.test", display_name: null, capabilities: ["read"], created_at: "2026-11-20", owner: true, business_role: "owner", permissions: space.permissions }], invites: [], invitations_available: invitations });
+    if (path.includes("owned-spaces")) return Response.json({ spaces: stillOwned ? [{ space_id: space.space_id, name: space.name, grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", has_other_owner: hasOtherOwner, member_count: 0, reopen_until: "2026-11-20T17:45:00Z", export_windows: [], members: [] }] : [] });
     return Response.json({});
   };
-  const page = await mount(query, OWNED, { mode: "live", spaceDirectory: async () => { workspaceReads += 1; return { spaces: [OWNED], closed_spaces: [], invitations_available: true }; }, ...sourceOverrides });
+  const page = await mount(query, space, { mode: "live", spaceDirectory: async () => { workspaceReads += 1; return { spaces: [space], closed_spaces: [], invitations_available: invitations }; }, ...sourceOverrides });
   try { return await run(page, requests); }
   finally { await page.close(); delete process.env[LIFECYCLE_SWITCH]; globalThis.fetch = previousFetch; if (previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth; }
 }
@@ -610,14 +611,12 @@ describe("search jumps to the Negocio row without opening its editor", () => {
   ] as const;
 
   async function jump([query, title, tab, selector]: typeof targets[number], openerKind: "shortcut" | "click", choose: "enter" | "click") {
-    const startTab = { Perfil: "correo", Recepción: "correo", Acceso: "equipo", Propiedad: "propiedad" }[tab];
+    const startTab = { Perfil: "datos", Recepción: "correo", Acceso: "equipo", Propiedad: "propiedad" }[tab];
     await counted(`view=business&tab=${startTab}`, async page => {
       // Let the fixture answer each tab before testing focus order. The local
       // browser walk also enters unloaded tabs and waits for their controls.
-      if (tab !== "Perfil") {
-        await page.settle(() => page.host.querySelector(selector) !== null);
-        assert.ok(page.host.querySelector(selector) !== null);
-      }
+      await page.settle(() => page.host.querySelector(selector) !== null);
+      assert.ok(page.host.querySelector(selector) !== null);
       const opener = page.host.querySelector<HTMLButtonElement>('[data-testid="settings-search-opener"]')!;
       await act(async () => {
         if (openerKind === "shortcut") window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
@@ -675,4 +674,61 @@ describe("search jumps to the Negocio row without opening its editor", () => {
       } finally { await page.close(); }
     });
   }
+});
+
+describe("Negocio search and actual settings share visibility", () => {
+  test("Close and Propiedad use the grant without reading ownership details early", async () => {
+    await counted("view=business", async (page, requests) => {
+      const offers = (id: string) => page.workspaceSearch().shortcuts.flatMap(group => group.hits).some(hit => hit.id === `business-setting-${id}`);
+      assert.equal(offers("close"), true);
+      assert.equal(offers("transfer"), false);
+      assert.equal(page.tabs().some(tab => tab.textContent?.trim() === "Propiedad"), true);
+      await act(async () => { await page.workspaceSearch().find("cerrar negocio"); });
+      assert.equal(requests.includes("GET /business/owned-spaces"), false);
+      await page.choose("Propiedad");
+      await page.settle(() => page.tabs().every(tab => tab.textContent?.trim() !== "Propiedad"));
+      assert.equal(requests.filter(request => request === "GET /business/owned-spaces").length, 1);
+      assert.equal(offers("close"), false);
+      assert.equal(offers("transfer"), false);
+      assert.equal(page.host.querySelector('[data-setting-row="close"]') === null, true);
+      assert.equal(page.chosenTab(), "Perfil");
+    }, {}, { stillOwned: false });
+  });
+
+  const admin: GrantedSpace = { ...OWNED, business_role: "admin", permissions: OWN.permissions!.filter(permission => permission !== "assign_owner") };
+  const editor: GrantedSpace = { ...OWNED, business_role: "editor", permissions: CLIENT.permissions };
+  const cases = [
+    { role: OWNED, email: true, invitations: true, hasOtherOwner: false, expected: ["image", "reception_email", "senders", "invite", "transfer", "close"], tabs: ["Perfil", "Recepción", "Acceso", "Propiedad"] },
+    { role: OWNED, email: false, invitations: false, hasOtherOwner: true, expected: ["image", "close"], tabs: ["Perfil", "Recepción", "Acceso", "Propiedad"] },
+    { role: admin, email: true, invitations: true, hasOtherOwner: false, expected: ["image", "reception_email", "senders", "invite"], tabs: ["Perfil", "Recepción", "Acceso"] },
+    { role: editor, email: true, invitations: true, hasOtherOwner: false, expected: ["reception_email"], tabs: ["Perfil", "Recepción"] },
+  ] as const;
+
+  for (const item of cases) test(`parity for ${item.role.business_role} (email ${item.email}, invites ${item.invitations})`, async () => {
+    const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
+    await counted("view=business", async page => {
+      assert.deepEqual(page.tabs().map(tab => tab.textContent?.trim()), item.tabs);
+      const actual = new Set<string>();
+      for (const [key, title] of [["datos", "Perfil"], ["correo", "Recepción"], ["equipo", "Acceso"], ["propiedad", "Propiedad"]] as const) {
+        const enabled = item.tabs.some(tab => tab === title);
+        if (enabled) await page.choose(title);
+        else await page.open({ kind: "business", tab: key });
+        const baseline: Record<typeof key, string> = { datos: "tax_id", correo: "reading", equipo: "members", propiedad: "close" };
+        const row = (id: string) => page.host.querySelector(`[data-setting-row="${id}"], [data-fact="${id}"]`) !== null;
+        if (enabled) await page.settle(() => row(baseline[key])
+          && item.expected.every(id => BUSINESS_SETTING_ROWS[id].tab !== key || row(id)));
+        for (const [id, setting] of Object.entries(BUSINESS_SETTING_ROWS)) {
+          if (setting.tab !== key) continue;
+          assert.equal(row(id), enabled && (!("show" in setting) || id === "members" || item.expected.some(offered => offered === id)), `${title}: ${id}`);
+          if (row(id) && id !== "members") actual.add(id);
+        }
+      }
+      const prefix = "business-setting-";
+      const offered = page.workspaceSearch().shortcuts.flatMap(group => group.hits
+        .filter(hit => hit.id.startsWith(prefix)).map(hit => hit.id.slice(prefix.length) as BusinessSetting));
+      assert.deepEqual(offered.slice().sort(), [...actual].sort());
+    }, {
+      workspace: async () => ({ ...await fixture.workspace(), receiving_channels: { email: { available: item.email } } }) as Awaited<ReturnType<BusinessDataSource["workspace"]>>,
+    }, { space: item.role, invitations: item.invitations, hasOtherOwner: item.hasOtherOwner });
+  });
 });

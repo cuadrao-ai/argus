@@ -27,6 +27,7 @@ import { businessAppearanceState, businessSettingsRequest, checkBusinessDetails,
 import { showToast } from "@/components/business-app/foundation/toasts";
 import type { FiscalProfile, FiscalProfileInput, FiscalProfileSaved } from "@/lib/business-dgii";
 import { randomId } from "@/lib/random-id";
+import { isolatedSettingRows } from "@/components/business-app/useVisibleBusinessSettings";
 import { referenceCode } from "@/lib/failure-screen";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 
@@ -241,7 +242,7 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     <div className="flex flex-wrap items-center gap-3">
       <BusinessMark businessId={businessId} name={title} />
       <h2 className="min-w-0 flex-1 break-words font-display text-[21px] font-medium">{title}</h2>
-      {manages ? <button ref={imageOpener} data-setting-row="image" data-setting-pending={imagePending && appearanceState !== "failed" ? "true" : undefined} type="button" className={quietButtonClass} disabled={imagePending && appearanceState !== "failed"} aria-busy={imagePending && appearanceState !== "failed" ? true : undefined} onClick={() => { if (imagePending) server.retry(); else setImage(true); }}>{t(imagePending && appearanceState === "failed" ? "common.retry" : "identity.change_image")}</button> : null}
+      {(workspace.visibleSettings?.rows ?? isolatedSettingRows(chosen)).has("image") ? <button ref={imageOpener} data-setting-row="image" data-setting-pending={imagePending && appearanceState !== "failed" ? "true" : undefined} type="button" className={quietButtonClass} disabled={imagePending && appearanceState !== "failed"} aria-busy={imagePending && appearanceState !== "failed" ? true : undefined} onClick={() => { if (imagePending) server.retry(); else setImage(true); }}>{t(imagePending && appearanceState === "failed" ? "common.retry" : "identity.change_image")}</button> : null}
     </div>
     {imagePending ? <p role={appearanceState === "failed" ? "alert" : "status"} className="mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t(appearanceState === "failed" ? "common.error_occurred" : "common.loading")}</p> : null}
     {group("identity", "business.settings.profile_identity_title", <>

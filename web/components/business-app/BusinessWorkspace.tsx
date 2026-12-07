@@ -75,8 +75,9 @@ import BusinessNotifications from "./foundation/BusinessNotifications";
 import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
 import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } from "./useReceiptInboxRefresh";
+import { useVisibleBusinessSettings } from "./useVisibleBusinessSettings";
 import { useBusinessSearch } from "./useBusinessSearch";
-import { BUSINESS_TAB_LABELS, canSeeBusinessOwnership, type BusinessSetting, type BusinessTab } from "./business-settings-navigation";
+import { BUSINESS_TAB_LABELS, type BusinessSetting, type BusinessTab } from "./business-settings-navigation";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
 import { countChanges, NO_CHANGES, WorkspaceChangesContext, type WorkspaceChange } from "./workspace-changes";
@@ -184,6 +185,7 @@ export type BusinessContextValue = Readonly<{
   renamePreviewBusiness?: (name: string) => void;
   /** The server offers Business invitations: its last directory answer. */
   invitationsAvailable?: boolean;
+  visibleSettings?: ReturnType<typeof useVisibleBusinessSettings>;
   /** The one-time access line for the chosen client Business was dismissed. */
   markAccessSeen: () => Promise<void>;
   revision: number;
@@ -761,6 +763,10 @@ function BusinessWorkspaceContent({
   // Exportar registros from search opens Registros and its own export dialog.
   const exportRegistros = useCallback(() => openRecordsExport(openPanel), [openPanel]);
 
+  const visibleSettings = useVisibleBusinessSettings(chosen, {
+    live: source.mode === "live", invitations: source.mode !== "live" || (directoryStatus === "ready" && invitationsAvailable),
+    emailAvailable: receivingChannels.email.available, person: userId, revision,
+  });
   const value = useMemo<BusinessContextValue>(
     () => ({
       userId,
@@ -774,6 +780,7 @@ function BusinessWorkspaceContent({
       chooseBusiness,
       renamePreviewBusiness: localPreview ? renamePreviewBusiness : undefined,
       invitationsAvailable,
+      visibleSettings,
       markAccessSeen,
       revision,
       reload,
@@ -792,7 +799,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, panelNow, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
@@ -819,10 +826,7 @@ function BusinessWorkspaceContent({
     canExport: chosen?.permissions?.includes("export") === true,
     openExport: exportRegistros,
     listScope,
-    emailAvailable: receivingChannels.email.available,
-    canManage: canManageBusiness(chosen),
-    canInvite,
-    canOwn: canSeeBusinessOwnership(chosen, source.mode),
+    visibleSettings,
     country: workspaceAnswer?.country,
     settingsRevision: revision,
   });

@@ -9,6 +9,7 @@ import { Plus } from "lucide-react";
 import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
+import { useVisibleBusinessSettings } from "@/components/business-app/useVisibleBusinessSettings";
 import { useBusinessSearch } from "@/components/business-app/useBusinessSearch";
 import type { BusinessActions } from "@/components/business-app/business-actions";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
@@ -34,7 +35,8 @@ async function mount(overrides: Overrides = {}) {
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   function Harness() {
-    const search = useBusinessSearch({ emailAvailable: true, source, openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined });
+    const visibleSettings = useVisibleBusinessSettings(null, { live: false, invitations: false, emailAvailable: true });
+    const search = useBusinessSearch({ visibleSettings, source, openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined });
     const [open, setOpen] = useState(false);
     const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search } as unknown as ChatWorkspace;
     return (

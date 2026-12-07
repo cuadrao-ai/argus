@@ -1,5 +1,6 @@
 "use client";
 
+import { isolatedSettingRows } from "@/components/business-app/useVisibleBusinessSettings";
 import { BUSINESS_SETTING_ROWS } from "@/components/business-app/business-settings-navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Trash2, UserPlus } from "lucide-react";
@@ -56,7 +57,8 @@ export default function BusinessAccessPreview({flashInvite}:{flashInvite?:number
 
 function BusinessAccessLive({flashInvite}:{flashInvite?:number}){
   const {t}=useTranslation();
-  const {chosen,reload}=useBusiness();
+  const {chosen,reload,visibleSettings}=useBusiness();
+  const reportInvitations=visibleSettings?.reportInvitations;
   const cache=useBusinessCache(getBusinessAccess);
   const [kept]=useState(()=>cache.kept<BusinessAccess>(ACCESS));
   const [access,setAccess]=useState<BusinessAccess|null>(kept??null);
@@ -87,7 +89,12 @@ function BusinessAccessLive({flashInvite}:{flashInvite?:number}){
   },[businessId,cache]);
   const show=useCallback((value:BusinessAccess)=>{setAccess(value);setResendAt(resendTimes(value));setInvitationsReady(value.invitations_available===true);},[]);
   const receive=useCallback((value:BusinessAccess)=>{cache.put(ACCESS,value);show(value);},[cache,show]);
-  const canInvite=invitationsReady&&chosen?.permissions?.includes("manage")===true;
+  useEffect(() => {
+    reportInvitations?.(invitationsReady);
+  }, [invitationsReady, reportInvitations]);
+  useEffect(() => () => reportInvitations?.(null), [reportInvitations]);
+  const rows = visibleSettings?.rows ?? isolatedSettingRows(chosen, invitationsReady);
+  const canInvite=rows.has("invite");
   useEffect(()=>{
     mounted.current=true;
     const generation=++loadGeneration.current;
@@ -187,7 +194,7 @@ function BusinessAccessLive({flashInvite}:{flashInvite?:number}){
   };
   return <section data-testid="business-access-preview" aria-label={t("business.settings.tab_equipo")}>
     <div className="flex min-h-11 flex-wrap items-center justify-end gap-3">{canInvite?<button ref={inviteButton} type="button" data-testid="business-access-invite" data-setting-row="invite" className={`${secondaryButtonClass} ${inviteWashed?inviteWash:""}`} disabled={busy||refused} onBlur={()=>setInviteWashed(false)} onClick={()=>setInviting(true)}><UserPlus className="h-4 w-4"/>{t(BUSINESS_SETTING_ROWS.invite.label)}</button>:null}</div>
-    <ul className="mt-[13px]">{access.grants.map(person=>personRow({...person,role:person.business_role,pending:false}))}</ul>
+    {rows.has("members") || !visibleSettings ? <ul className="mt-[13px]" data-setting-row="members">{access.grants.map(person=>personRow({...person,role:person.business_role,pending:false}))}</ul> : null}
     {access.invites.length?<PendingGroup count={access.invites.length}>{access.invites.map(person=>personRow({...person,role:person.requested_role,pending:true,expired:person.state==="expired"}))}</PendingGroup>:null}
     {failed?<div role="alert" className="mt-4 text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]"><p>{t(actionError??"business_access.error")}</p>{reference?<ReferenceCode reference={reference}/>:null}</div>:null}
     <ConfirmDialog isOpen={confirmation!==null} title={t(confirmation?.pending?"workspace_setup_preview.access_cancel_title":"workspace_setup_preview.access_remove_title",{email:confirmation?.email})} description={t(confirmation?.pending?"workspace_setup_preview.access_cancel_detail":"workspace_setup_preview.access_remove_detail")} confirmLabel={t(confirmation?.pending?"workspace_setup_preview.access_cancel":"workspace_setup_preview.access_remove")} cancelLabel={t("common.cancel")} onCancel={()=>setConfirmation(null)} onConfirm={()=>{if(confirmation){const target=confirmation;setConfirmation(null);void act(()=>target.pending?revokeBusinessAccessInvite(target.id):revokeBusinessAccessGrant(target.id),"business_access.remove_error",t(target.pending?"workspace_setup_preview.access_cancel_saved":"workspace_setup_preview.access_remove_saved",{email:target.email}));}}}/>
@@ -197,7 +204,7 @@ function BusinessAccessLive({flashInvite}:{flashInvite?:number}){
 
 function BusinessAccessSketch() {
   const { t } = useTranslation();
-  const { chosen, bridge } = useBusiness();
+  const { chosen, bridge, visibleSettings } = useBusiness();
   const businessId = chosen?.space_id ?? "";
   const memberEmail = bridge?.memberEmail;
   const memberRole = chosen?.role;
@@ -246,9 +253,9 @@ function BusinessAccessSketch() {
   }
   return <section data-testid="business-access-preview" aria-label={t("business.settings.tab_equipo")}>
     <div className="flex min-h-11 flex-wrap items-center justify-end gap-3">
-      <button type="button" className={secondaryButtonClass} disabled={!actor} onClick={() => setInviting(true)}><UserPlus className="h-4 w-4" aria-hidden="true" />{t(BUSINESS_SETTING_ROWS.invite.label)}</button>
+      {(visibleSettings?.rows ?? isolatedSettingRows(chosen, true)).has("invite") ? <button type="button" data-setting-row="invite" className={secondaryButtonClass} disabled={!actor} onClick={() => setInviting(true)}><UserPlus className="h-4 w-4" aria-hidden="true" />{t(BUSINESS_SETTING_ROWS.invite.label)}</button> : null}
     </div>
-    <ul className="mt-[13px]">{snapshot.members.map(personRow)}</ul>
+    <ul className="mt-[13px]" data-setting-row="members">{snapshot.members.map(personRow)}</ul>
     {snapshot.pending.length ? <PendingGroup count={snapshot.pending.length}>{snapshot.pending.map(personRow)}</PendingGroup> : null}
     <p role="status" className="mt-4 text-[14px] text-[#56635e] empty:hidden dark:text-white/70">{notice ? t(notice.key,{email:notice.email}) : ""}</p>
     <ConfirmDialog isOpen={confirmation !== null} title={t(confirmation?.kind === "cancel" ? "workspace_setup_preview.access_cancel_title" : "workspace_setup_preview.access_remove_title", {email:confirmation?.email})} description={t(confirmation?.kind === "cancel" ? "workspace_setup_preview.access_cancel_detail" : "workspace_setup_preview.access_remove_detail")} confirmLabel={t(confirmation?.kind === "cancel" ? "workspace_setup_preview.access_cancel" : "workspace_setup_preview.access_remove")} cancelLabel={t("common.cancel")} onCancel={() => setConfirmation(null)} onConfirm={() => {if(confirmation)act(confirmation);setConfirmation(null);}} />

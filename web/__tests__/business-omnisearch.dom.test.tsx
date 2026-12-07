@@ -9,6 +9,7 @@ import { Plus } from "lucide-react";
 import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
+import { useVisibleBusinessSettings } from "@/components/business-app/useVisibleBusinessSettings";
 import { useBusinessSearch } from "@/components/business-app/useBusinessSearch";
 import type { BusinessActions } from "@/components/business-app/business-actions";
 import type { BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
@@ -34,7 +35,9 @@ async function mount(canExport = true, canManage = true) {
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   const opened: (BusinessPanelState | "export")[] = [];
   function Harness() {
-    const search = useBusinessSearch({ emailAvailable: true, source, openPanel: (panel) => opened.push(panel), actions, canAdd: true, scope: "own", canExport, canManage, openExport: () => opened.push("export") });
+    const grant = { space_id: "demo", grant_id: "demo", name: "Demo", role: "owner" as const, capabilities: [], permissions: canManage ? ["manage" as const] : [] };
+    const visibleSettings = useVisibleBusinessSettings(grant, { live: false, invitations: false, emailAvailable: true });
+    const search = useBusinessSearch({ visibleSettings, source, openPanel: (panel) => opened.push(panel), actions, canAdd: true, scope: "own", canExport, openExport: () => opened.push("export") });
     const [open, setOpen] = useState(false);
     const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search } as unknown as ChatWorkspace;
     return (

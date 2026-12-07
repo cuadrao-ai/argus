@@ -4,9 +4,9 @@ import { useMemo, useRef, useState } from "react";
 import { Copy, Download, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { WorkspaceRecentSearchesServer, WorkspaceSearch, WorkspaceSearchGroup, WorkspaceSearchHit } from "@/components/chat/ChatWorkspace";
-import { getOwnedBusinessSpaces } from "@/lib/business-lifecycle-api";
+import type { useVisibleBusinessSettings } from "./useVisibleBusinessSettings";
 import { matchShortcuts } from "@/components/sidebar/command-palette/WorkspaceSearchResults";
-import { BUSINESS_SETTING_ROWS, BUSINESS_TAB_LABELS, profileDetailLabelKey, profileTaxIdLabelKey, visibleBusinessSettings } from "./business-settings-navigation";
+import { BUSINESS_SETTING_ROWS, BUSINESS_TAB_LABELS, profileDetailLabelKey, profileTaxIdLabelKey } from "./business-settings-navigation";
 import type { BusinessActions } from "./business-actions";
 import type { BusinessDataSource } from "./business-data";
 import { searchKindGroups } from "./business-search-groups";
@@ -30,10 +30,7 @@ export function useBusinessSearch({
   canExport,
   openExport,
   listScope = null,
-  emailAvailable = false,
-  canManage = false,
-  canInvite = false,
-  canOwn = false,
+  visibleSettings,
   country,
   settingsRevision = 0,
 }: {
@@ -51,22 +48,18 @@ export function useBusinessSearch({
   openExport: () => void;
   /** The list on screen the search starts scoped to: one that lends its query (Bandeja, Registros, a Facturación section), or Actividad. */
   listScope?: { list: SearchableList; apply?: (query: string) => void } | null;
-  emailAvailable?: boolean;
-  /** The server's manage permission: Negocio shows Acceso to nobody else, so neither does the search. */
-  canManage?: boolean;
-  canInvite?: boolean;
-  canOwn?: boolean;
+  visibleSettings: ReturnType<typeof useVisibleBusinessSettings>;
   country?: string;
   settingsRevision?: number;
 }): WorkspaceSearch {
   const { t, i18n } = useTranslation();
+  const { rows, canManage, emailAvailable, readOwnership } = visibleSettings;
   const forwardAddress = useSourceForwardAddress(canAdd && emailAvailable ? source : null);
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
 
   const settingsKey = JSON.stringify([person, scope, settingsRevision]);
   const [taxIdentity, setTaxIdentity] = useState<{ key: string; type: "rnc" | "cedula" | null }>();
-  const [ownership, setOwnership] = useState<{ key: string; canTransfer: boolean; canClose: boolean }>();
-  const metadataReads = useRef({ tax: "", ownership: "" });
+  const taxRead = useRef("");
 
   const recentsServer = useMemo<WorkspaceRecentSearchesServer | undefined>(() => {
     const { searchRecents, addSearchRecent, removeSearchRecent, clearSearchRecents } = source;
@@ -97,28 +90,17 @@ export function useBusinessSearch({
         queryOnly: true,
       };
     };
-    const ownershipCurrent = ownership?.key === settingsKey ? ownership : null;
-    const settings = visibleBusinessSettings({ canManage, canInvite, emailAvailable, canOwn: canOwn && ownershipCurrent?.canClose === true, canTransfer: ownershipCurrent?.canTransfer === true });
     const readSettings = (query: string) => {
       if (source.mode !== "live") return;
       const includes = (...hits: WorkspaceSearchHit[]) => matchShortcuts([{ id: "screens", label: "", hits }], query).length > 0;
-      if (metadataReads.current.tax !== settingsKey && includes({ ...settingRow("tax_id"), keywords: t(profileTaxIdLabelKey()) })) {
-        metadataReads.current.tax = settingsKey;
+      if (taxRead.current !== settingsKey && includes({ ...settingRow("tax_id"), keywords: t(profileTaxIdLabelKey()) })) {
+        taxRead.current = settingsKey;
         void source.fiscalProfile().then(
-          profile => { if (metadataReads.current.tax === settingsKey) setTaxIdentity({ key: settingsKey, type: profile.tax_id?.type ?? null }); },
-          () => { if (metadataReads.current.tax === settingsKey) metadataReads.current.tax = ""; },
+          profile => { if (taxRead.current === settingsKey) setTaxIdentity({ key: settingsKey, type: profile.tax_id?.type ?? null }); },
+          () => { if (taxRead.current === settingsKey) taxRead.current = ""; },
         );
       }
-      if (canOwn && metadataReads.current.ownership !== settingsKey && includes(settingRow("transfer"), settingRow("close"))) {
-        metadataReads.current.ownership = settingsKey;
-        void getOwnedBusinessSpaces().then(
-          spaces => {
-            const owned = spaces.find(space => space.space_id === scope);
-            if (metadataReads.current.ownership === settingsKey) setOwnership({ key: settingsKey, canClose: Boolean(owned), canTransfer: Boolean(owned && !owned.has_other_owner) });
-          },
-          () => { if (metadataReads.current.ownership === settingsKey) metadataReads.current.ownership = ""; },
-        );
-      }
+      if (includes(settingRow("transfer"))) readOwnership();
     };
     const shortcuts: WorkspaceSearchGroup[] = [
       {
@@ -129,9 +111,9 @@ export function useBusinessSearch({
           go("inbox", SCREEN_ICON.inbox, t("business.nav.inbox", "Inbox"), { kind: "inbox" }),
           go("transactions", SCREEN_ICON.transactions, t("business.nav.transactions", "Transactions"), { kind: "transactions" }),
           go("business", SCREEN_ICON.business, t("business.nav.business", "Business"), { kind: "business" }, t("business.search.keywords_business", "settings details tax")),
-          ...(canManage ? [go("team", SCREEN_ICON.team, t("business.settings.tab_equipo"), { kind: "business", tab: "equipo" }, t("business.search.keywords_team", "accountant people"))] : []),
-          ...(emailAvailable ? [go("correo", SCREEN_ICON.correo, t("business.settings.tab_correo", "Receipt email"), { kind: "business", tab: "correo" }, t("business.search.keywords_correo", "emails history forwarding"))] : []),
-          ...settings.map(settingRow),
+          ...(rows.has("members") ? [go("team", SCREEN_ICON.team, t("business.settings.tab_equipo"), { kind: "business", tab: "equipo" }, t("business.search.keywords_team", "accountant people"))] : []),
+          ...(rows.has("reception_email") ? [go("correo", SCREEN_ICON.correo, t("business.settings.tab_correo", "Receipt email"), { kind: "business", tab: "correo" }, t("business.search.keywords_correo", "emails history forwarding"))] : []),
+          ...[...rows].filter(id => id !== "members").map(settingRow),
         ],
       },
       {
@@ -188,5 +170,5 @@ export function useBusinessSearch({
         return searchKindGroups({ t, locale, openPanel, filterList }, query, await source.search(query, signal, activeScope === "inbox" ? "bandeja" : undefined));
       },
     };
-  }, [emailAvailable, canManage, canInvite, canOwn, country, settingsKey, taxIdentity, ownership, filterList, actions.create, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, person, source, t]);
+  }, [emailAvailable, rows, canManage, readOwnership, country, settingsKey, taxIdentity, filterList, actions.create, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, person, source, t]);
 }
