@@ -569,3 +569,22 @@ def test_registros_matching_ids_and_report_use_the_same_amount_match(
     )
     assert preview.status_code == 200, preview.text
     assert preview.json()["table"]["current"]["record_count"] == 1
+
+
+def test_lists_keep_each_match_while_the_palette_deduplicates_the_document(web) -> None:  # noqa: ANN001, F811
+    _own_rnc(web)
+    receipt = _bought(web, _account(web), "Ferretería Comparación")
+    listed = web.client.get(
+        f"{API}/business/receipts", params={"view": "all"}, headers=_headers(web)
+    )
+    assert listed.status_code == 200, listed.text
+    [accepted] = [item for item in listed.json()["items"] if item["id"] == receipt["id"]]
+    assert accepted["status"] == "confirmed"
+    for query in ("1180", "comparacion"):
+        groups = _groups(web, query)
+        assert "documents" not in groups
+        assert groups["expenses"]["total"] == 1
+        [expense] = groups["expenses"]["rows"]
+        assert expense["receipt_id"] == receipt["id"]
+        assert _list_matches(web, query, "bandeja")["documents"] == [receipt["id"]]
+        assert _list_matches(web, query, "registros")["expenses"] == [expense["id"]]

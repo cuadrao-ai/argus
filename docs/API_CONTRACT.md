@@ -11448,7 +11448,9 @@ accept path recorded.
   permissions, with no five-row cap, cursor or paging. The query is 1 to 512
   characters. `list=bandeja` returns `{documents, email_deliveries}`;
   `list=registros` returns `{expenses, ventas}`. Each field is an array of
-  IDs, empty when the kind is unavailable or has no matches. The lists keep
+  IDs, empty when the kind is unavailable or has no matches. A document remains
+  a match even when its expense or sale also matches; only the palette hides
+  the duplicate. The lists keep
   their normal tab and structured filters. Standalone typed notes stay visible
   in Bandeja without a query but do not match search.
 - Search memory belongs to the signed-in member in the Business their live

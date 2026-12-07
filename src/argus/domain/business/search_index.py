@@ -134,25 +134,12 @@ def _matches(
         return "", []
     statement = f"""
         with matched as ({" union all ".join(branches)}),
-        hits as (
-            select kind, record_id, bool_and(note) as note_only,
-                bool_or(note) as note_matched
-            from matched group by kind, record_id
-        ),
-        kept as (
-            select i.kind, i.record_id, i.draft_id, i.receipt_id, i.expense_id,
-                h.note_only, case when h.note_matched then i.note end as note,
-                i.amount, i.amount_minor, i.currency, i.occurred_on, i.received_at
-            from hits h
-            join {_INDEX} i on i.kind = h.kind and i.record_id = h.record_id
+        visible as (
+            select m.kind, m.record_id, m.note
+            from matched m
+            join {_INDEX} i on i.kind = m.kind and i.record_id = m.record_id
             where i.kind = any(%s)
             and (i.kind <> 'email_deliveries' or %s::text is null or i.sender = %s)
-            and not (
-                i.kind = 'documents' and i.expense_id is not null and exists (
-                    select 1 from hits r
-                    where r.record_id = i.expense_id and r.kind in ('expenses', 'ventas')
-                )
-            )
         )
     """
     return statement, [*params, list(kinds), sender, sender]
@@ -171,7 +158,7 @@ def matching_ids(
     cte, params = _matches(space_id, parse(q), kinds, sender)
     if cte:
         for kind, identifier in connection.execute(
-            cte + "select kind, record_id::text from kept order by kind, record_id",
+            cte + "select distinct kind, record_id::text from visible",
             params,
         ):
             result[kind].append(identifier)
@@ -202,7 +189,25 @@ def find(
         return groups
     statement = (
         cte
-        + """,
+        + f""",
+        hits as (
+            select kind, record_id, bool_and(note) as note_only,
+                bool_or(note) as note_matched
+            from visible group by kind, record_id
+        ),
+        kept as (
+            select i.kind, i.record_id, i.draft_id, i.receipt_id, i.expense_id,
+                h.note_only, case when h.note_matched then i.note end as note,
+                i.amount, i.amount_minor, i.currency, i.occurred_on, i.received_at
+            from hits h
+            join {_INDEX} i on i.kind = h.kind and i.record_id = h.record_id
+            where not (
+                i.kind = 'documents' and i.expense_id is not null and exists (
+                    select 1 from matched r
+                    where r.record_id = i.expense_id and r.kind in ('expenses', 'ventas')
+                )
+            )
+        ),
         ranked as (
             select *, count(*) over (partition by kind) as total,
                 row_number() over (
