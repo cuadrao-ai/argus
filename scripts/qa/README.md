@@ -95,3 +95,5 @@ ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture \
 poetry run pytest tests/test_request_identity.py tests/test_alpha_api_supabase.py \
   tests/test_alpha_artifacts.py tests/test_environment_scripts.py -q --no-cov
 ```
+
+For the #2624 read baseline, start your own disposable Supabase with a unique project ID and the +100 ports (+200 if occupied). With no root `.env`, export its `ARGUS_DISPOSABLE_DATABASE_URL`, `ARGUS_LOCAL_SUPABASE_URL`, `ARGUS_LOCAL_SUPABASE_ANON_KEY`, and `ARGUS_LOCAL_SUPABASE_SERVICE_ROLE_KEY`, then run `OPENROUTER_API_KEY= ARGUS_MARKET_DATA_PROVIDER_MODE=synthetic_unit_fixture poetry run python -m scripts.qa.business_read_baseline temp/business-read-baseline.json`. Keep the report local and stop only your project with `supabase stop --no-backup`.
