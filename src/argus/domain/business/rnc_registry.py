@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
@@ -8,14 +8,19 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
-    from psycopg import Connection
+    from psycopg import Connection, Cursor
 
 Verification = Literal["verificado", "no_activo"]
-DGII_RNC_LOOKUP = """
-    select hit.*, case when hit.rnc is null then exists (select 1 from public.dgii_rnc)
-                       else true end as loaded
-    from (values (1)) as request(n) left join public.dgii_rnc_lookup(%s) as hit on true
+#: One row for each number asked of public.dgii_rnc_lookup, whether or not
+#: the register lists it.
+_LOOKUP = """
+    select request.n as asked, hit.*,
+           case when hit.rnc is null then exists (select 1 from public.dgii_rnc)
+                else true end as loaded
+    from {} as request(n) left join lateral public.dgii_rnc_lookup(request.n) as hit on true
 """
+DGII_RNC_LOOKUP = _LOOKUP.format("(values (%s::text))")
+DGII_RNC_LOOKUPS = _LOOKUP.format("unnest(%s::text[])")
 
 
 _EXCLUDED_NOTICE = (
@@ -158,20 +163,37 @@ class DgiiRncRegistry:
         return self.read(number).record
 
     def read(self, number: str) -> RncAnswer:
-        row = self._fetch(number)
-        verification = row.get("verification") if row else None
-        if not row or verification not in ("verificado", "no_activo"):
-            return RncAnswer(None, bool(row and row.get("loaded")))
-        trade_name = row.get("trade_name")
-        record = RncRecord(
-            rnc=str(row.get("rnc") or number),
-            name=str(row.get("name") or ""),
-            trade_name=str(trade_name) if trade_name else None,
-            status=str(row.get("status") or ""),
-            file_date=_date(row.get("file_date")),
-            verification=verification,
-        )
-        return RncAnswer(record, True)
+        return _answer(number, self._fetch(number))
+
+
+def _answer(number: str, row: Mapping[str, object] | None) -> RncAnswer:
+    verification = row.get("verification") if row else None
+    if not row or verification not in ("verificado", "no_activo"):
+        return RncAnswer(None, bool(row and row.get("loaded")))
+    trade_name = row.get("trade_name")
+    record = RncRecord(
+        rnc=str(row.get("rnc") or number),
+        name=str(row.get("name") or ""),
+        trade_name=str(trade_name) if trade_name else None,
+        status=str(row.get("status") or ""),
+        file_date=_date(row.get("file_date")),
+        verification=verification,
+    )
+    return RncAnswer(record, True)
+
+
+def registry_snapshot(cursor: Cursor[dict], numbers: Iterable[str]) -> RncRegistrySnapshot:
+    """What the register says of every number, read in one statement however
+    many there are."""
+
+    asked = sorted(set(numbers))
+    if not asked:
+        return RncRegistrySnapshot()
+    cursor.execute(DGII_RNC_LOOKUPS, (asked,))
+    rows = {row["asked"]: row for row in cursor.fetchall()}
+    return RncRegistrySnapshot(
+        {number: _answer(number, rows.get(number)).record for number in asked}
+    )
 
 
 def postgres_rnc_fetch(execute: Callable[..., Mapping[str, object] | None]):

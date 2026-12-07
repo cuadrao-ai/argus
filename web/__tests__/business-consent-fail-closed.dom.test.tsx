@@ -40,33 +40,16 @@ function context(source: BusinessDataSource, inbox: ReceiptSummary[] = []): Busi
     setPeriod: () => {},
     panel: { kind: "inbox" },
     openPanel: () => {},
-    actions: { create: [], composer: [], starterEntries: [] },
+    actions: { create: [] },
     bridge: null,
     attachedReceipt: null,
     clearAttachedReceipt: () => {},
   } as BusinessContextValue;
 }
 
-function Starters() {
-  const actions = useBusinessActions({
-    records: {
-      workspace: { chat_available: true, assistant_available: true } as BusinessContextValue["records"]["workspace"],
-      overview: { totals: [{ count: 3, currency: "DOP", amount: "10.00" }] } as BusinessContextValue["records"]["overview"],
-      inbox: [],
-    },
-    bridge: { prepareQuestion: () => {} },
-    openIntake: () => {},
-    openRecordExpense: () => {},
-    openCapture: () => {},
-    openPanel: () => {},
-  });
-  return (
-    <div>
-      {actions.starterEntries.map((entry) => (
-        <button key={entry.key} type="button">{entry.label}</button>
-      ))}
-    </div>
-  );
+function CreateActions() {
+  const actions = useBusinessActions(() => {});
+  return <div>{actions.create.map(action => <button key={action.id} type="button" onClick={action.run}>{action.label}</button>)}</div>;
 }
 
 const inboxReceipt = {
@@ -137,7 +120,7 @@ test("without a consent provider, model actions stay blocked and manual recordin
       <BusinessContext.Provider value={{ ...context(source, inbox), records: { ...context(source, inbox).records, workspace } }}>{node}</BusinessContext.Provider>
     </I18nextProvider>
   );
-  await act(async () => { root.render(tree(<><Starters /><ReceiptReadingControl /><BusinessInboxPanel /></>, [inboxReceipt])); });
+  await act(async () => { root.render(tree(<><CreateActions /><ReceiptReadingControl /><BusinessInboxPanel /></>, [inboxReceipt])); });
   for (let i = 0; i < 40 && !host.textContent?.includes("Ferretería"); i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
   const labels = [...host.querySelectorAll("button")].map((button) => button.textContent);
   assert.equal(labels.includes("Add"), true);
@@ -162,10 +145,10 @@ test("without a consent provider, model actions stay blocked and manual recordin
   calls.prepare = 0;
   calls.rebind = 0;
   const open = (node: ReactNode, inbox: ReceiptSummary[] = []) => tree(<BusinessConsentTestProvider accepted>{node}</BusinessConsentTestProvider>, inbox);
-  await act(async () => { root.render(open(<><Starters /><ReceiptReadingControl /><BusinessInboxPanel /></>, [inboxReceipt])); });
+  await act(async () => { root.render(open(<><CreateActions /><ReceiptReadingControl /><BusinessInboxPanel /></>, [inboxReceipt])); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   const openLabels = [...host.querySelectorAll("button")].map((button) => button.textContent);
-  assert.equal(openLabels.includes("What did I spend this month?"), true);
+  assert.equal(openLabels.includes("Add"), true);
   assert.ok(host.querySelector('[data-testid="receipt-reading-notice"] [data-testid="receipt-reading-turn-on"]'));
   await act(async () => { root.render(open(<ReceiptReviewPanel target={{ kind: "receipt", id: "rcpt-1" }} />)); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });

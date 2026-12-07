@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import copy
 from dataclasses import dataclass, replace
 from functools import partial
 from types import SimpleNamespace
-from typing import Annotated
+from typing import Annotated, TypeVar
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
@@ -69,6 +70,7 @@ from argus.domain.business.service import BusinessService
 from argus.domain.business.transactions import (
     GrantImportStore,
     LegacyAction,
+    one_read,
     reading,
     record_legacy_action,
     transaction,
@@ -79,6 +81,7 @@ from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.recording.repository import InMemoryFinancialAccountRepository
 
 SEARCH_MEMORY_PATH = "/api/v1/business/search/"
+Also = TypeVar("Also")
 
 
 def action_problem(request: Request, refusal: Refused) -> HTTPException:
@@ -275,7 +278,7 @@ def scoped_legacy(request, documents, hub, user_id, scope):
             capabilities=legacy_capabilities(scope.business_role),
         )
         return BusinessContext(
-            scope, BusinessService(documents, hub.sink, _captured), record
+            scope, BusinessService(documents, hub.sink), record
         )
     actions = BusinessActions(pool, hub.sink)
     try:
@@ -337,7 +340,7 @@ def _granted(  # noqa: ANN202
             business_role=context.business_role,
             **({"country": scope.country, "currency": scope.currency} if scope else {}),
         ),
-        BusinessService(scoped_documents, imports, _captured),
+        BusinessService(scoped_documents, imports),
         record,
     )
 
@@ -385,7 +388,7 @@ def require_legacy_receipt_write(context: BusinessContext, receipt_id: str) -> N
     if isinstance(store, GrantImportStore):
         with transaction(store.authority, store.context, "prepare") as tx:
             # A supporting file is no receipt, whatever record holds it.
-            if supporting_uploads(tx.rows, tx.context.actor.space_id, receipt_id):
+            if supporting_uploads(tx.rows, tx.context.actor.space_id, [receipt_id]):
                 raise ConnectionNotFound()
             rows = tx.rows(
                 "select draft from public.financial_document_extractions where connection_id=%s and user_id=%s",
@@ -622,7 +625,8 @@ def _receipt_views(
 ) -> list[dict]:
     if not receipts:
         return []
-    return bridged(context, *_origin_views(context, receipts, detail=detail))
+    with one_read(context.service.imports.store):
+        return bridged(context, *_origin_views(context, receipts, detail=detail))
 
 
 def _origin_views(
@@ -641,7 +645,7 @@ def _origin_views(
             origins = record_origins(tx, uploads, intake)
     else:
         intake = UploadIntake(
-            frozenset(r.id for r in receipts if r.captured),
+            _captured(context.scope.person_id),
             email_receipt_flags(str(context.scope.owner.space_id)),
         )
         origins = record_origins(None, uploads, intake)
@@ -653,6 +657,13 @@ def _origin_views(
         origin = origins[receipt.id]
         views.append(receipt.detail(origin) if detail else receipt.summary(origin))
     return views, intake
+
+
+def receipt_views(context: BusinessContext, ids: list[str]) -> list[dict]:
+    """These receipts as the Bandeja shows them, read together whatever their
+    number. A receipt no longer live is left out."""
+
+    return _receipt_views(context, context.service.receipts(context.scope, ids)) if ids else []
 
 
 def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:
@@ -670,19 +681,34 @@ def _summaries(context: BusinessContext, receipts: list[Receipt], view: str) -> 
     return sorted(items, key=lambda row: row["received_at"], reverse=True)
 
 
+def summaries_and(
+    context: BusinessContext, also: Callable[[], Also]
+) -> tuple[list[dict], Also]:
+    """Every receipt's summary, and what ``also`` reads of the same Business
+    in the one read transaction the summaries are read in. ``also`` borrows
+    no connection of its own."""
+
+    receipts = context.service.receipts(context.scope)
+    with one_read(context.service.imports.store):
+        return _summaries(context, receipts, "all"), also()
+
+
 def summaries_and_read_dates(
-    context: BusinessContext,
-) -> tuple[list[dict], dict[str, str]]:
-    """Every receipt's summary, and each receipt's own read date by id for the
-    month close of a receipt whose proposal has none (an ambiguous purchase),
-    from one read of the receipts."""
+    context: BusinessContext, then: Callable[[list[dict], dict[str, str]], Also]
+) -> Also:
+    """What ``then`` makes of every receipt's summary and each receipt's own
+    read date by id, for the month close of a receipt whose proposal has none
+    (an ambiguous purchase), from one read of the receipts. ``then`` reads in
+    the transaction the summaries are read in and borrows no connection."""
 
     from argus.domain.business.receipts import read_date
 
     receipts = context.service.receipts(context.scope)
-    return _summaries(context, receipts, "all"), {
+    dates = {
         receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
     }
+    with one_read(context.service.imports.store):
+        return then(_summaries(context, receipts, "all"), dates)
 
 
 def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa: ANN001
@@ -690,12 +716,14 @@ def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa:
     projection over the overlaid views: an approved draft is a saved expense
     and the email itself is not a receipt, the same as in the Bandeja."""
 
-    from argus.api.business_receipt_activity import receipts_now
+    from argus.api.business_receipt_activity import receipts_and
     from argus.domain.business import ledger
 
     data = context.service.overview(context.scope, start, end)
     period_rows = data.pop("expenses")
-    views, counts = receipts_now(context)
+    views, counts, rows = receipts_and(
+        context, lambda: _with_records(context, period_rows)
+    )
     data["last_received_at"] = max((view["received_at"] for view in views), default=None)
     data["ready_to_review_count"] = counts["ready_to_review_count"]
     data["bandeja_listo_count"] = counts["bandeja_listo_count"]
@@ -705,7 +733,6 @@ def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa:
     # month close and Registros share; con valor fiscal are the real ones that
     # carry an NCF or an e-CF; the rest do not go into the 606. All three from
     # the same rows, so the line never disagrees.
-    rows = _with_records(context, period_rows)
     real = [
         row
         for row in rows

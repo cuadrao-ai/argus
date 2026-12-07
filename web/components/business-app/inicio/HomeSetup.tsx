@@ -18,10 +18,10 @@ import { canAddRecords } from "../business-ui";
 import { setupOpen, useBusinessSetup } from "./useBusinessSetup";
 
 const STEP_ICON: Record<BusinessSetupStepKey, Icon> = { created: Briefcase, fiscal_identity: IdentificationCard, receiving_address: CHANNEL_ICON.email, receipt_reading: Scan, first_document: FileArrowUp, team: UsersThree, whatsapp: CHANNEL_ICON.whatsapp };
-// Negocio owns these steps. The other two open the upload and phone-link panels.
+// Negocio owns these steps, and three of them land on the row that finishes them. The other two open the upload and phone-link panels.
 const STEP_TARGET: Record<Exclude<BusinessSetupStepKey, "first_document" | "whatsapp">, BusinessPanelState> = {
-  created: { kind: "business", tab: "datos" }, fiscal_identity: { kind: "business", tab: "datos" }, receiving_address: { kind: "business", tab: "correo" },
-  receipt_reading: { kind: "business", tab: "correo" }, team: { kind: "business", tab: "equipo" },
+  created: { kind: "business", tab: "datos" }, fiscal_identity: { kind: "business", tab: "datos", focus: "rnc" }, receiving_address: { kind: "business", tab: "correo" },
+  receipt_reading: { kind: "business", tab: "correo", focus: "reading" }, team: { kind: "business", tab: "equipo", focus: "invite" },
 };
 const MUTED = "text-[#56635e] dark:text-white/70";
 

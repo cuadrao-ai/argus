@@ -1,162 +1,136 @@
 "use client";
 
-import {useCallback,useEffect,useId,useRef,useState} from "react";
-import {createPortal} from "react-dom";
+import {useEffect,useRef,useState,type FocusEvent,type ReactNode} from "react";
 import {useTranslation} from "react-i18next";
-import {ErrorSummary,FormField} from "@/components/ui/FormField";
-import {primaryButtonClass,secondaryButtonClass} from "@/components/business-app/business-ui";
+import detailLimits from "@cuadrao/shared/business-details-limits.json";
+import {DossierPickRow,DossierRow,type RowEdit} from "@/components/business-app/dossier/DossierParts";
 import {refusedFields,type DetailsCheck,type LocationDirectory} from "@/lib/business-profile-api";
-import {fieldNoteClass,fieldNoteTone} from "@/components/ui/form-field";
-import AccessRolePicker from "./AccessRolePicker";
-import {normalizeBusinessProvidedDetails,providedDetailFields,providedDetailLimits,type BusinessProvidedDetails,type ProvidedDetailField} from "./businessProfilePreviewState";
+import type {BusinessProvidedDetails,ProvidedDetailField} from "./businessProfilePreviewState";
 
-/** What the server said about one typed value, and the form it saves an accepted one in. The form holds no format rule of its own. */
-type Answer = {value:string;code:string|null;savedForm:string};
-type Check = (typed:Partial<BusinessProvidedDetails>,signal:AbortSignal)=>Promise<DetailsCheck>;
-const isAbout = (answer:Answer,value:string) => answer.value === value || (!answer.code && answer.savedForm === value);
+/** Asks the server's save rules about one typed value. The rows hold no format rule of their own. */
+type DetailsChecker = (typed:Partial<BusinessProvidedDetails>,signal:AbortSignal)=>Promise<DetailsCheck>;
+/** Saves the named fields and answers with every saved detail, in the server's form. */
+export type DetailsSaver = (changed:Partial<BusinessProvidedDetails>)=>Promise<BusinessProvidedDetails>;
+/** The one row that is open on the page. `open` asks for a row and `close` shuts that row, and only if it is still the open one.
+ * `busy` is a save on its way: nothing else saves, and a row asked for meanwhile opens when the save lands. */
+export type OpenRow = {key:string|null;busy:boolean;open:(key:string)=>void;close:(key:string)=>void;onDirtyChange:(dirty:boolean)=>void};
+
 const errorCopy: Record<string,string> = {invalid_business_location:"profile_review_province",invalid_business_email:"profile_error_email",invalid_business_website:"profile_error_website",invalid_business_phone_empty:"profile_error_phone_empty",invalid_business_phone_length:"profile_error_phone_length",invalid_business_phone_format:"profile_error_phone_format",invalid_business_phone_region:"profile_error_phone_region",string_too_long:"profile_error_length"};
-const formatCopy: Partial<Record<ProvidedDetailField,string>> = {email:"profile_format_email",website:"profile_format_website",phone:"profile_format_phone_placeholder"};
-const FIXING_DELAY_MS = 300;
+const inputKind: Partial<Record<ProvidedDetailField,{type:string;autoComplete:string;plain?:boolean}>> = {
+  address:{type:"text",autoComplete:"street-address",plain:true},email:{type:"email",autoComplete:"email"},phone:{type:"tel",autoComplete:"tel"},website:{type:"url",autoComplete:"url"},
+  province:{type:"text",autoComplete:"address-level1",plain:true},municipality:{type:"text",autoComplete:"address-level2",plain:true},
+};
+type Failure = {kind:"refused";code:string}|{kind:"conflict"}|{kind:"failed"};
+const statusOf = (error:unknown) => error && typeof error === "object" && "status" in error ? error.status : null;
 
-/** Asks the server about one field at a time. A newer question or an edit drops the older one, so an answer is always about the text in the field. */
-function useServerAnswers(onCheck:Check|undefined,onAnswer:(field:ProvidedDetailField,answer:Answer)=>void) {
-  const [answers,setAnswers] = useState<Partial<Record<ProvidedDetailField,Answer>>>({});
-  const asking = useRef<Partial<Record<ProvidedDetailField,{stop:AbortController;timer:ReturnType<typeof setTimeout>}>>>({});
-  const stop = useCallback(()=>{for(const ask of Object.values(asking.current)){ask.stop.abort();clearTimeout(ask.timer);}},[]);
-  useEffect(()=>stop,[stop]);
-  const drop = (field:ProvidedDetailField) => {const pending=asking.current[field];pending?.stop.abort();clearTimeout(pending?.timer);};
-  const forget = (field:ProvidedDetailField) => {drop(field);setAnswers(was=>was[field] ? {...was,[field]:undefined} : was);};
-  const ask = (field:ProvidedDetailField,value:string,delay=0,left=false) => {
-    if(!onCheck)return;
-    drop(field);
-    const controller=new AbortController();
-    const timer=setTimeout(()=>{
-      // No answer shows nothing here; Save asks the same rules again.
-      void onCheck({[field]:value},controller.signal).then(({refused,savedForm})=>{
-        if(controller.signal.aborted)return;
-        const answer={value,code:refused[field]??null,savedForm:savedForm[field]??value};
-        setAnswers(was=>({...was,[field]:answer}));
-        if(left)onAnswer(field,answer);
-      },()=>{});
-    },delay);
-    asking.current[field]={stop:controller,timer};
-  };
-  return {answers,setAnswers,ask,drop,forget,stop};
+/** What went wrong with a row, on the line under its value. A save that failed for no stated reason offers the retry. */
+function RowFailure({failure,field,onRetry}:{failure:Failure|null;field:ProvidedDetailField;onRetry:()=>void}) {
+  const {t} = useTranslation();
+  if(!failure)return null;
+  const text = failure.kind === "refused" ? t(`business.settings.${errorCopy[failure.code] ?? "profile_details_failed"}`,{count:detailLimits[field]}) : t(failure.kind === "conflict" ? "identity.business_profile_conflict" : "business.settings.profile_details_failed");
+  return <p role="alert" data-testid={`profile-row-error-${field}`} className="text-[#9e2f39] dark:text-[#ec9aa0]">{text}{failure.kind === "failed" ? <> <button type="button" className="font-medium underline underline-offset-4" onClick={onRetry}>{t("common.retry")}</button></> : null}</p>;
 }
 
-export default function BusinessProfileDetails({saved,canEdit,onSave,onCheck,onSaved,group="all",onDirtyChange,initialDraft,onDraftChange,footerTarget,country,location}:{saved:BusinessProvidedDetails;canEdit:boolean;onSave:(details:BusinessProvidedDetails)=>BusinessProvidedDetails|Promise<BusinessProvidedDetails>;onCheck?:Check;onSaved?:()=>void;group?:"all"|"contact"|"presence";onDirtyChange?:(dirty:boolean)=>void;initialDraft?:BusinessProvidedDetails|null;onDraftChange?:(draft:BusinessProvidedDetails)=>void;footerTarget?:HTMLElement|null;country?:string;location?:LocationDirectory|null}) {
+/** One typed detail: it opens in place, asks the server about the text when the field is left, and saves that one field. */
+function TextRow({field,label,placeholder,saved,canEdit,row,onSave,onCheck}:{field:ProvidedDetailField;label:string;placeholder:string;saved:string;canEdit:boolean;row:OpenRow;onSave:DetailsSaver;onCheck?:DetailsChecker}) {
   const {t} = useTranslation();
-  const [draft,setDraft] = useState(initialDraft ?? saved);
-  const useDirectory = country === "DO" || location != null;
-  const directory = location;
-  const provinces = directory?.provinces ?? [];
-  const province = provinces.find(item=>item.code===draft.province);
-  const municipalities = province?.municipalities ?? [];
-  const reviewProvince = Boolean(directory?.version && draft.province && !province);
-  useEffect(()=>{onDraftChange?.(draft);},[draft,onDraftChange]);
-  const [feedback,setFeedback] = useState<"saved"|"failed"|"conflict"|null>(null);
+  const open = row.key === field;
+  const [draft,setDraft] = useState(saved);
   const [saving,setSaving] = useState(false);
-  // A left phone shows the server's saved form, unless it was typed again before the answer came.
-  const showSavedForm = useCallback((field:ProvidedDetailField,answer:Answer)=>{
-    if(field === "phone" && !answer.code)setDraft(current=>current[field] === answer.value ? {...current,[field]:answer.savedForm} : current);
-  },[]);
-  const {answers,setAnswers,ask,drop,forget,stop:stopAsking} = useServerAnswers(onCheck,showSavedForm);
-  const [attempt,setAttempt] = useState(0);
-  const form = useRef<HTMLFormElement>(null);
+  const [failure,setFailure] = useState<Failure|null>(null);
+  const asking = useRef<AbortController|null>(null);
+  const mounted = useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;asking.current?.abort();};},[]);
+  const {onDirtyChange} = row;
+  const dirty = open && draft.trim() !== saved;
+  useEffect(()=>{if(open)onDirtyChange(dirty);},[open,dirty,onDirtyChange]);
+  const start = () => {asking.current?.abort();setDraft(saved);setFailure(null);row.open(field);};
+  const close = () => {asking.current?.abort();setFailure(null);onDirtyChange(false);row.close(field);};
+  // A left field shows the server's answer for the text in it.
+  const check = () => {
+    if(!onCheck || draft.trim() === saved)return;
+    asking.current?.abort();
+    const controller = new AbortController();asking.current = controller;
+    const asked = draft;
+    void onCheck({[field]:asked},controller.signal).then(({refused,savedForm})=>{
+      if(controller.signal.aborted)return;
+      if(refused[field])setFailure({kind:"refused",code:refused[field]});
+      else if(field === "phone" && savedForm[field])setDraft(current=>current === asked ? savedForm[field] : current);
+    },()=>{});
+  };
+  const save = async () => {
+    if(saving || row.busy)return;
+    if(draft.trim() === saved){close();return;}
+    asking.current?.abort();setSaving(true);setFailure(null);
+    try {
+      await onSave({[field]:draft});
+      if(mounted.current)close();
+    } catch(error) {
+      if(!mounted.current)return;
+      const code = refusedFields(error)[field];
+      setFailure(code ? {kind:"refused",code} : statusOf(error) === 409 ? {kind:"conflict"} : {kind:"failed"});
+    } finally {if(mounted.current)setSaving(false);}
+  };
+  // Typing on drops the question about the older text, so its answer never lands on the newer one.
+  const typed = (text:string) => {asking.current?.abort();setDraft(text);setFailure(null);};
+  const kind = inputKind[field];
+  const common = {"aria-label":label,"aria-invalid":failure?.kind === "refused" || undefined,placeholder,value:draft,disabled:saving,maxLength:detailLimits[field],
+    // Focus that moves to this row's Guardar or Cancelar is not a left field: the save asks the same rules.
+    onBlur:(event:FocusEvent<HTMLElement>)=>{if(!event.currentTarget.closest("li")?.contains(event.relatedTarget))check();}};
+  const editor: ReactNode = kind
+    ? <label><input {...common} name={`profile-${field}`} type={kind.type} autoComplete={kind.autoComplete} autoCapitalize={kind.plain ? undefined : "none"} spellCheck={kind.plain ? undefined : false} onChange={event=>typed(event.target.value)} /></label>
+    : <label><textarea {...common} name={`profile-${field}`} rows={3} onChange={event=>typed(event.target.value)} /></label>;
+  const edit: RowEdit|undefined = canEdit ? {open,saving,disabled:row.busy,locked:false,onOpen:start,onSave:()=>void save(),onCancel:close,editor} : undefined;
+  return <DossierRow row={field} label={label} value={saved} empty={t("business.settings.profile_pending")} wrap edit={edit} below={open ? <RowFailure failure={failure} field={field} onRetry={()=>void save()} /> : null} />;
+}
+
+/**
+ * The rows a person fills in about the Business: where it is, how to reach it, and how it presents itself.
+ * A typed row saves one field. Provincia and Municipio are picks from the server's directory, and a pick saves at once.
+ */
+export default function BusinessProfileDetails({group,saved,canEdit,row,onSave,onCheck,country,location}:{group:"contact"|"presence";saved:BusinessProvidedDetails;canEdit:boolean;row:OpenRow;onSave:DetailsSaver;onCheck?:DetailsChecker;country?:string;location?:LocationDirectory|null}) {
+  const {t} = useTranslation();
+  const [picking,setPicking] = useState<"province"|"municipality"|null>(null);
+  const [pickFailure,setPickFailure] = useState<{field:"province"|"municipality";failure:Failure;changed:Partial<BusinessProvidedDetails>}|null>(null);
   const mounted = useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  // The summary takes focus when it opens, so the first refused field takes it on the next frame.
-  useEffect(()=>{
-    if(!attempt)return;
-    const frame=requestAnimationFrame(()=>form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-    return()=>cancelAnimationFrame(frame);
-  },[attempt]);
-  const id = useId();
-  const visibleFields = providedDetailFields.filter(field=>group === "all" || (group === "presence" ? field === "website" || field === "description" : field !== "website" && field !== "description"));
-  const errorOf = (field:ProvidedDetailField) => {
-    const code=answers[field]?.code;
-    return code ? t(`business.settings.${errorCopy[code] ?? "profile_details_failed"}`,{count:providedDetailLimits[field]}) : null;
+  const text = (field:ProvidedDetailField,other=false) => <TextRow key={field} field={field} label={t(`business.settings.profile_${field}${other ? "_other" : ""}`)} placeholder={t(`business.settings.profile_placeholder_${field}`)} saved={saved[field]} canEdit={canEdit} row={row} onSave={onSave} onCheck={onCheck} />;
+  if(group === "presence")return <>{text("website")}{text("description")}</>;
+  const provinces = location?.provinces ?? [];
+  const province = provinces.find(item=>item.code === saved.province);
+  const pick = async (field:"province"|"municipality",changed:Partial<BusinessProvidedDetails>) => {
+    if(row.busy)return;
+    setPicking(field);setPickFailure(null);
+    try {await onSave(changed);}
+    catch(error) {
+      if(!mounted.current)return;
+      const refused = refusedFields(error);
+      const code = refused[field] ?? refused.municipality ?? refused.province;
+      setPickFailure({field,failure:code ? {kind:"refused",code} : statusOf(error) === 409 ? {kind:"conflict"} : {kind:"failed"},changed});
+    }
+    finally {if(mounted.current)setPicking(null);}
   };
-  const refusedNow = attempt > 0 ? visibleFields.filter(field=>answers[field]?.code) : [];
-  const normalized = normalizeBusinessProvidedDetails(draft);
-  const unchanged = visibleFields.every(field=>normalized[field] === saved[field]);
-  useEffect(()=>{onDirtyChange?.(!unchanged);},[unchanged,onDirtyChange]);
-  const locationFields = (["province","municipality"] as const).map(field=>{
-    const options = field === "province" ? provinces : municipalities;
-    const value = draft[field];
-    const legacy = value && !options.some(option=>option.code===value);
+  const pickRow = (field:"province"|"municipality") => {
+    const options = field === "province" ? provinces : province?.municipalities ?? [];
+    const value = saved[field];
+    const known = options.find(option=>option.code === value);
     const placeholder = t(field === "province" ? "business.settings.profile_province_pick" : province ? "business.settings.profile_municipality_pick" : "business.settings.profile_municipality_pick_province_first");
-    const error = errorOf(field);
-    const note = error || (field === "province" && reviewProvince ? t("business.settings.profile_review_province") : null);
-    const controlId = `${id}-${field}`;
-    return <div key={field}>
-      <AccessRolePicker id={controlId} label={t(`business.settings.profile_${field}`)} value={value}
-        showDetail={false} disabled={!canEdit || saving || !directory?.version || (field === "municipality" && !province)}
-        invalid={Boolean(error)} describedBy={note ? `${controlId}-note` : undefined}
-        options={[
-          {value:"",label:placeholder,description:""},
-          ...(legacy ? [{value,label:value,description:"",disabled:true}] : []),
-          ...options.map(option=>({value:option.code,label:option.name,description:""})),
-        ]}
-        onChange={next=>{
-          setDraft(current=>{
-            if(field === "municipality")return {...current,municipality:next};
-            const fits = provinces.find(item=>item.code===next)?.municipalities.some(item=>item.code===current.municipality);
-            return {...current,province:next,municipality:fits ? current.municipality : ""};
-          });
-          setFeedback(null);
-          forget("province");
-          forget("municipality");
-        }}/>
-      {note ? <p id={`${controlId}-note`} aria-live="polite" className={`${fieldNoteClass} ${error ? fieldNoteTone.error : fieldNoteTone.hint}`}>{note}</p> : null}
-    </div>;
-  });
-  const fields = (names:ProvidedDetailField[]) => names.map(field=>{
-    const format = formatCopy[field];
-    const answer = answers[field];
-    const success = format && draft[field] && answer && !answer.code && isAbout(answer,draft[field]) ? t(`business.settings.${format}`) : undefined;
-    const reserveMessages = format && group !== "contact" ? [...Object.keys(errorCopy).filter(code=>code.startsWith(`invalid_business_${field}`)).map(code=>t(`business.settings.${errorCopy[code]}`)),t("business.settings.profile_error_length",{count:providedDetailLimits[field]}),t(`business.settings.${format}`)] : [];
-    return <FormField key={field} id={`${id}-${field}`} name={`profile-${field}`}
-      label={t(`business.settings.profile_${field}${country && country !== "DO" && (field === "province" || field === "municipality") ? "_other" : ""}`)} placeholder={t(`business.settings.profile_placeholder_${field}`)}
-      value={draft[field]} disabled={!canEdit || saving}
-      type={field === "email" ? "email" : field === "website" ? "url" : field === "phone" ? "tel" : "text"}
-      autoComplete={field === "email" ? "email" : field === "website" ? "url" : field === "phone" ? "tel" : field === "address" ? "street-address" : field === "province" ? "address-level1" : field === "municipality" ? "address-level2" : "off"}
-      autoCapitalize={format ? "none" : undefined} spellCheck={format ? false : undefined}
-      maxLength={providedDetailLimits[field]} error={errorOf(field)} success={success} reserveMessages={reserveMessages}
-      onBlur={()=>{if(answer && isAbout(answer,draft[field]))showSavedForm(field,answer);else if(draft[field] !== saved[field])ask(field,draft[field],0,true);}}
-      onChange={event=>{const value=event.target.value;setDraft(current=>({...current,[field]:value}));setFeedback(null);if(value === saved[field])forget(field);else if(answer?.code)ask(field,value,FIXING_DELAY_MS);else drop(field);}} />;
-  });
-  const saveButton = <button style={footerTarget === undefined ? undefined : {borderRadius:"var(--radius-item)"}} type="submit" form={`${id}-form`} className={footerTarget === undefined ? secondaryButtonClass : `${primaryButtonClass} h-12 w-full`} disabled={unchanged || saving}>{t(footerTarget === undefined ? "common.save" : "business.settings.profile_save_changes")}</button>;
-  const status = <p role={feedback === "failed"||feedback === "conflict" ? "alert" : "status"} className={`${feedback ? "" : "sr-only"} text-[14px] ${feedback === "failed"||feedback === "conflict" ? "text-[#9e2f39] dark:text-[#ec9aa0]" : "text-[#56635e] dark:text-white/70"}`}>{feedback ? t(feedback==="conflict"?"identity.business_profile_conflict":`business.settings.profile_details_${feedback}`) : ""}</p>;
-  const actions = footerTarget === undefined ? <div className="flex min-h-11 flex-wrap items-center gap-3">{saveButton}{status}</div> : <div className="flex flex-col gap-2">{status}{saveButton}</div>;
-  return <section aria-label={t(group === "presence" ? "business.settings.profile_presence_title" : "business.settings.profile_contact_title")}>
-    {footerTarget === undefined ? <p className="mb-5 mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t("business.settings.profile_details_hint")}</p> : null}
-    <form ref={form} id={`${id}-form`} noValidate className="space-y-4" onSubmit={async event=>{
-      event.preventDefault();if(!canEdit || saving)return;
-      setSaving(true);setFeedback(null);stopAsking();
-      try {
-        const next=await onSave({...saved,...Object.fromEntries(visibleFields.map(field=>[field,draft[field]]))});
-        if(!mounted.current)return;
-        setDraft(next);setAnswers({});setAttempt(0);
-        if(onSaved)onSaved();else setFeedback("saved");
-      }
-      catch(error) {
-        if(!mounted.current)return;
-        const refused=refusedFields(error);
-        if(useDirectory && refused.municipality==="invalid_business_location"){
-          refused.province=refused.municipality;
-          delete refused.municipality;
-        }
-        const refusedHere=visibleFields.filter(field=>refused[field]);
-        if(refusedHere.length){setAnswers(was=>({...was,...Object.fromEntries(refusedHere.map(field=>[field,{value:draft[field],code:refused[field],savedForm:draft[field]}]))}));setAttempt(count=>count+1);}
-        else setFeedback(error&&typeof error==="object"&&"status" in error&&error.status===409?"conflict":"failed");
-      }
-      finally {if(mounted.current)setSaving(false);}
-    }}>
-      <ErrorSummary key={attempt} title={t("common.form_summary")} items={refusedNow.map(field=>({id:`${id}-${field}`,label:t(`business.settings.profile_${field}`)}))} />
-      {group !== "presence" ? <>{fields(["address"])}<div className="grid gap-4">{useDirectory ? locationFields : fields(["province","municipality"])}</div><div className="grid gap-4">{fields(["email","phone"])}</div></> : null}
-      {group !== "contact" ? fields(["website","description"]) : null}
-      {canEdit ? footerTarget === undefined ? actions : footerTarget ? createPortal(actions,footerTarget) : null : null}
-    </form>
-  </section>;
+    const failed = pickFailure?.field === field ? pickFailure : null;
+    // A province saved before the directory existed keeps its text and asks to be picked again.
+    const review = field === "province" && value && !known ? <p>{t("business.settings.profile_review_province")}</p> : null;
+    if(!canEdit)return <DossierRow key={field} row={field} label={t(`business.settings.profile_${field}`)} value={known?.name ?? value} empty={t("business.settings.profile_pending")} below={review} />;
+    return <DossierPickRow key={field} row={field} label={t(`business.settings.profile_${field}`)} value={known?.name ?? value} empty={placeholder}
+      below={failed ? <RowFailure failure={failed.failure} field={field} onRetry={()=>void pick(field,failed.changed)} /> : review}
+      pick={{value,saving:picking === field,disabled:row.busy || !location?.version || (field === "municipality" && !province),
+        options:[{value:"",label:placeholder},...options.map(option=>({value:option.code,label:option.name}))],
+        onPick:next=>{
+          if(field === "municipality"){void pick(field,{municipality:next});return;}
+          const fits = provinces.find(item=>item.code === next)?.municipalities.some(item=>item.code === saved.municipality);
+          void pick(field,fits ? {province:next} : {province:next,municipality:""});
+        }}} />;
+  };
+  // The directory is the Dominican one. Another country, or a source with no directory, types both.
+  const directory = country === "DO" || location != null;
+  const elsewhere = Boolean(country && country !== "DO");
+  return <>{text("address")}{directory ? <>{pickRow("province")}{pickRow("municipality")}</> : <>{text("province",elsewhere)}{text("municipality",elsewhere)}</>}{text("email")}{text("phone")}</>;
 }

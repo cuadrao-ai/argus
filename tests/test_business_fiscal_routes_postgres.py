@@ -583,7 +583,9 @@ def test_every_route_carrying_marks_answers_200_with_the_same_marks(world) -> No
     detail = client.get(f"{API}/business/expenses/{expense['id']}", headers=alice.headers)
     assert detail.status_code == 200, detail.text
     search = client.get(
-        f"{API}/business/search", params={"q": "Prueba"}, headers=alice.headers
+        f"{API}/business/search",
+        params={"q": "Prueba", "limit": 5},
+        headers=alice.headers,
     )
     assert search.status_code == 200, search.text
     [found] = search.json()["expenses"]

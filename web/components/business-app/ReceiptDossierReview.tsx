@@ -23,6 +23,7 @@ import { recordForm } from "./dossier/fiscal-rows";
 import { useJumpRows } from "./dossier/jump-rows";
 import { readDossier, useNeighborPrefetch, useReadEpoch } from "./dossier/dossier-reads";
 import { acceptInBackground, acceptStillOut, forgetBackgroundAccept, useAcceptOut } from "./dossier/background-accepts";
+import { deletedSince } from "./dossier/deleted-since";
 import { useAcceptFailureNotice } from "./dossier/AcceptFailures";
 import { useHeldRows } from "./dossier/held-rows";
 import { approvalRefusalGaps, businessTypedNotesAvailable, duplicateRecordId, type BusinessApprovalOptions, type BusinessCaptureInput } from "@/lib/business-api";
@@ -140,7 +141,7 @@ export default function ReceiptDossierReview(props: DossierReviewProps) {
 export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, notice, readLanded, tabs: { tab, picked, setTab } }: DossierReviewProps & { tabs: DossierTabs }) {
   const { t } = useTranslation();
   const primaryKeys = usePrimaryKeys();
-  const { source, records, openPanel, guardPanel, panel, chosen } = useBusiness();
+  const { source, records, openPanel, guardPanel, panel, panelNow, chosen } = useBusiness();
   const changed = useWorkspaceChanged();
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
@@ -219,15 +220,20 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   // Reuse the key only when the approval request is the same.
   const approvalKey = useRef<{ body: string; key: string } | null>(null);
 
+  const shown = useShownRecord(draftId);
   // A draft that is gone closes onto its list, so a dead link never leaves a panel whose Reintentar cannot work.
+  const gone = (stillThere: () => boolean = () => shown(draftId)) => {
+    cache.forget(["dossier", draftId]);
+    changed(DOCUMENT_REMOVED);
+    if (!stillThere()) return;
+    releaseGuard.current?.();
+    openPanel({ kind: origin?.list ?? "inbox" });
+    showToast({ kind: "info", text: t("business.review.gone") });
+  };
   // Only a refusal says the person's access; any other failure can pass, so it offers Reintentar.
   const loadFailed = (error: unknown) => {
+    if (recordGone(error)) return gone();
     cache.forget(["dossier", draftId]);
-    if (recordGone(error)) {
-      openPanel({ kind: origin?.list ?? "inbox" });
-      showToast({ kind: "info", text: t("business.review.gone") });
-      return;
-    }
     const { code, status } = (error ?? {}) as { code?: string; status?: number };
     const refused = status === 401 || status === 403 || code === "permission_denied";
     setProblem({ text: refused ? t("business.dossier.unavailable", "This record isn't available with your current access.") : t("common.refresh_failed", "We couldn't update."), reference: referenceCode(error) });
@@ -235,7 +241,6 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     setDossier(null);
   };
   const onLoadFailed = useEffectEvent(loadFailed);
-  const shown = useShownRecord(draftId);
   const epoch = useReadEpoch();
   // An open joins a read of this record already out, as when a prefetch of it has not answered yet.
   const read = useEffectEvent(() => readDossier(source, draftId, epoch));
@@ -270,6 +275,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       setDossier(null);
       setUnavailable(true);
     },
+    onGone: gone,
   });
 
   const rows = useReviewRows({ dossier, autosave });
@@ -373,6 +379,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       changed(RECORD_SAVED);
       return next;
     } catch (error) {
+      if (await deletedSince(source, draftId, error)) { gone(); return null; }
       const { code, status } = error as { code?: string; status?: number };
       const refusedGaps = approvalRefusalGaps(error);
       const reference = referenceCode(error);
@@ -435,10 +442,11 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       // The next record opens now; the approval finishes on its own, and the lists show what the server answers.
       const { approval, options } = approvalBody(request, dossier);
       const version = dossier.version;
-      acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded) => {
+      acceptInBackground({ draftId, receiptId: receipt.id, title }, () => source.approveDraft(draftId, version, randomId(), approval, options), (recorded, goneHere) => {
+        if (goneHere) return gone(() => { const now = panelNow(); return now.kind === "receipt" && now.receiptId === next; });
         changed(RECORD_SAVED);
         if (recorded) cache.put(["dossier", draftId], recorded);
-      });
+      }, (error) => deletedSince(source, draftId, error));
       openReceipt(next);
       return;
     }

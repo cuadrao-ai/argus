@@ -1,38 +1,18 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import yaml
 
-from scripts.publish_message_shapes import message_fields, message_roles
+from scripts.publish_message_shapes import render_document
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "docs/message-shapes.md"
-OPENAPI = ROOT / "docs/api/openapi.yaml"
-PARSER = ROOT / "web/lib/argus-api.ts"
-UI_MESSAGE = ROOT / "web/components/chat/types.ts"
-HYDRATION = ROOT / "web/lib/chat-message-hydration.ts"
 
 
-def _openapi_message() -> dict:
-    document = yaml.safe_load(OPENAPI.read_text())
-    return document["components"]["schemas"]["Message"]
+def test_saved_message_shape_record_matches_the_storage_model() -> None:
+    document = (ROOT / "docs/message-shapes.md").read_text()
+    assert render_document(document) == document
 
 
-def test_openapi_message_matches_schema() -> None:
-    fields = message_fields()
-    schema = _openapi_message()
-    assert list(schema["properties"]) == list(fields)
-    assert schema["required"] == [name for name, required in fields.items() if required]
-    assert schema["properties"]["role"]["enum"] == message_roles()
-    assert schema["properties"]["metadata"]["anyOf"][0]["additionalProperties"] is True
-
-
-def test_saved_message_and_ui_mappings_match_clients() -> None:
-    doc = DOC.read_text()
-    assert 'role: "user" | "ai"' in UI_MESSAGE.read_text()
-    assert 'role: message.role === "user" ? "user" : "ai"' in HYDRATION.read_text()
-    assert "Every other wire role becomes `ai`." in doc
-    api_message = PARSER.read_text().split("export type ApiMessage = {", 1)[1].split("};", 1)[0]
-    for field in message_fields():
-        assert field in api_message
+def test_retired_transcript_has_no_published_response_model() -> None:
+    document = yaml.safe_load((ROOT / "docs/api/openapi.yaml").read_text())
+    assert "Message" not in document["components"]["schemas"]
+    assert "PaginatedMessages" not in document["components"]["schemas"]

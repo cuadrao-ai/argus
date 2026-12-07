@@ -191,7 +191,7 @@ test("each tab has its own empty state, with no Ver todo, and the Todos tab lead
     await page.settle(() => receptionRows(page.host).length === 1);
     await page.act(async () => receptionTab(page.host, "listos")!.click());
     assert.equal(empty()?.getAttribute("data-empty-kind"), "done");
-    assert.equal(empty()?.querySelector("h3")?.textContent, "No hay recibos listos");
+    assert.equal(empty()?.querySelector("h3")?.textContent, "No hay documentos listos");
     await page.act(async () => receptionTab(page.host, "attention")!.click());
     assert.equal(empty()?.querySelector("h3")?.textContent, "Nada por resolver");
     assert.ok(empty()?.querySelector("button") === null);
@@ -201,16 +201,16 @@ test("each tab has its own empty state, with no Ver todo, and the Todos tab lead
   } finally { await page.close(); }
 });
 
-test("a contador gets a quiet Revisar recibos and no upload", async () => {
+test("a contador gets a quiet Revisar documentos and no upload", async () => {
   const page = await mount({}, "fixture-grant-client");
   try {
     await page.settle(() => page.host.querySelector('[data-testid="business-primary-review"]') !== null);
     const review = page.host.querySelector('[data-testid="business-primary-review"]') as HTMLButtonElement;
-    assert.equal(review.textContent, "Revisar recibos");
+    assert.equal(review.textContent, "Revisar documentos");
     assert.equal(review.className.includes("bg-[var(--cuadrao-green)]"), false);
     assert.equal(review.hasAttribute("data-primary"), false);
     assert.ok(page.host.querySelector('[data-testid="business-primary-upload"]') === null);
-    assert.equal([...page.host.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Subir recibo"), false);
+    assert.equal([...page.host.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Subir documento"), false);
     await page.act(async () => { review.click(); });
     assert.equal(page.panel(), "rcpt-ferreteria");
   } finally { await page.close(); }

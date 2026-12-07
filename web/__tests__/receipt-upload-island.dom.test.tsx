@@ -196,11 +196,11 @@ test("the upload review button walks only the saved batch while desktop Bandeja 
 
     const position = () => document.querySelector<HTMLElement>('[data-testid="receipt-place"]');
     const heading = () => document.getElementById("receipt-review-title")?.textContent;
-    const next = () => position()?.querySelector<HTMLButtonElement>('button[aria-label="Recibo siguiente"]');
+    const next = () => position()?.querySelector<HTMLButtonElement>('button[aria-label="Documento siguiente"]');
     await page.until(() => heading() === "a.jpg" && position() != null, "the first uploaded receipt is open");
     assert.deepEqual(page.rows(), inbox);
     assert.equal(position()?.textContent, "1 de 2", "Bandeja order must not replace upload order");
-    assert.equal(position()?.querySelector<HTMLButtonElement>('button[aria-label="Recibo anterior"]')?.disabled, true);
+    assert.equal(position()?.querySelector<HTMLButtonElement>('button[aria-label="Documento anterior"]')?.disabled, true);
     await page.click(next());
     await page.until(() => heading() === "b.jpg" && position() != null, "the next uploaded receipt is open");
     assert.equal(position()?.textContent, "2 de 2");

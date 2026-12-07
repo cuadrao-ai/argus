@@ -109,7 +109,7 @@ async def test_start_entry_checks_accounts_off_the_event_loop(
     from argus.api.documents import documents_service
     from argus.api.ingestion import ingestion_hub
 
-    service = BusinessService(documents_service(), ingestion_hub().sink, frozenset)
+    service = BusinessService(documents_service(), ingestion_hub().sink)
     current = SimpleNamespace(enterable=True, version=1)
     monkeypatch.setattr(service, "receipt", lambda *_: current)
     monkeypatch.setattr(service, "_set_aside", lambda *_: None)

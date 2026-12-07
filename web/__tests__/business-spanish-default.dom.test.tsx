@@ -49,11 +49,10 @@ describe("the device remembers what the shell shows", () => {
 
 describe("Business stays in Spanish for an en-US browser", () => {
   test("the shell and the document language are set in one place each", () => {
-    const chat = readFileSync(join(root, "components/chat/ChatInterface.tsx"), "utf-8");
-    const session = readFileSync(join(root, "components/chat/useInitialChatSession.ts"), "utf-8");
+    const chat = readFileSync(join(root, "components/business-app/BusinessWorkspaceView.tsx"), "utf-8");
     const provider = readFileSync(join(root, "components/I18nProvider.tsx"), "utf-8");
     const layout = readFileSync(join(root, "app/layout.tsx"), "utf-8");
-    for (const source of [chat, session]) {
+    for (const source of [chat]) {
       assert.match(source, /commitShellLanguage\(/);
       assert.equal(source.includes("i18n.changeLanguage"), false);
     }

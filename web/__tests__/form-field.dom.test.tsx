@@ -216,3 +216,23 @@ test("a fixed suffix remains associated with only the editable input alongside v
     assert.equal(input.getAttribute("aria-describedby"),"alias-suffix-suffix alias-suffix-note");
   }finally{await act(async()=>root.unmount());}
 });
+
+test("a suffix that appears while the person types keeps the same field, so focus stays in it",async()=>{
+  const {FormField}=await import("@/components/ui/FormField");
+  const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
+  try {
+    await act(async()=>root.render(<FormField id="tax" label="RNC" value="13100001" readOnly hint="9 dígitos"/>));
+    const input=host.querySelector<HTMLInputElement>("input")!;
+    input.focus();
+    assert.ok(host.querySelector("[data-input-suffix]") === null);
+    assert.equal(input.getAttribute("aria-describedby"),"tax-note");
+    await act(async()=>root.render(<FormField id="tax" label="RNC" value="131000014" readOnly hint="9 dígitos" inputSuffix="RNC"/>));
+    assert.ok(host.querySelector<HTMLInputElement>("input") === input,"the input is not replaced");
+    assert.ok(document.activeElement === input,"focus stays in the field");
+    assert.equal(host.querySelector("#tax-suffix")?.textContent,"RNC");
+    assert.equal(input.getAttribute("aria-describedby"),"tax-suffix tax-note");
+    await act(async()=>root.render(<FormField id="tax" label="RNC" value="1310" readOnly hint="9 dígitos"/>));
+    assert.ok(host.querySelector<HTMLInputElement>("input") === input);
+    assert.ok(host.querySelector("#tax-suffix") === null);
+  }finally{await act(async()=>root.unmount());}
+});

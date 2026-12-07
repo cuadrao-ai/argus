@@ -88,7 +88,7 @@ def test_undrafted_receipt_title_reads_the_merchant_even_without_editable_fields
     assert detail["draft_id"] is None and detail["merchant"] is None
     assert detail["evidence"]["merchant"] == merchant
     [summary] = alice.get("/receipts", view="all").json()["items"]
-    [hit] = alice.get("/search", q=merchant).json()["receipts"]
+    [hit] = alice.get("/search", q=merchant, limit="5").json()["receipts"]
     assert detail["title"] == summary["title"] == hit["title"] == merchant
 
 
@@ -97,7 +97,7 @@ def test_finds_the_business_expense_and_never_the_personal_one(alice: Owner) -> 
     account = alice.account("DOP", "Caja")
     receipt_id, expense_id = confirmed(alice, account, FERRETERIA)
 
-    found = alice.get("/search", q="ferreteria")
+    found = alice.get("/search", q="ferreteria", limit="5")
 
     assert found.status_code == 200, found.text
     assert found.headers["Cache-Control"] == "no-store"
@@ -135,14 +135,14 @@ def test_receipts_match_merchant_filename_and_amount(alice: Owner) -> None:  # n
     saved_id = by_hand.json()["id"]
 
     def receipt_ids(q: str) -> list[str]:
-        return [r["id"] for r in alice.get("/search", q=q).json()["receipts"]]
+        return [r["id"] for r in alice.get("/search", q=q, limit="5").json()["receipts"]]
 
     assert receipt_ids("FERRETERIA esquina") == [receipt_id]
     assert receipt_ids("3450") == [receipt_id]
     assert receipt_ids("factura-taller") == [saved_id]
     assert receipt_ids("png pdf") == []
     assert receipt_ids("recibo") == [receipt_id]
-    [summary] = alice.get("/search", q="factura").json()["receipts"]
+    [summary] = alice.get("/search", q="factura", limit="5").json()["receipts"]
     assert (summary["status"], summary["merchant"], summary["expense_id"]) == (
         "saved",
         None,
@@ -154,8 +154,8 @@ def test_a_receipt_reachable_from_its_expense_is_listed_once(alice: Owner) -> No
     account = alice.account()
     receipt_id, expense_id = confirmed(alice, account, "Colmado Don Pedro")
 
-    by_filename = alice.get("/search", q="recibo").json()
-    by_merchant = alice.get("/search", q="colmado").json()
+    by_filename = alice.get("/search", q="recibo", limit="5").json()
+    by_merchant = alice.get("/search", q="colmado", limit="5").json()
 
     assert [r["id"] for r in by_filename["receipts"]] == [receipt_id]
     assert by_filename["expenses"] == []
@@ -184,7 +184,7 @@ def test_manual_expenses_and_accounts_newest_first_and_capped(alice: Owner) -> N
     found = alice.get("/search", q="gasolina", limit="2").json()
     assert [e["id"] for e in found["expenses"]] == newest[:2]
     assert {e["receipt_id"] for e in found["expenses"]} == {None}
-    assert alice.get("/search", q="caja").json()["accounts"] == [
+    assert alice.get("/search", q="caja", limit="5").json()["accounts"] == [
         {"id": caja, "nickname": "Caja chica", "type": "checking", "currency": "DOP"}
     ]
 
@@ -272,7 +272,7 @@ def test_an_expense_matches_its_amount_by_value_only(alice: Owner) -> None:  # n
     manual(alice, account, "2026-10-03", amount="345.00")
 
     def found(q: str) -> list[str]:
-        return [e["id"] for e in alice.get("/search", q=q).json()["expenses"]]
+        return [e["id"] for e in alice.get("/search", q=q, limit="5").json()["expenses"]]
 
     for q in (
         "3450",
@@ -357,15 +357,15 @@ def test_another_owner_finds_nothing(alice: Owner, bob: Owner) -> None:  # noqa:
     prepared(alice)
     bob.account("DOP", "Otra caja")
 
-    assert bob.get("/search", q="ferreteria").json() == NOTHING
-    assert bob.get("/search", q="caja").json()["accounts"][0]["nickname"] == "Otra caja"
+    assert bob.get("/search", q="ferreteria", limit="5").json() == NOTHING
+    assert bob.get("/search", q="caja", limit="5").json()["accounts"][0]["nickname"] == "Otra caja"
 
 
 def test_query_bounds(alice: Owner) -> None:  # noqa: F811
     refused = [
         alice.get("/search"),
-        alice.get("/search", q=""),
-        alice.get("/search", q="x" * 513),
+        alice.get("/search", q="", limit="5"),
+        alice.get("/search", q="x" * 513, limit="5"),
         alice.get("/search", q="caja", limit="0"),
         alice.get("/search", q="caja", limit="21"),
     ]
@@ -375,13 +375,12 @@ def test_query_bounds(alice: Owner) -> None:  # noqa: F811
 def test_the_match_sees_the_receipt_as_the_person_sees_it(alice: Owner) -> None:  # noqa: F811
     """With the hosted bridge a linked draft owns merchant, amount and expense;
     the search matches on that view, never on the pre-overlay legacy fields."""
-    from argus.api.business import _captured
     from argus.domain.business.service import BusinessService
 
     receipt_id = prepared(alice)
     documents = documents_service()
     assert documents is not None
-    service = BusinessService(documents, documents.hub.sink, _captured)
+    service = BusinessService(documents, documents.hub.sink)
     scope = alice.scope()
     [receipt] = alice.get("/receipts", view="all").json()["items"]
     view = {
@@ -439,7 +438,7 @@ def test_email_deliveries_by_sender_and_subject_and_senders_by_address(
         space_id, "address", "facturas@colmado.example.test", "authorized"
     )
 
-    by_sender = alice.get("/search", q="colmado").json()
+    by_sender = alice.get("/search", q="colmado", limit="5").json()
     [delivery] = by_sender["email_deliveries"]
     assert delivery == {
         "id": sent["facturas@colmado.example.test"],
@@ -457,12 +456,12 @@ def test_email_deliveries_by_sender_and_subject_and_senders_by_address(
             "status": "authorized",
         }
     ]
-    by_subject = alice.get("/search", q="cotizacion").json()
+    by_subject = alice.get("/search", q="cotizacion", limit="5").json()
     assert [d["id"] for d in by_subject["email_deliveries"]] == [
         sent["ventas@ferreteria.example.test"]
     ]
     assert by_subject["email_senders"] == []
-    assert bob.get("/search", q="colmado").json() == NOTHING
+    assert bob.get("/search", q="colmado", limit="5").json() == NOTHING
 
 
 def test_no_email_kinds_while_receiving_is_off(alice: Owner) -> None:  # noqa: F811

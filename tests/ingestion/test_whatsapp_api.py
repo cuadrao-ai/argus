@@ -1,8 +1,11 @@
 """The WhatsApp HTTP surface: flag, verification, signature gate, linking, logs."""
 
+import ast
 import logging
 from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -11,6 +14,7 @@ from argus.api import state as api_state
 from argus.api.business_spaces import business_access, business_spaces
 from argus.api.documents import documents_service
 from argus.api.main import app
+from argus.api.routers import business_setup
 from argus.api.whatsapp import (
     WEBHOOK_PATH,
     build_whatsapp,
@@ -85,18 +89,45 @@ def test_changed_server_notice_invalidates_only_the_previous_token(wa_client, mo
     assert accepted.status_code == 201, accepted.text
 
 
-def test_workspace_reports_whatsapp_availability_without_a_link(
-    wa_client, monkeypatch
-):
-    path = "/api/v1/business/workspace"
-    assert wa_client.get(LINK, headers=bearer(ALICE)).json()["linked"] is False
-    assert wa_client.get(path, headers=bearer(ALICE)).json()["receiving_channels"][
-        "whatsapp"
-    ] == {"available": True}
+def test_workspace_and_setup_report_the_callers_own_whatsapp_link(wa_client, identities, monkeypatch):
+    def channel(token: str) -> dict:
+        workspace = wa_client.get("/api/v1/business/workspace", headers=bearer(token))
+        return workspace.json()["receiving_channels"]["whatsapp"]
+
+    def setup_step(token: str) -> bool | None:
+        scope = SimpleNamespace(acting_person_id=identities[token]["id"])
+        return business_setup._whatsapp(SimpleNamespace(scope=scope))
+
+    not_linked = {"available": True, "linked": False, "last4": None}
+    assert channel(ALICE) == not_linked
+    assert setup_step(ALICE) is False
+    link_alice(wa_client)
+    shown = wa_client.get(LINK, headers=bearer(ALICE)).json()
+    assert channel(ALICE) == {"available": True, "linked": True, "last4": ALICE_PHONE[-4:]}
+    assert (shown["linked"], shown["last4"]) == (True, ALICE_PHONE[-4:])
+    assert setup_step(ALICE) is True
+    assert channel(BOB) == not_linked, "a number belongs to its person, not to a Business"
+    assert setup_step(BOB) is False
     monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    assert wa_client.get(path, headers=bearer(ALICE)).json()["receiving_channels"][
-        "whatsapp"
-    ] == {"available": False}
+    assert channel(ALICE) == {"available": False, "linked": False, "last4": None}
+    assert setup_step(ALICE) is None
+
+
+def test_only_sender_link_reads_a_persons_link_from_the_store():
+    src = Path(__file__).resolve().parents[2] / "src"
+    store = src / "argus/domain/ingestion/whatsapp"
+    mentions = {
+        path.relative_to(src).as_posix(): text.count("destination_link")
+        for path in src.rglob("*.py")
+        if store not in path.parents and "destination_link" in (text := path.read_text())
+    }
+    assert mentions == {"argus/api/whatsapp.py": 1}, "a second reader of a person's link"
+    owner = (src / "argus/api/whatsapp.py").read_text()
+    [reader] = [
+        node for node in ast.walk(ast.parse(owner))
+        if isinstance(node, ast.FunctionDef) and "destination_link" in ast.get_source_segment(owner, node)
+    ]
+    assert reader.name == "sender_link"
 
 
 def test_person_can_see_their_existing_link_after_losing_prepare(wa_client, monkeypatch):
@@ -109,6 +140,69 @@ def test_person_can_see_their_existing_link_after_losing_prepare(wa_client, monk
     answer = wa_client.get(LINK, headers=bearer(ALICE))
     assert answer.status_code == 200
     assert answer.json()["linked"] is True
+
+
+def _hold_one_file_then_unlink(client: TestClient, graph: FakeGraph, identities: dict) -> None:
+    owner = identities[ALICE]["id"]
+    own = resolve_business_scope(business_spaces(), owner).owner.space_id
+    link_alice(client)
+    turn_reading(documents_service().business_receipt_consent, own, owner, enabled=False)
+    graph.media["700000000000001"] = Media(RECEIPT_PNG, "image/png")
+    assert post(client, fixture("image_message.json")).status_code == 200
+    assert client.delete(LINK, headers=bearer(ALICE)).status_code == 204
+    status = client.get(LINK, headers=bearer(ALICE)).json()
+    assert (status["linked"], status["held_count"]) == (False, 1)
+
+
+def _whatsapp_in_ajustes(client: TestClient, monkeypatch) -> bool:
+    from argus.api.routers import profile
+
+    monkeypatch.setattr(profile, "_apple_identity", lambda *_: None)
+    me = client.get("/api/v1/me", headers=bearer(ALICE))
+    assert me.status_code == 200, me.text
+    return me.json()["whatsapp_settings"]
+
+
+@pytest.mark.parametrize(
+    ("case", "listed"),
+    [
+        ("whatsapp_off", False),
+        ("no_link_no_held_file_no_business", False),
+        ("linked_number_only", True),
+        ("held_file_only", True),
+        ("prepares_in_a_business", True),
+    ],
+)
+def test_me_and_the_link_gate_give_one_answer_for_whatsapp_in_ajustes(
+    wa_client, graph, identities, monkeypatch, case, listed
+):
+    from argus.api import whatsapp
+    from argus.domain.business.access import InMemoryAccessStore
+
+    if case == "whatsapp_off":
+        link_alice(wa_client)
+        monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
+    if case == "linked_number_only":
+        link_alice(wa_client)
+    if case == "held_file_only":
+        _hold_one_file_then_unlink(wa_client, graph, identities)
+    if case != "prepares_in_a_business":
+        monkeypatch.setattr(whatsapp, "business_access", InMemoryAccessStore)
+
+    assert _whatsapp_in_ajustes(wa_client, monkeypatch) is listed
+    assert wa_client.get(LINK, headers=bearer(ALICE)).status_code == (200 if listed else 404)
+
+
+def test_me_reads_nothing_for_whatsapp_while_it_is_off(wa_client, monkeypatch):
+    from argus.api import whatsapp
+
+    link_alice(wa_client)
+    monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
+    read = []
+    for reader in ("sender_link", "held_files", "business_access"):
+        monkeypatch.setattr(whatsapp, reader, lambda *_, **__: read.append(1))
+    assert _whatsapp_in_ajustes(wa_client, monkeypatch) is False
+    assert read == []
 
 
 def test_link_returns_fiscal_ids_only_for_the_senders_eligible_businesses(wa_client, identities):

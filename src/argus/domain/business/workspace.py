@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from importlib.resources import files
 from typing import Annotated, get_args
 from urllib.parse import urlsplit
 
@@ -11,6 +13,11 @@ from pydantic_core import PydanticCustomError
 
 from argus.domain.business.phone import PhoneRefusal, PhoneRefused, display_phone
 from argus.domain.business.workspace_images import Appearance, DefaultAppearance
+
+# The longest each detail may be. The app reads the same file.
+DETAIL_LIMITS: dict[str, int] = json.loads(
+    files("cuadrao_shared").joinpath("business_details_limits.json").read_text("utf-8")
+)
 
 
 class WorkspaceError(ValueError):
@@ -25,13 +32,13 @@ class BusinessDetails(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
-    address: str = Field(default="", max_length=200)
-    province: str = Field(default="", max_length=80)
-    municipality: str = Field(default="", max_length=80)
-    email: str = Field(default="", max_length=254)
-    phone: str = Field(default="", max_length=40)
-    website: str = Field(default="", max_length=2048)
-    description: str = Field(default="", max_length=280)
+    address: str = Field(default="", max_length=DETAIL_LIMITS["address"])
+    province: str = Field(default="", max_length=DETAIL_LIMITS["province"])
+    municipality: str = Field(default="", max_length=DETAIL_LIMITS["municipality"])
+    email: str = Field(default="", max_length=DETAIL_LIMITS["email"])
+    phone: str = Field(default="", max_length=DETAIL_LIMITS["phone"])
+    website: str = Field(default="", max_length=DETAIL_LIMITS["website"])
+    description: str = Field(default="", max_length=DETAIL_LIMITS["description"])
 
     @field_validator("*", mode="before")
     @classmethod

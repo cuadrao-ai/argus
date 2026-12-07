@@ -81,6 +81,8 @@ class RecordedSnapshot:
     context: ActionContext
     records: tuple[RecordedRecord, ...]
     observed_at: datetime
+    #: The Business's own RNC as the approvals were read with it.
+    filer_rnc: str | None = None
 
     @property
     def rows(self) -> tuple[ReportRow, ...]:
@@ -287,9 +289,11 @@ def _recorded(
     )
     with connection.cursor(row_factory=dict_row) as cursor:
         if activity_id is None:
-            approved, _, _ = fiscal_snapshot(cursor, context, activities)
+            approved, filer_rnc, _ = fiscal_snapshot(cursor, context, activities)
         else:
-            approved, _, _ = fiscal_snapshot(cursor, context, activities, only_these=True)
+            approved, filer_rnc, _ = fiscal_snapshot(
+                cursor, context, activities, only_these=True
+            )
         cursor.execute(
             "select activity_id::text, status, settled_on, payment_method"
             " from public.business_document_settlements where space_id=%s and owner_id=%s"
@@ -359,6 +363,7 @@ def _recorded(
             )
         ),
         observed_at=observed_at,
+        filer_rnc=filer_rnc,
     )
 
 
@@ -498,9 +503,7 @@ def projected_records(
     originals = {
         record.approved.activity_id: record.approved for record in snapshot.records
     }
-    filer_identity = connection.execute(
-        "select business_rnc from public.spaces where id=%s", (context.actor.space_id,)
-    ).fetchone()[0]
+    filer_identity = snapshot.filer_rnc
     speaking = _speaking_drafts((record.approved for record in snapshot.records), events)
     projected = []
     for record in snapshot.records:
@@ -568,18 +571,9 @@ def projected_records(
     from argus.domain.business.dgii_validation import fact_value
     from argus.domain.business.fiscal_identity import identity_digits
     from argus.domain.business.reporting_projection import with_export_verdicts
-    from argus.domain.business.rnc_registry import (
-        postgres_rnc_fetch,
-        registry_from_config,
-    )
+    from argus.domain.business.rnc_registry import registry_snapshot
 
     with connection.cursor(row_factory=dict_row) as cursor:
-
-        def lookup(sql, params):
-            cursor.execute(sql, params)
-            return cursor.fetchone()
-
-        registry = registry_from_config("dgii", postgres_rnc_fetch(lookup))
         identities = {
             digits
             for record in snapshot.records
@@ -592,9 +586,7 @@ def projected_records(
             if isinstance(confirmed_declaration(record.approved), PurchaseDeclaration)
             if (digits := identity_digits(fact_value(record.approved, "rnc")))
         }
-        rnc_snapshot = RncRegistrySnapshot(
-            {digits: registry.lookup(digits) for digits in sorted(identities)}
-        )
+        rnc_snapshot = registry_snapshot(cursor, identities)
         verdicts = line_assessments(
             tuple(record.approved for record in snapshot.records),
             rnc=filer_identity,

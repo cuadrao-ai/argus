@@ -27,7 +27,7 @@ afterAll(async () => {
 
 const OWN: GrantedSpace = { space_id: "s-own", name: "Ferretería Luna", grant_id: "g-own", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage"], capabilities: ["read", "prepare", "approve"], access_seen: true };
 
-test("the reading card shows its title and the one sentence the owner agrees to", async () => {
+test("the reading row shows its title and the one sentence the owner agrees to", async () => {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
@@ -47,9 +47,10 @@ test("the reading card shows its title and the one sentence the owner agrees to"
     const root = createRoot(host);
     await act(async () => { root.render(<I18nextProvider i18n={i18n}><InlineReading reading={reading} onChange={async () => undefined} /></I18nextProvider>); });
     try {
-      assert.equal(host.querySelector("h2")?.textContent, title);
+      assert.equal(host.querySelector("[data-row-label]")?.firstChild?.textContent, title);
       assert.equal(host.querySelector("[role='switch']")?.getAttribute("aria-label"), title);
-      assert.deepEqual([...host.querySelectorAll("p")].map((line) => line.textContent), [sentence]);
+      assert.equal(host.querySelector("[data-row-help]")?.textContent, sentence);
+      assert.equal(host.querySelectorAll("p").length, 0, "nothing is said under the row while reading can be turned on");
     } finally {
       await act(async () => root.unmount());
       host.remove();
@@ -93,6 +94,7 @@ test("Recepción opens on Correo then Remitentes and names no channel it cannot 
     await render(OWN);
     await settle();
     assert.equal(host.textContent?.includes("WhatsApp"), false);
+    assert.equal(host.textContent?.includes("Carga web"), false, "Recepción holds the Business's own facts, never a person's way in");
     assert.deepEqual(headings().slice(0, 2), [spanish.business.reception.email_title, spanish.business.reception.senders.list_title]);
     for (const [business_role, permissions] of [["editor", ["read", "prepare", "download", "export"]], ["viewer", ["read"]]] as const) {
       await render({ ...OWN, role: "accountant", business_role, permissions: [...permissions] });

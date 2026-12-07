@@ -206,7 +206,7 @@ describe("an Actividad row opens what it is about", () => {
       const notices = () => [...document.querySelectorAll('[data-testid="toast-viewport"] > *')].map((toast) => toast.textContent ?? "");
       await page.settle(() => notices().length > 0);
       assert.equal(notices().length, 1, "one notice");
-      assert.ok(notices()[0].includes("Ese recibo ya no está"), notices()[0]);
+      assert.ok(notices()[0].includes("Ese documento ya no está"), notices()[0]);
       assert.ok(document.querySelector('[data-testid="receipt-load-error"]') === null, "no dead panel");
       assert.ok(document.querySelector('[data-testid="side-drawer"]') === null, "no record tray");
     } finally { clearToasts(); await page.close(); }

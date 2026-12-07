@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { createContext, useContext, type ReactNode } from "react";
-import { useChatAccountBoundary } from "@/components/chat/useChatAccountBoundary";
+import { useTestAccountBoundary } from "@/__tests__/fixtures/auth-account-transition/useTestAccountBoundary";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "@/lib/browser-auth-generation";
 
 type Session = { user: { id: string } } | null;
@@ -15,7 +15,6 @@ const CLOSED_GRANT = "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0";
 const listeners = new Set<Listener>();
 const checks: ReturnType<typeof Promise.withResolvers<SessionRead>>[] = [];
 const directories: { signal: AbortSignal; owner?: string }[] = [];
-const requestScopes: (string | null)[] = [];
 let sdkSession: Session;
 let lifecycleMode: "open" | "off" | "closed" | "empty" | "denied";
 let deferDirectory: ReturnType<typeof Promise.withResolvers<Directory>> | undefined;
@@ -54,16 +53,13 @@ mock.module("@/components/business-app/BusinessWorkspace", () => ({
 }));
 mock.module("@/components/business-app/BusinessNamingProvider", () => ({ default: ({ children }: { children: ReactNode }) => children }));
 mock.module("@/components/business-app/BusinessLifecycleEntry", () => ({ default: () => null }));
-const requests = { synchronizeAccountScope: (userId: string | null) => requestScopes.push(userId) } as unknown as Parameters<typeof useChatAccountBoundary>[1];
-mock.module("@/components/chat/ChatInterface", () => ({ default: function Workspace() {
+mock.module("@/components/business-app/BusinessWorkspaceView", () => ({ default: function Workspace() {
   const owner = useContext(TestOwner);
-  const boundary = useChatAccountBoundary(owner, requests, () => { retirements += 1; });
-  signal = boundary.admission.current.signal;
+  const boundary = useTestAccountBoundary(owner, () => { retirements += 1; });
+  signal = boundary.signal;
   invalidateChild = boundary.invalidate;
   return <input aria-label="Account draft" data-owner={owner} defaultValue="" />;
 } }));
-mock.module("@/components/chat/ConversationShellGuard", () => ({ default: () => null }));
-mock.module("@/components/business-app/ConversationUnavailableNotice", () => ({ default: () => null }));
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/biz?receipt=private" });
@@ -74,7 +70,6 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_MOCK_AUTH = "false";
   checks.length = 0;
   directories.length = 0;
-  requestScopes.length = 0;
   lifecycleMode = "open";
   sdkSession = null;
   failClient = false;
@@ -144,7 +139,7 @@ test("a wake check failure retires the workspace and offers a real retry", async
     oldInput.focus();
     const oldSignal = signal!;
     const oldGeneration = browserAuthGeneration();
-    assert.equal(listeners.size, 1, "the parent and its chat boundary share one observer");
+    assert.equal(listeners.size, 1, "the workspace and its read share one observer");
     await page.focus();
     assert.equal(checks.length, 2, "waking the Business workspace checks the session");
     assert.ok(page.input() === oldInput);
@@ -160,7 +155,6 @@ test("a wake check failure retires the workspace and offers a real retry", async
     assert.ok(page.input() === null, "an unverifiable session retires the private workspace");
     assert.equal(page.title(), "We couldn’t check your session");
     assert.equal(oldSignal.aborted, true);
-    assert.deepEqual(requestScopes, [null]);
     assert.equal(retirements, 1);
     assert.throws(() => requireBrowserAuthGeneration(oldGeneration), /Browser session changed/);
     assert.ok(page.host.querySelector('a[href="/?auth=login"]') === null);
@@ -237,7 +231,6 @@ test("a different owner retires the old workspace; only verified admission opens
     assert.equal(page.button().disabled, true);
     assert.equal(oldSignal.aborted, true);
     assert.equal(retirements, 1);
-    assert.deepEqual(requestScopes, [null]);
     assert.deepEqual(directories.map(read => read.owner), ["old", "new"]);
     await page.act(async () => invalidateOldChild());
     assert.equal(directories[1].signal.aborted, false);

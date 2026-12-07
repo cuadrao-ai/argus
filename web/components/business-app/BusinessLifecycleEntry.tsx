@@ -17,7 +17,7 @@ import { formatBusinessName } from "./business-format";
 
 type Entry = { kind: "loading" | "unavailable" } | { kind: "failed"; reference: string | null } | { kind: "ready"; business: OwnedBusiness };
 
-/** Cerrar negocio, opened from the Dueño card's link. */
+/** Cerrar negocio, opened from Negocio's Propiedad. Leaving it returns there. */
 export default function BusinessLifecycleEntry({ spaceId }: { spaceId: string }) {
   const { t } = useTranslation();
   const closeCopy = useBusinessCloseCopy();
@@ -26,7 +26,7 @@ export default function BusinessLifecycleEntry({ spaceId }: { spaceId: string })
   const [state, setState] = useState<BusinessCloseState>({ kind: "idle" });
   const journal = useRef<{ input: string; key: string } | null>(null);
   const busy = useRef(false);
-  const dismiss = () => window.location.assign("/biz");
+  const dismiss = () => window.location.assign("/biz?view=business&tab=propiedad");
   useEffect(() => {
     const controller = new AbortController();
     const generation = browserAuthGeneration();

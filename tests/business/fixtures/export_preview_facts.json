@@ -1,0 +1,438 @@
+{
+ "1": {
+  "lines_606": [
+   "RNC o C\u00e9dula,Tipo Id,Tipo Bienes y Servicios Comprados,NCF,NCF \u00f3 Documento Modificado,Fecha Comprobante (AAAAMM),Fecha Comprobante (DD),Fecha Pago (AAAAMM),Fecha Pago (DD),Monto Facturado en Servicios,Monto Facturado en Bienes,Total Monto Facturado,ITBIS Facturado,ITBIS Retenido,ITBIS sujeto a Proporcionalidad (Art. 349),ITBIS llevado al Costo,ITBIS por Adelantar,ITBIS percibido en compras,Tipo de Retenci\u00f3n en ISR,Monto Retenci\u00f3n Renta,ISR Percibido en compras,Impuesto Selectivo al Consumo,Otros Impuesto/Tasas,Monto Propina Legal,Forma de Pago",
+   "131000012,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000001,,202611,02,202611,02,983.01,,983.01,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO",
+   "131000169,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000016,,202611,17,202611,17,998.16,,998.16,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO"
+  ],
+  "preview": {
+   "bandeja_count": 8,
+   "dgii": {
+    "currency": "DOP",
+    "form": "606",
+    "pending_count": 2,
+    "pending_fiscal_count": 1,
+    "pending_rate_count": 1,
+    "pending_rate_currencies": [
+     "USD"
+    ],
+    "record_count": 2,
+    "rnc_supplier_count": 2,
+    "rnc_suppliers": [
+     {
+      "estado": "SUSPENDIDO",
+      "name": "FERRETERIA REGISTRADA",
+      "record_count": 1,
+      "rnc": "131000012",
+      "status": "rnc_inactive"
+     },
+     {
+      "estado": "SUSPENDIDO",
+      "name": "FERRETERIA REGISTRADA",
+      "record_count": 1,
+      "rnc": "131000169",
+      "status": "rnc_inactive"
+     }
+    ],
+    "rnc_warning_count": 2
+   },
+   "table": {
+    "all": {
+     "columns": [
+      {
+       "key": "counterparty_id",
+       "label_key": "business.transactions.columns.rnc_cedula",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "counterparty",
+       "label_key": "business.terms.counterparty_purchase",
+       "required": true,
+       "shown": true
+      },
+      {
+       "key": "date",
+       "label_key": "business.transactions.columns.fecha",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "expense_type",
+       "label_key": "business.dossier.placeholder.expense_type",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "net_amount",
+       "label_key": "business.terms.net_amount",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "itbis_amount",
+       "label_key": "business.terms.itbis",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "gross_amount",
+       "label_key": "business.terms.total",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "currency",
+       "label_key": "business.transactions.columns.moneda",
+       "required": true,
+       "shown": true
+      },
+      {
+       "key": "stage",
+       "label_key": "business.transactions.layout.column_state",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "fiscal_number",
+       "label_key": "business.transactions.columns.ncf",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "note",
+       "label_key": "business.transactions.columns.notas",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "attachment",
+       "label_key": "business.transactions.layout.column_attachment",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "payment_form",
+       "label_key": "business.dossier.placeholder.payment_form",
+       "required": false,
+       "shown": true
+      }
+     ],
+     "currencies": [
+      "DOP",
+      "USD"
+     ],
+     "record_count": 5
+    },
+    "current": {
+     "columns": [
+      {
+       "key": "counterparty_id",
+       "label_key": "business.transactions.columns.rnc_cedula",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "counterparty",
+       "label_key": "business.terms.counterparty_purchase",
+       "required": true,
+       "shown": true
+      },
+      {
+       "key": "date",
+       "label_key": "business.transactions.columns.fecha",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "expense_type",
+       "label_key": "business.dossier.placeholder.expense_type",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "net_amount",
+       "label_key": "business.terms.net_amount",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "itbis_amount",
+       "label_key": "business.terms.itbis",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "gross_amount",
+       "label_key": "business.terms.total",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "stage",
+       "label_key": "business.transactions.layout.column_state",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "fiscal_number",
+       "label_key": "business.transactions.columns.ncf",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "note",
+       "label_key": "business.transactions.columns.notas",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "attachment",
+       "label_key": "business.transactions.layout.column_attachment",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "payment_form",
+       "label_key": "business.dossier.placeholder.payment_form",
+       "required": false,
+       "shown": true
+      }
+     ],
+     "currencies": [
+      "DOP",
+      "USD"
+     ],
+     "record_count": 5
+    }
+   }
+  }
+ },
+ "3": {
+  "lines_606": [
+   "RNC o C\u00e9dula,Tipo Id,Tipo Bienes y Servicios Comprados,NCF,NCF \u00f3 Documento Modificado,Fecha Comprobante (AAAAMM),Fecha Comprobante (DD),Fecha Pago (AAAAMM),Fecha Pago (DD),Monto Facturado en Servicios,Monto Facturado en Bienes,Total Monto Facturado,ITBIS Facturado,ITBIS Retenido,ITBIS sujeto a Proporcionalidad (Art. 349),ITBIS llevado al Costo,ITBIS por Adelantar,ITBIS percibido en compras,Tipo de Retenci\u00f3n en ISR,Monto Retenci\u00f3n Renta,ISR Percibido en compras,Impuesto Selectivo al Consumo,Otros Impuesto/Tasas,Monto Propina Legal,Forma de Pago",
+   "131000012,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000001,,202611,02,202611,02,983.01,,983.01,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO",
+   "131000169,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000016,,202611,17,202611,17,998.16,,998.16,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO",
+   "131000185,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000018,,202611,19,202611,19,1000.18,,1000.18,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO",
+   "131000339,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000033,,202611,07,202611,07,1015.33,,1015.33,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO",
+   "131000355,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000035,,202611,09,202611,09,1017.35,,1017.35,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO",
+   "131000509,1,\"02 - GASTOS POR TRABAJOS, SUMINISTROS Y SERVICIOS\",B0100000050,,202611,24,202611,24,1032.50,,1032.50,18.00,0.00,,,18.00,,,0.00,,,,,01 - EFECTIVO"
+  ],
+  "preview": {
+   "bandeja_count": 24,
+   "dgii": {
+    "currency": "DOP",
+    "form": "606",
+    "pending_count": 6,
+    "pending_fiscal_count": 3,
+    "pending_rate_count": 3,
+    "pending_rate_currencies": [
+     "USD"
+    ],
+    "record_count": 6,
+    "rnc_supplier_count": 4,
+    "rnc_suppliers": [
+     {
+      "estado": "SUSPENDIDO",
+      "name": "FERRETERIA REGISTRADA",
+      "record_count": 1,
+      "rnc": "131000012",
+      "status": "rnc_inactive"
+     },
+     {
+      "estado": "SUSPENDIDO",
+      "name": "FERRETERIA REGISTRADA",
+      "record_count": 1,
+      "rnc": "131000169",
+      "status": "rnc_inactive"
+     },
+     {
+      "estado": "sin verificar",
+      "name": "FERRETERIA 35",
+      "record_count": 1,
+      "rnc": "131000355",
+      "status": "rnc_unverified"
+     },
+     {
+      "estado": "sin verificar",
+      "name": "FERRETERIA 50",
+      "record_count": 1,
+      "rnc": "131000509",
+      "status": "rnc_unverified"
+     }
+    ],
+    "rnc_warning_count": 4
+   },
+   "table": {
+    "all": {
+     "columns": [
+      {
+       "key": "counterparty_id",
+       "label_key": "business.transactions.columns.rnc_cedula",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "counterparty",
+       "label_key": "business.terms.counterparty_purchase",
+       "required": true,
+       "shown": true
+      },
+      {
+       "key": "date",
+       "label_key": "business.transactions.columns.fecha",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "expense_type",
+       "label_key": "business.dossier.placeholder.expense_type",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "net_amount",
+       "label_key": "business.terms.net_amount",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "itbis_amount",
+       "label_key": "business.terms.itbis",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "gross_amount",
+       "label_key": "business.terms.total",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "currency",
+       "label_key": "business.transactions.columns.moneda",
+       "required": true,
+       "shown": true
+      },
+      {
+       "key": "stage",
+       "label_key": "business.transactions.layout.column_state",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "fiscal_number",
+       "label_key": "business.transactions.columns.ncf",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "note",
+       "label_key": "business.transactions.columns.notas",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "attachment",
+       "label_key": "business.transactions.layout.column_attachment",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "payment_form",
+       "label_key": "business.dossier.placeholder.payment_form",
+       "required": false,
+       "shown": true
+      }
+     ],
+     "currencies": [
+      "DOP",
+      "USD"
+     ],
+     "record_count": 15
+    },
+    "current": {
+     "columns": [
+      {
+       "key": "counterparty_id",
+       "label_key": "business.transactions.columns.rnc_cedula",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "counterparty",
+       "label_key": "business.terms.counterparty_purchase",
+       "required": true,
+       "shown": true
+      },
+      {
+       "key": "date",
+       "label_key": "business.transactions.columns.fecha",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "expense_type",
+       "label_key": "business.dossier.placeholder.expense_type",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "net_amount",
+       "label_key": "business.terms.net_amount",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "itbis_amount",
+       "label_key": "business.terms.itbis",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "gross_amount",
+       "label_key": "business.terms.total",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "stage",
+       "label_key": "business.transactions.layout.column_state",
+       "required": false,
+       "shown": true
+      },
+      {
+       "key": "fiscal_number",
+       "label_key": "business.transactions.columns.ncf",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "note",
+       "label_key": "business.transactions.columns.notas",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "attachment",
+       "label_key": "business.transactions.layout.column_attachment",
+       "required": false,
+       "shown": false
+      },
+      {
+       "key": "payment_form",
+       "label_key": "business.dossier.placeholder.payment_form",
+       "required": false,
+       "shown": true
+      }
+     ],
+     "currencies": [
+      "DOP",
+      "USD"
+     ],
+     "record_count": 15
+    }
+   }
+  }
+ }
+}

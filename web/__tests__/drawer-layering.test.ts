@@ -25,9 +25,9 @@ import { dirname, join, relative, resolve } from "node:path";
 const WEB_ROOT = join(import.meta.dir, "..");
 const DRAWER = "components/sidebar/SidebarDrawer.tsx";
 /** The drawer takes its content as children, so the walk has to start there too. */
-const DRAWER_CONTENT = "components/sidebar/ChatSidebar.tsx";
+const DRAWER_CONTENT = "components/sidebar/BusinessSidebar.tsx";
 /** Renders the drawer and every sibling surface the same screen can show. */
-const DRAWER_HOST = "components/chat/ChatInterface.tsx";
+const DRAWER_HOST = "components/business-app/BusinessWorkspaceView.tsx";
 
 /**
  * Surfaces that sit below the drawer and are allowed to, because they cannot be
@@ -36,9 +36,7 @@ const DRAWER_HOST = "components/chat/ChatInterface.tsx";
  */
 const CANNOT_COEXIST_WITH_DRAWER = new Set([
   // Opening search closes the drawer first.
-  "components/sidebar/ChatCommandPalette.tsx",
-  // Its shortcut is gated on the drawer being closed.
-  "components/sidebar/RecentsQuickPeek.tsx",
+  "components/sidebar/BusinessSearchPalette.tsx",
 ]);
 
 /** Every full-screen overlay a file declares. */
@@ -93,7 +91,7 @@ describe("drawer layering", () => {
   test("the walk reaches both what the drawer opens and what sits beside it", () => {
     // A silently narrow graph would make every assertion below vacuous.
     expect(SCREEN.has("components/sidebar/ProfileMenu.tsx")).toBe(true);
-    expect(SCREEN.has("components/sidebar/RecentsQuickPeek.tsx")).toBe(true);
+    expect(SCREEN.has("components/sidebar/BusinessSearchPalette.tsx")).toBe(true);
     expect(SCREEN.size).toBeGreaterThan(100);
   });
 
@@ -119,10 +117,10 @@ describe("drawer layering", () => {
     // Bind the assertion to the opener itself. A bare `closeDrawer()` anywhere
     // in the file passed while a second entry point, the guest shell's own key
     // listener, still opened the palette straight into a hidden layer.
-    expect(host).toMatch(/onOpenOmnisearch:[\s\S]{0,240}closeDrawer\(\)/);
+    expect(host).toMatch(/onOpenSearch=\{\(\) => \{ closeDrawer\(\); setSearchOverlayOpen\(true\)/);
     // And the shortcut layer treats an open drawer as a modal, so nothing it
     // owns can open behind it.
-    expect(host).toMatch(/modalOpen:[\s\S]{0,200}mobileShell\.isDrawerOpen/);
+    expect(host).toMatch(/enabled: [^\n]+!mobileShell\.isDrawerOpen/);
   });
 
   test("the exception list stays honest", () => {

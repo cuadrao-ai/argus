@@ -19,11 +19,9 @@ import {
   ChatWorkspaceProvider,
   PanelShellProvider,
   type ChatShellBridge,
-  type ChatShellView,
   type ChatWorkspace,
 } from "@/components/chat/ChatWorkspace";
 import {
-  businessChatAvailable,
   businessReceivingChannels,
   NO_RECEIVING_CHANNELS,
   type ReceivingChannels,
@@ -63,8 +61,6 @@ import { useBusinessKeyboardShortcuts } from "./business-keyboard-shortcuts";
 import BusinessBottomTabs from "./BusinessBottomTabs";
 import { PhoneSearchButton } from "./foundation/BusinessPhoneHeader";
 import BusinessPanel from "./BusinessPanel";
-import BusinessHome from "./BusinessHome";
-import ComposerAttachControl from "./ComposerAttachControl";
 import { ReceiptUploadQueue, composerUploadDisposition, type IntakeTarget } from "./receipt-upload-queue";
 import ReceiptIntakeDialog from "./ReceiptIntakeDialog";
 import { RecordsExportJob, RecordsExportJobContext } from "./transacciones/records-export-job";
@@ -108,8 +104,9 @@ export type BusinessPanelState =
   // `focus` opens Registros on one list, as a count elsewhere counted it.
   | { kind: "transactions"; cameFrom?: Extract<BusinessPanelState, { kind: "receipt" | "draft" | "expense" }>; focus?: RecordsFocus; deletedDraftId?: string }
   | { kind: "expense"; expenseId: string; detailsCard?: DossierDetailsCard }
-  // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Equipo y accesos.
-  | { kind: "business"; tab?: BusinessTab }
+  // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Acceso.
+  // `focus` names the row a guide step or another screen sends the person to; it is never in the address.
+  | { kind: "business"; tab?: BusinessTab; focus?: BusinessFocus }
   // `list` is the screen behind the dossier and the screen it closes to. `dossierTab` is the tab the person tapped while the record resolved from its own id.
   | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
   | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
@@ -117,8 +114,9 @@ export type BusinessPanelState =
   | { kind: "email"; emailId: string };
 
 export type RecordList = "inbox" | "transactions";
-export type BusinessTab = "datos" | "equipo" | "correo";
-const BUSINESS_TABS = new Set<string>(["datos", "equipo", "correo"]);
+export type BusinessTab = "datos" | "correo" | "equipo" | "propiedad";
+export type BusinessFocus = "rnc" | "reading" | "invite";
+const BUSINESS_TABS = new Set<string>(["datos", "correo", "equipo", "propiedad"]);
 
 type Records = {
   workspace: BusinessWorkspaceInfo | null;
@@ -193,6 +191,7 @@ export type BusinessContextValue = Readonly<{
   period: Period;
   setPeriod: (next: PeriodKey | Period) => void;
   panel: BusinessPanelState;
+  panelNow: () => BusinessPanelState;
   openPanel: (panel: BusinessPanelState) => void;
   /** A dossier opened from the Bandeja follows these ids when its list changes. */
   followReceiptList: (receiptIds: readonly string[]) => void;
@@ -237,7 +236,7 @@ function panelFromSearch(params: URLSearchParams): BusinessPanelState {
   if (view === "activity") return { kind: "activity" };
   // Kept until the server answers; an unavailable Facturación sends the link to Inicio instead.
   if (view === "invoicing") return { kind: "invoicing" };
-  // Correos left the Bandeja; its history lives in Negocio > Correo de recibos.
+  // Correos left the Bandeja; its history lives in Negocio > Recepción.
   if (view === "inbox" && params.get("segment") === "emails") return { kind: "business", tab: "correo" };
   if (view && PANEL_KINDS.has(view)) {
     return { kind: view as "overview" | "inbox" | "transactions" };
@@ -275,10 +274,6 @@ const subscribeLocation = (notify: () => void) => {
 };
 const invoicePreviewRequested = () => new URLSearchParams(window.location.search).has("invoicePreview");
 
-function shellViewFromSearch(params: URLSearchParams): ChatShellView {
-  return params.has("conversation") || params.get("view") === "chat" ? "chat" : "workspace";
-}
-
 /** Whether the Bandeja is on screen; undefined while a linked record has not loaded and said which list it belongs to. */
 function onBandeja(panel: BusinessPanelState): boolean | undefined {
   if (panel.kind === "inbox") return true;
@@ -286,9 +281,11 @@ function onBandeja(panel: BusinessPanelState): boolean | undefined {
   return recordList(panel) === "inbox";
 }
 
-function writePanelToUrl(view: ChatShellView, panel: BusinessPanelState) {
+function writePanelToUrl(panel: BusinessPanelState) {
   try {
     const url = new URL(window.location.href);
+    url.searchParams.delete("conversation");
+    url.searchParams.delete("message");
     url.searchParams.delete("view");
     url.searchParams.delete("receipt");
     url.searchParams.delete("draft");
@@ -297,16 +294,12 @@ function writePanelToUrl(view: ChatShellView, panel: BusinessPanelState) {
     url.searchParams.delete("segment");
     url.searchParams.delete("tab");
     if (onBandeja(panel) === false) url.searchParams.delete(RECEPTION_VIEW_PARAM);
-    if (view === "workspace") {
-      if (panel.kind === "business" && panel.tab) url.searchParams.set("tab", panel.tab);
-      if (panel.kind === "receipt") url.searchParams.set("receipt", panel.receiptId);
-      else if (panel.kind === "draft") url.searchParams.set("draft", panel.draftId);
-      else if (panel.kind === "expense") url.searchParams.set("expense", panel.expenseId);
-      else if (panel.kind === "email") url.searchParams.set("email", panel.emailId);
-      else if (panel.kind !== "overview") url.searchParams.set("view", panel.kind);
-    } else if (view === "chat" && !url.searchParams.has("conversation")) {
-      url.searchParams.set("view", "chat");
-    }
+    if (panel.kind === "business" && panel.tab) url.searchParams.set("tab", panel.tab);
+    if (panel.kind === "receipt") url.searchParams.set("receipt", panel.receiptId);
+    else if (panel.kind === "draft") url.searchParams.set("draft", panel.draftId);
+    else if (panel.kind === "expense") url.searchParams.set("expense", panel.expenseId);
+    else if (panel.kind === "email") url.searchParams.set("email", panel.emailId);
+    else if (panel.kind !== "overview") url.searchParams.set("view", panel.kind);
     const next = `${url.pathname}${url.search}`;
     if (next !== `${window.location.pathname}${window.location.search}`) {
       window.history.replaceState(null, "", next);
@@ -365,9 +358,6 @@ function BusinessWorkspaceContent({
   }), [scopedSource]);
   const previewSourceFor = useMemo(() => createLocalBusinessPreviewSource(countedSource), [countedSource]);
   const source = localPreview ? previewSourceFor(chosenGrant) : countedSource;
-  const [initialView] = useState<ChatShellView>(() =>
-    shellViewFromSearch(new URLSearchParams(searchParams.toString())),
-  );
   useEffect(() => {
     if (directRecord && panel.kind !== "receipt" && panel.kind !== "draft") setDirectRecord(false);
   }, [directRecord, panel.kind]);
@@ -519,7 +509,7 @@ function BusinessWorkspaceContent({
       setAccess(closedSpaces.some(space => space.grant_id === grantId) ? "closed" : "open");
       setChosenGrant(grantId);
       setPanel({ kind: "overview" });
-      writePanelToUrl("workspace", { kind: "overview" });
+      writePanelToUrl({ kind: "overview" });
       setDirectRecord(false);
       setIntake(null);
       clearToasts();
@@ -532,8 +522,6 @@ function BusinessWorkspaceContent({
   }, [consent, chosen, invitationBusiness, closedAccess, closedSpaces, setAccess]);
   const enterBusiness = useRef(chooseBusiness);
   useEffect(() => { enterBusiness.current = chooseBusiness; }, [chooseBusiness]);
-  const drafts = useRef(new Map<string, string>());
-  const [draftRevision, setDraftRevision] = useState(0);
   // A person the server lists no Business for (their access is an invitation not yet accepted) gets no Business
   // screen: only the bar with their bell. Nothing that needs a Business is asked for, also while the listing loads.
   const noBusiness = source.mode === "live" && directoryStatus === "ready" && spaces?.length === 0 && closedSpaces.length === 0 && !closedAccess;
@@ -606,12 +594,12 @@ function BusinessWorkspaceContent({
     setIntake({ target, fromIsland: false });
   }, [uploadQueue, chosenGrant]);
 
-  // The workspace and its list stand for one Business, source, language, period and revision; a change to the totals alone asks only for them.
+  // The workspace and its list stand for one Business, source, language, period, revision and channel change; a change to the totals alone asks only for them.
   const recordsAnswered = useRef<{ source: BusinessDataSource; key: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
-    const key = [chosenGrant, i18n.language, period.from, period.to, revision].join("|");
+    const key = [chosenGrant, i18n.language, period.from, period.to, revision, changes.channels].join("|");
     const totalsOnly = recordsAnswered.current?.source === source && recordsAnswered.current.key === key;
     runQuietRetries(() => Promise.all([
       totalsOnly ? null : source.workspace(normalizeEnabledLanguage(i18n.language)),
@@ -641,7 +629,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, changes.totals, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, changes.totals, changes.channels, source, reloadWaits]);
 
   // A phone that lands on a record skips the lists, but the record still reads the workspace answer, into the place every reader looks.
   // A failed answer leaves it unknown, and the record offers nothing that depends on it.
@@ -655,7 +643,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, source]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, changes.channels, source]);
 
   const workspaceAnswer = records.workspaceGrant === chosenGrant ? records.workspace : null;
   const answeredChannels = useMemo(() => businessReceivingChannels(workspaceAnswer), [workspaceAnswer]);
@@ -716,12 +704,13 @@ function BusinessWorkspaceContent({
     if (sources.includes("emails")) retryEmails();
   }, [retryEmails]);
 
-  // The shell may replace the route while leaving a conversation; writing again
-  // once that navigation lands keeps the panel in the address bar.
   const search = searchParams.toString();
   useEffect(() => {
-    if (bridge) writePanelToUrl(bridge.currentView, panel);
+    if (bridge) writePanelToUrl(panel);
   }, [bridge, panel, search]);
+  const panelOnScreen = useRef(panel);
+  useEffect(() => { panelOnScreen.current = panel; }, [panel]);
+  const panelNow = useCallback(() => panelOnScreen.current, []);
 
   const openPanel = useCallback(
     (next: BusinessPanelState) => {
@@ -751,21 +740,16 @@ function BusinessWorkspaceContent({
   useEffect(() => {
     if (panel.kind !== "invoicing" || invoicing !== "unavailable") return;
     setPanel({ kind: "overview" });
-    writePanelToUrl("workspace", { kind: "overview" });
+    writePanelToUrl({ kind: "overview" });
   }, [invoicing, panel.kind]);
   // A link to an email while email receiving is off lands on the Bandeja.
   useEffect(() => {
     if (panel.kind !== "email" || emailReceiving !== false) return;
     setPanel({ kind: "inbox" });
-    writePanelToUrl("workspace", { kind: "inbox" });
+    writePanelToUrl({ kind: "inbox" });
   }, [emailReceiving, panel.kind]);
 
-  const actions = useBusinessActions({
-    records,
-    bridge,
-    openIntake,
-    openPanel,
-  });
+  const actions = useBusinessActions(openIntake);
 
   // Exportar registros from search opens Registros and its own export dialog.
   const exportRegistros = useCallback(() => openRecordsExport(openPanel), [openPanel]);
@@ -790,6 +774,7 @@ function BusinessWorkspaceContent({
       period,
       setPeriod,
       panel,
+      panelNow,
       openPanel,
       followReceiptList,
       guardPanel,
@@ -800,7 +785,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, panelNow, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
@@ -810,7 +795,6 @@ function BusinessWorkspaceContent({
   const inboxReady = directorySpaces !== null && chosen !== null && ((records.workspaceGrant === chosenGrant && records.inbox !== null) || records.error);
   const directoryValue = useMemo<BusinessContextValue>(() => ({ ...value, directoryStatus, directoryReference, inboxReady }), [value, directoryStatus, directoryReference, inboxReady]);
 
-  const chatAvailable = businessChatAvailable(records.workspace) && consent.accepted && !closedAccess;
   // The list on screen lends its query (wide screens with bar search); the search then starts scoped to it.
   // Actividad has no query to lend, so its scope has nothing to filter the screen by.
   const scopedList = useScopedList(screen);
@@ -827,12 +811,10 @@ function BusinessWorkspaceContent({
     listScope,
     adaptive: true,
     emailAvailable: receivingChannels.email.available,
+    canManage: canManageBusiness(chosen),
   });
 
   const keyboardShortcuts = useBusinessKeyboardShortcuts({ openPanel, actions, chosen });
-  const composerPlaceholder = records.workspace?.assistant_available
-    ? t("business.composer.placeholder_ask", "Ask about your saved expenses")
-    : t("business.composer.placeholder", "Write a message");
   // From the email link the person goes straight into that Business, and its access line is the one confirmation.
   // From the bell they stay where they are, and once the listing names the new grant the toast says that same line
   // and offers the way in. A person with no Business has nowhere to stay, so they go in too.
@@ -861,17 +843,15 @@ function BusinessWorkspaceContent({
       queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget)} onOpen={target => {
         morphUploadPanel(true, () => setIntake({ target, fromIsland: true }));
       }} onOpenExport={() => { exportJob.reopen(); openPanel({ kind: "transactions" }); }} />;
-    const draftKeyFor = (shell: ChatShellBridge) => shell.conversationId ?? "new";
     return {
       id: "business",
       conversationSurface: "business",
-      chatAvailable,
-      initialView,
+      chatAvailable: false,
+      initialView: "workspace",
       // The person's account sits at the top right on a desktop; the rail keeps the business and its screens.
       profileInHeader: true,
       keyboardShortcuts: closedAccess ? NO_SHORTCUTS : keyboardShortcuts,
       bottomNavigation: (shell) => !closedAccess && !noBusiness && shell.isBelowTablet ? <BusinessBottomTabs shell={shell} /> : null,
-      panelHasComposer: panel.kind === "overview" && !closedAccess && !noBusiness,
       sidebarNav: (shell) => closedAccess || noBusiness ? null : <BusinessSidebarNav shell={shell} />,
       sidebarHeader: (shell) => shell.isBelowTablet || noBusiness ? null : <BusinessSwitcher spaces={spaces} closedSpaces={closedSpaces} chosen={chosen} chosenClosed={closedChosen} collapsed={shell.sidebarCollapsed} onChoose={chooseBusiness} onOpenSettings={closedAccess ? undefined : () => openPanel({ kind: "business" })} onInvite={canInvite ? openInvitation : undefined} memberEmail={shell.memberEmail} onAddBusiness={(source.mode==="live"?Boolean(userId)&&canStartBusiness:Boolean(shell.memberEmail))?()=>setCreatingBusiness(true):undefined} />,
       sidebarMark: () => noBusiness ? null : <BusinessMark businessId={(closedChosen ?? chosen)?.space_id} name={businessTitle} />,
@@ -895,29 +875,10 @@ function BusinessWorkspaceContent({
       headerSearch: (shell) => noBusiness ? <BusinessHeader home name={shell.greetingName} /> : <BusinessHeader island={shell.isBelowTablet ? null : island()} home={shell.currentView === "workspace" && panel.kind === "overview" && !closedAccess} name={shell.greetingName} business={businessTitle} title={closedAccess ? businessTitle : shell.currentView === "workspace" ? headerScreen === "transactions" ? t("business.nav.transactions") : headerScreen === "inbox" ? t("business.inbox.title") : headerScreen === "invoicing" ? t("business.invoicing_preview.title") : undefined : undefined} screen={shell.currentView === "workspace" && !closedAccess ? headerScreen : undefined} onSearch={closedAccess ? undefined : shell.openSearch} />,
       // The screens read the bridge this render was given: the stored `bridge` arrives one commit later.
       panel: (shell) => <PanelShellProvider value={shell}>{closedAccess ? <BusinessClosedView key={chosenGrant} space={closedChosen} name={businessTitle} /> : noBusiness ? null : <BusinessPanel />}</PanelShellProvider>,
-      starterEntries: () => actions.starterEntries,
-      emptyChatLead: () => <BusinessHome variant="new_chat" />,
       search: businessSearch,
-      composer: (shell) => {
-        const key = draftKeyFor(shell);
-        return {
-          leadingControl: <ComposerAttachControl />,
-          placeholder: composerPlaceholder,
-          draftText: drafts.current.get(key) ?? null,
-          draftKey: `business-composer-${key}-${draftRevision}`,
-          onDraftChange: (text) => {
-            drafts.current.set(key, text);
-          },
-          replaceDraft: (text) => {
-            drafts.current.set(key, text);
-            setDraftRevision((value) => value + 1);
-          },
-          onSent: () => setAttachedReceipt(null),
-        };
-      },
       onShellChange: (shell) => setBridge(shell),
     };
-  }, [notificationsAvailable, noBusiness, consent.accepted, acceptedInvitation, canStartBusiness, receivingChannels.email.available, keyboardShortcuts, actions.starterEntries, chatAvailable, headerScreen, composerPlaceholder, draftRevision, initialView, panel.kind, businessSearch, uploadQueue, exportJob, chosenGrant, intakeTarget, recordDrawer, t, spaces, closedSpaces, closedAccess, closedChosen, chosen, businessTitle, chooseBusiness, openPanel, localPreview,source.mode,userId,canInvite,openInvitation]);
+  }, [notificationsAvailable, noBusiness, consent.accepted, acceptedInvitation, canStartBusiness, receivingChannels.email.available, keyboardShortcuts, headerScreen, panel.kind, businessSearch, uploadQueue, exportJob, chosenGrant, intakeTarget, recordDrawer, t, spaces, closedSpaces, closedAccess, closedChosen, chosen, businessTitle, chooseBusiness, openPanel, localPreview,source.mode,userId,canInvite,openInvitation]);
 
   return (
     <BusinessContext.Provider value={directoryValue}>

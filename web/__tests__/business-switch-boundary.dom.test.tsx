@@ -7,7 +7,7 @@ import type { GrantedSpace, ReceiptSummary } from "@/lib/business-api";
 // by side: switching the chosen Business is a change of scope inside one
 // signed-in account, never a sign-out. The boundary must not notice twelve
 // switches in a row; the open record, its address and the dialogs close; the
-// typed composer draft stays.
+// typed input stays.
 const search = "receipt=rcpt-ferreteria";
 mock.module("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search),
@@ -52,7 +52,7 @@ async function mount(listed: GrantedSpace[] = [OWN, A, B], settlement = false) {
   const { useMonthCloseSource } = await import("@/components/business-app/BusinessMonthClosePanel");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-  const { useChatAccountBoundary } = await import("@/components/chat/useChatAccountBoundary");
+  const { useTestAccountBoundary } = await import("@/__tests__/fixtures/auth-account-transition/useTestAccountBoundary");
   const { getChosenGrant, setChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
   const i18n = i18next.createInstance();
@@ -92,7 +92,7 @@ async function mount(listed: GrantedSpace[] = [OWN, A, B], settlement = false) {
     );
   }
   function Harness() {
-    const boundary = useChatAccountBoundary("user-1", { synchronizeAccountScope: () => true } as never, () => { cleared += 1; });
+    const boundary = useTestAccountBoundary("user-1", () => { cleared += 1; });
     boundaryState = boundary;
     return (
       <I18nextProvider i18n={i18n}>

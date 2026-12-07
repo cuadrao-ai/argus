@@ -12,7 +12,7 @@ function storage() {
   try { return window.localStorage; } catch { return unavailableStorage; }
 }
 
-export const receptionPreviewEvent = "cuadrao-reception-preview-change";
+const receptionPreviewEvent = "cuadrao-reception-preview-change";
 export function useReceptionPreview(businessId: string) {
   const [snapshot,setSnapshot] = useState<{businessId:string;value:ReturnType<typeof readReceptionPreview>} | null>(null);
   useEffect(()=>{
@@ -20,7 +20,7 @@ export function useReceptionPreview(businessId: string) {
     refresh();window.addEventListener("storage",refresh);window.addEventListener(receptionPreviewEvent,refresh);
     return ()=>{window.removeEventListener("storage",refresh);window.removeEventListener(receptionPreviewEvent,refresh);};
   },[businessId]);
-  return snapshot?.businessId === businessId ? snapshot.value : {address:null,linked:false,last4:null,reading:false};
+  return snapshot?.businessId === businessId ? snapshot.value : {address:null,linked:false,last4:null};
 }
 export default function BusinessEmailAliasPreview({businessId,businessName,defaultAddress,canEdit}:{businessId:string;businessName:string|null;defaultAddress:string;canEdit:boolean}) {
   const {t}=useTranslation();

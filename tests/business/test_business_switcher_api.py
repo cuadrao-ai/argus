@@ -10,7 +10,6 @@ from uuid import uuid4
 
 import pytest
 from argus.api.business_spaces import business_access
-from fastapi.testclient import TestClient
 
 from tests.business.receipt_stub import ReceiptStub
 from tests.business.test_business_api import (  # noqa: F401
@@ -26,7 +25,6 @@ from tests.business.test_business_email_api import runtime  # noqa: F401
 from tests.business.test_business_whatsapp import wa_biz  # noqa: F401
 from tests.ingestion.test_whatsapp_api import UNSHOWN_LINK, link_body
 from tests.ingestion.whatsapp_link_support import SYNTHETIC_TAX_ID
-from tests.test_conversation_surfaces import client as chat_client  # noqa: F401
 
 GRANT = "X-Business-Grant"
 OTHER_RECEIPT = RECEIPT[:-8] + bytes(8)
@@ -433,70 +431,6 @@ def test_whatsapp_code_rechecks_the_persons_live_prepare_at_redemption(
     assert (linked is not None) is another_business
 
 
-def test_business_chat_stays_the_owners_under_a_chosen_grant(
-    chat_client: TestClient,  # noqa: F811
-) -> None:
-    from argus.api.business_spaces import business_access, configure_business_access
-    from argus.domain.business.access import InMemoryAccessStore
-
-    from tests.test_conversation_surfaces import _as as as_person
-    from tests.test_conversation_surfaces import _start_space
-
-    client = chat_client
-    space_a = _start_space(ALICE)
-    space_b = _start_space(BOB)
-    previous = business_access()
-    store = InMemoryAccessStore()
-    configure_business_access(store)
-    try:
-        _chat_under_grant(client, store, space_a, space_b, as_person)
-    finally:
-        configure_business_access(previous)
-
-
-def _chat_under_grant(client, store, space_a, space_b, as_person) -> None:  # noqa: ANN001
-    from argus.api import state as api_state
-
-    store.ensure_owner_grant(space_a, ALICE)
-    store.ensure_owner_grant(space_b, BOB)
-    store.confirm(BOB, "bob@example.test")
-    created, listing = store.give(space_a, ALICE, "bob@example.test")
-    store.accept_invite(BOB, space_a, listing.invites[0].id)
-    assert created is True
-    [grant] = [s.grant_id for s in store.spaces_for(BOB) if s.role == "accountant"]
-    # A stored conversation belongs to its space's owner, so Business chat under a
-    # client grant is refused outright: never run in Bob's own Business by mistake.
-    for response in (
-        client.post(
-            "/api/v1/conversations",
-            json={"surface": "business"},
-            headers={**as_person(BOB), GRANT: grant},
-        ),
-        client.get(
-            "/api/v1/conversations",
-            params={"surface": "business"},
-            headers={**as_person(BOB), GRANT: grant},
-        ),
-    ):
-        assert (response.status_code, response.json()["code"]) == (
-            403,
-            "business_permission_denied",
-        ), response.text
-    own = client.post(
-        "/api/v1/conversations", json={"surface": "business"}, headers=as_person(BOB)
-    )
-    assert own.status_code == 200, own.text
-    assert (
-        api_state.store.conversation_spaces[own.json()["conversation"]["id"]] == space_b
-    )
-    dead = client.post(
-        "/api/v1/conversations",
-        json={"surface": "business"},
-        headers={**as_person(BOB), GRANT: str(uuid4())},
-    )
-    assert (dead.status_code, dead.json()["code"]) == (403, "business_grant_not_live")
-
-
 def test_accepted_membership_survives_issuer_loss_and_cannot_heal_issuer(
     alice: Owner,  # noqa: F811
     bob: Owner,  # noqa: F811
@@ -533,116 +467,6 @@ def test_the_listing_never_reports_approve_for_a_grantee_and_nothing_is_in_scope
     receipt_id = uploaded.json()["id"]
     assert bob.get(f"/receipts/{receipt_id}").status_code == 404
     assert get_as(bob, f"/receipts/{receipt_id}", grant).status_code == 200
-
-
-def test_the_chat_routes_and_the_email_retry_refuse_a_chosen_grant(
-    chat_client: TestClient,  # noqa: F811
-) -> None:
-    from argus.api import state as api_state
-    from argus.api.business_spaces import business_access, configure_business_access
-    from argus.domain.business.access import InMemoryAccessStore
-
-    from tests.test_conversation_surfaces import _as as as_person
-    from tests.test_conversation_surfaces import _create, _start_space
-
-    client = chat_client
-    space_a = _start_space(ALICE)
-    space_b = _start_space(BOB)
-    previous = business_access()
-    store = InMemoryAccessStore()
-    configure_business_access(store)
-    try:
-        store.confirm(BOB, "bob@example.test")
-        store.ensure_owner_grant(space_a, ALICE)
-        store.ensure_owner_grant(space_b, BOB)
-        _, listing = store.give(space_a, ALICE, "bob@example.test")
-        store.accept_invite(BOB, space_a, listing.invites[0].id)
-        [grant] = [s.grant_id for s in store.spaces_for(BOB) if s.role == "accountant"]
-        own = _create(client, BOB, "Mi chat", surface="business")
-        personal = str(uuid4())
-        api_state.store.conversations[personal] = api_state.store.conversations[
-            own
-        ].model_copy(update={"id": personal, "surface": "personal"})
-        api_state.store.conversation_owners[personal] = BOB
-        api_state.store.messages[personal] = []
-        with_grant = {**as_person(BOB), GRANT: grant}
-        # A selected Business grant cannot reopen retired Personal conversations.
-        assert (
-            client.get(
-                f"/api/v1/conversations/{personal}/messages", headers=with_grant
-            ).status_code
-            == 404
-        )
-        assert (
-            client.get(
-                f"/api/v1/conversations/{personal}/activity", headers=with_grant
-            ).status_code
-            == 404
-        )
-        assert (
-            client.patch(
-                f"/api/v1/conversations/{personal}",
-                json={"title": "Personal"},
-                headers=with_grant,
-            ).status_code
-            == 404
-        )
-        assert (
-            client.delete(
-                f"/api/v1/conversations/{personal}", headers=with_grant
-            ).status_code
-            == 404
-        )
-        # Every chat route that takes a conversation id refuses the chosen grant,
-        # so nothing is read or sent in Bob's own Business under Alice's name.
-        calls = (
-            client.get(f"/api/v1/conversations/{own}/messages", headers=with_grant),
-            client.get(f"/api/v1/conversations/{own}/activity", headers=with_grant),
-            client.get(f"/api/v1/conversations/{own}/run-dossiers", headers=with_grant),
-            client.patch(
-                f"/api/v1/conversations/{own}", json={"title": "x"}, headers=with_grant
-            ),
-            client.delete(f"/api/v1/conversations/{own}", headers=with_grant),
-            client.post(
-                f"/api/v1/conversations/{own}/messages/{uuid4()}/continue",
-                headers=with_grant,
-            ),
-            client.post(
-                f"/api/v1/conversations/{own}/messages/{uuid4()}/computation/refresh",
-                headers=with_grant,
-            ),
-            client.post(
-                f"/api/v1/conversations/{own}/tool-results/{uuid4()}/recompute",
-                json={
-                    "message_id": str(uuid4()),
-                    "input_revision": 0,
-                    "arguments": {"a": 1},
-                },
-                headers=with_grant,
-            ),
-            client.post(
-                f"/api/v1/conversations/{own}/confirmations/{uuid4()}/peer-assets",
-                json={"symbols": ["SPY"]},
-                headers=with_grant,
-            ),
-            client.post(
-                f"/api/v1/conversations/{own}/confirmations/{uuid4()}/direct-edit",
-                json={"capital": "100"},
-                headers=with_grant,
-            ),
-        )
-        assert [(r.status_code, r.json().get("code")) for r in calls] == [
-            (403, "business_permission_denied")
-        ] * len(calls)
-        # Without the header Bob's own chat is his.
-        assert (
-            client.get(
-                f"/api/v1/conversations/{own}/messages", headers=as_person(BOB)
-            ).status_code
-            == 200
-        )
-    finally:
-        configure_business_access(previous)
 
 
 def test_a_grantee_cannot_rerun_an_email_delivery(

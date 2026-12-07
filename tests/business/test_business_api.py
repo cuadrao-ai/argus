@@ -138,7 +138,7 @@ class Owner:
         self, receipt_id: str, version: int, **fields: str | None
     ) -> Response:
         """Seed the import resolution before exercising a surviving endpoint."""
-        service = BusinessService(documents_service(), ingestion_hub().sink, frozenset)
+        service = BusinessService(documents_service(), ingestion_hub().sink)
         scope = self.scope()
         version = asyncio.run(
             service.start_entry(scope, receipt_id, version, fields.get("account_id"))
@@ -235,7 +235,7 @@ def test_every_route_waits_for_the_space_and_starting_it_is_idempotent(
         alice.get("/expenses", **{"from": "2026-10-01", "to": "2026-10-31"}),
         alice.get("/overview", **{"from": "2026-10-01", "to": "2026-10-31"}),
         alice.get("/updates"),
-        alice.get("/search", q="ferreteria"),
+        alice.get("/search", q="ferreteria", limit="5"),
         alice.get("/space"),
         biz.patch(f"{BASE}/space", json={"name": "Taller"}, headers=alice.auth),
     ]
@@ -337,7 +337,8 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
         "settlement_available": False,
         "typed_notes_available": False,
         "receiving_channels": {
-            "email": {"available": False}, "whatsapp": {"available": False}
+            "email": {"available": False},
+            "whatsapp": {"available": False, "linked": False, "last4": None},
         },
         "logo_url": None,
         "receipt_reading": empty["receipt_reading"],

@@ -6,7 +6,6 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
   effectivePaletteLayout,
-  paletteRowActionVariant,
 } from "../components/sidebar/command-palette/paletteLayout";
 
 import {
@@ -49,7 +48,7 @@ const pushOverlay = openLayer;
 const popOverlay = unregisterOverlayLayer;
 import { sidebarDrawerDragOutcome } from "../components/sidebar/SidebarDrawer";
 import { sidebarModeKey } from "../components/chat/useMobileShell";
-import ChatShellMenuTrigger from "../components/chat/ChatShellMenuTrigger";
+import SidebarMenuTrigger from "../components/sidebar/SidebarMenuTrigger";
 import SidebarHeader from "../components/sidebar/SidebarHeader";
 import SidebarShell from "../components/sidebar/SidebarShell";
 
@@ -75,20 +74,16 @@ function sourceFilesUnder(root: string): { path: string; source: string }[] {
   return found;
 }
 
-const globalsCss = readFileSync(
-  join(import.meta.dir, "../app/globals.css"),
-  "utf-8",
-);
 const chatInterface = readFileSync(
-  join(import.meta.dir, "../components/chat/ChatInterface.tsx"),
+  join(import.meta.dir, "../components/business-app/BusinessWorkspaceView.tsx"),
   "utf-8",
 );
 const commandPalette = readFileSync(
-  join(import.meta.dir, "../components/sidebar/ChatCommandPalette.tsx"),
+  join(import.meta.dir, "../components/sidebar/BusinessSearchPalette.tsx"),
   "utf-8",
 );
 const chatSidebar = readFileSync(
-  join(import.meta.dir, "../components/sidebar/ChatSidebar.tsx"),
+  join(import.meta.dir, "../components/sidebar/BusinessSidebar.tsx"),
   "utf-8",
 );
 
@@ -367,17 +362,9 @@ describe("sidebar header", () => {
 });
 
 describe("mobile top bar", () => {
-  test("a leading control replaces the menu button", async () => {
-    const markup = await render(
-      <ChatShellMenuTrigger onOpen={() => undefined} leading={<span data-testid="business-mark">MP</span>} />,
-    );
-    expect(markup).toContain('data-testid="business-mark"');
-    expect(markup).not.toContain('data-testid="chat-shell-menu-trigger"');
-  });
-
   test("the trigger is a menu glyph with an accessible name", async () => {
     const markup = await render(
-      <ChatShellMenuTrigger onOpen={() => undefined} />,
+      <SidebarMenuTrigger onOpen={() => undefined} />,
     );
     expect(markup).toContain('data-testid="chat-shell-menu-trigger"');
     expect(markup).toContain('aria-label="Open sidebar"');
@@ -389,34 +376,9 @@ describe("mobile top bar", () => {
     expect(markup).toContain("h-11 w-11");
   });
 
-  test("activity aggregates onto the trigger", async () => {
-    const quiet = await render(
-      <ChatShellMenuTrigger onOpen={() => undefined} activityPresentation="none" />,
-    );
-    expect(quiet).not.toContain("data-conversation-activity");
-
-    const busy = await render(
-      <ChatShellMenuTrigger
-        onOpen={() => undefined}
-        activityPresentation="attention"
-      />,
-    );
-    expect(busy).toContain("data-conversation-activity");
-  });
-
-  test("the trigger drops its aggregate once the drawer is open", () => {
-    expect(chatInterface).toContain("mobileShell.isDrawerOpen\n                      ? null");
-  });
-
-  test("the guest header is gone and the shell menu trigger remains", () => {
-    expect(chatInterface).not.toContain("GuestHeader");
-    expect(chatInterface).not.toContain("showSettings={!mobileShell.isBelowTablet}");
-    expect(chatInterface).toContain("<ChatShellMenuTrigger");
-  });
-
   test("a workspace with a top-bar search drops the sidebar's Buscar row from the tablet stop up, and a phone keeps its search", () => {
-    expect(chatInterface).toContain("!(workspace?.headerSearch && !mobileShell.isBelowTablet)");
-    expect(chatInterface).toContain("workspace?.headerSearch && !mobileShell.isBelowTablet ? (");
+    expect(chatInterface).toContain("!(workspace.headerSearch && !mobileShell.isBelowTablet)");
+    expect(chatInterface).toContain("{workspace.headerSearch?.(shellBridge)}");
   });
 
   test("the rail preference entry is absent in drawer mode, not greyed, and present in Business", () => {
@@ -446,70 +408,10 @@ describe("omnisearch below threshold", () => {
   });
 
   test("a row tap opens the dossier sheet rather than a third pane", () => {
-    expect(commandPalette).toContain("setIsDossierSheetOpen(true)");
+    expect(commandPalette).toContain("setWorkspaceSheet(true)");
     expect(commandPalette).toContain(
       '{effectiveLayoutMode === "expanded" && !isBelowDesktop && (',
     );
-  });
-
-  test("pins Open conversation inside the sheet", () => {
-    const sheet = readFileSync(
-      join(
-        import.meta.dir,
-        "../components/sidebar/command-palette/CommandPaletteDossierSheet.tsx",
-      ),
-      "utf-8",
-    );
-    expect(sheet).toContain('data-testid="dossier-sheet-open-conversation"');
-    expect(sheet).toContain("titleHidden");
-    expect(sheet).toContain("commandPaletteOpenLabelKey(preview)");
-    expect(sheet).toContain("min-h-11");
-  });
-
-  test("row actions are explicit at every width a touch device is likely to use", () => {
-    // Hover reveal cannot be the only affordance where hover does not exist, so
-    // the whole band below the desktop stop gets the visible menu.
-    expect(commandPalette).toContain("paletteRowActionVariant(isBelowDesktop)");
-    expect(paletteRowActionVariant(true)).toBe("menu");
-    expect(paletteRowActionVariant(false)).toBe("hover");
-  });
-
-  test("row actions read like Recents and announce the object they act on", () => {
-    const rowActions = readFileSync(
-      join(import.meta.dir, "../components/sidebar/command-palette/rowActionItems.ts"),
-      "utf-8",
-    );
-    const recents = readFileSync(
-      join(import.meta.dir, "../components/sidebar/RecentChatActions.tsx"),
-      "utf-8",
-    );
-    // Same visible verbs as the Recents menu, so one surface does not say
-    // "Delete" while the other says "Delete conversation".
-    for (const key of ["common.rename", "common.archive", "common.delete"]) {
-      expect(rowActions).toContain(key);
-      expect(recents).toContain(key);
-    }
-    // The longer form survives as the accessible name, never as visible text.
-    expect(rowActions).toContain("accessibleName: t(");
-    expect(rowActions).toContain("command_palette.rename_conversation");
-  });
-
-
-  test("pointer, keyboard, and the search field share one row-open path", () => {
-    // A keyboard user must not get a different, more destructive navigation.
-    expect(commandPalette).toContain("const openRow = useCallback(");
-    expect(commandPalette).not.toContain("activateItem(item)");
-    expect(commandPalette).not.toContain(
-      "activateItem(selectedPreview, action.openAtLeftOff)",
-    );
-    const rowKeyDown = commandPalette.slice(
-      commandPalette.indexOf("const handleRowKeyDown"),
-      commandPalette.indexOf("const handleRowKeyDown") + 1200,
-    );
-    expect(rowKeyDown).toContain("openRow(item, {");
-    // The row's own action menu is a control, not part of the row, so Enter
-    // there opens the menu rather than the dossier.
-    expect(rowKeyDown).toContain('event.target.closest("[data-row-action]")');
   });
 
   test("Escape ownership is depth, not a list of named children", () => {
@@ -605,8 +507,6 @@ describe("omnisearch below threshold", () => {
       "../components/settings/LanguageModal.tsx",
       "../components/settings/MemoryControlsModal.tsx",
       "../components/settings/AppearanceModal.tsx",
-      "../components/settings/ArchivedChatsView.tsx",
-      "../components/settings/DeletedItemsView.tsx",
       "../components/sidebar/KeyboardShortcutsOverlay.tsx",
     ]) {
       const source = readFileSync(join(import.meta.dir, file), "utf-8");
@@ -665,10 +565,10 @@ describe("omnisearch below threshold", () => {
     // mounted as the new topmost layer at a lower z-index, invisible but
     // holding focus and the keys meant for the dialog on screen.
     const shell = readFileSync(
-      join(import.meta.dir, "../components/chat/useChatShellCapabilities.ts"),
+      join(import.meta.dir, "../components/keyboard/useWorkspaceKeyboardShortcuts.ts"),
       "utf-8",
     );
-    expect(shell).toContain("if (hasOpenOverlay()) return;");
+    expect(shell).toContain("hasOpenOverlay()");
     const registry = readFileSync(
       join(import.meta.dir, "../components/layout/overlayStack.ts"),
       "utf-8",
@@ -747,40 +647,6 @@ describe("omnisearch below threshold", () => {
     expect(hasOverlayAbove("b")).toBe(true);
   });
 
-  test("every URL rewrite spends the entries, not every caller", () => {
-    // Navigating rewrites the URL onto whatever entry is current, and with an
-    // overlay open that is the entry the overlay pushed. Popping it on teardown
-    // put the previous conversation back in the address bar while the new one
-    // was on screen.
-    //
-    // This used to be one call at one navigation site, which held only for the
-    // path somebody remembered. Both writers of the conversation URL spend the
-    // entries now, so every path through them is covered including the ones
-    // nobody has written yet.
-    const routing = readFileSync(
-      join(import.meta.dir, "../lib/chat-conversation-routing.ts"),
-      "utf-8",
-    );
-    const writes = [
-      ...routing.matchAll(/window\.history\.replaceState/g),
-    ].map((match) => match.index ?? -1);
-    expect(writes.length).toBeGreaterThan(0);
-    for (const at of writes) {
-      const before = routing.slice(0, at);
-      expect(before.lastIndexOf("consumeOverlayEntriesForNavigation()")).
-        toBeGreaterThan(before.lastIndexOf("export function"));
-    }
-    // And it lives beside the history state it guards rather than in a
-    // component, so the routing layer can reach it without importing upward.
-    const registry = readFileSync(
-      join(import.meta.dir, "../lib/overlay-history.ts"),
-      "utf-8",
-    );
-    expect(registry).toContain(
-      "export function consumeOverlayEntriesForNavigation",
-    );
-  });
-
   test("no navigation site carries its own entry bookkeeping", () => {
     // A per-caller call is a rule someone has to remember. The chokepoint
     // means a new navigation path cannot get this wrong by omission.
@@ -804,115 +670,4 @@ describe("omnisearch below threshold", () => {
     expect(commandPalette).not.toContain("if (isDossierSheetOpen) return;");
   });
 
-  test("reach is decided by width, not by the pointer", () => {
-    /*
-     * The cluster used to be forced visible under a coarse-pointer query, whose
-     * expanded 44px boxes overlapped by 14px and let the edge of Rename archive
-     * or delete. Below the desktop stop the row offers an explicit menu whose
-     * trigger and items are already 44px, so nothing needs expanding.
-     */
-    const rowActions = readFileSync(
-      join(
-        import.meta.dir,
-        "../components/sidebar/command-palette/CommandPaletteRowActions.tsx",
-      ),
-      "utf-8",
-    );
-    expect(rowActions).toContain("argus-row-hover-actions");
-    expect(rowActions).toContain("h-11 w-11");
-    expect(globalsCss).not.toContain("@media (any-pointer: coarse)");
-  });
-
-  test("the touch-layout date shares metadata space rather than the menu overlay", () => {
-    // The mobile date stays in flow and leaves a deliberate gutter before the
-    // 44px action target. Only the desktop hover layout keeps its date absolute.
-    expect(commandPalette).toContain('rowActionVariant === "menu" && (');
-    expect(commandPalette).toContain(
-      "ml-auto me-2 shrink-0 whitespace-nowrap",
-    );
-    expect(commandPalette).toContain('rowActionVariant !== "menu" && (');
-    expect(commandPalette).toContain("max-desktop:min-h-11 max-desktop:pe-12");
-  });
-});
-
-describe("activity rail and starter pills", () => {
-  test("the rail is absent below 720 and present from tablet up", () => {
-    const rail = readFileSync(
-      join(import.meta.dir, "../components/chat/ConversationActivityRail.tsx"),
-      "utf-8",
-    );
-    // Spec section 6 removes the rail below 720. `md:` is Tailwind's 768, so
-    // the named stop is the only one that states the rule the spec wrote.
-    expect(rail).toContain("hidden tablet:block");
-    expect(globalsCss).toContain("--breakpoint-tablet: 45rem;");
-  });
-
-  test("starter pills scroll with a peek on narrow screens", () => {
-    const starters = readFileSync(
-      join(import.meta.dir, "../components/chat/StarterActions.tsx"),
-      "utf-8",
-    );
-    expect(starters).toContain("argus-starter-peek");
-    expect(starters).toContain("overflow-x-auto");
-    expect(globalsCss).toContain(".argus-starter-peek");
-    expect(starters).not.toContain("dismiss");
-  });
-
-  test("pills center while they fit and only then become a carousel", () => {
-    const starters = readFileSync(
-      join(import.meta.dir, "../components/chat/StarterActions.tsx"),
-      "utf-8",
-    );
-    // `safe center` centers the row but falls back to start on overflow, so the
-    // first pill can never end up unreachable off the leading edge.
-    expect(starters).toContain("[justify-content:safe_center]");
-    // The peek promises more pills, so it is measured rather than assumed.
-    expect(starters).toContain("scroller.scrollWidth > scroller.clientWidth");
-    expect(starters).toContain("new ResizeObserver(sync)");
-    expect(starters).toContain('isOverflowing ? "argus-starter-peek" : ""');
-    // Trailing padding inside the scroller would widen scrollWidth and make the
-    // overflow measurement depend on its own result.
-    expect(starters).not.toContain("pe-6");
-  });
-
-  test("pills sit above the composer where a thumb reaches them", () => {
-    const surface = readFileSync(
-      join(import.meta.dir, "../components/chat/EmptyChatSurface.tsx"),
-      "utf-8",
-    );
-    // One instance, placed by flex order: pills before the composer on narrow,
-    // after it from tablet up.
-    expect(surface.match(/<StarterActions/g)?.length).toBe(1);
-    expect(surface).toContain("order-2 w-full max-w-2xl max-tablet:mb-3 tablet:order-3");
-    expect(surface).toContain('"order-3 w-full max-w-2xl tablet:order-2"');
-    expect(surface).toContain('layout={isBelowTablet ? "scroll" : "wrap"}');
-  });
-
-  test("the composer and pills settle on the bottom edge below the threshold", () => {
-    const surface = readFileSync(
-      join(import.meta.dir, "../components/chat/EmptyChatSurface.tsx"),
-      "utf-8",
-    );
-    // The heading absorbs the free space, which pushes the pair to the bottom.
-    expect(surface).toContain("max-tablet:flex-1 max-tablet:justify-center");
-    // The home indicator must not sit on top of the composer.
-    expect(surface).toContain("pb-[max(1rem,env(safe-area-inset-bottom))]");
-    // The tall inset is a min-width variant, never a base value a `sm:` rule
-    // could win back between 400 and 719px.
-    expect(surface).toContain("tablet:pt-[28vh]");
-    expect(surface).not.toContain("sm:pt-[28vh]");
-    expect(surface).not.toContain("pt-[24vh]");
-  });
-
-  test("suggestion rows never clamp: a reason you cannot read is decoration", () => {
-    // The clamp's fade also left ghost slivers of the next line under each
-    // row on phones. Identity leads the row, so a wrapped reason is legible.
-    expect(globalsCss).not.toContain("line-clamp: 2;");
-    expect(globalsCss).not.toContain("line-clamp: 1;");
-    const rowComponent = readFileSync(
-      join(import.meta.dir, "../components/chat/NextMoveRow.tsx"),
-      "utf-8",
-    );
-    expect(rowComponent).toContain("[overflow-wrap:anywhere]");
-  });
 });

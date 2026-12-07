@@ -65,7 +65,6 @@
   "tests/test_business_concurrent_approval_postgres.py": 5.360188,
   "tests/test_business_consent_postgres.py": 10.672436,
   "tests/test_business_contracts_postgres.py": 2.728005,
-  "tests/test_business_conversation_persistence_postgres.py": 2.523455,
   "tests/test_business_country_postgres.py": 3.873888,
   "tests/test_business_custody_graph_postgres.py": 6.143104,
   "tests/test_business_dates_floor_postgres.py": 1.609659,

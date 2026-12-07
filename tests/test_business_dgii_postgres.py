@@ -751,6 +751,27 @@ def test_an_unnamed_business_saves_its_first_name_from_an_empty_field(actions):
     assert saved["name"] == "Taller Norte"
 
 
+def test_a_profile_save_moves_the_workspace_revision_only_with_a_new_name(actions):
+    from argus.domain.business.spaces import PostgresSpaceStore
+
+    service, context, _ = actions
+    store = PostgresSpaceStore(service.authority.pool)
+
+    def revision() -> int:
+        return store.read_workspace(str(context.actor.actor_id), str(context.actor.space_id)).revision
+
+    before = revision()
+    set_profile(service.authority, context, filer_change("199990013"), "same-name")
+    assert revision() == before
+    saved = set_profile(
+        service.authority,
+        context,
+        filer_change("199990013", "199990013", name="  Taller Norte  "),
+        "new-name",
+    )
+    assert (saved["name"], revision()) == ("Taller Norte", before + 1)
+
+
 def test_typed_profile_feeds_the_export_header_and_a_non_owner_cannot_edit(
     actions, users
 ):

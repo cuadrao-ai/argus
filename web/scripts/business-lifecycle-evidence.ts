@@ -15,7 +15,7 @@ const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8
 if (execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim()) throw new Error("Exact-head evidence requires a clean tracked tree");
 const output = resolve(process.env.EVIDENCE_OUTPUT ?? "../temp/1222-sofia/lifecycle-evidence");
 mkdirSync(output, { recursive: true });
-const allCases = ["owner-datos", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "closed-owner", "closed-reopening", "closed-refused", "closed-uncertain", "closed-expired", "closed-member", "closed-consent-outdated", "switcher", "switcher-closed", "deletion-owned", "deletion-closed"];
+const allCases = ["owner-propiedad", "close-download", "close-downloaded", "close-confirm", "close-uncertain", "transfer-picker", "accept-confirm", "accept-uncertain", "closed-owner", "closed-reopening", "closed-refused", "closed-uncertain", "closed-expired", "closed-member", "closed-consent-outdated", "switcher", "switcher-closed", "deletion-owned", "deletion-closed"];
 const cases = process.env.EVIDENCE_CASE ? allCases.filter(state => state === process.env.EVIDENCE_CASE) : allCases;
 if (!cases.length) throw new Error("Unknown evidence case");
 const owner = { space_id: "39d12d09-bebe-4992-b6dc-cb1a84d52438", grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", name: "Colmado Rosa", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"], capabilities: ["read", "prepare", "approve"], access_seen: true };
@@ -41,7 +41,7 @@ try {
       if (url.origin === new URL(baseURL).origin) return route.continue();
       unexpected.push(url.origin); return route.abort();
     });
-    await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true });
+    await installBreakpointFixture(page, { language: "es-419", theme, emptyChat: true, whatsappSettings: true });
     const source = createFixtureBusinessDataSource({ chatAvailable: false });
     await page.route("**/api/v1/business/**", async route => {
       const url = new URL(route.request().url());
@@ -79,11 +79,11 @@ try {
     await page.route("**/api/v1/account/deletion", route => route.fulfill({ json: state === "deletion-owned"
       ? { allowed: false, blockers: [{ kind: "business_owner", business_id: owner.space_id, business_name: owner.name }], notices: [] }
       : { allowed: true, blockers: [], notices: state === "deletion-closed" ? [{ kind: "closed_business", business_id: closed.space_id, business_name: closed.name, purge_at: closed.reopen_until }] : [] } }));
-    const query = state.startsWith("close-") ? `?lifecycle=close&business=${owner.space_id}` : state === "transfer-picker" ? `?lifecycle=transfer&business=${owner.space_id}` : state.startsWith("accept-") ? `?transfer=${transfer.id}` : state === "owner-datos" ? "?view=business&tab=datos" : state === "closed-owner" ? `?lifecycle=manage&business=${closed.space_id}` : "";
+    const query = state.startsWith("close-") ? `?lifecycle=close&business=${owner.space_id}` : state === "transfer-picker" ? `?lifecycle=transfer&business=${owner.space_id}` : state.startsWith("accept-") ? `?transfer=${transfer.id}` : state === "owner-propiedad" ? "?view=business&tab=propiedad" : state === "closed-owner" ? `?lifecycle=manage&business=${closed.space_id}` : "";
     try {
       await page.goto(`${baseURL}/biz${query}`);
       await page.addStyleTag({ content: FREEZE_CSS });
-      if (state === "owner-datos") { await expect(page.getByTestId("business-lifecycle-controls")).toBeVisible(); await expect(page.getByTestId("business-profile-preview").getByRole("heading", { name: owner.name })).toBeVisible(); await page.getByTestId("business-lifecycle-controls").scrollIntoViewIfNeeded(); }
+      if (state === "owner-propiedad") { await expect(page.getByTestId("business-lifecycle-controls")).toBeVisible(); await expect(page.getByTestId("business-settings-tabs").getByRole("radio", { name: "Propiedad", exact: true })).toBeChecked(); }
       if (state.startsWith("close-")) {
         const dialog = page.getByRole("dialog");
         await expect(dialog.getByRole("button", { name: "Descargar copia", exact: true })).toBeVisible();
@@ -107,7 +107,7 @@ try {
         expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
         // On a phone the sheet is as tall as the question, not the screen.
         if (width === 390) expect((await dialog.boundingBox())!.height).toBeLessThan(844 * 0.6);
-        if (state === "accept-uncertain") { await dialog.getByRole("button", { name: "Aceptar transferencia", exact: true }).click(); await expect(dialog.getByRole("alert")).toContainText("No pudimos confirmar la aceptación."); await expect(dialog.getByRole("button", { name: "Actualizar", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Aceptar transferencia", exact: true })).toHaveCount(0); }
+        if (state === "accept-uncertain") { await dialog.getByRole("button", { name: "Aceptar traspaso", exact: true }).click(); await expect(dialog.getByRole("alert")).toContainText("No pudimos confirmar la aceptación."); await expect(dialog.getByRole("button", { name: "Actualizar", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Aceptar traspaso", exact: true })).toHaveCount(0); }
       }
       if (state.startsWith("closed-")) {
         const view = page.getByTestId("business-closed");
@@ -158,14 +158,14 @@ try {
       if (state === "transfer-picker") {
         await page.getByRole("radio", { name: /Rosa Pérez/ }).check();
         await page.getByRole("dialog").getByRole("textbox").fill(owner.name);
-        const submit = page.getByRole("dialog").getByRole("button", { name: "Solicitar transferencia", exact: true });
+        const submit = page.getByRole("dialog").getByRole("button", { name: "Solicitar traspaso", exact: true });
         await expect(submit).toBeEnabled(); await submit.scrollIntoViewIfNeeded();
         const detail = `${state}-${width}-${theme}-confirmation.png`;
         await page.screenshot({ path: resolve(output, detail), fullPage: true });
         evidence.push({ file: detail, sha256: createHash("sha256").update(readFileSync(resolve(output, detail))).digest("hex"), state: "transfer-confirmation", width, theme, posts: calls.filter(call => call.method === "POST").length });
       }
       if (state === "close-uncertain") { await page.getByRole("dialog").getByRole("button", { name: "Cerrar negocio", exact: true }).click(); await expect.poll(() => calls.filter(call => call.path.endsWith("/close")).length).toBe(2); const keys = calls.filter(call => call.path.endsWith("/close")).map(call => call.key); expect(keys[0]).toBeTruthy(); expect(keys[1]).toBe(keys[0]); }
-      if (state === "accept-uncertain") { await page.getByRole("button", { name: "Actualizar", exact: true }).click(); await expect(page.getByRole("button", { name: "Aceptar transferencia", exact: true })).toBeVisible(); expect(calls.filter(call => call.path.endsWith("/accept"))).toHaveLength(1); }
+      if (state === "accept-uncertain") { await page.getByRole("button", { name: "Actualizar", exact: true }).click(); await expect(page.getByRole("button", { name: "Aceptar traspaso", exact: true })).toBeVisible(); expect(calls.filter(call => call.path.endsWith("/accept"))).toHaveLength(1); }
       expect(unexpected, "all requests stay local").toEqual([]);
       evidence.push({ file, sha256: createHash("sha256").update(readFileSync(resolve(output, file))).digest("hex"), state, width, theme, posts: calls.filter(call => call.method === "POST").length, retryKeys: state === "close-uncertain" ? calls.filter(call => call.path.endsWith("/close")).map(call => call.key!) : undefined });
       console.log(`Captured ${state} ${width} ${theme}`);

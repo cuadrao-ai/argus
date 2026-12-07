@@ -132,7 +132,7 @@ def test_unapproved_exclusion_of_a_public_route_fails_as_missing(
     """
 
     broken = copy.deepcopy(checked)
-    target_path = "/api/v1/history"
+    target_path = "/api/v1/whatsapp/held-files"
     assert "get" in broken["paths"][target_path]
     del broken["paths"][target_path]["get"]
     if not broken["paths"][target_path]:
@@ -148,11 +148,11 @@ def test_missing_public_route_fails_with_named_operation(
     generated: dict, checked: dict
 ) -> None:
     broken = copy.deepcopy(checked)
-    del broken["paths"]["/api/v1/history"]
+    del broken["paths"]["/api/v1/whatsapp/held-files"]
 
     failures = openapi_compat.structural_failures(generated, broken)
     assert (
-        "missing operation in checked artifact: GET /api/v1/history" in failures
+        "missing operation in checked artifact: GET /api/v1/whatsapp/held-files" in failures
     )
 
 
@@ -175,15 +175,15 @@ def test_method_drift_fails_with_named_operation(generated: dict, checked: dict)
     """Changing the HTTP method of a real route must fail on both sides."""
 
     broken = copy.deepcopy(checked)
-    operation = broken["paths"]["/api/v1/history"].pop("get")
-    broken["paths"]["/api/v1/history"]["put"] = operation
+    operation = broken["paths"]["/api/v1/whatsapp/held-files"].pop("get")
+    broken["paths"]["/api/v1/whatsapp/held-files"]["put"] = operation
 
     failures = openapi_compat.structural_failures(generated, broken)
     assert (
-        "missing operation in checked artifact: GET /api/v1/history" in failures
+        "missing operation in checked artifact: GET /api/v1/whatsapp/held-files" in failures
     )
     assert (
-        "unexpected operation in checked artifact: PUT /api/v1/history"
+        "unexpected operation in checked artifact: PUT /api/v1/whatsapp/held-files"
         in failures
     )
 
@@ -271,87 +271,11 @@ def test_response_schema_drift_fails_with_named_difference(
     ), failures
 
 
-def test_openapi_exposes_conversation_activity_and_read_contract(
-    generated: dict,
-    checked: dict,
-) -> None:
-    path = "/api/v1/conversations/{conversation_id}/activity"
+def test_conversation_routes_are_absent_from_both_contracts(generated: dict, checked: dict) -> None:
     for document in (generated, checked):
-        schemas = document["components"]["schemas"]
-        conversation = schemas["Conversation"]
-        assert conversation["properties"]["activity"]["anyOf"] == [
-            {"$ref": "#/components/schemas/ConversationActivity"},
-            {"type": "null"},
-        ]
-        assert "activity" not in conversation["required"]
-
-        operation = schemas["ConversationOperation"]
-        assert operation["properties"]["status"]["enum"] == [
-            "idle",
-            "queued",
-            "running",
-            "checking",
-        ]
-        assert operation["properties"]["kind"]["anyOf"][0]["enum"] == [
-            "chat_turn",
-            "backtest_job",
-        ]
-        attention = schemas["ConversationAttention"]
-        assert attention["properties"]["status"]["enum"] == [
-            "none",
-            "new_activity",
-            "manual_unread",
-            "needs_input",
-            "needs_attention",
-        ]
-
-        history_item = schemas["HistoryItemWire"]
-        assert history_item["properties"]["activity"] == {
-            "$ref": "#/components/schemas/ConversationActivity"
-        }
-        assert "activity" not in history_item["required"]
-
-        activity_path = document["paths"][path]
-        assert activity_path["get"]["responses"]["200"]["content"]["application/json"][
-            "schema"
-        ] == {"$ref": "#/components/schemas/ConversationActivity"}
-        assert set(activity_path["get"]["responses"]) == {
-            "200",
-            "404",
-            "422",
-            "500",
-            "503",
-        }
-        patch = activity_path["patch"]
-        request = patch["requestBody"]["content"]["application/json"]["schema"]
-        assert request["oneOf"] == [
-            {"$ref": "#/components/schemas/ConversationActivityMarkUnread"},
-            {"$ref": "#/components/schemas/ConversationActivityMarkRead"},
-        ]
-        assert request["discriminator"]["propertyName"] == "action"
-        assert (
-            schemas["ConversationActivityMarkRead"]["properties"][
-                "through_attention_cursor"
-            ]["anyOf"][0]["maxLength"]
-            == 256
-        )
-        assert set(patch["responses"]) == {
-            "200",
-            "403",
-            "404",
-            "409",
-            "422",
-            "500",
-            "503",
-        }
-        for method, statuses in (
-            ("get", ("404",)),
-            ("patch", ("403", "404", "409", "422")),
-        ):
-            for status in statuses:
-                assert activity_path[method]["responses"][status]["content"][
-                    "application/json"
-                ]["schema"] == {"$ref": "#/components/schemas/Error"}
+        paths = document["paths"]
+        assert "/api/v1/history" not in paths
+        assert not any(path.startswith("/api/v1/conversations") for path in paths)
 
 
 def test_server_timing_header_is_checked_in_as_the_app_declares_it(

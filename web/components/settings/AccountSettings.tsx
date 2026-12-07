@@ -67,7 +67,8 @@ function deletionView({ answer, error }: AccountDeletionCheck): DeletionView {
   return businesses.length ? { kind: "blocked", businesses } : { kind: "not_allowed" };
 }
 
-const NEGOCIO_HREF = "/biz?view=business&tab=datos";
+/** Where an owner settles a Business: Propiedad while Traspasar and Cerrar exist there, else its Perfil. */
+const negocioHref = (lifecycleControls: boolean) => `/biz?view=business&tab=${lifecycleControls ? "propiedad" : "datos"}`;
 const VISIBLE_ROWS = 3;
 const muted = "text-[#56635e] dark:text-white/70";
 const iconMuted = "text-[#56635e] dark:text-white/60";
@@ -198,7 +199,7 @@ function DeletionSection({
           </p>
         </div>
         <p className={`mt-0.5 px-4 text-[14px] leading-5 ${muted}`}>{t("settings.profile.request_deletion.business_owner")}</p>
-        <OwnedBusinesses businesses={view.businesses} onLeave={onLeave} />
+        <OwnedBusinesses businesses={view.businesses} lifecycleControls={lifecycleControls} onLeave={onLeave} />
         {lifecycleControls ? null : <SupportRequest fullWidth={fullWidthAction} />}
       </section>
     );
@@ -233,8 +234,9 @@ function DeletionSection({
   );
 }
 
-function OwnedBusinesses({ businesses, onLeave }: { businesses: OwnedBusiness[]; onLeave: (href: string) => void }) {
+function OwnedBusinesses({ businesses, lifecycleControls, onLeave }: { businesses: OwnedBusiness[]; lifecycleControls: boolean; onLeave: (href: string) => void }) {
   const { t } = useTranslation();
+  const href = negocioHref(lifecycleControls);
   const [expanded, setExpanded] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
   const opening = useRef(false);
@@ -251,7 +253,7 @@ function OwnedBusinesses({ businesses, onLeave }: { businesses: OwnedBusiness[];
       const grant = (await getOwnedBusinessSpaces()).find((space) => space.space_id === businessId)?.grant_id;
       if (!grant) throw new Error("business_unavailable");
       setChosenGrant(grant);
-      onLeave(NEGOCIO_HREF);
+      onLeave(href);
     } catch {
       setOpenFailed(true);
     } finally {
@@ -264,7 +266,7 @@ function OwnedBusinesses({ businesses, onLeave }: { businesses: OwnedBusiness[];
       <ul id="account-owned-businesses" className={`mt-3 ${group}`}>
         {shown.map((business, index) => (
           <li key={business.business_id} className={index > 0 ? divided : undefined}>
-            <a href={NEGOCIO_HREF} data-testid="account-owned-business" onClick={(event) => void open(event, business.business_id)} className={rowClass}>
+            <a href={href} data-testid="account-owned-business" onClick={(event) => void open(event, business.business_id)} className={rowClass}>
               <span className="min-w-0 flex-1 truncate">{formatBusinessName(business.business_name, t("business.overview.title", "My business"))}</span>
               <ChevronRight className={`h-[18px] w-[18px] shrink-0 ${iconMuted}`} aria-hidden="true" />
             </a>

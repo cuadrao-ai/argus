@@ -488,8 +488,8 @@ and login; it should not be exposed as a frontend product surface.
 - `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` decides what this table denies, and
   production sets it to `false`, so a missing email is denied there. When the
   flag is true, only a row with `disabled_at` set is denied. With the flag false
-  and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` true (default false; production
-  keeps it false), a live `business_access_invites` row on
+  and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` true (default false; staging and
+  production set it to true), a live `business_access_invites` row on
   an open Business, or a live `business_client_grants` row, names exactly that
   email: the invitation admits it until it expires or is revoked, and the
   accepted grant admits it until it is revoked or its Business is closed. A
@@ -948,9 +948,9 @@ same transaction.
 Authenticated owners may select their row through RLS but cannot insert,
 update, or delete it directly. Server-only RPCs own mutation, lock the
 conversation/read/source rows, and revalidate terminal eligibility before
-advancing a cursor. Read RPCs accept at most 100 owned conversation ids and the
-activity reconciler settles at most 20 stale turns across that batch using the
-existing lifecycle evidence predicate.
+advancing a cursor. The retired conversation activity routes ranked up to 100
+owned conversations and reconciled up to 20 stale turns per batch. Historical
+messages and read cursors remain stored.
 
 The one-time read-state backfill, `baseline_conversation_activity_read_states`,
 ran when the table was created and marked only the newest eligible terminal
@@ -2329,8 +2329,10 @@ Tracks resource consumption for quotas and limits.
 
 ### Alpha Enums
 - **Resource**: `chat_messages`, `backtest_runs`, `backtest_jobs`, `feedback`,
-  `discovery_searches` (account rows); `guest_compute_turns` lives only in
-  `visitor_usage_counters`
+  `account_deletion_requests`, `discovery_searches` (account rows);
+  `guest_compute_turns` lives only in `visitor_usage_counters`.
+  `account_deletion_requests` counts the account-deletion fallback of
+  `POST /feedback` apart from `feedback`, so feedback never blocks it.
 - **Period**: `hour`, `day`, `guest_session`
 
 ### Discovery Search Accounting
@@ -2522,7 +2524,11 @@ private-alpha support requests such as account deletion requests.
 - `created_at`: `timestamptz`
 
 ### Enums
-- **type**: `bug`, `feature`, `general`, `account_deletion_request`
+- **type**: `bug`, `feature`, `general`, `account_deletion_request`, `search`
+
+A `search` row comes from the search window. Its `context` holds the query, the
+scope, the Business id, the topic id, and the records shown as `kind` and `id`
+pairs. It holds no titles, amounts, RNCs or names.
 
 An `account_deletion_request` row with `context.source`
 `account_settings_business_owner` comes from `POST /account/deletion/request`.
@@ -4136,6 +4142,7 @@ open items read the date from the resolution, not from the revision.
 | `business_notifications` | Migration `20261104074419`. UUID `id`, `business_id` referencing `spaces`, `recipient_user_id` referencing `auth.users`, `kind` (`invitation_received` or `new_sender_waiting`), UUID `subject_id`, and `created_at`, nullable `read_at` and `resolved_at`. Both foreign keys cascade on deletion; notifications are personal state and never move to custody aliases. The unresolved `(business_id, recipient_user_id, kind, subject_id)` tuple is unique. Server-only table: all privileges revoked from `anon` and `authenticated`, with RLS enabled. The bell reads only `read_at`: a person has read an invitation when a row of theirs for it carries `read_at`, and marking one read creates the row or sets `read_at` once. Which invitations the bell lists comes from `business_access_invites` and its one liveness rule, never from `resolved_at`. Server writers create and resolve rows for pending senders. No notification text or delivery credentials. |
 | `business_search_recents` | A member's recent Business searches: `space_id`, `user_id` (the member, owner or grantee), the query as typed (1 to 512 characters), `query_key` (the query folded as search folds it) and `searched_at`. Unique `(space_id, user_id, query_key)`: searching again replaces the text and moves it to the top. The API keeps the 10 newest per member and Business. Row security on, no client grants; only the service-role API reads and writes, for the signed-in member in the Business their live grant names. Deleting the member or the space cascades the row. Migration `20261020200000_business_search_memory.sql`. |
 | `business_search_opens` | Records a member opened from a Business search result: `space_id`, `user_id`, `kind` (one of the search lists), `record_id`, `opened_count` and `last_opened_at`, primary key `(space_id, user_id, kind, record_id)`. `record_id` is not a foreign key: a record gone from search simply ranks nothing. Search ranks that member's opened records first. The API keeps the 200 most recently opened per member and Business. Row security on, no client grants; same owner, cascade and migration as `business_search_recents`. |
+| `business_search_index` | One row per findable record of a Business, primary key `(kind, record_id)`, with `space_id` (cascades with the space). `kind` is `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries` or `email_senders`. A row holds stored facts only: `draft_id`, `receipt_id`, `expense_id`; `amount` (a document's, as its draft states it) or `amount_minor` (a saved record's money row), `currency`, `occurred_on`; `rnc`, `ncf`, `ecf` and their digits in `fiscal_digits`; `folded` (the text a word query matches, without case or accents); `note` and `note_folded` (the current note on the record's draft); `sender` and `received_at`. The title, the Bandeja label and the 606 answers are not stored: each can change with no write, so a search reads them from their owners for the rows it shows. A typed note is no document and has no row; its text is never copied here. The view `argus_private.business_search_projection` is the one definition of a row. Row triggers named `business_search_*` on `financial_source_connections`, `financial_document_extractions`, `business_sources`, `business_draft_sources`, `financial_import_events`, `financial_import_observations`, `business_email_deliveries`, `business_email_parts`, `business_email_senders`, `financial_accounts`, `financial_records`, `financial_record_revisions`, `financial_activity_groups` and `financial_activity_memberships` make the changed record's row equal to the view in the writer's own transaction, cascades and other triggers included. A refresh first takes a transaction advisory lock on its record, so two writers of one record take turns and the second reads what the first committed. A table the view starts to read needs a trigger in the same migration, and each trigger fires on every column the view reads from its table except the primary key; a test reads that from the catalog. A refresh that fails warns and never refuses the write; `scripts/ops/rebuild_business_search_index.py` checks (`--check`) and rebuilds one Business or all. `argus_private.business_search_fold` is the one owner of how text is folded for matching (no case, no accents, one space between words): the view folds stored text with it, and `search_index.find` folds each term of a query with it inside the statement. Fiscal digits follow the same rule through `argus_private.business_search_digits`. `tests/test_business_search_index_fold_postgres.py` proves that a stored text is found by its own text. Indexes: GIN trigram on `(space_id, folded)` and on `(space_id, note_folded)`, GIN on `(space_id, fiscal_digits)`, B-tree on `(space_id, amount)`, `(space_id, amount_minor)` and `(space_id, kind)`; `btree_gin` lets a GIN index lead with `space_id`. Row security on, no policy and no client grants: only the service-role API reads it, for the Business its request is bound to. No endpoint reads it yet. Migration `20261206141903_business_search_index.sql`. |
 | `business_fiscal_observations` | Server-only immutable semantic evidence from response, authenticated callback, exact-ID poll, artifact read or unknown contact. Ordered identity key, source and digest dedupe, sanitized code/body hash, private artifact locators, applied/quarantined disposition and optional composite `(operation_id,space_id)` foreign key. At most 256 observations per operation and 1000 unmatched quarantine rows through the service. No raw body, free-text diagnostic, bearer, actor or callback-selected Business. Business/operation purge cascades; unmatched callbacks remain bounded quarantine. One pure projector derives statuses; no mutable provider-status copy. |
 | `business_invoice_commands` | Business plus command key uniquely binds the canonical request digest and immutable result. Transaction advisory lock serializes retries independently from optimistic version checks. Server-only RLS with no client access. |
 | `business_invoice_revisions` | Immutable UUID revision with invoice/Business/version, optional same-Business customer FK, full partial editor input and exact server amounts or null. Unique invoice/version. Updates are refused. Customer edits never rewrite revisions. |

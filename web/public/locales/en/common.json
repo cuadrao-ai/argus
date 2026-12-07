@@ -1,12 +1,4 @@
 {
-  "conversation_preview": {
-    "result": "Backtest result",
-    "confirmation": "Ready to review the backtest",
-    "assumptions": "Backtest assumptions",
-    "breakdown": "Backtest explanation",
-    "empty": "No messages yet",
-    "unavailable": "Open the conversation for details"
-  },
   "cuadrao_invitation": {
     "back": "Back to invitation",
     "copied": "Invitation link copied",
@@ -42,8 +34,6 @@
     "close": "Close",
     "collapse": "Collapse",
     "confirm": "Confirm",
-    "conversation": "Conversation",
-    "current": "Current",
     "delete": "Delete",
     "done": "Done",
     "error_occurred": "An error occurred",
@@ -54,11 +44,7 @@
     "more": "More",
     "navigation": "Navigation",
     "no": "No",
-    "no_items": "No items found",
     "offline_banner": "You're offline. Nothing you do now is saved until the connection is back.",
-    "or": "or",
-    "pin": "Pin",
-    "recents": "Recents",
     "reference": "Ref. {{reference}}",
     "reference_copied": "Reference copied.",
     "reference_copy": "Copy reference {{reference}}",
@@ -71,7 +57,6 @@
     "save": "Save",
     "search": "Search",
     "settings": "Settings",
-    "unpin": "Unpin",
     "yes": "Yes"
   },
   "feedback": {
@@ -85,7 +70,6 @@
     "details": "Details",
     "rating_placeholder": "Tell us more about your experience...",
     "details_placeholder": "What's on your mind?",
-    "include_conversation_context": "Include approved context from this conversation",
     "rating_positive_prompt": "What went well?",
     "rating_negative_prompt": "What went wrong?",
     "subheading": {
@@ -110,8 +94,8 @@
       "message_steps": "Steps to reproduce"
     },
     "error": "Failed to send feedback. Please try again.",
+    "error_too_many_requests": "Too many attempts. Wait a moment and try again.",
     "footer_note": "No conversation transcript or contact information is attached.",
-    "footer_note_conversation": "Approved conversation identifiers will be included. The transcript is not attached.",
     "tags": {
       "positive": {
         "accurate": "Accurate and complete",
@@ -129,566 +113,9 @@
         "other": "Other"
       }
     },
-    "ask": {
-      "question": "How is Cuadrao doing?",
-      "answers": {
-        "negative": "Bad",
-        "neutral": "Okay",
-        "positive": "Good"
-      },
-      "thanks": "Thanks for telling us.",
-      "tell_more": "Tell us more",
-      "dismiss": "Don't ask again in this chat"
-    },
     "close": "Close feedback"
   },
   "chat": {
-    "account_changed": "Your account changed. This chat was closed and its unsent text was cleared. Reload to continue.",
-    "account_changed_reload": "Reload",
-    "artifact_edit_disclosure": {
-      "no_change_applied": "No requested changes were applied. Please restate what you want to change."
-    },
-    "artifact_assumptions": {
-      "confirmation": "For the confirmation, these are the assumptions: {{assumptions}}.",
-      "current_idea": "For this idea, these are the known assumptions: {{assumptions}}.",
-      "unavailable": "The saved artifact does not include the facts needed to show its assumptions.",
-      "starting_capital": "Starting capital: {{amount}}",
-      "contribution": "Contribution: {{amount}} {{period}}",
-      "contribution_without_period": "Contribution: {{amount}}"
-    },
-    "welcome": "Welcome to Cuadrao. Tell me an investing idea in plain language and I will help test it with Alpha-safe assumptions.",
-    "input_placeholder": "Describe an investing idea",
-    "followup_placeholder": "Add a follow-up",
-    "message_empty": "Message is empty",
-    "send_message": "Send message",
-    "text_only_input": "Cuadrao can only accept text here right now.",
-    "disclaimer": "Cuadrao can make mistakes. For education only. Not financial advice.",
-    "trigger_create_strategy": "I want to create a new strategy.",
-    "trigger_create_collection": "I want to create a new collection.",
-    "view_history": "View history",
-    "chat_options": "Chat options",
-    "jump_to_latest": "Jump to latest",
-    "activity": {
-      "working": "Working",
-      "queued": "Queued",
-      "checking": "Checking status",
-      "needs_attention": "Needs attention",
-      "needs_input": "Needs your input",
-      "new_activity": "New activity",
-      "manual_unread": "Marked unread",
-      "mark_unread": "Mark as unread",
-      "mark_read": "Mark as read",
-      "jump_working": "Jump to latest; Cuadrao is working below",
-      "jump_new": "Jump to new activity",
-      "jump_needs_input": "Jump to the latest question",
-      "jump_needs_attention": "Jump to the latest recovery",
-      "mark_read_error": "Couldn’t mark this conversation as read. Try again.",
-      "mark_unread_error": "Couldn’t mark this conversation as unread. Try again.",
-      "mark_read_success": "Marked as read.",
-      "mark_unread_success": "Marked as unread.",
-      "announce_working": "Cuadrao is working on {{title}}.",
-      "announce_needs_attention": "{{title}} needs attention.",
-      "announce_needs_input": "{{title}} needs your input.",
-      "announce_new_activity": "{{title}} is ready."
-    },
-    "error_offline": "Cuadrao can’t reach its service right now. Check your connection and try again in a moment.",
-    "error_load": "Couldn’t load this conversation. Try again.",
-    "opening_app": "Opening Cuadrao",
-    "opening_conversation": "Opening conversation…",
-    "error_open_conversation": "Couldn’t open this conversation.",
-    "error_backtest": "I couldn't finish that turn. Try once more, or start a fresh chat if this conversation was restored from an older local session.",
-    "error_generic": "Something went wrong. Try again.",
-    "recovery": {
-      "interpreter_unavailable": "I saved your message, but I could not reliably understand your question. Please retry in a moment.",
-      "interpreter_unavailable_not_retryable": "I saved your message, but I could not reliably understand your question. Try rewording it so I can help.",
-      "assumption_edit_unapplied": "I saved your reply, but I could not safely apply that assumption change, so I left the current idea unchanged. Please retry the change in a moment.",
-      "setup_change_unapplied": "I still have the {{setup_phrase}} in this chat, but I could not safely apply that change. Please retry in a moment.",
-      "confirmation_change_unapplied": "I still have the {{setup_phrase}} confirmation in this chat, but I could not safely apply that change. {{action_guidance}}",
-      "latest_result_followup_unavailable": "I couldn’t answer that follow-up. Your result is still here.",
-      "private_alpha_save_unavailable": "The legacy Strategies library and Save action have been retired. This completed run remains available in this chat and Recents, and you can use Refine idea to continue testing it.",
-      "confirmation_action_guidance": "The visible confirmation is still ready. Use the card to start the simulation, or use the card controls to change it.",
-      "confirmation_action_missing_context": "I do not have an active confirmation to change. Describe the investing idea again and I will prepare a fresh draft.",
-      "confirmation_action_missing_identity": "That confirmation action is missing its card identity. Use the latest card action before continuing.",
-      "confirmation_action_stale_card": "That confirmation was updated. Use the latest visible card and I will keep the current confirmation intact.",
-      "confirmation_action_stale_payload": "That confirmation payload is stale. Use the latest visible card and I will keep the current confirmation intact.",
-      "confirmation_state_lost": "I lost the active confirmation state, but your conversation is saved. I can restate the strategy so you can confirm it again.",
-      "confirmation_cancelled": "No problem. I will leave that draft unrun.",
-      "clarification_generation_unavailable": "I could not phrase the follow-up clearly just now. Your draft is still here; tell me the detail you want to change, or try again in a moment.",
-      "result_refine_missing": "I do not have a completed result to refine. Run a strategy first, then use Refine idea from the result card.",
-      "context_macro_recovery": "Macro conditions can be useful context for a historical test. Choose a symbol, strategy, or comparison window and I can help frame a supported experiment.",
-      "context_corporate_events_recovery": "Corporate events are most useful when tied to a symbol and period. Choose an equity ticker and I can use events like splits or dividends as context around a supported historical test.",
-      "context_market_movers_recovery": "A market move can be a useful starting point for an experiment. Choose a symbol or idea and I can turn it into a supported historical test instead of a live feed.",
-      "context_market_movers_seed_recovery": "A short-lived movers snapshot can help pick experiment seeds: {{seeds}}. Treat those as symbols to validate, not recommendations or a live ranking. Choose one and I can shape a supported historical test.",
-      "capability_answer_unavailable": "I could not phrase that capability answer clearly just now. Tell me the asset, period, or supported rule you want to test, or try again in a moment.",
-      "runtime_failure": "Something went wrong. Your conversation is saved. Please try again.",
-      "turn_abandoned": "That turn stopped before finishing. Your message is saved, so you can retry.",
-      "artifact_action_invalid_state": "That action is no longer attached to the current conversation state. Use the latest visible action or tell me what you want to do next.",
-      "artifact_action_retry_stale": "That retry belongs to an older failed run. Use the latest retry action or confirm the setup you want to run.",
-      "artifact_action_retry_missing_artifact_id": "That retry is missing its failed-run reference. Use the latest retry action or confirm the strategy you want me to run.",
-      "artifact_action_retry_missing_payload": "I do not have a failed run payload to retry. Use the visible Run backtest action again, or confirm the strategy you want me to run.",
-      "artifact_action_retry_non_retryable": "I still have the failed setup, but rerunning the same payload will hit the same blocker{{blockerSuffix}}. Adjust the rule, asset, or date range and I will keep the idea intact.",
-      "artifact_action_retry_rebuilt_confirmation": "I still have that failed setup. I rebuilt the draft so you can review the card and retry when you are ready.",
-      "artifact_action_retry_inactive": "That retry is no longer attached to an active failed run. Use the latest retry action or confirm the setup you want to run.",
-      "execution_data_unavailable": "The setup is still here, but I could not get {{dataLabel}} for that run right now. Try again, change the dates, or choose a different supported asset.",
-      "backtest_capacity_exceeded": "Cuadrao is already running as many backtests as it can right now, so this one did not start. Nothing broke and nothing was lost: your setup is exactly as you left it. Run it again in a few minutes.",
-      "registered_compute_claim_unavailable": "Cuadrao could not start this turn. Try again in a moment.",
-      "daily_cap_reached": "You've reached today's question limit. It resets at {{time}}.",
-      "compute_claim_retry_in_one": "Retry in {{count}} second",
-      "compute_claim_retry_in_other": "Retry in {{count}} seconds",
-      "data_kind": {
-        "benchmark": "benchmark data",
-        "market": "market data"
-      },
-      "run_result_withheld": "This run stopped before its result could be saved, so there is no result to show. You can run the idea again from the confirmation card, or describe it again and I will prepare a fresh one.",
-      "discovery_unavailable": "Current source-backed discovery is not available for this request, and I will not guess from memory. Name a symbol or company you already have in mind and I can test it. Everything in this chat is unchanged.",
-      "discovery_search_failed": "I could not complete a source-backed lookup just now, and I will not guess names from memory. Everything in this chat is unchanged; ask again in a moment or name a symbol and I can test it.",
-      "research_lookup_failed": "I couldn't finish looking that up just now. Try again in a moment.",
-      "research_lookup_unavailable": "I can't look that up right now.",
-      "discovery_no_verified_candidates": "I could not verify any tradable match for that request. Name a symbol or company you have in mind and I can test it; everything in this chat is unchanged.",
-      "discovery_limit_reached": "You have used all the grounded lookups available for now. The allowance resets on a schedule; meanwhile, name a symbol you already have in mind and I can test it.",
-      "discovery_target_missing": "Tell me what to look for: a category like cybersecurity stocks, or a company to find peers of, and I can bring back verified candidates.",
-      "discovery_suggestions_unavailable": "I couldn't put together suggestions just now. Everything in this chat is unchanged; try again in a moment or name a symbol and I can test it."
-    },
-    "clarification": {
-      "period": "What date window should I use?",
-      "period_for_asset": "What date window should I use for {{symbol}}?",
-      "asset_target": "Which asset should I test?",
-      "assumption": "What assumption should I adjust?",
-      "assumption_for_asset": "What assumption should I adjust for {{symbol}}?",
-      "sizing_amount_schedule": "How much should each purchase be, and how often should it happen?",
-      "sizing_amount": "How much should I use?",
-      "schedule": "How often should the purchases happen?",
-      "rule_definition": "What entry or exit rule should I test?",
-      "refinement": "What would you like to change?",
-      "refinement_for_asset": "What would you like to change, compare, or stress-test next for {{assetText}}?",
-      "no_progress_actions": {
-        "supply_missing_value": "Provide missing detail",
-        "keep_unchanged": "Keep idea unchanged",
-        "cancel": "Cancel"
-      },
-      "unsupported_recovery": "Cuadrao can't run that rule directly yet. Which supported direction should I use: {{options}}?",
-      "unsupported_recovery_for_asset": "Cuadrao can't run that rule directly yet for {{symbol}}. Which supported direction should I use: {{options}}?",
-      "unsupported_recovery_incomplete": "What rule should I test? Which supported direction should I use: {{options}}?",
-      "unsupported_recovery_incomplete_for_asset": "What rule should I test for {{symbol}}? Which supported direction should I use: {{options}}?",
-      "data_window_unavailable": "That date range is outside the available market history. Choose another date range.",
-      "starting_capital_unavailable_bounds": "That starting amount cannot be used for this test. Choose another amount.",
-      "starting_capital_range": "Starting capital must be between {{minimum}} and {{maximum}}. What amount in that range should I use?",
-      "starting_capital_floor": "Starting capital must be at least {{minimum}}. What amount should I use?",
-      "unsupported_timeframe": "That bar size is not supported. Choose daily or 1-hour bars.",
-      "unsupported_timeframe_with_raw_value": "{{rawValue}} is not a supported bar size. Choose daily or 1-hour bars.",
-      "timeframe_actions": {
-        "daily": "Retry with daily bars",
-        "hour_1": "Retry with 1-hour bars"
-      },
-      "future_performance": "There's no market data for a period that hasn't happened yet, so I can't run a test over it. I can test how the same idea performed over a historical period, or research what analysts expect. What historical period would you like to examine?",
-      "future_performance_with_options": "There's no market data for a period that hasn't happened yet, so I can't run a test over it. I can test how the same idea performed over a historical period, or research what analysts expect: {{options}}?"
-    },
-    "coverage_recovery": {
-      "no_common_data_window": "Those assets and the benchmark do not share a usable data window for one trustworthy test. Change the dates, an asset, or the benchmark.",
-      "insufficient_common_data": "The assets and benchmark share too little history for one trustworthy test. Change the dates, an asset, or the benchmark.",
-      "market_data_unavailable": "The shared history is not available for one trustworthy test right now. Change the dates, an asset, or the benchmark.",
-      "kraken_ohlc_window_exceeded": "That date range is too long for this market and timeframe. Shorten the dates or use a wider timeframe.",
-      "provider_history_start_unavailable": "Market history is not available that far back. Choose a later start date.",
-      "provider_timeframe_unavailable": "That timeframe is not available for this market. Choose a supported timeframe.",
-      "actions": {
-        "change_dates": "Change dates",
-        "change_asset": "Change asset",
-        "change_benchmark": "Change benchmark"
-      }
-    },
-    "simplification_options": {
-      "rsi_threshold": "Use a supported RSI threshold rule",
-      "buy_and_hold": "Compare with buy and hold",
-      "moving_average_crossover": "Use a supported moving-average crossover",
-      "historical_period": "Test it over a historical period",
-      "supported_symbol": "Use a supported stock or crypto symbol",
-      "recurring_only": "Run recurring buys only",
-      "use_as_starting_capital": "Use it as starting capital",
-      "buy_and_hold_with_starting_capital": "Use buy and hold with starting capital"
-    },
-    "retest": {
-      "strategy_family": {
-        "buy_and_hold": "Buy and hold",
-        "dca_accumulation": "Recurring buys",
-        "indicator_threshold": "Indicator threshold",
-        "signal_strategy": "Signal rules"
-      },
-      "duration": {
-        "year_one": "same {{count}}-year duration",
-        "year_other": "same {{count}}-year duration",
-        "month_one": "same {{count}}-month duration",
-        "month_other": "same {{count}}-month duration",
-        "day_one": "same {{count}}-day duration",
-        "day_other": "same {{count}}-day duration"
-      },
-      "effective_duration": {
-        "exact": {
-          "year_one": "{{formattedCount}} year",
-          "year_other": "{{formattedCount}} years",
-          "month_one": "{{formattedCount}} month",
-          "month_other": "{{formattedCount}} months",
-          "day_one": "{{formattedCount}} day",
-          "day_other": "{{formattedCount}} days"
-        },
-        "approximate": {
-          "year_one": "about {{formattedCount}} year",
-          "year_other": "about {{formattedCount}} years",
-          "month_one": "about {{formattedCount}} month",
-          "month_other": "about {{formattedCount}} months",
-          "day_one": "about {{formattedCount}} day",
-          "day_other": "about {{formattedCount}} days"
-        }
-      }
-    },
-    "result_readout": {
-      "quick_take": "Quick take",
-      "unavailable": "The saved facts are not sufficient to show this result. Open the result again when its evidence is available.",
-      "strategy": "Historical test",
-      "assets_unavailable": "unavailable assets",
-      "tested": "{{strategy}} for {{symbols}}.",
-      "tested_period": "{{strategy}} for {{symbols}}, {{period}}.",
-      "total_return": "The total return was {{value}}.",
-      "contribution_return": "The return on contributions was {{value}}.",
-      "beat": "It finished {{value}} percentage points ahead of {{symbol}}.",
-      "lagged": "It finished {{value}} percentage points behind {{symbol}}.",
-      "matched": "It finished in line with {{symbol}}.",
-      "comparison_unavailable": "The benchmark comparison is unavailable.",
-      "drawdown": "The worst drop was {{value}}.",
-      "starting_capital": "Starting capital: {{value}}.",
-      "contribution": "Recurring contribution: {{value}}.",
-      "benchmark_return": "{{symbol}} returned {{value}} over the tested period.",
-      "costs": "Modeled costs: {{fee}} bps fee and {{slippage}} bps slippage.",
-      "gross_return": "Return before costs: {{value}}.",
-      "net_return": "Return after costs: {{value}}.",
-      "historical": "This is a historical simulation, not a forecast or investment advice.",
-      "rsi_entry": "RSI({{period}}) at or below {{threshold}}.",
-      "rsi_exit": "RSI({{period}}) at or above {{threshold}}.",
-      "parameter_unavailable": "unavailable",
-      "timeframe_units": { "minute": "minute", "hour": "hour", "day": "day", "week": "week", "period": "period" },
-      "rule_series": { "open": "Open", "high": "High", "low": "Low", "close": "Close", "volume": "Volume" },
-      "rule_outputs": { "macd": "line", "signal": "signal line", "histogram": "histogram", "upper": "upper band", "lower": "lower band", "middle": "middle band", "value": "value" },
-      "rule_operators": { "lt": "{{left}} is below {{right}}", "lte": "{{left}} is at or below {{right}}", "gt": "{{left}} is above {{right}}", "gte": "{{left}} is at or above {{right}}", "cross_above": "{{left}} crosses above {{right}}", "cross_below": "{{left}} crosses below {{right}}" },
-      "rule_combinators": { "all": " and ", "any": " or " },
-      "rule_parameters": { "fast": "fast", "slow": "slow", "signal": "signal", "length": "length", "std": "deviations" },
-      "historical_label": "Historical simulation",
-      "not_advice": "Not advice",
-      "trust": "Historical simulation · Not advice",
-      "costs_trust": "Historical simulation · {{fee}} bps fee + {{slippage}} bps slippage · Not advice"
-    },
-    "discovery_results": {
-      "test_candidate": "Backtest {{symbol}}",
-      "unsourced_line": "From general knowledge, not a current search",
-      "search_current": "Search for current results",
-      "search_current_asset_equity": "stocks",
-      "search_current_asset_crypto": "cryptocurrencies",
-      "search_current_asset_currency_pair": "currency pairs",
-      "search_current_asset_asset": "assets",
-      "search_current_send_category": "Search for current {{assetKind}} for this category: {{query}}",
-      "search_current_send_peer": "Search for current {{assetKind}} similar to {{query}}",
-      "search_current_send_comparison": "Search for current {{assetKind}} comparable to {{query}}",
-      "sources_panel_open_one": "{{count}} source ›",
-      "sources_panel_open_other": "{{count}} sources ›",
-      "sources_panel_title": "Sources Cuadrao read",
-      "sources_panel_note": "Sources used to inform this answer. Links open in a new tab.",
-      "sources_panel_open_withheld": "Where Cuadrao looked ›",
-      "sources_panel_title_withheld": "Where Cuadrao looked",
-      "sources_panel_note_withheld": "Cuadrao read these pages while answering and could not verify the answer with them. Links open in a new tab.",
-      "sources_panel_close": "Close sources",
-      "sources_panel_external_link_new_tab": "Opens in a new tab"
-    },
-    "result_followup": {
-      "headings": {
-        "general": "What happened",
-        "what_tested": "What was tested",
-        "next_experiment": "Try next",
-        "assumptions": "Assumptions",
-        "peak_date": "Peak date",
-        "peak_value": "Peak value",
-        "drawdown_date": "Drawdown date",
-        "max_drawdown": "Drawdown",
-        "lowest_date": "Lowest date",
-        "lowest_value": "Lowest value",
-        "final_value": "Final value",
-        "total_return": "Total return",
-        "contribution_return_pct": "Return on contributions",
-        "benchmark_return": "Benchmark return",
-        "benchmark_delta": "Against benchmark",
-        "benchmark_symbol": "Benchmark",
-        "annualized_return": "Annualized return",
-        "profit": "Profit",
-        "volatility": "Volatility",
-        "win_rate": "Win rate",
-        "profit_factor": "Profit factor",
-        "sharpe_ratio": "Sharpe ratio",
-        "trade_count": "Trades",
-        "starting_capital": "Starting capital",
-        "date_range": "Date range",
-        "symbols": "Assets",
-        "strategy": "Strategy"
-      },
-      "options": {
-        "ask_supported": "Ask about an available result fact"
-      }
-    },
-    "asset_class": {
-      "equity": "Stocks",
-      "crypto": "Crypto",
-      "currency_pair": "Currency Pair"
-    },
-    "new_chat_ready": "New chat ready. What idea should we test?",
-    "resume_prompt": "Resuming \"{{title}}\". What would you like to explore next?",
-    "try_new_strategy": "Try a new strategy",
-    "empty_history": "Your past chats will appear here.",
-    "history": {
-      "pinned": "Pinned",
-      "today": "Today",
-      "yesterday": "Yesterday",
-      "last_7_days": "Last 7 days",
-      "last_30_days": "Last 30 days",
-      "earlier": "Earlier",
-      "new_activity": "New activity",
-      "show_more": "Show more",
-      "show_less": "Show less",
-      "show_more_in": "Show more in {{group}}",
-      "show_less_in": "Show less in {{group}}",
-      "load_older": "Load older",
-      "loading_older": "Loading older chats…",
-      "no_older": "No older chats",
-      "load_older_error": "Couldn’t load older chats. Try again."
-    },
-    "no_recent_activity": "No recent chats yet.",
-    "new_chat": "New chat",
-    "rename_chat": "Rename chat",
-    "pin_chat": "Pin chat",
-    "unpin_chat": "Unpin chat",
-    "delete_chat": "Delete chat",
-    "past_sessions": "Past sessions",
-    "archive_chat": "Archive chat",
-    "no_past_sessions": "No past sessions yet.",
-    "good_response": "Good response",
-    "poor_response": "Poor response",
-    "more_actions": "More Actions",
-    "copy_plaintext": "Copy Plain Text",
-    "copy_id": "Copy ID",
-    "copy_success": "Copied",
-    "copy_failed": "Copy failed",
-    "report_issue": "Report Issue",
-    "rename_failed": "Could not rename this chat. Try again.",
-    "activity_rail": {
-      "result": "Result",
-      "aria_label": "Conversation activity",
-      "backtest_completed": "Backtest finished",
-      "needs_attention": "Needed attention",
-      "needs_attention_body": "This turn hit an issue and offered a way forward.",
-      "jump_hint": "Click to jump to this turn"
-    },
-    "backtest_job": {
-      "queued_title": "Backtest queued",
-      "queued_status": "Queued",
-      "running_title": "Backtest running",
-      "running_status": "Running",
-      "succeeded_title": "Backtest finished",
-      "succeeded_status": "Result ready",
-      "failed_title": "Backtest could not finish",
-      "failed_status": "Could not run",
-      "expired_title": "Backtest not completed",
-      "expired_status": "Not completed"
-    },
-    "result_card": {
-      "explain_result": "Explain result",
-      "add_decision": "Add decision",
-      "decision": "Decision: {{state}}",
-      "decision_note_placeholder": "Optional note for future you",
-      "save_decision": "Save decision",
-      "decision_saved": "Decision saved",
-      "decision_states": {
-        "watching": "Watching",
-        "promising": "Promising",
-        "rejected": "Rejected",
-        "revisit_later": "Revisit later"
-      },
-      "details": {
-        "starting_capital": "Starting capital",
-        "peak_value": "Peak value",
-        "lowest_value": "Lowest value",
-        "date_range": "Date range",
-        "timeframe": "Timeframe",
-        "side": "Side",
-        "long_only": "Long only",
-        "allocation": "Allocation",
-        "equal_weight": "Equal weight",
-        "benchmark": "Benchmark",
-        "contribution": "Contribution",
-        "entry_rule": "Entry rule",
-        "exit_rule": "Exit rule",
-        "gross_return": "Gross return",
-        "net_return": "Net of costs",
-        "modeled_costs": "Costs modeled",
-        "modeled_costs_value": "{{fee}} bps fee + {{slippage}} bps slippage",
-        "benchmark_same_costs": "{{benchmark}} (same modeled costs)"
-      },
-      "timeframe": {
-        "daily": "Daily data",
-        "hourly": "Hourly data",
-        "interval": "{{amount}}-{{unit}} data",
-        "generic": "{{value}} data"
-      }
-    },
-    "result_chart": {
-      "range": {
-        "presets": {
-          "1D": "1D",
-          "1W": "1W",
-          "1M": "1M",
-          "3M": "3M",
-          "YTD": "YTD",
-          "1Y": "1Y",
-          "ALL": "All"
-        },
-        "event_count_one": "{{count}} displayed executed-fill event in this range.",
-        "event_count_other": "{{count}} displayed executed-fill events in this range."
-      }
-    },
-    "strategy_type": {
-      "buy_and_hold": "Buy and Hold",
-      "dca_accumulation": "Recurring Buys",
-      "indicator_threshold": "RSI Threshold",
-      "signal_strategy": "Moving Average Crossover"
-    },
-    "discovery": {
-      "prompt": "Mention an asset or indicator",
-      "results": "Search results",
-      "searching": "Searching supported assets...",
-      "loading": "Checking symbols, company names, crypto, currency pairs, and indicators.",
-      "empty": "Type after @ to search supported assets and indicators.",
-      "no_results_title": "No supported matches",
-      "no_results": "No supported asset or indicator matched \"{{query}}\". Try a ticker or official company name.",
-      "unavailable_title": "Discovery is taking longer than expected",
-      "unavailable": "Try the ticker directly, or keep typing. Cuadrao can still reason about your message.",
-      "sections": {
-        "results": "Search results",
-        "assets": "Popular assets",
-        "indicators": "Indicators"
-      },
-      "badges": {
-        "asset": "asset",
-        "indicator": "indicator",
-        "runnable": "runnable",
-        "unavailable": "unavailable",
-        "draft": "draft"
-      },
-      "descriptions": {
-        "asset": "Asset",
-        "indicator": "Indicator",
-        "currency_pair": "Currency Pair",
-        "asset_classes": {
-          "equity": "Stock",
-          "crypto": "Crypto",
-          "currency_pair": "Currency Pair"
-        }
-      }
-    },
-    "status": {
-      "checking": "Checking what was saved...",
-      "working": "Working..."
-    },
-    "confirmation": {
-      "asset_count_one": "{{count}} asset",
-      "asset_count_other": "{{count}} assets",
-      "undo": "Undo",
-      "peer_add_failed": "Couldn't change that test. The card is unchanged.",
-      "status": {
-        "ready_to_run": "Ready to run",
-        "needs_change": "Needs change",
-        "running": "Running",
-        "request_sent": "Request sent",
-        "run_complete": "Run complete",
-        "could_not_run": "Could not run",
-        "not_completed": "Not completed",
-        "editing": "Editing",
-        "draft_canceled": "Draft canceled",
-        "updated": "Updated"
-      },
-      "rows": {
-        "strategy": "Strategy",
-        "assets": "Assets",
-        "period": "Period",
-        "buy_rule": "Buy rule",
-        "exit_rule": "Exit rule",
-        "starting_capital": "Starting capital",
-        "contribution": "Contribution"
-      },
-      "actions": {
-        "run_backtest": "Run backtest",
-        "change_dates": "Change dates",
-        "change_asset": "Change asset",
-        "adjust_assumptions": "Change assumptions",
-        "cancel": "Cancel"
-      },
-      "assumptions": {
-        "through": "Through {{date}}",
-        "no_fees": "No fees",
-        "no_slippage": "No slippage",
-        "benchmark": "Benchmark: {{symbol}}",
-        "modeled_costs": "Modeled costs: {{fee}} bps fee + {{slippage}} bps slippage"
-      },
-      "direct_edit": {
-        "edit_contribution": "Edit contribution"
-      },
-      "contribution_periods": {
-        "daily": "daily",
-        "weekly": "weekly",
-        "biweekly": "every two weeks",
-        "monthly": "monthly",
-        "quarterly": "quarterly"
-      }
-    },
-    "next_experiments": {
-      "section": "Try next",
-      "labels": {
-        "research_dynamic": "{{defaultValue}}",
-        "calculation_offer": "Work it out with your own figures",
-        "change_date_range": "Test a different date range",
-        "same_setup_peer_asset": "Test the same setup on a similar asset",
-        "same_rule_peer_asset": "Test the same rule on a similar asset",
-        "supported_rsi_threshold": "Try an RSI threshold rule",
-        "supported_ma_crossover": "Try a moving average crossover",
-        "supported_rsi_or_ma_rule": "Simplify into an RSI or moving average rule",
-        "adjust_indicator_thresholds": "Test different indicator thresholds",
-        "adjust_signal_periods": "Test different signal periods",
-        "adjust_contribution_cadence": "Test a different contribution schedule",
-        "compare_buy_and_hold": "Compare with buy and hold",
-        "recurring_monthly_buys": "Try monthly recurring buys"
-      },
-      "why": {
-        "lost_to_benchmark": "Lagged the benchmark by {{points}} points",
-        "beat_benchmark": "Beat the benchmark by {{points}} points",
-        "deep_drawdown": "Worst drop was {{drawdown}}%"
-      },
-      "labels_short": {
-        "adjust_contribution_cadence": "How often",
-        "adjust_indicator_thresholds": "Other thresholds",
-        "adjust_signal_periods": "Other signal periods",
-        "change_date_range": "Different dates",
-        "compare_buy_and_hold": "Compare with holding",
-        "recurring_monthly_buys": "Monthly buys",
-        "same_rule_peer_asset": "Same rule, similar asset",
-        "same_setup_peer_asset": "Similar asset",
-        "supported_ma_crossover": "Moving average crossover",
-        "supported_rsi_or_ma_rule": "Simplify the rule",
-        "supported_rsi_threshold": "RSI rule"
-      },
-      "test_verb": "Test"
-    },
-    "memory": {
-      "recall_title": "From your memory",
-      "recall_show": "Show",
-      "recall_hide": "Hide",
-      "recall_note": "Saved decisions you confirmed. Manage them in Data Controls.",
-      "private_on": "Private chat: on",
-      "private_off": "Private chat"
-    },
-    "send_busy": "Cuadrao is still finishing the last message. Try again in a moment.",
     "tools": {
       "backtest": {
         "title": "Backtest: {{asset_universe}}",
@@ -754,7 +181,6 @@
       "setup_title": "Add the RNC and turn on automatic reading in a business",
       "waiting": "Waiting for your message…",
       "title": "WhatsApp",
-      "number": "Linked number",
       "loading": "Reading your link…",
       "linked": "Number ending in {{last4}}",
       "linked_date": "Linked on {{date}}",
@@ -766,7 +192,7 @@
       "unlink_held_other": "The {{count}} files with no business stay here until you assign them or they expire.",
       "unlink_reading": "Files still being read will finish and go to their business or stay here.",
       "unlink_no_message": "We won't send any message to that number.",
-      "unlink_empty": "New messages from that number won't be accepted. Receipts that already arrived stay in each business's Inbox.",
+      "unlink_empty": "New messages from that number won't be accepted. Documents that already arrived stay in each business's Inbox.",
       "new_code": "Get a new code",
       "send_steps": "Send this message from your own WhatsApp to the Cuadrao number. The code works once and expires soon.",
       "copy_code": "Copy code",
@@ -774,8 +200,6 @@
       "copy_failed": "Could not copy. Select the text to copy it.",
       "open": "Open WhatsApp",
       "unlink": "Unlink number",
-      "confirm_unlink": "Unlink your number? New messages will no longer be accepted from it. Receipts already received stay in your Inbox.",
-      "confirm": "Confirm",
       "cancel": "Cancel",
       "problem_unavailable": "WhatsApp is not available yet.",
       "problem_rate_limited": "Too many codes. Wait a few minutes and try again.",
@@ -911,14 +335,7 @@
           "export": "Could not export your memory data. Try again."
         }
       },
-      "archived_chats": "Archived chats",
-      "recently_deleted": "Recently deleted",
-      "deleted_retention_note": "Items in this list can currently be restored.",
-      "deleted_item_note": "Currently restorable.",
-      "no_deleted_items": "No recently deleted items",
-      "security": "Security",
-      "close_archived": "Close archived chats",
-      "close_deleted": "Close recently deleted"
+      "security": "Security"
     },
     "help": {
       "title": "Help & Legal",
@@ -931,12 +348,7 @@
   },
   "sidebar": {
     "open": "Open sidebar",
-    "close": "Close sidebar",
-    "delete_confirm": {
-      "title": "Delete this conversation?",
-      "description": "This moves “{{title}}” to Recently Deleted. You can restore it before permanent removal.",
-      "confirm": "Delete conversation"
-    }
+    "close": "Close sidebar"
   },
   "identity": {
     "add_image": "Add image · Optional",
@@ -969,203 +381,20 @@
   },
   "keyboard_shortcuts": {
     "title": "Keyboard shortcuts",
-    "description": "Quick ways to move through Cuadrao.",
-    "close": "Close keyboard shortcuts",
-    "groups": {
-      "navigation": "Navigation",
-      "chat": "Chat",
-      "quick_jump": "Quick jump"
-    },
-    "quick_jump_description": "Hold the modifier keys to reveal numbers on visible items.",
-    "shortcuts": {
-      "omnisearch": "Open search",
-      "keyboard_shortcuts": "Show keyboard shortcuts",
-      "new_chat": "New chat",
-      "open_recents": "Open Recents",
-      "delete_focused_chat": "Delete current chat",
-      "rename_focused_chat": "Rename current chat",
-      "archive_focused_chat": "Archive current chat",
-      "toggle_read_focused_chat": "Mark current chat as read or unread",
-      "expand_sidebar_recents": "Toggle sidebar and Recents",
-      "open_settings": "Open Settings",
-      "toggle_pin_focused_chat": "Pin or unpin current chat",
-      "quick_jump": "Quick-jump visible items"
-    }
-  },
-  "recents_quick_peek": {
-    "title": "Recents",
-    "close": "Close Recents",
-    "empty": "No recent chats yet."
+    "close": "Close keyboard shortcuts"
   },
   "command_palette": {
-    "ask_argus": {
-      "label": "Ask Cuadrao",
-      "hint": "Press Enter to start a new chat with this"
-    },
-    "answer_dossier": {
-      "type": "Calculation",
-      "asked": "You asked",
-      "stored": "Saved answer",
-      "latest": "With your changes",
-      "recompute_failed": "Could not recompute. Try again.",
-      "decision_saved_on": "Decided {{date}}",
-      "refresh": "Look up the cited inputs again",
-      "refresh_note": "This reads the pages again and counts toward your research use.",
-      "refreshing": "Looking up the inputs...",
-      "refreshed": "Looked up again",
-      "refresh_not_found": "No page states these inputs today, so nothing was recomputed.",
-      "refresh_limit": "Research is at its limit for now. Try again later.",
-      "refresh_failed": "The inputs could not be looked up right now. Try again."
-    },
-    "add_decision": "Add decision · {{run}}",
-    "add_decision_short": "Add decision",
-    "archive_conversation": "Archive conversation",
-    "asset_rollup": {
-      "results_involving_one": "{{count}} result involving {{symbol}}",
-      "results_involving_other": "{{count}} results involving {{symbol}}",
-      "heading": "Your Cuadrao history",
-      "scope_registered": "Across your conversations",
-      "runs_involving_one": "{{count}} run involving {{symbol}}",
-      "runs_involving_other": "{{count}} runs involving {{symbol}}",
-      "last_touched": "Last touched {{date}}"
-    },
-    "back_to_latest_run": "Back to latest run",
-    "back_to_run_details": "Back to run details",
-    "change_decision": "Change decision · {{run}}",
-    "change_decision_short": "Edit",
-    "clear_search": "Clear search",
     "close": "Close search",
     "conversation_count_one": "{{count}} conversation",
     "conversation_count_other": "{{count}} conversations",
-    "decision_history": "Decision history",
-    "decision_history_count": "{{decided}} of {{total}} decided",
-    "decision_history_error": "Could not load decision history",
-    "decision_history_loading": "Loading decision history",
-    "decision_history_loading_older": "Loading older decisions",
-    "decision_history_retry": "Try again",
-    "decision_note_count_one": "{{count}} / {{max}}",
-    "decision_note_count_other": "{{count}} / {{max}}",
-    "decision_note_editor_label": "Decision note",
-    "decision_note_label": "Decision note: ",
-    "decision_saved": "Saved",
-    "delete_conversation": "Delete conversation",
-    "dossier_values": {
-      "decision_on": "{{state}} · on {{run}}",
-      "run_count_one": "{{count}} run",
-      "run_count_other": "{{count}} runs",
-      "cadences": {
-        "daily": "Daily",
-        "weekly": "Weekly",
-        "biweekly": "Biweekly",
-        "monthly": "Monthly",
-        "quarterly": "Quarterly"
-      },
-      "strategy_families": {
-        "buy_and_hold": "Buy and hold",
-        "buy_hold": "Buy and hold",
-        "buy_the_dip": "Buy the dip",
-        "dca": "Recurring buys",
-        "dca_accumulation": "Recurring buys",
-        "indicator_threshold": "RSI threshold",
-        "moving_average_crossover": "Moving-average crossover",
-        "rsi_mean_reversion": "RSI threshold",
-        "signal_strategy": "Moving-average crossover",
-        "unknown": "Strategy"
-      },
-      "nudges": {
-        "stale_result": "Result may need a refresh",
-        "suggestion_untaken": "Suggested next step",
-        "undecided": "No decision yet",
-        "unknown": "Next step saved"
-      }
-    },
-    "keep_typing": "Keep typing",
-    "keep_typing_detail": "Search starts with a 2-character ticker or a 3-character word.",
-    "ledger": {
-      "decision_filters": "Decision filters",
-      "no_saved_ideas": "No saved ideas in this state"
-    },
-    "load_more_error": "Cuadrao couldn’t load more results. Your current results are still available.",
-    "load_older": "Load older",
-    "match_count_one": "{{count}} match",
-    "match_count_other": "{{count}} matches",
-    "metric_labels": {
-      "benchmark_return_pct": "Benchmark return",
-      "contribution_return_pct": "Return on contributions",
-      "delta_vs_benchmark_pct": "Against benchmark",
-      "excess_return_pct": "Against benchmark",
-      "max_drawdown_pct": "Worst drop",
-      "sharpe_ratio": "Sharpe",
-      "total_return_pct": "Total return",
-      "volatility_pct": "Volatility"
-    },
-    "no_conversations": "No conversations yet",
-    "no_decision_saved": "No decision saved",
-    "no_results": "No results found",
-    "no_source_conversation": "No source conversation",
     "shortcut_legend": {
-      "archive": "Archive",
-      "delete": "Delete",
-      "go": "Go",
-      "open_left_off": "Continue",
-      "rename": "Rename"
+      "go": "Go"
     },
-    "open_conversation": "Open conversation",
-    "open_in_conversation": "Open in conversation",
-    "open_source_conversation": "Open source conversation",
     "preview": "Preview",
-    "preview_empty": "Open the source conversation to view more context.",
-    "preview_fields": {
-      "assets": "Assets",
-      "assumptions": "Assumptions",
-      "benchmark": "Benchmark",
-      "breakdown": "Breakdown",
-      "decision": "Decision",
-      "digest": "Digest",
-      "left_off": "Where you left off",
-      "metrics": "Metrics",
-      "outcome": "How it went",
-      "preview": "Preview",
-      "quick_take": "Quick take",
-      "note": "Your note",
-      "tested": "What you tested",
-      "what_happened": "What happened"
-    },
-    "read_error": "Cuadrao couldn’t load these results.",
-    "rename_conversation": "Rename conversation",
     "result_count_one": "{{count}} result",
     "result_count_other": "{{count}} results",
-    "retest_current_data": "Retest with current data",
-    "retest_tooltip": "Reuse this setup with the latest data.",
-    "retest_already_current": "Already up to date",
-    "retry_load_more": "Try loading more",
     "retry_search": "Try searching again",
-    "search_placeholder": "Search Cuadrao...",
     "select_preview": "Select a result to preview its details.",
-    "show_full_note": "Show full note",
-    "show_less_note": "Show less",
-    "status": {
-      "archived": "Archived",
-      "captured": "Captured",
-      "decided": "Decided",
-      "decision": "Decision",
-      "discarded": "Discarded",
-      "reviewed": "Reviewed",
-      "saved": "Saved"
-    },
-    "try_searching": "Try a ticker, phrase, or note you remember.",
-    "type": {
-      "backtest": "Backtest",
-      "chat": "Conversation",
-      "conversation": "Conversation",
-      "collection": "Collection",
-      "decision": "Decision",
-      "evidence": "Evidence",
-      "idea": "Idea",
-      "run": "Run",
-      "strategy": "Strategy"
-    },
-    "row_actions": "Conversation actions",
     "close_dossier": "Close dossier"
   },
   "auth": {
@@ -1738,17 +967,12 @@
         }
       },
       "business_name": "Business name",
-      "tax_id_type": "Tax id",
       "tax_id_rnc": "RNC",
       "tax_id_cedula": "Cédula",
-      "tax_id_value": "Number",
       "tax_id_example_rnc": "e.g. 131-23456-7",
       "tax_id_hint_rnc": "9 digits. Hyphens are fine.",
-      "tax_id_example_cedula": "e.g. 001-1234567-8",
       "tax_id_hint_cedula": "11 digits. Hyphens are fine.",
-      "tax_id_length_rnc": "An RNC has 9 digits.",
-      "tax_id_length_cedula": "A cédula has 11 digits.",
-      "tax_id_none": "606 / 607 · Not applicable",
+      "tax_id_label": "RNC or identity number",
       "business_name_required": "Enter the business name.",
       "profile_failed": "We couldn't read or save the RNC. Check the open business before you try again.",
       "field": {
@@ -1879,8 +1103,7 @@
         "business_owner_required": "Only the business owner can change this profile.",
         "business_permission_denied": "You can view this profile. You cannot change it.",
         "business_rnc_registered": "This RNC is already registered in Cuadrao."
-      },
-      "profile_load_failed": "We couldn't load the name and RNC."
+      }
     },
     "activity": {
       "error": "Document reading could not be updated. Try again.",
@@ -2304,13 +1527,13 @@
       "sign": { "in": "Money in", "out": "Money out" },
       "detail": {
         "igualada": "Matched with its proof",
-        "igualada_recibo": "Receipt {{ncf}}",
+        "igualada_recibo": "Purchase {{ncf}}",
         "igualada_venta": "Sale {{ncf}}",
-        "igualada_recibo_sin_ncf": "Receipt with no NCF",
+        "igualada_recibo_sin_ncf": "Purchase with no NCF",
         "igualada_venta_sin_ncf": "Sale with no NCF",
-        "suggested_recibo": "We suggest the receipt from {{day}}",
+        "suggested_recibo": "We suggest the purchase from {{day}}",
         "suggested_venta": "We suggest the sale from {{day}}",
-        "falta_charge": "We found no receipt for this amount near that date",
+        "falta_charge": "We found no purchase for this amount near that date",
         "falta_deposit": "Which sale is this deposit for?",
         "sin_movimiento": "You marked it paid and it is not in the bank",
         "no_lleva": { "cargo_banco": "Bank charge, needs no proof", "entre_cuentas": "Between your accounts, needs no proof", "compra_informal": "Informal purchase, no proof", "monto_cero": "Zero amount, needs no proof", "personal": "Personal, needs no proof" }
@@ -2362,7 +1585,7 @@
           "unavailable": "We couldn't save this change. Nothing else changed."
         }
       },
-      "history": { "match_recibo": "Matched with a receipt", "match_venta": "Matched with a sale", "no_receipt": "No proof: {{reason}}", "between": "from {{from}} to {{until}}", "since": "since {{from}}" },
+      "history": { "match_recibo": "Matched with a purchase", "match_venta": "Matched with a sale", "no_receipt": "No proof: {{reason}}", "between": "from {{from}} to {{until}}", "since": "since {{from}}" },
       "other_currencies_one": "There is also {{count}} movement in {{currency}}.",
       "other_currencies_other": "There are also {{count}} movements in {{currency}}.",
       "other_currencies_show": "Show in {{currency}}",
@@ -2517,7 +1740,7 @@
         "count_other": "{{count}} to resolve",
         "list": "To resolve"
       },
-      "read_purchases_title": "Purchases read on this receipt",
+      "read_purchases_title": "Purchases read on this document",
       "read_purchases_note": "The read showed more than one purchase. Complete this record with one of them; the rest stay here as evidence.",
       "read_purchase": "Purchase {{index}}",
       "rnc_registry": {
@@ -2575,11 +1798,11 @@
         "count_other": "{{count}} to resolve"
       },
       "unknown_amount": "Amount unknown",
-      "read_remainder_one": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchase on this receipt is still unrecorded.",
-      "read_remainder_other": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchases on this receipt are still unrecorded.",
-      "read_unrecorded_one": "{{count}} purchase on this receipt is still unrecorded.",
-      "read_unrecorded_other": "{{count}} purchases on this receipt are still unrecorded.",
-      "read_settled": "The rest of this receipt is settled.",
+      "read_remainder_one": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchase on this document is still unrecorded.",
+      "read_remainder_other": "Recorded {{recorded}} of a total of {{total}}. {{count}} purchases on this document are still unrecorded.",
+      "read_unrecorded_one": "{{count}} purchase on this document is still unrecorded.",
+      "read_unrecorded_other": "{{count}} purchases on this document are still unrecorded.",
+      "read_settled": "The rest of this document is settled.",
       "settle_remainder": "The rest is already handled",
       "settle_failed": "The rest could not be marked as handled. Check the current record before trying again.",
       "type_label": "Type",
@@ -2605,8 +1828,8 @@
       "received": "Received {{time}}",
       "retry_source": "Try opening again",
       "download_source": "Download the original to read this file.",
-      "no_receipt": "No receipt was supplied.",
-      "no_attachment": "No receipt file is attached to this record.",
+      "no_receipt": "No document was supplied.",
+      "no_attachment": "No document file is attached to this record.",
       "not_recorded": "Not recorded",
       "reviewed_revision": "This revision was reviewed.",
       "decisions": "Needs your decision",
@@ -2647,7 +1870,7 @@
           "text": "The ITBIS looks high. Check that it is right."
         }
       },
-      "missing_draft": "The prepared record isn't available yet. Check the current receipt before continuing.",
+      "missing_draft": "The prepared record isn't available yet. Check the current document before continuing.",
       "field_required": "Enter a value for {{field}}.",
       "save_unconfirmed": "We could not confirm whether {{field}} was saved.",
       "refused": "This action could not be completed. Check the current record before trying again.",
@@ -2753,7 +1976,7 @@
             "text": "Check the marked values."
           },
           "several_purchases": {
-            "title": "Several purchases on one receipt",
+            "title": "Several purchases on one document",
             "text": "Complete this record with one of the purchases."
           },
           "sin_comprobante": {
@@ -2776,7 +1999,7 @@
         "save_refused": "{{field}} wasn't saved. Check the value.",
         "save_stale": "This record changed while you edited. You're seeing the current version and your change is still here.",
         "doubtful_read": "check this",
-        "done_title": "No receipts left to review",
+        "done_title": "No documents left to review",
         "done_back": "Back to Inbox",
         "total_mismatch": "Subtotal + ITBIS = {{sum}}, not {{total}}",
         "save_first": "Save or cancel {{fields}} to accept.",
@@ -2787,15 +2010,15 @@
         "suggestion_source": {
           "last_choice": "Last time",
           "reading": "Suggested by the reading",
-          "receipt": "From the receipt"
+          "receipt": "From the document"
         },
-        "mark_no_receipt": "Mark as no receipt"
+        "mark_no_receipt": "Mark as no fiscal receipt"
       },
       "place": "{{index}} of {{total}}",
       "receipt": {
         "fiscal_receipt": "With NCF or e-CF",
-        "informal_receipt": "Receipt without NCF",
-        "no_receipt": "No receipt"
+        "informal_receipt": "Fiscal receipt without NCF",
+        "no_receipt": "No fiscal receipt"
       },
       "section": {
         "collection": "Collection",
@@ -2846,7 +2069,7 @@
       "title": "Expenses",
       "no_merchant": "Expense",
       "gone": "That expense is no longer here",
-      "no_receipt": "No receipt attached"
+      "no_receipt": "No document attached"
     },
     "guide_cards": {
       "actividad_intro": {
@@ -2955,21 +2178,15 @@
     "file_read": {
       "held_day": "Reads tomorrow · Today's read limit was reached.",
       "not_a_receipt_body": "Upload the photo or the PDF of a receipt.",
-      "not_a_receipt_title": "This doesn’t look like a receipt",
+      "not_a_receipt_title": "This doesn’t look like an invoice",
       "outcome_unknown_body": "File unread: the read was interrupted. You can read it again.",
       "read_deadline_passed_body": "File unread: reading was unavailable. You can read it again.",
-      "unreadable_body": "The file is blurry, cropped or damaged. Upload a clear photo of the whole receipt.",
+      "unreadable_body": "The file is blurry, cropped or damaged. Upload a clear photo of the whole document.",
       "unreadable_title": "We couldn't read this file",
       "upload_another": "Upload another document"
     },
     "actions": {
-      "add": "Add",
-      "ask_spending": "What did I spend this month?",
-      "attach_receipt": "Add a receipt"
-    },
-    "notice": {
-      "conversation_unavailable": "This conversation isn't available in Cuadrao Business.",
-      "go_business": "Go to Cuadrao Business"
+      "add": "Add"
     },
     "naming": {
       "title": "What is your business called?",
@@ -3453,7 +2670,7 @@
       "deletion": {
         "closed_warning": "{{businessName}} is closed. If you delete your account, nobody can reopen it, and its data and receipts will be deleted on {{purgeDate}} at {{purgeTime}} (Dominican Republic time).",
         "failed": "We couldn't check your businesses. Try again.",
-        "warning": "You are the sole owner of {{businessName}}. Transfer it or close it before deleting your account."
+        "warning": "You are the sole owner of {{businessName}}. Hand it over or close it before deleting your account."
       },
       "errors": {
         "accept_uncertain": "We couldn't confirm acceptance. Refresh to check the result.",
@@ -3468,10 +2685,10 @@
         "request_uncertain": "We couldn't confirm the request. Your selection is still here. Retry to check the result.",
         "target_invalid": "This person can no longer take ownership. Choose someone else.",
         "transfer_expired": "This request has expired.",
-        "transfer_load": "We couldn't load the transfer. Try again.",
+        "transfer_load": "We couldn't load the handover. Try again.",
         "transfer_not_pending": "This request is no longer pending. Refresh to see its status.",
-        "transfer_pending": "A transfer is already pending. Withdraw it to request another.",
-        "transfer_unavailable": "This transfer is unavailable with your current access.",
+        "transfer_pending": "A handover is already pending. Withdraw it to request another.",
+        "transfer_unavailable": "This handover is unavailable with your current access.",
         "withdraw_uncertain": "We couldn't confirm withdrawal. Refresh to check the result."
       },
       "export": {
@@ -3484,21 +2701,20 @@
         "records_other": "{{n}} records"
       },
       "member_closed": "{{businessName}} is closed. To request copies of receipts, contact the business owner.",
-      "owner_title": "Business owner",
       "purge_consequence": "If it remains closed when that deadline passes, its data and receipts will be deleted and cannot be recovered.",
       "reopen": {
         "action": "Reopen business"
       },
       "transfer": {
-        "accept": "Accept transfer",
-        "accept_body": "You will become the owner. Only you can close or transfer the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone.",
+        "accept": "Accept handover",
+        "accept_body": "You will become the owner. Only you can close or hand over the business. {{ownerName}} can keep editing. Automatic document reading turns off until you or an admin turn it on. This cannot be undone.",
         "accept_title": "Accept {{businessName}}?",
-        "accepted": "Transfer completed",
-        "cancelled": "Transfer withdrawn",
+        "accepted": "Handover completed",
+        "cancelled": "Handover withdrawn",
         "decline": "Decline",
-        "declined": "{{targetName}} declined the transfer. You still own {{businessName}}.",
-        "declined_recipient": "Transfer declined",
-        "empty": "To transfer the business, invite a member first.",
+        "declined": "{{targetName}} declined the handover. You still own {{businessName}}.",
+        "declined_recipient": "Handover declined",
+        "empty": "To hand over the business, invite a member first.",
         "expired": "The request to {{targetName}} expired.",
         "help": "Choose a business member. They will become the owner when they accept.",
         "ineligible": {
@@ -3509,8 +2725,8 @@
         "member": "New owner",
         "none_eligible": "No members can take ownership now. Check the reason beside each person.",
         "pending": "Waiting for {{targetName}} to accept.",
-        "request": "Request transfer",
-        "title": "Transfer this business",
+        "request": "Request handover",
+        "title": "Hand over business",
         "withdraw": "Withdraw request"
       }
     },
@@ -3529,9 +2745,9 @@
       "show_less": "Show less",
       "subtitle": "Income, expenses, and ITBIS for the month.",
       "subtitle_in": "Income, expenses, and ITBIS for the month in {{currency}}.",
-      "receipts_failed": "We couldn't load the receipt count. The month cannot be closed yet.",
-      "receipts_loading": "Loading the receipt count. The month cannot be closed yet.",
-      "receipts_unknown": "The receipt count is unavailable. The month cannot be closed yet.",
+      "receipts_failed": "We couldn't load the document count. The month cannot be closed yet.",
+      "receipts_loading": "Loading the document count. The month cannot be closed yet.",
+      "receipts_unknown": "The document count is unavailable. The month cannot be closed yet.",
       "receivable_title": "To collect",
       "receivable_empty": "All collected",
       "receivable_empty_body": "No one owes you right now.",
@@ -3547,10 +2763,6 @@
       "open_items_beyond_one": "And {{count}} more not shown here.",
       "open_items_beyond_other": "And {{count}} more not shown here.",
       "open_items_error": "We couldn't load what is left to collect and pay"
-    },
-    "home": {
-      "title": "What can we do for your business?",
-      "body": "Add a receipt, record an expense, or ask about what you've saved."
     },
     "home_setup": {
       "done": "Done, your business is set up",
@@ -3700,8 +2912,8 @@
       "interrupted": "Reading stopped",
       "outcome_unknown": "Reading result lost",
       "no_purchase_found": "No purchase found",
-      "not_a_receipt": "Not a receipt",
-      "several_purchases": "Several purchases on one receipt",
+      "not_a_receipt": "Doesn't look like an invoice",
+      "several_purchases": "Several purchases on one document",
       "source_unavailable": "Original file missing",
       "check_details": "Check the details",
       "duplicate": "Looks like a repeat",
@@ -3717,7 +2929,7 @@
       "load_more": "Load more",
       "reveal_more": "Show more",
       "title": "Inbox",
-      "review_receipts": "Review receipts",
+      "review_receipts": "Review documents",
       "notes_latest": "Showing the latest 50 saved notes. Older open notes are reachable through search.",
       "note_more_one": "{{count}} earlier note",
       "note_more_other": "{{count}} earlier notes",
@@ -3727,8 +2939,6 @@
       "segment_all": "All",
       "group_new": "New since your last visit",
       "group_earlier": "Earlier",
-      "no_problems": "No receipts with problems",
-      "nothing_to_review": "Your receipts are up to date.",
       "segment_review_short": "Review",
       "segment_problem_short": "Issues",
       "email_row_title": "Email from {{sender}}",
@@ -3739,7 +2949,7 @@
       "no_address": "This business has no receiving address yet.",
       "activate": "Get a receiving address",
       "activate_failed": "Email receiving is not available for this business yet.",
-      "forward_to": "Forward receipts to this address:",
+      "forward_to": "Forward documents to this address:",
       "copy": "Copy address",
       "copied": "Address copied.",
       "copy_failed": "Could not copy. Select the address to copy it.",
@@ -3773,7 +2983,7 @@
         "rejected": "Not saved"
       },
       "error": {
-        "email_parts_rejected": "Some attachments could not be saved as receipts.",
+        "email_parts_rejected": "Some attachments could not be saved as documents.",
         "email_capture_incomplete": "Some attachments are still waiting to be saved.",
         "email_route_unavailable": "This address is not active.",
         "email_route_revoked": "The access behind this address was removed.",
@@ -3781,14 +2991,14 @@
         "other": "Part of this email could not be saved."
       },
       "lands_in_bandeja": "Attachments arrive in this business’s Inbox.",
-      "saved_line_one": "{{count}} receipt went to the Bandeja.",
-      "saved_line_other": "{{count}} receipts went to the Bandeja.",
+      "saved_line_one": "{{count}} document went to the Bandeja.",
+      "saved_line_other": "{{count}} documents went to the Bandeja.",
       "message": "Message",
       "files": "Attachments",
       "part_error": {
-        "unsupported_media_type": "This file type can't be saved as a receipt.",
+        "unsupported_media_type": "This file type can't be saved as a document.",
         "too_large": "The file is too large.",
-        "other": "It isn't a file we can save as a receipt."
+        "other": "It isn't a file we can save as a document."
       },
       "no_receipt_reason": {
         "document_email_limit": "The email or its attachments are over the size we accept",
@@ -3800,7 +3010,7 @@
         "email_capture_failed": "Something went wrong saving this email",
         "email_capture_unavailable": "Something went wrong saving this email",
         "email_no_attachment": "It had no attachment",
-        "email_parts_rejected": "None of its attachments could be saved as a receipt",
+        "email_parts_rejected": "None of its attachments could be saved as a document",
         "email_provider_unavailable": "Something went wrong saving this email",
         "email_recipient_mismatch": "The message did not match this address",
         "email_route_ambiguous": "We couldn't tell which business this email was for",
@@ -3813,9 +3023,9 @@
         "empty_document": "The file is empty",
         "encrypted_document": "The file is password protected",
         "invalid_document": "The file is damaged or can't be opened",
-        "other": "It brought no receipt we could save",
-        "unsupported_email_attachment": "This kind of attachment can't be saved as a receipt",
-        "unsupported_media_type": "This file type can't be saved as a receipt"
+        "other": "It brought no document we could save",
+        "unsupported_email_attachment": "This kind of attachment can't be saved as a document",
+        "unsupported_media_type": "This file type can't be saved as a document"
       },
       "not_found": "We couldn't find this email."
     },
@@ -3911,8 +3121,8 @@
       "empty_attention": "Nothing to resolve",
       "empty_attention_help": "When a document needs attention or can't be read, it shows up here.",
       "empty_help": "Try another view or change the filters.",
-      "empty_listos": "No receipts are ready",
-      "empty_listos_help": "When a receipt has everything confirmed, it shows here to accept.",
+      "empty_listos": "No documents are ready",
+      "empty_listos_help": "When a document has everything confirmed, it shows here to accept.",
       "empty_start": "Your files and notes arrive here",
       "empty_start_help": "Add a file or receive documents by email.",
       "empty_start_upload_help": "Add a file.",
@@ -3932,12 +3142,12 @@
         "approve_all": "Accept all",
         "approve_confirm_help_one": "It moves to Records as an accepted expense.",
         "approve_confirm_help_other": "They move to Records as accepted expenses.",
-        "approve_confirm_one": "Accept {{count}} receipt?",
-        "approve_confirm_other": "Accept {{count}} receipts?",
+        "approve_confirm_one": "Accept {{count}} document?",
+        "approve_confirm_other": "Accept {{count}} documents?",
         "approve_failed_one": "{{count}} of {{total}} was not accepted.",
         "approve_failed_other": "{{count}} of {{total}} were not accepted.",
-        "approved_one": "{{count}} receipt accepted.",
-        "approved_other": "{{count}} receipts accepted.",
+        "approved_one": "{{count}} document accepted.",
+        "approved_other": "{{count}} documents accepted.",
         "bulk_actions": "Accept selection",
         "listos": "Ready",
         "open": "Open",
@@ -3975,26 +3185,25 @@
     },
 
     "review": {
-      "see_original": "See the receipt already saved",
-      "rebind_note": "The access that prepared this receipt is no longer valid. Bind it to your current access, then prepare it again.",
+      "see_original": "See the document already saved",
+      "rebind_note": "The access that prepared this document is no longer valid. Bind it to your current access, then prepare it again.",
       "rebind": "Bind to my current access",
-      "rebind_failed": "We couldn't rebind this receipt. Try again.",
-      "source_error": "We couldn't open the original receipt with your current access.",
-      "email_original": "This is the email itself. Its attachment is the receipt to review.",
-      "source": "Original receipt",
+      "rebind_failed": "We couldn't rebind this document. Try again.",
+      "source_error": "We couldn't open the original document with your current access.",
+      "email_original": "This is the email itself. Its attachment is the document to review.",
+      "source": "Original document",
       "download": "Download",
-      "gone": "That receipt is no longer here",
+      "gone": "That document is no longer here",
       "retry": "Read again",
-      "retry_consent": "Trying again sends this receipt to our AI provider.",
-      "prepare_failed": "We couldn't start preparation. Your receipt is saved. Try again.",
+      "prepare_failed": "We couldn't start preparation. Your document is saved. Try again.",
       "reading_off": "Turn on reading and try again.",
-      "preparing": "Reading your receipt. You can leave this page; the result will wait in your inbox.",
+      "preparing": "Reading your document. You can leave this page; the result will wait in your inbox.",
       "poll_stopped": "Still reading. Check the current record to see the latest state.",
       "saved_prepare_only": "Saved, unread. Press “Prepare with AI” so Cuadrao reads it.",
       "saved_waiting": "Saved, unread.",
       "date": "Date",
       "choose": "Choose",
-      "evidence": "What the receipt says"
+      "evidence": "What the document says"
     },
     "create": {
       "label": "Create"
@@ -4005,12 +3214,12 @@
       "uploading_progress": "Uploading {{position}} of {{total}}…",
       "too_large": "It is larger than {{size}} MB. Use a smaller photo or PDF.",
       "heic": "This is an iPhone HEIC photo. Upload it from your iPhone's browser, which converts it, or export it as JPG first.",
-      "title": "Upload receipt",
+      "title": "Upload document",
       "type_recibo": "Purchase",
       "type_venta": "Sale",
       "camera_way": "Take a photo",
       "camera_way_help": "With your phone's camera",
-      "drop_title": "Drag your receipt here",
+      "drop_title": "Drag your document here",
       "drop_title_multiple": "Upload your documents",
       "drop_reject": "That file type can't be uploaded. Use {{formats}}.",
       "row_waiting": "In queue",
@@ -4060,8 +3269,7 @@
       "keep_tab": "The upload continues if you close this panel. Do not close the tab.",
       "review_count_one": "Review {{count}} document",
       "review_count_other": "Review {{count}} documents",
-      "whatsapp_way": "Send them by WhatsApp",
-      "whatsapp_way_help": "From a number linked to the business."
+      "whatsapp_way": "Send them by WhatsApp"
     },
     "period": {
       "all": "All",
@@ -4093,14 +3301,8 @@
     "page_intro": {
       "business": "Set up this business's profile, access and reception."
     },
-    "composer": {
-      "placeholder_ask": "Ask about your saved expenses",
-      "placeholder": "Write a message"
-    },
     "composer_receipt": {
-      "open": "Open receipt",
-      "saved": "Saved to Inbox",
-      "dismiss": "Dismiss"
+      "open": "Open document"
     },
     "search": {
       "placeholder": "Search a merchant, amount or note",
@@ -4117,7 +3319,6 @@
       "failed": "We couldn't search this business.",
       "receipts": "Receipts",
       "go_to": "Go to",
-      "go_team": "Team and access",
       "keywords_business": "settings details business tax",
       "keywords_team": "team accountant people access",
       "keywords_correo": "emails history forwarding",
@@ -4179,27 +3380,17 @@
       "title": "Business",
       "tab_datos": "Profile",
       "tab_equipo": "Access",
-      "tab_equipo_short": "Access",
-      "profile_additional": "Additional details",
       "profile_address": "Business address",
-      "profile_card_empty_contact": "No contact details have been saved yet.",
-      "profile_checklist_done_placeholder": "Your profile is ready",
-      "profile_checklist_help_placeholder": "More about {{field}}",
-      "profile_checklist_legal_help_placeholder": "The name the DGII has for your RNC.",
-      "profile_checklist_optional_placeholder": "Optional",
-      "profile_checklist_tax_help_placeholder": "Used in your 606 and 607 reports.",
-      "profile_checklist_tax_id": "RNC or identity number",
-      "profile_contact_empty": "Add an address, email or phone.",
       "profile_contact_title": "Location and contact",
       "profile_description": "Short description",
       "profile_details_failed": "We couldn't save these details. Try again.",
-      "profile_details_hint": "Optional details provided by your business.",
       "profile_details_saved": "Details saved.",
       "profile_discard": "Discard changes",
       "profile_discard_detail": "Changes to this section have not been saved.",
       "profile_discard_title": "Discard changes?",
       "profile_drafts_retyped_one": "1 draft moved to Sales: your business issued it",
       "profile_drafts_retyped_other": "{{count}} drafts moved to Sales: your business issued them",
+      "profile_edit": "Edit",
       "profile_email": "Business email",
       "profile_error_email": "Enter a valid email address.",
       "profile_error_length_one": "Use {{count}} character or fewer.",
@@ -4209,21 +3400,16 @@
       "profile_error_phone_length": "Enter all 10 digits of your number, including the area code.",
       "profile_error_phone_region": "Use a number from the Dominican Republic or the United States.",
       "profile_error_website": "Enter a valid website, such as lapalma.do.",
-      "profile_finish": "Finish your business profile",
-      "profile_finish_detail": "Review your saved business details.",
-      "profile_format_email": "Valid email format.",
-      "profile_format_phone_placeholder": "Valid phone format.",
-      "profile_format_website": "Valid website format.",
       "profile_identity_empty": "Add the business tax ID.",
       "profile_identity_title": "Identity and tax details",
       "profile_invoice_configure": "Set up invoicing",
       "profile_keep_editing": "Keep editing",
+      "profile_legal_name_help": "The name registered with the DGII.",
       "profile_municipality": "Municipality",
       "profile_municipality_other": "Municipality or city",
       "profile_municipality_pick": "Choose a municipality",
       "profile_municipality_pick_province_first": "Choose the province first",
       "profile_name_needed_placeholder": "The business needs a name",
-      "profile_overview": "Business profile",
       "profile_pending": "Not added",
       "profile_phone": "Phone or WhatsApp",
       "profile_placeholder_address": "e.g. 10 Sol Street",
@@ -4233,30 +3419,26 @@
       "profile_placeholder_phone": "+1 809 555 0100",
       "profile_placeholder_province": "e.g. Santiago",
       "profile_placeholder_website": "example.com",
-      "profile_presence_empty": "Add a description and website.",
       "profile_presence_title": "Business presence",
-      "profile_progress": "{{done}} of {{total}} done",
       "profile_province": "Province",
       "profile_province_other": "Province or state",
       "profile_province_pick": "Choose a province",
       "profile_review_province": "Check the province",
       "profile_save_changes": "Save changes",
       "profile_saved": "Saved",
-      "profile_unverified": "Not verified",
+      "profile_tax_id_help": "Used in your tax reports.",
       "profile_use_legal_name_placeholder": "Use “{{name}}” as the name",
-      "profile_view": "View profile",
       "profile_website": "Website",
+      "read_only": "Only the owner or an administrator can change these details.",
       "tab_correo": "Reception",
-      "tab_correo_short": "Reception",
-      "correo_history": "History",
-      "datos_title": "Name and RNC",
-      "datos_body": "They appear on your 606 and 607 and on what you export."
+      "tab_propiedad": "Ownership",
+      "correo_history": "History"
     },
     "shortcuts": {
       "edit_detail": "Edit a detail",
       "go_to": "Go to {{section}}",
-      "next_receipt": "Next receipt",
-      "previous_receipt": "Previous receipt",
+      "next_receipt": "Next document",
+      "previous_receipt": "Previous document",
       "sidebar": "Show or hide the sidebar"
     },
     "switcher": {
@@ -4337,7 +3519,6 @@
     "access_guard_missing": "This access is no longer available.",
     "access_guard_owner_only": "Only an owner can change owner access.",
     "access_guard_self": "Another owner must change or remove your access.",
-    "access_members_title": "Collaborators",
     "access_no_pending": "No invitations are pending.",
     "access_pending_title": "Pending invitations",
     "access_remove": "Remove access",
@@ -4427,8 +3608,6 @@
     "done_for_now": "Done for now",
     "draft_save_error": "We could not save your progress in this browser.",
     "email": "Email",
-    "email_detail": "Forward receipts and invoices",
-    "email_intro": "Forward receipts and invoices to this address.",
     "email_title": "Your document email",
     "error_detail": "Try again. Your settings are saved.",
     "error_status": "Could not connect",
@@ -4637,7 +3816,6 @@
     "unlink": "Disconnect",
     "unlink_number": "Disconnect number",
     "unlink_question": "Disconnect this number? New documents will stop arriving through this channel. Existing documents stay.",
-    "unlinked": "Number disconnected. Your existing receipts are kept.",
     "upload": "Upload file",
     "upload_denied": "You do not have permission to add documents to the selected business.",
     "upload_detail": "From this device",

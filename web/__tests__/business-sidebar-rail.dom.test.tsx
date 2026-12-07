@@ -10,14 +10,6 @@ import spanish from "@/public/locales/es-419/common.json";
 
 const cleanups: (() => Promise<void>)[] = [];
 const OWN: GrantedSpace = { space_id: "s-own", name: "Ferretería Luna", grant_id: "g-own", role: "owner", capabilities: ["read", "prepare", "approve"], access_seen: true };
-const activity = {
-  hasEffectiveUnread: () => false,
-  selectAttentionCursor: () => null,
-  markRead: async () => {},
-  markUnread: async () => {},
-  isMutationPending: () => false,
-};
-
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost" });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,7 +31,7 @@ async function mountRail(options: { storedMode?: string; panel?: BusinessPanelSt
   if (options.storedMode) window.localStorage.setItem("cuadrao:business_sidebar_mode", options.storedMode);
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
-  const { default: ChatSidebar } = await import("@/components/sidebar/ChatSidebar");
+  const { default: BusinessSidebar } = await import("@/components/sidebar/BusinessSidebar");
   const { default: SidebarShell } = await import("@/components/sidebar/SidebarShell");
   const { default: BusinessSidebarNav, BusinessSidebarFooter } = await import("@/components/business-app/BusinessSidebarNav");
   const { default: BusinessSwitcher, BusinessMark } = await import("@/components/business-app/BusinessSwitcher");
@@ -82,26 +74,12 @@ async function mountRail(options: { storedMode?: string; panel?: BusinessPanelSt
         onCloseDrawer={() => {}}
         label="Navigation"
       >
-      <ChatSidebar
+      <BusinessSidebar
         isOpen={layout.sidebarIsOpen}
         railLocked={layout.railLocked}
         business={layout.businessShell}
         mode={state.sidebarMode}
         onToggle={state.toggleSidebar}
-        currentView="workspace"
-        conversationId={null}
-        conversationActivity={activity}
-        isRecentsExpanded={false}
-        onToggleRecents={() => {}}
-        historyItems={[]}
-        historyNextCursor={null}
-        isLoadingMoreHistory={false}
-        hasRequestedOlderHistory={false}
-        historyLoadMoreError={false}
-        onNewChat={() => {}}
-        onNavigate={() => {}}
-        onOpenItem={() => {}}
-        onLoadMoreHistory={() => {}}
         onOpenSearch={() => {}}
         onLogout={() => {}}
         onOpenSidebarPreference={() => {}}

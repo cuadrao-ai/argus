@@ -1,9 +1,14 @@
+import json
 import re
 import unicodedata
 from decimal import Decimal
+from importlib.resources import files
 from typing import Literal
 
-FILER_TAX_ID_LENGTH = {"rnc": 9, "cedula": 11}
+# How many digits each kind of filer tax id has. The app reads the same file.
+FILER_TAX_ID_LENGTH: dict[str, int] = json.loads(
+    files("cuadrao_shared").joinpath("filer_tax_id.json").read_text("utf-8")
+)
 COUNTERPARTY_ID_LENGTH = {
     "1": FILER_TAX_ID_LENGTH["rnc"],
     "2": FILER_TAX_ID_LENGTH["cedula"],
@@ -111,17 +116,24 @@ def valid_foreign_id(value: str | None) -> bool:
     )
 
 
-def normalized_filer_tax_id(kind: str, value: str) -> str:
-    if kind not in FILER_TAX_ID_LENGTH:
+_FILER_TAX_ID_KIND = {length: kind for kind, length in FILER_TAX_ID_LENGTH.items()}
+
+
+def filer_tax_id(value: str, kind: str | None = None) -> tuple[str, str]:
+    """A filer's tax id as its kind and digits. The length names the kind, as
+    the two lengths never overlap. A stated kind must be the one the length names."""
+
+    if kind is not None and kind not in FILER_TAX_ID_LENGTH:
         raise ValueError("tax_id_type")
     digits = identity_digits(value)
     if digits is None:
         raise ValueError("tax_id_not_digits")
-    if len(digits) != FILER_TAX_ID_LENGTH[kind]:
+    named = _FILER_TAX_ID_KIND.get(len(digits))
+    if named is None or kind not in (None, named):
         raise ValueError("tax_id_length")
     if not any(char != "0" for char in digits):
         raise ValueError("tax_id_all_zero")
-    return digits
+    return named, digits
 
 
 def rnc_check_digit_ok(digits: str) -> bool:

@@ -40,6 +40,7 @@ from argus.domain.business.roles import (
     legacy_capabilities,
     legacy_role,
 )
+from argus.domain.request_reads import once
 
 INVITE_LIFETIME = timedelta(days=7)
 MAX_EMAIL_LENGTH = 254
@@ -502,6 +503,12 @@ class PostgresAccessStore(PostgresMembershipCommands):
                 return ()
 
     def spaces_for(self, person_id: str) -> tuple[GrantedSpace, ...]:
+        """The Businesses the person holds a live grant on, read once in a
+        request that only reads."""
+
+        return once(("spaces_for", person_id), lambda: self._spaces_for(person_id))
+
+    def _spaces_for(self, person_id: str) -> tuple[GrantedSpace, ...]:
         with self.pool.connection() as connection:
             rows = connection.execute(
                 self._GRANTED
