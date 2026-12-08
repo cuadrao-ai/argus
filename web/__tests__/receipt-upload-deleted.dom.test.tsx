@@ -61,7 +61,7 @@ async function mount({ count = 1, saved = 0, approve = true, available = true, f
   await queue.save("inbox", false);
   const context = {
     source, chosen: { ...chosen, capabilities: approve ? ["read", "approve"] : ["read", "prepare"] },
-    records: { workspace: { accounts: [], currencies: [], assistant_available: false, chat_available: false, receipt_limits: limits }, error: false },
+    records: { workspace: { accounts: [], currencies: [], chat_available: false, receipt_limits: limits }, error: false },
     bridge: null, reload() {}, openPanel: (panel: BusinessPanelState) => panels.push(panel),
   } as unknown as BusinessContextValue;
   const i18n = i18next.createInstance();

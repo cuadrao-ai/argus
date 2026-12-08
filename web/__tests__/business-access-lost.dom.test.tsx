@@ -137,7 +137,6 @@ const find = async (page: Page) => { await page.search().catch(() => {}); };
 // Each failure is returned on only one route. All other reads keep answering.
 const loaders: Record<string, (page: Page) => void | Promise<void>> = {
   "workspace": reload,
-  "overview": reload,
   "receipts/all": reload,
   "receipts/inbox": focus,
   "captures/inbox": reload,
@@ -279,9 +278,9 @@ for (const first of ["removed", "closed"] as const) {
   });
 }
 
-test("denial of an overview read does not say the entire account is unavailable", async () => {
+test("denial of a workspace read does not say the entire account is unavailable", async () => {
   const page = await mount();
-  page.respond("overview", () => Response.json({ code: "business_permission_denied" }, { status: 403 }));
+  page.respond("workspace", () => Response.json({ code: "business_permission_denied" }, { status: 403 }));
   await page.act(async () => reload(page));
   assert.ok(page.requests.includes(A.grant_id));
   assert.equal(page.host.textContent?.includes(spanish.auth.business_unavailable.title), false);

@@ -382,6 +382,7 @@ export function createRecordsTransaccionesSource(reads: RecordReads): Transaccio
           ...ventas.map((venta) => recordRow("venta", venta, workspace.accounts, reads.ownerFunds)),
         ].sort(newestFirst),
         totals: { salidas: overview.totals.map((total) => ({ amount: total.amount, currency: total.currency })) },
+        outsidePeriod: { count: overview.outside_period_count, latestOn: overview.outside_period_latest_on },
       };
     },
     async decide() {

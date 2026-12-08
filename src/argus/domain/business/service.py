@@ -89,7 +89,6 @@ class BusinessService:
             "accounts": accounts,
             # An expense is saved in its account's currency; nothing converts.
             "currencies": sorted({account["currency"] for account in accounts}),
-            "assistant_available": False,
             # Whether /biz offers a composer, New chat and Recents at all.
             "chat_available": business_chat_enabled(),
             "receipt_limits": {

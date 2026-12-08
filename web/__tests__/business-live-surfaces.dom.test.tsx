@@ -362,16 +362,16 @@ describe("Actividad failures carry a reference", () => {
 
 describe("Inicio on a live Business", () => {
   for (const status of [403, 404]) test(`a ${status} refusal replaces Inicio with the chosen Business access line`, async () => {
-    const { getBusinessOverview } = await import("@/lib/business-api");
+    const { getBusinessWorkspace } = await import("@/lib/business-api");
     const priorFetch = globalThis.fetch;
     const priorAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
     process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
     globalThis.fetch = async (url, init) => {
-      if (new URL(String(url)).pathname.endsWith("/business/overview")) return Response.json({ code: "business_unavailable" }, { status });
+      if (new URL(String(url)).pathname.endsWith("/business/workspace")) return Response.json({ code: "business_unavailable" }, { status });
       return priorFetch(url, init);
     };
     try {
-      const page = await mount("view=overview", { overview: getBusinessOverview });
+      const page = await mount("view=overview", { workspace: getBusinessWorkspace });
       try {
         const line = spanish.business.lifecycle.errors.business_unavailable;
         await page.settle(() => page.host.textContent?.includes(line) === true);
@@ -389,7 +389,7 @@ describe("Inicio on a live Business", () => {
   const cardReference = (page: { host: HTMLElement }) => page.host.querySelector('[data-testid="home-attention"] [data-testid="error-reference"]')?.getAttribute("title") ?? "";
 
   test("a failed card with no request id shows a generated Ref. beside Reintentar", async () => {
-    const page = await mount("view=overview", { overview: async () => { throw Object.assign(new Error("Conflict"), { status: 409, code: "conflict" }); } });
+    const page = await mount("view=overview", { receiptPage: async () => { throw Object.assign(new Error("Conflict"), { status: 409, code: "conflict" }); } });
     try {
       await page.settle(() => failedCard(page));
       assert.match(cardReference(page), /^c[0-9a-f]{8}$/);

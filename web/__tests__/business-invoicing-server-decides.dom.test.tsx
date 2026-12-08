@@ -162,8 +162,8 @@ test("the top bar names Facturación only once the server says available: not wh
   assert.ok(page.navItems().includes("Facturación"));
 });
 
-test("a failed overview read leaves no Facturación heading on a deep link", async () => {
-  const page = await mount({ available: true }, "/biz?view=invoicing", { overview: async () => { throw new Error("synthetic overview failure"); } });
+test("a failed workspace read leaves no Facturación heading on a deep link", async () => {
+  const page = await mount({ available: true }, "/biz?view=invoicing", { workspace: async () => { throw new Error("synthetic workspace failure"); } });
   assert.equal(page.api().records.error, true);
   assert.equal(page.api().invoicing, null, "no workspace answer was kept, so Facturación is unanswered");
   assert.equal(page.heading(), null);

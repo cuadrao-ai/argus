@@ -42,7 +42,7 @@ async function mount(language: "es-419" | "en" = "es-419", panel: BusinessContex
   let context: BusinessContextValue = {
     userId: "recovery-person",
     source: { ...source, receiptPage: async (view: string) => { calls.push(view); if (view === "all" && read.failure) throw read.failure; return { items: receipts, activity: ACTIVITY }; } },
-    records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes: [], notesTruncated: false, emails: [], error: false, receiptActivity: ACTIVITY },
+    records: { workspace: await source.workspace(), inbox: receipts, notes: [], notesTruncated: false, emails: [], error: false, receiptActivity: ACTIVITY },
     spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel, openPanel: () => {},
     actions: { create: [], composer: [], starterEntries: [] },

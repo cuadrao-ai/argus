@@ -27,7 +27,6 @@ import {
   type ReceivingChannels,
   businessInvoicingAvailable,
   type BusinessCapture,
-  type BusinessOverview,
   type BusinessWorkspaceInfo,
   type GrantedSpace,
   type ReceiptSummary,
@@ -126,7 +125,6 @@ type Records = {
   workspaceGrant?: string | null;
   /** The `revision` whose read answered `workspace`; a read always starts after its revision commits. */
   workspaceRevision?: number;
-  overview: BusinessOverview | null;
   inbox: ReceiptSummary[] | null;
   receiptActivity?: ReceiptActivityCounts | null;
   /** The version of the Business's lists that `inbox` and `receiptActivity` came with; the change check sends it back. Null until the server names one. */
@@ -258,7 +256,6 @@ function panelFromSearch(params: URLSearchParams): BusinessPanelState {
 
 const EMPTY_RECORDS: Records = {
   workspace: null,
-  overview: null,
   inbox: null,
   receiptActivity: null,
   listVersion: null,
@@ -601,23 +598,17 @@ function BusinessWorkspaceContent({
     setIntake({ target, fromIsland: false });
   }, [uploadQueue, chosenGrant]);
 
-  // The workspace and its list stand for one Business, source, language, period, revision and channel change; a change to the totals alone asks only for them.
-  const recordsAnswered = useRef<{ source: BusinessDataSource; key: string } | null>(null);
+  // The workspace and its inbox are scoped to the chosen grant, language and channel settings.
   useEffect(() => {
     let cancelled = false;
     if (onRecord || awaitsBusiness) return;
-    const key = [chosenGrant, i18n.language, period.from, period.to, revision, changes.channels].join("|");
-    const totalsOnly = recordsAnswered.current?.source === source && recordsAnswered.current.key === key;
     runQuietRetries(() => Promise.all([
-      totalsOnly ? null : source.workspace(normalizeEnabledLanguage(i18n.language)),
-      source.overview(period.from, period.to),
-      totalsOnly ? null : source.receiptPage?.("inbox") ?? source.receipts("inbox").then((items) => ({ items, activity: null })),
+      source.workspace(normalizeEnabledLanguage(i18n.language)),
+      source.receiptPage?.("inbox") ?? source.receipts("inbox").then((items) => ({ items, activity: null })),
     ]))
-      .then(([workspace, overview, page]) => {
+      .then(([workspace, page]) => {
         if (cancelled) return;
-        recordsAnswered.current = { source, key };
-        const answered = { overview, error: false, serverReference: null, failureReference: null };
-        setRecords((current) => (workspace && page ? { ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, ...answered } : { ...current, ...answered }));
+        setRecords((current) => ({ ...withLists(current, page), workspace, workspaceGrant: chosenGrant, workspaceRevision: revision, error: false, serverReference: null, failureReference: null }));
         reloadWaits.answered("records", revision, true);
       })
       .catch((error: unknown) => {
@@ -636,7 +627,7 @@ function BusinessWorkspaceContent({
     return () => {
       cancelled = true;
     };
-  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, period.from, period.to, revision, changes.totals, changes.channels, source, reloadWaits]);
+  }, [chosenGrant, i18n.language, onRecord, awaitsBusiness, revision, changes.channels, source, reloadWaits]);
 
   // A phone that lands on a record skips the lists, but the record still reads the workspace answer, into the place every reader looks.
   // A failed answer leaves it unknown, and the record offers nothing that depends on it.

@@ -593,7 +593,6 @@ export function createFixtureBusinessDataSource(
         records_default_currency: "DOP",
         accounts: [...accounts],
         currencies: [...new Set(accounts.map((item) => item.currency))].sort(),
-        assistant_available: true,
         chat_available: chatAvailable,
         invoicing_available: false,
         // The server's default: Por cobrar and Por pagar are off.

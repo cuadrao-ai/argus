@@ -964,7 +964,6 @@ def test_owner_workspace_uses_existing_live_membership(actions, monkeypatch):
             "records_default_currency",
             "accounts",
             "currencies",
-            "assistant_available",
             "chat_available",
             "invoicing_available",
             "settlement_available",

@@ -87,7 +87,7 @@ async function mount(overrides: { activity?: (counts: ReceiptActivityCounts) => 
   const rows = () => receptionRows(host).length;
   const segment = (key: "attention" | "listos" | "all") => receptionTab(host, key);
   const choose = (key: "attention" | "listos" | "all") => act(async () => segment(key)!.click());
-  await settle(() => rows() > 0 && api?.records.notes !== null && api?.records.overview !== null && host.querySelector('[data-testid="home-month-body"][data-state="ready"]') !== null);
+  await settle(() => rows() > 0 && api?.records.notes !== null && api?.records.workspace !== null && host.querySelector('[data-testid="home-month-body"][data-state="ready"]') !== null);
   await settle(() => reviewCount() !== null);
   return { act, root, host, settle, text, rows, noteRows, segment, choose, reviewCount, api: () => api!, source };
 }

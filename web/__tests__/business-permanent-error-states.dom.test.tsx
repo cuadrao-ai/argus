@@ -232,7 +232,7 @@ describe("Inicio when the Business itself does not load", () => {
   });
 
   test("a dropped request keeps Reintentar", async () => {
-    const view = await mountInicio({ overview: async () => { throw NETWORK(); } });
+    const view = await mountInicio({ workspace: async () => { throw NETWORK(); } });
     const error = view.error()!;
     assert.deepEqual(buttons(error), ["Reintentar"]);
   });
