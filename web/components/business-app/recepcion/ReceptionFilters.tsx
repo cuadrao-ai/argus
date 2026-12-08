@@ -1,5 +1,6 @@
 "use client";
 
+import { ListFilterChips } from "../foundation/ListFilterToolbar";
 import { useContext, useState } from "react";
 import { Inbox, Users, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -42,8 +43,8 @@ export function ReceptionFilterChips({ value, senders, onChange }: Props) {
   const { t } = useTranslation();
   const word = (key: string) => t(`business.reception_preview.${key}`);
   const groups = ["channels", "senders"] as const;
-  return <div className={`${styles.chips} ${receptionStyles.filterChips}`} data-testid="reception-filter-chips">{groups.flatMap(group => value[group].map(id => {
+  return <ListFilterChips testId="reception-filter-chips">{groups.flatMap(group => value[group].map(id => {
     const label = group === "channels" ? t(receptionChannelKey(id)) : senders.find(sender => sender.id === id)?.name || word("sender");
     return <button type="button" key={`${group}:${id}`} className={styles.chip} aria-label={t("business.reception_preview.remove_filter", { label })} onClick={() => onChange({ ...value, [group]: value[group].filter(item => item !== id) })}><span>{label}</span><X size={14} aria-hidden="true" /></button>;
-  }))}{groups.some(group => value[group].length) ? <button type="button" className={styles.clear} onClick={() => onChange(emptyReceptionFilters())}>{word("clear")}</button> : null}</div>;
+  }))}{groups.some(group => value[group].length) ? <button type="button" className={styles.clear} onClick={() => onChange(emptyReceptionFilters())}>{word("clear")}</button> : null}</ListFilterChips>;
 }

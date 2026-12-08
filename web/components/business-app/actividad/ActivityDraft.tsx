@@ -4,6 +4,7 @@
 // preview (sample data, `?activity=contract|empty|loading|error`) also shows the fields #1410 and ACT-2a add.
 // UI copy lives in the locale files (`business.activity_feed`).
 
+import { ListFilterToolbar } from "../foundation/ListFilterToolbar";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { businessDay } from "@/lib/business-day";
 import { useTranslation } from "react-i18next";
@@ -161,7 +162,7 @@ function ActivityHistoryScreen() {
     start.setUTCDate(start.getUTCDate() - DATE_DAYS[date]);
     return { from: start.toISOString().slice(0, 10), to: end, actor: people, area: areas, action_group: groups };
   }, [date, people, areas, groups]);
-  const feed = useActivityFeed(live, chosen?.space_id ?? null, query, revision, active);
+  const feed = useActivityFeed(live, chosen?.space_id ?? null, chosen?.grant_id, query, revision, active);
   const sentinel = useRef<HTMLDivElement>(null);
   const { next, more, loadMore } = feed;
   useEffect(() => {
@@ -225,12 +226,9 @@ function ActivityHistoryScreen() {
   );
   // One quiet row of controls, so the history stays the main content.
   const toolbar = (
-    <div className="mb-5 space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <ActivityFilters value={filters} onChange={applyFilters} options={filterOptions} words={filterWords} datePicker={datePicker} />
-      </div>
-      <ActivityFilterChips value={filters} onChange={applyFilters} options={chipOptions} words={filterWords} />
-    </div>
+    <ListFilterToolbar chips={<ActivityFilterChips value={filters} onChange={applyFilters} options={chipOptions} words={filterWords} />}>
+      <ActivityFilters value={filters} onChange={applyFilters} options={filterOptions} words={filterWords} datePicker={datePicker} />
+    </ListFilterToolbar>
   );
 
   const actor = (item: DraftItem, size: 24 | 32) => {

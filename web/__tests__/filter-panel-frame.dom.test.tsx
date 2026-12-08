@@ -29,7 +29,7 @@ const screens: Record<"Registros" | "Bandeja" | "Actividad", Screen> = {
     render: async () => {
       const Filters = (await import("@/components/business-app/transacciones/RecordsFiltersPreview")).default;
       const { emptyPreviewFilters } = await import("@/components/business-app/transacciones/records-filter-preview-model");
-      return <Filters options={null} family="purchase" value={emptyPreviewFilters("DOP")} onChange={() => undefined} />;
+      return <Filters controls={null} searchClear={null} options={null} family="purchase" value={emptyPreviewFilters("DOP")} onChange={() => undefined} />;
     },
   },
   Bandeja: {

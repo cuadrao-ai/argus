@@ -141,7 +141,7 @@ async function recepcionViews(width: number): Promise<Views> {
 }
 
 const registros = ["guide", "tabs", "overview", "toolbar", "table"] as const;
-const actividad = ["guide", "history"] as const;
+const actividad = ["guide", "toolbar", "history"] as const;
 const recepcion = ["guide", "tabs", "toolbar", "list", "pagination"] as const;
 const surfaces: Surface[] = [
   { name: "Registros", width: 1440, blocks: registros, views: registrosViews },
