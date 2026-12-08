@@ -47,8 +47,8 @@ async function mount(start = "/biz?view=inbox") {
   setChosenGrant(A.grant_id);
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   const fixture = createFixtureBusinessDataSource();
-  const [receipts, workspace, overview, notes, emails] = await Promise.all([
-    fixture.receiptPage!("inbox"), fixture.workspace(), fixture.overview("", null), fixture.captures(), fixture.emailDeliveries(),
+  const [receipts, workspace, notes, emails] = await Promise.all([
+    fixture.receiptPage!("inbox"), fixture.workspace(), fixture.captures(), fixture.emailDeliveries(),
   ]);
   const noneReading = receipts.activity && { ...receipts.activity, reading_count: 0 };
   let spaces = [A, B];
@@ -60,7 +60,7 @@ async function mount(start = "/biz?view=inbox") {
       if (directoryRefused) throw Object.assign(new Error("Access refused"), { status: 403 });
       return { spaces, closed_spaces: closedSpaces };
     },
-    workspace: liveBusinessDataSource.workspace, overview: liveBusinessDataSource.overview,
+    workspace: liveBusinessDataSource.workspace,
     receiptPage: liveBusinessDataSource.receiptPage, receiptChanges: liveBusinessDataSource.receiptChanges,
     captures: liveBusinessDataSource.captures, emailDeliveries: liveBusinessDataSource.emailDeliveries,
     search: liveBusinessDataSource.search,
@@ -91,7 +91,6 @@ async function mount(start = "/biz?view=inbox") {
       details: {}, appearance: { kind: "avatar", token: "teal", mark: "initials" }, image: null,
     });
     if (path === "workspace") return Response.json({ ...workspace, settlement_available: true });
-    if (path === "overview") return Response.json(overview);
     if (path === "captures") return Response.json(notes);
     if (path === "email/deliveries") return Response.json({ items: emails });
     return Response.json({});

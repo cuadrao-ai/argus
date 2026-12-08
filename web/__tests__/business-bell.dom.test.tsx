@@ -93,7 +93,6 @@ async function open({ spaces = [], notices = [], link, reload = false, listFails
     ...fixture,
     mode: "live",
     workspace: counted("workspace", fixture.workspace),
-    overview: counted("overview", fixture.overview),
     receipts: counted("receipts", fixture.receipts),
     receiptPage: undefined,
     captures: counted("captures", fixture.captures),

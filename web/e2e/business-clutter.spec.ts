@@ -16,7 +16,6 @@ async function setup(page: Page) {
     if (path === "workspace") return route.fulfill({ json: await source.workspace() });
     if (path === "space") return route.fulfill({ json: { id: "fixture-space", name: "Colmado de prueba" } });
     if (path === "spaces") return route.fulfill({ json: { spaces: (await source.spaces()).slice(0, 1) } });
-    if (path === "overview") return route.fulfill({ json: { ...await source.overview("2026-10-01", "2026-10-31"), totals: [], fiscal_totals: [], without_fiscal_totals: [] } });
     if (path === "receipts") return route.fulfill({ json: { items: [{ ...receipt, status: "review_ready" }], activity } });
     if (path === "email") return route.fulfill({ json: { enabled: true, receiving_address: "recibos@example.test" } });
     if (["email/deliveries", "captures"].includes(path)) return route.fulfill({ json: { items: [] } });
@@ -48,6 +47,7 @@ for (const width of [1280, 390]) {
         await expect(cards).toBeVisible();
         if (width === 390) expect((await action.boundingBox())!.y).toBeLessThan((await cards.boundingBox())!.y);
         else expect((await action.boundingBox())!.x).toBeLessThan((await cards.boundingBox())!.x);
+        await expect(cards.getByTestId("home-month-body")).toHaveAttribute("data-state", "ready");
         await expect(cards).not.toContainText("RD$ 0");
       } else {
         await expect(page.getByTestId("reception-preview")).toContainText("Ferretería La Esquina");

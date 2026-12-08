@@ -98,10 +98,6 @@ export async function fulfillSyntheticBusinessFallback(
     if (method !== "GET") throw new Error("Synthetic workspace requires GET");
     return route.fulfill({ json: await source.workspace() });
   }
-  if (path === "overview") {
-    if (method !== "GET") throw new Error("Synthetic overview requires GET");
-    return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
-  }
   if (path === "fiscal-profile/fields") {
     if (method !== "GET") throw new Error("Synthetic fiscal-profile/fields requires GET");
     return route.fulfill({ json: { "606": [], "607": [] } });
