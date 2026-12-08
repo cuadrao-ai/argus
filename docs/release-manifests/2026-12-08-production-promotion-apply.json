@@ -1,0 +1,15 @@
+{
+  "id": "production-apply-2026-12-08-promotion",
+  "project_ref": "lgdhvepyrzbnscqssgqq",
+  "hosts": [
+    "db.lgdhvepyrzbnscqssgqq.supabase.co",
+    "aws-1-us-east-2.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "fe5ecdc9976905a8f6d662da2eba78c4ef6dc598",
+  "versions_sha256": "fd1d56a4c9e61e25d4f7dc50f3c1827c4ca7f55d32b425eaddeeaaa97612783b",
+  "issued_at": "2026-12-08T07:05:04Z",
+  "expires_at": "2026-12-09T07:05:04Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-08 opening this promotion's production migration record (\"Yes, open both\", answering whether to open the production migration record and the promotion PR for fe5ecdc99) after the Grok walk of staging fe5ecdc99 passed with no stop-ship. Applies 20261205170327 (retire_conversation_activity_reader: drops public.read_conversation_activity_sources, which no code calls at production 1b81cd339 or at fe5ecdc99) and 20261207215044 (business_activity_feed_indexes: six indexes on existing Actividad feed tables and public.business_activity_actor_key, execute granted to service_role only; no table, row, grant or policy change) to production lgdhvepyrzbnscqssgqq, before the production API deploy. Both applied to staging first (records #2777 and #2794). The apply itself runs only on his separate yes."
+}
