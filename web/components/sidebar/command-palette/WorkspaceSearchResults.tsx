@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { History, ListFilter, Loader2, MessageSquareWarning, X } from "lucide-react";
 import type { WorkspaceSearch, WorkspaceSearchGroup, WorkspaceSearchHit, WorkspaceSearchPage } from "@/components/chat/ChatWorkspace";
 import { panelFailureIconClass } from "@/lib/failure-treatment";
+import { sameSearchScope, searchAfterPause } from "@/lib/search-request";
 import { searchQueryIsIndexable } from "@/lib/search-text";
 import { foldedWords } from "./search-fold";
 import type { RecentSearches } from "./useRecentSearches";
@@ -11,7 +12,6 @@ import type { RecentSearches } from "./useRecentSearches";
 export const RecentSearchIcon = History;
 export { useRecentSearches } from "./useRecentSearches";
 
-const DEBOUNCE_MS = 150;
 function searchableQuery(query: string) {
   return Array.from(query).length >= 3 && searchQueryIsIndexable(query);
 }
@@ -66,7 +66,7 @@ export function useWorkspaceSearch(search: WorkspaceSearch | null, query: string
   const trimmed = query.trim();
   const enabled = search !== null && searchesRecords;
   const identity = search?.identity;
-  const state: WorkspaceSearchState = resultIdentity === identity ? storedState : { status: enabled && searchableQuery(trimmed) ? "loading" : "idle" };
+  const state: WorkspaceSearchState = sameSearchScope(identity, resultIdentity) ? storedState : { status: enabled && searchableQuery(trimmed) ? "loading" : "idle" };
 
   // A new query or retry searches again; a re-rendered workspace does not.
   useEffect(() => {
@@ -74,9 +74,9 @@ export function useWorkspaceSearch(search: WorkspaceSearch | null, query: string
   }, [search]);
 
   useEffect(() => {
-    const request = ++latest.current;
+    latest.current += 1;
     setLoads({});
-    const sameIdentity = previousIdentity.current === identity;
+    const answeredIdentity = previousIdentity.current;
     previousIdentity.current = identity;
     setResultIdentity(identity);
     if (!enabled || !searchableQuery(trimmed)) {
@@ -85,21 +85,17 @@ export function useWorkspaceSearch(search: WorkspaceSearch | null, query: string
       return;
     }
     const controller = new AbortController();
-    setState((previous) => ({ status: "loading", groups: sameIdentity && "groups" in previous ? previous.groups : undefined }));
-    const timer = setTimeout(() => {
-      current.current
-        ?.find(trimmed, controller.signal)
-        .then((groups) => {
-          if (!controller.signal.aborted && latest.current === request) {
-            setAnsweredQuery(trimmed);
-            setState({ status: "ready", groups: groups.filter((group) => group.hits.length > 0 || Boolean(group.error)) });
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && latest.current === request) setState({ status: "failed" });
-        });
-    }, DEBOUNCE_MS);
-    return () => { controller.abort(); clearTimeout(timer); };
+    setState((previous) => ({ status: "loading", groups: sameSearchScope(identity, answeredIdentity) && "groups" in previous ? previous.groups : undefined }));
+    void searchAfterPause(controller.signal, signal => current.current?.find(trimmed, signal) ?? Promise.resolve([])).then(
+      (groups) => {
+        if (!controller.signal.aborted) {
+          setAnsweredQuery(trimmed);
+          setState({ status: "ready", groups: groups.filter((group) => group.hits.length > 0 || Boolean(group.error)) });
+        }
+      },
+      () => { if (!controller.signal.aborted) setState({ status: "failed" }); },
+    );
+    return () => controller.abort();
   }, [attempt, enabled, identity, trimmed]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);

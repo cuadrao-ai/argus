@@ -7,6 +7,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { getChosenGrant } from "@/lib/business-grant";
 import { usePanelShell } from "@/components/chat/ChatWorkspace";
 import { isProgrammaticPop } from "@/lib/overlay-history";
+import { sameSearchScope, searchAfterPause } from "@/lib/search-request";
 import { businessReportRow, liveReportingTransport, recipeFromRequest, recordsPresentationToReport, recordsSortToReport, reportFailure, reportPresentationToRecords, restoreReportLocation, writeReportLocation, type ReportFailure, type ReportingTransport, type ViewWriteResult } from "@/lib/business-reporting-wire";
 import { queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRecipe, type ReportRequest, type ReportScope, type ReportViewCommand } from "@/lib/business-reports-api";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
@@ -139,6 +140,29 @@ export default function BusinessReportsPanel() {
   return <ConnectedBusinessReports key={connectedKey} scope={scope} defaultCurrency={defaultCurrency.data} initial={initial} firstLoadShown={firstLoadShown} onFirstLoad={onFirstLoad} />;
 }
 
+const searchTransports = new WeakMap<ReportingTransport, ReportingTransport>();
+
+/** One stable transport per source preserves its report cache across screen mounts. */
+function reportSearchTransport(source: ReportingTransport): ReportingTransport {
+  const existing = searchTransports.get(source);
+  if (existing) return existing;
+  const lastQuery = new WeakMap<ReportScope, string>();
+  const wrapped: ReportingTransport = {
+    ...source,
+    query(scope, request, signal) {
+      const q = request.filters.q;
+      const previous = lastQuery.get(scope);
+      lastQuery.set(scope, q);
+      if (signal && q && previous !== undefined && q !== previous) {
+        return searchAfterPause(signal, signal => source.query(scope, request, signal));
+      }
+      return source.query(scope, request, signal);
+    },
+  };
+  searchTransports.set(source, wrapped);
+  return wrapped;
+}
+
 export function ConnectedBusinessReports({ scope, transport, initial, defaultCurrency, firstLoadShown, onFirstLoad }: { defaultCurrency: RecordsCurrency; scope: ReportScope; transport?: ReportingTransport; initial?: ReportRequest; firstLoadShown?: boolean; onFirstLoad?: () => void }) {
   const { t } = useTransaccionesWords();
   const { chosen, panel, openPanel, revision, records } = useBusiness();
@@ -154,21 +178,31 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     const start = startingReport(scopeKey, initial);
     return { ...start, request: singleCurrency(start.request) };
   });
-  const { controller, state } = useBusinessReport(scope, restored.request, transport);
+  const searchTransport = useMemo(() => reportSearchTransport(transport ?? liveReportingTransport), [transport]);
+  const { controller, state } = useBusinessReport(scope, restored.request, searchTransport);
   const answer = state.load.kind === "ready" ? state.load.answer : undefined;
   const currentFormat = state.request.schema_version === 2;
   const periodKey = JSON.stringify([state.request.filters.period, state.request.filters.record_families]);
-  const [scopeData, setScopeData] = useState<{ periodKey: string; answer: ReportAnswer } | null>(null);
-  useEffect(() => { if (answer) setScopeData({ periodKey, answer }); }, [answer, periodKey]);
+  const query = state.request.filters.q;
+  const searchScope = JSON.stringify([userId, businessId, grantId, { ...state.request, page: 1, presentation: undefined, filters: { ...state.request.filters, q: "" } }]);
+  const [kept, setScopeData] = useState<{ periodKey: string; searchScope: string; query: string; answer: ReportAnswer; controller: typeof controller } | null>(null);
+  const scopeData = kept?.controller === controller ? kept : null;
+  const accessDenied = state.load.kind === "failed" && state.load.problem.kind === "access";
+  useEffect(() => {
+    if (answer) setScopeData({ periodKey, searchScope, query, answer, controller });
+    else if (accessDenied) setScopeData(null);
+  }, [answer, periodKey, searchScope, query, controller, accessDenied]);
+  const previous = sameSearchScope(searchScope, scopeData?.searchScope) ? scopeData : null;
+  const retained = state.load.kind === "loading" && query && query !== previous?.query ? previous?.answer : undefined;
   const presentation = state.request.schema_version === 2 && state.request.presentation ? state.request.presentation : answer?.presentation ?? scopeData?.answer.presentation;
   // Until the new tab's answer lands, the last answer's columns keep the table drawn.
   const columns = answer?.columns ?? scopeData?.answer.columns;
   const preferences = useMemo(() => presentation && columns ? reportPresentationToRecords(presentation, state.request.sort, columns) : undefined, [presentation, columns, state.request.sort]);
-  const accessDenied = state.load.kind === "failed" && state.load.problem.kind === "access";
   const periodAnswer = answer ?? (scopeData?.periodKey === periodKey ? scopeData.answer : undefined);
   const overview = !accessDenied ? answer?.overview : undefined;
   const catalogues = !accessDenied ? periodAnswer : undefined;
-  const rows = useMemo(() => answer?.items.map(businessReportRow) ?? [], [answer]);
+  const shownAnswer = answer ?? retained;
+  const rows = useMemo(() => shownAnswer?.items.map(businessReportRow) ?? [], [shownAnswer]);
   const rowNodes = useRef(new Map<string, HTMLElement>());
   const focused = useRef<string | null>(null);
   const screen = useRef<HTMLElement>(null);
@@ -343,7 +377,7 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const probeFailure = typeof probeResult === "object" ? probeResult : undefined;
   const answerPending = state.load.kind === "idle" || state.load.kind === "loading" || upgrading;
   // The table draws once the answer, its columns and any empty-list check are all in.
-  const table = state.load.kind === "ready" && !upgrading && preferences && !probePending ? { answer: state.load.answer, preferences } : null;
+  const table = shownAnswer && !upgrading && preferences && !probePending ? { answer: shownAnswer, preferences } : null;
   const tablePending = state.load.kind !== "failed" && !table;
   const [drawn, setDrawn] = useState(false);
   if (!tablePending && !drawn) setDrawn(true);
