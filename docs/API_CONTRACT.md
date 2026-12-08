@@ -9242,8 +9242,9 @@ The legacy case-based endpoint remains compatible. Operation responses add nulla
 The first issuing envelope requires DOP, explicit goods/services, taxable/exempt,
 18/16/0 percent tax, tax excluded from line price, cash/credit and income type.
 USD/EUR and tax-included drafts remain saved with explicit preparation errors.
-Preparation enforces item description 80, customer name 150/address 100 and payment
-term 15 characters. Notes and instructions join with two newlines into the official
+Preparation enforces item description 80, customer name 150 and payment term 15
+characters. Sender and customer addresses use the same limit as Business profile
+details. Notes and instructions join with two newlines into the official
 PDF note, at most 250 combined; the original fields remain separate in the immutable
 snapshot. That PDF note is not an XML fiscal field. No truncation or prose inference
 occurs. Line discounts include their matching amount subdiscount. A discrepancy
@@ -9610,7 +9611,6 @@ person starts their space, every route below except POST `/space` answers 404
   supplied detail keys, preserving independent contact/presence saves. A supplied
   null or empty string clears that detail; `details: null` clears all seven.
   Empty values read as `""`. Address does not require province/municipality.
-  The address limit applies to writes; longer saved addresses remain readable.
   Optional email must have a basic email shape. Websites without a scheme gain
   `https://`; only HTTP(S), a dotted hostname, no whitespace and no userinfo are
   accepted. A phone is a Dominican Republic or United States number: ten

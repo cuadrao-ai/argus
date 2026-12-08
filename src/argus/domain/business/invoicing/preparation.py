@@ -14,6 +14,7 @@ from argus.domain.business.contracts.invoicing import Invoice, InvoiceDraft
 from argus.domain.business.fiscal_identity import client_required
 from argus.domain.business.fiscal_sandbox.contracts import Case, digest
 from argus.domain.business.fiscal_sandbox.service import Service
+from argus.domain.business.workspace import DETAIL_LIMITS
 
 from .store import InvoiceError, Store
 from .validation import (
@@ -50,9 +51,10 @@ def payload(
         or issuer["business_provided_details"].get("address") != sender["address"]
     ):
         errors["issuer.identity"] = "issuer_mismatch"
+    address_limit = DETAIL_LIMITS["address"]
     if (
         not 1 <= len(sender["companyName"]) <= 150
-        or not 1 <= len(sender["address"]) <= 100
+        or not 1 <= len(sender["address"]) <= address_limit
     ):
         errors["issuer.identity"] = "provider_length"
     if data.tax_inclusion != "excluded":
@@ -67,8 +69,8 @@ def payload(
         errors["instructions"] = "provider_combined_max_250"
     if len(data.customer_input.name) > 150:
         errors["customer_input.name"] = "provider_max_150"
-    if len(data.customer_input.address) > 100:
-        errors["customer_input.address"] = "provider_max_100"
+    if len(data.customer_input.address) > address_limit:
+        errors["customer_input.address"] = f"provider_max_{address_limit}"
     total = amounts(data)
     if (
         total

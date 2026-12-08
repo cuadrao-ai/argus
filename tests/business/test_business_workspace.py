@@ -42,7 +42,7 @@ def test_the_app_and_the_server_read_each_limit_from_one_shared_file():
     assert set(limits) == set(BusinessDetails.model_fields)
     for field, limit in limits.items():
         with pytest.raises(ValidationError):
-            BusinessDetailsInput(**{field: "x" * (limit + 1)})
+            BusinessDetails(**{field: "x" * (limit + 1)})
     assert FILER_TAX_ID_LENGTH == json.loads(
         (shared / "filer_tax_id.json").read_text("utf-8")
     )
@@ -123,22 +123,6 @@ def test_a_refused_phone_carries_its_reason(phone, reason):
     assert [error["type"] for error in refused.value.errors()] == [
         f"invalid_business_phone_{reason}"
     ]
-
-
-def test_an_address_saved_before_the_cap_survives_a_different_field_save():
-    store = InMemorySpaceStore()
-    space, _ = store.create("owner", "First")
-    address = "x" * 101
-    store._details[space.id] = BusinessDetails.model_validate({"address": address})
-    assert store.read_workspace("owner", space.id).details.address == address
-    saved = store.save_workspace(
-        "owner",
-        space.id,
-        SaveWorkspace(expected_revision=0, details={"website": "colmado.example"}),
-        "website",
-    )
-    assert saved.details.address == address
-    assert saved.details.website == "https://colmado.example"
 
 
 def test_a_phone_saved_before_the_rule_still_reads_and_leaves_other_saves_alone():
