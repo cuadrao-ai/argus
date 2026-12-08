@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from email.message import EmailMessage
 from uuid import uuid4
 
 import psycopg
@@ -14,6 +15,7 @@ from argus.domain.business import search_index
 from argus.domain.business.search import parse
 
 from tests import test_financial_accounts_postgres as shared
+from tests.business.test_business_api import RECEIPT
 from tests.business.test_business_email_api import WEBHOOK, signed
 from tests.test_business_reading_setting_postgres import (  # noqa: F401
     API,
@@ -21,7 +23,21 @@ from tests.test_business_reading_setting_postgres import (  # noqa: F401
     pytestmark,
     web,
 )
-from tests.test_business_search_email_postgres import _message
+from tests.test_business_search_groups_postgres import _groups
+
+
+def _message(n: int) -> bytes:
+    message = EmailMessage()
+    message["From"] = "proveedor@example.test"
+    message["Subject"] = f"Factura {n}"
+    message.set_content("Adjunto la factura.")
+    message.add_attachment(
+        RECEIPT + bytes([n]),
+        maintype="image",
+        subtype="png",
+        filename=f"forwarded-{n}.png",
+    )
+    return message.as_bytes()
 
 
 def _find(world, q: str) -> dict[str, search_index.Group]:  # noqa: ANN001
@@ -52,6 +68,17 @@ def test_emails_and_senders_follow_their_owners_through_a_cascade(
     assert found["documents"].total == 0
     [attachment] = _find(web, "forwarded")["documents"].rows
     [sender] = _find(web, "proveedor@example.test")["email_senders"].rows
+
+    # The HTTP reader returns the original only as a delivery, never a document.
+    shown = _groups(web, "factura")
+    assert "documents" not in shown
+    assert [row["id"] for row in shown["email_deliveries"]["rows"]] == [
+        delivery.record_id
+    ]
+    with monkeypatch.context() as off:
+        off.setattr("argus.api.email_intake.webhook_enabled", lambda: False)
+        assert _groups(web, "factura") == {}
+        assert _groups(web, "proveedor@example.test") == {}
 
     with psycopg.connect(shared.DSN) as db:
         original = db.execute(

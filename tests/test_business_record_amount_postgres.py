@@ -9,7 +9,7 @@ from faker import Faker
 from tests import test_business_document_type_postgres as uploads
 from tests.test_business_approve_unpaid_postgres import _get, _report
 from tests.test_business_fiscal_routes_postgres import _known, table_file
-from tests.test_business_search_routes_postgres import _search
+from tests.test_business_search_groups_postgres import _groups
 
 web = uploads.web
 pytestmark = uploads.pytestmark
@@ -33,11 +33,11 @@ def test_clearing_amount_and_currency_hides_the_read_in_lists(
     )
     facts = uploads._dossier(web, draft)["facts"]
     [listed] = _get(web, "/business/receipts", view="inbox").json()["items"]
-    [found] = _search(web, "B0100000001")["receipts"]
+    [found] = _groups(web, "B0100000001")["documents"]["rows"]
     assert (facts["amount"]["value"], facts["currency"]["value"]) == (None, None)
     for row in (listed, found, detail):
         assert (row["id"], row["amount"], row["currency"]) == (receipt["id"], None, None)
-    assert _search(web, read_total)["receipts"] == []
+    assert "documents" not in _groups(web, read_total)
 
 
 def test_owner_edit_after_accept_changes_report_and_download(

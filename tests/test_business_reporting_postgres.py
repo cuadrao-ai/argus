@@ -772,8 +772,8 @@ def test_expense_detail_and_search_carry_the_606_answers_registros_shows(
     a sale: the expense detail and each search hit carry the same `dgii_606`
     as that record's Registros row."""
 
-    from argus.api import business_search
     from argus.api.business_drafts import expense_detail
+    from argus.api.business_search_groups import search_groups
     from argus.domain.business import reporting_store
     from argus.domain.business.contracts.actions import ReviewDraft
     from argus.domain.business.contracts.dgii import PurchaseReview
@@ -817,9 +817,6 @@ def test_expense_detail_and_search_carry_the_606_answers_registros_shows(
     assert registros[personal] is registros[sold] is None
 
     web = _web(service, context)
-    # Ranking by past opens is not under test; another test's store may linger.
-    monkeypatch.setattr(business_search, "business_search_memory", lambda: None)
-
     def every(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         raise AssertionError("the 606 answers of a few records read only those")
 
@@ -832,8 +829,12 @@ def test_expense_detail_and_search_carry_the_606_answers_registros_shows(
             assert expense_detail(web, activity)["dgii_606"] == registros[activity]
 
     def hits(q: str) -> dict:
-        found = business_search.search(web, q, kind=None, limit=20, cursor=None)
-        return {item["id"]: item for item in [*found["expenses"], *found["ventas"]]}
+        return {
+            row["id"]: row
+            for group in search_groups(web, q)["groups"]
+            if group["kind"] in ("expenses", "ventas")
+            for row in group["rows"]
+        }
 
     found = {**hits("PRÁCTICA"), **hits("850")}
     for activity in (*purchases, sold):

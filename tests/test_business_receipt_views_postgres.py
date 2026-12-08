@@ -16,7 +16,6 @@ from argus.api.business_drafts import (
     receipt_detail,
     receipt_summaries,
     scoped_legacy,
-    search_with_drafts,
     updates_with_drafts,
 )
 from argus.domain.business.contracts.actions import (
@@ -26,7 +25,6 @@ from argus.domain.business.contracts.actions import (
 )
 from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.scope import BusinessScope
-from argus.domain.business.search import parse
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.ingestion.documents.service import DocumentsService
 from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStore
@@ -134,16 +132,10 @@ def test_a_linked_draft_owns_the_receipt_in_the_list_and_the_detail(actions):  #
     assert detail["draft_id"] == str(result.draft_id)
     assert detail["version"] == service.dossier(context, result.draft_id).version
     assert detail["record_context"]["capabilities"]
-    # Linked and open: counted once as awaiting review, in the inbox, in search and in updates.
+    # Linked and open: counted once as awaiting review, in the inbox and in updates.
     counts = overview_with_drafts(web, *receipt_month())
     assert counts["bandeja_listo_count"] + counts["bandeja_attention_count"] == 1
     assert [item["id"] for item in receipt_summaries(web, "inbox")] == [cid]
-    [hit] = search_with_drafts(web, parse("Brisa"))["receipts"]
-    assert (hit["id"], hit["status"], hit["merchant"]) == (
-        cid,
-        "review_ready",
-        "Hotel Brisa del Este SRL",
-    )
     [update] = [u for u in updates_with_drafts(web) if u["receipt_id"] == cid]
     assert (update["kind"], update["attention"], update["label"]) == (
         "receipt_ready",
@@ -197,11 +189,6 @@ def test_a_linked_draft_owns_the_receipt_in_the_list_and_the_detail(actions):  #
         "expense_confirmed",
         str(approved.activity_id),
     )
-    # The expense is the search hit now; the receipt is not listed twice.
-    found = search_with_drafts(web, parse("Brisa"))
-    assert [e["id"] for e in found["expenses"]] == [str(approved.activity_id)]
-    assert found["receipts"] == []
-
 
 def test_a_saved_read_whose_handoff_failed_waits_as_interrupted_on_postgres(actions):  # noqa: ANN001
     saved = single._saved(actions, "expense")

@@ -1,6 +1,6 @@
 """Structural guard: a receipt view leaves the API only through the draft
 overlay in ``argus.api.business_drafts``. A module that reached
-``receipt.summary``, ``receipt.detail``, ``service.search``,
+``receipt.summary``, ``receipt.detail``,
 ``service.updates``, ``service.overview``, ``service.inbox``,
 ``service.receipts``, ``service.expenses`` or ``service.expense`` on its own
 would show a receipt's legacy state although a bridge draft is linked, which
@@ -31,7 +31,7 @@ OVERLAY = SOURCE / "api" / "business_drafts.py"
 DEFINITIONS = SOURCE / "domain" / "business"
 VIEW_BUILDERS = frozenset({"summary", "detail"})
 SERVICE_READS = frozenset(
-    {"search", "updates", "overview", "inbox", "receipts", "expenses", "expense"}
+    {"updates", "overview", "inbox", "receipts", "expenses", "expense"}
 )
 RECEIPT_READS = frozenset({"receipt", "receipts", "inbox"})
 SERVICE, RECEIPT = "service", "receipt"
@@ -169,7 +169,7 @@ def test_no_module_but_the_overlay_builds_a_receipt_view():
     assert offenders == [], (
         "a receipt view is built outside business_drafts.py; route it through"
         " bridged(), receipt_summary(), receipt_summaries(), receipt_detail(),"
-        " search_with_drafts(), updates_with_drafts(), overview_with_drafts() or"
+        " search_receipt_facts(), updates_with_drafts(), overview_with_drafts() or"
         f" expenses_with_receipts(): {offenders}"
     )
 
@@ -177,14 +177,6 @@ def test_no_module_but_the_overlay_builds_a_receipt_view():
 @pytest.mark.parametrize(
     "snippet,expected",
     [
-        (
-            "def f(context):\n    return context.service.search(context.scope, q, 5)\n",
-            ["search"],
-        ),
-        (
-            "def f(context):\n    s = context.service\n    return s.search(q)\n",
-            ["search"],
-        ),
         ("def f(service):\n    return getattr(service, 'updates')(scope)\n", ["updates"]),
         ("def f(receipt):\n    m = receipt.summary\n    return m()\n", ["summary"]),
         ("def f(receipt):\n    return receipt.summary(extra)\n", ["summary"]),
@@ -222,12 +214,11 @@ def test_the_guard_reads_aliases_getattr_and_calls_with_arguments(snippet, expec
 
 def test_the_overlay_module_is_where_the_service_is_read():
     """The exemption is deliberate: the overlay reads the service's receipts
-    (``receipt_summaries``, ``search_with_drafts`` and ``updates_with_drafts``
-    all call ``receipts()``) and builds the views it overlays."""
+    (``receipt_summaries`` and ``updates_with_drafts``
+    both call ``receipts()``) and builds the views it overlays."""
     names = {name for _, name in view_offenses(OVERLAY.read_text(encoding="utf-8"))}
     assert {
         "receipts",
-        "search",
         "updates",
         "overview",
         "expenses",
@@ -243,7 +234,7 @@ def test_the_overlay_module_owns_every_helper_the_routers_use():
         "def receipt_summary(",
         "def receipt_summaries(",
         "def receipt_detail(",
-        "def search_with_drafts(",
+        "def search_receipt_facts(",
         "def updates_with_drafts(",
         "def overview_with_drafts(",
         "def expenses_with_receipts(",
