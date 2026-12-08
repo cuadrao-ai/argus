@@ -269,35 +269,56 @@ def reviewed_request(
     )
 
 
+def _approval_command(
+    tx: ActionTransaction,
+    draft_id: UUID,
+    requested: ApproveExpense | ApproveIncome | ApproveRefund | ListoItem,
+    saved: dict | None,
+) -> ApprovalCommand | IncomeApprovalCommand | RefundApprovalCommand:
+    if isinstance(requested, ListoItem):
+        if saved is None:
+            kind = facts_of(tx.imports.event(str(draft_id))).kind
+            income = isinstance(kind, Known) and kind.value == "income"
+        else:
+            income = saved["command"]["action"] == "approve_income"
+        requested = (
+            ApproveIncome(version=requested.version, action="record_income")
+            if income
+            else ApproveExpense(version=requested.version, action="record_expense")
+        )
+    if isinstance(requested, ApproveRefund):
+        return RefundApprovalCommand(draft_id=draft_id, request=requested)
+    if isinstance(requested, ApproveIncome):
+        return IncomeApprovalCommand(draft_id=draft_id, request=requested)
+    return ApprovalCommand(draft_id=draft_id, request=requested)
+
+
 def approve(
     service: BusinessActions,
     context: ActionContext,
     draft_id: UUID,
-    request: ApproveExpense | ApproveIncome | ApproveRefund,
+    requested: ApproveExpense | ApproveIncome | ApproveRefund | ListoItem,
     key: str,
-    bulk: bool = False,
 ) -> ActionOutcome:
     """The Listos rule admits the draft, read again in the transaction that
-    claims it. ``bulk``: one receipt of a list, which no person reviewed, so
-    its declaration takes the server's own suggestions."""
+    claims it. A bulk item takes the server's own declaration suggestions."""
 
-    kind: Literal["expense", "income", "refund"] = (
-        "refund"
-        if isinstance(request, ApproveRefund)
-        else "income"
-        if isinstance(request, ApproveIncome)
-        else "expense"
-    )
-    shown = (
-        request.suggestions if isinstance(request, ApproveExpense) else None
-    ) or DeclarationSuggestions()
-    command = (
-        RefundApprovalCommand(draft_id=draft_id, request=request)
-        if isinstance(request, ApproveRefund)
-        else IncomeApprovalCommand(draft_id=draft_id, request=request)
-        if isinstance(request, ApproveIncome)
-        else ApprovalCommand(draft_id=draft_id, request=request)
-    )
+    try:
+        with transaction(service.authority, context) as tx:
+            tx.authorization.require("approve")
+            if context.actor.actor_kind != "member":
+                raise ActionError("permission_denied", "business_human_command_required")
+            command, old = plans.resolve_receipt(
+                tx, key, lambda saved: _approval_command(tx, draft_id, requested, saved)
+            )
+            if (
+                old is not None
+                and old["outcome"]
+                and old["outcome"]["outcome"] != "outcome_unknown"
+            ):
+                return plans.replay(old)
+    except ActionError as error:
+        return error.result
 
     def refuse(refusal: Refused) -> ActionOutcome:
         with transaction(service.authority, context, "approve") as tx:
@@ -308,17 +329,19 @@ def approve(
             return plans.finish_receipt(tx, key, refusal)
 
     try:
-        with transaction(service.authority, context) as tx:
-            tx.authorization.require("approve")
-            if context.actor.actor_kind != "member":
-                raise ActionError("permission_denied", "business_human_command_required")
-            old = plans.receipt(tx, key, command)
-            if (
-                old is not None
-                and old["outcome"]
-                and old["outcome"]["outcome"] != "outcome_unknown"
-            ):
-                return plans.replay(old)
+        request = command.request
+        kind: Literal["expense", "income", "refund"] = (
+            "refund"
+            if isinstance(request, ApproveRefund)
+            else "income"
+            if isinstance(request, ApproveIncome)
+            else "expense"
+        )
+        shown = (
+            request.suggestions if isinstance(request, ApproveExpense) else None
+        ) or DeclarationSuggestions()
+        if isinstance(requested, ListoItem):
+            shown = None
         try:
             money_request = (
                 None
@@ -365,7 +388,7 @@ def approve(
                         )
                         failed = _failed_approval_revision(tx, event)
                         declared, shown_dgii = _approval_declaration(
-                            tx, event, facts, failed, None if bulk else shown
+                            tx, event, facts, failed, shown
                         )
                     except ActionError as error:
                         return plans.finish_receipt(tx, key, error.result)
@@ -476,26 +499,6 @@ def approve(
         return error.result
 
 
-def _listo_request(
-    service: BusinessActions, context: ActionContext, item: ListoItem, key: str
-) -> ApproveExpense | ApproveIncome:
-    """The approval a Listos row takes: a sale's own, and the purchase approval
-    for every other draft, which refuses what it cannot record. A retry takes
-    the kind its first attempt stored, so it replays that answer even after
-    the draft changed kind."""
-
-    with transaction(service.authority, context) as tx:
-        stored = plans.stored_action(tx, key)
-        if stored is None:
-            kind = facts_of(tx.imports.event(str(item.draft_id))).kind
-            income = isinstance(kind, Known) and kind.value == "income"
-        else:
-            income = stored == "approve_income"
-    if income:
-        return ApproveIncome(version=item.version, action="record_income")
-    return ApproveExpense(version=item.version, action="record_expense")
-
-
 def _approve_listo(
     service: BusinessActions,
     resolve: Callable[[UUID], ActionContext],
@@ -509,14 +512,7 @@ def _approve_listo(
     key = hashlib.sha256(f"listos:{request_key}:{item.draft_id}".encode()).hexdigest()
     try:
         context = resolve(item.draft_id)
-        outcome = approve(
-            service,
-            context,
-            item.draft_id,
-            _listo_request(service, context, item, key),
-            key,
-            bulk=True,
-        )
+        outcome = approve(service, context, item.draft_id, item, key)
     except ActionError as error:
         outcome = error.result
     except Exception:

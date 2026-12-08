@@ -722,7 +722,11 @@ def test_approval_events_go_only_to_the_request_that_settles_the_receipt(
     )
     monkeypatch.setattr(approval, "transaction", lambda *args: nullcontext(tx))
     monkeypatch.setattr(
-        plans, "receipt", lambda *args: {"outcome": {"outcome": "outcome_unknown"}}
+        plans,
+        "resolve_receipt",
+        lambda tx, key, command_for: (
+            command_for(None), {"outcome": {"outcome": "outcome_unknown"}}
+        ),
     )
     service = SimpleNamespace(
         imports=SimpleNamespace(
