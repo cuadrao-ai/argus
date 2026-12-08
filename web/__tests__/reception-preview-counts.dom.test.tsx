@@ -771,3 +771,13 @@ test("Eliminados' loading rows span the whole list, not one of its columns", asy
   const css = readFileSync(join(import.meta.dir, "../components/business-app/recepcion/reception.module.css"), "utf-8");
   assert.ok(/^\.list:has\(> \.deletedColumns\) > ul > li \{ grid-column:1 \/ -1; \}$/m.test(css), "every row of the Eliminados grid, loading or loaded, takes the full line");
 });
+
+
+test("Bandeja uses the shared toolbar for filter controls and the Eliminados help", async () => {
+  const page = await mount();
+  const toolbar = () => page.host.querySelector('[data-list-filter-toolbar]');
+  assert.ok(toolbar() !== null, "Bandeja uses the shared toolbar");
+  assert.ok(toolbar()?.querySelector('[data-testid="reception-filter-chips"]') != null, "chips are inside the toolbar");
+  await page.click(page.tab("eliminados"));
+  assert.ok(toolbar()?.querySelector('[data-testid="deleted-list-help"]') != null, "Eliminados help occupies the same toolbar");
+});

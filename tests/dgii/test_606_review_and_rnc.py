@@ -6,6 +6,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
+from argus.domain.business import fiscal_identity
 from argus.domain.business.amount_inheritance import inherit_amounts
 from argus.domain.business.contracts.actions import ReviewDraft
 from argus.domain.business.contracts.dgii import (
@@ -19,6 +20,7 @@ from argus.domain.business.contracts.facts import (
 )
 from argus.domain.business.dgii_line import reason
 from argus.domain.business.purchase_review import apply_purchase, side_amounts
+from argus.domain.business.review_flags import review_flags
 from argus.domain.business.rnc_registry import (
     DGII_RNC_LOOKUP,
     RncRecord,
@@ -29,6 +31,7 @@ from pydantic import ValidationError
 
 from tests.business.split_cases import following, receipt
 from tests.dgii.test_packet import packet, practice_records
+from tests.tax_id_support import business_cedula, business_rnc
 
 VALID = "138888002"
 INVALID = "138888003"
@@ -100,6 +103,40 @@ def codes(result):
 
 def purchase():
     return practice_records()[0]
+
+
+@pytest.mark.parametrize(("make_number", "id_type"), [(business_rnc, "1"), (business_cedula, "2")])
+@pytest.mark.parametrize(("listed_in_register", "bad_digit", "refused"), [
+    (True, True, False),
+    (False, False, False),
+    (False, True, True),
+])
+def test_review_and_606_agree_on_the_taxpayer_id(make_number, id_type, listed_in_register, bad_digit, refused):
+    number = make_number()
+    if bad_digit:
+        number = number[:-1] + str((int(number[-1]) + 1) % 10)
+    record = supplier(purchase(), number, id_type)
+    register = MapRegistry({number: listed(number)} if listed_in_register else {})
+
+    flagged = any(flag.code == "rnc_check_digit" for flag in review_flags(record.facts, register))
+    rejected = "fiscal_identity_check_digit" in codes(one(record, register))
+
+    assert flagged is rejected is refused
+
+
+def test_review_and_606_delegate_the_verdict_to_fiscal_identity(monkeypatch):
+    record = supplier(purchase(), business_rnc())
+    register = MapRegistry({})
+    calls = []
+
+    def refuses(digits, registry):
+        calls.append((digits, registry))
+        return "check_digit"
+
+    monkeypatch.setattr(fiscal_identity, "taxpayer_id_validity", refuses, raising=False)
+    assert any(flag.code == "rnc_check_digit" for flag in review_flags(record.facts, register))
+    assert "fiscal_identity_check_digit" in codes(one(record, register))
+    assert calls == [(record.facts.fiscal.rnc.value, register)] * 2
 
 
 class TestHardRejects:

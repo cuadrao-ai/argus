@@ -394,13 +394,13 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     (rowNodes.current.get(state.anchor) ?? screen.current)?.focus();
   }, [panel.kind, state.load, state.anchor, firstWait]);
   const emptyContent = <div className={cardClass}>{probeResult === "filters" ? (
-    <EmptyState kind="filtered" mark="search" illustration="/brand/records-search.webp" compact title={t(`${EMPTY_COPY}.filters.title`)} body={t(`${EMPTY_COPY}.filters.body`)}
+    <EmptyState kind="filtered" title={t(`${EMPTY_COPY}.filters.title`)} body={t(`${EMPTY_COPY}.filters.body`)}
       action={{ label: t("business.transactions.layout.clear"), run: () => applyFilters(emptyPreviewFilters(filters.amount.currency)) }} />
   ) : probeResult === "search" ? (
-    <EmptyState kind="no_results" illustration="/brand/records-search.webp" compact title={t(`${EMPTY_COPY}.search.title`)} body={t(`${EMPTY_COPY}.search.body`)}
+    <EmptyState kind="no_results" title={t(`${EMPTY_COPY}.search.title`)} body={t(`${EMPTY_COPY}.search.body`)}
       action={{ label: t(`${EMPTY_COPY}.search.clear`), run: () => changeFilter({ ...filter, query: "" }) }} />
   ) : (
-    <EmptyState kind="no_results" mark="receipt" illustration="/brand/records-document.webp" compact testId="transacciones-records-empty"
+    <EmptyState kind="first_run" mark="receipt" illustration="/brand/records-document.webp" compact testId="transacciones-records-empty"
       title={t(`${EMPTY_COPY}.${filter.kind}.title`)} body={t(`${EMPTY_COPY}.selection.body`)} />
   )}</div>;
   // Exportar registros from search lands here and opens the dialog once the table is ready.

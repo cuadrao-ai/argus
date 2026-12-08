@@ -90,6 +90,7 @@ describe("the gate", () => {
     const total = page.records().length;
     const summary = document.querySelector('[data-testid="transacciones-summary"]')!.textContent;
     const toolbar = document.querySelector('[data-testid="records-toolbar"]')!;
+    assert.ok(toolbar.closest("[data-list-filter-toolbar]") !== null, "Registros uses the shared toolbar");
     await chooseRecordKind(page, "venta");
     assert.ok(page.records().length > 0);
     assert.ok(page.records().every((row) => row.dataset.kind === "venta"));
