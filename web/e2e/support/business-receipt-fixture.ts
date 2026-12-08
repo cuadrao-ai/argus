@@ -28,7 +28,6 @@ export async function installReceiptBusiness(page: Page, override?: BusinessOver
       if (parts[0] === "space") json = await source.ensureSpace("es-419");
       else if (parts[0] === "spaces") json = { spaces: await source.spaces() };
       else if (parts[0] === "workspace") json = await source.workspace();
-      else if (parts[0] === "overview") json = await source.overview(url.searchParams.get("from") ?? "2026-10-01", url.searchParams.get("to") ?? "2026-10-31");
       else if (parts[0] === "receipts" && parts.length === 1) json = await source.receiptPage!(url.searchParams.get("view") === "all" ? "all" : "inbox");
       else if (parts[0] === "receipts" && ["preview", "source"].includes(parts[2])) {
         const blob = await source.receiptSource(parts[1]);

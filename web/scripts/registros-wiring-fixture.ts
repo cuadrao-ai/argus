@@ -33,7 +33,6 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.EVIDE
     if (path.endsWith("/business/consent")) return json({ version: url.searchParams.get("version"), accepted_at: "2026-10-26T12:00:00Z" });
     if (path.endsWith("/business/receipt-activity")) return json(await fixtureSource.receiptActivity!());
     if (path.endsWith("/business/receipts")) return json(await fixtureSource.receiptPage!(url.searchParams.get("view") === "all" ? "all" : "inbox"));
-    if (path.endsWith("/business/overview")) return json(await fixtureSource.overview(url.searchParams.get("from")!, url.searchParams.get("to")));
     if (path.endsWith("/business/captures")) return json({ items: [], next_cursor: null });
     if (path.endsWith("/business/email/deliveries")) return json({ items: [] });
     if (path.endsWith("/business/email")) return json(await fixtureSource.emailIntake!());

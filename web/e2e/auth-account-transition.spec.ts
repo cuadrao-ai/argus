@@ -104,7 +104,6 @@ test("a fresh account drops persisted old Business context and never creates a B
     if (path === "/business/space") { failures.push(`created-on-load:${route.request().method()}`); return route.fulfill({ json: { id: "new-space", name: "New Business" } }); }
     if (path === "/me") return route.fulfill({ json: { user: { ...user(newId), display_name: "New Owner", username: null, language: "en", locale: "en-US", onboarding: { completed: true, stage: "completed", language_confirmed: true, primary_goal: null } }, account_kind: "registered", public_account_access_enabled: false, whatsapp_settings: false, capabilities: { can_create_additional_conversation: true, can_manage_conversation: true, can_manage_account: true, can_use_omnisearch: true, can_submit_feedback: true } } });
     if (path === "/business/workspace") return route.fulfill({ json: await fixture.workspace() });
-    if (path === "/business/overview") return route.fulfill({ json: await fixture.overview("2026-10-01", "2026-10-31") });
     if (path === "/business/spaces") return route.fulfill({ json: { spaces: [{ space_id: "new-space", name: "New Business", grant_id: "new-owner-grant", role: "owner", capabilities: ["read", "prepare", "approve"], access_seen: true }] } });
     if (path === "/business/receipts") return route.fulfill({ json: { items: [], activity: { unread_count: 0, pending_review_count: 0, reading_count: 0, needs_attention_count: 0, presentation: "none" } } });
     if (path === "/business/captures") return route.fulfill({ json: { items: [], next_cursor: null } });
@@ -158,7 +157,6 @@ async function businessTabThatEnds(page: Page, context: BrowserContext, baseURL:
     if (path === "/business/space") return route.fulfill({ json: { id: shown.space_id, name: shown.name } });
     if (path === "/me") return route.fulfill({ json: { user: { ...user(newId), display_name: "New Owner", username: null, language: "es", locale: "es-419", onboarding: { completed: true, stage: "completed", language_confirmed: true, primary_goal: null } }, account_kind: "registered", public_account_access_enabled: false, whatsapp_settings: false, capabilities: { can_create_additional_conversation: true, can_manage_conversation: true, can_manage_account: true, can_use_omnisearch: true, can_submit_feedback: true } } });
     if (path === "/business/workspace") return route.fulfill({ json: await fixture.workspace() });
-    if (path === "/business/overview") return route.fulfill({ json: await fixture.overview("2026-10-01", "2026-10-31") });
     if (path === "/business/month-close") return route.fulfill({ json: monthCloseWire(new URL(route.request().url()).searchParams.get("month") ?? "2026-10") });
     if (path === "/business/spaces") return route.fulfill({ json: { spaces } });
     if (path === "/business/receipts") return route.fulfill({ json: { items: [], activity: { unread_count: 0, pending_review_count: 0, reading_count: 0, needs_attention_count: 0, presentation: "none" } } });

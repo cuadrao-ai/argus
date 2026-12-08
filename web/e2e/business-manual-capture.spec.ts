@@ -28,7 +28,6 @@ async function setup(page: Page, draftId?: string, workspaceUnavailable = false,
         if (state.workspaceUnavailable) return route.fulfill({ status: 403, json: { detail: { code: "permission_denied", status: 403, title: "Action refused", detail: "permission_denied", request_id: "capture-test" } } });
         return route.fulfill({ json: { ...await source.workspace(), typed_notes_available: true } });
       }
-      if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
       if (path === "receipts") return route.fulfill({ json: { items: [] } });
       if (path === "search") return route.fulfill({ json: await source.search(url.searchParams.get("q") ?? "") });
       if (path === "captures" && method === "GET") {

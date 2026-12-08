@@ -35,7 +35,6 @@ async function openBusiness(page: Page, server: Server) {
     if (path === "workspace") return route.fulfill({ json: await source.workspace() });
     if (path === "space") return route.fulfill({ json: { id: "fixture-space", name: "Colmado de José" } });
     if (path === "spaces") return route.fulfill({ json: { spaces: (await source.spaces()).slice(0, 1) } });
-    if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
     if (path === "receipts") return route.fulfill({ json: { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0 } } });
     if (path === "email") return route.fulfill({ json: { enabled: false, receiving_address: null } });
     if (path === "email/deliveries" || path === "captures") return route.fulfill({ json: { items: [] } });

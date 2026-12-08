@@ -54,7 +54,7 @@ async function mount(paged = false) {
   setChosenGrant(null);
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } } });
-  const [workspace, overview, rows] = await Promise.all([fixture.workspace(), fixture.overview("", null), fixture.receipts("all")]);
+  const [workspace, rows] = await Promise.all([fixture.workspace(), fixture.receipts("all")]);
   const spaces: GrantedSpace[] = ["a", "b"].map(id => ({
     space_id: `business-${id}`, grant_id: `grant-${id}`, name: `Business ${id}`, role: "owner", business_role: "owner",
     permissions: ["read", "prepare", "approve"], capabilities: ["read", "prepare", "approve"], access_seen: true,
@@ -71,7 +71,6 @@ async function mount(paged = false) {
     ensureSpace: async () => ({ id: "business-a", name: "Business a" }),
     spaces: () => directory.promise,
     workspace: async () => workspace,
-    overview: async () => overview,
     receipts: read,
     captures: async () => ({ items: [] }),
     emailDeliveries: async () => [],

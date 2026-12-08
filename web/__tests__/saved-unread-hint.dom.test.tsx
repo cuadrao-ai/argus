@@ -38,7 +38,7 @@ async function mount(node: (React: typeof import("react")) => import("react").Re
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   const value = {
     source: { receipts: async () => inbox, emailIntake: async () => ({ enabled: true, receiving_address: "recibos-ab12@example.test" }), emailDeliveries: async () => [delivery], emailDelivery: async () => ({ ...delivery, text_body: "Adjunto" }) },
-    records: { inbox, notes: [], notesError: false, notesTruncated: false, emails: [delivery], emailsError: false, workspace: null, overview: null, error: false },
+    records: { inbox, notes: [], notesError: false, notesTruncated: false, emails: [delivery], emailsError: false, workspace: null, error: false },
     emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false },
     openPanel: () => undefined,
     panel: { kind: "inbox" },

@@ -48,7 +48,7 @@ try {
         const path = url.pathname.split("/business/")[1];
         const refuse = (status = 404, code = "business_unavailable") => route.fulfill({ status, json: { code, request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
         if (state === "account-refused" && path === "spaces") return refuse(403);
-        if (state === "inicio-business-refused" && path === "overview") return refuse();
+        if (state === "inicio-business-refused" && path === "workspace") return refuse();
         if (state === "inicio-month-refused" && path === "month-close") return refuse();
         if (state === "inicio-month-500" && path === "month-close") { calls.month += 1; if (monthDown) return refuse(500, "internal_error"); }
         if (path === "open-items") { calls.openItems += 1; return refuse(); }
@@ -69,7 +69,6 @@ try {
         if (path === "space/name-prompt") return route.fulfill({ json: { id: "fixture-space", name: "Colmado de prueba", name_required: false, name_prompt_seen: true, show_prompt: false } });
         if (path === "space") return route.fulfill({ json: { id: "fixture-space", name: "Colmado de prueba" } });
         if (path === "spaces") return route.fulfill({ json: { spaces } });
-        if (path === "overview") return route.fulfill({ json: await source.overview("2026-10-01", "2026-10-31") });
         if (state === "bandeja-al-dia" && path === "receipts") return route.fulfill({ json: { items: [await source.receipt("rcpt-confirmed")], activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0, ready_to_review_count: 0, confirmed_count: 1, dismissed_count: 0, bandeja_listo_count: 0, bandeja_attention_count: 0 } } });
         if (path === "receipts") return route.fulfill({ json: { items: [], activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 0, ready_to_review_count: 0, confirmed_count: 0, dismissed_count: 0, bandeja_listo_count: 0, bandeja_attention_count: 0 } } });
         if (path === "email") return route.fulfill({ json: { enabled: true, receiving_address: "recibos@example.test" } });

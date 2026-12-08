@@ -203,7 +203,7 @@ test("ten saved files ask for no workspace, overview, directory, notes or emails
   assert.equal(page.attentionTab(), "13", "the Bandeja tab counts every saved file");
 });
 
-test("accepting a record asks again for its list, totals and notes only, and every count still moves", async () => {
+test("accepting a record asks again for its list and notes only, and every count still moves", async () => {
   const page = await business();
   await page.act(async () => page.api().openPanel({ kind: "receipt", receiptId: "rcpt-Uno", list: "inbox", reviewList: { scope: "inbox", receiptIds: ["rcpt-Uno", "rcpt-Dos", "rcpt-Tres"] } }));
   const accept = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Aceptar") ?? null;
@@ -218,7 +218,7 @@ test("accepting a record asks again for its list, totals and notes only, and eve
   const counts = page.take();
   assert.equal(counts.approveDraft, 1, "the acceptance was sent once");
   // A typed note's row carries its draft's state, so an acceptance reads the notes once.
-  assert.deepEqual(workspaceReads(counts), { spaces: 0, spaceDirectory: 0, workspace: 0, overview: 1, captures: 1, emailDeliveries: 0, emailIntake: 0, setup: 0 }, `only the totals and the notes ask again: ${JSON.stringify(counts)}`);
+  assert.deepEqual(workspaceReads(counts), { spaces: 0, spaceDirectory: 0, workspace: 0, overview: 0, captures: 1, emailDeliveries: 0, emailIntake: 0, setup: 0 }, `only the notes ask again outside the list change check: ${JSON.stringify(counts)}`);
   assert.equal(counts["receiptPage:inbox"] ?? 0, 0, `the Bandeja list moves through its change check: ${JSON.stringify(counts)}`);
   assert.equal(counts.receiptChanges, 1, `one change check: ${JSON.stringify(counts)}`);
   assert.ok((counts.receipt ?? 0) <= 1, `the open record is read again at most once: ${JSON.stringify(counts)}`);

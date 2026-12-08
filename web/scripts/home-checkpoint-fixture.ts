@@ -77,7 +77,6 @@ Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.EVIDENCE_FIXTURE_POR
     if (run.inbox === 'refused') return json({ code: 'business_unavailable' }, 404);
     return json(await source.workspace());
   }
-  if (path === '/api/v1/business/overview') return json(await source.overview(url.searchParams.get('from') ?? '2026-10-01', url.searchParams.get('to')));
   if (path === '/api/v1/business/receipts') {
     const page = await source.receiptPage!(url.searchParams.get('view') === 'all' ? 'all' : 'inbox');
     if (run.inbox === 'zero') return json({ ...page, items: [], activity: { ...page.activity, ready_to_review_count: 0, reading_count: 0 } });

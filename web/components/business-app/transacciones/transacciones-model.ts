@@ -138,7 +138,7 @@ export type RecordsTotals = Readonly<{ salidas: readonly Money[] }>;
  * With no statement to igualar against, the screen lists the period's saved
  * gastos and ventas: no Por igualar flags, no suggestions, no coverage.
  */
-export type RecordsView = Readonly<{ mode: "records"; records: readonly RecordRow[]; totals: RecordsTotals }>;
+export type RecordsView = Readonly<{ mode: "records"; records: readonly RecordRow[]; totals: RecordsTotals; outsidePeriod: { count: number; latestOn: string | null } }>;
 
 export type TransaccionesView = IgualarView | RecordsView;
 

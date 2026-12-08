@@ -35,7 +35,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 function context(): BusinessContextValue {
   return {
     source: {},
-    records: { workspace: { accounts: [], currencies: [], assistant_available: false, chat_available: false, receipt_limits: limits }, overview: null, inbox: [], notes: [], notesError: false, notesTruncated: false, error: false },
+    records: { workspace: { accounts: [], currencies: [], chat_available: false, receipt_limits: limits }, inbox: [], notes: [], notesError: false, notesTruncated: false, error: false },
     bridge: null,
   } as unknown as BusinessContextValue;
 }

@@ -86,7 +86,6 @@ async function setup(page: Page, language: Language, options: { languageChosen?:
       const spaces = (await source.spaces()).slice(0, 1).map((space) => ({ ...space, name: BUSINESS_NAME }));
       return route.fulfill({ json: { spaces } });
     }
-    if (path === "overview") return route.fulfill({ json: { ...await source.overview("2026-10-01", "2026-10-31"), totals: [], fiscal_totals: [], without_fiscal_totals: [] } });
     if (path === "receipts") return route.fulfill({ json: { items: url.searchParams.get("view") === "all" ? [receipt] : [receipt], activity } });
     if (path === `receipts/${receipt.id}`) return route.fulfill({ json: receipt });
     if (path === "email") return route.fulfill({ json: { enabled: true, receiving_address: "recibos@example.test" } });

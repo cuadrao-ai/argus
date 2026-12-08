@@ -373,8 +373,6 @@ export type BusinessWorkspaceInfo = {
   records_default_currency: RecordsCurrency;
   accounts: BusinessAccount[];
   currencies: CurrencyCode[];
-  /** Whether Business conversations can answer questions about saved expenses. */
-  assistant_available: boolean;
   /** Whether Business conversations can be started or continued at all. */
   chat_available: boolean;
   /** Whether the server offers Facturación to this person; the one switch. */
@@ -394,14 +392,6 @@ export type BusinessWorkspaceInfo = {
 /** The Business's own currency, the one reader of the workspace `currency`. A workspace still loading, or an older server without the field, is unknown, never pesos. */
 export function businessWorkspaceCurrency(workspace: Pick<BusinessWorkspaceInfo, "currency"> | null | undefined): CurrencyCode | null {
   return workspace?.currency || null;
-}
-
-/**
- * The one reader of `chat_available`. Closed until the backend says so, so a
- * workspace still loading, or an older payload without the field, offers no chat.
- */
-export function businessChatAvailable(workspace: BusinessWorkspaceInfo | null): boolean {
-  return workspace?.chat_available === true;
 }
 
 /** The one reader of `invoicing_available`: an older payload without the field offers no Facturación. */

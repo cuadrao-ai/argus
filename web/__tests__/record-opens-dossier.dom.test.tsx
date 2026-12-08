@@ -59,7 +59,7 @@ async function openById(detail: () => Promise<BusinessExpenseDetail>) {
     const source = useRef({ expense: detail }).current;
     const value = {
       source,
-      records: { workspace: { accounts: [] }, overview: null },
+      records: { workspace: { accounts: [] } },
       revision,
       panel,
       openPanel: (next: BusinessPanelState) => { opened.push(next); setPanel(next); },

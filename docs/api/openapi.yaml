@@ -18479,8 +18479,6 @@ components:
           items:
             type: string
           type: array
-        assistant_available:
-          type: boolean
         chat_available:
           type: boolean
         invoicing_available:
@@ -18514,7 +18512,6 @@ components:
       - currency
       - accounts
       - currencies
-      - assistant_available
       - chat_available
       - invoicing_available
       - settlement_available

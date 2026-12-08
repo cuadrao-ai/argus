@@ -31,7 +31,7 @@ describe("a repeated email attachment in the email Historial", () => {
     const opened: unknown[] = [];
     const value = {
       // The email rows read the Inbox's receipts to say when a saved part is still unread.
-      records: { inbox: null, notes: null, notesError: false, notesTruncated: false, emails: [delivery("d2", "d1"), delivery("d1", null)], emailsError: false, workspace: null, overview: null, error: false },
+      records: { inbox: null, notes: null, notesError: false, notesTruncated: false, emails: [delivery("d2", "d1"), delivery("d1", null)], emailsError: false, workspace: null, error: false },
       emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false },
       source: { emailDelivery: async (id: string) => ({ ...delivery(id, null), text_body: "Adjunto" }) },
       openPanel: (panel: unknown) => opened.push(panel),
@@ -80,7 +80,7 @@ describe("an email opened as a record from a receipt's first email", () => {
     const i18n = i18next.createInstance();
     await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
     const value = {
-      records: { inbox: null, notes: null, notesError: false, notesTruncated: false, emails: [delivery("d1", null, true)], emailsError: false, workspace: null, overview: null, error: false },
+      records: { inbox: null, notes: null, notesError: false, notesTruncated: false, emails: [delivery("d1", null, true)], emailsError: false, workspace: null, error: false },
       emailRefresh: { refresh: () => undefined, refreshing: false, stalled: false },
       receivingChannels: { email: { available: true }, whatsapp: { available: false } },
       source: { emailDelivery: async (id: string) => ({ ...delivery(id, null, true), text_body: "Adjunto" }) },

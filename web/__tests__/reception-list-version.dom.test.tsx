@@ -29,7 +29,7 @@ async function mount(paged: boolean, listVersion: string | null = "version-1") {
   const readAll = async (view: string) => { assert.equal(view, "all"); reads++; return all; };
   let context: BusinessContextValue = {
     source: { ...fixture, receipts: readAll, receiptPage: paged ? async view => ({ items: await readAll(view), activity: { reading_count: 0, unread_count: 0, presentation: "none", pending_review_count: 1, ready_to_review_count: 1 }, version: answered }) : undefined },
-    records: { workspace: await fixture.workspace(), overview: null, inbox, listVersion, notes: [], notesTruncated: false, emails: [], error: false },
+    records: { workspace: await fixture.workspace(), inbox, listVersion, notes: [], notesTruncated: false, emails: [], error: false },
     spaces: [], chosen: null, chooseBusiness: () => {}, markAccessSeen: async () => {},
     revision: 0, reload: () => {}, refresh: async () => "updated", retrySources: () => {},
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel: { kind: "inbox" }, openPanel: () => {},
