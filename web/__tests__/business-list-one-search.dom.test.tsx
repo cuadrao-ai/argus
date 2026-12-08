@@ -30,7 +30,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 type Screen = "inbox" | "invoicing" | "activity";
 
-async function mount(screen: Screen, list: (parts: { act: typeof import("react").act }) => Promise<ReactNode>, { width, indexProof = false }: { width: number; indexProof?: boolean }) {
+async function mount(screen: Screen, list: (parts: { act: typeof import("react").act }) => Promise<ReactNode>, { width, indexProof = false, search }: { width: number; indexProof?: boolean; search?: (q: string, signal?: AbortSignal) => Promise<string[]> }) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -46,13 +46,13 @@ async function mount(screen: Screen, list: (parts: { act: typeof import("react")
   const notes: BusinessCapture[] = indexProof ? [{ draft_id: "note-id", review_state: "open", revision: 1, text: "cafe en una nota suelta", received_at: "2026-11-26T09:00:00Z" } as BusinessCapture] : [];
   if (indexProof) receipts.push(...matching);
   const requests: string[] = [];
-  const searchListMatches = indexProof ? async (list: string, q: string) => {
+  const searchListMatches = indexProof ? async (list: string, q: string, signal?: AbortSignal) => {
     requests.push(`${list}:${q}`);
-    return { documents: matching.map(row => row.id), email_deliveries: [] };
+    return { documents: search ? await search(q, signal) : matching.map(row => row.id), email_deliveries: [] };
   } : undefined;
   const chosen: GrantedSpace = { space_id: invoiceScope.businessId, grant_id: invoiceScope.grantId!, name: "Negocio sintético", role: "owner", capabilities: ["read", "prepare"], permissions: ["read", "prepare", "approve", "manage", "download", "export"], access_seen: true };
   const context: BusinessContextValue = {
-    userId: invoiceScope.userId, source: { ...source, receiptPage: async () => ({ items: receipts }), searchListMatches },
+    userId: invoiceScope.userId, source: { ...source, mode: search ? "live" : source.mode, receiptPage: async () => ({ items: receipts }), searchListMatches },
     records: { workspace: await source.workspace(), overview: null, inbox: receipts, notes, notesTruncated: false, emails: [], error: false },
     spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => {}, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel: { kind: screen }, openPanel: () => {},
@@ -211,4 +211,46 @@ test("Bandeja uses all the indexed IDs without matching any standalone note", as
   await page.act(async () => { realListSearch.requestListSearch("inbox", ""); });
   await page.settle(() => count() === 8);
   assert.match(page.host.textContent ?? "", /cafe en una nota suelta/);
+});
+
+test("Bandeja waits for the last keystroke, keeps its rows, and ignores superseded answers", async () => {
+  barSearch(true);
+  const pending = new Map<string, { signal?: AbortSignal; finish: (ids: string[]) => void }>();
+  const page = await mount("inbox", bandeja, {
+    width: 1440, indexProof: true,
+    search: (q, signal) => new Promise(finish => pending.set(q, { signal, finish })),
+  });
+  const count = () => page.host.querySelectorAll('[data-testid="reception-row"]').length;
+  const shows = (text: string) => page.host.textContent?.includes(text) ?? false;
+  const type = (query: string) => page.act(async () => { realListSearch.requestListSearch("inbox", query); });
+  await page.settle(() => count() === 8);
+  await type("base");
+  assert.equal(count(), 8, "keep the full list while the first typed query is waiting");
+  await page.settle(() => pending.has("base"));
+  await page.act(async () => pending.get("base")!.finish(["from-index-0"]));
+  await page.settle(() => count() === 1 && shows("Documento de prueba 0"));
+
+  await type("vie");
+  await type("viejo");
+  assert.deepEqual(page.requests, ["bandeja:base"]);
+  assert.equal(count(), 1);
+  await page.settle(() => pending.has("viejo"));
+  assert.deepEqual(page.requests, ["bandeja:base", "bandeja:viejo"]);
+  assert.equal(shows("Documento de prueba 0"), true);
+
+  await type("nuevo");
+  assert.equal(pending.get("viejo")?.signal?.aborted, true);
+  await page.settle(() => pending.has("nuevo"));
+  await page.act(async () => pending.get("nuevo")!.finish(["from-index-1"]));
+  await page.settle(() => count() === 1 && shows("Documento de prueba 1"));
+  await page.act(async () => pending.get("viejo")!.finish(["from-index-2"]));
+  assert.equal(shows("Documento de prueba 1"), true);
+  assert.equal(shows("Documento de prueba 2"), false);
+  await type("different-business");
+  assert.equal(shows("Documento de prueba 1"), true);
+  await page.act(async () => setChosenGrant(invoiceScope.grantId));
+  assert.equal(shows("Documento de prueba 1"), false, "a grant change must not keep the previous Business's search answer");
+  await type("");
+  assert.equal(count(), 8);
+  assert.deepEqual(page.requests, ["bandeja:base", "bandeja:viejo", "bandeja:nuevo"]);
 });
