@@ -30,7 +30,7 @@ async function mount(kind: "filters" | "date" | "toolbar", width = 1440, initial
   function FilterHarness() {
     const [value, setValue] = useState<PreviewFilters>(initialFilters);
     const recordKind = "gasto";
-    return <><Filters options={null} family={family} catalogues={catalogues} value={value} onChange={setValue} /><output data-testid="applied-record-kind">{recordKind}</output><output data-testid="applied-filters">{JSON.stringify(value)}</output></>;
+    return <><Filters controls={null} searchClear={null} options={null} family={family} catalogues={catalogues} value={value} onChange={setValue} /><output data-testid="applied-record-kind">{recordKind}</output><output data-testid="applied-filters">{JSON.stringify(value)}</output></>;
   }
   function ToolbarHarness() {
     const [record, setRecord] = useState<{ query: string; kind: "gasto" | "venta" }>({ query: "", kind: "gasto" });

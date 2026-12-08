@@ -1,5 +1,7 @@
 "use client";
 
+import { ListFilterToolbar } from "../foundation/ListFilterToolbar";
+import { EmptyState } from "../foundation/EmptyState";
 import { ARRIVALS, type KeptArrivals } from "./kept-arrivals";
 import BusinessListTabs from "../foundation/BusinessListTabs";
 import GuideCard from "../foundation/GuideCard";
@@ -284,7 +286,7 @@ function ReceptionWorkspace() {
       <div className={styles.topline} data-surface-block="tabs">
         <BusinessListTabs label={word("views")} idPrefix="reception-tab" controls="reception-list" value={view} onChange={chooseTab} items={VIEWS.map(value => ({ value, label: <>{word(VIEW_WORD[value])}{value !== "all" ? <span className={styles.count} data-testid={`reception-count-${value}`}>{pending || failed ? "-" : counts[value] ?? "-"}</span> : null}</> }))} />
       </div>
-      <div className={styles.toolbar} data-surface-block="toolbar" data-selecting={selected.length > 0}>
+      <ListFilterToolbar controlsClassName={styles.toolbar} selecting={selected.length > 0} chips={searchOnly ? null : <ReceptionFilterChips value={filters} senders={senders} onChange={applyFilters} />}>
         {searchInBar ? null : <ReceptionSearch value={query} onChange={searchQuery} />}
         {searchOnly ? <p className={`${styles.toolbarHelp} text-[#56635e] dark:text-white/70`} data-testid="deleted-list-help">{t("business.document_delete.list_help")}</p> : <>
           <div role="group" aria-label={word("arrival_date")}><RecordsDatePreview period={period} value={period} title={word("arrival_date")} onChange={next => { setSelectedIds([]); setPage(1); setPeriod(next); }} /></div>
@@ -293,8 +295,7 @@ function ReceptionWorkspace() {
         </>}
         {(query && !searchInBar) || (!searchOnly && period.key !== "all") ? <button className={quietButtonClass} onClick={clear}>{word("clear")}</button> : null}
         <div className={styles.tools}>{reviewNext && !searchOnly ? <button type="button" data-testid="business-primary-review" className={`${styles.quietAction} rounded-full`} onClick={() => navigateFrom({ kind: "receipt", receiptId: reviewNext.id, list: "inbox" })}>{t("business.inbox.review_receipts")}</button> : null}{allListos.length && !selected.length ? <button type="button" data-testid="reception-approve-all" className={`${styles.quietAction} rounded-full`} onClick={() => approval.ask(allListos)}><Check size={16} aria-hidden="true" />{word("placeholder.approve_all")}</button> : null}<ReceptionAddMenu key={scope} addInBar={barTools} />{searchOnly ? <span className={styles.settingsSlot} aria-hidden="true" /> : <ReceptionSettings value={preferences} onChange={setPreferences} />}</div>
-      </div>
-      {searchOnly ? null : <ReceptionFilterChips value={filters} senders={senders} onChange={applyFilters} />}
+      </ListFilterToolbar>
       <ReceiptReadingControl pending={waiting} />
       {approval.failed.length ? <ReceptionApprovalFailure failed={approval.failed} attempted={approval.attempted} onRetry={approval.retry} onDismiss={approval.dismiss} /> : null}
       {failed ? <div className={styles.error} role="alert"><p>{onlySourcesFailed ? t(`business.inbox.${sourcesLine}`) : word("error")}{emailUnavailable ? <> {t("auth.business_unavailable.body", { supportEmail })}</> : null}{reference ? <span className="ml-2 inline-flex align-middle"><ReferenceCode reference={reference} /></span> : null}</p>{canRetry ? <button className={quietButtonClass} onClick={retry}>{t("common.retry")}</button> : null}</div> : null}
@@ -306,7 +307,7 @@ function ReceptionWorkspace() {
           {/* The server says what can be deleted. A Listos row offers it only in its review menu. */}
           {shown.map(row => view === "eliminados" ? <ReceptionDeletedRow key={`${row.kind}-${row.id}`} row={row} title={titleOf(row)} openPanel={navigateFrom} /> : <ReceptionArrivalRow key={`${row.kind}-${row.id}`} row={row} rowKey={rowKey(row)} arrived={fresh.has(rowKey(row))} onDelete={(row.kind === "receipt" ? row.receipt.delete_available && row.receipt.bandeja_group?.group !== "listo" : row.kind === "note" && row.note.delete_available && row.note.bandeja_group?.group !== "listo") && chosen?.capabilities.includes("approve") && source.deleteDocument ? () => { setDeleting(row); deletion.ask(); } : undefined} panel={panel} openPanel={navigateFrom} preferences={preferences} selectable={selectable} checkable={selectable && listoItem(row) !== null} checked={selectedIds.includes(rowKey(row))} unseen={unseenIds.has(rowKey(row))} onCheck={() => setSelectedIds(current => current.includes(rowKey(row)) ? current.filter(id => id !== rowKey(row)) : [...current, rowKey(row)])} />)}
         </ul>}
-        {!pending && !failed && !shown.length ? <ReceptionEmptyState {...empty} /> : null}
+        {!pending && !failed && !shown.length ? empty.kind === "filtered" ? <EmptyState {...empty} testId="reception-empty" /> : <ReceptionEmptyState {...empty} /> : null}
       </div>
       {!failed ? <RecordsPaginationControls loading={waiting} shown={placeholdersShown} count={matched.length} page={currentPage} pages={pages} pageSize={pageSize} rangeLabel={t("business.reception_preview.document_range", { from: matched.length ? (currentPage - 1) * pageSize + 1 : 0, to: Math.min(currentPage * pageSize, matched.length), count: matched.length })} label={word("pagination")} pageSizeLabel={word("page_size")} onPageChange={next => { setSelectedIds([]); setPage(next); }} onPageSizeChange={size => { setSelectedIds([]); setPageSize(size); setPage(1); }} /> : null}
       {(view !== "eliminados" && records.notesTruncated) ? <p className={styles.historyNote}>{t("business.inbox.notes_latest")}</p> : null}

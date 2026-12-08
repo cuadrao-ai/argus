@@ -162,16 +162,16 @@ function LegacyTransaccionesPanel() {
   };
   const previewChanged = () => setPreviewRevision((value) => value + 1);
   const recordsEmptyContent = <div className={cardClass}>{!selectionRecords?.length ? (
-    <EmptyState kind="no_results" mark="receipt" illustration="/brand/records-document.webp" compact testId="transacciones-records-empty"
+    <EmptyState kind="first_run" mark="receipt" illustration="/brand/records-document.webp" compact testId="transacciones-records-empty"
       title={t(`${EMPTY_COPY}.${filter.kind}.title`)} body={t(`${EMPTY_COPY}.selection.body`)} />
   ) : !filteredRecords?.length ? (
-    <EmptyState kind="filtered" mark="search" illustration="/brand/records-search.webp" compact title={t(`${EMPTY_COPY}.filters.title`)} body={t(`${EMPTY_COPY}.filters.body`)}
+    <EmptyState kind="filtered" title={t(`${EMPTY_COPY}.filters.title`)} body={t(`${EMPTY_COPY}.filters.body`)}
       action={{
         label: t("business.transactions.layout.clear"),
         run: () => { changePreviewFilters(emptyPreviewFilters(previewFilters.amount.currency)); previewChanged(); },
       }} />
   ) : (
-    <EmptyState kind="no_results" illustration="/brand/records-search.webp" compact title={t(`${EMPTY_COPY}.search.title`)} body={t(`${EMPTY_COPY}.search.body`)}
+    <EmptyState kind="no_results" title={t(`${EMPTY_COPY}.search.title`)} body={t(`${EMPTY_COPY}.search.body`)}
       action={{ label: t(`${EMPTY_COPY}.search.clear`), run: () => setFilter({ ...filter, query: "" }) }} />
   )}</div>;
 
@@ -238,7 +238,7 @@ function LegacyTransaccionesPanel() {
           <div className={cardClass}>
             {bank.segment === "por_igualar"
               ? <EmptyState kind="done" compact testId="transacciones-done" title={t("business.transactions.empty.done_title")} body={counts ? t("business.transactions.empty.done_body", { count: counts.movimientos }) : undefined} />
-              : <EmptyState kind="filtered" compact title={t("business.transactions.empty.segment")} />}
+              : <EmptyState kind="filtered" title={t("business.transactions.empty.segment")} />}
           </div>
         ) : (
           <>
