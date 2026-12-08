@@ -33,7 +33,7 @@ class BusinessDetails(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
-    address: str = Field(default="", max_length=DETAIL_LIMITS["address"])
+    address: str = ""
     province: str = Field(default="", max_length=DETAIL_LIMITS["province"])
     municipality: str = Field(default="", max_length=DETAIL_LIMITS["municipality"])
     email: str = Field(default="", max_length=DETAIL_LIMITS["email"])
@@ -67,6 +67,8 @@ def _refused(code: str) -> PydanticCustomError:
 
 class BusinessDetailsInput(BusinessDetails):
     """Details a person typed. The only owner of the email, website and phone rules."""
+
+    address: str = Field(default="", max_length=DETAIL_LIMITS["address"])
 
     @field_validator("email")
     @classmethod

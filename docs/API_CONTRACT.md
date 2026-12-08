@@ -9604,12 +9604,13 @@ person starts their space, every route below except POST `/space` answers 404
   without reapplying an older draft. Reusing a key with a changed command conflicts.
   Keys are scoped by actor and operation; save/upload commands include the Business
   ID in their compared payload, so a key cannot silently be reused for another Business.
-- `details` contains optional Business-provided strings `address` (200), `province`
+- `details` contains optional Business-provided strings `address` (100), `province`
   (80), `municipality` (80), `email` (254), `phone` (40), `website` (2048), and
   `description` (280). Limits apply after trimming/normalization. PATCH merges only
   supplied detail keys, preserving independent contact/presence saves. A supplied
   null or empty string clears that detail; `details: null` clears all seven.
   Empty values read as `""`. Address does not require province/municipality.
+  The address limit applies to writes; longer saved addresses remain readable.
   Optional email must have a basic email shape. Websites without a scheme gain
   `https://`; only HTTP(S), a dotted hostname, no whitespace and no userinfo are
   accepted. A phone is a Dominican Republic or United States number: ten
