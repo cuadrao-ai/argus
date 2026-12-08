@@ -83,3 +83,21 @@ test("a failed Registros search drops the old rows and keeps the existing retry"
   await page.settle(() => document.querySelector('[data-testid="records-count"]')?.textContent?.includes("1 de 1") ?? false);
   assert.match(document.querySelector('[data-testid="transacciones-records"]')?.textContent ?? "", /José Peña/);
 });
+
+test("Registros keeps the existing empty-search message until the next answer lands", async () => {
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const initial = reportRequestSchema.parse({ schema_version: 2, filters: { record_families: ["sale"] } });
+  const page = await mount({ initial, queryAnswer: async (request, answer) => {
+    if (request.filters.q === "pena") await gate;
+    return answer;
+  } });
+  const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const emptyTitle = () => document.querySelector('[data-empty-kind="no_results"] h3')?.textContent;
+  try {
+    await page.type(search, "comercio inexistente");
+    await page.settle(() => emptyTitle() === "No hay resultados para esta búsqueda");
+    await page.type(search, "pena");
+    assert.equal(emptyTitle(), "No hay resultados para esta búsqueda");
+  } finally { await act(async () => release()); }
+});

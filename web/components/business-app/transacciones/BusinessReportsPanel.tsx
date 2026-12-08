@@ -371,7 +371,8 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     void check();
     return () => abort.abort();
   }, [probeAnswer, probeQuery, controller, userId, businessId, grantId, filtersActive, searchActive]);
-  const probeResult = emptyProbe && "answer" in emptyProbe && emptyProbe.answer === probeAnswer ? emptyProbe.result : undefined;
+  const probeResult = emptyProbe && "answer" in emptyProbe
+    && (emptyProbe.answer === probeAnswer || (emptyProbe.answer === retained && typeof emptyProbe.result === "string")) ? emptyProbe.result : undefined;
   const probeAccessFailure = emptyProbe && "request" in emptyProbe && emptyProbe.request === state.request ? emptyProbe.accessFailure : undefined;
   const probePending = Boolean(probeAnswer && !probeResult);
   const probeFailure = typeof probeResult === "object" ? probeResult : undefined;
