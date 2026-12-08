@@ -9020,7 +9020,7 @@ no field for it. The web always shows its entry.
 `GET /business/activity?limit=25|50|100&cursor=<opaque>` lists who changed what
 and when in the working Business (the chosen `X-Business-Grant`'s Business, else
 the caller's own), newest first. It is read-only and additive: no existing route
-changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|null}`;
+changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|null, areas: [...], action_groups: [...]}`;
 `limit` defaults to 25 and accepts only 25, 50 and 100 (any other value is 422
 `validation_error`). Each item is
 `{id, occurred_at, actor, action, object, area, group, restricted, role, personal, include, decision}`.
@@ -9145,7 +9145,11 @@ with at least one row the reader may see under the `from`, `to`, `area` and
 `action_group` filters (the `actor` filter does not narrow it), as
 `{id, display_name, email, shown_as, kind, membership}` sorted by name, else
 email, each named live for the reader. An actor whose only rows are manager-only never appears in a
-member's `actors`.
+member's `actors`. `areas` and `action_groups` are the catalog values
+available to the reader on every page, independent of the selected filters
+and cursor. They omit manager-only values for readers who cannot manage,
+and omit invoicing values whenever Facturación is unavailable. A catalog value
+with no actions available to the reader is not listed.
 
 Only rows whose outcome is `applied` list; refused, failed, stale, replayed and
 in-flight rows do not. Ledger marks of a read or a look-up (`access_seen`,

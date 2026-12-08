@@ -15200,10 +15200,37 @@ components:
               $ref: '#/components/schemas/ActivityFacetActor'
             type: array
           - type: 'null'
+        areas:
+          description: Activity areas available to this reader, independent of the selected filters.
+          items:
+            enum:
+            - documents
+            - records
+            - invoicing
+            - business
+            type: string
+          type: array
+        action_groups:
+          description: Activity action groups available to this reader, independent of the selected filters.
+          items:
+            enum:
+            - uploads
+            - reading
+            - reviews
+            - approvals
+            - edits
+            - files
+            - invoices
+            - access
+            - settings
+            type: string
+          type: array
       additionalProperties: false
       type: object
       required:
       - items
+      - areas
+      - action_groups
     ActivityPageResponse:
       properties:
         items:

@@ -204,6 +204,25 @@ def visibility(*, manager: bool, filters: ActivityFilters) -> Visibility:
     return Visibility(only=tuple(sorted(chosen)), hidden=())
 
 
+def filter_facets(
+    *, manager: bool, invoicing: bool
+) -> tuple[tuple[Area, ...], tuple[ActionGroup, ...]]:
+    """Filter values this reader can use, independent of their current query."""
+    allowed = visibility(manager=manager, filters=ActivityFilters())
+    names = ACTIONS if allowed.only is None else allowed.only
+    specs = [
+        ACTIONS[name]
+        for name in names
+        if name not in allowed.hidden and (invoicing or ACTIONS[name].area != "invoicing")
+    ]
+    areas = {spec.area for spec in specs}
+    groups = {spec.group for spec in specs}
+    return (
+        tuple(area for area in get_args(Area) if area in areas),
+        tuple(group for group in get_args(ActionGroup) if group in groups),
+    )
+
+
 def project(row: EventRow) -> ActivityItem:
     name = row["action"]
     spec = ACTIONS.get(name) if isinstance(name, str) else None

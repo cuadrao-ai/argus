@@ -164,6 +164,8 @@ class ActivityPage(Contract):
     next_cursor: str | None = None
     #: Every actor with a row the reader may see; the first page only.
     actors: tuple[ActivityFacetActor, ...] | None = None
+    areas: tuple[Area, ...]
+    action_groups: tuple[ActionGroup, ...]
 
 
 class ActivityFilters(Contract):
