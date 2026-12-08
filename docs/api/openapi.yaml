@@ -17328,7 +17328,7 @@ components:
       properties:
         address:
           type: string
-          maxLength: 200
+          maxLength: 100
           default: ''
         province:
           type: string
@@ -17361,7 +17361,7 @@ components:
       properties:
         address:
           type: string
-          maxLength: 200
+          maxLength: 100
           default: ''
         province:
           type: string

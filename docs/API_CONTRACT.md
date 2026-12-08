@@ -9242,8 +9242,9 @@ The legacy case-based endpoint remains compatible. Operation responses add nulla
 The first issuing envelope requires DOP, explicit goods/services, taxable/exempt,
 18/16/0 percent tax, tax excluded from line price, cash/credit and income type.
 USD/EUR and tax-included drafts remain saved with explicit preparation errors.
-Preparation enforces item description 80, customer name 150/address 100 and payment
-term 15 characters. Notes and instructions join with two newlines into the official
+Preparation enforces item description 80, customer name 150 and payment term 15
+characters. Sender and customer addresses use the same limit as Business profile
+details. Notes and instructions join with two newlines into the official
 PDF note, at most 250 combined; the original fields remain separate in the immutable
 snapshot. That PDF note is not an XML fiscal field. No truncation or prose inference
 occurs. Line discounts include their matching amount subdiscount. A discrepancy
@@ -9604,7 +9605,7 @@ person starts their space, every route below except POST `/space` answers 404
   without reapplying an older draft. Reusing a key with a changed command conflicts.
   Keys are scoped by actor and operation; save/upload commands include the Business
   ID in their compared payload, so a key cannot silently be reused for another Business.
-- `details` contains optional Business-provided strings `address` (200), `province`
+- `details` contains optional Business-provided strings `address` (100), `province`
   (80), `municipality` (80), `email` (254), `phone` (40), `website` (2048), and
   `description` (280). Limits apply after trimming/normalization. PATCH merges only
   supplied detail keys, preserving independent contact/presence saves. A supplied
