@@ -11,7 +11,7 @@ import { resolveLanguage } from "@/lib/language-features";
 import { Check, CalendarBlank, Lock } from "@phosphor-icons/react";
 import { Avatar } from "@/components/ui/Avatar";
 import { CuadraoMark } from "@/components/CuadraoMark";
-import { invoicingShown, useBusiness } from "../BusinessWorkspace";
+import { useBusiness } from "../BusinessWorkspace";
 import { formatRelativeDay, formatShortDay } from "../business-format";
 import { EmptyState } from "../foundation/EmptyState";
 import GuideCard from "../foundation/GuideCard";
@@ -116,7 +116,7 @@ export default function ActivityDraft() {
 
 function ActivityHistoryScreen() {
   const { t, i18n } = useTranslation();
-  const { openPanel, source, chosen, invoicing, userId } = useBusiness();
+  const { openPanel, source, chosen, userId } = useBusiness();
   const live = source.mode === "live";
   const lang = (i18n.resolvedLanguage ?? resolveLanguage({})) === "en" ? "en" : "es";
   const locale = lang === "en" ? "en-US" : "es-419";
@@ -149,8 +149,8 @@ function ActivityHistoryScreen() {
   const [{ filters, revision }, setSelection] = useState({ filters: EMPTY_ACTIVITY_FILTERS, revision: 0 });
   const [shown, setShown] = useState(PAGE);
   const applyFilters = (next: ActivityFilterValue) => {
+    if (!live) return;
     setSelection((previous) => JSON.stringify(previous.filters) === JSON.stringify(next) ? previous : { filters: next, revision: previous.revision + 1 });
-    setShown(PAGE);
   };
   const { date, people, areas, actions: groups } = filters;
   const active = date !== "all" || people.length > 0 || areas.length > 0 || groups.length > 0;
@@ -177,17 +177,7 @@ function ActivityHistoryScreen() {
   const all = useMemo<DraftItem[]>(() => live ? liveItems : mode === "empty" ? [] : mode === "contract" ? toContract(fixtureItems()) : fixtureItems(), [live, liveItems, mode]);
 
   const today = localDay(new Date().toISOString());
-  const filtered = live ? all : all.filter((item) => {
-    if (date !== "all") {
-      const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - DATE_DAYS[date]);
-      if (new Date(item.occurred_at) < since) return false;
-    }
-    if (people.length && !people.includes(activityActorName(t, item.actor))) return false;
-    if (areas.length && (!item.area || !areas.includes(item.area))) return false;
-    if (groups.length && (!item.group || !groups.includes(item.group))) return false;
-    return true;
-  });
-  const page = live ? filtered : filtered.slice(0, shown);
+  const page = live ? all : all.slice(0, shown);
   const days = page.reduce<{ day: string; items: DraftItem[] }[]>((acc, item) => {
     const day = localDay(item.occurred_at);
     const last = acc[acc.length - 1];
@@ -208,17 +198,17 @@ function ActivityHistoryScreen() {
   };
 
   const filterOptions = {
-    people: live ? feed.actors.map((actor) => ({ value: actor.id, label: activityActorName(t, actor) })) : [...new Set(all.map((item) => activityActorName(t, item.actor)))].map((name) => ({ value: name, label: name })),
-    areas: live ? feed.areas.map(value => ({ value, label: c.areas[value] })) : Object.entries(c.areas).filter(([value]) => value !== "invoicing" || invoicingShown(invoicing)).map(([value, label]) => ({ value, label })),
-    actions: live ? feed.actionGroups.map(value => ({ value, label: c.groups[value] })) : Object.entries(c.groups).filter(([value]) => all.some((item) => item.group === value)).map(([value, label]) => ({ value, label })),
+    people: feed.actors.map((actor) => ({ value: actor.id, label: activityActorName(t, actor) })),
+    areas: feed.areas.map(value => ({ value, label: c.areas[value] })),
+    actions: feed.actionGroups.map(value => ({ value, label: c.groups[value] })),
   };
-  const chipOptions = live ? {
+  const chipOptions = {
     ...filterOptions,
     people: [...filterOptions.people, ...people.flatMap(value => {
       const actor = feed.knownActors?.get(value);
       return actor ? [{ value, label: activityActorName(t, actor) }] : [];
     })],
-  } : filterOptions;
+  };
   const filterWords: ActivityFilterWords = {
     date: c.filters.date, people: c.filters.person, areas: c.filters.area, actions: c.filters.action,
     clear: c.filters.clear, remove: (label) => `${c.filters.remove} ${label}`,
@@ -279,7 +269,7 @@ function ActivityHistoryScreen() {
     body = <ActivityHistory columns={columns} withRecord={!live} pending={{ shown: placeholdersShown }} />;
   } else if (all.length === 0 && !active && !feed.next) {
     body = <div className="rounded-surface border border-black/[0.06] bg-white dark:border-white/[0.06] dark:bg-[#1f2225]"><EmptyState kind="first_run" mark="calendar" title={c.firstRunTitle} body={c.firstRunBody} /></div>;
-  } else if (filtered.length === 0 && !feed.next) {
+  } else if (all.length === 0 && !feed.next) {
     body = <div className="rounded-surface border border-black/[0.06] bg-white dark:border-white/[0.06] dark:bg-[#1f2225]"><EmptyState kind="filtered" title={c.filteredTitle} body={c.filteredBody} action={{ label: c.filters.clear, run: clear }} /></div>;
   } else {
     body = <>
@@ -318,7 +308,7 @@ function ActivityHistoryScreen() {
         {feed.more === "error" ? <p role="alert" className="text-[14px] text-[#9e2f39] dark:text-[#ec9aa0]">{c.loadMoreFailed}</p> : null}
         {feed.more === "error" && feed.moreReference ? <ReferenceCode reference={feed.moreReference} /> : null}
         {feed.more === "error" ? <button type="button" onClick={feed.loadMore} className={secondaryButtonClass}>{c.retry}</button> : <div ref={sentinel} className="h-px w-full" aria-hidden="true" />}
-      </div> : null) : filtered.length > shown ? <div className="mt-4 flex justify-center"><button type="button" onClick={() => setShown((n) => n + PAGE)} className={secondaryButtonClass}>{c.loadMore}</button></div> : null}
+      </div> : null) : all.length > shown ? <div className="mt-4 flex justify-center"><button type="button" onClick={() => setShown((n) => n + PAGE)} className={secondaryButtonClass}>{c.loadMore}</button></div> : null}
     </>;
   }
 

@@ -107,25 +107,21 @@ test("every server area and action group facet has a localized picker label", as
   }
 });
 
-test("Actividad filters every feed action by its supplied area and group", async () => {
+test("sample date controls do not filter rows or request an activity page", async () => {
   const page = await mount("fixture");
-  const filters = [
-    ...groups.map(group => ({ tab: words.filters.action, label: words.groups[group], items: items.filter(item => item.group === group) })),
-    ...areas.map(area => ({ tab: words.filters.area, label: words.areas[area], items: items.filter(item => item.area === area) })),
-  ];
-  for (const filter of filters) {
-    await page.click("button", spanish.business.transactions.layout.filters.title);
-    await page.click('[role="tab"]', filter.tab);
-    await page.click("label", filter.label);
-    await page.click("button", spanish.business.transactions.layout.filters.apply);
-    while ([...document.querySelectorAll("button")].some(node => node.textContent === copy.load_more)) {
-      await page.click("button", copy.load_more);
-    }
-    const rows = page.rows();
-    assert.equal(rows.length, filter.items.length, filter.label);
-    filter.items.forEach((item, i) => assert.ok(rows[i].textContent.includes(item.actor.display_name), item.action));
-    await page.click('[data-testid="activity-filter-chips"] button', words.filters.clear);
+  const before = page.rows().map(row => row.textContent);
+  assert.ok(before.length > 0);
+  await page.click(`button[aria-label="${spanish.business.review.date}: ${copy.filters.all}"]`, copy.filters.all);
+  await page.click("button", spanish.business.history.today);
+  assert.equal(document.querySelector(`button[aria-label="${spanish.business.review.date}: ${copy.filters.all}"]`)?.textContent, copy.filters.all);
+  assert.deepEqual(page.rows().map(row => row.textContent), before);
+  await page.click("button", spanish.business.transactions.layout.filters.title);
+  for (const label of [copy.filters.person, words.filters.area, words.filters.action]) {
+    await page.click('[role="tab"]', label);
+    const options = [...document.querySelectorAll<HTMLInputElement>('[role="tabpanel"] input[type="checkbox"]')];
+    assert.deepEqual(options.map(option => option.disabled), [true]);
   }
+  assert.equal(activityReads, 0);
 });
 
 test("Actividad downloads signed photos as inline images and refreshes after a person save", async () => {
