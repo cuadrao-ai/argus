@@ -48,7 +48,7 @@ try {
         const path = url.pathname.split("/business/")[1];
         const refuse = (status = 404, code = "business_unavailable") => route.fulfill({ status, json: { code, request_id: "4ea79978-ce17-4853-b232-b2a72f4c9ce7" } });
         if (state === "account-refused" && path === "spaces") return refuse(403);
-        if (state === "inicio-business-refused" && path === "overview") return refuse();
+        if (state === "inicio-business-refused" && path === "workspace") return refuse();
         if (state === "inicio-month-refused" && path === "month-close") return refuse();
         if (state === "inicio-month-500" && path === "month-close") { calls.month += 1; if (monthDown) return refuse(500, "internal_error"); }
         if (path === "open-items") { calls.openItems += 1; return refuse(); }
