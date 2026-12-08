@@ -591,11 +591,10 @@ def _listings(service, context, name: str) -> dict:
     from argus.api.business_drafts import (
         overview_with_drafts,
         receipt_summaries,
-        search_with_drafts,
         updates_with_drafts,
     )
     from argus.api.business_receipt_activity import counts
-    from argus.domain.business.search import parse
+    from argus.api.business_search_groups import search_groups
 
     from tests.test_business_receipt_views_postgres import _web
 
@@ -610,7 +609,10 @@ def _listings(service, context, name: str) -> dict:
             if view["filename"] == name
         ],
         "search": [
-            hit["id"] for hit in search_with_drafts(web, parse(name))["receipts"]
+            row["id"]
+            for group in search_groups(web, name)["groups"]
+            if group["kind"] == "documents"
+            for row in group["rows"]
         ],
         "updates": updates_with_drafts(web),
         "counts": counts(web, views),

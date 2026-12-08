@@ -233,14 +233,6 @@ def test_a_grouped_email_original_is_context_not_a_second_receipt(
     assert source.content == documents_service().store.source(
         user_id=alice.scope().person_id, connection_id=original_id
     )
-    # The original is the email, never a receipt hit; its delivery is the hit while receiving is on.
-    assert alice.get("/search", q="forwarded", limit="5").json()["receipts"] == []
-    assert alice.get("/search", q="Factura 0041", limit="5").json()["email_deliveries"] == []
-    monkeypatch.setattr(runtime_module, "webhook_enabled", lambda: True)
-    found = alice.get("/search", q="Factura 0041", limit="5").json()
-    assert [item["id"] for item in found["email_deliveries"]] == [delivery.id]
-    assert found["receipts"] == []
-    monkeypatch.setattr(runtime_module, "webhook_enabled", lambda: False)
     # The attachment is the receipt; the owner opts in to its reading.
     assert alice.reading(True).status_code == 200
     prepared = alice.post(

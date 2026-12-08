@@ -60,23 +60,11 @@ class Cursor:
     filters: str
 
 
-def _key(expression: str) -> str:
-    return f"left(encode(sha256(convert_to({expression}, 'UTF8')), 'hex'), 32)"
-
-
-#: An opaque id per row, from columns a member's departure never rewrites. The
-#: idempotency key itself stays in the ledger.
-_ROW_ID = _key(
-    "space_id::text || ':' || idempotency_key || ':' || extract(epoch from created_at)::text"
-)
-#: An opaque id per person and Business; the extractor is one actor per Business.
-_ACTOR_KEY = (
-    "case when e.actor_kind = 'extractor' then "
-    + _key("e.space_id::text || ':extractor'")
-    + " else "
-    + _key("e.space_id::text || ':actor:' || e.actor_id::text")
-    + " end"
-)
+#: The stable event ID is a separate fact from the actor key. Its seed is
+#: source-specific; keep the raw idempotency key in the ledger.
+_EVENT_ID = "left(encode(sha256(convert_to(event.id_seed, 'UTF8')), 'hex'), 32)"
+#: The database function also supplies the expression index's actor key.
+_ACTOR_KEY = "public.business_activity_actor_key(e.space_id, e.actor_kind, e.actor_id)"
 _LIVE_GRANT = (
     "select 1 from public.business_client_grants g"
     " where g.space_id = e.space_id and g.grantee_id = e.actor_id"
@@ -87,63 +75,99 @@ _ANY_GRANT = (
     "select 1 from public.business_client_grants g"
     " where g.space_id = e.space_id and g.grantee_id = e.actor_id"
 )
-_EVENTS = f"""
-    with events as (
-        select {_ROW_ID} as id, space_id, created_at, actor_id,
-               actor->>'actor_kind' as actor_kind,
-               command->>'action' as action, command, outcome
-        from public.business_action_receipts
-        where space_id = %(space_id)s
-          and outcome->>'outcome' = 'applied'
-        union all
-        select {_key("space_id::text || ':transfer:' || id::text")}, space_id,
-               resolved_at, target_id, 'member',
-               'ownership_transferred', '{{}}'::jsonb, null::jsonb
-        from public.business_ownership_transfers
-        where space_id = %(space_id)s and status = 'accepted'
-        union all
-        select {_key("space_id::text || ':reading:' || id::text")}, space_id,
-               consented_at, owner_id, 'member',
-               'receipt_reading_enabled', '{{}}'::jsonb, null::jsonb
-        from public.business_receipt_reading_consents
-        where space_id = %(space_id)s
-        union all
-        select {_key("space_id::text || ':purge:' || id::text")}, space_id,
-               purged_at, null::uuid, 'extractor',
-               'expire_document', '{{}}'::jsonb, null::jsonb
-        from argus_private.business_document_purges
-        where space_id = %(space_id)s and reason = 'expiry'
-    ), visible as (
-        select e.id, e.created_at, e.actor_id, e.actor_kind,
-               e.action, e.command, e.outcome, {_ACTOR_KEY} as actor_key,
-               case when e.actor_kind = 'extractor' then null
-                    when exists ({_LIVE_GRANT}) then 'current'
-                    when exists ({_ANY_GRANT}) then 'former'
-               end as membership
-        from events e
-        where (%(only)s::text[] is null or e.action = any(%(only)s::text[]))
-          and coalesce(e.action, '') <> all(%(hidden)s::text[])
-          and (%(since)s::timestamptz is null or e.created_at >= %(since)s::timestamptz)
-          and (%(until)s::timestamptz is null or e.created_at < %(until)s::timestamptz)
-    )
+_EVENT_SOURCES = (
+    """
+    select space_id::text || ':' || idempotency_key || ':'
+           || extract(epoch from created_at)::text as id_seed, space_id, created_at, actor_id,
+           actor->>'actor_kind' as actor_kind, command->>'action' as action, command, outcome
+    from public.business_action_receipts
+    where space_id = %(space_id)s and outcome->>'outcome' = 'applied'
+    """,
+    """
+    select space_id::text || ':transfer:' || id::text as id_seed, space_id,
+           resolved_at as created_at, target_id as actor_id, 'member'::text as actor_kind,
+           'ownership_transferred'::text as action, '{}'::jsonb as command, null::jsonb as outcome
+    from public.business_ownership_transfers
+    where space_id = %(space_id)s and status = 'accepted'
+    """,
+    """
+    select space_id::text || ':reading:' || id::text as id_seed, space_id,
+           consented_at as created_at, owner_id as actor_id, 'member'::text as actor_kind,
+           'receipt_reading_enabled'::text as action, '{}'::jsonb as command, null::jsonb as outcome
+    from public.business_receipt_reading_consents
+    where space_id = %(space_id)s
+    """,
+    """
+    select space_id::text || ':purge:' || id::text as id_seed, space_id,
+           purged_at as created_at, null::uuid as actor_id, 'extractor'::text as actor_kind,
+           'expire_document'::text as action, '{}'::jsonb as command, null::jsonb as outcome
+    from argus_private.business_document_purges
+    where space_id = %(space_id)s and reason = 'expiry'
+    """,
+)
+_VISIBLE = """
+    (%(only)s::text[] is null or e.action = any(%(only)s::text[]))
+    and coalesce(e.action, '') <> all(%(hidden)s::text[])
+    and (%(since)s::timestamptz is null or e.created_at >= %(since)s::timestamptz)
+    and (%(until)s::timestamptz is null or e.created_at < %(until)s::timestamptz)
 """
-_PAGE = f"""
-    {_EVENTS}
-    select id, created_at, actor_id, actor_key, actor_kind,
-           membership, action, command, outcome
-    from visible
-    where (%(actors)s::text[] is null or actor_key = any(%(actors)s::text[]))
-      and (%(before_at)s::timestamptz is null
-           or (created_at, id) < (%(before_at)s::timestamptz, %(before_id)s::text))
-    order by created_at desc, id desc
+_PAGE_BOUND = f"""
+    and (%(actors)s::text[] is null or ({_ACTOR_KEY}) = any(%(actors)s::text[]))
+    and (%(before_at)s::timestamptz is null or (
+        e.created_at <= %(before_at)s::timestamptz
+        and (e.created_at, e.id) < (%(before_at)s::timestamptz, %(before_id)s::text)
+    ))
+    order by e.created_at desc, e.id desc
     limit %(limit)s
 """
+
+
+def _events(*, page: bool) -> str:
+    # No source can supply more than one page of the merged result. Bound
+    # each source so Postgres can use its ordered timestamp index before
+    # merging. Facets still see every visible source row.
+    return " union all ".join(
+        f"(select e.* from (select {_EVENT_ID} as id, event.space_id, event.created_at, "
+        f"event.actor_id, event.actor_kind, event.action, event.command, event.outcome "
+        f"from ({source}) event) e where "
+        + _VISIBLE
+        + (_PAGE_BOUND if page else "")
+        + ")"
+        for source in _EVENT_SOURCES
+    )
+
+
+# Membership decorates the returned rows, never filters them. Keep its grant
+# lookups after LIMIT (page) or DISTINCT ON (facets), not in the visible scan.
+_MEMBERSHIP = f"""
+    case when e.actor_kind = 'extractor' then null
+         when exists ({_LIVE_GRANT}) then 'current'
+         when exists ({_ANY_GRANT}) then 'former'
+    end as membership
+"""
+_PAGE = f"""
+    with page as (
+        {_events(page=True)}
+        order by created_at desc, id desc
+        limit %(limit)s
+    )
+    select id, created_at, actor_id, {_ACTOR_KEY} as actor_key, actor_kind, {_MEMBERSHIP},
+           action, command, outcome
+    from page e
+    order by created_at desc, id desc
+"""
+# All extractor events represent one actor, even if a receipt stores a person
+# id. Deduplicate UUIDs before hashing them, keeping the same newest-row rule.
+_FACET_ACTOR = "case when actor_kind = 'extractor' then null else actor_id end"
 _FACETS = f"""
-    {_EVENTS}
-    select distinct on (actor_key)
-           actor_id, actor_key, actor_kind, membership
-    from visible
-    order by actor_key, created_at desc, id desc
+    with facets as (
+        select distinct on ({_FACET_ACTOR})
+               space_id, actor_id, actor_kind
+        from ({_events(page=False)}) visible
+        order by {_FACET_ACTOR}, created_at desc, id desc
+    )
+    select actor_id, {_ACTOR_KEY} as actor_key, actor_kind, {_MEMBERSHIP}
+    from facets e
 """
 _DRAFT_LABELS = """
     select id, resolution->'business'->'facts'->'counterparty' as counterparty

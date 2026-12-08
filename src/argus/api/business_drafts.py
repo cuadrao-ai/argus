@@ -65,7 +65,6 @@ from argus.domain.business.record_origin import (
 )
 from argus.domain.business.roles import Permission, legacy_capabilities, legacy_role
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
-from argus.domain.business.search import SearchQuery
 from argus.domain.business.service import BusinessService
 from argus.domain.business.transactions import (
     GrantImportStore,
@@ -927,24 +926,6 @@ def expense_detail(context: BusinessContext, expense_id: str) -> dict:
         "dgii_606": row.dgii_606.model_dump(mode="json") if row and row.dgii_606 else None,
         **DetailReadiness.from_codes(row.missing if row else ()).model_dump(mode="json"),
     }
-
-
-def search_with_drafts(
-    context: BusinessContext,
-    query: SearchQuery,
-    numbers: dict[str, tuple[str, ...]] | None = None,
-) -> dict:
-    """Every match, unpaged: receipts overlaid and email-flagged as the Bandeja
-    lists them, expenses and ventas linked to their receipts, accounts as found."""
-
-
-    receipts = context.service.receipts(context.scope)
-    views = {
-        item["id"]: item for item in _receipt_views(context, receipts)
-    }
-    return context.service.search(
-        context.scope, query, views, numbers, with_records=partial(_with_records, context)
-    )
 
 
 def updates_with_drafts(context: BusinessContext) -> list[dict]:

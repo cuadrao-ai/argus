@@ -100,7 +100,7 @@ def test_every_list_names_a_sales_client(web) -> None:  # noqa: ANN001
         for item in _get(web, "/business/receipts", view="all")["items"]
         if item["id"] == receipt["id"]
     ]
-    [hit] = _get(web, "/business/search", q=client, limit=5)["receipts"]
+    [hit] = _get(web, "/business/search", q=client)["groups"][0]["rows"]
     [update] = [
         item
         for item in _get(web, "/business/updates")["items"]
@@ -126,7 +126,7 @@ def test_every_list_names_a_sales_client(web) -> None:  # noqa: ANN001
     assert reviewed.json()["approval_available"] is True, reviewed.json()["blockers"]
     documents._approve(web, draft, "record_income")
     [saved] = _get(web, "/business/expenses", **{"from": day, "to": day, "kind": "income"})["items"]
-    found = _get(web, "/business/search", q=client, limit=5)
+    found = _get(web, "/business/search", q=client)
     [report] = web.client.post(
         f"{API}/business/reports/query", json={}, headers=web.alice.headers
     ).json()["items"]
@@ -135,7 +135,13 @@ def test_every_list_names_a_sales_client(web) -> None:  # noqa: ANN001
         "Registros counterparty": report["counterparty"],
         "saved list": saved["merchant"],
         "saved search": next(
-            (item["merchant"] for item in found["ventas"] if item["id"] == saved["id"]),
+            (
+                row["title"]
+                for group in found["groups"]
+                if group["kind"] == "ventas"
+                for row in group["rows"]
+                if row["id"] == saved["id"]
+            ),
             None,
         ),
     }

@@ -73,12 +73,19 @@ def _pending(web, person: scope.Person, grant: str | None) -> int:  # noqa: ANN0
     return activity.json()["pending_review_count"]
 
 
+def _search_group(response, kind: str) -> dict:  # noqa: ANN001
+    return next(
+        (group for group in response.json()["groups"] if group["kind"] == kind),
+        {"rows": [], "total": 0},
+    )
+
+
 def _seen(web, person: scope.Person, grant: str | None) -> dict[str, set[str]]:  # noqa: ANN001
     """The delivery ids each read gives this person."""
 
     listed = _read(web, person, grant, "/business/email/deliveries")
     inbox = _read(web, person, grant, "/business/email/inbox")
-    found = _read(web, person, grant, "/business/search", q="example.test", limit=20)
+    found = _read(web, person, grant, "/business/search", q="example.test")
     for answer in (listed, inbox, found):
         assert answer.status_code == 200, answer.text
     return {
@@ -86,7 +93,7 @@ def _seen(web, person: scope.Person, grant: str | None) -> dict[str, set[str]]: 
         "inbox": {
             item["id"] for group in inbox.json()["groups"] for item in group["items"]
         },
-        "search": {item["id"] for item in found.json()["email_deliveries"]},
+        "search": {item["id"] for item in _search_group(found, "email_deliveries")["rows"]},
     }
 
 
@@ -191,10 +198,13 @@ def test_a_long_history_costs_a_non_manager_only_their_own_mail(
     assert loaded == own[:200]
 
     loaded.clear()
-    found = _read(web, web.dave, web.grant_d, "/business/search", q="example.test", limit=20)
+    found = _read(web, web.dave, web.grant_d, "/business/search", q="example.test")
     assert found.status_code == 200, found.text
-    assert {item["id"] for item in found.json()["email_deliveries"]} <= set(own[:200])
-    assert loaded == own[:200]
+    group = _search_group(found, "email_deliveries")
+    assert group["total"] == len(own)
+    assert len(group["rows"]) == 5
+    assert {item["id"] for item in group["rows"]} <= set(own)
+    assert loaded == []
 
     loaded.clear()
     other = next(item for item in long_history["all"] if item not in own)
@@ -229,9 +239,9 @@ def test_only_a_manager_reads_the_senders_list(
     assert SUPPLIER in {item["value"] for item in owner.json()["items"]}
     listed = _read(web, web.dave, web.grant_d, "/business/email/senders")
     assert _code(listed) == ((200, None) if manages else DENIED)
-    found = _read(web, web.dave, web.grant_d, "/business/search", q="proveedor", limit=20)
+    found = _read(web, web.dave, web.grant_d, "/business/search", q="proveedor")
     assert found.status_code == 200, found.text
-    senders = {item["value"] for item in found.json()["email_senders"]}
+    senders = {item["title"] for item in _search_group(found, "email_senders")["rows"]}
     assert senders == ({SUPPLIER} if manages else set())
 
 

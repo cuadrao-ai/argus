@@ -414,43 +414,6 @@ def test_statements_stay_the_same_as_the_matches_grow(web) -> None:  # noqa: ANN
     assert at_many == at_few, (at_few, at_many)
 
 
-def test_the_web_s_lists_answer_as_before(web) -> None:  # noqa: ANN001, F811
-    """The web asks with ``limit`` and pages with ``kind`` and ``cursor``
-    until it moves to groups; those asks still answer with the lists."""
-
-    for _ in range(2):
-        _upload(web, SUPPLIER_RNC)
-    lists = web.client.get(
-        f"{API}/business/search",
-        params={"q": "documento", "limit": 1},
-        headers=web.alice.headers,
-    )
-    assert lists.status_code == 200, lists.text
-    body = lists.json()
-    assert set(body) == {
-        "expenses",
-        "ventas",
-        "receipts",
-        "accounts",
-        "email_deliveries",
-        "email_senders",
-        "next_cursors",
-    }
-    assert len(body["receipts"]) == 1 and body["next_cursors"]["receipts"]
-    more = web.client.get(
-        f"{API}/business/search",
-        params={
-            "q": "documento",
-            "limit": 1,
-            "kind": "receipts",
-            "cursor": body["next_cursors"]["receipts"],
-        },
-        headers=web.alice.headers,
-    )
-    assert more.status_code == 200, more.text
-    assert len(more.json()["receipts"]) == 1
-
-
 def test_rows_read_stay_the_same_as_the_business_grows(web) -> None:  # noqa: ANN001, F811
     _own_rnc(web)
     _note(web, _upload(web, SUPPLIER_RNC)["draft_id"], "zanahoria del mercado")
