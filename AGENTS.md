@@ -32,6 +32,7 @@ that DESIGN.md § Bandeja, and how Bandeja is built lives in `docs/ARCHITECTURE.
 the dossier is built lives in `docs/ARCHITECTURE.md` § The record dossier.
 Negocio behavior lives in that DESIGN.md § Negocio, and how it is built lives in
 `docs/ARCHITECTURE.md` § Negocio.
+Search behavior lives in that DESIGN.md § Top bar, canvas and search, and how Search is built lives in `docs/ARCHITECTURE.md` § Search Architecture.
 WhatsApp is document intake only, with no agent. Its behavior lives in `docs/specs/lanes/cuadrao-whatsapp-intake.md`.
 Marketing design lives in `.agent/designs/cuadrao-business/DESIGN.md`.
 The execution history is in
