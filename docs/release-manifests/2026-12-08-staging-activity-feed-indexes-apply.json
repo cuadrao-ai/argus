@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-08-activity-feed-indexes",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "d3dcef62b62cae233eade5c0a9b1046c20df974b",
+  "versions_sha256": "108167a033093c2f780a6360ebd920874f67163c8ebdbc198f74db71b6cb0e99",
+  "issued_at": "2026-12-08T05:56:25Z",
+  "expires_at": "2026-12-09T05:56:25Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-07 applying the #2789 migration at promotion (\"At promotion\") and on 2026-12-08 started the staging promotion (\"Start the promotion to staging\"). Applies 20261207215044 (business_activity_feed_indexes: six indexes on existing Actividad feed tables and public.business_activity_actor_key, execute granted to service_role only; no table, row, grant or policy change), merged in integration (d3dcef62b). Additive: the running code does not depend on it. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
