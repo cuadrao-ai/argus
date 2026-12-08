@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { History, ListFilter, Loader2, MessageSquareWarning, X } from "lucide-react";
 import type { WorkspaceSearch, WorkspaceSearchGroup, WorkspaceSearchHit, WorkspaceSearchPage } from "@/components/chat/ChatWorkspace";
 import { panelFailureIconClass } from "@/lib/failure-treatment";
-import { sameSearchScope, searchAfterPause } from "@/lib/search-request";
+import { keepPreviousSearchAnswer, searchAfterPause } from "@/lib/search-request";
 import { searchQueryIsIndexable } from "@/lib/search-text";
 import { foldedWords } from "./search-fold";
 import type { RecentSearches } from "./useRecentSearches";
@@ -66,7 +66,7 @@ export function useWorkspaceSearch(search: WorkspaceSearch | null, query: string
   const trimmed = query.trim();
   const enabled = search !== null && searchesRecords;
   const identity = search?.identity;
-  const state: WorkspaceSearchState = sameSearchScope(identity, resultIdentity) ? storedState : { status: enabled && searchableQuery(trimmed) ? "loading" : "idle" };
+  const state: WorkspaceSearchState = identity === resultIdentity ? storedState : { status: enabled && searchableQuery(trimmed) ? "loading" : "idle" };
 
   // A new query or retry searches again; a re-rendered workspace does not.
   useEffect(() => {
@@ -85,7 +85,11 @@ export function useWorkspaceSearch(search: WorkspaceSearch | null, query: string
       return;
     }
     const controller = new AbortController();
-    setState((previous) => ({ status: "loading", groups: sameSearchScope(identity, answeredIdentity) && "groups" in previous ? previous.groups : undefined }));
+    setState((previous) => ({
+      status: "loading",
+      groups: keepPreviousSearchAnswer({ scope: identity, query: trimmed, pending: true },
+        "groups" in previous ? { scope: answeredIdentity, value: previous.groups } : undefined),
+    }));
     void searchAfterPause(controller.signal, signal => current.current?.find(trimmed, signal) ?? Promise.resolve([])).then(
       (groups) => {
         if (!controller.signal.aborted) {

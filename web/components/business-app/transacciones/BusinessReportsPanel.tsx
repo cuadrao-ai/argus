@@ -7,7 +7,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { getChosenGrant } from "@/lib/business-grant";
 import { usePanelShell } from "@/components/chat/ChatWorkspace";
 import { isProgrammaticPop } from "@/lib/overlay-history";
-import { sameSearchScope, searchAfterPause } from "@/lib/search-request";
+import { keepPreviousSearchAnswer, searchAfterPause } from "@/lib/search-request";
 import { businessReportRow, liveReportingTransport, recipeFromRequest, recordsPresentationToReport, recordsSortToReport, reportFailure, reportPresentationToRecords, restoreReportLocation, writeReportLocation, type ReportFailure, type ReportingTransport, type ViewWriteResult } from "@/lib/business-reporting-wire";
 import { queryBusinessReport, recordsCurrencySchema, reportFiltersSchema, reportPeriodSchema, reportRequestSchema, type RecordsCurrency, type ReportAnswer, type ReportFilters, type ReportPeriod, type ReportRecipe, type ReportRequest, type ReportScope, type ReportViewCommand } from "@/lib/business-reports-api";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
@@ -192,8 +192,9 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     if (answer) setScopeData({ periodKey, searchScope, query, answer, controller });
     else if (accessDenied) setScopeData(null);
   }, [answer, periodKey, searchScope, query, controller, accessDenied]);
-  const previous = sameSearchScope(searchScope, scopeData?.searchScope) ? scopeData : null;
-  const retained = state.load.kind === "loading" && query && query !== previous?.query ? previous?.answer : undefined;
+  const searchPending = state.load.kind === "loading" && query !== scopeData?.query;
+  const retained = keepPreviousSearchAnswer({ scope: searchScope, query, pending: searchPending },
+    scopeData ? { scope: scopeData.searchScope, value: scopeData.answer } : undefined);
   const presentation = state.request.schema_version === 2 && state.request.presentation ? state.request.presentation : answer?.presentation ?? scopeData?.answer.presentation;
   // Until the new tab's answer lands, the last answer's columns keep the table drawn.
   const columns = answer?.columns ?? scopeData?.answer.columns;

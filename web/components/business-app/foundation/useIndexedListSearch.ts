@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { businessSelectionRevision, subscribeChosenGrant } from "@/lib/business-grant";
 import type { IndexedList } from "@/lib/business-search-api";
-import { sameSearchScope, searchAfterPause } from "@/lib/search-request";
+import { keepPreviousSearchAnswer, searchAfterPause } from "@/lib/search-request";
 import { loadFailure, type LoadFailure } from "../bandeja-sources";
 import type { BusinessDataSource } from "../business-data";
 
@@ -42,13 +42,14 @@ export function useIndexedListSearch(source: BusinessDataSource, list: IndexedLi
     );
     return () => controller.abort();
   }, [key, scope, list, available, live, q]);
-  const previous = sameSearchScope(scope, answer?.scope) ? answer : null;
-  const current = previous?.key === key ? previous : null;
-  const retained = live && available && previous && "ids" in previous ? previous.ids : undefined;
+  const current = answer?.scope === scope && answer.key === key ? answer : null;
+  const waiting = Boolean(q && available && !current);
+  const retained = keepPreviousSearchAnswer({ scope, query: q, pending: live && waiting },
+    answer && "ids" in answer ? { scope: answer.scope, value: answer.ids } : undefined);
   const shown = current ? "ids" in current ? current.ids : NONE : retained === undefined ? NONE : retained;
   return {
     ids: q ? shown : null,
-    pending: Boolean(q && available && !current && retained === undefined),
+    pending: waiting && retained === undefined,
     failure: q && current && "failure" in current ? current.failure : undefined,
     retry: () => retry(value => value + 1),
     reset: () => { if (!live) setAnswer(null); },

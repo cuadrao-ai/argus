@@ -14,7 +14,11 @@ export function searchAfterPause<T>(signal: AbortSignal, read: (signal: AbortSig
   });
 }
 
-/** An older answer stays visible only for the same viewer, Business and search list. */
-export function sameSearchScope(scope: string | undefined, answeredScope: string | undefined): boolean {
-  return answeredScope === scope;
+type SearchWait = { scope: string | undefined; query: string; pending: boolean };
+type ScopedAnswer<T> = { scope: string | undefined; value: T };
+
+/** A waiting search can keep its last successful answer, including an unfiltered list. */
+export function keepPreviousSearchAnswer<T>(search: SearchWait, previous: ScopedAnswer<T> | undefined): T | undefined {
+  if (!search.pending || !search.query || !previous || previous.scope !== search.scope) return undefined;
+  return previous.value;
 }
