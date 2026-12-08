@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { quietButtonClass } from "../business-ui";
 import inboxArt from "./assets/inbox-empty.png";
 
-export type ReceptionEmptyKind = "first_run" | "filtered" | "done";
+export type ReceptionEmptyKind = "first_run" | "done";
 
 /**
  * The Bandeja's empty state and tray art, shared with Inicio's first day. `compact` is the in-card spacing (as the

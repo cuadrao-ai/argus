@@ -14,25 +14,23 @@ import { primaryButtonClass, quietButtonClass, secondaryButtonClass } from "../b
  */
 export type EmptyKind = "first_run" | "no_results" | "filtered" | "done" | "error";
 
-export type EmptyMark = "inbox" | "receipt" | "bell" | "mail" | "calendar" | "check" | "search" | "filter" | "cloud";
+export type EmptyMark = "inbox" | "receipt" | "bell" | "mail" | "calendar" | "check" | "search" | "cloud";
 
 export type EmptyAction = { label: string; run: () => void; icon?: ReactNode };
 
-const KIND_MARK: Record<EmptyKind, EmptyMark | null> = { first_run: null, no_results: "search", filtered: "filter", done: "check", error: "cloud" };
+const KIND_MARK: Record<EmptyKind, EmptyMark | null> = { first_run: null, no_results: null, filtered: null, done: "check", error: "cloud" };
 
-export function EmptyState({ kind, mark, illustration, title, body, action, secondary, testId, compact = false, settled = false }: {
-  kind: EmptyKind;
-  /** The drawing; no results, filtered and error bring their own unless one is named. */
-  mark?: EmptyMark;
-  illustration?: string;
+type EmptyArt =
+  | { kind: "filtered" | "no_results"; mark?: never; illustration?: never; compact?: never }
+  | { kind: Exclude<EmptyKind, "filtered" | "no_results">; mark?: EmptyMark; illustration?: string; compact?: boolean };
+
+export function EmptyState({ kind, mark, illustration, title, body, action, secondary, testId, compact = false, settled = false }: EmptyArt & {
   title: string;
   body?: string;
   /** The next step the owner would take: add, change the filter, try again. */
   action?: EmptyAction;
   secondary?: EmptyAction;
   testId?: string;
-  /** Inside a card or a column: less space around it. */
-  compact?: boolean;
   /** A compact, centered status for a settled balance. */
   settled?: boolean;
 }) {
@@ -45,15 +43,17 @@ export function EmptyState({ kind, mark, illustration, title, body, action, seco
       {action ? <button type="button" onClick={action.run} className={`mt-4 ${secondaryButtonClass}`}>{action.icon}{action.label}</button> : null}
     </div>
   </div>;
+  const isResult = kind === "filtered" || kind === "no_results";
+  const art = isResult ? "/brand/records-search.webp" : illustration;
   const drawn = mark ?? KIND_MARK[kind] ?? "inbox";
   return (
     <div
       data-testid={testId}
       data-empty-kind={kind}
       role={kind === "error" ? "alert" : undefined}
-      className={`flex flex-col items-center text-center ${compact ? "py-6" : "py-12"}`}
+      className={`flex flex-col items-center text-center ${(isResult || compact) ? "py-6" : "py-12"}`}
     >
-      {illustration ? <Image src={illustration} alt="" width={128} height={128} unoptimized className="h-32 w-32 object-contain" /> : <EmptyDrawing mark={drawn} tone={kind === "error" ? "error" : "brand"} />}
+      {art ? <Image src={art} alt="" width={128} height={128} unoptimized className="h-32 w-32 object-contain" /> : <EmptyDrawing mark={drawn} tone={kind === "error" ? "error" : "brand"} />}
       <h3 className="mt-4 font-display text-[17px] font-medium text-[#172b26] dark:text-white">{title}</h3>
       {body ? <p className="mt-1 max-w-sm text-[14px] leading-relaxed text-[#56635e] dark:text-white/70">{body}</p> : null}
       {action || secondary ? (
@@ -143,11 +143,6 @@ export function EmptyDrawing({ mark, tone = "brand" }: { mark: EmptyMark; tone?:
         <g {...line}>
           <circle cx="32" cy="32" r="12" />
           <path d="M41 41 L53 53" />
-        </g>
-      ) : null}
-      {mark === "filter" ? (
-        <g {...line}>
-          <path d="M17 20 H55 L40 37 V51 L32 55 V37 Z" />
         </g>
       ) : null}
       {mark === "cloud" ? (

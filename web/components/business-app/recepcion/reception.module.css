@@ -8,7 +8,7 @@
 .phoneHeading h2 { font-size:26px; font-weight:500; letter-spacing:-.025em; }
 .topline { display:flex; align-items:center; justify-content:space-between; gap:24px; border-bottom:1px solid var(--line); padding-bottom:12px; }
 .count { display:grid; place-items:center; min-width:21px; height:21px; padding:0 5px; background:color-mix(in srgb,var(--fg) 6%,transparent); border-radius:5px; font-size:11px; font-variant-numeric:tabular-nums; }
-.toolbar { position:relative; display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:16px 0; }
+.toolbar { position:relative; }
 .tools { flex-shrink:0; display:flex; align-items:center; gap:8px; margin-left:auto; }
 .search { position:relative; display:block; flex:0 0 280px; min-width:280px; }
 .search input::-webkit-search-cancel-button { display:none; }
@@ -77,7 +77,6 @@
   .topline { display:flex; flex-direction:column; flex-wrap:nowrap; align-items:stretch; }
   .tabs { gap:20px; }
   .search { width:100%; min-width:0; flex:1 0 100%; margin:0; }
-  .toolbar { gap:8px; padding:12px 0; }
   .columns { display:flex!important; min-height:40px; gap:8px; }
   .columns > span { display:none; }
   .columns > .contentHeading { display:block; padding-left:0; }
@@ -139,11 +138,11 @@
 .approvalFailureActions { display:flex; gap:8px; margin-top:4px; }
 @container reception (max-width:939px) {
   .bulkSlot { position:absolute; inset:0; width:auto; height:auto; pointer-events:none; }
-  .bulkBar { top:16px; max-width:100%; pointer-events:auto; }
+  .bulkBar { max-width:100%; pointer-events:auto; }
   .toolbar[data-selecting=true] > :not(.bulkSlot) { visibility:hidden; }
 }
 @container reception (max-width:759px) {
-  .bulkBar { top:12px; gap:0; font-size:12px; }
+  .bulkBar { gap:0; font-size:12px; }
   .bulkBar button { padding:0 5px; gap:3px; }
   .bulkBar button svg:not(:only-child) { display:none; }
 }
@@ -184,7 +183,6 @@
   .state { padding-top:0; padding-bottom:0; }
 }
 
-.filterChips { margin-left:-10px; width:calc(100% + 10px); }
 /* The filter's own search keeps the field corner of .input, smaller in the popover, so it never reads as the list's search pill. */
 input.filterSearch { margin-bottom:12px; }
 input.filterSearch[data-compact=true] { min-height:36px; padding:6px 10px; font-size:14px; }
