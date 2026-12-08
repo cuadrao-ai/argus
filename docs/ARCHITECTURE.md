@@ -1736,14 +1736,34 @@ user-facing trade explanations consume fills, not raw triggers.
 
 # 14. Search Architecture
 
-`search_groups` in `src/argus/api/business_search_groups.py` answers
-`GET /business/search?q=` in groups from `public.business_search_index`. The
-index decides which records match, each group's total and their order. The
-title, the Bandeja label and the 606 answers of the rows shown come from their
-owners (`record_title`, the Bandeja projection, `answers_606`), read together for
-those rows only.
-
-There is no per-kind paging; the list match read uses the same index and returns IDs, not pages.
+- **Business records.** `public.business_search_index` is the only source of
+  record matches. `src/argus/domain/business/search_index.py` uses the same
+  matcher for grouped results and list IDs. `GET /business/search?q=` returns
+  groups with totals and up to five rows per kind. Titles, Bandeja labels, 606
+  answers and original media types for those rows come from their existing
+  owners at read time (`src/argus/api/business_search_groups.py`). The old
+  per-kind paged search was retired in [#2787](https://github.com/cuadrao-ai/argus/pull/2787).
+- **List matches.** `GET /business/search/matches?q=&list=` returns IDs, not
+  pages. `shared/cuadrao_shared/business_search_lists.json` defines the kinds:
+  Bandeja uses documents and email deliveries; Registros uses expenses and
+  sales. Bandeja filters by the returned IDs. The Registros report query uses
+  the same matcher directly on the server. A document with a matching record
+  still matches Bandeja; only the grouped search hides that duplicate when the
+  record is also among the kinds shown.
+- **Actividad.** `GET /business/activity` applies `q` and the person, area,
+  action group and date filters in `src/argus/domain/business/activity/queries.py`,
+  not on the loaded rows. Results continue through history by cursor. That
+  query owns the actor facet; `catalog.filter_facets` in the same directory
+  owns the area and action group facets allowed by permissions and invoicing
+  availability.
+- **Setting jumps.** `web/components/business-app/useVisibleBusinessSettings.ts`
+  supplies the visible rows and tabs to search and Negocio from the current
+  grant and Business state. A setting hit opens its tab and focuses its row.
+- **Typing.** `web/lib/search-request.ts` owns the 150 ms wait, cancellation
+  and retention of the last successful answer while a newer non-empty query
+  loads in the same scope. The search window (`WorkspaceSearchResults.tsx`),
+  Bandeja (`useIndexedListSearch.ts`) and Registros
+  (`BusinessReportsPanel.tsx`) use it.
 
 # 15. Deletion / Archival Model
 

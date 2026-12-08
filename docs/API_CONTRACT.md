@@ -11299,8 +11299,8 @@ accept path recorded.
   `stale_version`.
 
   A supporting file is never a receipt, on a record or taken off one. The
-  receipt lists (`/business/receipts`, both views), `receipts` in search, the
-  Bandeja and overview counts and the updates feed leave its upload out, and
+  receipt lists (`/business/receipts`, both views), search, the Bandeja and
+  overview counts and the updates feed leave its upload out, and
   it does not complete the `first_document` setup step. The record's dossier
   lists it. The one exception is an upload that something else also holds
   (another source row or a read): that one is a receipt as before.

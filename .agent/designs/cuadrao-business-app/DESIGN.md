@@ -968,6 +968,13 @@ briefcase icon. Nested sections, trays and dialogs have no intro sentence.
   the list and closes. Removing the chip, or Backspace in an empty field, searches the
   whole Business. Empty, the window lists recent searches, then actions; screens show
   only when typed text matches one. Chat search keeps its own window unchanged.
+- **Setting jumps:** a setting result opens its tab in Negocio and focuses the
+  row. Search offers only the settings visible with the current Business access.
+- **Actividad:** live filters match the whole available history, not just the
+  loaded rows. Scrolling loads the next page of up to 25 events. The paging
+  button shows only to retry a failed load.
+- **While typing:** the search window, Bandeja and Registros keep the last
+  results on screen while a newer non-empty search loads in the same scope.
 
 ### Upload island, built November 27, 2026 (#2496)
 
