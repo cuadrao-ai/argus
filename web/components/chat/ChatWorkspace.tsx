@@ -43,6 +43,8 @@ export type WorkspaceSearchHit = Readonly<{
   snippet?: { text: string; highlights: readonly { start: number; end: number }[] };
   /** More words a screen or action answers to, beyond its title. */
   keywords?: string;
+  /** An extra destination shown only when its words match a query. */
+  queryOnly?: boolean;
   /** Absent when the record has no screen of its own: the row shows it and goes nowhere. */
   open?: () => void;
   /** The record behind the hit, shown beside the results before it opens. */

@@ -7,6 +7,8 @@ import { I18nextProvider } from "react-i18next";
 import spanish from "@/public/locales/es-419/common.json";
 import { createRoot } from "react-dom/client";
 import BusinessLifecycleEntry from "@/components/business-app/BusinessLifecycleEntry";
+import { useVisibleBusinessSettings } from "@/components/business-app/useVisibleBusinessSettings";
+import type { GrantedSpace } from "@/lib/business-api";
 import BusinessLifecycleControls from "@/components/business-app/BusinessLifecycleControls";
 import { invalidateBrowserAuth } from "@/lib/browser-auth-generation";
 import { getChosenGrant, setChosenGrant } from "@/lib/business-grant";
@@ -70,12 +72,18 @@ test("close entry binds server export windows and stable retry key without neste
 });
 
 test("the Dueño card offers Transferir only when no other Dueño holds the Business", async () => {
-  const view = await mount(<BusinessLifecycleControls />);
+  function Controls({ business }: { business: (typeof businesses)[number] }) {
+    const grant: GrantedSpace = { ...business, role: "owner", capabilities: ["read"], permissions: ["assign_owner"] };
+    const settings = useVisibleBusinessSettings(grant, { live: true, invitations: false, emailAvailable: false });
+    return <BusinessLifecycleControls settings={settings} />;
+  }
+  process.env.NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED = "true";
+  const view = await mount(<><Controls business={businesses[0]} /><Controls business={businesses[1]} /></>);
   try {
     const [alone, shared] = businesses.map(business => (action: string) => document.querySelectorAll(`a[href*="lifecycle=${action}"][href*="${business.space_id}"]`).length);
     assert.deepEqual([alone("transfer"), alone("close")], [1, 1]);
     assert.deepEqual([shared("transfer"), shared("close")], [0, 1]);
-  } finally { await view.close(); }
+  } finally { await view.close(); delete process.env.NEXT_PUBLIC_CUADRAO_BUSINESS_LIFECYCLE_CONTROLS_ENABLED; }
 });
 
 test("readiness denial reveals no names or mutation controls", async () => {

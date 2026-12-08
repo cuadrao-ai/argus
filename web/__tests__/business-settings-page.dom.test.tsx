@@ -5,7 +5,8 @@ import { act } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { GrantedSpace, ReceiptReading } from "@/lib/business-api";
 import type { BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
-import type { ChatShellBridge } from "@/components/chat/ChatWorkspace";
+import type { ChatShellBridge, WorkspaceSearch } from "@/components/chat/ChatWorkspace";
+import { BUSINESS_SETTING_ROWS, type BusinessSetting } from "@/components/business-app/business-settings-navigation";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
 
 // The Negocio page on the real workspace provider over the sample data: the
@@ -35,7 +36,7 @@ const CLIENT: GrantedSpace = { space_id: "s-client", name: "Colmado Peña", gran
 async function mount(query: string, space: GrantedSpace, overrides: Partial<BusinessDataSource> = {}, rememberedGrant?: string) {
   search = query;
   window.history.replaceState(null, "", `/biz${query ? `?${query}` : ""}`);
-  const { act, useEffect } = await import("react");
+  const { act, useEffect, useState } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
   const { I18nextProvider } = await import("react-i18next");
@@ -44,6 +45,7 @@ async function mount(query: string, space: GrantedSpace, overrides: Partial<Busi
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { useChatWorkspace } = await import("@/components/chat/ChatWorkspace");
+  const { default: BusinessSearchPalette } = await import("@/components/sidebar/BusinessSearchPalette");
   const { setChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(rememberedGrant ?? (space.role === "owner" ? null : space.grant_id));
   const i18n = i18next.createInstance();
@@ -54,16 +56,29 @@ async function mount(query: string, space: GrantedSpace, overrides: Partial<Busi
   let chosenReady = false;
   let selected:GrantedSpace|null=null;
   let reload=()=>{};
+  let workspaceSearch: WorkspaceSearch | undefined;
   let openPanel:(next:BusinessPanelState)=>void=()=>{};
   function Shell() {
+    const [searchOpen, setSearchOpen] = useState(false);
     const workspace = useChatWorkspace();
+    workspaceSearch = workspace?.search;
     const context = useBusiness();
     panel = context.panel;
     chosenReady = context.chosen?.grant_id === space.grant_id;
     selected=context.chosen;reload=context.reload;openPanel=context.openPanel;
     const connect = workspace?.onShellChange;
     useEffect(() => { connect?.(shell); }, [connect]);
-    return <main>{workspace?.panel(shell)}</main>;
+    useEffect(() => {
+      const openSearch = (event: KeyboardEvent) => {
+        if (event.metaKey && event.key === "k") setSearchOpen(true);
+      };
+      window.addEventListener("keydown", openSearch);
+      return () => window.removeEventListener("keydown", openSearch);
+    }, []);
+    return <main>{workspace?.panel(shell)}
+      <button type="button" data-testid="settings-search-opener" onClick={() => setSearchOpen(true)}>Buscar</button>
+      {searchOpen && workspace?.search ? <BusinessSearchPalette search={workspace.search} initialQuery="" onClose={() => setSearchOpen(false)} /> : null}
+    </main>;
   }
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -93,7 +108,7 @@ async function mount(query: string, space: GrantedSpace, overrides: Partial<Busi
   };
   await settle(() => chosenReady && host.querySelector('[data-testid="business-settings"]') !== null);
   const click = (element: Element) => act(async () => { (element as HTMLElement).click(); });
-  return { host, settle, tabs, chosenTab, choose, click, open: (next: BusinessPanelState) => act(async () => openPanel(next)), panel: () => panel,chosen:()=>selected,reload:()=>act(async()=>reload()), close: () => act(async () => root.unmount()) };
+  return { host, settle, tabs, chosenTab, choose, click, workspaceSearch: () => workspaceSearch!, open: (next: BusinessPanelState) => act(async () => openPanel(next)), panel: () => panel,chosen:()=>selected,reload:()=>act(async()=>reload()), close: () => act(async () => root.unmount()) };
 }
 
 const params = () => new URLSearchParams(window.location.search);
@@ -453,7 +468,7 @@ test("returning from an owner lifecycle action does not report removed access", 
 /** How many times the workspace read the person's Businesses: once at the start, and once more for each `reload`. */
 let workspaceReads = 0;
 /** The page over a counting fake server, with a real wait on every answer. */
-async function counted<T>(query: string, run: (page: Awaited<ReturnType<typeof mount>>, requests: string[]) => Promise<T>) {
+async function counted<T>(query: string, run: (page: Awaited<ReturnType<typeof mount>>, requests: string[]) => Promise<T>, sourceOverrides: Partial<BusinessDataSource> = {}, { space = OWNED, invitations = true, hasOtherOwner = false, stillOwned = true } = {}) {
   const previousFetch = globalThis.fetch; const previousAuth = process.env.NEXT_PUBLIC_MOCK_AUTH;
   process.env.NEXT_PUBLIC_MOCK_AUTH = "true";
   process.env[LIFECYCLE_SWITCH] = "true";
@@ -462,13 +477,13 @@ async function counted<T>(query: string, run: (page: Awaited<ReturnType<typeof m
     const path = new URL(String(url), "http://localhost").pathname.replace(/^.*\/api\/v1/, "");
     requests.push(`${init?.method ?? "GET"} ${path}`);
     await new Promise((resolve) => setTimeout(resolve, 15));
-    if (path.endsWith("/profile")) return Response.json({ space_id: OWNED.space_id, name: OWNED.name, country: "DO", currency: "DOP", revision: 3, details: { address: "Calle Sol 8" }, appearance: { kind: "default" }, image: null, location_directory: { version: "2020-01", provinces: [] } });
-    if (path === "/business/fiscal-profile") return Response.json({ name: OWNED.name, tax_id: { type: "rnc", value: "131245678" }, legal_name: null, can_edit: true });
-    if (path === "/business/access") return Response.json({ grants: [{ id: "g-own", email: "duena@example.test", display_name: null, capabilities: ["read"], created_at: "2026-11-20", owner: true, business_role: "owner", permissions: OWN.permissions }], invites: [], invitations_available: true });
-    if (path.includes("owned-spaces")) return Response.json({ spaces: [{ space_id: OWNED.space_id, name: OWNED.name, grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", has_other_owner: false, member_count: 0, reopen_until: "2026-11-20T17:45:00Z", export_windows: [], members: [] }] });
+    if (path.endsWith("/profile")) return Response.json({ space_id: space.space_id, name: space.name, country: "DO", currency: "DOP", revision: 3, details: { address: "Calle Sol 8" }, appearance: { kind: "default" }, image: null, location_directory: { version: "2020-01", provinces: [] } });
+    if (path === "/business/fiscal-profile") return Response.json({ name: space.name, tax_id: { type: "rnc", value: "131245678" }, legal_name: null, can_edit: true });
+    if (path === "/business/access") return Response.json({ grants: [{ id: "g-own", email: "duena@example.test", display_name: null, capabilities: ["read"], created_at: "2026-11-20", owner: true, business_role: "owner", permissions: space.permissions }], invites: [], invitations_available: invitations });
+    if (path.includes("owned-spaces")) return Response.json({ spaces: stillOwned ? [{ space_id: space.space_id, name: space.name, grant_id: "af2d018e-6e6c-4fc7-9602-9b0b31ff9bc0", has_other_owner: hasOtherOwner, member_count: 0, reopen_until: "2026-11-20T17:45:00Z", export_windows: [], members: [] }] : [] });
     return Response.json({});
   };
-  const page = await mount(query, OWNED, { mode: "live", spaceDirectory: async () => { workspaceReads += 1; return { spaces: [OWNED], closed_spaces: [] }; } });
+  const page = await mount(query, space, { mode: "live", spaceDirectory: async () => { workspaceReads += 1; return { spaces: [space], closed_spaces: [], invitations_available: invitations }; }, ...sourceOverrides });
   try { return await run(page, requests); }
   finally { await page.close(); delete process.env[LIFECYCLE_SWITCH]; globalThis.fetch = previousFetch; if (previousAuth === undefined) delete process.env.NEXT_PUBLIC_MOCK_AUTH; else process.env.NEXT_PUBLIC_MOCK_AUTH = previousAuth; }
 }
@@ -584,5 +599,136 @@ describe("Negocio is never slower than its facts need", () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
       assert.equal(workspaceReads, before, "no workspace read shows an address, so none is asked again");
     });
+  });
+});
+
+describe("search jumps to the Negocio row without opening its editor", () => {
+  const targets = [
+    ["rnc", "RNC", "Perfil", '[data-testid="business-tax-id-edit"]'],
+    ["automáticamente", "Leer mis documentos automáticamente", "Recepción", '[data-testid="receipt-reading-switch"]'],
+    ["colaboradores", "Invita a colaboradores", "Acceso", '[data-testid="business-access-invite"]'],
+    ["cerrar negocio", "Cerrar negocio", "Propiedad", '[data-setting-row="close"] a'],
+  ] as const;
+
+  async function jump([query, title, tab, selector]: typeof targets[number], openerKind: "shortcut" | "click", choose: "enter" | "click") {
+    const startTab = { Perfil: "datos", Recepción: "correo", Acceso: "equipo", Propiedad: "propiedad" }[tab];
+    await counted(`view=business&tab=${startTab}`, async page => {
+      // Let the fixture answer each tab before testing focus order. The local
+      // browser walk also enters unloaded tabs and waits for their controls.
+      await page.settle(() => page.host.querySelector(selector) !== null);
+      assert.ok(page.host.querySelector(selector) !== null);
+      const opener = page.host.querySelector<HTMLButtonElement>('[data-testid="settings-search-opener"]')!;
+      await act(async () => {
+        if (openerKind === "shortcut") window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+        else { opener.focus(); opener.click(); }
+      });
+      const selectorOfPalette = '[data-testid="workspace-search-panel"]';
+      const input = document.querySelector<HTMLInputElement>(`${selectorOfPalette} input[type="search"]`)!;
+      assert.ok(document.activeElement === input);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const hit = () => [...document.querySelectorAll<HTMLButtonElement>(`${selectorOfPalette} [data-search-key^="screens:business-setting-"]`)]
+        .find(button => button.textContent?.includes(title));
+      await page.settle(() => Boolean(hit()));
+      const match = hit();
+      assert.ok(match);
+      assert.equal(match.textContent?.includes(`Negocio › ${tab}`), true);
+      if (choose === "click") await page.click(match);
+      else {
+        assert.equal(match.getAttribute("aria-pressed"), "true", "Enter chooses the setting, not a keyword-only tab match");
+        await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+      }
+      assert.equal(document.querySelector(selectorOfPalette) === null, true);
+      await page.settle(() => document.activeElement === page.host.querySelector(selector));
+      assert.equal(page.chosenTab(), tab);
+      assert.ok(document.activeElement === page.host.querySelector(selector), `focus lands on ${tab}: active=${(document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName}, expected=${page.host.querySelector(selector)?.outerHTML}, state=${page.host.querySelector('[data-fact="reading"]')?.getAttribute("data-setting-pending")}`);
+      assert.equal(page.host.querySelector('[role="dialog"]') !== null, false);
+    }, withReceiptReading({ can_change: true, available: true }));
+  }
+
+  for (const target of targets) test(`Cmd+K, type and Enter focuses ${target[1]}`, () => jump(target, "shortcut", "enter"));
+  test("clicking Buscar, then typing and pressing Enter leaves focus on the setting", () => jump(targets[2], "click", "enter"));
+  test("clicking the result still focuses the setting without opening an editor", () => jump(targets[1], "click", "click"));
+
+  for (const [role, emailAvailable] of [[OWN, false], [OWN, true], [CLIENT, true], [CLIENT, false]] as const) {
+    test(`setting search follows ${role.business_role} access and email availability (${emailAvailable})`, async () => {
+      const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
+      const page = await mount("view=business", role, {
+        workspace: async () => ({ ...await fixture.workspace(), receiving_channels: { email: { available: emailAvailable } } }) as Awaited<ReturnType<BusinessDataSource["workspace"]>>,
+        spaceDirectory: async () => ({ spaces: [role], closed_spaces: [], invitations_available: true }),
+      });
+      try {
+        const { matchShortcuts } = await import("@/components/sidebar/command-palette/WorkspaceSearchResults");
+        const ids = () => page.workspaceSearch().shortcuts.flatMap(group => group.hits.map(hit => hit.id));
+        if (emailAvailable) await page.settle(() => ids().includes("correo"));
+        const manager = role === OWN;
+        assert.equal(ids().includes("team"), manager);
+        assert.equal(ids().includes("business-setting-invite"), manager);
+        assert.equal(ids().includes("correo"), emailAvailable);
+        assert.equal(ids().includes("business-setting-reception_email"), emailAvailable);
+        assert.equal(ids().includes("business-setting-senders"), emailAvailable && manager);
+        assert.equal(matchShortcuts(page.workspaceSearch().shortcuts, "automáticamente").flatMap(group => group.hits).some(hit => hit.id === "business-setting-reading"), true);
+        assert.equal(ids().includes("business-setting-close"), false);
+      } finally { await page.close(); }
+    });
+  }
+});
+
+describe("Negocio search and actual settings share visibility", () => {
+  test("Close and Propiedad use the grant without reading ownership details early", async () => {
+    await counted("view=business", async (page, requests) => {
+      const offers = (id: string) => page.workspaceSearch().shortcuts.flatMap(group => group.hits).some(hit => hit.id === `business-setting-${id}`);
+      assert.equal(offers("close"), true);
+      assert.equal(offers("transfer"), false);
+      assert.equal(page.tabs().some(tab => tab.textContent?.trim() === "Propiedad"), true);
+      await act(async () => { await page.workspaceSearch().find("cerrar negocio"); });
+      assert.equal(requests.includes("GET /business/owned-spaces"), false);
+      await page.choose("Propiedad");
+      await page.settle(() => page.tabs().every(tab => tab.textContent?.trim() !== "Propiedad"));
+      assert.equal(requests.filter(request => request === "GET /business/owned-spaces").length, 1);
+      assert.equal(offers("close"), false);
+      assert.equal(offers("transfer"), false);
+      assert.equal(page.host.querySelector('[data-setting-row="close"]') === null, true);
+      assert.equal(page.chosenTab(), "Perfil");
+    }, {}, { stillOwned: false });
+  });
+
+  const admin: GrantedSpace = { ...OWNED, business_role: "admin", permissions: OWN.permissions!.filter(permission => permission !== "assign_owner") };
+  const editor: GrantedSpace = { ...OWNED, business_role: "editor", permissions: CLIENT.permissions };
+  const cases = [
+    { role: OWNED, email: true, invitations: true, hasOtherOwner: false, expected: ["image", "reception_email", "senders", "invite", "transfer", "close"], tabs: ["Perfil", "Recepción", "Acceso", "Propiedad"] },
+    { role: OWNED, email: false, invitations: false, hasOtherOwner: true, expected: ["image", "close"], tabs: ["Perfil", "Recepción", "Acceso", "Propiedad"] },
+    { role: admin, email: true, invitations: true, hasOtherOwner: false, expected: ["image", "reception_email", "senders", "invite"], tabs: ["Perfil", "Recepción", "Acceso"] },
+    { role: editor, email: true, invitations: true, hasOtherOwner: false, expected: ["reception_email"], tabs: ["Perfil", "Recepción"] },
+  ] as const;
+
+  for (const item of cases) test(`parity for ${item.role.business_role} (email ${item.email}, invites ${item.invitations})`, async () => {
+    const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
+    await counted("view=business", async page => {
+      assert.deepEqual(page.tabs().map(tab => tab.textContent?.trim()), item.tabs);
+      const actual = new Set<string>();
+      for (const [key, title] of [["datos", "Perfil"], ["correo", "Recepción"], ["equipo", "Acceso"], ["propiedad", "Propiedad"]] as const) {
+        const enabled = item.tabs.some(tab => tab === title);
+        if (enabled) await page.choose(title);
+        else await page.open({ kind: "business", tab: key });
+        const baseline: Record<typeof key, string> = { datos: "tax_id", correo: "reading", equipo: "members", propiedad: "close" };
+        const row = (id: string) => page.host.querySelector(`[data-setting-row="${id}"], [data-fact="${id}"]`) !== null;
+        if (enabled) await page.settle(() => row(baseline[key])
+          && item.expected.every(id => BUSINESS_SETTING_ROWS[id].tab !== key || row(id)));
+        for (const [id, setting] of Object.entries(BUSINESS_SETTING_ROWS)) {
+          if (setting.tab !== key) continue;
+          assert.equal(row(id), enabled && (!("show" in setting) || id === "members" || item.expected.some(offered => offered === id)), `${title}: ${id}`);
+          if (row(id) && id !== "members") actual.add(id);
+        }
+      }
+      const prefix = "business-setting-";
+      const offered = page.workspaceSearch().shortcuts.flatMap(group => group.hits
+        .filter(hit => hit.id.startsWith(prefix)).map(hit => hit.id.slice(prefix.length) as BusinessSetting));
+      assert.deepEqual(offered.slice().sort(), [...actual].sort());
+    }, {
+      workspace: async () => ({ ...await fixture.workspace(), receiving_channels: { email: { available: item.email } } }) as Awaited<ReturnType<BusinessDataSource["workspace"]>>,
+    }, { space: item.role, invitations: item.invitations, hasOtherOwner: item.hasOtherOwner });
   });
 });

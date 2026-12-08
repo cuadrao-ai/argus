@@ -10,6 +10,7 @@ import { I18nextProvider } from "react-i18next";
 import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
+import { useVisibleBusinessSettings } from "@/components/business-app/useVisibleBusinessSettings";
 import { useBusinessSearch } from "@/components/business-app/useBusinessSearch";
 import type { SearchableList, SearchResultList } from "@/components/business-app/foundation/list-search";
 import type { BusinessActions } from "@/components/business-app/business-actions";
@@ -49,7 +50,8 @@ async function mount(list: SearchableList | null, search: (query: string, signal
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   function Harness() {
-    const workspaceSearch = useBusinessSearch({ emailAvailable: true,
+    const visibleSettings = useVisibleBusinessSettings(null, { live: false, invitations: false, emailAvailable: true });
+    const workspaceSearch = useBusinessSearch({ visibleSettings,
       source, openPanel: () => undefined, actions, canAdd: true, scope: "own", canExport: true, openExport: () => undefined,
       filterList: (target, query, kind) => groupFilters.push([target, query, ...(kind ? [kind] : [])]),
       listScope: list ? { list, apply: list === "activity" ? undefined : (query) => applied.push(query) } : null,

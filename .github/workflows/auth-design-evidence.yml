@@ -48,6 +48,9 @@ on:
       - web/components/settings/WhatsAppHeldFiles.tsx
       - web/components/settings/WhatsAppLinkModal.tsx
       - web/components/sidebar/SidebarNavButton.tsx
+      - web/components/sidebar/command-palette/WorkspaceSearchResults.tsx
+      - web/components/sidebar/command-palette/search-fold.ts
+      - web/components/sidebar/command-palette/useRecentSearches.ts
       - web/components/sidebar/pointerAffordances.module.css
       - web/components/sidebar/profileMenuPlacement.ts
       - web/components/status/**

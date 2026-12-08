@@ -285,11 +285,13 @@ describe("§1.8 line 102: Crear, sidebar labels, empty states, headings and Span
 
   test("Buscar finds nothing for an unknown word and gives the Spanish hint for the empty result", async () => {
     const { useBusinessSearch } = await import("@/components/business-app/useBusinessSearch");
+    const { useVisibleBusinessSettings } = await import("@/components/business-app/useVisibleBusinessSettings");
     let built: WorkspaceSearch | null = null;
     const page = await mount(() => {
       function Probe() {
         const { source } = useBusinessContext();
-        built = useBusinessSearch({ source, accounts: [], openPanel: () => undefined, actions: { create: [], composer: [], starterEntries: [] }, canAdd: true, scope: "own" });
+        const visibleSettings = useVisibleBusinessSettings(null, { live: false, invitations: false, emailAvailable: false });
+        built = useBusinessSearch({ source, visibleSettings, canExport: false, openExport: () => undefined, openPanel: () => undefined, actions: { create: [], composer: [], starterEntries: [] }, canAdd: true, scope: "own" });
         return null;
       }
       return <Probe />;

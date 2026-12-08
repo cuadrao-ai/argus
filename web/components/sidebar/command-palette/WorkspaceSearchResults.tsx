@@ -33,14 +33,15 @@ export type WorkspaceSearchState =
 export function matchShortcuts(groups: readonly WorkspaceSearchGroup[], query: string): WorkspaceSearchGroup[] {
   const typed = foldedWords(query);
   if (typed.length === 0) return [];
+  const matches = (words: string[]) => typed.every((part) => words.some((word) => word.startsWith(part)));
   return groups
-    .map((group) => ({
-      ...group,
-      hits: group.hits.filter((hit) => {
-        const words = foldedWords(searchableQuery(query) ? `${hit.title} ${hit.keywords ?? ""}` : hit.title);
-        return typed.every((part) => words.some((word) => word.startsWith(part)));
-      }),
-    }))
+    .map((group) => {
+      const hits = group.hits.filter(hit => matches(foldedWords(searchableQuery(query) ? `${hit.title} ${hit.keywords ?? ""}` : hit.title)));
+      // A setting's visible label wins over an alias on its enclosing tab (RNC
+      // vs Negocio), without reordering hits that match by their visible label.
+      const byTitle = hits.filter(hit => matches(foldedWords(hit.title)));
+      return { ...group, hits: byTitle.some(hit => hit.queryOnly) ? [...byTitle, ...hits.filter(hit => !byTitle.includes(hit))] : hits };
+    })
     .filter((group) => group.hits.length > 0);
 }
 
@@ -239,6 +240,10 @@ function ShortcutGroups({ search, groups, onOpened, handlers }: { search: Worksp
   return <>{groups.map((group) => <HitGroup key={group.id} group={group} handlers={handlers ?? { onOpened }} copy={search.copy} />)}</>;
 }
 
+export function suggestedShortcuts(groups: readonly WorkspaceSearchGroup[]) {
+  return groups.map(group => ({ ...group, hits: group.hits.filter(hit => !hit.queryOnly) })).filter(group => group.hits.length > 0);
+}
+
 /** Before a query: what was searched lately, then where to go and what to do (`groups`, when the window trims them). */
 export function WorkspaceSearchHome({ search, groups = search.shortcuts, recents, onFill, onOpened, selectedKey, onPreview }: { search: WorkspaceSearch; groups?: readonly WorkspaceSearchGroup[]; recents: RecentSearches; onFill: (query: string) => void; onOpened: () => void; selectedKey?: string; onPreview?: RowHandlers["onPreview"] }) {
   return (
@@ -264,7 +269,7 @@ export function WorkspaceSearchHome({ search, groups = search.shortcuts, recents
           ))}
         </div>
       ) : null}
-      <ShortcutGroups search={search} groups={groups} onOpened={onOpened} handlers={{ onOpened, selectedKey, onPreview }} />
+      <ShortcutGroups search={search} groups={suggestedShortcuts(groups)} onOpened={onOpened} handlers={{ onOpened, selectedKey, onPreview }} />
     </section>
   );
 }
@@ -277,7 +282,7 @@ export function WorkspaceSearchNoMatch({ search, query, waiting, onOpened, selec
         <p className="text-[15px] font-medium text-[#172b26] dark:text-white">{waiting ? search.copy.keepTyping : search.copy.noMatch(query.trim())}</p>
         <p className={`mt-1 text-[13px] ${MUTED_CLASS}`}>{search.copy.noResultsHint}</p>
       </div>
-      <ShortcutGroups search={search} groups={search.shortcuts} onOpened={onOpened} handlers={{ onOpened, selectedKey, onPreview }} />
+      <ShortcutGroups search={search} groups={suggestedShortcuts(search.shortcuts)} onOpened={onOpened} handlers={{ onOpened, selectedKey, onPreview }} />
     </section>
   );
 }

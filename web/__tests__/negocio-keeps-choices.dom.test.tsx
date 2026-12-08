@@ -58,8 +58,15 @@ test("the Invitar form stays open with its typed email when the workspace reload
  const {setChosenGrant}=await import("@/lib/business-grant");
  setChosenGrant(owner.grant_id);
  let answers=0;
+ let release: (() => void) | undefined;
+ let holdDirectory=false;
+ let allowInvites=true;
  // Every directory answer is a fresh object for the same Business, as parsed from the server.
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[{...owner}],spaceDirectory:async()=>{answers+=1;return {spaces:[{...owner}],closed_spaces:[],invitations_available:true};}};
+ const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[{...owner}],spaceDirectory:async()=>{
+  answers+=1;
+  if(holdDirectory) await new Promise<void>(resolve=>{release=resolve;});
+  return {spaces:[{...owner}],closed_spaces:[],invitations_available:allowInvites};
+ }};
  let workspace:BusinessContextValue|null=null;
  function Probe(){workspace=useBusiness();return workspace.chosen?<Access key={workspace.chosen.space_id}/>:null;}
  const page=await render(<BusinessConsentTestProvider accepted><BusinessWorkspaceProvider source={source as never} userId="mock-auth-user"><Probe/></BusinessWorkspaceProvider></BusinessConsentTestProvider>);
@@ -70,11 +77,20 @@ test("the Invitar form stays open with its typed email when the workspace reload
   const field=document.querySelector<HTMLInputElement>("[data-recipient-email]")!;
   await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set?.call(field,"nueva@example.test");field.dispatchEvent(new Event("input",{bubbles:true}));});
   const before=answers;
+  holdDirectory=true;
   await act(async()=>workspace!.reload());
+  await page.settle(()=>workspace!.directoryStatus==="loading"&&release!==undefined);
+  expect(document.querySelector("[data-invitation-modal]") !== null).toBe(true);
+  await act(async()=>release!());
   await page.settle(()=>answers===before+1&&workspace!.directoryStatus==="ready");
   await act(async()=>new Promise(resolve=>setTimeout(resolve,50)));
-  expect(document.querySelector("[data-invitation-modal]")).not.toBeNull();
+  expect(document.querySelector("[data-invitation-modal]") !== null).toBe(true);
   expect(document.querySelector<HTMLInputElement>("[data-recipient-email]")?.value).toBe("nueva@example.test");
+  holdDirectory=false;
+  allowInvites=false;
+  await act(async()=>workspace!.reload());
+  await page.settle(()=>workspace!.directoryStatus==="ready"&&document.querySelector("[data-invitation-modal]")===null);
+  expect(document.querySelector("[data-setting-row=invite]") === null).toBe(true);
  }finally{await page.unmount();setChosenGrant(null);}
 });
 

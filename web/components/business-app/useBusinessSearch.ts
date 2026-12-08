@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Copy, Download, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { WorkspaceRecentSearchesServer, WorkspaceSearch, WorkspaceSearchGroup, WorkspaceSearchHit } from "@/components/chat/ChatWorkspace";
+import type { useVisibleBusinessSettings } from "./useVisibleBusinessSettings";
+import { matchShortcuts } from "@/components/sidebar/command-palette/WorkspaceSearchResults";
+import { BUSINESS_SETTING_ROWS, BUSINESS_TAB_LABELS, profileDetailLabelKey, profileTaxIdLabelKey } from "./business-settings-navigation";
 import type { BusinessActions } from "./business-actions";
 import type { BusinessDataSource } from "./business-data";
 import { searchKindGroups } from "./business-search-groups";
@@ -27,8 +30,9 @@ export function useBusinessSearch({
   canExport,
   openExport,
   listScope = null,
-  emailAvailable = false,
-  canManage = false,
+  visibleSettings,
+  country,
+  settingsRevision = 0,
 }: {
   source: BusinessDataSource;
   filterList?: (list: SearchResultList, query: string, kind?: RecordSearchKind) => void;
@@ -44,13 +48,18 @@ export function useBusinessSearch({
   openExport: () => void;
   /** The list on screen the search starts scoped to: one that lends its query (Bandeja, Registros, a Facturación section), or Actividad. */
   listScope?: { list: SearchableList; apply?: (query: string) => void } | null;
-  emailAvailable?: boolean;
-  /** The server's manage permission: Negocio shows Acceso to nobody else, so neither does the search. */
-  canManage?: boolean;
+  visibleSettings: ReturnType<typeof useVisibleBusinessSettings>;
+  country?: string;
+  settingsRevision?: number;
 }): WorkspaceSearch {
   const { t, i18n } = useTranslation();
+  const { rows, canManage, emailAvailable, readOwnership } = visibleSettings;
   const forwardAddress = useSourceForwardAddress(canAdd && emailAvailable ? source : null);
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
+
+  const settingsKey = JSON.stringify([person, scope, settingsRevision]);
+  const [taxIdentity, setTaxIdentity] = useState<{ key: string; type: "rnc" | "cedula" | null }>();
+  const taxRead = useRef("");
 
   const recentsServer = useMemo<WorkspaceRecentSearchesServer | undefined>(() => {
     const { searchRecents, addSearchRecent, removeSearchRecent, clearSearchRecents } = source;
@@ -69,6 +78,30 @@ export function useBusinessSearch({
       if (copied) showToast({ kind: "success", text: t("business.email.copied", "Address copied.") });
       else openPanel({ kind: "business", tab: "correo" });
     } : null;
+    const settingRow = (id: keyof typeof BUSINESS_SETTING_ROWS): WorkspaceSearchHit => {
+      const row = BUSINESS_SETTING_ROWS[id];
+      const key = id === "tax_id" ? profileTaxIdLabelKey(taxIdentity?.key === settingsKey ? taxIdentity.type : null)
+        : (id === "province" || id === "municipality") && source.mode === "live" && country && country !== "DO"
+          ? profileDetailLabelKey(id, true) : row.label;
+      return {
+        id: `business-setting-${id}`, icon: SCREEN_ICON.business, title: t(key), amount: null, badge: screen,
+        open: () => openPanel({ kind: "business", tab: row.tab, setting: id }),
+        detail: `${t("business.nav.business")} › ${t(BUSINESS_TAB_LABELS[row.tab])}`,
+        queryOnly: true,
+      };
+    };
+    const readSettings = (query: string) => {
+      if (source.mode !== "live") return;
+      const includes = (...hits: WorkspaceSearchHit[]) => matchShortcuts([{ id: "screens", label: "", hits }], query).length > 0;
+      if (taxRead.current !== settingsKey && includes({ ...settingRow("tax_id"), keywords: t(profileTaxIdLabelKey()) })) {
+        taxRead.current = settingsKey;
+        void source.fiscalProfile().then(
+          profile => { if (taxRead.current === settingsKey) setTaxIdentity({ key: settingsKey, type: profile.tax_id?.type ?? null }); },
+          () => { if (taxRead.current === settingsKey) taxRead.current = ""; },
+        );
+      }
+      if (includes(settingRow("transfer"))) readOwnership();
+    };
     const shortcuts: WorkspaceSearchGroup[] = [
       {
         id: "screens",
@@ -78,8 +111,9 @@ export function useBusinessSearch({
           go("inbox", SCREEN_ICON.inbox, t("business.nav.inbox", "Inbox"), { kind: "inbox" }),
           go("transactions", SCREEN_ICON.transactions, t("business.nav.transactions", "Transactions"), { kind: "transactions" }),
           go("business", SCREEN_ICON.business, t("business.nav.business", "Business"), { kind: "business" }, t("business.search.keywords_business", "settings details tax")),
-          ...(canManage ? [go("team", SCREEN_ICON.team, t("business.settings.tab_equipo"), { kind: "business", tab: "equipo" }, t("business.search.keywords_team", "accountant people"))] : []),
-          ...(emailAvailable ? [go("correo", SCREEN_ICON.correo, t("business.settings.tab_correo", "Receipt email"), { kind: "business", tab: "correo" }, t("business.search.keywords_correo", "emails history forwarding"))] : []),
+          ...(rows.has("members") ? [go("team", SCREEN_ICON.team, t("business.settings.tab_equipo"), { kind: "business", tab: "equipo" }, t("business.search.keywords_team", "accountant people"))] : []),
+          ...(rows.has("reception_email") ? [go("correo", SCREEN_ICON.correo, t("business.settings.tab_correo", "Receipt email"), { kind: "business", tab: "correo" }, t("business.search.keywords_correo", "emails history forwarding"))] : []),
+          ...[...rows].filter(id => id !== "members").map(settingRow),
         ],
       },
       {
@@ -126,6 +160,7 @@ export function useBusinessSearch({
         close: t("common.close", "Close"),
       },
       find: async (query, signal, activeScope) => {
+        if (!activeScope) readSettings(query);
         if (activeScope === "activity") {
           const activity = source.searchActivity;
           if (!activity) return [];
@@ -135,5 +170,5 @@ export function useBusinessSearch({
         return searchKindGroups({ t, locale, openPanel, filterList }, query, await source.search(query, signal, activeScope === "inbox" ? "bandeja" : undefined));
       },
     };
-  }, [emailAvailable, canManage, filterList, actions.create, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, person, source, t]);
+  }, [emailAvailable, rows, canManage, readOwnership, country, settingsKey, taxIdentity, filterList, actions.create, canExport, forwardAddress, listScope, locale, openExport, openPanel, canAdd, recentsServer, scope, person, source, t]);
 }

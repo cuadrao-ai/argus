@@ -75,7 +75,9 @@ import BusinessNotifications from "./foundation/BusinessNotifications";
 import type { AcceptedVia } from "./foundation/BusinessInvitationNotices";
 import BusinessHeader from "./foundation/BusinessHeader";
 import { afterListCheck, afterVersionCheck, useReceiptInboxRefresh, withLists } from "./useReceiptInboxRefresh";
+import { useVisibleBusinessSettings } from "./useVisibleBusinessSettings";
 import { useBusinessSearch } from "./useBusinessSearch";
+import { BUSINESS_TAB_LABELS, type BusinessSetting, type BusinessTab } from "./business-settings-navigation";
 import { createReloadWaits } from "./list-reload";
 import { withAnsweredCounts } from "./inbox-count";
 import { countChanges, NO_CHANGES, WorkspaceChangesContext, type WorkspaceChange } from "./workspace-changes";
@@ -107,7 +109,7 @@ export type BusinessPanelState =
   | { kind: "expense"; expenseId: string; detailsCard?: DossierDetailsCard }
   // Negocio: the business's own settings, one tab at a time; `?view=access` from before lands on Acceso.
   // `focus` names the row a guide step or another screen sends the person to; it is never in the address.
-  | { kind: "business"; tab?: BusinessTab; focus?: BusinessFocus }
+  | { kind: "business"; tab?: BusinessTab; focus?: BusinessFocus; setting?: BusinessSetting }
   // `list` is the screen behind the dossier and the screen it closes to. `dossierTab` is the tab the person tapped while the record resolved from its own id.
   | { kind: "receipt"; receiptId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
   | { kind: "draft"; draftId: string; list?: RecordList; reviewList?: ReceiptReviewList; confirmDelete?: boolean; detailsCard?: DossierDetailsCard; dossierTab?: DossierTab }
@@ -115,9 +117,9 @@ export type BusinessPanelState =
   | { kind: "email"; emailId: string };
 
 export type RecordList = "inbox" | "transactions";
-export type BusinessTab = "datos" | "correo" | "equipo" | "propiedad";
+export type { BusinessTab } from "./business-settings-navigation";
 export type BusinessFocus = "rnc" | "reading" | "invite";
-const BUSINESS_TABS = new Set<string>(["datos", "correo", "equipo", "propiedad"]);
+const BUSINESS_TABS = new Set(Object.keys(BUSINESS_TAB_LABELS));
 
 type Records = {
   workspace: BusinessWorkspaceInfo | null;
@@ -183,6 +185,7 @@ export type BusinessContextValue = Readonly<{
   renamePreviewBusiness?: (name: string) => void;
   /** The server offers Business invitations: its last directory answer. */
   invitationsAvailable?: boolean;
+  visibleSettings?: ReturnType<typeof useVisibleBusinessSettings>;
   /** The one-time access line for the chosen client Business was dismissed. */
   markAccessSeen: () => Promise<void>;
   revision: number;
@@ -375,7 +378,8 @@ function BusinessWorkspaceContent({
   const [closedSpaces, setClosedSpaces] = useState<ClosedGrantedSpace[]>([]);
   const [accessRevision, setAccessRevision] = useState(0);
   const [invitationBusiness, setInvitationBusiness] = useState<string | null>(null);
-  const [invitationsAvailable, setInvitationsAvailable] = useState(false);
+  const [invitationAvailability, setInvitationAvailability] = useState<{ grant: string | null; available: boolean } | null>(null);
+  const invitationsAvailable = invitationAvailability?.grant === chosenGrant && invitationAvailability.available;
   const [canStartBusiness, setCanStartBusiness] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [notificationsAvailable, setNotificationsAvailable] = useState(false);
@@ -427,7 +431,6 @@ function BusinessWorkspaceContent({
         setNotificationsAvailable(bell === true);
         setDirectoryStatus("ready");
         setClosedSpaces(closed);
-        setInvitationsAvailable(capability === true);
         const grant = getChosenGrant();
         const selected = listed.find(space => space.grant_id === grant);
         if (grant && !selected) {
@@ -445,6 +448,7 @@ function BusinessWorkspaceContent({
             if (shown) { setChosenGrant(shown); setAccess("closed"); }
           }
         }
+        setInvitationAvailability({ grant: getChosenGrant(), available: capability === true });
       },
       (error: unknown) => {
         if (cancelled || requestedSelection !== businessSelectionRevision()) return;
@@ -455,7 +459,7 @@ function BusinessWorkspaceContent({
         setSpaces(current => current ?? []);
         setDirectoryStatus("failed");
         setDirectoryReference(referenceCode(error));
-        setInvitationsAvailable(false);
+        setInvitationAvailability(null);
         setCanStartBusiness(false);
         setNotificationsAvailable(false);
       },
@@ -760,6 +764,10 @@ function BusinessWorkspaceContent({
   // Exportar registros from search opens Registros and its own export dialog.
   const exportRegistros = useCallback(() => openRecordsExport(openPanel), [openPanel]);
 
+  const visibleSettings = useVisibleBusinessSettings(chosen, {
+    live: source.mode === "live", invitations: source.mode !== "live" || invitationsAvailable,
+    emailAvailable: receivingChannels.email.available, person: userId, revision,
+  });
   const value = useMemo<BusinessContextValue>(
     () => ({
       userId,
@@ -773,6 +781,7 @@ function BusinessWorkspaceContent({
       chooseBusiness,
       renamePreviewBusiness: localPreview ? renamePreviewBusiness : undefined,
       invitationsAvailable,
+      visibleSettings,
       markAccessSeen,
       revision,
       reload,
@@ -791,7 +800,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, panelNow, workspaceRecords, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
@@ -818,8 +827,9 @@ function BusinessWorkspaceContent({
     canExport: chosen?.permissions?.includes("export") === true,
     openExport: exportRegistros,
     listScope,
-    emailAvailable: receivingChannels.email.available,
-    canManage: canManageBusiness(chosen),
+    visibleSettings,
+    country: workspaceAnswer?.country,
+    settingsRevision: revision,
   });
 
   const keyboardShortcuts = useBusinessKeyboardShortcuts({ openPanel, actions, chosen });

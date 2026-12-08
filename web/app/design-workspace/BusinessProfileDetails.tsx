@@ -1,5 +1,6 @@
 "use client";
 
+import { profileDetailLabelKey } from "@/components/business-app/business-settings-navigation";
 import {useEffect,useRef,useState,type FocusEvent,type ReactNode} from "react";
 import {useTranslation} from "react-i18next";
 import detailLimits from "@cuadrao/shared/business-details-limits.json";
@@ -94,7 +95,7 @@ export default function BusinessProfileDetails({group,saved,canEdit,row,onSave,o
   const [pickFailure,setPickFailure] = useState<{field:"province"|"municipality";failure:Failure;changed:Partial<BusinessProvidedDetails>}|null>(null);
   const mounted = useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const text = (field:ProvidedDetailField,other=false) => <TextRow key={field} field={field} label={t(`business.settings.profile_${field}${other ? "_other" : ""}`)} placeholder={t(`business.settings.profile_placeholder_${field}`)} saved={saved[field]} canEdit={canEdit} row={row} onSave={onSave} onCheck={onCheck} />;
+  const text = (field:ProvidedDetailField,other=false) => <TextRow key={field} field={field} label={t(profileDetailLabelKey(field,other))} placeholder={t(`business.settings.profile_placeholder_${field}`)} saved={saved[field]} canEdit={canEdit} row={row} onSave={onSave} onCheck={onCheck} />;
   if(group === "presence")return <>{text("website")}{text("description")}</>;
   const provinces = location?.provinces ?? [];
   const province = provinces.find(item=>item.code === saved.province);
@@ -118,8 +119,8 @@ export default function BusinessProfileDetails({group,saved,canEdit,row,onSave,o
     const failed = pickFailure?.field === field ? pickFailure : null;
     // A province saved before the directory existed keeps its text and asks to be picked again.
     const review = field === "province" && value && !known ? <p>{t("business.settings.profile_review_province")}</p> : null;
-    if(!canEdit)return <DossierRow key={field} row={field} label={t(`business.settings.profile_${field}`)} value={known?.name ?? value} empty={t("business.settings.profile_pending")} below={review} />;
-    return <DossierPickRow key={field} row={field} label={t(`business.settings.profile_${field}`)} value={known?.name ?? value} empty={placeholder}
+    if(!canEdit)return <DossierRow key={field} row={field} label={t(profileDetailLabelKey(field))} value={known?.name ?? value} empty={t("business.settings.profile_pending")} below={review} />;
+    return <DossierPickRow key={field} row={field} label={t(profileDetailLabelKey(field))} value={known?.name ?? value} empty={placeholder}
       below={failed ? <RowFailure failure={failed.failure} field={field} onRetry={()=>void pick(field,failed.changed)} /> : review}
       pick={{value,saving:picking === field,disabled:row.busy || !location?.version || (field === "municipality" && !province),
         options:[{value:"",label:placeholder},...options.map(option=>({value:option.code,label:option.name}))],

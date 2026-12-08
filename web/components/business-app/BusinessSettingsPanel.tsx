@@ -5,12 +5,12 @@ import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useBusiness, type BusinessFocus, type BusinessTab } from "./BusinessWorkspace";
-import { canManageBusiness } from "./business-ui";
 import BusinessLifecycleControls from "./BusinessLifecycleControls";
 import BusinessProfilePreview from "@/app/design-workspace/BusinessProfilePreview";
 import BusinessAccessPreview from "@/app/design-workspace/BusinessAccessPreview";
 import BusinessReception from "./BusinessReception";
-import { businessLifecycleControlsEnabled } from "@/lib/private-alpha-flags";
+import { BUSINESS_SETTING_ROWS, BUSINESS_TAB_LABELS } from "./business-settings-navigation";
+import { useBusinessSettingFocus } from "./useBusinessSettingFocus";
 import { PageHeading } from "./foundation/PageHeading";
 import { SettingsLayout } from "./foundation/SettingsLayout";
 
@@ -23,16 +23,12 @@ const FOCUS_TAB: Record<BusinessFocus, BusinessTab> = { rnc: "datos", reading: "
  */
 export default function BusinessSettingsPanel({ tab = "datos" }: { tab?: BusinessTab }) {
   const { t } = useTranslation();
-  const { chosen, openPanel, guardPanel, panel, source } = useBusiness();
-  const manager = canManageBusiness(chosen);
-  const owns = chosen?.permissions?.includes("assign_owner") === true && source.mode === "live" && businessLifecycleControlsEnabled();
-  const tabs = [
-    { key: "datos" as const, label: t("business.settings.tab_datos") },
-    { key: "correo" as const, label: t("business.settings.tab_correo") },
-    ...(manager ? [{ key: "equipo" as const, label: t("business.settings.tab_equipo") }] : []),
-    ...(owns ? [{ key: "propiedad" as const, label: t("business.settings.tab_propiedad") }] : []),
-  ];
-  const shown = tabs.some((item) => item.key === tab) ? tab : "datos";
+  const { chosen, openPanel, guardPanel, panel, visibleSettings } = useBusiness();
+  const tabs = (visibleSettings?.tabs ?? ["datos", "correo"] as const).map(key => ({ key, label: t(BUSINESS_TAB_LABELS[key]) }));
+  const shown = tabs.some(item => item.key === tab) ? tab : "datos";
+  const section = useRef<HTMLElement>(null);
+  const settingRequest = panel.kind === "business" && panel.setting && BUSINESS_SETTING_ROWS[panel.setting].tab === shown ? panel : null;
+  useBusinessSettingFocus(section, settingRequest);
 
   // Every jump is a new panel object, so the same row can wash again.
   const focus = panel.kind === "business" ? panel.focus : undefined;
@@ -51,14 +47,14 @@ export default function BusinessSettingsPanel({ tab = "datos" }: { tab?: Busines
   useEffect(() => guardPanel((_next, proceed) => { if (dirty.current) setLeaving({ proceed }); else proceed(); }), [guardPanel]);
 
   return (
-    <section data-testid="business-settings">
+    <section ref={section} data-testid="business-settings">
       {/* Same heading group as the main screens; adding documents is not a Negocio task, so no Agregar here. */}
       <PageHeading screen="business" />
       <SettingsLayout tabs={<SegmentedControl testId="business-settings-tabs" label={t("business.settings.title")} value={shown} onChange={(next) => openPanel({ kind: "business", tab: next })} segments={tabs} />}>
         {shown === "datos" ? <BusinessProfilePreview key={`${chosen?.space_id}:${discarded}`} flashTaxId={flashFor("rnc")} onDirtyChange={onDirtyChange} /> : null}
         {shown === "correo" ? <BusinessReception key={chosen?.space_id} flashReading={flashFor("reading")} /> : null}
         {shown === "equipo" ? <BusinessAccessPreview key={chosen?.space_id} flashInvite={flashFor("invite")} /> : null}
-        {shown === "propiedad" ? <BusinessLifecycleControls key={chosen?.space_id} spaceId={chosen?.space_id} /> : null}
+        {shown === "propiedad" ? <BusinessLifecycleControls key={chosen?.space_id} settings={visibleSettings!} /> : null}
       </SettingsLayout>
       <ConfirmDialog
         isOpen={leaving !== null}
