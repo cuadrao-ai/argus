@@ -32,6 +32,7 @@ from tests import test_business_reading_setting_postgres as reading
 from tests import test_business_receipt_uploader_routes_postgres as uploading
 from tests.business.test_business_api import RECEIPT
 from tests.ingestion.whatsapp_support import ALICE_PHONE
+from tests.tax_id_support import business_rnc
 from tests.test_business_receipt_views_postgres import _web
 from tests.test_business_scope_switch_routes_postgres import API
 from tests.test_business_spaces_migration_postgres import connection
@@ -241,7 +242,7 @@ def test_a_whatsapp_resend_of_an_uploaded_receipt_moves_the_version(
         db.execute(
             "update public.spaces set business_rnc = %s, business_tax_id_type = 'rnc'"
             " where id = %s",
-            (f"4{uuid4().int % 10**8:08d}", web.alice.space_id),
+            (business_rnc(), web.alice.space_id),
         )
     assert reading._reading(web, True).status_code == 200
     assert reading._upload(web, content).status_code == 200

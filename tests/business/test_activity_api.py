@@ -27,7 +27,13 @@ def test_the_feed_is_empty_without_a_store(alice: Owner):
     page = alice.get("/activity")
     assert (page.status_code, page.json()) == (
         200,
-        {"items": [], "next_cursor": None, "actors": []},
+        {
+            "items": [],
+            "next_cursor": None,
+            "actors": [],
+            "areas": [],
+            "action_groups": [],
+        },
     )
     assert page.headers["cache-control"] == "no-store"
 
@@ -43,7 +49,13 @@ def test_the_feed_answers_with_no_activity_setting_in_the_environment(
     page = alice.get("/activity")
     assert (page.status_code, page.json()) == (
         200,
-        {"items": [], "next_cursor": None, "actors": []},
+        {
+            "items": [],
+            "next_cursor": None,
+            "actors": [],
+            "areas": [],
+            "action_groups": [],
+        },
     )
 
 

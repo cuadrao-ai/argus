@@ -67,12 +67,18 @@ test("Recepción opens on Correo then Remitentes and names no channel it cannot 
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
+  const { useVisibleBusinessSettings } = await import("@/components/business-app/useVisibleBusinessSettings");
   const { default: BusinessReception } = await import("@/components/business-app/BusinessReception");
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
   const source = createFixtureBusinessDataSource({ chatAvailable: false });
   const workspace = await source.workspace();
-  const context = (chosen: GrantedSpace | null) => ({ source, chosen, records: { workspace }, receivingChannels: { email: { available: true }, whatsapp: { available: true } }, revision: 0, reload: () => undefined }) as unknown as BusinessContextValue;
+  const receivingChannels = { email: { available: true }, whatsapp: { available: true } };
+  function Reception({ chosen }: { chosen: GrantedSpace | null }) {
+    const visibleSettings = useVisibleBusinessSettings(chosen, { live: false, invitations: false, emailAvailable: receivingChannels.email.available });
+    const context = { source, chosen, visibleSettings, records: { workspace }, receivingChannels, revision: 0, reload: () => undefined } as unknown as BusinessContextValue;
+    return <BusinessContext.Provider value={context}><BusinessReception /></BusinessContext.Provider>;
+  }
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -80,7 +86,7 @@ test("Recepción opens on Correo then Remitentes and names no channel it cannot 
     root.render(
       <I18nextProvider i18n={i18n}>
         <BusinessConsentTestProvider accepted>
-          <BusinessContext.Provider value={context(chosen)}><BusinessReception /></BusinessContext.Provider>
+          <Reception chosen={chosen} />
         </BusinessConsentTestProvider>
       </I18nextProvider>,
     );

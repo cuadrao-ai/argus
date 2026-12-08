@@ -24,6 +24,7 @@ from argus.domain.ingestion.documents.store_postgres import PostgresDocumentStor
 
 from tests import test_business_actions_postgres as shared
 from tests.business_accept_support import seen_gaps
+from tests.tax_id_support import business_rnc
 from tests.test_business_spaces_migration_postgres import connection
 
 users = shared.users
@@ -687,7 +688,7 @@ def test_a_download_writes_no_dgii_line_and_the_purchase_stays_ready(actions):
     PostgresSpaceStore(service.authority.pool).rename(
         context.owner_id, dgii.PRACTICE_NAME
     )
-    set_profile(service.authority, context, dgii.filer_change("199990013"), "rnc")
+    set_profile(service.authority, context, dgii.filer_change(business_rnc()), "rnc")
     account = dgii.cash_account(service, context)
     draft = dgii.reviewed(service, context, account)
     assert dgii.approve(service, context, draft).outcome == "applied"

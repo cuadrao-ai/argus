@@ -65,7 +65,6 @@ from argus.domain.business.record_origin import (
 )
 from argus.domain.business.roles import Permission, legacy_capabilities, legacy_role
 from argus.domain.business.scope import BusinessScope, resolve_business_scope
-from argus.domain.business.search import SearchQuery
 from argus.domain.business.service import BusinessService
 from argus.domain.business.transactions import (
     GrantImportStore,
@@ -461,6 +460,16 @@ def _pending(tx, row: dict) -> tuple[str, ...]:  # noqa: ANN001
     )
 
 
+def overlaid(
+    tx, views: list[dict], intake: UploadIntake | None = None  # noqa: ANN001
+) -> tuple[list[dict], dict[str, list[dict]]]:
+    """Each receipt view under the bridge drafts it is linked to, and those
+    drafts by receipt."""
+
+    drafts = linked_drafts(tx, [view["id"] for view in views], intake)
+    return [draft_overlay(view, drafts.get(view["id"], [])) for view in views], drafts
+
+
 def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
     """A receipt linked to a bridge draft takes its status, facts and message
     from that draft, never from legacy import events. Keys absent from the
@@ -630,10 +639,15 @@ def _receipt_views(
 
 
 def _origin_views(
-    context: BusinessContext, receipts: list[Receipt], *, detail: bool
+    context: BusinessContext,
+    receipts: list[Receipt],
+    *,
+    detail: bool,
+    senders: bool = True,
 ) -> tuple[list[dict], UploadIntake]:
     """Each receipt as its upload arrived, before a draft overlays it, and the
-    Business's arrivals it was read with."""
+    Business's arrivals it was read with. Without ``senders`` no origin names
+    who sent it."""
 
     from argus.api.email_intake import email_receipt_flags
 
@@ -642,7 +656,7 @@ def _origin_views(
     if isinstance(store, GrantImportStore):
         with reading(store.authority, store.context) as tx:
             intake = UploadIntake.stored(tx)
-            origins = record_origins(tx, uploads, intake)
+            origins = record_origins(tx if senders else None, uploads, intake)
     else:
         intake = UploadIntake(
             _captured(context.scope.person_id),
@@ -659,11 +673,22 @@ def _origin_views(
     return views, intake
 
 
-def receipt_views(context: BusinessContext, ids: list[str]) -> list[dict]:
-    """These receipts as the Bandeja shows them, read together whatever their
-    number. A receipt no longer live is left out."""
-
-    return _receipt_views(context, context.service.receipts(context.scope, ids)) if ids else []
+def search_receipt_facts(
+    context: BusinessContext, document_ids: set[str], linked_receipt_ids: set[str]
+) -> tuple[dict[str, dict], dict[str, str]]:
+    """Read the shown receipts once for their Bandeja views and stored types."""
+    ids = document_ids | linked_receipt_ids
+    if not ids:
+        return {}, {}
+    receipts = context.service.receipts(context.scope, sorted(ids))
+    views = _receipt_views(
+        context, [receipt for receipt in receipts if receipt.id in document_ids]
+    )
+    return {view["id"]: view for view in views}, {
+        receipt.id: receipt.draft.media_type
+        for receipt in receipts
+        if receipt.draft.source_available
+    }
 
 
 def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:
@@ -693,13 +718,27 @@ def summaries_and(
         return _summaries(context, receipts, "all"), also()
 
 
+def _listed_summaries(context: BusinessContext, receipts: list[Receipt]) -> list[dict]:
+    """Each receipt's summary under the draft that owns it: the status, day
+    and currency the Bandeja lists it by, without the activity, Listos
+    standing, sender and deleter that only the list shows."""
+
+    views, intake = _origin_views(context, receipts, detail=False, senders=False)
+    store = context.service.imports.store
+    if not views or not isinstance(store, GrantImportStore):
+        return views
+    with reading(store.authority, store.context) as tx:
+        return overlaid(tx, views, intake)[0]
+
+
 def summaries_and_read_dates(
     context: BusinessContext, then: Callable[[list[dict], dict[str, str]], Also]
 ) -> Also:
-    """What ``then`` makes of every receipt's summary and each receipt's own
-    read date by id, for the month close of a receipt whose proposal has none
-    (an ambiguous purchase), from one read of the receipts. ``then`` reads in
-    the transaction the summaries are read in and borrows no connection."""
+    """What ``then`` makes of every receipt's ``_listed_summaries`` and each
+    receipt's own read date by id, for the month close of a receipt whose
+    proposal has none (an ambiguous purchase), from one read of the receipts.
+    ``then`` reads in the transaction the summaries are read in and borrows no
+    connection."""
 
     from argus.domain.business.receipts import read_date
 
@@ -708,7 +747,7 @@ def summaries_and_read_dates(
         receipt.id: day for receipt in receipts if (day := read_date(receipt.review))
     }
     with one_read(context.service.imports.store):
-        return then(_summaries(context, receipts, "all"), dates)
+        return then(_listed_summaries(context, receipts), dates)
 
 
 def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa: ANN001
@@ -887,24 +926,6 @@ def expense_detail(context: BusinessContext, expense_id: str) -> dict:
         "dgii_606": row.dgii_606.model_dump(mode="json") if row and row.dgii_606 else None,
         **DetailReadiness.from_codes(row.missing if row else ()).model_dump(mode="json"),
     }
-
-
-def search_with_drafts(
-    context: BusinessContext,
-    query: SearchQuery,
-    numbers: dict[str, tuple[str, ...]] | None = None,
-) -> dict:
-    """Every match, unpaged: receipts overlaid and email-flagged as the Bandeja
-    lists them, expenses and ventas linked to their receipts, accounts as found."""
-
-
-    receipts = context.service.receipts(context.scope)
-    views = {
-        item["id"]: item for item in _receipt_views(context, receipts)
-    }
-    return context.service.search(
-        context.scope, query, views, numbers, with_records=partial(_with_records, context)
-    )
 
 
 def updates_with_drafts(context: BusinessContext) -> list[dict]:

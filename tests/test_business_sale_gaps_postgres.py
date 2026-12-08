@@ -15,9 +15,10 @@ from argus.domain.business.reporting_query import ReportFilters, ReportRequest
 from argus.domain.business.reporting_store import read_report
 from faker import Faker
 
-from tests.business.sale_client_support import BUSINESS_RNC, SUPPLIER_RNC
+from tests.business.sale_client_support import SUPPLIER_RNC
 from tests.business_accept_support import seen_gaps
 from tests.test_business_sale_client_postgres import (
+    BUSINESS_RNC,
     _read,
     actions,
     business,

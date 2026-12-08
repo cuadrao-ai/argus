@@ -10,6 +10,8 @@ import {
 export { LOCAL_BUSINESS_PREFIX } from "@/lib/business-grant";
 export const LOCAL_BUSINESS_KEY = "cuadrao-local-businesses-v1";
 export const LOCAL_BUSINESS_EVENT = "cuadrao-local-businesses-changed";
+/** The sample offers a new Business what the server offers by default. */
+const SAMPLE_COUNTRIES: BusinessCountry[] = ["DO"];
 export type LocalBusiness = {
   id: string;
   name: string;
@@ -33,7 +35,8 @@ export function readLocalBusinesses(
               typeof item.name === "string" &&
               item.name.trim() &&
               item.name.length <= 80 &&
-              ["DO", "US", "CA"].includes(item.country),
+              typeof item.country === "string" &&
+              item.country,
             ),
           )
           .slice(0, 20)
@@ -84,7 +87,7 @@ export function createLocalBusiness(
   if (
     !name.trim() ||
     name.trim().length > 80 ||
-    !["DO", "US", "CA"].includes(country)
+    !country
   )
     throw new Error("invalid_business");
   const previous = readLocalBusinesses(storage);
@@ -92,7 +95,7 @@ export function createLocalBusiness(
   const business = {
     id,
     name: name.trim(),
-    country: country as BusinessCountry,
+    country,
   };
   const existing = previous.find((item) => item.id === id);
   if (existing) return existing;
@@ -144,15 +147,7 @@ export function withLocalBusinessPreview(
     pending_review_count: 0,
     ready_to_review_count: 0,
   };
-  const emptySearch = {
-    expenses: [],
-    ventas: [],
-    receipts: [],
-    accounts: [],
-    email_deliveries: [],
-    email_senders: [],
-    next_cursors: {},
-  };
+  const emptySearch = { groups: [] };
   const local: Partial<BusinessDataSource> = {
     ensureSpace: async () => ({
       id: current()!.id,
@@ -196,7 +191,6 @@ export function withLocalBusinessPreview(
     receiptPage: async () => ({ items: [], activity: blankActivity }),
     receiptChanges: undefined,
     search: async () => emptySearch,
-    searchMore: async () => emptySearch,
     searchRecents: async () => [],
     emailDeliveries: async () => [],
     access: async () => ({ grants: [], invites: [] }),
@@ -229,6 +223,7 @@ export function withLocalBusinessPreview(
             : { spaces: await base.spaces(), closed_spaces: [] };
           return {
             ...result,
+            countries: result.countries ?? SAMPLE_COUNTRIES,
             spaces: [...result.spaces, ...directory().map(localBusinessGrant)],
           };
         };

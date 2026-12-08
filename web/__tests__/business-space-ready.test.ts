@@ -41,7 +41,7 @@ describe("Only an explicit start creates the person's Business", () => {
   test("reads and writes never start a Business", async () => {
     const { source, log } = recording(0);
     const spaced = withBusinessSpace(source, () => "es-419");
-    await Promise.all([spaced.expenses("2026-10-01", "2026-10-31"), spaced.workspace(), spaced.captures("", 10, "inbox")]);
+    await Promise.all([spaced.expenses("2026-10-01", "2026-10-31"), spaced.workspace(), spaced.captures(10, "inbox")]);
     expect(log).toEqual(["expenses", "workspace"]);
   });
 

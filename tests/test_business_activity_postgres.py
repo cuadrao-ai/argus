@@ -701,7 +701,7 @@ def test_over_http_a_page_shows_only_what_the_feed_promises(people, business, au
         assert response.status_code == 200, response.text
         assert response.headers["cache-control"] == "no-store"
         page = response.json()
-        assert set(page) == {"items", "next_cursor", "actors"}
+        assert set(page) == {"items", "next_cursor", "actors", "areas", "action_groups"}
         assert [i["action"] for i in page["items"]] == [
             "owner_grant",
             "review_draft",
@@ -721,6 +721,7 @@ def test_over_http_a_page_shows_only_what_the_feed_promises(people, business, au
                 "personal",
                 "include",
                 "decision",
+                "channel",
             }
             assert set(item["actor"]) == {
                 "display_name",

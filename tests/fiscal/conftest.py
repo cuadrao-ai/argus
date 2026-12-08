@@ -15,6 +15,7 @@ from psycopg import Connection
 from psycopg_pool import ConnectionPool
 
 from tests import test_financial_accounts_postgres as shared
+from tests.tax_id_support import business_rnc
 from tests.test_business_spaces_migration_postgres import space
 
 users = shared.users
@@ -25,7 +26,7 @@ def case_factory():
     fake = Faker()
 
     def create(business_id=None, kind="E32", **changes):
-        issuer = fake.numerify("1########")
+        issuer = business_rnc()
         number = kind + fake.numerify("##########")
         payload = {
             "idDoc": {

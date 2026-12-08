@@ -14,6 +14,7 @@ from argus.domain.business.reporting_store import read_recorded
 from tests import test_business_actions_postgres as shared
 from tests import test_business_export_postgres as export_tests
 from tests.business_accept_support import expense_accept
+from tests.tax_id_support import business_rnc
 from tests.test_business_dgii_postgres import approve, cash_account, reviewed
 from tests.test_business_spaces_migration_postgres import owned_space
 
@@ -577,7 +578,7 @@ def test_a_recorded_expense_without_an_ncf_needs_fiscal_data(actions):
         False,
     )
     assert (result.overview.ready_for_export, result.overview.export_lines) == (0, 0)
-    assert (result.overview.needs_fiscal_data, result.overview.exported) == (1, 0)
+    assert result.overview.needs_fiscal_data == 1
 
 
 def test_registros_judges_the_invoice_date_by_the_dominican_day(actions, monkeypatch):
@@ -590,7 +591,6 @@ def test_registros_judges_the_invoice_date_by_the_dominican_day(actions, monkeyp
     from argus.domain.business.spaces import PostgresSpaceStore
 
     from tests.test_business_declaration_after_approval_postgres import (
-        FILER,
         account_funding,
         approved,
         captured,
@@ -600,7 +600,7 @@ def test_registros_judges_the_invoice_date_by_the_dominican_day(actions, monkeyp
 
     service, context, _ = actions
     PostgresSpaceStore(service.authority.pool).rename(context.owner_id, PRACTICE_NAME)
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     funding = account_funding(cash_account(service, context))
     drafts = {}
     for day, ncf in (("2026-09-03", "B0100000031"), ("2026-09-04", "B0100000032")):
@@ -635,7 +635,6 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
     from argus.domain.business.spaces import PostgresSpaceStore
 
     from tests.test_business_declaration_after_approval_postgres import (
-        FILER,
         account_funding,
         approved,
         captured,
@@ -645,7 +644,7 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
 
     service, context, _ = actions
     PostgresSpaceStore(service.authority.pool).rename(context.owner_id, PRACTICE_NAME)
-    set_profile(service.authority, context, filer_change(FILER), "rnc")
+    set_profile(service.authority, context, filer_change(business_rnc()), "rnc")
     complete, version = captured(
         service, context, "B0100000031", account_funding(cash_account(service, context))
     )
@@ -658,11 +657,7 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
 
     def cards():
         overview = read_report(service.authority, context, ReportRequest()).overview
-        return (
-            overview.needs_fiscal_data,
-            overview.ready_for_export,
-            overview.exported,
-        )
+        return (overview.needs_fiscal_data, overview.ready_for_export)
 
     def matching(stage):
         answer = read_report(
@@ -673,37 +668,9 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
         assert all(row.stage == stage for row in answer.items), stage
         return [row.draft_id for row in answer.items]
 
-    assert cards() == (1, 1, 0)
+    assert cards() == (1, 1)
     assert matching("needs_fiscal_data") == [str(missing_ncf)]
     assert matching("ready_for_export") == [str(complete)]
-    assert matching("exported") == []
-
-    before_download = read_report(
-        service.authority, context, ReportRequest(filters={"fiscal_data": "complete"})
-    )
-    assert [row.draft_id for row in before_download.items] == [str(complete)]
-    with service.authority.pool.connection() as db:
-        db.execute(
-            "insert into public.business_dgii_export_lines(space_id,activity_id,form,period,actor_id)"
-            " values(%s,%s,'606','202609',%s)",
-            (
-                context.actor.space_id,
-                view.approval_result.activity_id,
-                context.actor.actor_id,
-            ),
-        )
-    assert cards() == (1, 0, 1)
-    assert matching("ready_for_export") == []
-    [exported] = read_report(
-        service.authority,
-        context,
-        ReportRequest(filters={"review_stages": ["exported"]}),
-    ).items
-    assert (exported.draft_id, exported.stage, exported.export_line) == (
-        str(complete),
-        "exported",
-        True,
-    )
 
     def fiscal_matches(choice):
         answer = read_report(
@@ -717,18 +684,6 @@ def test_each_card_counts_its_stage_and_its_filter_matches_it(actions):
     missing_answer, missing_ids = fiscal_matches("missing")
     assert missing_ids == {str(missing_ncf)}
     assert missing_answer.overview.needs_fiscal_data == missing_answer.matching_count == 1
-    current = service.dossier(context, complete)
-    changed = declared(service, context, complete, current.version, category=None)
-    assert changed.outcome == "applied"
-    assert fiscal_matches("complete")[1] == set()
-    missing_answer, missing_ids = fiscal_matches("missing")
-    assert missing_ids == {str(complete), str(missing_ncf)}
-    assert missing_answer.overview.needs_fiscal_data == 2
-    edited_exported = next(
-        row for row in missing_answer.items if row.draft_id == str(complete)
-    )
-    assert edited_exported.stage == "exported"
-    assert edited_exported.fiscal_data == "missing"
 
 
 def test_purchase_rows_carry_their_606_answers_and_a_sale_carries_none(actions, users):
@@ -817,8 +772,8 @@ def test_expense_detail_and_search_carry_the_606_answers_registros_shows(
     a sale: the expense detail and each search hit carry the same `dgii_606`
     as that record's Registros row."""
 
-    from argus.api import business_search
     from argus.api.business_drafts import expense_detail
+    from argus.api.business_search_groups import search_groups
     from argus.domain.business import reporting_store
     from argus.domain.business.contracts.actions import ReviewDraft
     from argus.domain.business.contracts.dgii import PurchaseReview
@@ -862,9 +817,6 @@ def test_expense_detail_and_search_carry_the_606_answers_registros_shows(
     assert registros[personal] is registros[sold] is None
 
     web = _web(service, context)
-    # Ranking by past opens is not under test; another test's store may linger.
-    monkeypatch.setattr(business_search, "business_search_memory", lambda: None)
-
     def every(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         raise AssertionError("the 606 answers of a few records read only those")
 
@@ -877,8 +829,12 @@ def test_expense_detail_and_search_carry_the_606_answers_registros_shows(
             assert expense_detail(web, activity)["dgii_606"] == registros[activity]
 
     def hits(q: str) -> dict:
-        found = business_search.search(web, q, kind=None, limit=20, cursor=None)
-        return {item["id"]: item for item in [*found["expenses"], *found["ventas"]]}
+        return {
+            row["id"]: row
+            for group in search_groups(web, q)["groups"]
+            if group["kind"] in ("expenses", "ventas")
+            for row in group["rows"]
+        }
 
     found = {**hits("PRÁCTICA"), **hits("850")}
     for activity in (*purchases, sold):

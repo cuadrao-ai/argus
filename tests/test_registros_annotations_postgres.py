@@ -87,7 +87,7 @@ def test_note_unicode_clear_replay_and_approved_financial_facts(actions):
     assert after.history[-1].before == after.history[-1].after == before.facts
     assert after.history[-1].after_current_note == command.note
     assert len(after.history) == len(before.history) + 1
-    report = read_report(service.authority, context, ReportRequestV2(filters={"q": "😀"}))
+    report = read_report(service.authority, context, ReportRequestV2())
     assert report.items[0].revision == result.version
     assert report.items[0].can_edit_note
     assert report.items[0].recorded_amount == before_report.items[0].recorded_amount
@@ -238,9 +238,7 @@ def test_supporting_multiple_files_duplicate_bytes_and_retry(actions, documents)
         ).status
         == "saved"
     )
-    report = read_report(
-        service.authority, context, ReportRequestV2(filters={"q": "jose"})
-    )
+    report = read_report(service.authority, context, ReportRequestV2())
     assert report.matching_count == 1
     assert report.items[0].linked_activity_ids == (activity_id,)
     assert len(report.items[0].attachment_sources) == 2

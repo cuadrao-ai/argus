@@ -16,11 +16,9 @@ from pydantic import ValidationError
 
 IDENTITY = ReportIdentity("business", "actor", "owner", "grant", "")
 #: The current 606/607 verdict that `with_export_verdicts` pairs with each stage.
-#: An exported line usually stayed complete; edits after download pass "missing".
 FISCAL_DATA_BY_STAGE = {
     "needs_fiscal_data": "missing",
     "ready_for_export": "complete",
-    "exported": "complete",
 }
 NOW = datetime(2026, 10, 31, 23, tzinfo=timezone.utc)
 
@@ -43,7 +41,11 @@ def record(identifier="draft:one", **changes):
 
 def run(rows, filters=None, **changes):
     return run_query(
-        IDENTITY, rows, ReportRequest(filters=filters or ReportFilters(), **changes), NOW
+        IDENTITY,
+        rows,
+        ReportRequest(filters=filters or ReportFilters(), **changes),
+        NOW,
+        matching_ids=frozenset(),
     )
 
 
@@ -109,7 +111,10 @@ def test_the_records_and_the_answer_share_the_latest_month():
         record("august", report_date=date(2026, 8, 2)),
     ]
     request = ReportRequest(filters=latest_month())
-    assert [row.row_id for row in matching_records(rows, request, NOW)] == ["august"]
+    assert [
+        row.row_id
+        for row in matching_records(rows, request, NOW, matching_ids=frozenset())
+    ] == ["august"]
 
 
 def test_latest_month_ignores_records_dated_after_today():
@@ -175,11 +180,9 @@ def test_amount_uses_original_gross_and_exact_currency():
         ReportFilters(currencies=("DOP", "USD"), amount_min="1")
 
 
-def test_literal_search_and_exact_counterparty_do_not_merge_names():
+def test_exact_counterparty_does_not_merge_names():
     one = record("one", counterparty="Same % shop", counterparty_key="101234567")
     two = record("two", counterparty="Same % shop", counterparty_key=None)
-    assert run([one, two], ReportFilters(q="%")).matching_count == 2
-    assert run([one, two], ReportFilters(q="_")).matching_count == 0
     assert (
         run([one, two], ReportFilters(counterparties=("101234567",))).matching_count == 1
     )
@@ -189,9 +192,13 @@ def test_literal_search_and_exact_counterparty_do_not_merge_names():
 def test_relative_recipe_rolls_forward_and_fingerprint_ignores_page():
     request = ReportRequest(filters={"period": {"kind": "this_month"}})
     rows = [record()]
-    first = run_query(IDENTITY, rows, request, NOW)
+    first = run_query(IDENTITY, rows, request, NOW, matching_ids=frozenset())
     second = run_query(
-        IDENTITY, rows, request, datetime(2026, 11, 1, 5, tzinfo=timezone.utc)
+        IDENTITY,
+        rows,
+        request,
+        datetime(2026, 11, 1, 5, tzinfo=timezone.utc),
+        matching_ids=frozenset(),
     )
     assert first.resolved_period.from_date == date(2026, 10, 1)
     assert second.resolved_period.from_date == date(2026, 11, 1)
@@ -199,7 +206,11 @@ def test_relative_recipe_rolls_forward_and_fingerprint_ignores_page():
     assert (
         first.fingerprint
         == run_query(
-            IDENTITY, rows, request.model_copy(update={"page": 2}), NOW
+            IDENTITY,
+            rows,
+            request.model_copy(update={"page": 2}),
+            NOW,
+            matching_ids=frozenset(),
         ).fingerprint
     )
 
@@ -455,10 +466,10 @@ def test_single_family_scopes_rows_money_and_fiscal_count_but_not_period_counts(
         record("purchase", stage="needs_fiscal_data"),
         record("sale", family="sale", money_kind="income", stage="needs_fiscal_data"),
         record(
-            "exported-sale",
+            "ready-sale",
             family="sale",
             money_kind="income",
-            stage="exported",
+            stage="ready_for_export",
             export_line=True,
         ),
         record("ready-purchase", stage="ready_for_export"),
@@ -468,15 +479,15 @@ def test_single_family_scopes_rows_money_and_fiscal_count_but_not_period_counts(
     assert answer.matching_count == 2
     assert {total.kind for total in answer.totals} == {kind}
     assert answer.overview.needs_fiscal_data == 1
-    assert answer.overview.exported == answer.overview.ready_for_export == 1
+    assert answer.overview.ready_for_export == 2
     assert answer.overview.export_lines == 1
 
 
 @pytest.mark.parametrize(
     "choice,expected",
     [
-        (None, {"ready", "exported", "missing", "unresolved", "excluded", "technical"}),
-        ("complete", {"ready", "exported"}),
+        (None, {"ready", "missing", "unresolved", "excluded", "technical"}),
+        ("complete", {"ready"}),
         ("missing", {"missing"}),
     ],
 )
@@ -485,10 +496,9 @@ def test_fiscal_data_filter_uses_export_projection_and_card_predicate(choice, ex
         record(
             "ready", stage="ready_for_export", export_line=True, fiscal_data="complete"
         ),
-        record("exported", stage="exported", export_line=True, fiscal_data="complete"),
         record("missing", stage="needs_fiscal_data"),
         record("unresolved", stage="needs_review"),
-        record("excluded", stage="exported", export_line=False, fiscal_data=None),
+        record("excluded", stage="ready_for_export", fiscal_data=None),
         record("technical", technical_state="unsupported"),
     ]
     answer = run(rows, ReportFilters(fiscal_data=choice))
@@ -529,14 +539,11 @@ def test_counterparty_name_uses_latest_date_then_row_id_within_selected_family()
     ]
 
 
-@pytest.mark.parametrize("exported", [False, True])
 @pytest.mark.parametrize(
     "verdict,expected",
     [(None, "complete"), (("missing_ncf",), "missing"), ("absent", None)],
 )
-def test_current_fiscal_data_does_not_depend_on_download_history(
-    exported, verdict, expected
-):
+def test_stage_and_fiscal_data_follow_the_current_verdict(verdict, expected):
     from argus.domain.business.dgii_export import LineAssessment
     from argus.domain.business.reporting_projection import with_export_verdicts
 
@@ -561,16 +568,10 @@ def test_current_fiscal_data_does_not_depend_on_download_history(
             )
         }
     )
-    [judged] = with_export_verdicts(
-        (row,), verdicts, frozenset({"activity"}) if exported else frozenset()
-    )
+    [judged] = with_export_verdicts((row,), verdicts)
     assert judged.fiscal_data == expected
     assert judged.stage == (
-        "exported"
-        if exported
-        else "needs_fiscal_data"
-        if expected == "missing"
-        else "ready_for_export"
+        "needs_fiscal_data" if expected == "missing" else "ready_for_export"
     )
 
 
@@ -588,7 +589,7 @@ def test_waiting_and_technical_rows_have_no_fiscal_choice(stage, technical):
         "row", stage=stage, technical_state=technical, linked_activity_ids=("activity",)
     )
     [judged] = with_export_verdicts(
-        (row,), {"activity": LineAssessment(purchase(), None)}, frozenset({"activity"})
+        (row,), {"activity": LineAssessment(purchase(), None)}
     )
     assert judged.fiscal_data is None
 

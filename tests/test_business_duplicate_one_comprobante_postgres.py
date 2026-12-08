@@ -28,7 +28,7 @@ from argus.domain.business.contracts.facts import BusinessFactPatch
 from argus.domain.business.dgii_codes import TOOL_LABELS
 from argus.domain.business.dgii_columns import COLUMNS
 from argus.domain.business.dgii_export import fiscal_manifest
-from argus.domain.business.fiscal_profile import set_profile
+from argus.domain.business.fiscal_profile import read_profile, set_profile
 from argus.domain.business.reporting_file import RecordsExport, build_file
 from argus.domain.business.reporting_query import ReportRequest
 from argus.domain.business.reporting_store import read_export_source
@@ -44,8 +44,8 @@ from tests.business.receipt_stub import receipt_month
 from tests.business_accept_support import seen_gaps
 from tests.dgii.test_official_606_format import detail
 from tests.dgii.test_packet import Packet
+from tests.tax_id_support import business_rnc
 from tests.test_business_declaration_after_approval_postgres import (
-    FILER,
     SUPPLIER,
     account_funding,
     blank_declaration,
@@ -67,7 +67,7 @@ def _pair(actions):
     carries the repeated-read warning that names the first."""
 
     service, context, _ = actions
-    set_profile(service.authority, context, dgii.filer_change(FILER), str(uuid4()))
+    set_profile(service.authority, context, dgii.filer_change(business_rnc()), str(uuid4()))
     first, second = _prepared(actions)
     account = dgii.cash_account(service, context)
     return first, second, account
@@ -448,13 +448,14 @@ def test_two_purchases_reach_the_606_and_one_comprobante_reaches_it_once(actions
     assert sorted(row[3] for row in rows) == sorted((one, two, shared_ncf))
     # The DGII format check, one record at a time, on each exported row.
     by_ncf = {row[3]: row for row in rows}
+    filer = read_profile(service.authority, context)["tax_id"]["value"]
     for activity_id in approved.values():
         record = source.approved[activity_id]
         checked = detail(
             Packet(
                 *fiscal_manifest(
                     (record,),
-                    rnc=FILER,
+                    rnc=filer,
                     business_name=dgii.PRACTICE_NAME,
                     start=start,
                     end=end,

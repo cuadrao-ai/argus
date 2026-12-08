@@ -75,6 +75,8 @@ ActionGroup = Literal[
     "settings",
 ]
 Membership = Literal["current", "former"]
+#: How an uploaded receipt came in when not through the web.
+UploadChannel = Literal["whatsapp"]
 #: An opaque id per person and Business; never an account id or an email.
 ActorId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 
@@ -139,6 +141,8 @@ class ActivityItem(Contract):
     include: bool | None = None
     #: How a possible repeat was settled; ``same_purchase`` deleted the document.
     decision: DuplicateDecision | None = None
+    #: ``None`` on a web upload and on every other action.
+    channel: UploadChannel | None = None
 
 
 class ActivityFacetActor(Contract):
@@ -160,6 +164,8 @@ class ActivityPage(Contract):
     next_cursor: str | None = None
     #: Every actor with a row the reader may see; the first page only.
     actors: tuple[ActivityFacetActor, ...] | None = None
+    areas: tuple[Area, ...]
+    action_groups: tuple[ActionGroup, ...]
 
 
 class ActivityFilters(Contract):

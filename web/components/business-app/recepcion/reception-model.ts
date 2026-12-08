@@ -52,11 +52,11 @@ export function receptionSentBy(row: ReceptionRow): SentBy | null {
   return (row.kind === "receipt" ? row.receipt.sent_by : row.kind === "note" ? row.note.sent_by : row.email.delivery.sent_by) ?? null;
 }
 
-export function receptionSearchText(row: ReceptionRow): string {
-  if (row.kind === "note") return row.note.text;
-  if (row.kind === "email") return [row.email.delivery.sender, row.email.delivery.subject].filter(Boolean).join(" ");
-  const sender = row.receipt.sent_by;
-  return [row.receipt.title, row.receipt.merchant, row.receipt.filename, sender?.person?.display_name, sender?.person?.email, sender?.address, sender?.phone_last4].filter(Boolean).join(" ");
+/** Standalone typed notes are visible with no query, but are not indexed. */
+export function receptionIndexMatches(row: ReceptionRow, ids: ReadonlySet<string> | null): boolean {
+  if (!ids) return true;
+  if (row.kind === "receipt") return ids.has(`documents:${row.id}`);
+  return row.kind === "email" && ids.has(`email_deliveries:${row.id}`);
 }
 
 /** What a Listos row names to approval, or null for any other row. */

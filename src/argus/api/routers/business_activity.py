@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from argus.api.business import BusinessPerson, require_business_person
 from argus.api.business_drafts import DraftContext, action_problem, stored_drafts
+from argus.api.business_invoicing import invoicing_available
 from argus.api.dependencies import problem
 from argus.api.documents import NO_STORE
 from argus.api.profile_images import person_appearances
@@ -102,13 +103,19 @@ def activity_page(
     try:
         before = decode_cursor(cursor, filters) if cursor else None
         if context is None:
-            return ActivityPage(items=(), actors=() if before is None else None)
+            return ActivityPage(
+                items=(),
+                actors=() if before is None else None,
+                areas=(),
+                action_groups=(),
+            )
         return read_activity(
             context.service.authority,
             context.for_space(request, person.spaces),
             limit=limit,
             filters=filters,
             before=before,
+            invoicing=invoicing_available(request),
             appearances=lambda connection, ids: person_appearances(
                 ids, connection=connection
             ),

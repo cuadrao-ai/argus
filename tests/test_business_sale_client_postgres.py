@@ -25,12 +25,12 @@ from tests import test_business_attachment_preparation_postgres as bridge
 from tests import test_financial_accounts_postgres as database
 from tests.business.receipt_stub import receipt_date
 from tests.business.sale_client_support import (
-    BUSINESS_RNC,
     CLIENT_RNC,
     OTHER_CLIENT_RNC,
     SUPPLIER_RNC,
 )
 from tests.dgii_qr_support import URL
+from tests.tax_id_support import business_rnc
 from tests.test_business_document_type_postgres import SALE_607
 from tests.test_business_spaces_migration_postgres import connection
 
@@ -38,6 +38,7 @@ actions = bridge.actions
 users = bridge.users
 pytestmark = bridge.pytestmark
 fake = Faker("es")
+BUSINESS_RNC = business_rnc()
 TOTAL = "2360.00"
 
 

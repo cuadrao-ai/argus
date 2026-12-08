@@ -29,6 +29,7 @@ from tests import test_financial_accounts_postgres as shared
 from tests.business_accept_support import accepting
 from tests.business_cleanup import delete_spaces
 from tests.local_supabase_support import local_supabase_gateway
+from tests.tax_id_support import business_rnc
 from tests.test_business_scope_switch_routes_postgres import (
     API,
     ENV,
@@ -273,7 +274,7 @@ def test_review_write_path_from_capture_to_the_606_line(world) -> None:  # noqa:
         json={
             "name": "Ferretería Prueba",
             "previous_name": "Ferretería Prueba",
-            "tax_id": {"type": "rnc", "value": "199990013"},
+            "tax_id": {"type": "rnc", "value": business_rnc()},
             "previous_tax_id": None,
         },
         headers={**alice.headers, "Idempotency-Key": str(uuid4())},
@@ -320,7 +321,7 @@ def test_an_edit_after_the_tipo_de_gasto_reaches_the_606_line(world) -> None:  #
         json={
             "name": "Ferretería Prueba",
             "previous_name": "Ferretería Prueba",
-            "tax_id": {"type": "rnc", "value": "199990013"},
+            "tax_id": {"type": "rnc", "value": business_rnc()},
             "previous_tax_id": None,
         },
         headers={**alice.headers, "Idempotency-Key": str(uuid4())},
@@ -582,13 +583,6 @@ def test_every_route_carrying_marks_answers_200_with_the_same_marks(world) -> No
     [expense] = expenses.json()["items"]
     detail = client.get(f"{API}/business/expenses/{expense['id']}", headers=alice.headers)
     assert detail.status_code == 200, detail.text
-    search = client.get(
-        f"{API}/business/search",
-        params={"q": "Prueba", "limit": 5},
-        headers=alice.headers,
-    )
-    assert search.status_code == 200, search.text
-    [found] = search.json()["expenses"]
     record = client.get(f"{API}/business/drafts/{draft}/dossier", headers=alice.headers)
     assert record.status_code == 200, record.text
     receipts = client.get(
@@ -608,7 +602,7 @@ def test_every_route_carrying_marks_answers_200_with_the_same_marks(world) -> No
     assert marks(expense)["personal"] is True
     assert marks(expense)["fiscal_known"] is True
     assert marks(expense)["personal_marked_by"]
-    assert marks(expense) == marks(detail.json()) == marks(found) == marks(record.json())
+    assert marks(expense) == marks(detail.json()) == marks(record.json())
     # Left out of Gastos reales, kept in the list with its mark.
     assert overview.json()["totals"] == []
 

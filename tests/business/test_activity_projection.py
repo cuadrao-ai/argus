@@ -396,6 +396,23 @@ def test_each_item_carries_its_catalog_area_group_and_audience(action: str):
             "decision",
             None,
         ),
+        (
+            {"action": "receipt_upload", "subjects": [str(DRAFT)], "channel": "whatsapp"},
+            "channel",
+            "whatsapp",
+        ),
+        ({"action": "receipt_upload", "subjects": [str(DRAFT)]}, "channel", None),
+        (
+            {"action": "receipt_upload", "subjects": [str(DRAFT)], "channel": "fax"},
+            "channel",
+            None,
+        ),
+        # Only an upload says how it came in.
+        (
+            {"action": "receipt_review", "subjects": [str(DRAFT)], "channel": "whatsapp"},
+            "channel",
+            None,
+        ),
     ],
 )
 def test_the_typed_detail_is_read_from_the_stored_command(command, field, expected):
@@ -403,7 +420,7 @@ def test_the_typed_detail_is_read_from_the_stored_command(command, field, expect
     assert getattr(item, field) == expected
     assert {
         f
-        for f in ("role", "personal", "include", "decision")
+        for f in ("role", "personal", "include", "decision", "channel")
         if getattr(item, f) is not None
     } <= {field}
 
@@ -447,6 +464,7 @@ def test_the_item_carries_the_live_name_and_only_the_promised_fields():
         "personal",
         "include",
         "decision",
+        "channel",
     }
     assert dumped["actor"] == {
         "display_name": "Ana",

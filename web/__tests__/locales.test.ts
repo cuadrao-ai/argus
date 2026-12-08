@@ -109,9 +109,6 @@ describe("«documento», not «recibo» (#2753)", () => {
     "business.home_setup.steps.receipt_reading.body": "Founder lock: lists of what people send keep «facturas y recibos».",
     "business.home_setup.steps.receiving_address.body": "Founder lock: lists of what people send keep «facturas y recibos».",
     "business.inicio.attention.first_day_body": "Founder lock: lists of what people send keep «facturas y recibos».",
-    "business.search.receipts": "The search rebuild (#2744) owns this key and removes it.",
-    "business.search.keywords_add": "The search rebuild (#2744) owns this key and removes it.",
-    "business.search.badge_receipt": "The search rebuild (#2744) owns this key and removes it.",
   };
   const recibo = /\brecibos?\b/i;
   const spanish = stringsUnder(es419, "").map(([path, value]) => [path.slice(1), value] as const);

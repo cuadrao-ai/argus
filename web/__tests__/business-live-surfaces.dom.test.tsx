@@ -16,15 +16,21 @@ mock.module("next/navigation", () => ({
 // The Actividad feed answers from here; nothing else on these screens is served, so every other live read fails
 // and must leave its element out rather than fall back to samples. No environment is changed.
 const requested: (string | null)[] = [];
-let feed: (cursor: string | null) => Promise<unknown> = async () => ({ items: [], next_cursor: null });
+let feed: (cursor: string | null, filters?: import("@/lib/business-activity-api").BusinessActivityQuery) => Promise<unknown> = async () => ({ items: [], next_cursor: null });
 mock.module("@/lib/business-activity-api", () => ({
-  getBusinessActivity: (cursor: string | null) => { requested.push(cursor); return feed(cursor); },
+  getBusinessActivity: (cursor: string | null, _signal?: AbortSignal, filters?: import("@/lib/business-activity-api").BusinessActivityQuery) => { requested.push(cursor); return feed(cursor, filters); },
 }));
 
 let registeredFetch: typeof globalThis.fetch;
+let observer: IntersectionObserverCallback | undefined;
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/biz" });
   registeredFetch = globalThis.fetch;
+  window.IntersectionObserver = class {
+    constructor(callback: IntersectionObserverCallback) { observer = callback; }
+    observe() {}
+    disconnect() { observer = undefined; }
+  } as unknown as typeof IntersectionObserver;
   globalThis.fetch = async () => { throw new Error("Unavailable"); };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
@@ -84,12 +90,17 @@ async function mount(query: string, overrides: Partial<BusinessDataSource> = {},
   return { host, settle, wait, click, close: () => act(async () => root.unmount()) };
 }
 
+async function reachEnd() {
+  const { act } = await import("react");
+  await act(async () => { observer?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver); });
+}
+
 const item = (id: string, name: string, action: string, minutesAgo: number) => ({
   id, occurred_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), actor: { display_name: name, shown_as: "name", kind: "member" }, action, object: { kind: "draft", id: `d-${id}` },
 });
 
 describe("Actividad on a live Business", () => {
-  test("lists the feed as it is: no filters, no Registro column, then Cargar más", async () => {
+  test("lists the feed as it is: keeps the existing columns and loads the next cursor near the bottom", async () => {
     feed = async (cursor) => cursor
       ? { items: [item("a3", "Carlos Méndez", "receipt_upload", 300)], next_cursor: null }
       : { items: [item("a1", "Lucía Peña", "approve_expense", 5), item("a2", "Lucía Peña", "a_new_action", 40)], next_cursor: "c-2" };
@@ -101,14 +112,81 @@ describe("Actividad on a live Business", () => {
       assert.ok(text.includes("hizo un cambio"), "an action the screen does not know yet reads as other");
       const headers = [...(page.host.querySelector('[data-testid="business-activity-draft"] [class*="h-12"]')?.children ?? [])].map((cell) => cell.textContent);
       assert.deepEqual(headers, ["Quién", "Qué pasó", "Área", "Hora"], "no Registro column until the feed names records");
-      assert.equal([...page.host.querySelectorAll("button")].some((button) => button.textContent?.includes("Filtros")), false);
+      assert.equal([...page.host.querySelectorAll("button")].some((button) => button.textContent?.includes("Filtros")), true);
       assert.equal(page.host.querySelectorAll('[data-testid="business-activity-draft"] li button').length, 2, "each row opens the record it names");
-      const more = [...page.host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Cargar más");
-      assert.ok(more, "Cargar más while the feed has a next cursor");
-      await page.click(more);
+      assert.equal(Boolean(observer), true);
+      assert.equal(page.host.textContent?.includes("Cargar más"), false);
+      await reachEnd();
       await page.settle(() => page.host.textContent?.includes("Carlos Méndez") === true);
       assert.deepEqual(requested, [null, "c-2"]);
       assert.equal([...page.host.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Cargar más"), false);
+    } finally { await page.close(); }
+  });
+
+  test("a server facet finds a person past the loaded page and restarts from the first cursor", async () => {
+    const old = item("old", "Lucía Peña", "receipt_upload", 5);
+    const match = item("match", "Carlos Méndez", "receipt_upload", 500);
+    // Deliberately differ from the row labels: live facets and membership come from the response, never the loaded rows.
+    const actors = [{ id: "actor-hidden", ...match.actor, display_name: "Cecilia Lugo" }];
+    const facets = { actors, areas: ["documents"], action_groups: ["reviews"] };
+    feed = async (_cursor, filters) => filters?.actor?.includes("actor-hidden")
+      ? { items: [match], next_cursor: null, ...facets, actors: [] }
+      : { items: [old], next_cursor: "unfiltered-2", ...facets };
+    const page = await mount("view=activity");
+    try {
+      await page.settle(() => page.host.textContent?.includes("Lucía Peña") === true);
+      assert.equal(page.host.textContent?.includes("Carlos Méndez"), false);
+      const button = (label: string) => [...document.querySelectorAll("button")].find(row => row.textContent?.trim() === label)!;
+      await page.click(button("Filtros"));
+      const labels = () => [...document.querySelectorAll('[role="tabpanel"] label')].map(label => label.textContent?.trim());
+      await page.click(button("Área"));
+      assert.deepEqual(labels(), ["Seleccionar todo", "Documentos"]);
+      await page.click(button("Acción"));
+      assert.deepEqual(labels(), ["Seleccionar todo", spanish.business.activity_feed.groups.reviews]);
+      await page.click(button("Persona"));
+      assert.deepEqual(labels(), ["Seleccionar todo", "Cecilia Lugo"]);
+      const choice = [...document.querySelectorAll("label")].find(label => label.textContent?.includes("Cecilia Lugo"));
+      assert.equal(Boolean(choice), true);
+      await page.click(choice!.querySelector("input")!);
+      await page.click(button("Aplicar filtros") ?? button("Aplicar"));
+      await page.settle(() => page.host.querySelector("li")?.textContent?.includes("Carlos Méndez") === true);
+      assert.equal(page.host.textContent?.includes("Lucía Peña"), false);
+      assert.match(page.host.querySelector("li")?.textContent ?? "", /Carlos Méndez/);
+      assert.match(page.host.querySelector('[data-testid="activity-filter-chips"]')?.textContent ?? "", /Cecilia Lugo/);
+      await page.click([...page.host.querySelectorAll("button")].find(control => control.textContent?.trim().startsWith("Filtros"))!);
+      await page.click([...document.querySelectorAll('[role="tab"]')].find(control => control.textContent?.trim().startsWith("Persona"))!);
+      assert.deepEqual(labels(), ["Seleccionar todo"]);
+      assert.deepEqual(requested, [null, null]);
+    } finally { await page.close(); }
+  });
+
+  test("filter changes discard a next page still in flight", async () => {
+    const recent = item("first", "Lucía Peña", "receipt_upload", 5);
+    const stale = item("stale", "Carlos Méndez", "receipt_upload", 50);
+    let finish: (page: unknown) => void = () => { throw new Error("Next page not requested"); };
+    feed = (cursor, filters) => cursor
+      ? new Promise((resolve) => { finish = resolve; })
+      : Promise.resolve(filters?.area?.length
+        ? { items: [], next_cursor: null, actors: [] }
+        : { items: [recent], next_cursor: "unfiltered-2", actors: [], areas: ["documents"] });
+    const page = await mount("view=activity");
+    try {
+      await page.settle(() => Boolean(observer));
+      await reachEnd();
+      const button = (label: string) => [...document.querySelectorAll("button")].find(row => row.textContent?.trim() === label)!;
+      await page.click(button("Filtros"));
+      await page.click(button("Área"));
+      const choice = [...document.querySelectorAll("label")].find(label => label.textContent?.trim() === "Documentos");
+      assert.equal(Boolean(choice), true);
+      await page.click(choice!.querySelector("input")!);
+      await page.click(button("Aplicar filtros") ?? button("Aplicar"));
+      await page.settle(() => requested.length === 3);
+      const { act } = await import("react");
+      await act(async () => { finish({ items: [stale], next_cursor: null }); });
+      assert.deepEqual(requested, [null, "unfiltered-2", null]);
+      assert.equal(page.host.textContent?.includes("Carlos Méndez"), false);
+      assert.equal(page.host.textContent?.includes("Lucía Peña"), false);
+      assert.equal(page.host.textContent?.includes(spanish.business.activity_feed.filtered_title), true);
     } finally { await page.close(); }
   });
 
@@ -263,7 +341,7 @@ describe("Actividad failures carry a reference", () => {
   });
 
   for (const [label, requestId, expected] of [["the server's request id", "req-5b21c9de", /Ref\. req-5b21/], ["a generated reference when the server sent none", undefined, /Ref\. c[0-9a-f]{7}/]] as const) {
-    test(`a failed Cargar más keeps the rows and shows ${label}`, async () => {
+    test(`a failed next page keeps the rows and shows ${label}`, async () => {
       feed = async (cursor) => {
         if (cursor) return failWith(requestId)();
         return { items: [item("a1", "Lucía Peña", "approve_expense", 5)], next_cursor: "c-2" };
@@ -271,14 +349,12 @@ describe("Actividad failures carry a reference", () => {
       const page = await mount("view=activity");
       try {
         await page.settle(() => page.host.textContent?.includes("Lucía Peña") === true);
-        const more = [...page.host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Cargar más");
-        assert.ok(more);
-        await page.click(more);
+        await reachEnd();
         await page.settle(() => page.host.textContent?.includes("No pudimos cargar más actividad") === true);
         const text = page.host.textContent ?? "";
         assert.match(text, expected);
         assert.ok(text.includes("Lucía Peña"), "the rows already shown stay");
-        assert.ok([...page.host.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Cargar más"), "and so does the way to try again");
+        assert.ok([...page.host.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Reintentar"), "and so does the way to try again");
       } finally { await page.close(); }
     });
   }

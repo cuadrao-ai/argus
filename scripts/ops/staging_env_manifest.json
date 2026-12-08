@@ -185,6 +185,14 @@
           }
         },
         {
+          "name": "CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED",
+          "kind": "plain",
+          "value": "false",
+          "production": {
+            "value": "false"
+          }
+        },
+        {
           "name": "CUADRAO_BUSINESS_INVOICING_ENABLED",
           "kind": "plain",
           "value": "false",

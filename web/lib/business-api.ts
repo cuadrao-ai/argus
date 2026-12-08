@@ -518,14 +518,15 @@ export async function captureBusinessNote(input: BusinessCaptureInput, key: stri
 }
 
 /** `inbox` asks for the notes the Bandeja lists: drafts awaiting review that no receipt carries. */
-export async function listBusinessCaptures(query = "", limit = 20, view: "inbox" | "all" | "eliminados" = "all", offset = 0): Promise<BusinessCapturePage> {
-  const params = new URLSearchParams({ q: query, limit: String(limit), view });
+export async function listBusinessCaptures(limit = 20, view: "inbox" | "all" | "eliminados" = "all", offset = 0): Promise<BusinessCapturePage> {
+  const params = new URLSearchParams({ limit: String(limit), view });
   if (offset) params.set("offset", String(offset));
   return apiFetch<BusinessCapturePage>(`/business/captures?${params}`, { businessRead: "collection" });
 }
 
 
-export type BusinessCountry = "DO" | "US" | "CA";
+/** A country code the server sent. The server owns which countries exist and which it offers. */
+export type BusinessCountry = string;
 
 /** The owner's one Business space. Business records live only inside it. */
 export type BusinessSpace = {
@@ -588,6 +589,7 @@ const businessDirectory = z.object({
   invitations_available: z.boolean().optional().default(false),
   can_start_business: z.boolean().optional(),
   notifications_available: z.boolean().optional(),
+  countries: z.array(z.string()).optional(),
 });
 export type ClosedGrantedSpace = z.infer<typeof closedDirectorySpace>;
 export type BusinessDirectory = {
@@ -598,6 +600,8 @@ export type BusinessDirectory = {
   can_start_business?: boolean;
   /** Whether the server offers this person the bell. */
   notifications_available?: boolean;
+  /** The countries the server offers a new Business, in the server's order. */
+  countries?: BusinessCountry[];
 };
 
 /** Live and held-closed grants, distinguished by the server. */

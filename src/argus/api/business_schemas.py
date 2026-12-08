@@ -31,7 +31,7 @@ from argus.domain.business.contracts.dossier import (
     RecordContext,
 )
 from argus.domain.business.contracts.listos import ListosApproved
-from argus.domain.business.country import CountryCode
+from argus.domain.business.country import CountryCode, OfferedCountryCode
 from argus.domain.business.document_type import DocumentType
 from argus.domain.business.invite_sends import ResendRefusal
 from argus.domain.business.receipt_consent import SCOPE_VERSION
@@ -39,11 +39,9 @@ from argus.domain.business.receipt_preview import ReceiptPreview
 from argus.domain.business.receipts import Attention
 from argus.domain.business.reporting_query import Purchase606
 from argus.domain.business.roles import BusinessRole, Permission
-from argus.domain.business.search import SearchKind
 from argus.domain.business.search_index import IndexKind
 from argus.domain.business.sent_by import SentBy
-from argus.domain.business.space_name import GivenName
-from argus.domain.business.spaces import MAX_NAME_LENGTH
+from argus.domain.business.space_name import BusinessName, GivenName
 from argus.domain.financial_search import query_text
 from argus.domain.ingestion.receipt_review import ReceiptStatus
 from argus.domain.profile_images.appearance import AvatarTheme
@@ -53,12 +51,6 @@ ExpenseAccountType = Literal["cash", "checking", "savings", "credit_card"]
 
 class _Wire(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-SpaceName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_NAME_LENGTH),
-]
 
 
 class BusinessSpaceInfo(_Wire):
@@ -81,7 +73,7 @@ class BusinessNameTarget(_Wire):
 
 
 class SaveBusinessName(BusinessNameTarget):
-    name: SpaceName
+    name: BusinessName
 
 
 class GrantedSpaceInfo(_Wire):
@@ -106,18 +98,20 @@ class BusinessSpaces(_Wire):
     can_start_business: bool = False
     # Whether the caller's bell is on: the notices addressed to them by name.
     notifications_available: bool = False
+    # The countries a new Business can be started in.
+    countries: list[CountryCode] = Field(default_factory=list)
 
 
 class StartBusinessSpace(_Wire):
     """No name starts the space with the default name in ``language``."""
 
-    name: SpaceName | None = None
+    name: BusinessName | None = None
     language: Language | None = None
-    country: CountryCode | None = None
+    country: OfferedCountryCode | None = None
 
 
 class RenameBusinessSpace(_Wire):
-    name: SpaceName
+    name: BusinessName
 
 
 #: Names one wording of the Business consent screen; the web derives it from the copy.
@@ -549,14 +543,6 @@ class ExpenseDetail(BusinessExpense, _Answers606, DetailReadiness):
     revision: int | None = None
 
 
-class ExpenseHit(BusinessExpense, _Answers606):
-    pass
-
-
-class ReceiptHit(ReceiptSummary, _Answers606):
-    pass
-
-
 class ExpensePage(_Wire):
     items: list[BusinessExpense]
 
@@ -619,50 +605,6 @@ class UpdatePage(_Wire):
     items: list[BusinessUpdate]
 
 
-class EmailDeliveryHit(_Wire):
-    """One email delivery; ``/business/email/deliveries/{id}`` opens it."""
-
-    id: str
-    sender: str | None
-    subject: str | None
-    received_at: datetime
-    state: Literal["received", "processing", "partial", "captured", "rejected"]
-    inbox_group: Literal["bandeja", "remitentes_nuevos"] | None
-
-
-class EmailSenderHit(_Wire):
-    """One sender rule, as ``/business/email/senders`` lists it."""
-
-    id: str
-    kind: Literal["address", "domain"]
-    value: str
-    status: Literal["authorized", "blocked", "pending"]
-
-
-class SearchCursors(_Wire):
-    """Per list, the cursor to its next page; null when it has no more."""
-
-    expenses: str | None
-    ventas: str | None
-    receipts: str | None
-    accounts: str | None
-    email_deliveries: str | None
-    email_senders: str | None
-
-
-class BusinessSearch(_Wire):
-    """A page of each list, or only of the ``kind`` asked for."""
-
-    expenses: list[ExpenseHit]
-    # Saved ventas (income); ``merchant`` is the client, as on a venta's receipt.
-    ventas: list[ExpenseHit]
-    receipts: list[ReceiptHit]
-    accounts: list[BusinessAccount]
-    email_deliveries: list[EmailDeliveryHit]
-    email_senders: list[EmailSenderHit]
-    next_cursors: SearchCursors
-
-
 class SearchHighlight(_Wire):
     """Character offsets into the note as written: ``end`` is exclusive."""
 
@@ -690,6 +632,7 @@ class SearchRow(_Wire):
     date: date | None
     received_at: datetime | None
     dgii_606: Purchase606 | None
+    media_type: str | None
     note_snippet: NoteSnippet | None
     receipt_id: str | None
     draft_id: str | None
@@ -732,10 +675,3 @@ class RecentSearches(_Wire):
     """The member's newest distinct searches in this Business, newest first."""
 
     items: list[RecentSearch]
-
-
-class OpenSearchResult(_Wire):
-    """A record the member opened from a search result."""
-
-    kind: SearchKind
-    id: UUID

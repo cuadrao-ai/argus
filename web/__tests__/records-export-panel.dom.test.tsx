@@ -52,7 +52,9 @@ function fiscalBooks(rows: ReportRecord[]) {
 test("Lo que ves exports the table's request, its columns and every currency, with the server's count", async () => {
   const page = await mount({ edit: fiscalBooks });
   await page.type(document.querySelector('input[type="search"]')!, "proveedor");
-  await page.settle(() => document.querySelector('[data-testid="records-count"]')?.textContent?.includes("de 61") ?? false);
+  // The prior answer has the same count. Export becomes available when the new report lands.
+  await page.settle(() => (document.querySelector('[data-testid="records-count"]')?.textContent?.includes("de 61") ?? false)
+    && document.querySelector('[data-testid="records-export"]:not([aria-disabled="true"])') !== null);
   await open(page);
   assert.match(dialogText(), /Exportar compras/);
   assert.match(dialogText(), /1 filtro · 63 registros · 3 monedas/);

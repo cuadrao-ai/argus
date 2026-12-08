@@ -20,23 +20,14 @@ from tests.test_business_document_type_postgres import (  # noqa: F401
     pytestmark,
     web,
 )
-
-
-def _search(world, q: str) -> dict:  # noqa: ANN001
-    found = world.client.get(
-        f"{API}/business/search",
-        params={"q": q, "limit": 5},
-        headers=world.alice.headers,
-    )
-    assert found.status_code == 200, found.text
-    return found.json()
+from tests.test_business_search_groups_postgres import _groups
 
 
 def _ids(world, q: str) -> dict[str, list[str]]:  # noqa: ANN001
-    found = _search(world, q)
+    found = _groups(world, q)
     return {
-        kind: [item["id"] for item in found[kind]]
-        for kind in ("expenses", "ventas", "receipts")
+        kind: [item["id"] for item in found.get(kind, {}).get("rows", [])]
+        for kind in ("expenses", "ventas", "documents")
     }
 
 
@@ -44,11 +35,11 @@ def test_rnc_ncf_and_amount_find_receipts_expenses_and_ventas(web) -> None:  # n
     _own_rnc(web)
     account = _account(web)
     receipt = _upload(web, SUPPLIER_RNC)
-    pending = {"expenses": [], "ventas": [], "receipts": [receipt["id"]]}
+    pending = {"expenses": [], "ventas": [], "documents": [receipt["id"]]}
     for q in ("B0100000001", "b01-0000-0001", "199-99002-1", "199990021"):
         assert _ids(web, q) == pending, q
     # No approved record yet: nothing the 606 lists.
-    [waiting] = _search(web, "B0100000001")["receipts"]
+    [waiting] = _groups(web, "B0100000001")["documents"]["rows"]
     assert (waiting["expense_id"], waiting["dgii_606"]) == (None, None)
 
     bought = receipt["draft_id"]
@@ -72,7 +63,7 @@ def test_rnc_ncf_and_amount_find_receipts_expenses_and_ventas(web) -> None:  # n
     assert reviewed.status_code == 200, reviewed.text
     _approve(web, sold, "record_income")
 
-    [expense] = _search(web, "B0100000001")["expenses"]
+    [expense] = _groups(web, "B0100000001")["expenses"]["rows"]
     assert (expense["receipt_id"], expense["draft_id"], expense["amount"]) == (
         receipt["id"],
         bought,
@@ -88,7 +79,7 @@ def test_rnc_ncf_and_amount_find_receipts_expenses_and_ventas(web) -> None:  # n
     )
     assert detail.status_code == 200, detail.text
     assert detail.json()["dgii_606"] == expense["dgii_606"]
-    saved = {"expenses": [expense["id"]], "ventas": [], "receipts": []}
+    saved = {"expenses": [expense["id"]], "ventas": [], "documents": []}
     for q in (
         "B0100000001",
         "199-99002-1",
@@ -100,9 +91,9 @@ def test_rnc_ncf_and_amount_find_receipts_expenses_and_ventas(web) -> None:  # n
     ):
         assert _ids(web, q) == saved, q
 
-    [venta] = _search(web, "B0100000002")["ventas"]
+    [venta] = _groups(web, "B0100000002")["ventas"]["rows"]
     assert (
-        venta["merchant"],
+        venta["title"],
         venta["amount"],
         venta["draft_id"],
         venta["receipt_id"],
@@ -113,16 +104,16 @@ def test_rnc_ncf_and_amount_find_receipts_expenses_and_ventas(web) -> None:  # n
         sale["id"],
     )
     assert venta["dgii_606"] is None
-    sold_ids = {"expenses": [], "ventas": [venta["id"]], "receipts": []}
+    sold_ids = {"expenses": [], "ventas": [venta["id"]], "documents": []}
     for q in ("B0100000002", CLIENT_RNC, "2360", "2,360", "2,360.00"):
         assert _ids(web, q) == sold_ids, q
     assert _ids(web, "práctica cliente") == {
         "expenses": [expense["id"]],
         "ventas": [venta["id"]],
-        "receipts": [],
+        "documents": [],
     }
 
-    nothing = {"expenses": [], "ventas": [], "receipts": []}
+    nothing = {"expenses": [], "ventas": [], "documents": []}
     for q in (
         "B0100000003",
         "19999002",

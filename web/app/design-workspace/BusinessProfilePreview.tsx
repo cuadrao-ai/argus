@@ -1,5 +1,6 @@
 "use client";
 
+import { BUSINESS_SETTING_ROWS, profileTaxIdLabelKey } from "@/components/business-app/business-settings-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useBusiness } from "@/components/business-app/BusinessWorkspace";
@@ -26,6 +27,7 @@ import { businessAppearanceState, businessSettingsRequest, checkBusinessDetails,
 import { showToast } from "@/components/business-app/foundation/toasts";
 import type { FiscalProfile, FiscalProfileInput, FiscalProfileSaved } from "@/lib/business-dgii";
 import { randomId } from "@/lib/random-id";
+import { isolatedSettingRows } from "@/components/business-app/useVisibleBusinessSettings";
 import { referenceCode } from "@/lib/failure-screen";
 import { ReferenceCode } from "@/components/status/ReferenceCode";
 
@@ -213,10 +215,10 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     onOpen: () => { setNameDraft(savedName); setNameFailed(false); row.open("name"); },
     onSave: () => void saveName(),
     onCancel: () => { setNameFailed(false); closeName(); },
-    editor: <label><input name="business-name" aria-label={t("business.dgii.business_name")} aria-invalid={nameNeeded || undefined} autoComplete="organization" placeholder={t("workspace_setup_preview.business_name_example")} maxLength={NAME_LIMIT} value={nameDraft} disabled={nameSaving} onChange={event => { setNameDraft(event.target.value); setNameFailed(false); }} /></label>,
+    editor: <label><input name="business-name" aria-label={t(BUSINESS_SETTING_ROWS.name.label)} aria-invalid={nameNeeded || undefined} autoComplete="organization" placeholder={t("workspace_setup_preview.business_name_example")} maxLength={NAME_LIMIT} value={nameDraft} disabled={nameSaving} onChange={event => { setNameDraft(event.target.value); setNameFailed(false); }} /></label>,
   } : undefined;
   const nameBelow = !nameOpen ? null : nameNeeded ? <p>{t("business.settings.profile_name_needed_placeholder")}</p> : nameFailed ? <p role="alert" className="text-[#9e2f39] dark:text-[#ec9aa0]">{t("business.settings.profile_details_failed")} <button type="button" className="font-medium underline underline-offset-4" onClick={() => void saveName()}>{t("common.retry")}</button></p> : null;
-  const taxIdLabel = taxId ? t(`business.dgii.tax_id_${taxId.type}`) : t("business.dgii.tax_id_label");
+  const taxIdLabel = t(profileTaxIdLabelKey(taxId?.type));
   const showSheet = () => { onDirtyChange(false); setOpenKey(null); setSheet(true); };
   const openSheet = () => { if (writing.current) asked.current = showSheet; else showSheet(); };
   const sheetSaved = ({ retyped }: TaxIdSaved) => {
@@ -240,16 +242,16 @@ function BusinessProfileContent({ flashTaxId, onDirtyChange = noDirty }: { flash
     <div className="flex flex-wrap items-center gap-3">
       <BusinessMark businessId={businessId} name={title} />
       <h2 className="min-w-0 flex-1 break-words font-display text-[21px] font-medium">{title}</h2>
-      {manages ? <button ref={imageOpener} type="button" className={quietButtonClass} disabled={imagePending && appearanceState !== "failed"} aria-busy={imagePending && appearanceState !== "failed" ? true : undefined} onClick={() => { if (imagePending) server.retry(); else setImage(true); }}>{t(imagePending && appearanceState === "failed" ? "common.retry" : "identity.change_image")}</button> : null}
+      {(workspace.visibleSettings?.rows ?? isolatedSettingRows(chosen)).has("image") ? <button ref={imageOpener} data-setting-row="image" data-setting-pending={imagePending && appearanceState !== "failed" ? "true" : undefined} type="button" className={quietButtonClass} disabled={imagePending && appearanceState !== "failed"} aria-busy={imagePending && appearanceState !== "failed" ? true : undefined} onClick={() => { if (imagePending) server.retry(); else setImage(true); }}>{t(imagePending && appearanceState === "failed" ? "common.retry" : "identity.change_image")}</button> : null}
     </div>
     {imagePending ? <p role={appearanceState === "failed" ? "alert" : "status"} className="mt-1 text-[14px] text-[#56635e] dark:text-white/70">{t(appearanceState === "failed" ? "common.error_occurred" : "common.loading")}</p> : null}
     {group("identity", "business.settings.profile_identity_title", <>
-      <DossierRow row="name" label={t("business.dgii.business_name")} value={title} wrap edit={nameEdit} below={nameBelow} />
+      <DossierRow row="name" label={t(BUSINESS_SETTING_ROWS.name.label)} value={title} wrap edit={nameEdit} below={nameBelow} />
       <DossierRow row="tax_id" label={taxIdLabel} help={t("business.settings.profile_tax_id_help")} value={taxId?.value ?? ""} empty={canEdit ? t("business.settings.profile_identity_empty") : pending} wrap flash={flashTaxId}
         action={canEdit ? <button type="button" data-testid="business-tax-id-edit" aria-label={`${t("business.settings.profile_edit")} · ${taxIdLabel}`} className={quietButtonClass} onClick={openSheet}>{t("business.settings.profile_edit")}</button> : undefined} />
-      <DossierRow row="legal_name" label={t("business.dgii.legal_name.label")} help={t("business.settings.profile_legal_name_help")} wrap empty={pending}
+      <DossierRow row="legal_name" label={t(BUSINESS_SETTING_ROWS.legal_name.label)} help={t("business.settings.profile_legal_name_help")} wrap empty={pending}
         value={legalName ? <>{legalName} <DgiiRegistryTag status="verified" /></> : taxId ? <DgiiRegistryTag status="unverified" /> : ""} />
-      <DossierRow row="country" label={t("workspace_setup_preview.operating_country")} value={countryLabel} empty={pending} />
+      <DossierRow row="country" label={t(BUSINESS_SETTING_ROWS.country.label)} value={countryLabel} empty={pending} />
     </>)}
     {group("contact", "business.settings.profile_contact_title", detailRows("contact"))}
     {group("presence", "business.settings.profile_presence_title", detailRows("presence"))}

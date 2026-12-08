@@ -25,7 +25,7 @@ export function useDeletedNotes(active: boolean) {
       let offset = 0;
       let hasMore = true;
       while (live && hasMore) {
-        const page = await source.captures("", 50, "eliminados", offset);
+        const page = await source.captures(50, "eliminados", offset);
         notes.push(...page.items);
         offset += page.items.length;
         hasMore = page.has_more === true;

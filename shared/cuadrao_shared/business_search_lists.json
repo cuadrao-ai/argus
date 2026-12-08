@@ -1,0 +1,4 @@
+{
+  "bandeja": ["documents", "email_deliveries"],
+  "registros": ["expenses", "ventas"]
+}

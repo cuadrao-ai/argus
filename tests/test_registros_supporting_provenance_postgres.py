@@ -113,7 +113,11 @@ def test_supporting_file_preserves_manual_financial_basis(client, actions, timin
         assert after["overview"] == before["overview"]
         assert after["items"][0]["has_document"] is True
         assert after["items"][0]["attachment_sources"][0]["download_available"] is True
-        assert report(http, q="jose")["matching_count"] == 1
+        # A support-only filename is not indexed. The record's own amount still
+        # finds the same row before and after attaching the file.
+        amount = after["items"][0]["gross_amount"]
+        assert report(http, q=amount)["matching_count"] == 1
+        assert report(http, q="jose")["matching_count"] == 0
         assert report(http, q="inert supporting text")["matching_count"] == 0
         assert append(http, draft, version).json()["result"] == response.json()["result"]
 

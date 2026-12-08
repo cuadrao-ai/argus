@@ -20,7 +20,7 @@ const locationDirectory = z.object({
 });
 export type LocationDirectory = z.infer<typeof locationDirectory>;
 
-const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable(), location_directory: locationDirectory.nullable().default(null), picture_transport: z.object({ edge: z.number().int().positive(), media_types: z.array(z.string()) }).optional() });
+const profile = z.object({ space_id: z.string(), name: z.string().nullable(), country: z.string(), currency: z.string(), revision: z.number().int().nonnegative(), details, appearance, image: image.nullable(), location_directory: locationDirectory.nullable().default(null), picture_transport: z.object({ edge: z.number().int().positive(), media_types: z.array(z.string()) }).optional() });
 export type BusinessProfile = z.infer<typeof profile>;
 export type BusinessProfilePatch = { expected_revision: number; name?: string; details?: Partial<BusinessProfile["details"]>; appearance?: BusinessProfile["appearance"] };
 type Scope = { selection: string | null; grant: string | null; userId?:string };
@@ -166,7 +166,7 @@ export function appearanceCommand(id: string, value: IdentityAppearance, saved?:
     catch(error){if(error&&typeof error==="object"&&"status" in error&&error.status===409){state.revision=undefined;state.save=crypto.randomUUID();onProgress?.();}throw error;}
   };
 }
-const createdSpace = z.object({ id: z.string(), name: z.string().nullable(), country: z.enum(["DO", "US", "CA"]), currency: z.string(), logo_url: z.string().nullable() });
+const createdSpace = z.object({ id: z.string(), name: z.string().nullable(), country: z.string(), currency: z.string(), logo_url: z.string().nullable() });
 export const businessCreationState = z.object({key:z.string().min(1),upload:z.string().min(1),save:z.string().min(1),asset_id:z.string().optional(),crop:crop.optional(),revision:z.number().int().nonnegative().optional(),created:z.object({id:z.string()}).optional()});
 export type BusinessCreationState = z.infer<typeof businessCreationState>;
 async function createdGrant(id:string,scope:Scope,signal?:AbortSignal){
@@ -186,7 +186,7 @@ export async function recoverCreationPicture(state:BusinessCreationState,userId:
   if(appearance.kind!=="image"||(["mode","zoom","x","y"] as const).some(field=>appearance.crop[field]!==crop[field]))return undefined;
   return {...state,asset_id:appearance.asset_id};
 }
-export function createBusinessCommand(input: { name: string; country: "DO" | "US" | "CA"; appearance: IdentityAppearance;userId?:string }, restored?: BusinessCreationState, onProgress?: (state:BusinessCreationState)=>void) {
+export function createBusinessCommand(input: { name: string; country: string; appearance: IdentityAppearance;userId?:string }, restored?: BusinessCreationState, onProgress?: (state:BusinessCreationState)=>void) {
   const state = restored ?? {key:crypto.randomUUID(),upload:crypto.randomUUID(),save:crypto.randomUUID()};
   const key = state.key, selection = getChosenGrant();
   let created: {id:string} | undefined = state.created;

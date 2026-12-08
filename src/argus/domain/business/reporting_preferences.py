@@ -24,12 +24,16 @@ from argus.domain.business.reporting_columns import (
     TableColumn,
     every_table_shows_one,
 )
+from argus.domain.business.search import MAX_QUERY_LENGTH
 from argus.domain.recording.currency import normalize_currency, parse_minor_units
 from argus.domain.recording.errors import RecordingInputError
 
 #: A recorded row's place on the way to the DGII. Registros lists approved
 #: records only; a draft waits in the Bandeja and is no stage here.
-Stage = Literal["needs_review", "needs_fiscal_data", "ready_for_export", "exported"]
+Stage = Literal["needs_review", "needs_fiscal_data", "ready_for_export"]
+#: Stages Registros no longer has. Open drafts wait in the Bandeja, and a
+#: downloaded line keeps the stage of its current verdict.
+RETIRED_STAGES = frozenset({"awaiting_approval", "exported"})
 FiscalData = Literal["complete", "missing"]
 DocumentKind = Literal["invoice", "receipt", "credit_note", "unknown"]
 
@@ -60,7 +64,7 @@ class Period(Contract):
 
 
 class ReportFilters(Contract):
-    q: str = Field(default="", max_length=200)
+    q: str = Field(default="", max_length=MAX_QUERY_LENGTH)
     period: Period = Period()
     record_families: tuple[Family, ...] = ()
     ready: Literal[False] | None = None
@@ -92,12 +96,16 @@ class ReportFilters(Contract):
 
     @field_validator("review_stages", mode="before")
     @classmethod
-    def drop_removed_stage(cls, value: Any) -> Any:
-        """Registros no longer lists open drafts, so a saved view or an old tab
-        that still names `awaiting_approval` keeps its other stages."""
+    def drop_retired_stages(cls, value: Any) -> Any:
+        """A saved view or an old tab that still names a retired stage keeps
+        its other stages."""
 
         if isinstance(value, (list, tuple)):
-            return [stage for stage in value if stage != "awaiting_approval"]
+            return [
+                stage
+                for stage in value
+                if not (isinstance(stage, str) and stage in RETIRED_STAGES)
+            ]
         return value
 
     @model_validator(mode="after")

@@ -123,13 +123,16 @@ def read_month(
         readiness = None
         try:
             snapshot, records, _registry = projected_records(
-                authority, auth.context, connection
+                authority, auth, connection
             )
         except ActionError as error:
             if error.code != "business_report_too_large":
                 raise
         else:
             readiness = not_ready_rows(records, month, snapshot.observed_at)
+        if auth.expires:
+            # The share locks hold the grant still; only its end time can pass.
+            authorize(connection, auth.context.actor, auth.context.grant_id).require("read")
         forms, foreign, no_payment_form, missing = _form_statuses(
             connection, auth.context, tuple(by_id.values()), start, end, today
         )
@@ -163,7 +166,9 @@ def not_ready_rows(
     return fiscal_rows(
         [
             {"document_kind": roles[row.family], "currency": row.currency}
-            for row in matching_records(records, request, observed_at)
+            for row in matching_records(
+                records, request, observed_at, matching_ids=frozenset()
+            )
             if row.family in roles and row.currency
         ]
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from collections.abc import Set
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -195,7 +196,6 @@ class ReportOverview(Contract):
     ready_for_export: int = 0
     needs_fiscal_data: int = 0
     not_ready: int = 0
-    exported: int = 0
     export_lines: int = 0
 
 
@@ -324,19 +324,6 @@ def _matches(row: ReportRecord, filters: ReportFilters, period: ResolvedPeriod) 
     if filters.fiscal_data is not None and row.fiscal_data != filters.fiscal_data:
         return False
     if not _matches_period(row, period):
-        return False
-    if filters.q and not any(
-        _text(filters.q) in _text(value or "")
-        for value in (
-            row.title,
-            row.counterparty,
-            row.note,
-            row.counterparty_key,
-            row.fiscal_number,
-            *row.document_identifiers,
-            *row.attachment_filenames,
-        )
-    ):
         return False
     for values, value in (
         (filters.record_families, row.family),
@@ -626,13 +613,24 @@ def count_not_ready(records: tuple[ReportRecord, ...] | list[ReportRecord]) -> i
     return sum(not row.ready for row in records)
 
 
+def _indexed(row: ReportRecord, query: str, ids: Set[str]) -> bool:
+    return not query.strip() or any(id_ in ids for id_ in row.linked_activity_ids)
+
+
 def matching_records(
     records: tuple[ReportRecord, ...] | list[ReportRecord],
     request: ReportRequest | ReportRequestV2,
     observed_at: datetime,
+    *,
+    matching_ids: Set[str],
 ) -> tuple[ReportRecord, ...]:
     period = resolve_period(request.filters.period, records, observed_at)
-    rows = [row for row in records if _matches(row, request.filters, period)]
+    rows = [
+        row
+        for row in records
+        if _indexed(row, request.filters.q, matching_ids)
+        and _matches(row, request.filters, period)
+    ]
     sort, _ = effective_sort(rows, request.sort)
     field, direction = sort.split("_")
 
@@ -670,13 +668,14 @@ def run_query(
     observed_at: datetime,
     *,
     country: str = DEFAULT_COUNTRY,
+    matching_ids: Set[str],
 ) -> ReportAnswer:
     ids = [row.row_id for row in records]
     effects = [effect for row in records for effect in row.linked_activity_ids]
     if len(ids) != len(set(ids)) or len(effects) != len(set(effects)):
         raise ValueError("duplicate canonical report record or activity")
     period = resolve_period(request.filters.period, records, observed_at)
-    rows = matching_records(records, request, observed_at)
+    rows = matching_records(records, request, observed_at, matching_ids=matching_ids)
     semantic = request.model_dump(
         mode="json", exclude={"page", "page_size", "presentation"}
     )
@@ -688,6 +687,7 @@ def run_query(
     excluded_unknown_dates = (
         sum(
             row.report_date is None
+            and _indexed(row, request.filters.q, matching_ids)
             and _matches(
                 row, request.filters, ResolvedPeriod(from_date=None, to_date=None)
             )
@@ -742,14 +742,8 @@ def run_query(
     overview = ReportOverview(
         not_ready=count_not_ready(rows),
         needs_fiscal_data=sum(row.fiscal_data == "missing" for row in rows),
-        **{
-            stage: sum(row.stage == stage for row in overview_rows)
-            for stage in (
-                "needs_review",
-                "ready_for_export",
-                "exported",
-            )
-        },
+        needs_review=sum(row.stage == "needs_review" for row in overview_rows),
+        ready_for_export=sum(row.stage == "ready_for_export" for row in overview_rows),
         export_lines=sum(row.export_line for row in overview_rows),
     )
     chosen_sort, reason = effective_sort(rows, request.sort)

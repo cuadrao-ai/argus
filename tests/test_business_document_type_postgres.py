@@ -38,6 +38,7 @@ from tests.business_accept_support import accept
 from tests.business_cleanup import delete_spaces
 from tests.business_reading_support import ROUTE
 from tests.local_supabase_support import local_supabase_gateway
+from tests.tax_id_support import business_rnc
 from tests.test_business_reading_setting_postgres import _reading
 from tests.test_business_scope_switch_routes_postgres import (
     API,
@@ -50,7 +51,8 @@ pytestmark = pytest.mark.skipif(
     not (shared.DSN and os.getenv("ARGUS_LOCAL_SUPABASE_URL")),
     reason="local Supabase proof variables are not configured",
 )
-OWN_RNC = "199990013"
+OWN_RNC = business_rnc()
+PRINTED_OWN_RNC = f"{OWN_RNC[:3]}-{OWN_RNC[3:8]}-{OWN_RNC[8]}"
 CLIENT_RNC = "199990056"
 SUPPLIER_RNC = "199990021"
 NAME = "PRÁCTICA Taller"
@@ -131,7 +133,7 @@ def _headers(world) -> dict:  # noqa: ANN001
 
 def _own_rnc(  # noqa: ANN201
     world,  # noqa: ANN001
-    value: str = OWN_RNC,
+    value: str | None = None,
     previous: str | None = None,
     headers: dict | None = None,
 ):
@@ -140,7 +142,7 @@ def _own_rnc(  # noqa: ANN201
         json={
             "name": NAME,
             "previous_name": NAME,
-            "tax_id": {"type": "rnc", "value": value},
+            "tax_id": {"type": "rnc", "value": value or business_rnc()},
             "previous_tax_id": previous and {"type": "rnc", "value": previous},
         },
         headers=headers or _headers(world),
@@ -231,13 +233,20 @@ def _review(world, draft_id: str, body: dict):  # noqa: ANN001, ANN202
 
 
 @pytest.mark.parametrize(
-    "printed", [OWN_RNC, "199-99001-3", "1 9999 0013", " 199-990013 "]
+    "printed",
+    [
+        OWN_RNC,
+        PRINTED_OWN_RNC,
+        f"{OWN_RNC[0]} {OWN_RNC[1:5]} {OWN_RNC[5:]}",
+        f" {OWN_RNC[:3]}-{OWN_RNC[3:]} ",
+    ],
+    ids=["digits", "dashes", "spaces", "padded"],
 )
 def test_the_business_own_rnc_in_any_format_reads_as_a_detected_venta(
     web,
     printed: str,  # noqa: ANN001
 ) -> None:
-    _own_rnc(web, "199-99001-3")
+    _own_rnc(web, PRINTED_OWN_RNC)
     receipt = _upload(web, printed)
     assert _typed(receipt) == ("venta", True, True)
     dossier = _dossier(web, receipt["draft_id"])
@@ -253,7 +262,7 @@ def test_the_business_own_rnc_in_any_format_reads_as_a_detected_venta(
     assert _typed(reviewed.json()) == ("venta", True, True)
 
 
-@pytest.mark.parametrize("own", [OWN_RNC, None])
+@pytest.mark.parametrize("own", [OWN_RNC, None], ids=["own", "none"])
 def test_another_rnc_and_no_profile_read_as_a_receipt_the_read_chose(
     web,  # noqa: ANN001
     own,  # noqa: ANN001
@@ -271,9 +280,13 @@ def test_another_rnc_and_no_profile_read_as_a_receipt_the_read_chose(
     assert dossier["facts"]["kind"]["value"] == "expense"
 
 
-@pytest.mark.parametrize("printed,named", [(OWN_RNC, "recibo"), (SUPPLIER_RNC, "venta")])
+@pytest.mark.parametrize(
+    "printed,named",
+    [(OWN_RNC, "recibo"), (SUPPLIER_RNC, "venta")],
+    ids=["own-recibo", "supplier-venta"],
+)
 def test_a_named_type_wins_over_the_read(web, printed: str, named: str) -> None:  # noqa: ANN001
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     receipt = _upload(web, printed, named)
     assert _typed(receipt) == (named, False, True)
     assert _typed(_dossier(web, receipt["draft_id"])) == (named, False, True)
@@ -372,7 +385,7 @@ def _approve(world, draft_id: str, action: str) -> None:  # noqa: ANN001
 def test_the_owner_retypes_open_drafts_and_the_606_and_607_follow_the_type(
     web,  # noqa: ANN001
 ) -> None:
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     account = _account(web)
     # Named Venta at upload, really a purchase: the owner makes it a receipt.
     bought = _upload(web, SUPPLIER_RNC, "venta")["draft_id"]
@@ -484,7 +497,7 @@ def test_a_typed_capture_takes_the_same_type_rules(web, named, expected, kind) -
     """A note prints no issuer, so an unnamed one is a receipt by default,
     never a detected one."""
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     body = {"text": "Vendí 2,360 a PRÁCTICA cliente"}
     if named is not None:
         body["document_type"] = named
@@ -495,7 +508,7 @@ def test_a_typed_capture_takes_the_same_type_rules(web, named, expected, kind) -
 
 
 def test_a_capture_is_retyped_while_open_and_lands_in_the_607(web) -> None:  # noqa: ANN001
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     account = _account(web)
     captured = _capture(web, {"text": "Vendí 2,360 a PRÁCTICA cliente"})
     assert captured.status_code == 200, captured.text
@@ -539,7 +552,7 @@ def test_a_capture_is_retyped_while_open_and_lands_in_the_607(web) -> None:  # n
 
 
 def test_a_read_only_grant_sees_the_type_and_cannot_change_it(web) -> None:  # noqa: ANN001
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     receipt = _upload(web, OWN_RNC)
     with Connection.connect(shared.DSN) as db:
         [grant] = db.execute(
@@ -613,7 +626,7 @@ def test_the_kind_a_person_picks_sets_the_type_and_the_record_files_as_a_sale(
     """A receipt read unsure of its direction, which the owner says is income:
     one answer, a Venta, in Registros' sales and on the 607 only."""
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     account = _account(web)
     draft = _upload(
         web, CLIENT_RNC, occurred_on="2026-09-16", total="2360.00", unsure=True
@@ -667,7 +680,7 @@ def test_a_kind_and_a_type_that_disagree_are_refused(web) -> None:  # noqa: ANN0
 def _legacy_receipt_saved_as_income(web) -> str:  # noqa: ANN001
     """The id of a receipt saved as income before the type owned the kind."""
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     account = _account(web)
     draft = _upload(web, CLIENT_RNC, occurred_on="2026-09-16", total="2360.00")[
         "draft_id"
@@ -811,7 +824,7 @@ def test_the_first_business_rnc_leaves_other_issuers_and_the_next_read_uses_it(
     before = {draft: _as_saved(_dossier(web, draft)) for draft in early}
     assert {saved[0] for saved in before.values()} == {("recibo", True, True)}
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
 
     assert {draft: _as_saved(_dossier(web, draft)) for draft in early} == before
     later = _upload(web, OWN_RNC)
@@ -838,7 +851,7 @@ def test_bandeja_registros_and_the_export_agree_on_the_form(
     """One owner: the type the draft starts with decides the editor the
     Bandeja offers, the family Registros lists and the form the export writes."""
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     account = _account(web)
     if start.startswith("typed"):
         body = {"text": "PRÁCTICA nota"}
@@ -886,11 +899,11 @@ def test_the_first_business_rnc_makes_its_own_open_draft_a_detected_venta(
     one, as a new read is: the Business's own invoice becomes a Venta the read
     chose, in one new revision."""
 
-    own = _upload(web, "199-99001-3")["draft_id"]
+    own = _upload(web, PRINTED_OWN_RNC)["draft_id"]
     before = _dossier(web, own)
     assert _typed(before) == ("recibo", True, True)
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
 
     after = _dossier(web, own)
     assert _typed(after) == ("venta", True, True)
@@ -926,9 +939,9 @@ def test_the_first_business_rnc_answers_with_how_many_drafts_it_moved(
     _upload(web, SUPPLIER_RNC)
     headers = _headers(web)
 
-    assert _own_rnc(web, headers=headers)["retyped_drafts"] == 2
-    assert _own_rnc(web, headers=headers)["retyped_drafts"] == 2
-    assert _own_rnc(web, CLIENT_RNC, OWN_RNC)["retyped_drafts"] == 0
+    assert _own_rnc(web, OWN_RNC, headers=headers)["retyped_drafts"] == 2
+    assert _own_rnc(web, OWN_RNC, headers=headers)["retyped_drafts"] == 2
+    assert _own_rnc(web, business_rnc(), OWN_RNC)["retyped_drafts"] == 0
 
 
 def test_a_revision_stores_only_a_reason_the_contract_names(web) -> None:  # noqa: ANN001
@@ -936,7 +949,7 @@ def test_a_revision_stores_only_a_reason_the_contract_names(web) -> None:  # noq
     holds none, and the table takes each reason the contract names and no other."""
 
     draft = _upload(web, OWN_RNC)["draft_id"]
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
     copy = (
         "insert into public.business_draft_revisions"
         " (space_id,draft_id,version,actor,before_facts,after_facts,source_ids,reason)"
@@ -960,7 +973,7 @@ def test_a_revision_stores_only_a_reason_the_contract_names(web) -> None:  # noq
 
 def test_a_first_business_rnc_with_no_draft_of_its_own_moves_none(web) -> None:  # noqa: ANN001
     _upload(web, SUPPLIER_RNC)
-    assert _own_rnc(web)["retyped_drafts"] == 0
+    assert _own_rnc(web, OWN_RNC)["retyped_drafts"] == 0
 
 
 def test_the_first_business_rnc_leaves_a_named_type_as_named(web) -> None:  # noqa: ANN001
@@ -971,7 +984,7 @@ def test_the_first_business_rnc_leaves_a_named_type_as_named(web) -> None:  # no
     before = [_dossier(web, draft) for draft in (at_upload, in_review)]
     assert [_typed(view) for view in before] == [("recibo", False, True)] * 2
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
 
     assert [_dossier(web, draft) for draft in (at_upload, in_review)] == before
 
@@ -991,18 +1004,19 @@ def test_the_first_business_rnc_leaves_an_approved_record_as_it_is(web) -> None:
     assert before["document_type"] == "recibo"
     assert before["facts"]["fiscal"]["rnc"]["value"] == OWN_RNC
 
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
 
     assert _dossier(web, draft) == before
 
 
 def test_a_changed_business_rnc_types_no_open_draft_again(web) -> None:  # noqa: ANN001
-    _own_rnc(web, SUPPLIER_RNC)
+    earlier = business_rnc()
+    _own_rnc(web, earlier)
     draft = _upload(web, OWN_RNC)["draft_id"]
     before = _dossier(web, draft)
     assert _typed(before) == ("recibo", True, True)
 
-    _own_rnc(web, OWN_RNC, previous=SUPPLIER_RNC)
+    _own_rnc(web, OWN_RNC, previous=earlier)
 
     assert _dossier(web, draft) == before
 
@@ -1021,7 +1035,7 @@ def test_a_draft_the_recheck_cannot_move_does_not_block_the_business_rnc(
         raise ActionError("invalid_input", "activity_kind_unsupported")
 
     monkeypatch.setattr(mutations, "revise", refuse)
-    _own_rnc(web)
+    _own_rnc(web, OWN_RNC)
 
     profile = web.client.get(f"{API}/business/fiscal-profile", headers=web.alice.headers)
     assert profile.json()["tax_id"] == {"type": "rnc", "value": OWN_RNC}

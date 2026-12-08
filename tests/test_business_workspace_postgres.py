@@ -6,6 +6,7 @@ import psycopg
 import pytest
 from argus.domain.business.access import PostgresAccessStore
 from argus.domain.business.locations import bundled_locations
+from argus.domain.business.space_name import MAX_NAME_LENGTH
 from argus.domain.business.spaces import PostgresSpaceStore
 from argus.domain.business.workspace import SaveWorkspace, WorkspaceError
 from argus.domain.business.workspace_images import RENDER_EDGE
@@ -33,6 +34,27 @@ def test_concurrent_first_creation_starts_one_business(pool, users):
     assert sum(created for _, created in results) == 1
     assert len({space.id for space, _ in results}) == 1
     assert len(PostgresAccessStore(pool).spaces_for(actor)) == 1
+
+
+def test_creation_and_rename_store_a_name_under_the_one_rule(pool, users):
+    store = PostgresSpaceStore(pool)
+    actor = users["owner"]
+    longest = "n" * MAX_NAME_LENGTH
+    for refused in (" \t ", longest + "n"):
+        with pytest.raises(ValueError):
+            store.create(actor, refused)
+    assert store.open_space(actor) is None
+    first, _ = store.create(actor, f" {longest} ")
+    assert first.name == longest
+    for refused in (" \t ", longest + "n"):
+        with pytest.raises(ValueError):
+            store.create_additional(actor, refused, "DO", str(uuid4()))
+        with pytest.raises(ValueError):
+            store.rename(actor, refused, first.id)
+    second, _ = store.create_additional(actor, " Alpha ", "DO", str(uuid4()))
+    assert second.name == "Alpha"
+    assert store.rename(actor, " Zulu ", first.id).name == "Zulu"
+    assert len(PostgresAccessStore(pool).spaces_for(actor)) == 2
 
 
 def test_concurrent_creation_and_legacy_bootstrap_preserve_default(pool, users):
@@ -473,7 +495,9 @@ def test_actual_local_storage_reads_and_paginates_exact_identity_prefix(pool, us
 @pytest.mark.skipif(
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="Local Auth required"
 )
-def test_same_creator_additional_business_starts_empty_on_existing_api(web):
+def test_same_creator_additional_business_starts_empty_on_existing_api(
+    web, extra_countries_on
+):
     from tests.business.test_business_api import RECEIPT
     from tests.test_business_scope_switch_routes_postgres import _upload
 

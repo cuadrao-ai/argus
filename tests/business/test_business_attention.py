@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import pytest
 from argus.api.documents import documents_service
 from argus.api.ingestion import ingestion_hub
 from argus.domain.ingestion.documents.failures import (
     ANSWER_CUT_OFF,
+    NEVER_READ_AGAIN,
     READ_DEADLINE_PASSED,
 )
 from argus.domain.ingestion.documents.jobs import OUTCOME_UNKNOWN
+from argus.domain.ingestion.documents.models import PreparationJob
 
 from tests.business.receipt_stub import ReceiptStub, receipt_date, receipt_purchase
 from tests.business.test_business_api import (  # noqa: F401
@@ -25,6 +28,11 @@ NEXT = ("status", "attention", "preparable", "enterable")
 
 def _next(receipt: dict) -> tuple:
     return tuple(receipt[key] for key in NEXT)
+
+
+def _job(alice: Owner, receipt_id: str) -> PreparationJob | None:  # noqa: F811
+    person = alice.scope().person_id
+    return documents_service().store.job(user_id=person, connection_id=receipt_id)
 
 
 def _events(alice: Owner) -> list[tuple[str, str | None]]:  # noqa: F811
@@ -110,22 +118,46 @@ def test_a_cut_off_answer_has_its_own_reason_and_is_offered_no_other_read(
     assert stub.calls == [receipt_id]
 
 
-def test_a_cut_off_read_refuses_a_request_to_read_the_file_again(
+@pytest.mark.parametrize("code", sorted(NEVER_READ_AGAIN))
+def test_a_read_no_other_read_follows_refuses_a_request_to_read_the_file_again(
     alice: Owner,  # noqa: F811
     stub: ReceiptStub,
+    code: str,
 ) -> None:
-    stub.failure = ANSWER_CUT_OFF
+    stub.failure = code
     receipt_id = prepared(alice)
-    cut_off = alice.detail(receipt_id)
+    ended, job = alice.detail(receipt_id), _job(alice, receipt_id)
+    assert (ended["error_code"], ended["preparable"]) == (code, False)
 
     refused = alice.post(f"/receipts/{receipt_id}/prepare", **CONSENT)
 
-    assert (refused.status_code, refused.json()["code"]) == (422, ANSWER_CUT_OFF)
+    assert (refused.status_code, refused.json().get("code")) == (422, code)
     assert alice.reading(True).status_code == 200
     assert alice.upload().json()["id"] == receipt_id
-    assert alice.detail(receipt_id) == cut_off
-    assert cut_off["error_code"] == ANSWER_CUT_OFF
+    assert alice.detail(receipt_id) == ended
+    assert _job(alice, receipt_id) == job, "no read was queued"
     assert stub.calls == [receipt_id]
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["extraction_provider_failed", "document_storage_unavailable", READ_DEADLINE_PASSED],
+)
+def test_a_read_that_may_succeed_next_time_is_read_again_on_request(
+    alice: Owner,  # noqa: F811
+    stub: ReceiptStub,
+    code: str,
+) -> None:
+    stub.failure = code
+    receipt_id = prepared(alice)
+    job = _job(alice, receipt_id)
+    assert alice.detail(receipt_id)["preparable"] is True
+
+    retried = alice.post(f"/receipts/{receipt_id}/prepare", **CONSENT)
+
+    assert retried.status_code == 200, retried.text
+    assert _job(alice, receipt_id) != job, "the request queued a read"
+    assert stub.calls == [receipt_id, receipt_id]
 
 
 def test_a_failed_read_offers_a_consented_retry_and_entry_by_hand(

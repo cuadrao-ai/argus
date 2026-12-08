@@ -9,11 +9,11 @@ import { Plus } from "lucide-react";
 import { ChatWorkspaceProvider, type ChatWorkspace } from "@/components/chat/ChatWorkspace";
 import BusinessSearchPalette from "@/components/sidebar/BusinessSearchPalette";
 import { createFixtureBusinessDataSource } from "@/components/business-app/fixture-data";
+import { useVisibleBusinessSettings } from "@/components/business-app/useVisibleBusinessSettings";
 import { useBusinessSearch } from "@/components/business-app/useBusinessSearch";
 import type { BusinessActions } from "@/components/business-app/business-actions";
 import type { BusinessPanelState } from "@/components/business-app/BusinessWorkspace";
 import spanish from "@/public/locales/es-419/common.json";
-import { businessSearchPlacement } from "@/components/sidebar/command-palette/paletteLayout";
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/business" });
@@ -35,7 +35,9 @@ async function mount(canExport = true, canManage = true) {
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } } });
   const opened: (BusinessPanelState | "export")[] = [];
   function Harness() {
-    const search = useBusinessSearch({ emailAvailable: true, source, accounts: [], openPanel: (panel) => opened.push(panel), actions, canAdd: true, scope: "own", canExport, canManage, openExport: () => opened.push("export") });
+    const grant = { space_id: "demo", grant_id: "demo", name: "Demo", role: "owner" as const, capabilities: [], permissions: canManage ? ["manage" as const] : [] };
+    const visibleSettings = useVisibleBusinessSettings(grant, { live: false, invitations: false, emailAvailable: true });
+    const search = useBusinessSearch({ visibleSettings, source, openPanel: (panel) => opened.push(panel), actions, canAdd: true, scope: "own", canExport, openExport: () => opened.push("export") });
     const [open, setOpen] = useState(false);
     const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search } as unknown as ChatWorkspace;
     return (
@@ -79,38 +81,16 @@ const group = (label: string) => document.querySelector(`[role="group"][aria-lab
 const rows = (label: string) => Array.from(group(label)?.querySelectorAll("button, [data-testid=workspace-hit-static]") ?? []).map((row) => row.textContent ?? "");
 const paletteText = () => (document.body.textContent ?? "") + Array.from(document.querySelectorAll("input")).map((field) => field.placeholder).join(" ");
 
-test("Business search keeps its right edge under the field and expands left within the viewport", () => {
-  const viewport = { width: 1440, height: 900 };
-  const anchor = { right: 1220, bottom: 62 };
-  const compact = businessSearchPlacement(viewport, anchor, "collapsed");
-  const expanded = businessSearchPlacement(viewport, anchor, "expanded");
-  assert.equal(compact.right, 220);
-  assert.equal(expanded.right, 220);
-  assert.equal(compact.top, 70);
-  assert.equal(compact.width, 512);
-  assert.equal(expanded.width, 1152);
-  assert.ok(viewport.width - expanded.right - expanded.width >= 16);
-  const narrow = businessSearchPlacement({ width: 720, height: 400 }, { right: 540, bottom: 62 }, "expanded");
-  assert.equal(narrow.width, 524);
-  assert.equal(narrow.maxHeight, 314);
-});
-
-test("Business search uses the field anchor and the stable header fallback on other screens", async () => {
-  for (const selector of ["field", "fallback"]) {
-    const anchor = document.createElement("div");
-    if (selector === "field") anchor.dataset.testid = "header-search";
-    else anchor.dataset.businessSearchAnchor = "";
-    anchor.getBoundingClientRect = () => ({ right: 800, bottom: 62 }) as DOMRect;
-    document.body.append(anchor);
-    const view = await mount();
-    try {
-      await view.openSearch();
-      const panel = document.querySelector<HTMLElement>('[data-testid="workspace-search-panel"]')!;
-      assert.equal(panel.style.position, "fixed");
-      assert.equal(panel.style.right, `${window.innerWidth - 800}px`);
-      assert.equal(panel.style.top, "70px");
-    } finally { await view.unmount(); anchor.remove(); }
-  }
+test("the desktop window opens at its final size and keeps it across a query", async () => {
+  const view = await mount();
+  const classes = () => document.querySelector('[data-testid="workspace-search-panel"]')?.className ?? "";
+  try {
+    await view.openSearch();
+    const initial = classes();
+    assert.ok(initial.includes("w-[1040px]") && initial.includes("h-[720px]"));
+    await type(view.input(), "ferreteria");
+    assert.equal(classes(), initial);
+  } finally { await view.unmount(); }
 });
 
 test("on focus the search is not empty: it names what it reads and offers every screen and action, with a badge each", async () => {
@@ -118,7 +98,7 @@ test("on focus the search is not empty: it names what it reads and offers every 
   try {
     await view.openSearch();
     assert.equal(view.input().placeholder, "Busca comercio, monto o nota");
-    assert.deepEqual(rows("Ir a"), ["InicioPantalla", "BandejaPantalla", "RegistrosPantalla", "NegocioPantalla", "AccesoPantalla", "RecepciónPantalla"]);
+    assert.deepEqual(rows("Ir a"), []);
     assert.deepEqual(rows("Acciones"), ["AgregarAcción", "Exportar registrosAcción", "Copiar dirección de reenvíoAcción"]);
     assert.ok(!/Argus/.test(paletteText()), "no Argus words on a Business search");
   } finally { await view.unmount(); }
@@ -190,18 +170,16 @@ test("record hits carry their kind, a receipt opens beside the Bandeja, and acco
   try {
     await view.openSearch();
     await type(view.input(), "ferreteria");
-    const receipts = rows("Recibos");
-    assert.ok(receipts.length > 0 && receipts.every((row) => row.includes("Recibo")), `receipt rows: ${receipts}`);
-    await key(view.input(), "ArrowDown");
-    const focused = document.activeElement as HTMLElement;
-    assert.ok(group("Recibos")?.contains(focused), "Down moves from the field to the first record");
-    assert.ok(!focused.className.includes("outline-none") && focused.className.includes("focus-visible:outline"), "the active row shows a focus ring");
-    await act(async () => focused.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    const receipts = rows(spanish.business.activity_feed.areas.documents);
+    assert.ok(receipts.length > 0 && receipts.every((row) => row.includes(spanish.business.document_delete.unnamed)), `receipt rows: ${receipts}`);
+    const active = document.querySelector<HTMLButtonElement>('[data-workspace-group="documents"] [aria-pressed="true"]');
+    assert.ok(active);
+    await act(async () => active.click());
     assert.deepEqual(view.opened, [{ kind: "receipt", receiptId: "rcpt-ferreteria", list: "inbox" }]);
 
     await view.openSearch();
     await type(view.input(), "corriente");
-    assert.deepEqual(rows("Cuentas"), ["Cuenta corrienteDOPCuenta"]);
+    assert.deepEqual(rows("Cuentas"), ["Cuenta corrienteCuenta"]);
     assert.ok(group("Cuentas")!.querySelector("button") === null);
   } finally { await view.unmount(); }
 });
@@ -211,13 +189,13 @@ test("a search that led to a record comes back as a recent search, and one click
   try {
     await view.openSearch();
     await type(view.input(), "ferreteria");
-    await act(async () => group("Recibos")!.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    await act(async () => group(spanish.business.activity_feed.areas.documents)!.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
     await view.openSearch();
     assert.deepEqual(Array.from(group("Búsquedas recientes")!.querySelectorAll("[data-recent-search]")).map((row) => row.textContent), ["ferreteria"]);
     await act(async () => (group("Búsquedas recientes")!.querySelector("[data-recent-search]") as HTMLButtonElement).click());
     await settle();
     assert.equal(view.input().value, "ferreteria");
-    assert.ok(rows("Recibos").length > 0, "the filled query searches");
+    assert.ok(rows(spanish.business.activity_feed.areas.documents).length > 0, "the filled query searches");
   } finally { await view.unmount(); }
 });
 
@@ -225,7 +203,7 @@ test("Acceso is offered only to someone who manages the Business", async () => {
   const view = await mount(true, false);
   try {
     await view.openSearch();
-    assert.deepEqual(rows("Ir a"), ["InicioPantalla", "BandejaPantalla", "RegistrosPantalla", "NegocioPantalla", "RecepciónPantalla"]);
+    assert.deepEqual(rows("Ir a"), []);
     await type(view.input(), "equipo");
     assert.equal(rows("Ir a").includes("AccesoPantalla"), false, "typing its words does not find it either");
   } finally { await view.unmount(); }
@@ -259,11 +237,44 @@ test("Escape closes the search and focus returns to the control that opened it",
   } finally { await view.unmount(); }
 });
 
-test("the search sits as a flat sheet: no blur and no dimming behind it", async () => {
+test("the search has a dim scrim and no blur or shadow", async () => {
   const view = await mount();
   try {
     await view.openSearch();
     const backdrop = document.querySelector<HTMLButtonElement>('button[tabindex="-1"]')!;
-    assert.ok(!/blur|bg-black/.test(backdrop.className), backdrop.className);
+    assert.ok(!/blur|shadow/.test(backdrop.className) && /bg-/.test(backdrop.className), backdrop.className);
   } finally { await view.unmount(); }
+});
+
+test("phone fills the viewport without a preview, while tablet keeps the fitting desktop pane", async () => {
+  const viewport = (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM;
+  try {
+    for (const [width, pane] of [[390, false], [900, true]] as const) {
+      viewport.setViewport({ width, height: 844 });
+      const view = await mount();
+      try {
+        await view.openSearch();
+        const window_ = document.querySelector<HTMLElement>('[data-testid="workspace-search-panel"]')!;
+        assert.equal(document.querySelector("[data-dossier-pane]") !== null, pane);
+        assert.equal(window_.className.includes("h-[100dvh]"), !pane);
+        if (pane) assert.equal(window_.style.width, "868px");
+      } finally { await view.unmount(); }
+    }
+  } finally { viewport.setViewport({ width: 1024, height: 768 }); }
+});
+
+test("dark mode uses palette and pane colours explicitly, without inversion", async () => {
+  const view = await mount();
+  document.documentElement.classList.add("dark");
+  try {
+    await view.openSearch();
+    const panel = document.querySelector('[data-testid="workspace-search-panel"]');
+    const aside = document.querySelector("[data-dossier-pane]");
+    assert.ok(panel?.className.includes("dark:bg-"));
+    assert.ok(aside?.className.includes("dark:bg-"));
+    assert.equal(panel?.className.includes("invert"), false);
+  } finally {
+    document.documentElement.classList.remove("dark");
+    await view.unmount();
+  }
 });

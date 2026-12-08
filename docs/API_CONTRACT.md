@@ -7697,8 +7697,9 @@ Santo Domingo day. Other unlinked text is silent.
 - POST `/api/v1/whatsapp/held-files/{held_id}/assign` takes `{business_id}`.
   Adoption rechecks the sender's grant and returns 204 after the file reaches
   the selected Business. A completed read travels with the file. A held read
-  that was cut off travels too: the file lands `needs_attention` with
-  `document_answer_cut_off` and is not read again. Its original
+  that ended on a code no other read follows (a cut-off answer, or a file that
+  cannot be read) travels too: the file lands `needs_attention` with that code
+  and is not read again. Its original
   charge moves to the Business in the same transaction when capacity permits.
   At the Business limit the sender retains the charge. A lost grant returns
   403 `business_permission_denied` and a read in progress returns 409
@@ -9019,7 +9020,7 @@ no field for it. The web always shows its entry.
 `GET /business/activity?limit=25|50|100&cursor=<opaque>` lists who changed what
 and when in the working Business (the chosen `X-Business-Grant`'s Business, else
 the caller's own), newest first. It is read-only and additive: no existing route
-changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|null}`;
+changes. The page is `{items: [...], next_cursor: string|null, actors: [...]|null, areas: [...], action_groups: [...]}`;
 `limit` defaults to 25 and accepts only 25, 50 and 100 (any other value is 422
 `validation_error`). Each item is
 `{id, occurred_at, actor, action, object, area, group, restricted, role, personal, include, decision}`.
@@ -9105,7 +9106,9 @@ Some actions carry one typed field of the stored command, `null` elsewhere:
 `change_role`; `personal` on `mark_personal` (`true`: marked personal; `false`:
 returned to the Business); `include` on `decide_606` (`true`: included in the
 606); `decision` on `resolve_duplicate` (`different_purchase`, or
-`same_purchase`: the document was deleted as a duplicate). The client
+`same_purchase`: the document was deleted as a duplicate); `channel` on
+`receipt_upload` (`whatsapp`: the receipt came in from the actor's linked
+WhatsApp number; `null`: a web upload). The client
 localizes them.
 
 Filters, all optional query parameters, narrow the page on the server:
@@ -9142,7 +9145,11 @@ with at least one row the reader may see under the `from`, `to`, `area` and
 `action_group` filters (the `actor` filter does not narrow it), as
 `{id, display_name, email, shown_as, kind, membership}` sorted by name, else
 email, each named live for the reader. An actor whose only rows are manager-only never appears in a
-member's `actors`.
+member's `actors`. `areas` and `action_groups` are the catalog values
+available to the reader on every page, independent of the selected filters
+and cursor. They omit manager-only values for readers who cannot manage,
+and omit invoicing values whenever Facturación is unavailable. A catalog value
+with no actions available to the reader is not listed.
 
 Only rows whose outcome is `applied` list; refused, failed, stale, replayed and
 in-flight rows do not. Ledger marks of a read or a look-up (`access_seen`,
@@ -9553,11 +9560,14 @@ person starts their space, every route below except POST `/space` answers 404
   lifecycle spaces and account deletion. Each client shows its own localized
   title for an unnamed Business. Concurrent calls create one space. A name is 1 to 80
   characters after trimming, else 422.
-  `country` is `DO`, `US` or `CA`, default `DO`, else 422. It is set once: a
-  later call with another country returns the existing space unchanged. The
+  `country` is one of the countries the server offers (`countries` on GET
+  `/business/spaces`), default `DO`, else 422: `DO` alone while
+  `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is off (the default), and `DO`,
+  `US` or `CA` while it is on. It is set once: a later call with another
+  offered country returns the existing space unchanged. The
   space's `currency` follows its country (`DOP`, `USD`, `CAD`).
 - POST `/api/v1/business/spaces` explicitly creates an additional empty Business.
-  Required JSON is `{name, country}`; country is `DO`, `US` or `CA` and name uses
+  Required JSON is `{name, country}`; country is one the server offers, by the rule above, and name uses
   the existing trimmed 1–80 character rule. `Idempotency-Key` is required, 1–200
   nonblank characters. The actor must have an existing open legacy default slot,
   otherwise `409 business_default_required`. Slot existence does not expose its
@@ -9750,7 +9760,14 @@ person starts their space, every route below except POST `/space` answers 404
     through a live grant, their own first: `{spaces: [{space_id, name,
     logo_url, grant_id, role: owner|accountant, capabilities, business_role,
     permissions, access_seen}], closed_spaces, invitations_available,
-    can_start_business, notifications_available}`; names come from the spaces.
+    can_start_business, notifications_available, countries}`; names come from the spaces.
+    `countries` lists the countries a new Business can be started in:
+    `["DO"]` while `CUADRAO_BUSINESS_EXTRA_COUNTRIES_ENABLED` is
+    off (the default), `["DO", "US", "CA"]` while it is on. The web builds its
+    country choice from this list and keeps none of its own. `POST
+    /business/space` and `POST /business/spaces` refuse a `country` outside
+    the list with 422 `validation_error`, before any lookup. A Business
+    already saved in another country keeps it on every read and save.
     `notifications_available` says whether the person's bell is on; the web
     shows the bell and asks for notices only when it is true. `can_start_business` is
     the server's answer to "may this account start a Business of its own" (the
@@ -10692,7 +10709,9 @@ accept path recorded.
   setting is off it is 422 `business_receipt_reading_off` and nothing is
   queued. A receipt entered by hand is 409
   `document_entered_by_owner`. A receipt
-  whose last read was cut off is 422 `document_answer_cut_off`: nothing is queued and its `error_code` stays. It queues preparation as an
+  whose last read ended on a code no other read follows (`NEVER_READ_AGAIN` in
+  `failures.py`: a file that cannot be read, a cut-off answer, or a stored copy
+  that is gone) is 422 with that code: nothing is queued and its `error_code` stays. It queues preparation as an
   attempt on the receipt's row, which a puller takes. Any member whose role
   has `prepare` may call it on any receipt of the Business, whoever first sent
   it to be read. While the grant the read was first bound to still works, the
@@ -10777,10 +10796,12 @@ accept path recorded.
   descending, then stable row ID ascending, with unknown dates last. No query
   parameters or extra body/filter fields are accepted (422).
 
-  `filters` supports literal normalized case-insensitive `q` (at most 200
-  characters) across the appropriate approved/current counterparty label,
-  canonical note, explicit counterparty tax identity and NCF/e-CF only. Original
-  text, private messages and OCR are not searched. Structured groups combine with
+  Registros resolves `filters.q` (at most 512 characters) to expense and venta
+  activity IDs using the same Business search index matcher as grouped
+  `GET /api/v1/business/search`. A blank query does not restrict those IDs.
+  The report and the «Lo que ves» preview and file apply the same text query;
+  Formato DGII ignores it. Original text, private messages and OCR are not
+  searched. Structured groups combine with
   AND; each multiselect combines with OR. `record_families` accepts `sale` and
   `purchase`. Omitted or empty selections leave the type unrestricted, so server
   callers receive both types. The Registros screen selects one type explicitly,
@@ -10804,8 +10825,7 @@ accept path recorded.
   missing predicate, including when a downloaded line has since been edited.
   The filter menu offers attachment, amount, counterparty and, on purchases,
   tipo de gasto. The Faltan datos card controls readiness. The request multiselects are
-  `review_stages` (`needs_review`, `needs_fiscal_data`, `ready_for_export`,
-  `exported`),
+  `review_stages` (`needs_review`, `needs_fiscal_data`, `ready_for_export`),
   `currencies`, `counterparties`, `categories` and `expense_types`.
   The server drops `funding_sources`, `document_kinds` and `fiscal_classifications`
   on read and logs each retired field name. `expense_types` takes 606 tipo de
@@ -10911,8 +10931,8 @@ accept path recorded.
   `duplicate`; `duplicate_document` stays the fiscal number already
   recorded.
   Unmapped blockers yield `detail_missing` and log a warning. Technical failures
-  also yield `detail_missing`. Blocker rows and old exported rows receive the
-  current verdict; export history cannot make missing data ready. Rows excluded
+  also yield `detail_missing`. Blocker rows and rows downloaded in the retired
+  DGII TXT receive the current verdict; export history cannot make missing data ready. Rows excluded
   by a fiscal rule are ready unless they have a blocker or technical failure.
   `fiscal_conversion_required` alone leaves a complete foreign-currency row
   ready. Other fiscal issues still make it not ready, with their usual reasons.
@@ -10933,10 +10953,12 @@ accept path recorded.
   modificado whose sequence is not 0; a cédula on a B11; and no ITBIS on a B13
   or E43. The verdict is computed on each read, so a rule applies to every
   row from the moment it deploys.
-  `exported` is a recorded row with a line in `business_dgii_export_lines`; it
-  carries `export_line` true. No download writes that table now, so the stage
-  is history: rows marked before the DGII TXT was retired keep it, and no new
-  row reaches it.
+  A line in `business_dgii_export_lines`, written by a download of the retired
+  DGII TXT, changes nothing in this answer: the row shows the stage, fiscal
+  data and `export_line` of its current verdict. There is no `exported` stage.
+  The server drops `awaiting_approval` and `exported` from `review_stages` on
+  read, so a saved view that names one keeps its other stages; any other
+  unknown stage is refused.
   Processing, unsettled approval or unavailable evidence uses a separate
   `technical_state` and null stage; failed evidence never becomes empty readiness.
   Missing tax identity or generic document subtype alone creates no human task.
@@ -11197,11 +11219,10 @@ accept path recorded.
   and `business-reports-connected.dom.test.tsx` enforce these boundaries.
 
   Every report answer adds `overview` with `not_ready`, `needs_review`, `needs_fiscal_data`,
-  `ready_for_export`, `exported` and `export_lines` counts from the authorized
+  `ready_for_export` and `export_lines` counts from the authorized
   projection. `needs_fiscal_data` counts rows whose current `fiscal_data` is
   `missing`, matching every table filter, including search, fiscal choice and
-  legacy review stages, before pagination. A row can count here while its
-  historical stage is `exported`. The Faltan datos card renders `not_ready`
+  legacy review stages, before pagination. The Faltan datos card renders `not_ready`
   and applies `ready: false` when selected.
   `not_ready` uses the row readiness predicate and every table filter before
   pagination, including the `ready` filter. The other overview counts remain scoped to
@@ -11278,8 +11299,8 @@ accept path recorded.
   `stale_version`.
 
   A supporting file is never a receipt, on a record or taken off one. The
-  receipt lists (`/business/receipts`, both views), `receipts` in search, the
-  Bandeja and overview counts and the updates feed leave its upload out, and
+  receipt lists (`/business/receipts`, both views), search, the Bandeja and
+  overview counts and the updates feed leave its upload out, and
   it does not complete the `first_document` setup step. The record's dossier
   lists it. The one exception is an upload that something else also holds
   (another source row or a read): that one is a receipt as before.
@@ -11339,14 +11360,19 @@ accept path recorded.
     order: `expenses`, `ventas`, `documents`, `accounts`, `email_deliveries`,
     `email_senders`. `total` counts every match of the kind. `rows` holds the
     first 5, newest first by date, then by arrival. A document whose record
-    (expense or venta) is also a match is left out, because the record opens it.
-    The web names each group and badge (`documents` is «Documentos»).
+    (expense or venta) is also a match in the returned kinds is left out,
+    because the record opens it. Optional `scope=bandeja` restricts grouped search
+    to documents, email deliveries and sender rules; it keeps matching accepted
+    documents because their records are outside that scope.
+    The web names each group and badge (`documents` is «Documentos»). A group
+    offers a list filter only if that list's match read returns IDs of its kind.
+    Sender rules stay in scoped Bandeja search without a group filter.
   - Email deliveries are found only while email receiving is on, and only those
     the member may read (a member who manages reads all of them; anyone else
     reads only the mail sent from their own account address). Sender rules are
     found only by a member who holds `manage`.
   - A row is `{id, kind, title, label, amount, currency, date, received_at,
-    dgii_606, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
+    dgii_606, media_type, note_snippet, receipt_id, draft_id, expense_id}`. The index gives
     `amount` (a decimal string, a record's always positive), `currency`, `date`
     (the day it happened), `received_at` (documents and email deliveries) and
     the ids that open it. The rest is read at answer time for the rows shown
@@ -11357,72 +11383,29 @@ accept path recorded.
     shows it now, so a label that moves with the clock (a read in progress)
     moves here too; `dgii_606` is the value the Registros row of the approved
     record carries (an expense, a venta, or a document's `expense_id`), null for
-    anything else. The number of reads never grows with the number of matches.
+    anything else. `media_type` is the stored type of the available original
+    for a document or linked receipt, otherwise null. It is read in the same
+    batch for the rows shown, not indexed or inferred from the filename. The
+    number of reads never grows with the number of matches.
   - `note_snippet` is null unless the words matched the record's current note
     (`resolution.current_note`). Then it is `{text, highlights: [{start,
     end}]}`: `text` is the whole note as written (500 characters at most) and
     each highlight gives character offsets into it (Unicode code points, `end`
     exclusive), so an accent, a ñ or a decomposed letter never moves an offset.
     The words a person typed to start a document are never searched.
-  - There are no cursors and no paging. A Business without the Postgres record
-    store has no index and answers `{groups: []}`.
-- GET `/api/v1/business/search?q&limit&kind&cursor`, asked with `limit`, `kind`
-  or `cursor`, still answers with the lists the web reads until it moves to
-  groups (#2744). It returns
-  `{expenses: ExpenseHit[], ventas: ExpenseHit[], receipts: ReceiptHit[],
-  accounts: BusinessAccount[], email_deliveries: EmailDeliveryHit[],
-  email_senders: EmailSenderHit[], next_cursors}`. `ExpenseHit` is a
-  `BusinessExpense` and `ReceiptHit` a `ReceiptSummary`, each with `dgii_606`:
-  the value the Registros row of its approved record carries (above), read
-  for the page's records only. A receipt names that record by `expense_id`;
-  a receipt not yet approved has `expense_id` and `dgii_606` null, and the web
-  shows no Tipo de gasto for it. `q` is
-  1 to 512 characters and `limit` is 1 to 20 (default 5), applied to each
-  list. There is no index of its own: every request reads the records from
-  their owners. Expenses and ventas match the reviewed record title, kind, category
-  and source ID. Standalone activities use their activity note for the name. Accounts
-  match nickname, type and currency. Both use the financial search text matcher.
-  A Business space has no plans, so no plan hits. Ventas are
-  saved income (an approved Venta); `merchant` is the client, as on a Venta's
-  receipt. Receipts match by the same rule on the reviewed merchant, the
-  filename and the reviewed amount as written.
-  An expense, a venta or a receipt also matches by value. Its amount matches
-  when the canonical amount reader reads `q` as exactly one amount (`3450`,
-  `3,450`, `3,450.00`, `1,234,567`, `$ 3450`, `RD$ 3,450`, `RD$3,450.00`)
-  equal to it, in its currency when `q` names one. In a search query a comma
-  before exactly three digits groups thousands; a signed amount, a number
-  grouped any other way (`1234,567`, `3.450`) or one inside words (`taller
-  3450`) is no amount. The RNC, NCF and e-CF its bridge draft knows
-  match when their digits equal all of `q`'s digits (`B0100000001`,
-  `b01-0000-0001`, `199-99002-1`); part of a number never matches. A receipt
-  takes the numbers of the draft it is linked to, and the latest draft of a
-  saved record speaks for it.
-  Email deliveries match on sender and subject, among the newest 200 the
-  caller may read; sender rules match on their address, for a member holding
-  `manage` only. Both lists are empty while email receiving is off. `EmailDeliveryHit` is `{id, sender, subject, received_at,
-  state, inbox_group}`; GET `/business/email/deliveries/{id}` opens it.
-  `EmailSenderHit` is `{id, kind, value, status}`, as
-  `/business/email/senders` lists it.
-  Expenses and ventas are newest first, receipts as the Bandeja lists them,
-  deliveries newest first and senders in the order they were added. A receipt
-  whose expense or venta is a hit on any page is left out, because the
-  record's `receipt_id` opens it and its source. An email original
-  (`email_original`) is left out before the page is cut: it is the email
-  itself, and its delivery is the hit under `email_deliveries`.
-  `next_cursors` names every list; each value is the cursor to that list's
-  next page, or null. Load more sends the same `q` and `limit` with `kind`
-  (`expenses`, `ventas`, `receipts`, `accounts`, `email_deliveries` or
-  `email_senders`) and that list's `cursor`; the answer fills only that list.
-  `kind` without a cursor returns the first page of that list alone. A cursor
-  is bound to its Business, its member, `q` and its list: any other use, or
-  one with no `kind`, answers 422 `business_search_invalid_cursor`. When the
-  list's records changed since the cursor was issued it answers 409
-  `business_search_stale_cursor`; search again from the first page.
-  Each list ranks the records this member opened before first (most opened,
-  then most recently opened); the rest keep the order above. Opens are per
-  member and per Business: the owner and a grantee in the same Business rank
-  by their own. An open recorded after a first page reorders that list, so
-  its cursor answers 409.
+  - There are no per-kind lists, cursors or paging. A Business without the
+    Postgres record store has no index and answers `{groups: []}`.
+- GET `/api/v1/business/search/matches?q&list` returns all matching IDs for
+  one list, using the grouped search matcher and its Business and email read
+  permissions, with no five-row cap, cursor or paging. The query is 1 to 512
+  characters. `list=bandeja` returns `{documents, email_deliveries}`;
+  `list=registros` returns `{expenses, ventas}`. Each field is an array of
+  IDs, empty when the kind is unavailable or has no matches. A document remains
+  a match even when its expense or sale also matches; only the palette hides
+  the duplicate. The lists keep
+  their normal tab and structured filters. Standalone typed notes stay visible
+  in Bandeja without a query but do not match search. An attachment that is only
+  a supporting file does not contribute its filename or content to the index.
 - Search memory belongs to the signed-in member in the Business their live
   grant names; any live grant may keep its own, a read-only one included.
   No member ever reads or changes another member's.
@@ -11439,10 +11422,6 @@ accept path recorded.
     `business_search_recent_not_found`. DELETE
     `/api/v1/business/search/recents` removes all of the member's recents in
     this Business (204).
-  - POST `/api/v1/business/search/opens` with `{kind, id}` records that the
-    member opened that record from a result (204). `kind` is one of the
-    search lists and `id` the record's id as the list gives it. The member's
-    200 most recently opened records are kept.
 
 Another person's receipt id answers 404 `receipt_not_found` on every receipt
 route. 

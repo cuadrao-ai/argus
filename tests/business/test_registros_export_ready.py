@@ -105,17 +105,16 @@ class TestRegistrosReadyMatchesTheExport:
             registry=registry,
         )
         overview = run(
-            with_export_verdicts(rows(records), verdicts(records), frozenset()),
+            with_export_verdicts(rows(records), verdicts(records)),
             ReportFilters(period=SEPTEMBER),
         ).overview
         assert overview.export_lines == len(lines["606"]) + len(lines["607"]) == 1
         assert overview.needs_fiscal_data == 6
         assert overview.ready_for_export == 1
-        assert overview.exported == 0
 
     def test_each_row_names_the_first_thing_missing(self):
         records = mix()
-        judged = with_export_verdicts(rows(records), verdicts(records), frozenset())
+        judged = with_export_verdicts(rows(records), verdicts(records))
         assert [(row.stage, row.export_missing, row.export_line) for row in judged] == [
             ("ready_for_export", None, True),
             ("needs_fiscal_data", "expense_type_missing", False),
@@ -126,23 +125,15 @@ class TestRegistrosReadyMatchesTheExport:
             ("needs_fiscal_data", "detail_missing", False),
         ]
 
-    def test_a_frozen_line_is_exported_and_each_card_filters_its_own_rows(self):
+    def test_each_card_filters_its_own_rows(self):
         records = mix()
-        judged = with_export_verdicts(
-            rows(records), verdicts(records), frozenset({"activity-0"})
-        )
-        assert (judged[0].stage, judged[0].export_line) == ("exported", True)
+        judged = with_export_verdicts(rows(records), verdicts(records))
         answer = run(judged, ReportFilters(period=SEPTEMBER))
         assert (
             answer.overview.needs_fiscal_data,
             answer.overview.ready_for_export,
-            answer.overview.exported,
-        ) == (6, 0, 1)
-        for stage, count in (
-            ("needs_fiscal_data", 6),
-            ("ready_for_export", 0),
-            ("exported", 1),
-        ):
+        ) == (6, 1)
+        for stage, count in (("needs_fiscal_data", 6), ("ready_for_export", 1)):
             matched = run(judged, ReportFilters(period=SEPTEMBER, review_stages=[stage]))
             assert matched.matching_count == count, stage
             assert all(row.stage == stage for row in matched.items)
@@ -150,7 +141,6 @@ class TestRegistrosReadyMatchesTheExport:
                 count if stage == "needs_fiscal_data" else 0
             )
             assert matched.overview.ready_for_export == answer.overview.ready_for_export
-            assert matched.overview.exported == answer.overview.exported
             assert matched.overview.export_lines == answer.overview.export_lines
 
     def test_missing_items_read_in_spanish(self):
@@ -254,7 +244,7 @@ class TestFixOrder:
             named(replace(supplier(base, INVALID), declaration=typeless), 1),
             named(fiscal(base, ncf=None), 2),
         )
-        judged = with_export_verdicts(rows(records), verdicts(records), frozenset())
+        judged = with_export_verdicts(rows(records), verdicts(records))
         assert [(r.export_missing, r.export_missing_several) for r in judged] == [
             ("expense_type_missing", True),
             ("missing_ncf", False),

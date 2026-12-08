@@ -314,14 +314,13 @@ def test_a_receipt_says_no_fiscal_number_only_once_its_facts_exist():
 
 
 def test_every_wire_that_carries_marks_declares_every_mark_and_answers_200():
-    """The marks one server function returns are spread into receipt, expense,
-    search and dossier payloads whose models forbid unknown keys: each must
+    """The marks one server function returns are spread into receipt, expense
+    and dossier payloads whose models forbid unknown keys: each must
     declare every mark, or the route answers 500. Checked through FastAPI's own
     response validation with the real schemas."""
 
     from argus.api.business_schemas import (
         BusinessExpense,
-        BusinessSearch,
         ExpenseDetail,
         ExpensePage,
         ReceiptDetail,
@@ -402,23 +401,12 @@ def test_every_wire_that_carries_marks_declares_every_mark_and_answers_200():
     def detail():  # noqa: ANN202
         return {**expense, "recorded_at": None, "revision": None}
 
-    @app.get("/search", response_model=BusinessSearch)
-    def search():  # noqa: ANN202
-        lists = ("ventas", "accounts", "email_deliveries", "email_senders")
-        return {
-            **dict.fromkeys(lists, []),
-            "expenses": [expense],
-            "ventas": [expense],
-            "receipts": [receipt],
-            "next_cursors": dict.fromkeys((*lists, "expenses", "receipts")),
-        }
-
     @app.get("/receipts", response_model=ReceiptPage)
     def receipts():  # noqa: ANN202
         return {"items": [receipt]}
 
     client = TestClient(app)
-    for path in ("/expenses", "/expense", "/search", "/receipts"):
+    for path in ("/expenses", "/expense", "/receipts"):
         answer = client.get(path)
         assert answer.status_code == 200, (path, answer.text)
     body = client.get("/expenses").json()["items"][0]

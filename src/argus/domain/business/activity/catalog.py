@@ -21,13 +21,14 @@ from argus.domain.business.contracts.activity import (
     Area,
     Membership,
     ObjectKind,
+    UploadChannel,
 )
 from argus.domain.business.contracts.authority import ActorKind, PersonShown
 from argus.domain.business.roles import BusinessRole
 
 Audience = Literal["member", "manager"]
 Path = tuple[str | int, ...]
-Detail = Literal["role", "personal", "include", "decision"]
+Detail = Literal["role", "personal", "include", "decision", "channel"]
 
 
 class EventRow(TypedDict):
@@ -103,7 +104,9 @@ CATALOG: Mapping[str, ActionSpec] = MappingProxyType(
         "append_supporting_file": ActionSpec("documents", "files", object=_DRAFT),
         "unlink_supporting_file": ActionSpec("documents", "files", object=_DRAFT),
         "restore_supporting_file": ActionSpec("documents", "files", object=_DRAFT),
-        "receipt_upload": ActionSpec("documents", "uploads", object=_SUBJECT),
+        "receipt_upload": ActionSpec(
+            "documents", "uploads", object=_SUBJECT, detail="channel"
+        ),
         "receipt_review": ActionSpec("records", "reviews", object=_SUBJECT),
         "receipt_confirm": ActionSpec("records", "approvals", object=_SUBJECT),
         "set_business_rnc": ActionSpec("business", "settings", "manager"),
@@ -162,6 +165,7 @@ _DETAILS: Mapping[Detail, Path] = MappingProxyType(
         "personal": ("command", "request", "personal"),
         "include": ("command", "request", "include"),
         "decision": ("command", "request", "decision"),
+        "channel": ("command", "channel"),
     }
 )
 
@@ -198,6 +202,25 @@ def visibility(*, manager: bool, filters: ActivityFilters) -> Visibility:
     if not manager:
         chosen = {name for name in chosen if ACTIONS[name].audience == "member"}
     return Visibility(only=tuple(sorted(chosen)), hidden=())
+
+
+def filter_facets(
+    *, manager: bool, invoicing: bool
+) -> tuple[tuple[Area, ...], tuple[ActionGroup, ...]]:
+    """Filter values this reader can use, independent of their current query."""
+    allowed = visibility(manager=manager, filters=ActivityFilters())
+    names = ACTIONS if allowed.only is None else allowed.only
+    specs = [
+        ACTIONS[name]
+        for name in names
+        if name not in allowed.hidden and (invoicing or ACTIONS[name].area != "invoicing")
+    ]
+    areas = {spec.area for spec in specs}
+    groups = {spec.group for spec in specs}
+    return (
+        tuple(area for area in get_args(Area) if area in areas),
+        tuple(group for group in get_args(ActionGroup) if group in groups),
+    )
 
 
 def project(row: EventRow) -> ActivityItem:
@@ -267,6 +290,8 @@ def _detail(row: EventRow, detail: Detail) -> dict[str, Any]:
             return {}
     if detail == "decision":
         return {"decision": value} if value in get_args(DuplicateDecision) else {}
+    if detail == "channel":
+        return {"channel": value} if value in get_args(UploadChannel) else {}
     return {detail: value} if isinstance(value, bool) else {}
 
 

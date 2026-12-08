@@ -1,7 +1,7 @@
 """Over HTTP on the real app, Auth and Postgres: after each write a person or
 a worker makes, the Business search index equals its projection, and a query
-read from the index opens the records today's search opens. Typed note text
-never enters it, a note on a record does, and no client role reads the table."""
+read from the index opens the records the grouped HTTP search presents. Typed
+note text never enters it, a note on a record does, and no client role reads it."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from argus.api.business_search_groups import GROUP_ROWS
 from argus.domain.business import search_index
 from argus.domain.business.search import parse
 from psycopg import errors, sql
@@ -34,6 +35,7 @@ from tests.test_business_document_type_postgres import (  # noqa: F401
     pytestmark,
     web,
 )
+from tests.test_business_search_groups_postgres import _groups
 
 RECORDS = ("expenses", "ventas", "documents")
 QUERIES = (
@@ -65,38 +67,30 @@ def _opened(found: dict[str, search_index.Group]) -> set[str]:
     return {hit.record_id for kind in RECORDS for hit in found[kind].rows}
 
 
-def _opened_today(world, q: str) -> set[str]:  # noqa: ANN001
-    """The records today's search opens: a saved record by its id, and a
-    document by its own id unless its record is the hit."""
-
-    found = world.client.get(
-        f"{API}/business/search",
-        params={"q": q, "limit": 20},
-        headers=world.alice.headers,
-    )
-    assert found.status_code == 200, found.text
-    body = found.json()
+def _opened_through_api(world, q: str) -> set[str]:  # noqa: ANN001
+    """The records the grouped API opens, by activity or document id."""
     return {
-        item.get("expense_id") or item["id"]
-        for kind in ("expenses", "ventas", "receipts")
-        for item in body[kind]
+        row["expense_id"] or row["id"]
+        for kind, group in _groups(world, q).items()
+        if kind in RECORDS
+        for row in group["rows"]
     }
 
 
 def _current(world, *queries: str) -> None:  # noqa: ANN001
     """The index holds what its owners hold now, for every Business, and it
-    opens the records today's search opens."""
+    opens the records the grouped HTTP search presents."""
 
     with psycopg.connect(shared.DSN) as db:
         assert search_index.drift(db) == 0
     for q in (*QUERIES, *queries):
-        found = _find(world, q)
+        found = _find(world, q, limit=GROUP_ROWS)
         opened = {
             hit.expense_id or hit.record_id
             for kind in RECORDS
             for hit in found[kind].rows
         }
-        assert opened == _opened_today(world, q), q
+        assert opened == _opened_through_api(world, q), q
 
 
 def test_each_write_leaves_the_index_equal_to_its_owners(web) -> None:  # noqa: ANN001, F811

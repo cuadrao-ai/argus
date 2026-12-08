@@ -37,7 +37,7 @@ def one_stem(filenames: dict[str, str]) -> str:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch, stub_report_export_source) -> TestClient:
     fake = Faker("es")
     fake.seed_instance(2202)
     month = books()
@@ -47,9 +47,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         *month.records,
         approved=month.approved,
     )
-    monkeypatch.setattr(reporting_file, "read_export_source", lambda *args: unbounded)
+    stub_report_export_source(unbounded)
     monkeypatch.setattr(reporting_file, "require_export", lambda *args: None)
-    actor = SimpleNamespace(actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()))
+    actor = SimpleNamespace(
+        actor=SimpleNamespace(space_id=uuid4(), actor_id=uuid4()), space_name=BUSINESS
+    )
     app = FastAPI()
     app.include_router(business_reports.router)
     app.dependency_overrides[require_business_surface] = lambda: None
@@ -59,12 +61,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         service=SimpleNamespace(authority=None),
         for_space=lambda request, spaces: actor,
     )
-    named = SimpleNamespace(name=BUSINESS)
     app.dependency_overrides[require_business_person] = lambda: SimpleNamespace(
-        person_id=str(actor.actor.actor_id),
-        spaces=SimpleNamespace(
-            get=lambda space_id: named if space_id == str(actor.actor.space_id) else None
-        ),
+        person_id=str(actor.actor.actor_id), spaces=SimpleNamespace()
     )
     return TestClient(app)
 

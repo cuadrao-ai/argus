@@ -80,7 +80,6 @@ def test_missing_is_not_a_complete_zero():
 @pytest.mark.parametrize(
     "filters",
     [
-        ReportFilters(q="chosen"),
         ReportFilters(currencies=("DOP",)),
         ReportFilters(record_families=("purchase",)),
         ReportFilters(review_stages=("needs_fiscal_data",)),
@@ -357,6 +356,7 @@ def test_fiscal_real_extra_precision_is_unsupported_without_affecting_other_reco
         purchase(
             "healthy",
             counterparty="healthy",
+            counterparty_key="healthy",
             currency=currency,
             gross_amount="100",
             itbis_amount="3",
@@ -389,7 +389,7 @@ def test_fiscal_real_extra_precision_is_unsupported_without_affecting_other_reco
         for total in answer.totals
         if total.basis == "document_family_amount"
     )
-    filtered = run(rows, ReportFilters(q="healthy"))
+    filtered = run(rows, ReportFilters(counterparties=("healthy",)))
     assert filtered.matching_count == 1
     assert totals(filtered)[currency, "expense", field].amount_minor == 3 * scale
     assert totals(filtered)[currency, "expense", field].unsupported_count == 0
@@ -404,6 +404,7 @@ def test_itbis_precision_rules_apply_to_both_sales_and_purchases(family, kind):
             money_kind=kind,
             itbis_amount="1.2300",
             counterparty="exact",
+            counterparty_key="exact",
         ),
         record(
             "unsupported",
@@ -415,7 +416,7 @@ def test_itbis_precision_rules_apply_to_both_sales_and_purchases(family, kind):
     ]
     all_rows = totals(run(rows))["DOP", kind, "itbis"]
     assert (all_rows.known_amount_minor, all_rows.unsupported_count) == (123, 1)
-    exact = run(rows, ReportFilters(q="exact"))
+    exact = run(rows, ReportFilters(counterparties=("exact",)))
     assert exact.matching_count == 1
     assert totals(exact)["DOP", kind, "itbis"].amount_minor == 123
 

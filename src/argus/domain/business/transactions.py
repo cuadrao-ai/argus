@@ -19,7 +19,8 @@ from argus.domain.business.authority import (
     authorize,
     proven,
 )
-from argus.domain.business.contracts.authority import Capability
+from argus.domain.business.contracts.activity import UploadChannel
+from argus.domain.business.contracts.authority import Capability, TrustedActor
 from argus.domain.business.contracts.recovery import SenderLease
 from argus.domain.business.transactions_legacy import LegacyImportTransaction
 from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
@@ -111,6 +112,19 @@ def transaction(
             authorize(connection, context.actor, context.grant_id).require(capability)
 
 
+def trusted(context: ActionContext) -> Authorization | None:
+    """The proof a ``reading`` of ``context`` trusts without proving it again:
+    the one this request already made, unless its grant has an end time."""
+
+    live = proven(context.actor, context.grant_id)
+    if live is None or live.expires:
+        return None
+    if live.context.owner_id != context.owner_id:
+        raise ActionError("not_found", "business_record_not_found")
+    live.require("read")
+    return live
+
+
 @contextmanager
 def reading(
     authority: BusinessAuthority, context: ActionContext
@@ -125,14 +139,11 @@ def reading(
     if shared is not None and _same_business(shared.context, context):
         yield shared
         return
-    live = proven(context.actor, context.grant_id)
-    if live is None or live.expires:
+    live = trusted(context)
+    if live is None:
         with transaction(authority, context) as tx:
             yield tx
         return
-    if live.context.owner_id != context.owner_id:
-        raise ActionError("not_found", "business_record_not_found")
-    live.require("read")
     with authority.pool.connection() as connection, connection.transaction():
         lock_owner(connection, context.owner_id, read_only=True)
         yield ActionTransaction(
@@ -235,12 +246,16 @@ def record_legacy_action(
     action: LegacyAction,
     subjects: list[str],
     request_key: str | None = None,
+    channel: UploadChannel | None = None,
 ) -> None:
     """One ledger row for a write on the legacy receipt surface: who, through
     which grant, issued by whom, what. The key names the request too, so a
-    replay repeats its row and a second write on the same record gets its own."""
+    replay repeats its row and a second write on the same record gets its own.
+    ``channel``: how the receipt came in, when not through the web."""
 
     command = {"action": action, "subjects": subjects}
+    if channel is not None:
+        command["channel"] = channel
     digest = hashlib.sha256(
         ",".join(subjects).encode() + b"\n" + (request_key or "").encode()
     ).hexdigest()
@@ -257,4 +272,34 @@ def record_legacy_action(
             Jsonb(command),
             Jsonb({"outcome": "applied"}),
         ),
+    )
+
+
+def whatsapp_uploader(connection: Connection, person_id: str, space_id: str) -> Authorization:
+    """The linked member a WhatsApp receipt is saved for, held to the rule a
+    web upload runs under. The proof locks their grant until the transaction
+    ends, so the row written with it names a member who still may upload."""
+
+    live = authorize(
+        connection,
+        TrustedActor(actor_id=person_id, actor_kind="member", space_id=space_id),
+    )
+    live.require("prepare")
+    return live
+
+
+def record_whatsapp_upload(
+    connection: Connection, live: Authorization, receipt_id: str
+) -> None:
+    """The ledger row of a receipt WhatsApp brought into a Business, written in
+    the transaction that publishes it there. The key names the receipt and
+    never a delivery, so the receipt keeps one row."""
+
+    record_legacy_action(
+        connection,
+        live,
+        "receipt_upload",
+        [receipt_id],
+        request_key="whatsapp",
+        channel="whatsapp",
     )

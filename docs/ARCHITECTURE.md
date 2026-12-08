@@ -649,6 +649,13 @@ Each fact below has one owner in `src/argus/domain/ingestion/documents/`.
   that came back wrong: the read ends with `extraction_provider_failed`, the
   queue does not take it again, and the owner can still ask for the read.
   Every failed provider call logs its finish reason.
+- **A read no other read follows.** `NEVER_READ_AGAIN` in `failures.py` owns
+  which codes end a document for good: every code in `UNREADABLE_FILE` (the
+  same bytes fail the same way), `document_answer_cut_off`, and
+  `document_source_unavailable`. `repeats` answers from it, so the queue does
+  not take such a draft again, `preparable` is false, and `refuse_repeat`
+  refuses `/prepare` with the draft's own code. The receipt attention map
+  reads `UNREADABLE_FILE` too; nothing else lists these codes.
 - **A cut-off answer.** A finish reason of `length` is an answer that reached
   the output cap of 16,000 tokens. Only that reason ends the read with the
   code `document_answer_cut_off` (attention `answer_cut_off`). The failure is
@@ -1729,15 +1736,34 @@ user-facing trade explanations consume fills, not raw triggers.
 
 # 14. Search Architecture
 
-`search_groups` in `src/argus/api/business_search_groups.py` answers
-`GET /business/search?q=` in groups from `public.business_search_index`. The
-index decides which records match, each group's total and their order. The
-title, the Bandeja label and the 606 answers of the rows shown come from their
-owners (`record_title`, the Bandeja projection, `answers_606`), read together for
-those rows only.
-
-`search` in `src/argus/api/business_search.py` returns ranked, paginated Business results for the current member.
-It answers only an ask with `limit`, `kind` or `cursor`, until the web reads groups (#2744).
+- **Business records.** `public.business_search_index` is the only source of
+  record matches. `src/argus/domain/business/search_index.py` uses the same
+  matcher for grouped results and list IDs. `GET /business/search?q=` returns
+  groups with totals and up to five rows per kind. Titles, Bandeja labels, 606
+  answers and original media types for those rows come from their existing
+  owners at read time (`src/argus/api/business_search_groups.py`). The old
+  per-kind paged search was retired in [#2787](https://github.com/cuadrao-ai/argus/pull/2787).
+- **List matches.** `GET /business/search/matches?q=&list=` returns IDs, not
+  pages. `shared/cuadrao_shared/business_search_lists.json` defines the kinds:
+  Bandeja uses documents and email deliveries; Registros uses expenses and
+  sales. Bandeja filters by the returned IDs. The Registros report query uses
+  the same matcher directly on the server. A document with a matching record
+  still matches Bandeja; only the grouped search hides that duplicate when the
+  record is also among the kinds shown.
+- **Actividad.** `GET /business/activity` applies `q` and the person, area,
+  action group and date filters in `src/argus/domain/business/activity/queries.py`,
+  not on the loaded rows. Results continue through history by cursor. That
+  query owns the actor facet; `catalog.filter_facets` in the same directory
+  owns the area and action group facets allowed by permissions and invoicing
+  availability.
+- **Setting jumps.** `web/components/business-app/useVisibleBusinessSettings.ts`
+  supplies the visible rows and tabs to search and Negocio from the current
+  grant and Business state. A setting hit opens its tab and focuses its row.
+- **Typing.** `web/lib/search-request.ts` owns the 150 ms wait, cancellation
+  and retention of the last successful answer while a newer non-empty query
+  loads in the same scope. The search window (`WorkspaceSearchResults.tsx`),
+  Bandeja (`useIndexedListSearch.ts`) and Registros
+  (`BusinessReportsPanel.tsx`) use it.
 
 # 15. Deletion / Archival Model
 

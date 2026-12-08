@@ -1,3 +1,4 @@
+import { searchRow } from "./fixtures/grouped-business-search";
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -62,7 +63,7 @@ async function mount(start = "/biz?view=inbox") {
     workspace: liveBusinessDataSource.workspace, overview: liveBusinessDataSource.overview,
     receiptPage: liveBusinessDataSource.receiptPage, receiptChanges: liveBusinessDataSource.receiptChanges,
     captures: liveBusinessDataSource.captures, emailDeliveries: liveBusinessDataSource.emailDeliveries,
-    search: liveBusinessDataSource.search, searchMore: liveBusinessDataSource.searchMore,
+    search: liveBusinessDataSource.search,
     dossier: liveBusinessDataSource.dossier, receipt: liveBusinessDataSource.receipt,
     expense: liveBusinessDataSource.expense,
   };
@@ -83,7 +84,7 @@ async function mount(start = "/biz?view=inbox") {
       ...receipts, activity: noneReading,
       items: receipts.items.map(row => ({ ...row, title: grant === B.grant_id ? B.name : A.name })),
     }, { headers: { ETag: "synthetic-list" } });
-    if (path === "search") return Response.json({ receipts: receipts.items, next_cursors: { receipts: "next" } });
+    if (path === "search") return Response.json({ groups: [{ kind: "documents", total: receipts.items.length, rows: receipts.items.map(({ id, title }) => searchRow("documents", id, { title })) }] });
     if (path === "activity") return Response.json({ items: [{ id: "change", occurred_at: new Date().toISOString(), actor: null, object: null, action: "receipt_upload" }], next_cursor: "next" });
     if (path === `spaces/${A.space_id}/profile`) return Response.json({
       space_id: A.space_id, name: A.name, country: "DO", currency: "DOP", revision: 1,
@@ -148,13 +149,6 @@ const loaders: Record<string, (page: Page) => void | Promise<void>> = {
   "reports/query": open({ kind: "transactions" }),
   "report-views": open({ kind: "transactions" }),
   "search": find,
-  "captures/all": find,
-  "search/next": async page => {
-    const groups = await page.search();
-    const next = groups.find(group => group.id === "receipts")?.loadMore;
-    assert.ok(next, "the search has another page");
-    await next().catch(() => {});
-  },
   "receipts/receipt-fixture": open({ kind: "receipt", receiptId: "receipt-fixture", list: "inbox" }),
   "drafts/draft-fixture/dossier": open({ kind: "draft", draftId: "draft-fixture", list: "inbox" }),
   "expenses/expense-fixture": open({ kind: "expense", expenseId: "expense-fixture" }),
@@ -211,15 +205,25 @@ test("a refusal in flight from the previous Business leaves the new rows intact"
 });
 
 test("Actividad discards the first page when the next page is refused", async () => {
-  const page = await mount();
-  await page.act(async () => open({ kind: "activity" })(page));
-  const more = () => [...page.host.querySelectorAll("button")].find(button => button.textContent === spanish.business.activity_feed.load_more);
-  await page.settle(() => Boolean(more()));
-  page.respond("activity/next", () => Response.json({ code: "business_unavailable" }, { status: 403 }));
-  await page.act(async () => more()!.click());
-  await page.settle(() => page.host.querySelector('[role="alert"]')?.textContent === line);
-  assert.equal(page.context(), null);
-  assert.ok(more() === undefined);
+  const originalObserver = window.IntersectionObserver;
+  let observer: IntersectionObserverCallback | undefined;
+  window.IntersectionObserver = class {
+    constructor(callback: IntersectionObserverCallback) { observer = callback; }
+    observe() {}
+    disconnect() { observer = undefined; }
+  } as unknown as typeof IntersectionObserver;
+  try {
+    const page = await mount();
+    await page.act(async () => open({ kind: "activity" })(page));
+    await page.settle(() => Boolean(observer));
+    page.respond("activity/next", () => Response.json({ code: "business_unavailable" }, { status: 403 }));
+    await page.act(async () => { observer?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver); });
+    await page.settle(() => page.host.querySelector('[role="alert"]')?.textContent === line);
+    assert.equal(page.context(), null);
+    assert.equal(Boolean(observer), false);
+  } finally {
+    window.IntersectionObserver = originalObserver;
+  }
 });
 
 test("after returning to the directory, only the new Business supplies rows", async () => {

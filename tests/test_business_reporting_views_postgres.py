@@ -183,7 +183,7 @@ def test_saved_v2_layout_drops_removed_columns_and_keeps_review_stages(actions):
     assert view.recipe.presentation.order == (*expected_order, "counterparty_id")
     assert view.recipe.presentation.hidden == ("note", "counterparty_id")
     assert view.recipe.presentation.density == 56
-    assert view.recipe.filters.review_stages == ("ready_for_export", "exported")
+    assert view.recipe.filters.review_stages == ("ready_for_export",)
     answer = read_report(
         service.authority,
         context,

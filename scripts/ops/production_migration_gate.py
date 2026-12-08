@@ -378,7 +378,9 @@ def read_applied_migrations(
     except MigrationGateError:
         raise
     except Exception as exc:
-        raise MigrationGateError("production migration ledger read failed") from exc
+        raise MigrationGateError(
+            f"production migration ledger read failed ({_ledger_failure_detail(exc)})"
+        ) from exc
     finally:
         if connection is not None:
             try:
@@ -386,6 +388,79 @@ def read_applied_migrations(
             except Exception:
                 pass
     return applied
+
+
+@dataclass(frozen=True)
+class _LedgerFailureKind:
+    """A failure kind, matched by SQLSTATE or, with none, by a fixed libpq phrase."""
+
+    name: str
+    sqlstate_prefixes: tuple[str, ...] = ()
+    connect_phrases: tuple[str, ...] = ()
+
+
+# psycopg gives a failed connect no SQLSTATE, so those match on libpq wording.
+_LEDGER_FAILURE_KINDS = (
+    _LedgerFailureKind(
+        "authentication",
+        sqlstate_prefixes=("28",),
+        connect_phrases=(
+            "password authentication failed",
+            "no password supplied",
+            "pg_hba.conf",
+        ),
+    ),
+    _LedgerFailureKind(
+        "tls",
+        connect_phrases=(
+            "ssl error",
+            "ssl syscall",
+            "ssl connection",
+            "support ssl",
+            "certificate",
+        ),
+    ),
+    _LedgerFailureKind("privilege", sqlstate_prefixes=("42501",)),
+    _LedgerFailureKind(
+        "connection",
+        sqlstate_prefixes=("08",),
+        connect_phrases=(
+            "could not translate host name",
+            "connection refused",
+            "timeout expired",
+            "timed out",
+            "network is unreachable",
+            "no route to host",
+            "server closed the connection",
+        ),
+    ),
+)
+_SQLSTATE = re.compile(r"^[0-9A-Z]{5}$")
+
+
+def _ledger_failure_detail(exc: Exception) -> str:
+    """Name a ledger failure without its message, which may hold credentials."""
+
+    sqlstate = getattr(exc, "sqlstate", None)
+    if not isinstance(sqlstate, str) or not _SQLSTATE.match(sqlstate):
+        sqlstate = None
+    message = str(exc).lower()
+    kind = next(
+        (
+            kind.name
+            for kind in _LEDGER_FAILURE_KINDS
+            if (
+                sqlstate.startswith(kind.sqlstate_prefixes)
+                if sqlstate
+                else any(phrase in message for phrase in kind.connect_phrases)
+            )
+        ),
+        None,
+    )
+    sqlstate_detail = f"SQLSTATE {sqlstate}" if sqlstate else None
+    return ", ".join(
+        part for part in (kind, sqlstate_detail, type(exc).__name__) if part
+    )
 
 
 def _assert_ledger_reader_privileges(cursor: DatabaseCursor) -> None:
@@ -778,10 +853,12 @@ def main(
     try:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered, encoding="utf-8")
-    except OSError:
+    except OSError as exc:
         report["status"] = "blocked"
         report["stop_reasons"] = ["evidence_write_failed"]
-        report["error"] = "migration gate evidence could not be written"
+        report["error"] = (
+            f"migration gate evidence could not be written ({type(exc).__name__})"
+        )
         rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
         exit_code = 2
     sys.stdout.write(rendered)

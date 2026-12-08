@@ -22,16 +22,22 @@ def fake():
 
 @pytest.mark.parametrize("ready,expected", [(True, "Listo"), (False, "Faltan datos")])
 def test_table_file_state_uses_only_ready(fake, ready, expected):
-    record = row(fake, ready=ready, stage="exported", missing=("missing_ncf",))
+    record = row(fake, ready=ready, stage="ready_for_export", missing=("missing_ncf",))
     assert _table_cell(record, "stage", "es-419") == expected
 
 
 @pytest.mark.parametrize("ready,matching", [(None, 3), (False, 2), (True, 3)])
 def test_overview_count_matches_the_current_report_filters(fake, ready, matching):
     dataset = (
-        row(fake, ready=False, counterparty="selected"),
-        row(fake, ready=False, counterparty="selected", stage="exported"),
-        row(fake, ready=True, counterparty="selected"),
+        row(fake, ready=False, counterparty="selected", counterparty_key="selected"),
+        row(
+            fake,
+            ready=False,
+            counterparty="selected",
+            counterparty_key="selected",
+            stage="needs_fiscal_data",
+        ),
+        row(fake, ready=True, counterparty="selected", counterparty_key="selected"),
         row(fake, ready=False, counterparty="outside"),
         row(fake, ready=False, counterparty="selected", currency="USD"),
         row(fake, ready=False, counterparty="selected", family="sale"),
@@ -40,8 +46,9 @@ def test_overview_count_matches_the_current_report_filters(fake, ready, matching
     answer = run_query(
         ReportIdentity("b", "a", "o", "g", ""),
         dataset,
-        report(q="selected", currencies=["DOP"], ready=ready),
+        report(counterparties=["selected"], currencies=["DOP"], ready=ready),
         NOW,
+        matching_ids=frozenset(),
     )
     assert answer.matching_count == matching
     assert answer.overview.not_ready == 2
@@ -50,7 +57,7 @@ def test_overview_count_matches_the_current_report_filters(fake, ready, matching
 def test_inicio_groups_current_month_report_readiness_by_family_and_currency(fake):
     records = (
         row(fake, ready=False, currency="DOP"),
-        row(fake, ready=False, currency="DOP", stage="exported"),
+        row(fake, ready=False, currency="DOP", stage="needs_fiscal_data"),
         row(fake, ready=False, currency="USD"),
         row(fake, ready=False, family="sale", currency="USD"),
         row(fake, ready=True),
@@ -72,6 +79,7 @@ def test_inicio_groups_current_month_report_readiness_by_family_and_currency(fak
                 ready=False,
             ),
             NOW,
+            matching_ids=frozenset(),
         )
         assert answer.overview.not_ready == item["count"]
 
@@ -100,12 +108,14 @@ def test_month_reader_uses_projected_readiness_on_its_authorized_snapshot(
             context,
             "read",
         )
-        yield connection, SimpleNamespace(context=context)
+        yield connection, proof
 
-    def projected(received_authority, received_context, received_connection):
-        assert (received_authority, received_context, received_connection) == (
+    proof = SimpleNamespace(context=context, expires=False)
+
+    def projected(received_authority, received_proof, received_connection):
+        assert (received_authority, received_proof, received_connection) == (
             authority,
-            context,
+            proof,
             connection,
         )
         if refusal:

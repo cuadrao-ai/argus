@@ -18,8 +18,8 @@ from faker import Faker
 from tests import test_business_actions_postgres as shared
 from tests import test_business_dgii_postgres as dgii
 from tests.business.test_records_export_filename import one_stem
+from tests.tax_id_support import business_rnc
 from tests.test_business_declaration_after_approval_postgres import (
-    FILER,
     account_funding,
     approved,
     captured,
@@ -37,7 +37,7 @@ def readiness_records(actions):
     service, context, _ = actions
     fake = Faker()
     fake.seed_instance(2169)
-    set_profile(service.authority, context, dgii.filer_change(FILER), str(uuid4()))
+    set_profile(service.authority, context, dgii.filer_change(business_rnc()), str(uuid4()))
     account = dgii.business_account(service, context, nickname=fake.word())
     purchased = []
     for index in range(3):
@@ -105,7 +105,7 @@ def test_store_row_filter_and_count_share_current_readiness(readiness_records, r
         indexed[exported].ready,
         indexed[exported].missing,
         indexed[exported].stage,
-    ) == (False, ("expense_type_missing",), "exported")
+    ) == (False, ("expense_type_missing",), "needs_fiscal_data")
     assert (indexed[dollars].ready, indexed[dollars].missing) == (True, ())
     result = read_report(
         service.authority, context, ReportRequest(filters={"ready": ready})
