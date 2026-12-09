@@ -65,7 +65,7 @@ def _stated(answers: dict) -> dict:
     return {
         "rows": sorted(
             (
-                {name: row[name] for name in (*SIDES, "inheritance", "missing", "stage", "net_amount")}
+                {name: row[name] for name in (*SIDES, "inheritance", "missing", "stage", "net_amount", "attachment_count")}
                 for row in answers["query"]["items"]
             ),
             key=lambda row: [row[side] or "" for side in SIDES],

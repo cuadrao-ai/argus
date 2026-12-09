@@ -234,7 +234,7 @@
     "funding_label": null,
     "funding_kind": "owner_funds",
     "has_document": true,
-    "attachment_count": 1,
+    "attachment_count": 0,
     "personal": false,
     "include_606": null,
     "dgii_606": {
@@ -361,7 +361,7 @@
     "funding_label": null,
     "funding_kind": "owner_funds",
     "has_document": true,
-    "attachment_count": 1,
+    "attachment_count": 0,
     "personal": false,
     "include_606": null,
     "dgii_606": {
@@ -482,7 +482,7 @@
     "funding_label": null,
     "funding_kind": "owner_funds",
     "has_document": true,
-    "attachment_count": 1,
+    "attachment_count": 0,
     "personal": false,
     "include_606": null,
     "dgii_606": {
