@@ -94,8 +94,11 @@ export function recoveryRedirectTarget({
   return redirectOrigin ? `${redirectOrigin}/auth/recovery` : null;
 }
 
+type RecoveryAttempt = { startedAt: number };
+type RecoveryHold = { release: () => void } | { retryAfterMs: number };
+
 export class RecoveryAttemptLimiter {
-  private readonly attempts = new Map<string, number[]>();
+  private readonly attempts = new Map<string, RecoveryAttempt[]>();
 
   constructor(
     private readonly options: {
@@ -109,7 +112,7 @@ export class RecoveryAttemptLimiter {
   private compact(now: number): void {
     for (const [key, attempts] of this.attempts.entries()) {
       const recent = attempts.filter(
-        (attempt) => now - attempt < this.options.windowMs,
+        (attempt) => now - attempt.startedAt < this.options.windowMs,
       );
       if (recent.length === 0) {
         this.attempts.delete(key);
@@ -119,43 +122,53 @@ export class RecoveryAttemptLimiter {
     }
   }
 
-  private get remainingKeyCapacity(): number {
-    const cap = Math.max(
-      1,
-      Math.floor(this.options.maxTrackedKeys ?? MAX_TRACKED_RECOVERY_KEYS),
-    );
-    return cap - this.attempts.size;
-  }
-
-  check(keys: readonly string[]): number {
+  hold(keys: readonly string[]): RecoveryHold {
     const now = this.options.now?.() ?? Date.now();
     this.compact(now);
+    const uniqueKeys = new Set(keys);
     let retryAfter = 0;
     let unseenKeyCount = 0;
-    for (const key of new Set(keys)) {
+    for (const key of uniqueKeys) {
       const recent = this.attempts.get(key);
       if (!recent) {
         unseenKeyCount += 1;
       } else if (recent.length >= this.options.limit) {
-        retryAfter = Math.max(retryAfter, this.options.windowMs - (now - recent[0]));
+        retryAfter = Math.max(
+          retryAfter,
+          this.options.windowMs - (now - recent[0].startedAt),
+        );
       }
     }
-    if (retryAfter > 0) return retryAfter;
-    return unseenKeyCount > this.remainingKeyCapacity ? this.options.windowMs : 0;
-  }
+    if (retryAfter > 0) return { retryAfterMs: retryAfter };
+    const cap = Math.max(
+      1,
+      Math.floor(this.options.maxTrackedKeys ?? MAX_TRACKED_RECOVERY_KEYS),
+    );
+    if (this.attempts.size + unseenKeyCount > cap) {
+      return { retryAfterMs: this.options.windowMs };
+    }
 
-  record(keys: readonly string[]): void {
-    const now = this.options.now?.() ?? Date.now();
-    this.compact(now);
-    for (const key of new Set(keys)) {
+    const attempt = { startedAt: now };
+    for (const key of uniqueKeys) {
       const recent = this.attempts.get(key);
       if (recent) {
-        recent.push(now);
-        if (recent.length > this.options.limit) recent.shift();
-      } else if (this.remainingKeyCapacity > 0) {
-        this.attempts.set(key, [now]);
+        recent.push(attempt);
+      } else {
+        this.attempts.set(key, [attempt]);
       }
     }
+    return {
+      release: () => {
+        for (const key of uniqueKeys) {
+          const recent = this.attempts.get(key);
+          if (!recent) continue;
+          const index = recent.indexOf(attempt);
+          if (index === -1) continue;
+          recent.splice(index, 1);
+          if (recent.length === 0) this.attempts.delete(key);
+        }
+      },
+    };
   }
 }
 
@@ -307,21 +320,22 @@ export async function handleRecoveryRequest(
     return jsonResponse({ accepted: false }, 400);
   }
 
-  const localKeys = [`email:${email}`, `ip:${address}`];
-  const globalKeys = ["global"];
-  const retryAfterMs = dependencies.limiter.check(localKeys);
-  if (retryAfterMs > 0) return rateLimitResponse(retryAfterMs);
-  const globalRetryAfterMs = dependencies.globalLimiter.check(globalKeys);
-  if (globalRetryAfterMs > 0) return rateLimitResponse(globalRetryAfterMs);
+  const localHold = dependencies.limiter.hold([`email:${email}`, `ip:${address}`]);
+  if ("retryAfterMs" in localHold) return rateLimitResponse(localHold.retryAfterMs);
+  const globalHold = dependencies.globalLimiter.hold(["global"]);
+  if ("retryAfterMs" in globalHold) {
+    localHold.release();
+    return rateLimitResponse(globalHold.retryAfterMs);
+  }
 
   try {
     await dependencies.sendRecovery(email, redirectTo, captchaToken);
   } catch (error) {
     if (error instanceof RecoveryCaptchaRejectedError) {
+      localHold.release();
+      globalHold.release();
       return jsonResponse({ accepted: false }, 502);
     }
   }
-  dependencies.limiter.record(localKeys);
-  dependencies.globalLimiter.record(globalKeys);
   return jsonResponse({ accepted: true }, 202);
 }
