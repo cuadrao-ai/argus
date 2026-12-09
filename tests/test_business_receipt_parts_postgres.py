@@ -1,5 +1,6 @@
 """Joined receipts use the original reads, over the real routes and grant."""
 
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -591,6 +592,70 @@ def test_part_commands_each_appear_once_in_activity_and_each_accepted_record_onc
     assert result.status_code == 200, result.text
     assert len(result.json()["items"]) == 1
 
+
+
+def test_joined_history_returns_part_revisions_by_event_time_and_version(rig):
+    _, drafts = _pair(rig)
+    kept = drafts[0]
+    assert _join(rig, list(drafts)).status_code == 200
+    assert _separate(rig, kept).status_code == 200
+    inbox._set_read(rig, 24, {"ncf": None})
+    assert _add(rig, kept, inbox.RECEIPT + b"history order").status_code == 200
+    parts = {
+        row["part_change"]["action"]: row["version"]
+        for row in _dossier(rig, kept)["history"] if row["part_change"]
+    }
+    joined, separated, added = (parts[action] for action in ("joined", "separated", "added"))
+    before = "2026-12-09T16:00:00.614301+00:00"
+    newer = "2026-12-09T16:00:00.614665+00:00"
+    with inbox.Connection.connect(inbox.shared.DSN) as db:
+        # Backdate only the test revisions; the live history is immutable.
+        db.execute("set local session_replication_role=replica")
+        for version, timestamp in [(joined, newer), (separated, before), (added, newer)]:
+            db.execute(
+                "update public.business_draft_revisions set created_at=%s::timestamptz"
+                " where draft_id=%s and version=%s",
+                (timestamp, kept, version),
+            )
+    projected = [
+        row["version"] for row in _dossier(rig, kept)["history"]
+        if row["version"] in (joined, separated, added)
+    ]
+    assert projected == [separated, joined, added]
+
+
+def test_deleting_accepted_joined_document_updates_registros_rows_and_totals(rig):
+    receipts, drafts = _pair(rig)
+    assert _join(rig, list(drafts)).status_code == 200
+    assert inbox._approve_alone(rig, inbox._named(rig, receipts[0])).status_code == 200
+    other = inbox._read(rig)
+    other_draft = inbox._named_draft(rig, other)
+    assert inbox._approve_alone(rig, inbox._named(rig, other)).status_code == 200
+
+    def report():
+        response = rig.client.post(
+            f"{inbox.API}/business/reports/query",
+            json={"schema_version": 2, "filters": {"record_families": ["purchase"], "currencies": ["DOP"]}},
+            headers=rig.alice.headers,
+        )
+        assert response.status_code == 200, response.text
+        view = response.json()
+        total = next(line for line in view["totals"] if line["basis"] == "document_net_family_amount" and line["kind"] == "expense")
+        itbis = next(line for line in view["fiscal_totals"] if line["basis"] == "itbis")
+        numbers = (view["matching_count"], Decimal(total["amount"]), Decimal(itbis["amount"]))
+        return {row["draft_id"]: row for row in view["items"]}, numbers
+
+    before, counts = report()
+    assert set(before) == {drafts[0], other_draft}
+    deleted = before[drafts[0]]
+    survivor = before[other_draft]
+    removed_net, removed_itbis = Decimal(deleted["net_amount"]), Decimal(deleted["itbis_amount"])
+    surviving_net, surviving_itbis = Decimal(survivor["net_amount"]), Decimal(survivor["itbis_amount"])
+    assert counts == (2, removed_net + surviving_net, removed_itbis + surviving_itbis)
+    _command(rig, drafts[0], "delete")
+    remaining, totals = report()
+    assert set(remaining) == {other_draft}
+    assert totals == (1, surviving_net, surviving_itbis)
 
 def test_in_flight_acceptance_refuses_all_three_commands_without_a_read(rig):
     receipts, drafts = _pair(rig)

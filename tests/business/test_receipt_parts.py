@@ -190,6 +190,6 @@ def test_direction_mismatch_hides_only_the_direction_blocker():
     )
 
     covered = mismatch_fields((ReviewFlag(code="parts_mismatch", field="document_type", confirm=True),))
-    assert direction_mismatch_hides_blocked(covered)
+    assert direction_mismatch_hides_blocked(covered, has_other_blocker=False)
     assert not direction_mismatch_hides_blocked(covered, has_other_blocker=True)
-    assert not direction_mismatch_hides_blocked({"amount"})
+    assert not direction_mismatch_hides_blocked({"amount"}, has_other_blocker=False)

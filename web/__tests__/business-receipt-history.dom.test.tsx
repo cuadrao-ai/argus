@@ -98,7 +98,7 @@ describe("Historial", () => {
       revision(3, at(11, 8, 0), actor("Ana Peña"), facts("1250.00"), facts("1250.00", "USD")),
     ];
     const sources = [{ id: "s1", kind: "attachment", channel: "whatsapp", received_at: at(10, 9, 20), connection_id: "c", filename: "a.jpg", media_type: "image/jpeg" }] satisfies BusinessDossier["sources"];
-    const approval = { status: "recorded", activity_id: "x", reviewed_version: 3, approved_revision: 3, approved_at: at(11, 0, 5), actor: actor("Lucía Mateo") } as BusinessDossier["approval_result"];
+    const approval = { status: "recorded", activity_id: "x", reviewed_version: 2, approved_revision: 2, approved_at: at(11, 0, 5), actor: actor("Lucía Mateo") } as BusinessDossier["approval_result"];
     const page = await render(<ReceiptHistory history={history} accounts={[]} origin={sources[0]} approval={approval} />);
     const section = page.host.querySelector('[data-testid="receipt-history"]')!;
     // One card per day, newest first: every event says what happened, who did it and when, in full.
@@ -378,8 +378,9 @@ describe("a fiscal save in Historial", () => {
     const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");
     const filled = { ...save(3, declared("606", { payment_method: null }), declared("606", { payment_method: "03" })), approval: true };
     const approval = { status: "recorded", activity_id: "x", reviewed_version: 2, approved_revision: 2, approved_at: at(12, 20, 4), actor: actor("Ana Pérez") } as BusinessDossier["approval_result"];
-    const page = await render(<ReceiptHistory history={[filled]} accounts={[]} dgiiFields={fields} approval={approval} />, { dgiiNames: true });
-    assert.deepEqual(entries(page.host).map(eventLines), [[accepted, "Pasó a Registros", "Ana Pérez"]]);
+    const read = revision(2, at(12, 19, 42), actor("Cuadrao", "extractor"), null, filled.before!);
+    const page = await render(<ReceiptHistory history={[read, filled]} accounts={[]} dgiiFields={fields} approval={approval} />, { dgiiNames: true });
+    assert.deepEqual(entries(page.host).map(eventLines), [[accepted, "Pasó a Registros", "Ana Pérez"], ["Leído", "Cuadrao"]]);
     assert.doesNotMatch(page.host.textContent ?? "", /Desconocido|guardados|Se revisó/);
     await page.close();
   });
@@ -657,19 +658,4 @@ for (const name of ["category", "itbis"]) test(`history shows only the server's 
   const fields: DgiiFields = { "606": ["category", "itbis", "paid_on", "goods_amount"].map(name => ({ name, label: name, kind: name === "paid_on" ? "date" as const : "money" as const, options: [] })), "607": [] };
   const page = await render(<ReceiptHistory history={[entry]} accounts={[]} dgiiFields={fields} />);
   try { assert.equal(page.host.querySelectorAll('[data-testid="history-change"]').length, 1); assert.doesNotMatch(page.host.textContent ?? "", /Fecha de pago|Desconocido/); } finally { await page.close(); }
-});
-
-test("joined history orders its part events by the recorded instant, including within one millisecond", async () => {
-  const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");
-  const document = facts("100.00");
-  const older = "2026-10-10T13:00:00.164123+00:00";
-  const newer = "2026-10-10T09:00:00.164827-04:00";
-  const history = [
-    { ...revision(8, older, actor("Ana Peña"), document, document), part_change: { action: "added" as const, other_receipt_id: "r2", filled: [], mismatched: [], hand_edits_lost: false } },
-    { ...revision(9, newer, actor("Cuadrao", "extractor"), document, document), part_change: { action: "filled" as const, other_receipt_id: "r2", filled: ["amount"], mismatched: [], hand_edits_lost: false } },
-  ] satisfies BusinessDraftRevision[];
-  const page = await render(<ReceiptHistory history={history} accounts={[]} />);
-  try {
-    assert.deepEqual([...page.host.querySelectorAll("time")].map(time => time.dateTime), [newer, newer, older]);
-  } finally { await page.close(); }
 });

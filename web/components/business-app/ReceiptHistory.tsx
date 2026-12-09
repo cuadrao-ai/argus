@@ -35,12 +35,6 @@ const CHANGES_SHOWN = 2;
 
 const NO_FORMS: readonly string[] = [];
 
-/** Date.parse drops the sub-millisecond part of Postgres event times. */
-function eventMicroseconds(at: string) {
-  const fraction = at.match(/\.(\d+)/)?.[1] ?? "";
-  return Date.parse(at) * 1000 + Number(fraction.padEnd(6, "0").slice(3, 6));
-}
-
 /** Spanish agrees the participle with the field's name. */
 const FEMININE = new Set<string>(["occurred_on", "currency", "category_id", "kind", "business_share"]);
 
@@ -141,11 +135,16 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
 
   const events: HistoryEvent[] = [];
   const filesBySource = new Map(supportingFiles.map((file) => [file.source_id, file]));
-  if (origin && origin.channel !== "note") {
-    const channel = origin.channel === "whatsapp" ? "WhatsApp" : origin.channel === "email" ? t("business.dossier.email", "Email") : t("business.dossier.web");
-    events.push({ id: "arrival", at: origin.received_at, kind: "received", line: t("business.history.arrived", { channel }), sub: origin.filename ?? undefined, who: null });
-  }
-  for (const revision of history) {
+  const accepted = approval?.status === "recorded" ? approval : null;
+  const approvalEvent: HistoryEvent | null = accepted ? {
+    id: "approved", at: accepted.approved_at, kind: "approved", line: t("business.history.approved", "Approved"),
+    sub: t("business.history.accepted_note"), who: personName(t, accepted.actor), approved: true,
+  } : null;
+  // Read the server's chronological revisions from newest to oldest. The approval
+  // follows the draft version it reviewed, and an upload arrives before its revisions.
+  if (approvalEvent && !history.length) events.push(approvalEvent);
+  for (const revision of [...history].reverse()) {
+    if (accepted?.approved_revision === revision.version && approvalEvent) events.push(approvalEvent);
     // What an approval saved is what its review showed: the approval's own line stands for it.
     if (revision.approval) continue;
     const at = revision.created_at;
@@ -255,18 +254,17 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
     const explained = revision.reason ? events.slice(start).find((event) => event.line !== null) : undefined;
     if (explained) explained.note = t(`business.history.reason.${revision.reason}`);
   }
-  if (approval?.status === "recorded") {
-    events.push({ id: "approved", at: approval.approved_at, kind: "approved", line: t("business.history.approved", "Approved"), sub: t("business.history.accepted_note"), who: personName(t, approval.actor), approved: true });
+  if (origin && origin.channel !== "note") {
+    const channel = origin.channel === "whatsapp" ? "WhatsApp" : origin.channel === "email" ? t("business.dossier.email", "Email") : t("business.dossier.web");
+    events.push({ id: "arrival", at: origin.received_at, kind: "received", line: t("business.history.arrived", { channel }), sub: origin.filename ?? undefined, who: null });
   }
   const kept = events.filter((event): event is HistoryEvent & { line: string } => event.line !== null);
   if (!kept.length) return null;
-  // Newest first; events of one revision keep their field order.
-  const newestFirst = kept.map((event, index) => ({ event, index })).sort((a, b) => eventMicroseconds(b.event.at) - eventMicroseconds(a.event.at) || a.index - b.index).map(({ event }) => event);
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const dayName = (day: string) => day === localDay(today) ? t("business.history.today") : day === localDay(yesterday) ? t("business.history.yesterday") : formatDay(day, locale);
-  const days: { day: string; events: typeof newestFirst }[] = [];
-  for (const event of newestFirst) {
+  const days: { day: string; events: typeof kept }[] = [];
+  for (const event of kept) {
     const at = new Date(event.at);
     const day = Number.isNaN(at.getTime()) ? "" : localDay(at);
     const last = days[days.length - 1];

@@ -17779,6 +17779,7 @@ components:
           items:
             $ref: '#/components/schemas/DraftRevision'
           type: array
+          description: Revisions from oldest to newest by saved event time, with version breaking a same-instant tie.
         blockers:
           items:
             $ref: '#/components/schemas/Blocker'

@@ -296,13 +296,13 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   };
 
   const zoneTitle =
-    isPart ? t("business.intake.drop_title") : drag === "accept"
+    drag === "accept"
       ? t("business.intake.drop_release")
       : drag === "reject"
         ? t("business.intake.drop_reject", { formats })
-        : hasFiles && canDrag
+        : !isPart && hasFiles && canDrag
           ? t("business.intake.drop_more")
-          : many ? t("business.intake.drop_title_multiple") : t("business.intake.drop_title");
+          : !isPart && many ? t("business.intake.drop_title_multiple") : t("business.intake.drop_title");
   const kindHelp = noDetect
     ? t("business.intake.kind_help_no_reading")
     : documentType === null

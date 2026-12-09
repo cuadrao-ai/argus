@@ -162,7 +162,7 @@ def _standing(
     remaining = tuple(
         blocker for blocker in blocked
         if blocker.field not in covered
-        and not (blocker.code == "business_parts_direction_required" and direction_mismatch_hides_blocked(covered))
+        and not (blocker.code == "business_parts_direction_required" and direction_mismatch_hides_blocked(covered, has_other_blocker=False))
         and not (blocker.code == "fact_required" and blocker.field in {"occurred_on", "amount", "currency"})
     )
     return DraftStanding(

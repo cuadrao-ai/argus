@@ -907,7 +907,7 @@ def dossier(
         inheritance=inheritance_state(facts, declaration, resolution.fiscal_overrides, linked),
         sources=tuple(evidence),
         questions=questions,
-        history=revisions,
+        history=tuple(sorted(revisions, key=lambda row: (row.created_at, row.version))),
         blockers=tuple(blocked),
         review_flags=flags,
         amounts_check=amounts_check(facts, resolution.dgii),

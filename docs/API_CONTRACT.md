@@ -8312,6 +8312,8 @@ stand-in such as "Member". The dossier's `history[].actor` and
 `approval_result.actor` are `{actor_id, actor_kind, grant_id, issuer_id,
 display_name, email, shown_as, issuer_display_name, issuer_email,
 issuer_shown_as}`.
+`history` lists revisions from oldest to newest by saved event time, with
+version breaking a same-instant tie.
 A recorded `approval_result` carries `activity_id`, the approving `actor`,
 `reviewed_version` (the draft version the approval named, which also counts
 approvals and settlements), `approved_revision` (the latest `history` version
