@@ -1,6 +1,7 @@
 # Argus Conversational Runtime
 
-Status: Active Alpha implementation
+Status: Historical. The investing chat was retired in #2001. The paths and
+contracts below describe that implementation, not the Business app.
 
 Argus treats conversation as the product surface and backtesting as an execution tool. The active `/api/v1/chat/stream` path runs the LangGraph agent runtime with a model-backed interpretation layer before validation, confirmation, execution, persistence, and explanation.
 
@@ -143,7 +144,7 @@ against per-message intent reintroduces exactly the ambiguity the setting
 exists to remove. #378 is closed to that reading; see its 2026-08-11 comment
 before acting on its title.
 
-## Active Layers
+## Historical layers
 
 1. Conversational intelligence
    - `src/argus/agent_runtime/llm_interpreter.py`
