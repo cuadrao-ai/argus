@@ -308,13 +308,16 @@ def refusing(
 
 def _reasons(draft: DraftStanding) -> Iterator[BandejaReason]:
     from argus.domain.business.missing_reasons import REASONS
-    from argus.domain.business.review_flags import mismatch_fields
+    from argus.domain.business.review_flags import (
+        direction_mismatch_hides_blocked,
+        mismatch_fields,
+    )
 
     covered = mismatch_fields(draft.flags)
     for gap in RULE:
         if covered and REASONS[gap.reason].field in covered:
             continue
-        if gap.reason == "blocked" and "document_type" in covered and not _other_blocker(draft):
+        if gap.reason == "blocked" and direction_mismatch_hides_blocked(covered, has_other_blocker=_other_blocker(draft)):
             continue
         if gap.found(draft):
             yield gap.reason

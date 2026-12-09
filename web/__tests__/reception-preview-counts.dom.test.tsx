@@ -227,7 +227,8 @@ test("Canal shows one familiar channel or icon-only per-part channels with a too
   const page = await mount({ tweak: receipts => receipts.map(receipt => {
     const second = receipt.id === "review-receipt" ? "web" : receipt.id === "problem-receipt" ? "whatsapp" : null;
     return second ? { ...receipt, channel: "whatsapp", part_count: 2, part_origins: [
-      { channel: "whatsapp", sent_by: null }, { channel: second, sent_by: null },
+      { channel: "whatsapp", sent_by: null, display_fields: ["channel", "sent_by"] },
+      { channel: second, sent_by: null, display_fields: second === "web" ? ["channel"] : [] },
     ] } : receipt;
   }) });
   const cell = (title: string) => page.row(title)?.querySelector<HTMLElement>('[data-testid="reception-channel"]');

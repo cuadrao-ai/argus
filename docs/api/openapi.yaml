@@ -29605,6 +29605,16 @@ components:
           - cant_read
           - held
           - not_read
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+          description: Fields this part contributes to the joined display. Repeated values contribute once, in arrival order.
       additionalProperties: false
       type: object
       required:
@@ -29614,6 +29624,7 @@ components:
       - size_bytes
       - channel
       - sent_by
+      - display_fields
       - received_at
       - read_state
     ReceiptPartOrigin:
@@ -29628,11 +29639,22 @@ components:
           anyOf:
           - $ref: '#/components/schemas/SentBy'
           - type: 'null'
+        display_fields:
+          items:
+            type: string
+            enum:
+            - channel
+            - sent_by
+            - filename
+            - size_bytes
+          type: array
+          description: Fields this part contributes to the joined display. Repeated values contribute once, in arrival order.
       additionalProperties: false
       type: object
       required:
       - channel
       - sent_by
+      - display_fields
     ReceiptReadBody:
       properties:
         completion_cursor:

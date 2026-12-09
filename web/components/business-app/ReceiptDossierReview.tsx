@@ -144,7 +144,7 @@ export default function ReceiptDossierReview(props: DossierReviewProps) {
 export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, notice, readLanded, tabs: { tab, picked, setTab } }: DossierReviewProps & { tabs: DossierTabs }) {
   const { t } = useTranslation();
   const primaryKeys = usePrimaryKeys();
-  const { source, records, openPanel, guardPanel, panel, panelNow, chosen } = useBusiness();
+  const { source, records, openPanel, guardPanel, panel, panelNow, chosen, savedPart } = useBusiness();
   const changed = useWorkspaceChanged();
   const origin = panel?.kind === "receipt" || panel?.kind === "draft" ? panel : null;
   const reviewList = origin?.reviewList;
@@ -167,6 +167,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
     amount: dossier.facts.amount.value,
     currency: dossier.facts.currency.value,
     filename: dossier.origin?.filename ?? null,
+    partCount: dossier.parts?.length,
     state: dossier.bandeja_group?.label ? t(`business.bandeja.label.${dossier.bandeja_group.label}`) : null,
     accepted: dossier.review_state === "accepted",
     receipt: original ? { id: original.connection_id, preview_media_type: original.preview_media_type } : undefined,
@@ -245,6 +246,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
   };
   const onLoadFailed = useEffectEvent(loadFailed);
   const epoch = useReadEpoch();
+  const partVersion = savedPart?.draft_id === draftId ? savedPart.version : undefined;
   // An open joins a read of this record already out, as when a prefetch of it has not answered yet.
   const read = useEffectEvent(() => readDossier(source, draftId, epoch));
   useEffect(() => {
@@ -259,7 +261,7 @@ export function DossierReview({ detailsCard, draftId, onUnprepared, receipt, not
       }
     });
     return () => { cancelled = true; };
-  }, [draftId, onUnprepared, source, t]);
+  }, [draftId, onUnprepared, partVersion, source, t]);
 
   useEffect(() => {
     let live = true;

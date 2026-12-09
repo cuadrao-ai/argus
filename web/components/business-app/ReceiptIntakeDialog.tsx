@@ -296,7 +296,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   };
 
   const zoneTitle =
-    drag === "accept"
+    isPart ? t("business.intake.drop_title") : drag === "accept"
       ? t("business.intake.drop_release")
       : drag === "reject"
         ? t("business.intake.drop_reject", { formats })

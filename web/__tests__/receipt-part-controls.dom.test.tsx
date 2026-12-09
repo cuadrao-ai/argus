@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { BusinessContext, type BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
 import { createDossierFixtures, dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
+import DossierDetails from "@/components/business-app/dossier/DossierDetails";
 import DossierDocument from "@/components/business-app/dossier/DossierDocument";
 import ReceiptPartActions from "@/components/business-app/dossier/ReceiptPartActions";
 import { ReceiptMoreMenu } from "@/components/business-app/ReceiptReviewFooter";
@@ -22,10 +23,11 @@ let close = async () => {};
 afterEach(async () => { await close(); });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const parts = ["web", "whatsapp"].map((channel, i) => ({
+const parts: ReceiptPart[] = (["web", "whatsapp"] as const).map((channel, i) => ({
   receipt_id: `file-${i}`, filename: `parte-${i}.pdf`, size_bytes: 1024,
+  display_fields: i ? ["channel", "filename"] : ["channel", "sent_by", "filename", "size_bytes"],
   channel, sent_by: null, read_state: "read", media_type: "application/pdf", received_at: "2026-12-09T10:00:00Z",
-})) as ReceiptPart[];
+}));
 
 async function mount(overrides: Partial<BusinessDossier>, render: (dossier: BusinessDossier) => ReactNode) {
   const calls: string[] = [];
@@ -104,4 +106,18 @@ test("every parts conflict asks for the current record rather than exposing its 
     assert.equal(receiptPartFailure({ code: `business_parts_${code}` }), "business.dossier.stale");
   }
   assert.equal(receiptPartFailure({ code: "document_page_limit" }), "business.email.no_receipt_reason.document_page_limit");
+});
+
+test("Detalles keeps both channel icons, with each value the server marks shown only once", async () => {
+  const sender = { id: "rafael", kind: "member", person: { shown_as: "name", display_name: "Rafael de Prueba" } } as const;
+  const first = { ...parts[0], sent_by: sender, filename: "comprobante.png" };
+  const next = { ...parts[1], sent_by: sender, filename: first.filename, display_fields: ["channel"] as const };
+  const { host } = await mount({ parts: [first, next] }, dossier => <DossierDetails dossier={dossier} busy={false} viewableFiles={[]} />);
+  const row = (field: string) => host.querySelector(`[data-fact="${field}"]`);
+  assert.equal(row("sent_by")?.textContent, "Enviado porRafael de Prueba");
+  assert.equal(row("filename")?.textContent, "Nombrecomprobante.png");
+  assert.match(row("size_bytes")?.textContent ?? row("size")?.textContent ?? "", /^Tamaño1\s*kB$/i);
+  const group = row("channel")?.querySelector('[role="group"]');
+  assert.equal(group?.querySelectorAll("svg").length, 2);
+  assert.equal(group?.getAttribute("aria-label"), "Parte 1 · Carga web, Parte 2 · WhatsApp");
 });

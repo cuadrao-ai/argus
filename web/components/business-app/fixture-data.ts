@@ -1,3 +1,4 @@
+import partMedia from "@cuadrao/shared/receipt-part-media-types.json";
 import type {
   BusinessAccount,
   BusinessExpense,
@@ -22,7 +23,7 @@ import { sampleSetup } from "./inicio/setup-fixture";
  * amount is invented; the preview labels itself as sample data.
  */
 
-const sampleReceiptMedia = ["application/pdf", "image/jpeg", "image/png"];
+const sampleReceiptMedia = partMedia;
 const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: sampleReceiptMedia, part_media_types: sampleReceiptMedia };
 
 const ACCOUNTS: BusinessAccount[] = [

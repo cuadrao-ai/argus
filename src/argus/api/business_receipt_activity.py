@@ -19,7 +19,7 @@ from argus.domain.business.receipt_activity import (
     inbox_counts,
     project_activity,
 )
-from argus.domain.business.record_origin import UploadIntake
+from argus.domain.business.record_origin import UploadIntake, part_display_fields
 from argus.domain.business.transactions import GrantImportStore, reading, transaction
 
 Also = TypeVar("Also")
@@ -125,11 +125,17 @@ def _part_origins(
     for receipt_id, linked in drafts.items():
         if len(linked) == 1 and linked[0]["joined"]:
             joined.setdefault(str(linked[0]["id"]), []).append(originals[receipt_id])
-    return {
-        key: [{name: row[name] for name in ("channel", "sent_by")}
-              for row in sorted(rows, key=lambda row: (row["received_at"], row["id"]))]
-        for key, rows in joined.items() if len(rows) == 2
-    }
+    projected = {}
+    for key, rows in joined.items():
+        if len(rows) != 2:
+            continue
+        ordered = sorted(rows, key=lambda row: (row["received_at"], row["id"]))
+        displayed = part_display_fields(ordered, ("channel", "sent_by"))
+        projected[key] = [
+            {"channel": row["channel"], "sent_by": row["sent_by"], "display_fields": fields}
+            for row, fields in zip(ordered, displayed, strict=True)
+        ]
+    return projected
 
 
 def _project(views, states, baseline, drafts=None, standings=None, *,

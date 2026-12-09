@@ -658,3 +658,18 @@ for (const name of ["category", "itbis"]) test(`history shows only the server's 
   const page = await render(<ReceiptHistory history={[entry]} accounts={[]} dgiiFields={fields} />);
   try { assert.equal(page.host.querySelectorAll('[data-testid="history-change"]').length, 1); assert.doesNotMatch(page.host.textContent ?? "", /Fecha de pago|Desconocido/); } finally { await page.close(); }
 });
+
+test("joined history orders its part events by the recorded instant, including within one millisecond", async () => {
+  const { default: ReceiptHistory } = await import("@/components/business-app/ReceiptHistory");
+  const document = facts("100.00");
+  const older = "2026-10-10T13:00:00.164123+00:00";
+  const newer = "2026-10-10T09:00:00.164827-04:00";
+  const history = [
+    { ...revision(8, older, actor("Ana Peña"), document, document), part_change: { action: "added" as const, other_receipt_id: "r2", filled: [], mismatched: [], hand_edits_lost: false } },
+    { ...revision(9, newer, actor("Cuadrao", "extractor"), document, document), part_change: { action: "filled" as const, other_receipt_id: "r2", filled: ["amount"], mismatched: [], hand_edits_lost: false } },
+  ] satisfies BusinessDraftRevision[];
+  const page = await render(<ReceiptHistory history={history} accounts={[]} />);
+  try {
+    assert.deepEqual([...page.host.querySelectorAll("time")].map(time => time.dateTime), [newer, newer, older]);
+  } finally { await page.close(); }
+});

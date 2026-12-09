@@ -113,6 +113,12 @@ export function markReceiptRead(id: string, completionCursor: string): Promise<R
   return apiFetch(`/business/receipts/${encodeURIComponent(id)}/read`, { method: "POST", body: JSON.stringify({ completion_cursor: completionCursor }) });
 }
 
+export type ReceiptPartOrigin = {
+  channel: "web" | "whatsapp" | "email";
+  sent_by: SentBy | null;
+  display_fields: readonly ("channel" | "sent_by" | "filename" | "size_bytes")[];
+};
+
 export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   id: string;
   title: string | null;
@@ -143,7 +149,7 @@ export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   document_type?: "recibo" | "venta" | null;
   join_available?: boolean;
   part_count?: 1 | 2;
-  part_origins?: readonly { channel: "web" | "whatsapp" | "email"; sent_by: SentBy | null }[];
+  part_origins?: readonly ReceiptPartOrigin[];
   /** The type was read from the document (its RNC is the Business's own), not picked; absent when false. */
   document_type_detected?: boolean;
   /** True while the draft is open and the caller can prepare: the type can still change. */

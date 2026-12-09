@@ -384,9 +384,14 @@ class RecordOrigin(Contract):
     size_bytes: int | None
 
 
+ReceiptPartDisplayField = Literal["channel", "sent_by", "filename", "size_bytes"]
+
+
 class ReceiptPartOrigin(Contract):
     channel: Literal["web", "whatsapp", "email"]
     sent_by: SentBy | None
+    #: First occurrence of each value among the parts, in arrival order.
+    display_fields: tuple[ReceiptPartDisplayField, ...]
 
 
 class ReceiptPart(ReceiptPartOrigin):

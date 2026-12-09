@@ -29,7 +29,11 @@ from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
 from argus.domain.business.receipts import read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
-from argus.domain.business.review_flags import mismatch_fields, review_flags
+from argus.domain.business.review_flags import (
+    direction_mismatch_hides_blocked,
+    mismatch_fields,
+    review_flags,
+)
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.email_intake.store import email_draft_standings
 from argus.domain.ingestion.reconcile.model import ImportEvent
@@ -158,7 +162,7 @@ def _standing(
     remaining = tuple(
         blocker for blocker in blocked
         if blocker.field not in covered
-        and not (blocker.code == "business_parts_direction_required" and "document_type" in covered)
+        and not (blocker.code == "business_parts_direction_required" and direction_mismatch_hides_blocked(covered))
         and not (blocker.code == "fact_required" and blocker.field in {"occurred_on", "amount", "currency"})
     )
     return DraftStanding(

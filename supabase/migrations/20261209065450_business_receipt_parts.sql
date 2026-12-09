@@ -17,17 +17,31 @@ create unique index business_part_capture_binding_idx
     on public.business_draft_revisions (space_id, (part_change->>'other_receipt_id'))
     where part_change->>'action'='added';
 
--- The existing projection continues to own all searchable data. A second
--- part still has a file and a source, but is no list/search row of its own.
--- Keep the existing view's OID, permissions, and direct dependencies. Use the
--- installed projection once rather than copy its fiscal and search expressions.
+-- The surviving document keeps both filenames in the same search row.
+-- Keep the view's OID, permissions and dependencies, and reuse its projection
+-- rather than copying the other indexed facts.
 do $migration$
 declare
     source_view text := rtrim(pg_get_viewdef('argus_private.business_search_projection'::regclass), '; ');
 begin
     execute format($view$
         create or replace view argus_private.business_search_projection with (security_invoker=true) as
-        select r.* from (%s) r
+        select r.space_id, r.kind, r.record_id, r.draft_id, r.receipt_id, r.expense_id,
+            r.amount, r.amount_minor, r.currency, r.occurred_on, r.rnc, r.ncf, r.ecf, r.fiscal_digits,
+            concat_ws(' ', r.folded, argus_private.business_search_fold(part.filename)) as folded,
+            r.note, r.note_folded, r.sender, r.received_at
+        from (%s) r
+        left join lateral (
+            select nullif(d.draft->>'filename', '') as filename
+            from public.business_draft_sources l
+            join public.business_sources s on s.space_id=l.space_id and s.id=l.source_id
+            join public.financial_source_connections c
+                on c.id=s.connection_id and c.owner_space_id=l.space_id
+            join public.financial_document_extractions d
+                on d.connection_id=c.id and d.user_id=c.user_id
+            where r.kind = 'documents' and l.space_id=r.space_id
+                and l.draft_id=r.draft_id and l.receipt_part
+        ) part on true
         where r.kind <> 'documents' or not exists (
             select 1 from public.business_draft_sources l
             join public.business_sources s on s.space_id=l.space_id and s.id=l.source_id
@@ -40,6 +54,27 @@ drop trigger business_search_draft_source on public.business_draft_sources;
 create trigger business_search_draft_source
 after insert or delete or update of space_id, receipt_part on public.business_draft_sources
 for each row execute function argus_private.business_search_on_draft_source();
+
+-- The ordinary trigger refreshes the changed source; only changes to a part
+-- also invalidate the remaining document's indexed words.
+create function argus_private.business_search_on_part_link() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+    if tg_op <> 'INSERT' and old.receipt_part then
+        perform argus_private.business_search_refresh_draft(old.draft_id, null);
+    end if;
+    if tg_op <> 'DELETE' and new.receipt_part
+        and (tg_op = 'INSERT' or not old.receipt_part or new.draft_id <> old.draft_id)
+    then
+        perform argus_private.business_search_refresh_draft(new.draft_id, null);
+    end if;
+    return null;
+end;
+$$;
+revoke all on function argus_private.business_search_on_part_link() from public, anon, authenticated;
+create trigger business_search_part_link
+after insert or delete or update of draft_id, receipt_part on public.business_draft_sources
+for each row execute function argus_private.business_search_on_part_link();
 
 alter table public.business_action_receipts
     drop constraint business_action_receipts_unplanned_command,

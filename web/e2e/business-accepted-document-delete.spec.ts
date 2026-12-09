@@ -175,6 +175,7 @@ test("two receipts join and separate; adding a file only confirms the part was s
   let attachments = 0;
   const group = (id: string) => ({ group: "attention" as const, reason: "missing_ncf" as const, label: "needs_attention" as const, draft_id: id, version: 2 });
   const part = (id: string, filename: string) => ({
+    display_fields: id === first ? ["channel", "sent_by", "filename", "size_bytes"] as const : ["filename"] as const,
     receipt_id: id, filename, media_type: "image/png", size_bytes: 500, channel: "web" as const,
     sent_by: null, received_at: "2026-10-20T14:00:00Z", read_state: "read" as const,
   });
@@ -186,7 +187,7 @@ test("two receipts join and separate; adding a file only confirms the part was s
       const base = items[0];
       const primary = { ...base, id: first, filename: "primera.png", title: "Factura primera", merchant: "Factura primera", join_available: !joined && !added, part_count: joined || added ? 2 : 1, bandeja_group: group(draftId) };
       const secondary = { ...base, id: second, filename: "segunda.png", title: "Factura segunda", merchant: "Factura segunda", join_available: true, part_count: 1, bandeja_group: group(otherId) };
-      const part_origins = [{ channel: "whatsapp" as const, sent_by: null }, { channel: "web" as const, sent_by: null }];
+      const part_origins = [{ channel: "whatsapp", sent_by: null, display_fields: ["channel", "sent_by"] }, { channel: "web", sent_by: null, display_fields: ["channel"] }] as const;
       return { items: joined ? [{ ...primary, part_origins }] : [primary, secondary], activity };
     });
     if (path[0] === "drafts" && path[1] === "join") {

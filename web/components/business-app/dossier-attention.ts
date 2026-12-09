@@ -117,11 +117,8 @@ export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem
       return { key, reason, title: t(`${DUPLICATE_KEYS}.title`), text: basis ? t(basis) : words(reason, "text"), tab: "general", row: null, where: `${general} · ${t(`${DUPLICATE_KEYS}.compare`)}`, compare: candidate?.draft_id };
     }
     const declaredReason = dossier.reasons?.[reason];
-    // Older payloads and fixtures lack a reason entry. A live entry with no field still owns that answer.
-    const legacyBlockerField = reason === "blocked" && !declaredReason
-      ? dossier.blockers?.find(blocker => blocker.field)?.field : undefined;
     const row = reason === "check_details" && dossier.year_to_check ? "occurred_on"
-      : problemRow(flag?.field ?? declaredReason?.field ?? legacyBlockerField);
+      : problemRow(flag?.field ?? declaredReason?.field);
     const comparison = flag?.code === "amounts_mismatch" && currency ? amountComparison(flag, dossier, t, currency, locale) : undefined;
     const fieldLabel = flag?.code === "parts_mismatch" && (flag.field === "ecf" || flag.field === "ncf")
       ? t(`business.dossier.field.${flag.field}`) : row ? dossierRowLabel(t, row, dossier) : null;

@@ -127,11 +127,10 @@ export type BusinessDraftRevision = {
   duplicate?: { decision: "different_purchase"; other_draft_id: string; other_counterparty: string | null; other_filename: string | null } | null;
 };
 
-export type ReceiptPart = Omit<RecordOrigin, "channel" | "size_bytes"> & {
+export type ReceiptPart = Pick<RecordOrigin, "filename" | "received_at"> & import("./business-api").ReceiptPartOrigin & {
   receipt_id: string;
   media_type: string;
   size_bytes: number;
-  channel: Exclude<RecordOrigin["channel"], "note">;
   read_state: "reading" | "read" | "cant_read" | "held" | "not_read";
 };
 

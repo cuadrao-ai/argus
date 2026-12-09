@@ -1,11 +1,15 @@
 """Human commands for one receipt made of two files."""
 
+import json
+from importlib.resources import files
 from typing import Literal
 from uuid import UUID
 
 from argus.domain.business.contracts.facts import Contract
 
-PART_MEDIA_TYPES = ("application/pdf", "image/jpeg", "image/png")
+PART_MEDIA_TYPES: tuple[str, ...] = tuple(json.loads(
+    files("cuadrao_shared").joinpath("receipt_part_media_types.json").read_text("utf-8")
+))
 
 
 class JoinParts(Contract):

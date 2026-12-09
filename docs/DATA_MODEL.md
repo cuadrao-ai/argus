@@ -3748,8 +3748,9 @@ is the existing `business_draft_sources` link. At most one secondary original
 per draft, and one owning link per secondary original, may have `receipt_part`
 set. Supporting-file links are never part links. The joined-away event keeps
 its immutable revisions and `resolution.joined_into`, but is not a separate
-list row. The indexed document projection omits the secondary file; existing
-link triggers refresh both rows after join, separation or deletion.
+list row. The indexed document projection keeps both filenames on the surviving
+document row. The part-link trigger refreshes the owning draft's existing index
+rows when a part is added, joined, separated or deleted.
 
 A member's command outcome is recorded once in `business_action_receipts`.
 `business_draft_revisions.part_change` records added, joined, filled and

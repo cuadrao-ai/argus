@@ -35,6 +35,12 @@ const CHANGES_SHOWN = 2;
 
 const NO_FORMS: readonly string[] = [];
 
+/** Date.parse drops the sub-millisecond part of Postgres event times. */
+function eventMicroseconds(at: string) {
+  const fraction = at.match(/\.(\d+)/)?.[1] ?? "";
+  return Date.parse(at) * 1000 + Number(fraction.padEnd(6, "0").slice(3, 6));
+}
+
 /** Spanish agrees the participle with the field's name. */
 const FEMININE = new Set<string>(["occurred_on", "currency", "category_id", "kind", "business_share"]);
 
@@ -255,7 +261,7 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
   const kept = events.filter((event): event is HistoryEvent & { line: string } => event.line !== null);
   if (!kept.length) return null;
   // Newest first; events of one revision keep their field order.
-  const newestFirst = kept.map((event, index) => ({ event, index })).sort((a, b) => Date.parse(b.event.at) - Date.parse(a.event.at) || a.index - b.index).map(({ event }) => event);
+  const newestFirst = kept.map((event, index) => ({ event, index })).sort((a, b) => eventMicroseconds(b.event.at) - eventMicroseconds(a.event.at) || a.index - b.index).map(({ event }) => event);
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const dayName = (day: string) => day === localDay(today) ? t("business.history.today") : day === localDay(yesterday) ? t("business.history.yesterday") : formatDay(day, locale);

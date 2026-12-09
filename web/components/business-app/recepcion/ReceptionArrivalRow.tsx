@@ -7,7 +7,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import ReceptionCutText, { useCutOff } from "./ReceptionCutText";
 import ReceptionStatus from "./ReceptionStatus";
 import { CHANNEL_ICON } from "../foundation/channel-icons";
-import { FOCUS_RING } from "../foundation/presentation";
+import { PartChannels } from "../foundation/PartChannels";
 import { useTranslation } from "react-i18next";
 import { currencySymbol } from "@/lib/money-entry";
 import { Unknown } from "../transacciones/transacciones-parts";
@@ -78,11 +78,10 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   const sentBy = receptionSentBy(row);
   const origins = receipt?.part_origins ?? [];
   const list = new Intl.ListFormat(locale, { type: "conjunction" });
-  const sender = origins.length ? list.format(origins.map(({ sent_by }) => sent_by ? sentByName(t, sent_by) : t("business.dossier.row.no_data"))) : sentBy ? sentByName(t, sentBy) : null;
-  const channels = [...new Set(origins.map(part => part.channel))];
-  const mainChannel = channels[0] ?? row.source;
+  const sender = origins.length ? list.format(origins.filter(part => part.display_fields.includes("sent_by")).map(({ sent_by }) => sent_by ? sentByName(t, sent_by) : t("business.dossier.row.no_data"))) : sentBy ? sentByName(t, sentBy) : null;
+  const channels = origins.filter(part => part.display_fields.includes("channel"));
+  const mainChannel = channels[0]?.channel ?? row.source;
   const SourceIcon = CHANNEL_ICON[mainChannel];
-  const partLabels = origins.map(({ channel }, i) => t("business.dossier.parts.label", { n: i + 1, channel: t(receptionChannelKey(channel)) }));
   const selected = isOpenRecord(panel, target);
   const [titleRef, titleCut] = useCutOff<HTMLSpanElement>(title);
   const arrival = has("arrival") ? <time dateTime={row.receivedAt} title={formatDate(new Date(row.receivedAt), locale, { dateStyle: "medium", timeStyle: "short" })}>{formatRelativeTime(row.receivedAt, locale)}</time> : null;
@@ -91,11 +90,7 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   </button>;
   const channel = (cell?: CellProps) => has("source") ? <span className={styles.channel} {...cell}>
     {channels.length > 1
-      ? <Tooltip content={partLabels.join("\n")} side="top">
-        <span role="group" tabIndex={0} aria-label={partLabels.join(", ")} className={`inline-flex min-w-0 items-center gap-1.5 rounded-mark ${FOCUS_RING}`}>
-          {channels.map(value => { const Icon = CHANNEL_ICON[value]; return <Icon key={value} size={15} aria-hidden="true" />; })}
-        </span>
-      </Tooltip>
+      ? <PartChannels parts={origins} label={value => t(receptionChannelKey(value))} />
       : <><SourceIcon size={15} aria-hidden="true" /><span className={styles.channelText}>{t(receptionChannelKey(mainChannel))}</span></>}
   </span> : null;
   const from = (cell?: CellProps) => !has("sender") ? null : sender ? <ReceptionCutText text={sender} className={styles.sender} data-known="true" {...cell} /> : <span className={styles.sender} data-known="false" {...cell}>{t("business.dossier.row.no_data")}</span>;

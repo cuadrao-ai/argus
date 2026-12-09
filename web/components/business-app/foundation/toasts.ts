@@ -10,7 +10,7 @@ import { useSyncExternalStore } from "react";
  */
 export type ToastKind = "info" | "success";
 export type ToastAction = { label: string; run: () => void };
-export type ToastInput = { kind: ToastKind; text: string; action?: ToastAction };
+export type ToastInput = { kind: ToastKind; text: string; action?: ToastAction; edge?: "top" };
 export type Toast = ToastInput & { id: number };
 
 /** How long each kind stays. */

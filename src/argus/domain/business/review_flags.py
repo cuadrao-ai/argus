@@ -8,6 +8,7 @@ still refuses the ``confirm`` ones.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -51,6 +52,13 @@ def mismatch_fields(flags: tuple[ReviewFlag, ...] | list[ReviewFlag]) -> set[str
     if "document_type" in fields:
         fields.add("kind")  # A direction conflict blanks its corresponding money kind.
     return fields
+
+
+def direction_mismatch_hides_blocked(
+    covered: Collection[str], *, has_other_blocker: bool = False,
+) -> bool:
+    """The mismatch names the direction gap, but never hides a separate blocker."""
+    return "document_type" in covered and not has_other_blocker
 
 
 def review_flags(

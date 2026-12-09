@@ -129,3 +129,30 @@ test("the part panel uses the server's narrow chooser and existing unsupported-f
   await page.openAgregar();
   assert.ok(file()?.accept.includes("text/plain") === true, "regular upload still offers the fixture's extra MIME type");
 });
+
+
+test("a saved part refreshes the already open dossier once and shows both originals", async () => {
+  const { createDossierFixtures, dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
+  const original = await createDossierFixtures([{ id: "caja", nickname: "Caja", type: "cash", currency: "DOP" }]).dossier(dossierFixtureIds.ready);
+  const parts = ["first", "second"].map(receipt_id => ({
+    receipt_id, filename: `${receipt_id}.png`, size_bytes: 1024,
+    display_fields: receipt_id === "first" ? ["channel", "sent_by", "filename", "size_bytes"] as const : ["filename"] as const,
+    channel: "web" as const, sent_by: null, read_state: "read" as const, media_type: "image/png", received_at: "2026-12-09T10:00:00Z",
+  }));
+  let version = 1;
+  const reads: number[] = [];
+  page = await mountIntakeWorkspace([ownSpace, clientSpace], [], async (draft_id) => {
+    version = 2;
+    return { draft_id, receipt_id: "second", version };
+  }, async draft_id => {
+    reads.push(version);
+    return { ...original, draft_id, version, parts: parts.slice(0, version) };
+  });
+  assert.deepEqual(reads, [1]);
+  assert.equal(document.querySelectorAll('[data-testid="dossier-document-parts"]').length, 0);
+  await page.openPart();
+  await page.pickFile("segunda.png");
+  assert.deepEqual(reads, [1, 2]);
+  assert.deepEqual([...document.querySelectorAll('[data-testid="dossier-document-parts"] > div > p')].map(node => node.textContent),
+    ["Parte 1 · Carga web", "Parte 2 · Carga web"]);
+});

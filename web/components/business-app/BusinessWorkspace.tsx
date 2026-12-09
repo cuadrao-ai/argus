@@ -26,6 +26,7 @@ import {
   NO_RECEIVING_CHANNELS,
   type ReceivingChannels,
   businessInvoicingAvailable,
+  type AddedReceiptPart,
   type BusinessCapture,
   type BusinessWorkspaceInfo,
   type GrantedSpace,
@@ -196,6 +197,7 @@ export type BusinessContextValue = Readonly<{
   panelNow: () => BusinessPanelState;
   openPanel: (panel: BusinessPanelState) => void;
   openReceiptPart?: (draftId: string) => void;
+  savedPart?: AddedReceiptPart;
   /** A dossier opened from the Bandeja follows these ids when its list changes. */
   followReceiptList: (receiptIds: readonly string[]) => void;
   /** Asks `guard` before the open panel changes, until the returned function runs. */
@@ -540,6 +542,7 @@ function BusinessWorkspaceContent({
     setRevision((value) => value + 1);
   }, [readCache]);
   const [changes, setChanges] = useState(NO_CHANGES);
+  const [savedPart, setSavedPart] = useState<AddedReceiptPart>();
   const changed = useCallback((what: readonly WorkspaceChange[]) => {
     readCache.invalidate(BUSINESSES);
     setChanges((counts) => countChanges(counts, what));
@@ -580,12 +583,13 @@ function BusinessWorkspaceContent({
       if (disposition === "attach_and_close") setIntake(null);
     });
     uploadQueue.setOnDrained(() => changed(["lists", "setup"]));
-    uploadQueue.setPartHandlers((_part, target, grant) => {
+    uploadQueue.setPartHandlers((part, target, grant) => {
       if (grant !== chosenGrant) return;
+      setSavedPart(part);
       readCache.invalidate(BUSINESSES);
       changed(["record"]);
       setIntake(current => current?.target === target ? null : current);
-      showToast({ kind: "success", text: t("business.intake.part_added") });
+      showToast({ kind: "success", text: t("business.intake.part_added"), edge: "top" });
     }, grant => {
       if (grant === chosenGrant) changed(["lists", "record"]);
     });
@@ -799,6 +803,7 @@ function BusinessWorkspaceContent({
       panelNow,
       openPanel,
       openReceiptPart,
+      savedPart,
       followReceiptList,
       guardPanel,
       actions,
@@ -808,7 +813,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, openReceiptPart, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, openReceiptPart, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, savedPart, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
@@ -866,7 +871,7 @@ function BusinessWorkspaceContent({
   }, [directoryStatus, spaces, t]);
   const workspace = useMemo<ChatWorkspace>(() => {
     const island = (phone = false) => closedAccess ? null : <ReceiptUploadIsland key={chosenGrant} phone={phone} drawer={recordDrawer}
-      queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget) && !isPartTarget(intakeTarget)} onOpen={target => {
+      queue={uploadQueue} grant={chosenGrant} panelOpen={Boolean(intakeTarget)} onOpen={target => {
         morphUploadPanel(true, () => setIntake({ target, fromIsland: true }));
       }} onOpenExport={() => { exportJob.reopen(); openPanel({ kind: "transactions" }); }} />;
     return {

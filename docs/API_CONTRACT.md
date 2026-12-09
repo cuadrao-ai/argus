@@ -8410,7 +8410,10 @@ applies the join command's per-draft guard: an open, read, single-file draft
 that needs attention and which the caller may prepare. Notes and email
 delivery rows offer no join action. The command also checks distinct IDs
 and the combined page limit. `part_origins` lists the channel and viewer-visible
-sender of each file of a joined receipt, in arrival order.
+sender of each file of a joined receipt, in arrival order. Each part has
+`display_fields`: the channel and sender it contributes to joined rows. A
+repeated value contributes only at its first part. Dossier parts use the
+same rule for filename and size as well; the original values stay per part.
 
 The dossier exposes `add_part_available` and `separate_available` from the
 commands' own role, open-state and file-count guards. When separation is

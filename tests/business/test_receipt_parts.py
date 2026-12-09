@@ -180,3 +180,16 @@ def test_a_conflicting_part_field_has_only_its_mismatch_in_review(field):
     assert [(flag.code, flag.field) for flag in flags] == [("parts_mismatch", field)]
     assert listo_gaps(standing) == ("review_flag",)
     assert listo_reason(standing) == "review_flag"
+
+
+def test_direction_mismatch_hides_only_the_direction_blocker():
+    from argus.domain.business.contracts.dossier import ReviewFlag
+    from argus.domain.business.review_flags import (
+        direction_mismatch_hides_blocked,
+        mismatch_fields,
+    )
+
+    covered = mismatch_fields((ReviewFlag(code="parts_mismatch", field="document_type", confirm=True),))
+    assert direction_mismatch_hides_blocked(covered)
+    assert not direction_mismatch_hides_blocked(covered, has_other_blocker=True)
+    assert not direction_mismatch_hides_blocked({"amount"})

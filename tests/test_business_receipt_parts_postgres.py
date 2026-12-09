@@ -36,10 +36,51 @@ def test_two_read_attention_receipts_join_in_arrival_order_without_another_read(
     assert _join(rig, [second_draft, first_draft], key=key).status_code == 200
     dossier = inbox._get(rig, f"/business/drafts/{first_draft}/dossier")
     assert [part["receipt_id"] for part in dossier["parts"]] == [first, second]
+    first_part, second_part = dossier["parts"]
+    assert {"channel", "sent_by", "filename", "size_bytes"} == set(first_part["display_fields"])
+    assert "channel" not in second_part["display_fields"]
+    assert "sent_by" not in second_part["display_fields"]
+    assert ("filename" in second_part["display_fields"]) == (first_part["filename"] != second_part["filename"])
+    assert ("size_bytes" in second_part["display_fields"]) == (first_part["size_bytes"] != second_part["size_bytes"])
     page = inbox._get(rig, "/business/receipts", view="all")
     assert [(row["id"], row["part_count"]) for row in page["items"]] == [(first, 2)]
+    assert [part["display_fields"] for part in page["items"][0]["part_origins"]] == [
+        ["channel", "sent_by"], [],
+    ]
     assert rig.stub.calls == old_calls
 
+
+
+def test_search_by_secondary_name_returns_only_joined_draft_then_original_after_separate(rig):
+    first = inbox._read(rig, {"rnc": None})
+    kept = inbox._named_draft(rig, first)
+    inbox._set_read(rig, 21, {"ncf": None})
+    uploaded = rig.client.post(
+        f"{inbox.API}/business/receipts",
+        content=inbox.RECEIPT + b"secondary-name",
+        headers={
+            **rig.alice.headers,
+            "Content-Type": "image/png",
+            "Idempotency-Key": str(uuid4()),
+            "X-Document-Filename": "imagen-lateral.png",
+        },
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    second = uploaded.json()["id"]
+    other = inbox._named_draft(rig, second)
+    assert _join(rig, [kept, other]).status_code == 200
+
+    def found():
+        groups = inbox._get(rig, "/business/search", q="imagen-lateral.png")["groups"]
+        return [
+            (row["receipt_id"], row["draft_id"])
+            for group in groups if group["kind"] == "documents"
+            for row in group["rows"]
+        ]
+
+    assert found() == [(first, kept)]
+    assert _separate(rig, kept).status_code == 200
+    assert found() == [(second, other)]
 
 def _separate(world, draft_id):
     return world.client.post(
