@@ -39,7 +39,6 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
       await source.separateParts(dossier.draft_id, key.current ??= randomId());
       if (getChosenGrant() !== grant) return;
       key.current = null;
-      closeMenu();
       changed(RECORD_SAVED);
       if (shown(dossier.draft_id)) openPanel({ kind: "inbox" });
     } catch (error) {
@@ -61,7 +60,7 @@ export default function ReceiptPartActions({ dossier, disabled, onProblem }: {
     {dossier.add_part_available ? <MenuItem icon={FilePlus2} label={t("business.intake.add_part")} testId="receipt-add-part" disabled={disabled}
       onSelect={() => { closeMenu(); openReceiptPart?.(dossier.draft_id); }} /> : null}
     {dossier.separate_available ? <MenuItem icon={Unlink} label={t("business.dossier.parts.separate")} testId="receipt-separate" disabled={disabled || busy}
-      onSelect={() => { if (dossier.hand_edits) setConfirm(true); else void separate(); }} /> : null}
+      onSelect={() => { closeMenu(); if (dossier.hand_edits) setConfirm(true); else void separate(); }} /> : null}
     {confirm ? <ConfirmDialog isOpen title={t("business.dossier.parts.separate_title")} description={t("business.dossier.parts.separate_warning")}
       confirmLabel={t("business.dossier.parts.separate")} cancelLabel={t("common.cancel")} isBusy={busy}
       onCancel={() => setConfirm(false)} onConfirm={() => void separate()}>

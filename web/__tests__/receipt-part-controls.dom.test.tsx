@@ -9,6 +9,7 @@ import { BusinessContext, type BusinessContextValue } from "@/components/busines
 import { createDossierFixtures, dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
 import DossierDocument from "@/components/business-app/dossier/DossierDocument";
 import ReceiptPartActions from "@/components/business-app/dossier/ReceiptPartActions";
+import { ReceiptMoreMenu } from "@/components/business-app/ReceiptReviewFooter";
 import { receiptPartFailure } from "@/lib/receipt-part-errors";
 import type { BusinessDossier, ReceiptPart } from "@/lib/business-dossier";
 import { translate } from "./support/i18n-instance";
@@ -63,6 +64,17 @@ for (const [state, add, separate, edits] of [
     await act(async () => confirm!.click());
   }
   assert.deepEqual(calls, add || separate ? [id] : []);
+});
+
+test("opening the edited record's Separar confirmation closes Más", async () => {
+  const { host } = await mount({ separate_available: true, hand_edits: true }, dossier =>
+    <ReceiptMoreMenu groups={[<ReceiptPartActions key="part-actions" dossier={dossier} disabled={false} onProblem={word => assert.fail(word)} />]} />);
+  const more = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  await act(async () => more?.click());
+  assert.equal(more?.getAttribute("aria-expanded"), "true");
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="receipt-separate"]')?.click());
+  assert.equal(more?.getAttribute("aria-expanded"), "false");
+  assert.equal(document.querySelector('[role="alertdialog"] h2')?.textContent, "¿Separar las partes?");
 });
 
 for (const count of [1, 2]) test(`the document viewer uses the original well for one file and an ordered stack for two: ${count}`, async () => {

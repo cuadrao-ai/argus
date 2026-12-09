@@ -387,7 +387,7 @@ export type BusinessWorkspaceInfo = {
   /** Server-owned channel availability, independent of address or linking state. */
   receiving_channels?: ReceivingChannels;
   /** What a receipt upload accepts. The backend's document settings own it. */
-  receipt_limits: ReceiptLimits;
+  receipt_limits: ReceiptLimits & { part_media_types: string[] };
   /** The Business's reading permission arrives before its lists render; null means unavailable. */
   receipt_reading?: ReceiptReading | null;
 };

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
 from typing import NoReturn
 from urllib.parse import unquote
@@ -270,19 +270,29 @@ async def require_document_context(
 DOCUMENT_CONTEXT = Depends(require_document_context, scope="function")
 
 
-async def read_document_upload(request: Request) -> tuple[str, bytes]:
-    """The media type and bounded raw bytes of an upload request body."""
-
-    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
-    if media_type not in SOURCE_MEDIA_TYPES:
+def require_upload_media_type(
+    request: Request, content_type: str, allowed: Collection[str], *, detail: str = "Unsupported document"
+) -> str:
+    media_type = content_type.split(";", 1)[0].strip()
+    if media_type not in allowed:
         raise problem(
             request,
             status_code=415,
             code="document_media_type_unsupported",
             title="Unsupported document",
-            detail="Upload a PDF, JPEG, PNG, TXT, CSV, XLSX, XML or EML file.",
+            detail=detail,
             headers=NO_STORE,
         )
+    return media_type
+
+
+async def read_document_upload(request: Request) -> tuple[str, bytes]:
+    """The media type and bounded raw bytes of an upload request body."""
+
+    media_type = require_upload_media_type(
+        request, request.headers.get("content-type", ""), SOURCE_MEDIA_TYPES,
+        detail="Upload a PDF, JPEG, PNG, TXT, CSV, XLSX, XML or EML file.",
+    )
     limit = load_document_extraction_settings().max_bytes
     content = bytearray()
     async for chunk in request.stream():

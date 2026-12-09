@@ -879,7 +879,9 @@ def dossier(
         add_part_available=add_part_available,
         separate_available=separate_available,
         hand_edits=separate_available and parts.hand_edits_since_link(tx, draft_id),
-        **DetailReadiness.from_codes(row.missing if row else (), gaps).model_dump(),
+        **DetailReadiness.from_codes(
+            row.missing if row else (), gaps, blocked_field=standing.blocked_field if standing else None
+        ).model_dump(),
         origin=origin,
         parts=dossier_parts(source_rows, origins),
         title=record_title(facts.counterparty.value, origin.filename if origin else None),

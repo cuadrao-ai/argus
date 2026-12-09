@@ -1,12 +1,13 @@
 "use client";
 
 import { Fragment, type CSSProperties, type ReactNode } from "react";
-import { Layers, Trash2 } from "lucide-react";
+import { Images, Trash2 } from "lucide-react";
 import { ChatCircle } from "@phosphor-icons/react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import ReceptionCutText, { useCutOff } from "./ReceptionCutText";
 import ReceptionStatus from "./ReceptionStatus";
 import { CHANNEL_ICON } from "../foundation/channel-icons";
+import { FOCUS_RING } from "../foundation/presentation";
 import { useTranslation } from "react-i18next";
 import { currencySymbol } from "@/lib/money-entry";
 import { Unknown } from "../transacciones/transacciones-parts";
@@ -78,14 +79,25 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   const origins = receipt?.part_origins ?? [];
   const list = new Intl.ListFormat(locale, { type: "conjunction" });
   const sender = origins.length ? list.format(origins.map(({ sent_by }) => sent_by ? sentByName(t, sent_by) : t("business.dossier.row.no_data"))) : sentBy ? sentByName(t, sentBy) : null;
-  const SourceIcon = CHANNEL_ICON[row.source];
+  const channels = [...new Set(origins.map(part => part.channel))];
+  const mainChannel = channels[0] ?? row.source;
+  const SourceIcon = CHANNEL_ICON[mainChannel];
+  const partLabels = origins.map(({ channel }, i) => t("business.dossier.parts.label", { n: i + 1, channel: t(receptionChannelKey(channel)) }));
   const selected = isOpenRecord(panel, target);
   const [titleRef, titleCut] = useCutOff<HTMLSpanElement>(title);
   const arrival = has("arrival") ? <time dateTime={row.receivedAt} title={formatDate(new Date(row.receivedAt), locale, { dateStyle: "medium", timeStyle: "short" })}>{formatRelativeTime(row.receivedAt, locale)}</time> : null;
   const identity = <button type="button" onClick={open} className={styles.identity}>
     <span className={styles.documentText}>{unseen ? <span className={styles.unseenDot} aria-hidden="true" /> : null}<span ref={titleRef} className={styles.title}>{unseen ? <span className="sr-only">{word("unseen")}: </span> : null}{row.kind === "note" ? <ChatCircle className={styles.noteIcon} size={15} aria-hidden="true" /> : null}{title}</span>{money ? <span className={`${styles.mobileMoney} cuadrao-amount`}>{money}</span> : null}</span>
   </button>;
-  const channel = (cell?: CellProps) => has("source") ? <span className={styles.channel} {...cell}><SourceIcon size={15} aria-hidden="true" />{origins.length ? list.format(origins.map(part => t(receptionChannelKey(part.channel)))) : t(receptionChannelKey(row.source))}</span> : null;
+  const channel = (cell?: CellProps) => has("source") ? <span className={styles.channel} {...cell}>
+    {channels.length > 1
+      ? <Tooltip content={partLabels.join("\n")} side="top">
+        <span role="group" tabIndex={0} aria-label={partLabels.join(", ")} className={`inline-flex min-w-0 items-center gap-1.5 rounded-mark ${FOCUS_RING}`}>
+          {channels.map(value => { const Icon = CHANNEL_ICON[value]; return <Icon key={value} size={15} aria-hidden="true" />; })}
+        </span>
+      </Tooltip>
+      : <><SourceIcon size={15} aria-hidden="true" /><span className={styles.channelText}>{t(receptionChannelKey(mainChannel))}</span></>}
+  </span> : null;
   const from = (cell?: CellProps) => !has("sender") ? null : sender ? <ReceptionCutText text={sender} className={styles.sender} data-known="true" {...cell} /> : <span className={styles.sender} data-known="false" {...cell}>{t("business.dossier.row.no_data")}</span>;
   // Below 940px Canal, Enviado por and the phone's arrival share one cell, in the order they read there. A wide table hides it and draws each at its own place.
   const origin = <span className={styles.source} style={places.shared} data-info={has("source") || has("sender")} data-testid="reception-source">
@@ -93,7 +105,7 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
     {arrival ? <span className={styles.mobileArrival}>{arrival}</span> : null}
   </span>;
   const cells: Record<ReceptionColumnKey, ReactNode> = {
-    file: <span className={styles.fileCell} style={places.at("file")} data-file={!!receipt || row.kind === "note"}>{receipt && receipt.part_count === 2 ? <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-item text-black/60 dark:text-white/70" onClick={open} aria-label={t("business.reception_preview.parts_count", { replace: { count: receipt.part_count } })}><Layers size={16} aria-hidden="true" /><span aria-hidden="true">{receipt.part_count}</span></button> : receipt ? <ReceptionOriginal receipt={receipt} /> : row.kind === "note" ? <Unknown meaning={word("without_file")} /> : <Unknown meaning={word("no_file")} />}</span>,
+    file: <span className={styles.fileCell} style={places.at("file")} data-file={!!receipt || row.kind === "note"}>{receipt && receipt.part_count === 2 ? <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-item text-black/60 dark:text-white/70" onClick={open} aria-label={t("business.reception_preview.parts_count", { replace: { count: receipt.part_count } })}><Images size={16} aria-hidden="true" /><span aria-hidden="true">{receipt.part_count}</span></button> : receipt ? <ReceptionOriginal receipt={receipt} /> : row.kind === "note" ? <Unknown meaning={word("without_file")} /> : <Unknown meaning={word("no_file")} />}</span>,
     source: channel({ style: places.at("source"), "data-testid": "reception-channel" }),
     sender: from({ style: places.at("sender"), "data-testid": "reception-sender" }),
     amount: <span data-testid="reception-amount" style={places.at("amount")} className={`${styles.amountCell} cuadrao-amount`}>{receipt?.amount != null && receipt.currency ? formatAmount(receipt.amount, receipt.currency, locale) : <Unknown />}</span>,

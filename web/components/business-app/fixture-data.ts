@@ -22,7 +22,8 @@ import { sampleSetup } from "./inicio/setup-fixture";
  * amount is invented; the preview labels itself as sample data.
  */
 
-const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: ["application/pdf", "image/jpeg", "image/png"] };
+const sampleReceiptMedia = ["application/pdf", "image/jpeg", "image/png"];
+const sampleReceiptLimits = { max_bytes: 10 * 1024 * 1024, media_types: sampleReceiptMedia, part_media_types: sampleReceiptMedia };
 
 const ACCOUNTS: BusinessAccount[] = [
   { id: "acct-ops", nickname: "Cuenta corriente", type: "checking", currency: "DOP" },

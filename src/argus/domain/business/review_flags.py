@@ -43,6 +43,16 @@ def itbis_too_high(total: Decimal, itbis: Decimal, on: date | None = None) -> bo
     return itbis > itbis_limit(Decimal(base.amount), on)
 
 
+def mismatch_fields(flags: tuple[ReviewFlag, ...] | list[ReviewFlag]) -> set[str]:
+    """Fields whose review line is already owned by a parts mismatch."""
+    fields = {flag.field for flag in flags if flag.code == "parts_mismatch"}
+    if "ecf" in fields:
+        fields.add("ncf")  # Both numbers use the same fiscal-number control.
+    if "document_type" in fields:
+        fields.add("kind")  # A direction conflict blanks its corresponding money kind.
+    return fields
+
+
 def review_flags(
     facts: BusinessFacts, registry: RncRegistry | None = None,
     *, declaration: DgiiDeclaration | None = None, parts: tuple[PartsField, ...] = (),
@@ -74,7 +84,8 @@ def review_flags(
     amounts = _amounts_result(facts, declaration)
     if isinstance(amounts, ReviewFlag):
         flags.append(amounts)
-    return tuple(flags)
+    covered = mismatch_fields(flags)
+    return tuple(flag for flag in flags if flag.code == "parts_mismatch" or flag.field not in covered)
 
 
 def amounts_check(

@@ -156,6 +156,21 @@ def test_delete_splits_restores_one_unaccepted_and_purges_the_other(rig, accepte
     ] == [receipts[0]]
 
 
+def test_conflicting_totals_have_one_reason_without_disabling_approval_checks(rig):
+    drafts = [
+        inbox._named_draft(rig, inbox._read(rig, {"rnc": None, "occurred_on": "2001-02-03"}))
+        for _ in range(2)
+    ]
+    assert _join(rig, drafts).status_code == 200
+    got = _dossier(rig, drafts[0])
+    assert [flag["code"] for flag in got["review_flags"] if flag["field"] == "amount"] == ["parts_mismatch"]
+    assert "missing_amount" not in got["listo_gaps"]
+    assert "missing_rnc" in got["listo_gaps"]  # A different, actually missing field stays.
+    assert got["reasons"]["blocked"]["field"] == "occurred_on"  # Bad date, not the missing total.
+    assert not got["approval_available"]
+    assert inbox._approve_alone(rig, got).status_code == 422
+
+
 def test_direction_conflict_stays_missing_cannot_be_accepted_or_exported(rig):
     from tests.tax_id_support import business_rnc
     from tests.test_business_sin_comprobante_postgres import _packet

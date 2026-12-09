@@ -186,7 +186,8 @@ test("two receipts join and separate; adding a file only confirms the part was s
       const base = items[0];
       const primary = { ...base, id: first, filename: "primera.png", title: "Factura primera", merchant: "Factura primera", join_available: !joined && !added, part_count: joined || added ? 2 : 1, bandeja_group: group(draftId) };
       const secondary = { ...base, id: second, filename: "segunda.png", title: "Factura segunda", merchant: "Factura segunda", join_available: true, part_count: 1, bandeja_group: group(otherId) };
-      return { items: joined ? [primary] : [primary, secondary], activity };
+      const part_origins = [{ channel: "whatsapp" as const, sent_by: null }, { channel: "web" as const, sent_by: null }];
+      return { items: joined ? [{ ...primary, part_origins }] : [primary, secondary], activity };
     });
     if (path[0] === "drafts" && path[1] === "join") {
       expect(request.method()).toBe("POST");
@@ -226,7 +227,15 @@ test("two receipts join and separate; adding a file only confirms the part was s
   await row("Factura segunda").getByRole("checkbox").check();
   await page.getByRole("button", { name: "Unir", exact: true }).click();
   await expect(row("Factura segunda")).toHaveCount(0);
-  await expect(row("Factura primera").getByRole("button", { name: "Documento con 2 partes" })).toBeVisible();
+  const attachment = row("Factura primera").getByRole("button", { name: "Documento con 2 partes" });
+  await expect(attachment.locator(".lucide-images")).toBeVisible();
+  const channels = row("Factura primera").getByRole("group", { name: "Parte 1 · WhatsApp, Parte 2 · Carga web", exact: true });
+  await expect(channels).toBeVisible();
+  await page.keyboard.press("Tab");
+  await channels.focus();
+  await expect(channels).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveText("Parte 1 · WhatsApp Parte 2 · Carga web");
+  await page.keyboard.press("Escape");
   await row("Factura primera").getByRole("button", { name: "Documento con 2 partes" }).click();
   await page.getByRole("button", { name: "Más", exact: true }).click();
   await page.getByRole("menuitem", { name: "Separar", exact: true }).click();
@@ -236,6 +245,10 @@ test("two receipts join and separate; adding a file only confirms the part was s
   await page.getByRole("menuitem", { name: "Agregar otra parte", exact: true }).click();
   const partPanel = page.getByRole("dialog", { name: "Agregar otra parte" });
   await expect(partPanel.getByTestId("intake-options")).toHaveCount(0);
+  const close = partPanel.getByRole("button", { name: "Cerrar", exact: true });
+  await expect(close.locator(".lucide-x")).toBeVisible();
+  await expect(partPanel.getByRole("button", { name: "Atrás", exact: true })).toHaveCount(0);
+  await expect(partPanel.getByText("PDF, JPG, PNG · hasta 10 MB cada uno")).toBeVisible();
   await partPanel.locator('input[type="file"]:not([capture])').setInputFiles({ name: "parte.png", mimeType: "image/png", buffer: Buffer.from("synthetic file") });
   const toast = page.getByTestId("toast-viewport");
   await expect(toast).toContainText("Parte agregada.");

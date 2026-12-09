@@ -114,3 +114,18 @@ for (const refused of [false, true]) test(`the part-only upload ${refused ? "sho
     assert.equal(document.querySelector('[data-testid="part-test-toast"]')?.textContent, "Parte agregada.");
   }
 });
+
+test("the part panel uses the server's narrow chooser and existing unsupported-file words", async () => {
+  page = await mountIntakeWorkspace([ownSpace, clientSpace], [], async () => {
+    throw Object.assign(new Error("Unsupported media type"), { status: 415, code: "unsupported_media_type" });
+  });
+  await page.openPart();
+  const file = () => page?.dialog()?.querySelector<HTMLInputElement>('input[type="file"]:not([capture])');
+  assert.equal(file()?.accept, "application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png");
+  assert.ok(page.dialog()?.textContent?.includes("PDF, JPG, PNG · hasta 10 MB cada uno") === true);
+  await page.pickFile("parte.png");
+  assert.ok(page.dialog()?.textContent?.includes("Este archivo no es compatible. Prueba con PDF, JPG, PNG.") === true);
+  await page.closeAgregar();
+  await page.openAgregar();
+  assert.ok(file()?.accept.includes("text/plain") === true, "regular upload still offers the fixture's extra MIME type");
+});

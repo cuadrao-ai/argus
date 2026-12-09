@@ -2,10 +2,12 @@ from uuid import UUID
 
 import pytest
 from argus.domain.business.contracts.facts import (
+    PART_FIELDS,
     BusinessFacts,
     BusinessResolution,
     Known,
     ReceiptLine,
+    Unknown,
 )
 from argus.domain.business.document_type import direction, kind_disagrees
 from argus.domain.business.purchase_review import line_split
@@ -138,3 +140,43 @@ def test_registros_does_not_turn_a_missing_direction_into_a_purchase():
         sources=(),
     )
     assert project(row, None, {}, None).family is None
+
+
+@pytest.mark.parametrize("field", sorted(PART_FIELDS))
+def test_a_conflicting_part_field_has_only_its_mismatch_in_review(field):
+    from types import SimpleNamespace
+
+    from argus.domain.business.actions.listos import _standing
+    from argus.domain.business.bandeja_group import listo_gaps, listo_reason
+    from argus.domain.business.contracts.dossier import Blocker
+    from argus.domain.business.fact_blockers import blockers
+    from argus.domain.business.review_flags import review_flags
+
+    from tests.business.test_bandeja_group import FACTS
+
+    facts = FACTS
+    if field in BusinessFacts.model_fields:
+        facts = facts.model_copy(update={field: Unknown()})
+    elif field == "document_type":
+        facts = facts.model_copy(update={"kind": Unknown()})
+    else:
+        fiscal = facts.fiscal.model_copy(update={field: Unknown()})
+        if field == "ecf":
+            fiscal = fiscal.model_copy(update={"ncf": Unknown()})
+        facts = facts.model_copy(update={"fiscal": fiscal})
+    resolution = BusinessResolution(
+        facts=facts, document_type=None if field == "document_type" else "recibo",
+        part_mismatches=(field,),
+    )
+    flags = review_flags(facts, parts=resolution.part_mismatches)
+    hard_blocks = blockers(facts, ())
+    if field == "document_type":
+        hard_blocks.insert(0, Blocker(code="business_parts_direction_required"))
+    standing = _standing(
+        SimpleNamespace(id=FIRST, version=1, attention=None, resolution={}),
+        resolution, blocked=hard_blocks, flags=flags, read="finished",
+        repeated=False, uploaded=None,
+    )
+    assert [(flag.code, flag.field) for flag in flags] == [("parts_mismatch", field)]
+    assert listo_gaps(standing) == ("review_flag",)
+    assert listo_reason(standing) == "review_flag"

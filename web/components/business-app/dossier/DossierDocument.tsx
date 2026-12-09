@@ -208,7 +208,7 @@ export default function DossierDocument({ file, parts = [], children, extra, rea
       </div> : null}
       {!selected && parts.length > 1 ? <div className={styles.docParts} data-testid="dossier-document-parts">
         {parts.map(({ file: part, reading: isReading }, index) => <div className={styles.docPart} key={part.id}>
-          <p>{t("business.dossier.parts.label", { n: index + 1, channel: part.channel ? channelLabel(part.channel) : "" })}</p>
+          <p className={`${styles.docPartLabel} rounded-full`}>{t("business.dossier.parts.label", { n: index + 1, channel: part.channel ? channelLabel(part.channel) : "" })}</p>
           <FileStage file={part} reading={isReading} />
         </div>)}
       </div> : displayed ? <FileStage key={displayed.id} file={displayed} reading={reading} read={selected ? readSupport : undefined} /> : null}

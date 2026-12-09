@@ -140,6 +140,7 @@ class BusinessAccount(_Wire):
 class ReceiptLimits(_Wire):
     max_bytes: int
     media_types: list[str]
+    part_media_types: list[str]
 
 
 class ReceivingChannel(_Wire):

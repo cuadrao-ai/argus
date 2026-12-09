@@ -2723,6 +2723,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AddedPart'
+        '415':
+          description: '`document_media_type_unsupported`: not one of the workspace receipt_limits.part_media_types.'
         '422':
           description: Validation Error or document_page_limit when the two files together exceed the document page limit.
           content:
@@ -29515,11 +29517,16 @@ components:
           items:
             type: string
           type: array
+        part_media_types:
+          items:
+            type: string
+          type: array
       additionalProperties: false
       type: object
       required:
       - max_bytes
       - media_types
+      - part_media_types
     ReceiptLine:
       properties:
         kind:

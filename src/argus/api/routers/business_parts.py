@@ -11,6 +11,7 @@ from argus.domain.business.actions import part_upload, parts
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.actions import Applied
 from argus.domain.business.contracts.parts import (
+    PART_MEDIA_TYPES,
     AddedPart,
     JoinParts,
     JoinPartsCommand,
@@ -81,7 +82,9 @@ def separate_parts(
     )
 
 
-@router.post("/{draft_id}/parts", response_model=AddedPart)
+@router.post("/{draft_id}/parts", response_model=AddedPart, responses={
+    415: {"description": "`document_media_type_unsupported`: not one of the workspace receipt_limits.part_media_types."},
+})
 async def add_part(
     request: Request,
     response: Response,
@@ -100,6 +103,7 @@ async def add_part(
     key = _required_idempotency_key(request, idempotency_key)
     if not isinstance(context.service.imports.store, GrantImportStore):
         raise unavailable_problem(request)
+    media_type = documents.require_upload_media_type(request, file.content_type or "", PART_MEDIA_TYPES)
     try:
         content = await file.read(load_document_extraction_settings().max_bytes + 1)
         result, queued = await part_upload.add(
@@ -107,7 +111,7 @@ async def add_part(
             context.scope,
             draft_id,
             file.filename or "document",
-            file.content_type or "",
+            media_type,
             content,
             key,
         )

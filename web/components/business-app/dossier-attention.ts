@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { BusinessDossier, BusinessDuplicateCandidate, ListoGap, ReviewFlag, ReviewFlagCode } from "@/lib/business-dossier";
 import { documentFamily, factLabel } from "@/lib/counterparty-term";
-import { READ_FACT_ROWS, RECORD_FIELDS, type ReviewRow } from "./receipt-fact-rows";
+import { READ_FACT_ROWS, RECORD_FIELDS, isMontosRow, type ReviewRow } from "./receipt-fact-rows";
 import type { SaveRow } from "./receipt-review-save";
 import { formatMoney } from "./business-format";
 
@@ -38,7 +38,8 @@ const GAP = "business.dossier.gap";
 const PLACEHOLDER_GAP = "business.dossier.placeholder.gap";
 function problemRow(field: string | null | undefined): ReviewRow | null {
   if (field === "document_type") return "document_type";
-  if (field === "ncf") return "fiscal_number";
+  if (field === "ncf" || field === "ecf") return "fiscal_number";
+  if (field && isMontosRow(field)) return field;
   return READ_FACT_ROWS.find(row => row === field) ?? RECORD_FIELDS.find(row => row === field) ?? null;
 }
 /** The gaps whose words the flag copy already owns. */
@@ -106,7 +107,7 @@ export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem
   const issues = (dossier.listo_gaps ?? []).flatMap<{ reason: ListoGap; key: string; flag?: ReviewFlag }>((reason, index) => {
     const key = `${index}-${reason}`;
     if (reason === "review_flag" && otherFlags.length) {
-      return otherFlags.map(flag => ({ reason, key: `${key}-${flag.code}`, flag }));
+      return otherFlags.map(flag => ({ reason, key: `${key}-${flag.code}-${flag.field}`, flag }));
     }
     return [{ reason, key }];
   });
@@ -115,20 +116,24 @@ export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem
       const basis = candidate ? duplicateBasisKey(candidate.basis, dossier.document_type) : null;
       return { key, reason, title: t(`${DUPLICATE_KEYS}.title`), text: basis ? t(basis) : words(reason, "text"), tab: "general", row: null, where: `${general} · ${t(`${DUPLICATE_KEYS}.compare`)}`, compare: candidate?.draft_id };
     }
-    // `blocked` is the server's blockers: the first field one names is where the fix is.
-    const blockedField = reason === "blocked" ? dossier.blockers?.find((blocker) => blocker.field)?.field ?? null : null;
+    const declaredReason = dossier.reasons?.[reason];
+    // Older payloads and fixtures lack a reason entry. A live entry with no field still owns that answer.
+    const legacyBlockerField = reason === "blocked" && !declaredReason
+      ? dossier.blockers?.find(blocker => blocker.field)?.field : undefined;
     const row = reason === "check_details" && dossier.year_to_check ? "occurred_on"
-      : blockedField ?? problemRow(flag?.field ?? dossier.reasons?.[reason]?.field);
+      : problemRow(flag?.field ?? declaredReason?.field ?? legacyBlockerField);
     const comparison = flag?.code === "amounts_mismatch" && currency ? amountComparison(flag, dossier, t, currency, locale) : undefined;
-    const text = flag?.code === "parts_mismatch" && row
-      ? t("business.dossier.parts.mismatch", { field: dossierRowLabel(t, row, dossier) })
+    const fieldLabel = flag?.code === "parts_mismatch" && (flag.field === "ecf" || flag.field === "ncf")
+      ? t(`business.dossier.field.${flag.field}`) : row ? dossierRowLabel(t, row, dossier) : null;
+    const text = flag?.code === "parts_mismatch" && fieldLabel
+      ? t("business.dossier.parts.mismatch", { field: fieldLabel })
       : reason === "invalid_rnc" && !flags.some((item) => item.code === "rnc_check_digit") ? t("business.dgii.rnc_check.invalid_length.reason")
       : flag?.code === "amounts_mismatch" ? comparison?.difference ?? words(reason, "text")
       : flag ? t(`business.dossier.review_flag.${flag.code}.text`)
       : words(reason, "text");
     return {
       key, reason, title: flag?.code === "parts_mismatch" ? text : flag?.code === "amounts_mismatch" ? t("business.dossier.confirm.placeholder.amounts_mismatch") : words(reason, "title"), text, tab: "general", row,
-      where: row ? `${rowSection(row, t, general)} · ${dossierRowLabel(t, row, dossier)}` : general,
+      where: row ? `${rowSection(row, t, general)} · ${fieldLabel}` : general,
       amountComparison: comparison,
     };
   });

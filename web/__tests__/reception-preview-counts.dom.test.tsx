@@ -223,6 +223,32 @@ test("a receipt still being read never carries the dot, and each channel keeps i
   assert.equal(row("Recibo con problema").querySelector('[data-testid="reception-channel"]')?.textContent, "Carga web");
 });
 
+test("Canal shows one familiar channel or icon-only per-part channels with a tooltip", async () => {
+  const page = await mount({ tweak: receipts => receipts.map(receipt => {
+    const second = receipt.id === "review-receipt" ? "web" : receipt.id === "problem-receipt" ? "whatsapp" : null;
+    return second ? { ...receipt, channel: "whatsapp", part_count: 2, part_origins: [
+      { channel: "whatsapp", sent_by: null }, { channel: second, sent_by: null },
+    ] } : receipt;
+  }) });
+  const cell = (title: string) => page.row(title)?.querySelector<HTMLElement>('[data-testid="reception-channel"]');
+  const same = cell("Recibo con problema");
+  assert.equal(same?.textContent, "WhatsApp");
+  assert.equal(same?.querySelectorAll("svg").length, 1);
+  assert.equal(same?.querySelector('[role="group"]') === null, true);
+  const mixed = cell("Recibo admitido")?.querySelector<HTMLElement>('[role="group"]');
+  assert.equal(mixed?.textContent, "");
+  assert.equal(mixed?.querySelectorAll("svg").length, 2);
+  assert.equal(mixed?.tabIndex, 0);
+  assert.equal(mixed?.getAttribute("aria-label"), "Parte 1 · WhatsApp, Parte 2 · Carga web");
+  const { act } = await import("react");
+  const { TOOLTIP_DELAY_MS } = await import("@/components/ui/Tooltip");
+  await act(async () => {
+    mixed?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, TOOLTIP_DELAY_MS + 20));
+  });
+  assert.equal(document.querySelector('[role="tooltip"]')?.textContent, "Parte 1 · WhatsApp\nParte 2 · Carga web");
+});
+
 test("every row has one quiet Abrir, the row click does the same, and nothing else differs by state", async () => {
   const page = await mount();
   const buttons = () => rows(page).map(row => [...row.querySelectorAll("button")].at(-1)!);

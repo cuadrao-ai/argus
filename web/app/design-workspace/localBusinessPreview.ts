@@ -168,6 +168,7 @@ export function withLocalBusinessPreview(
       receipt_limits: {
         max_bytes: 10 * 1024 * 1024,
         media_types: ["application/pdf", "image/jpeg", "image/png"],
+        part_media_types: [],
       },
     }),
     overview: async (from, to) => ({

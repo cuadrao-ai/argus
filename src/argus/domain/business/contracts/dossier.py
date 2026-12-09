@@ -359,14 +359,18 @@ class DetailReadiness(Contract):
 
     @classmethod
     def from_codes(
-        cls, missing: tuple[str, ...], gaps: tuple[BandejaReason, ...] = ()
+        cls, missing: tuple[str, ...], gaps: tuple[BandejaReason, ...] = (),
+        *, blocked_field: str | None = None,
     ) -> DetailReadiness:
         from argus.domain.business.missing_reasons import REASONS
 
         return cls(
             missing=missing,
             reasons={
-                code: ReasonDetails(field=REASONS[code].field, words=REASONS[code].words)
+                code: ReasonDetails(
+                    field=blocked_field if code == "blocked" else REASONS[code].field,
+                    words=REASONS[code].words,
+                )
                 for code in dict.fromkeys((*missing, *gaps))
             },
         )

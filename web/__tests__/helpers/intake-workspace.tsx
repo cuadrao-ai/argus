@@ -37,7 +37,13 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   }
   const source = {
     ...fixture,
-    ...(addPart ? { addPart } : {}),
+    ...(addPart ? { addPart, workspace: async () => {
+      const answer = await fixture.workspace();
+      return { ...answer, receipt_limits: { ...answer.receipt_limits,
+        media_types: [...answer.receipt_limits.media_types, "text/plain"],
+        part_media_types: ["application/pdf", "image/jpeg", "image/png"],
+      } };
+    } } : {}),
     ...(spaces ? { spaces: async () => spaces } : {}),
     uploadReceipt: async (file: File, consent: boolean, key: string, type?: "recibo" | "venta" | null, onProgress?: (sent: number, total: number) => void, grant?: string | null) => {
       uploads.push({ key, grant });

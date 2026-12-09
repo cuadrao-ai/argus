@@ -65,10 +65,12 @@ function IntakeSurface(props: IntakeProps) {
   const { t } = useTranslation();
   const { records, reload } = useBusiness();
   const limits = records.workspace?.receipt_limits;
-  if (limits) return <IntakeForm limits={limits} {...props} />;
-  const failed = records.error || Boolean(records.serverReference);
+  const isPart = isPartTarget(props.target);
+  const media = isPart ? limits?.part_media_types : limits?.media_types;
+  if (limits && media) return <IntakeForm limits={{ max_bytes: limits.max_bytes, media_types: media }} {...props} />;
+  const failed = records.error || Boolean(records.serverReference) || Boolean(limits);
   return (
-    <AdaptivePanel title={isPartTarget(props.target) ? t("business.intake.add_part") : props.target === "inbox" ? t("business.intake.panel_title") : t("business.intake.title")} closeLabel={t("common.close")} onClose={props.onClose} width="record">
+    <AdaptivePanel stackDismissal={isPart ? "close" : undefined} title={isPart ? t("business.intake.add_part") : props.target === "inbox" ? t("business.intake.panel_title") : t("business.intake.title")} closeLabel={t("common.close")} onClose={props.onClose} width="record">
       <div className="px-4 pb-4">
         {failed ? (
           <EmptyState kind="error" compact testId="receipt-intake-error" title={t("business.empty.overview_error", "We couldn't load your business")} body={t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={{ label: t("common.retry", "Retry"), run: reload }} />
@@ -314,6 +316,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
     <AdaptivePanel
       title={isPart ? t("business.intake.add_part") : many ? t("business.intake.panel_title") : t("business.intake.title")}
       closeLabel={t("common.close")}
+      stackDismissal={isPart ? "close" : undefined}
       onClose={onClose}
       width="record"
       initialFocusRef={focusAttention ? firstAttention : undefined}

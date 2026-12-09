@@ -87,3 +87,32 @@ def test_parts_share_one_page_limit(rig, monkeypatch, command, second_pages):
         )
     assert captures() == captured + int(command == "add" and second_pages == 1)
     assert len(rig.stub.calls) == calls
+
+
+def test_part_route_accepts_only_the_types_the_workspace_offers(rig):
+    drafts = [_receipt(rig, 1, shade, "rnc") for shade in (30, 40, 50)]
+    first = drafts[0]
+    assert inbox._reading(rig, False).status_code == 200
+    limits = inbox._get(rig, "/business/workspace")["receipt_limits"]
+
+    def add(draft, media_type, data):
+        return rig.client.post(
+            f"{inbox.API}/business/drafts/{draft}/parts",
+            files={"file": ("sintetico", data, media_type)},
+            headers={**rig.alice.headers, "Idempotency-Key": str(uuid4())},
+        )
+
+    allowed = ["application/pdf", "image/jpeg", "image/png"]
+    for mime in set(limits["media_types"]).difference(allowed) | {"image/webp"}:
+        refused = add(first, mime, b"documento sintetico")
+        assert (refused.status_code, refused.json()["code"]) == (
+            415, "document_media_type_unsupported",
+        )
+    assert len(_dossier(rig, first)["parts"]) == 1
+    assert limits["part_media_types"] == allowed
+
+    for draft, mime in zip(drafts, allowed, strict=True):
+        picture = BytesIO()
+        Image.new("RGB", (20, 20), "white").save(picture, mime.split("/")[1])
+        added = add(draft, mime, picture.getvalue())
+        assert added.status_code == 200, added.text

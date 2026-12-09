@@ -142,7 +142,7 @@ describe("a receipt with no currency", () => {
     const unpaid = await setup("fiscalBlocked", (dossier) => {
       dossier.facts.funding = unknownFact;
       dossier.blockers = [{ code: "unknown_funding", field: "funding" }];
-      standing(dossier, ["blocked"], { blocked: { field: null, words: "business.dossier.placeholder.gap.blocked.title" } });
+      standing(dossier, ["blocked"], { blocked: { field: "funding", words: "business.dossier.placeholder.gap.blocked.title" } });
     });
     try {
       await pressReason(unpaid, "Tiene algo pendiente");

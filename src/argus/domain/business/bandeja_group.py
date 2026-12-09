@@ -23,7 +23,7 @@ review calendar offers the upload year on the same answer.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -134,6 +134,7 @@ class DraftStanding:
     flags: tuple[ReviewFlag, ...]
     sender: str | None = None
     upload_year: int | None = None
+    blocked_field: str | None = None
 
 
 def _fiscal(draft: DraftStanding) -> FiscalFacts:
@@ -305,16 +306,30 @@ def refusing(
     return tuple(gap for gap in gaps if gap not in CONFIRMABLE or gap not in named)
 
 
+def _reasons(draft: DraftStanding) -> Iterator[BandejaReason]:
+    from argus.domain.business.missing_reasons import REASONS
+    from argus.domain.business.review_flags import mismatch_fields
+
+    covered = mismatch_fields(draft.flags)
+    for gap in RULE:
+        if covered and REASONS[gap.reason].field in covered:
+            continue
+        if gap.reason == "blocked" and "document_type" in covered and not _other_blocker(draft):
+            continue
+        if gap.found(draft):
+            yield gap.reason
+
+
 def listo_reason(draft: DraftStanding) -> BandejaReason | None:
     """The first gap between this draft and Listos, or None when it is Listos."""
 
-    return next((gap.reason for gap in RULE if gap.found(draft)), None)
+    return next(_reasons(draft), None)
 
 
 def listo_gaps(draft: DraftStanding) -> tuple[BandejaReason, ...]:
     """Every gap between this draft and Listos, in the rule's order."""
 
-    return tuple(dict.fromkeys(gap.reason for gap in RULE if gap.found(draft)))
+    return tuple(dict.fromkeys(_reasons(draft)))
 
 
 def in_leyendo(

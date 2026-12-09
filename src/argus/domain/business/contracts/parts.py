@@ -5,6 +5,8 @@ from uuid import UUID
 
 from argus.domain.business.contracts.facts import Contract
 
+PART_MEDIA_TYPES = ("application/pdf", "image/jpeg", "image/png")
+
 
 class JoinParts(Contract):
     draft_ids: tuple[UUID, ...]

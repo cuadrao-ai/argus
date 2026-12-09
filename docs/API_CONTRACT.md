@@ -8387,7 +8387,9 @@ A foreign draft is not found. A viewer can read the result but cannot change it.
   stays in Bandeja. Joining uses existing reads; it neither queues nor charges a read.
 - `POST /business/drafts/{draft_id}/parts` takes one multipart `file` on a one-file
   draft. It returns `draft_id`, `version` and `receipt_id`. The ordinary document
-  queue, consent and read limit apply. If automatic reading is off, including
+  queue, consent and read limit apply. This part upload accepts only the workspace's
+  `receipt_limits.part_media_types` (PDF, JPEG and PNG); other types answer 415
+  `document_media_type_unsupported` without saving the file. If automatic reading is off, including
   when it was turned off while saving, the file stays attached and unread and
   the record fields do not change. Turning reading back on queues its one read
   through the usual unread backlog. An unsuccessful read changes no record
@@ -8419,6 +8421,7 @@ bytes, channel, viewer-visible sender, arrival and read state in arrival order. 
 Supporting files are not parts. Equal
 printed values retain both source IDs. Conflicting values stay empty and carry
 the field-specific `parts_mismatch` flag unless a person has set the field.
+The mismatch replaces that field's ordinary missing-value reason; other gaps and approval checks remain.
 Conflicting printed item lines remain evidence on each original only: there
 is no combined goods/services split, field prompt or named line-item change.
 A conflicting purchase/sale direction is null; it cannot be approved, become
@@ -10116,7 +10119,7 @@ accept path recorded.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,
   currencies, chat_available, invoicing_available,
-  settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types}, receipt_reading, logo_url}`. `settlement_available` is the
+  settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types, part_media_types}, receipt_reading, logo_url}`. `settlement_available` is the
   server's one answer on Por cobrar and Por pagar, true only while `CUADRAO_BUSINESS_SETTLEMENT_ENABLED`
   is on (default off). While it is false the month close carries no settlement state, its net result
   is final, the open items read and the settlement PATCH are refused with 404

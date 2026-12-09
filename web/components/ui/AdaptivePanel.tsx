@@ -58,6 +58,7 @@ export default function AdaptivePanel({
   backLabel,
   closeLabel,
   dismissible = true,
+  stackDismissal = "back",
   modal = true,
   width = "sm",
   snaps = ["half", "full"],
@@ -93,6 +94,7 @@ export default function AdaptivePanel({
   /** Present on a child panel; returns to the parent instead of dismissing. */
   onBack?: () => void;
   backLabel?: string;
+  stackDismissal?: "back" | "close";
   closeLabel: string;
   dismissible?: boolean;
   /**
@@ -127,7 +129,7 @@ export default function AdaptivePanel({
   const generatedTitleId = useId();
   const titleId = titleIdProp ?? generatedTitleId;
   const panelRef = useRef<HTMLDivElement>(null);
-  const stackBackLabel = t("common.back", "Back");
+  const stackBackLabel = stackDismissal === "back" ? t("common.back", "Back") : null;
 
   const back = onBack ? (
     <button
@@ -182,7 +184,7 @@ type DrawerProps = {
   panelRef: React.RefObject<HTMLDivElement | null>;
   onClose: () => void;
   closeLabel: string;
-  stackBackLabel: string;
+  stackBackLabel: string | null;
   dismissible: boolean;
   modal: boolean;
   width: AdaptivePanelWidth;
@@ -360,6 +362,7 @@ function DrawerPanel({
   onPointerDownCapture?: React.PointerEventHandler<HTMLDivElement>;
 }) {
   const bounds = expansion?.expanded ? EXPANDED_WIDTH : DRAWER_WIDTH[width];
+  const useBackControl = hasBelow && stackBackLabel !== null;
   return (
     <div
       ref={panelRef}
@@ -376,11 +379,11 @@ function DrawerPanel({
       className={`${className} ${styles.dossier} flex flex-col border-l border-[#DCE0DA] bg-white dark:border-white/10 dark:bg-[#1b1d20] ${hasBelow ? "" : "cuadrao-side-drawer-enter"}`}
     >
       <div className={bare ? "absolute right-3 top-3 z-10 flex" : "flex shrink-0 items-start gap-2 border-b border-[#DCE0DA] px-5 py-4 dark:border-white/10"}>
-        {hasBelow && dismissible ? (
+        {useBackControl && dismissible ? (
           <button
             type="button"
             onClick={onClose}
-            aria-label={stackBackLabel}
+            aria-label={stackBackLabel ?? undefined}
             className="-ml-2 flex min-h-11 min-w-11 items-center justify-center rounded-full text-black/70 hover:bg-black/5 dark:text-white/70 dark:hover:bg-white/10"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
@@ -397,7 +400,7 @@ function DrawerPanel({
             {expansion.expanded ? <Minimize2 size={18} aria-hidden="true" /> : <Maximize2 size={18} aria-hidden="true" />}
           </button>
         ) : null}
-        {dismissible && !hasBelow ? (
+        {dismissible && !useBackControl ? (
           <button
             type="button"
             onClick={onClose}
