@@ -967,6 +967,7 @@ async def upload_receipt(
                     context.service.documents, context.scope.person_id, receipt.id
                 ),
             )
+        return await run_in_threadpool(receipt_summary, context, receipt)
     except Exception as error:
         failure = _problem(request, error)
         # Match the existing receipt-source log path: the hosted sink keeps
@@ -988,7 +989,6 @@ async def upload_receipt(
             type(error).__name__,
         )
         raise failure from None
-    return await run_in_threadpool(receipt_summary, context, receipt)
 
 
 def receipt_reading(
@@ -1247,11 +1247,11 @@ def rebind_receipt(
         BusinessActions(pool, hub.sink).rebind_attachment_preparation(
             store.context, UUID(receipt_id)
         )
+        return receipt_detail(context, context.service.receipt(context.scope, receipt_id))
     except ActionError as error:
         raise action_problem(request, error.result) from None
     except ValueError:
         raise _problem(request, BusinessError("business_record_not_found")) from None
-    return receipt_detail(context, context.service.receipt(context.scope, receipt_id))
 
 
 @router.post("/receipts/{receipt_id}/confirm", response_model=ReceiptDetail)

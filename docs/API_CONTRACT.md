@@ -7864,8 +7864,9 @@ At that instant the dossier, receipt detail, source and preview return 404
 `business_document_purged` while the stored document awaits the daily erasure pass.
 Before then, restore is offered only when `restore_available` is true.
 
-An exact-byte repeat upload returns the existing deleted document with its
-deletion metadata and restore availability. It neither creates another item
+An exact-byte repeat upload before the purge time returns the existing deleted document
+with its deletion metadata and restore availability. A repeat after that deadline and
+before physical erasure returns 404 `business_document_purged`. It neither creates another item
 nor restores the existing one. Activity records `delete_document` and
 `restore_document` through the action ledger. Their links open Eliminados and
 the restored document respectively.

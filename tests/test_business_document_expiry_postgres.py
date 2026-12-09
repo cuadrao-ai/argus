@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from argus.api.business import (
     require_business,
+    require_business_document_write,
     require_business_person,
     require_business_surface,
 )
@@ -102,6 +104,9 @@ def test_receipt_and_note_leave_at_deadline_before_worker_runs(
 def test_deleted_saved_upload_cannot_be_opened_by_its_receipt_id(actions, monkeypatch):
     service, context, receipt, _, web = deleting._unread(actions)
     client = deleting._client(service, context)
+    client.app.include_router(business_router, prefix="/api/v1")
+    client.app.dependency_overrides[require_business_document_write] = lambda: web
+    client.app.dependency_overrides[require_business_surface] = lambda: None
     assert deleting._act(client, receipt, "delete").status_code == 200
     monkeypatch.setattr(
         "argus.domain.business.contracts.deletion.PURGE_AFTER", timedelta(0)
@@ -110,3 +115,12 @@ def test_deleted_saved_upload_cannot_be_opened_by_its_receipt_id(actions, monkey
     for preview in (True, False):
         with pytest.raises(ActionError, match="business_document_purged"):
             web.service.source(web.scope, receipt, preview=preview)
+    replay = client.post(
+        "/api/v1/business/receipts",
+        content=deleting.RECEIPT,
+        headers={"Content-Type": "image/png", "Idempotency-Key": str(uuid4())},
+    )
+    assert (replay.status_code, replay.json()["code"]) == (
+        404,
+        "business_document_purged",
+    )
