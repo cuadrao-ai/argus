@@ -61,20 +61,27 @@ def follow_request_line(request: Request, event: str, **fields: object) -> None:
     setattr(request.state, _FOLLOW_KEY, (event, fields))
 
 
-class _DropHealthChecks(logging.Filter):
+# uvicorn logs (client, method, full path, HTTP version, status).
+_SERVER_LINE_PATH = 2
+
+
+class _PathOnlyAccessLine(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        return not (
+        if not (
             isinstance(args, tuple)
-            and len(args) >= 3
-            and isinstance(args[2], str)
-            and args[2].partition("?")[0] == HEALTH_ROUTE
-        )
+            and len(args) > _SERVER_LINE_PATH
+            and isinstance(args[_SERVER_LINE_PATH], str)
+        ):
+            return True
+        path = args[_SERVER_LINE_PATH].partition("?")[0]
+        record.args = (*args[:_SERVER_LINE_PATH], path, *args[_SERVER_LINE_PATH + 1 :])
+        return path != HEALTH_ROUTE
 
 
 _server_access_log = logging.getLogger("uvicorn.access")
-if not any(isinstance(f, _DropHealthChecks) for f in _server_access_log.filters):
-    _server_access_log.addFilter(_DropHealthChecks())
+if not any(isinstance(f, _PathOnlyAccessLine) for f in _server_access_log.filters):
+    _server_access_log.addFilter(_PathOnlyAccessLine())
 
 
 class RequestAccessLogMiddleware:
