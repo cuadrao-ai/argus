@@ -1134,6 +1134,7 @@
     "activity_feed": {
       "actions": {
         "accept_invite": "accepted an invitation",
+        "add_part": "added a part to a document",
         "append_supporting_file": "attached a supporting file",
         "approve_expense": "accepted an expense",
         "approve_income": "accepted an income",
@@ -1154,6 +1155,7 @@
         "invite_access": "sent an invitation",
         "invoice_draft_created": "created an invoice draft",
         "invoice_revision_saved": "saved changes to an invoice",
+        "join_parts": "joined two parts into one document",
         "mark_personal": "marked an expense as personal",
         "other": "made a change",
         "owner_grant": "gave owner access",
@@ -1172,6 +1174,7 @@
         "review_draft": "reviewed a record",
         "revoke_grant": "removed access",
         "revoke_invite": "cancelled an invitation",
+        "separate_parts": "separated the parts of a document",
         "set_business_legal_name": "confirmed the business legal name",
         "set_business_rnc": "updated the business RNC",
         "settle_remainder": "settled a record's remainder"
@@ -1752,6 +1755,7 @@
         "save_error": "We couldn't save the note. Try again.",
         "title": "Note"
       },
+      "parts": {"failed": "We couldn't read the new part · Nothing changed.", "label": "Part {{n}} · {{channel}}", "mismatch": "{{field}} doesn't match between the parts", "separate": "Separate", "separate_title": "Separate the parts?", "separate_warning": "Changes made by hand will be lost."},
       "problems": {
         "count_one": "{{count}} to resolve",
         "count_other": "{{count}} to resolve",
@@ -2164,6 +2168,7 @@
       "fiscal_saved": "{{form}} data saved",
       "more_changes_one": "See {{count}} more change",
       "more_changes_other": "See {{count}} more changes",
+      "parts": {"added": "Part added", "filled": "{{field}} filled in from the other part", "hand_edits_lost": "Changes made by hand were lost", "joined": "Joined with {{document}}", "mismatched": "{{field}} didn't match between the parts", "separated": "Separated from {{document}}"},
       "read": "Read",
       "reason": { "business_rnc_set": "Your business issued it" },
       "rnc_verified": "RNC verified",
@@ -3148,6 +3153,7 @@
       "forward_options": "Receive by email",
       "intake_exception": "Received email",
       "intake_pending": "Intake in progress",
+      "join": "Join",
       "list_label": "Received content",
       "loading": "Loading content",
       "next_action": "Next action",
@@ -3155,6 +3161,7 @@
       "open_file": "Open original: {{name}}",
       "page_size": "Items per page",
       "pagination": "Inbox pages",
+      "parts_count": "Document with {{count}} parts",
       "placeholder": {
         "approve_all": "Accept all",
         "approve_confirm_help_one": "It moves to Records as an accepted expense.",
@@ -3225,6 +3232,8 @@
       "label": "Create"
     },
     "intake": {
+      "add_part": "Add another part",
+      "part_added": "Part added.",
       "replayed": "Already saved.",
       "unsupported": "This file isn't supported. Try {{formats}}.",
       "uploading_progress": "Uploading {{position}} of {{total}}…",

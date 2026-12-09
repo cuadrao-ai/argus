@@ -65,22 +65,55 @@ def prepare_document(
     *,
     rebuilt_image: bytes | None = None,
 ) -> PreparedDocument:
-    settings = settings if settings is not None else load_document_extraction_settings()
+    return _prepare(
+        content,
+        media_type,
+        settings or load_document_extraction_settings(),
+        rebuilt_image=rebuilt_image,
+    )
+
+
+def source_pages(
+    content: bytes, media_type: str, settings: DocumentExtractionSettings
+) -> int:
+    """Count using the reader's parser without rendering, OCR or a provider call."""
+    return _prepare(content, media_type, settings, count_only=True).pages
+
+
+def require_page_limit(pages: int, settings: DocumentExtractionSettings) -> None:
+    if not 1 <= pages <= settings.max_pages:
+        raise DocumentExtractionError("document_page_limit")
+
+
+def _prepare(
+    content: bytes,
+    media_type: str,
+    settings: DocumentExtractionSettings,
+    *,
+    count_only: bool = False,
+    rebuilt_image: bytes | None = None,
+) -> PreparedDocument:
     if not content:
         raise DocumentExtractionError("empty_document")
     if len(content) > settings.max_bytes:
         raise DocumentExtractionError("document_too_large")
     if media_type == "message/rfc822":
-        return _email(content, settings)
+        return _email(content, settings, count_only=count_only)
     if media_type in FLAT_MEDIA_TYPES:
         pages, text = flat_text(content, media_type)
+        require_page_limit(pages, settings)
+        if count_only:
+            return PreparedDocument(pages, ())
         currency = document_currency(content, media_type)
-        if pages > settings.max_pages:
-            raise DocumentExtractionError("document_page_limit")
         ecf = read_ecf(content) if media_type in XML_MEDIA_TYPES else None
         return PreparedDocument(pages, (), text, currency, ecf)
     if media_type in ("image/png", "image/jpeg"):
-        image = rebuilt_image if rebuilt_image is not None else _image(content, media_type)
+        if count_only:
+            image_pixels(content, media_type)
+            return PreparedDocument(1, ())
+        image = (
+            rebuilt_image if rebuilt_image is not None else _image(content, media_type)
+        )
         return PreparedDocument(1, (image,), dgii_qr=read_dgii_qr((image,)))
     if media_type != "application/pdf":
         raise DocumentExtractionError("unsupported_media_type")
@@ -101,8 +134,9 @@ def prepare_document(
         if not match:
             raise DocumentExtractionError("invalid_document")
         pages = int(match[1])
-        if not 1 <= pages <= settings.max_pages:
-            raise DocumentExtractionError("document_page_limit")
+        require_page_limit(pages, settings)
+        if count_only:
+            return PreparedDocument(pages, ())
         text_path = root / "text.txt"
         _run(["pdftotext", "-layout", str(source), "-"], text_path)
         if text_path.stat().st_size > MAX_TEXT_BYTES:
@@ -138,7 +172,9 @@ def prepare_document(
         )
 
 
-def _email(content: bytes, settings: DocumentExtractionSettings) -> PreparedDocument:
+def _email(
+    content: bytes, settings: DocumentExtractionSettings, *, count_only: bool = False
+) -> PreparedDocument:
     """An email is one document: its text is page 1, each attachment adds pages.
 
     Image pages keep the order of the attachments; text pages are labelled so the
@@ -157,7 +193,9 @@ def _email(content: bytes, settings: DocumentExtractionSettings) -> PreparedDocu
     if parsed.text.strip():
         texts.append("Page 1 (email message text):\n" + parsed.text)
     for part in parsed.attachments:
-        if part.media_type in ("image/png", "image/jpeg"):
+        if count_only:
+            pages += source_pages(part.content, part.media_type, settings)
+        elif part.media_type in ("image/png", "image/jpeg"):
             pages += 1
             images.append(_image(part.content, part.media_type))
         elif part.media_type == "application/pdf":
@@ -178,8 +216,9 @@ def _email(content: bytes, settings: DocumentExtractionSettings) -> PreparedDocu
                 f"Attachment {part.filename!r}, starting at page {pages + 1}:\n{text}"
             )
             pages += count
-        if pages > settings.max_pages:
-            raise DocumentExtractionError("document_page_limit")
+        require_page_limit(pages, settings)
+    if count_only:
+        return PreparedDocument(pages, ())
     if parsed.skipped:
         texts.append(
             "Parts not read: "

@@ -137,7 +137,7 @@ export default function ReceiptMarksCard({ dossier, busy = false, onBusyChange, 
         {personal && dossier.fiscal_question_applies === true ? (
           <MenuCheckItem icon={ReceiptText} testId="receipt-606" label={sale ? t("business.marks.include_607") : t("business.marks.include_606", "Include in the 606")} checked={inclusion === true} disabled={disabled || !canPrepare || !dossier.fiscal_inclusion_available} onChange={once(decide606)} />
         ) : null}
-        {retype ? <MenuCheckItem icon={ArrowRightLeft} testId="receipt-mark-sale" label={t("business.intake.type_venta")} hint={sale ? t("business.marks.sale_help_on") : t("business.marks.sale_help_off")} checked={sale} disabled={disabled} onChange={once(markSale)} /> : null}
+        {retype && dossier.document_type ? <MenuCheckItem icon={ArrowRightLeft} testId="receipt-mark-sale" label={t("business.intake.type_venta")} hint={sale ? t("business.marks.sale_help_on") : t("business.marks.sale_help_off")} checked={sale} disabled={disabled} onChange={once(markSale)} /> : null}
         {problemLine}
       </>
     );

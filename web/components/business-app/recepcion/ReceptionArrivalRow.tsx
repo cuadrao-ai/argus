@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, type CSSProperties, type ReactNode } from "react";
-import { Trash2 } from "lucide-react";
+import { Layers, Trash2 } from "lucide-react";
 import { ChatCircle } from "@phosphor-icons/react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import ReceptionCutText, { useCutOff } from "./ReceptionCutText";
@@ -63,7 +63,7 @@ export function ReceptionPendingRow({ index, preferences, selectable }: { index:
   </li>;
 }
 
-export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openPanel, preferences, selectable, checkable, checked, unseen, onCheck, onDelete }: { onDelete?: () => void; row: ReceptionRow; rowKey: string; arrived: boolean; selectable: boolean; checkable: boolean; checked: boolean; unseen: boolean; onCheck: () => void; panel: BusinessPanelState; openPanel: (panel: BusinessPanelState) => void; preferences: ReceptionPreferences }) {
+export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openPanel, preferences, selectable, checkable, checkDisabled, checked, unseen, onCheck, onDelete }: { onDelete?: () => void; row: ReceptionRow; rowKey: string; arrived: boolean; selectable: boolean; checkable: boolean; checkDisabled?: boolean; checked: boolean; unseen: boolean; onCheck: () => void; panel: BusinessPanelState; openPanel: (panel: BusinessPanelState) => void; preferences: ReceptionPreferences }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const word = (key: string) => t(`business.reception_preview.${key}`);
@@ -75,7 +75,9 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   const has = places.has;
   const money = receipt && has("amount") ? formatMoney(receipt.amount, receipt.currency, locale) : null;
   const sentBy = receptionSentBy(row);
-  const sender = sentBy ? sentByName(t, sentBy) : null;
+  const origins = receipt?.part_origins ?? [];
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const sender = origins.length ? list.format(origins.map(({ sent_by }) => sent_by ? sentByName(t, sent_by) : t("business.dossier.row.no_data"))) : sentBy ? sentByName(t, sentBy) : null;
   const SourceIcon = CHANNEL_ICON[row.source];
   const selected = isOpenRecord(panel, target);
   const [titleRef, titleCut] = useCutOff<HTMLSpanElement>(title);
@@ -83,7 +85,7 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   const identity = <button type="button" onClick={open} className={styles.identity}>
     <span className={styles.documentText}>{unseen ? <span className={styles.unseenDot} aria-hidden="true" /> : null}<span ref={titleRef} className={styles.title}>{unseen ? <span className="sr-only">{word("unseen")}: </span> : null}{row.kind === "note" ? <ChatCircle className={styles.noteIcon} size={15} aria-hidden="true" /> : null}{title}</span>{money ? <span className={`${styles.mobileMoney} cuadrao-amount`}>{money}</span> : null}</span>
   </button>;
-  const channel = (cell?: CellProps) => has("source") ? <span className={styles.channel} {...cell}><SourceIcon size={15} aria-hidden="true" />{t(receptionChannelKey(row.source))}</span> : null;
+  const channel = (cell?: CellProps) => has("source") ? <span className={styles.channel} {...cell}><SourceIcon size={15} aria-hidden="true" />{origins.length ? list.format(origins.map(part => t(receptionChannelKey(part.channel)))) : t(receptionChannelKey(row.source))}</span> : null;
   const from = (cell?: CellProps) => !has("sender") ? null : sender ? <ReceptionCutText text={sender} className={styles.sender} data-known="true" {...cell} /> : <span className={styles.sender} data-known="false" {...cell}>{t("business.dossier.row.no_data")}</span>;
   // Below 940px Canal, Enviado por and the phone's arrival share one cell, in the order they read there. A wide table hides it and draws each at its own place.
   const origin = <span className={styles.source} style={places.shared} data-info={has("source") || has("sender")} data-testid="reception-source">
@@ -91,7 +93,7 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
     {arrival ? <span className={styles.mobileArrival}>{arrival}</span> : null}
   </span>;
   const cells: Record<ReceptionColumnKey, ReactNode> = {
-    file: <span className={styles.fileCell} style={places.at("file")} data-file={!!receipt || row.kind === "note"}>{receipt ? <ReceptionOriginal receipt={receipt} /> : row.kind === "note" ? <Unknown meaning={word("without_file")} /> : <Unknown meaning={word("no_file")} />}</span>,
+    file: <span className={styles.fileCell} style={places.at("file")} data-file={!!receipt || row.kind === "note"}>{receipt && receipt.part_count === 2 ? <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-item text-black/60 dark:text-white/70" onClick={open} aria-label={t("business.reception_preview.parts_count", { replace: { count: receipt.part_count } })}><Layers size={16} aria-hidden="true" /><span aria-hidden="true">{receipt.part_count}</span></button> : receipt ? <ReceptionOriginal receipt={receipt} /> : row.kind === "note" ? <Unknown meaning={word("without_file")} /> : <Unknown meaning={word("no_file")} />}</span>,
     source: channel({ style: places.at("source"), "data-testid": "reception-channel" }),
     sender: from({ style: places.at("sender"), "data-testid": "reception-sender" }),
     amount: <span data-testid="reception-amount" style={places.at("amount")} className={`${styles.amountCell} cuadrao-amount`}>{receipt?.amount != null && receipt.currency ? formatAmount(receipt.amount, receipt.currency, locale) : <Unknown />}</span>,
@@ -101,7 +103,7 @@ export default function ReceptionArrivalRow({ row, rowKey, arrived, panel, openP
   };
   return <li className={styles.row} data-list-row={rowKey} data-arrived={arrived} data-selected={selected} data-checked={checkable && checked} data-unseen={unseen} aria-current={selected ? "true" : undefined} data-testid="reception-row" data-kind={row.kind} onClick={event => { if (!(event.target as HTMLElement).closest("button,input,label,a")) open(); }}>
     <RowPlaces places={places} cells={cells} origin={origin}
-      box={!selectable ? null : checkable ? <label className={styles.checkbox}><input type="checkbox" checked={checked} onChange={onCheck} aria-label={t("business.reception_preview.select_document", { name: title })} /></label> : <span className={styles.checkbox} />}
+      box={!selectable ? null : checkable ? <label className={styles.checkbox}><input type="checkbox" checked={checked} disabled={checkDisabled} onChange={onCheck} aria-label={t("business.reception_preview.select_document", { name: title })} /></label> : <span className={styles.checkbox} />}
       identity={titleCut ? <Tooltip content={title} side="top">{identity}</Tooltip> : identity}
       actions={<><button type="button" className={`${styles.rowAction} rounded-full`} onClick={open}><span>{word("placeholder.open")}</span></button>{onDelete ? <Tooltip content={t("common.delete")} side="top"><button type="button" className={`${styles.trashAction} rounded-full`} onClick={onDelete} aria-label={t("business.document_delete.label", { name: title })}><Trash2 size={17} aria-hidden="true" /></button></Tooltip> : <span className={styles.trashSlot} aria-hidden="true" />}</>} />
   </li>;

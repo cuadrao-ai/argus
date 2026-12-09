@@ -16,6 +16,7 @@ from argus.domain.business.contracts.parts import (
     JoinPartsCommand,
     SeparatePartsCommand,
 )
+from argus.domain.ingestion.documents.models import DocumentExtractionError
 
 router = APIRouter(prefix="/business/drafts", tags=["business"])
 Drafts = Annotated[DraftContext, Depends(require_drafts)]
@@ -38,9 +39,12 @@ def _run(
             context.for_space(request),
             command,
             _required_idempotency_key(request, key),
+            store=documents.require_saved_documents(request).store,
         )
     except ActionError as error:
         raise action_problem(request, error.result) from None
+    except DocumentExtractionError as error:
+        raise documents.document_problem(request, error) from None
 
 
 @router.post("/join", response_model=Applied)

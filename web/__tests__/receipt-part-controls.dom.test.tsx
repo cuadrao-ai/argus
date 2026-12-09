@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { type ReactNode, act } from "react";
+import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
+import { BusinessContext, type BusinessContextValue } from "@/components/business-app/BusinessWorkspace";
+import { createDossierFixtures, dossierFixtureIds } from "@/components/business-app/dossier-fixtures";
+import DossierDocument from "@/components/business-app/dossier/DossierDocument";
+import ReceiptPartActions from "@/components/business-app/dossier/ReceiptPartActions";
+import { receiptPartFailure } from "@/lib/receipt-part-errors";
+import type { BusinessDossier, ReceiptPart } from "@/lib/business-dossier";
+import { translate } from "./support/i18n-instance";
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/biz" });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+});
+let close = async () => {};
+afterEach(async () => { await close(); });
+afterAll(async () => { await GlobalRegistrator.unregister(); });
+
+const parts = ["web", "whatsapp"].map((channel, i) => ({
+  receipt_id: `file-${i}`, filename: `parte-${i}.pdf`, size_bytes: 1024,
+  channel, sent_by: null, read_state: "read", media_type: "application/pdf", received_at: "2026-12-09T10:00:00Z",
+})) as ReceiptPart[];
+
+async function mount(overrides: Partial<BusinessDossier>, render: (dossier: BusinessDossier) => ReactNode) {
+  const calls: string[] = [];
+  const dossier = { ...await createDossierFixtures([{ id: "caja", nickname: "Caja", type: "cash", currency: "DOP" }]).dossier(dossierFixtureIds.ready), parts, ...overrides };
+  const context = {
+    chosen: { permissions: ["read"] }, records: {}, source: { separateParts: async (id: string) => { calls.push(id); } },
+    openPanel: () => {}, openReceiptPart: (id: string) => calls.push(id),
+  } as unknown as BusinessContextValue;
+  const i18n = await translate("es-419");
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  close = async () => { await act(async () => root.unmount()); host.remove(); };
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessContext.Provider value={context}>{render(dossier)}</BusinessContext.Provider></I18nextProvider>));
+  return { calls, id: dossier.draft_id, host };
+}
+
+for (const [state, add, separate, edits] of [
+  ["Lector", false, false, false], ["single file", true, false, false],
+  ["joined unchanged", false, true, false], ["joined with manual edits", false, true, true],
+] as const) test(`Más follows the server's actions and hand-edits flag: ${state}`, async () => {
+  const { calls, id, host } = await mount({ add_part_available: add, separate_available: separate, hand_edits: edits },
+    dossier => <ReceiptPartActions dossier={dossier} disabled={false} onProblem={word => assert.fail(word)} />);
+  const addRow = host.querySelector<HTMLButtonElement>('[data-testid="receipt-add-part"]');
+  const separateRow = host.querySelector<HTMLButtonElement>('[data-testid="receipt-separate"]');
+  assert.ok((addRow !== null) === add);
+  assert.ok((separateRow !== null) === separate);
+  if (addRow) await act(async () => addRow.click());
+  if (separateRow) await act(async () => separateRow.click());
+  const dialog = document.querySelector('[role="alertdialog"]');
+  assert.ok((dialog !== null) === edits);
+  if (edits) {
+    assert.equal(calls.length, 0);
+    assert.ok(dialog?.textContent?.includes("Se perderán los cambios hechos a mano.") === true);
+    const confirm = [...dialog!.querySelectorAll("button")].find(button => button.textContent === "Separar");
+    assert.ok(confirm !== undefined);
+    await act(async () => confirm!.click());
+  }
+  assert.deepEqual(calls, add || separate ? [id] : []);
+});
+
+for (const count of [1, 2]) test(`the document viewer uses the original well for one file and an ordered stack for two: ${count}`, async () => {
+  const files = parts.slice(0, count).map(part => ({
+    file: { id: part.receipt_id, filename: part.filename, channel: part.channel, preview_media_type: null },
+    reading: false,
+  }));
+  const { host } = await mount({}, () => <DossierDocument file={files[0].file} parts={files} />);
+  const stack = host.querySelector('[data-testid="dossier-document-parts"]');
+  assert.ok((stack !== null) === (count === 2));
+  assert.equal(host.querySelectorAll('[data-testid="receipt-original-source"]').length, count);
+  // happy-dom does not lay out CSS modules. Pin the CSS of the stage alongside the rendered structure.
+  const css = readFileSync(new URL("../components/business-app/dossier/dossier.module.css", import.meta.url), "utf8");
+  const rule = css.match(count === 1 ? /^\.docFill \{([^}]+)\}/m : /^\.docParts \{([^}]+)\}/m)?.[1] ?? "";
+  if (count === 1) {
+    assert.equal(host.querySelector("section")?.firstElementChild?.getAttribute("data-testid"), "receipt-original-source");
+    assert.ok(rule.includes("align-items:center") && rule.includes("justify-content:center"));
+  } else {
+    assert.ok(rule.includes("flex-direction:column") && !rule.includes("justify-content:center"));
+  }
+  assert.deepEqual([...host.querySelectorAll('[data-testid="dossier-document-parts"] > div > p')].map(node => node.textContent),
+    count === 1 ? [] : ["Parte 1 · Carga web", "Parte 2 · WhatsApp"]);
+});
+
+test("every parts conflict asks for the current record rather than exposing its code", () => {
+  for (const code of ["direction_required", "file_already_linked", "one_file_required", "read_attention_required", "record_not_open", "two_distinct_required", "two_files_required"]) {
+    assert.equal(receiptPartFailure({ code: `business_parts_${code}` }), "business.dossier.stale");
+  }
+  assert.equal(receiptPartFailure({ code: "document_page_limit" }), "business.email.no_receipt_reason.document_page_limit");
+});

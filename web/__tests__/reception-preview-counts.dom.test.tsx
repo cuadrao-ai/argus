@@ -22,7 +22,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const OWNER_PERMISSIONS: GrantedSpace["permissions"] = ["read", "prepare", "approve", "manage", "assign_owner", "download", "export"];
 const EDITOR_PERMISSIONS: GrantedSpace["permissions"] = ["read", "prepare", "download", "export"];
 
-async function mount({ width = 1440, role = "owner", prepare = true, permissions, tweak = receipts => receipts, markRead, bar = false, approveListos, receiptsOnly = false, extraNotes = [], activity }: { approveListos?: BusinessDataSource["approveListos"]; width?: number; role?: GrantedSpace["role"]; prepare?: boolean; permissions?: GrantedSpace["permissions"]; tweak?: (receipts: ReceiptSummary[]) => ReceiptSummary[]; markRead?: (id: string, cursor: string) => Promise<ReceiptActivity>; bar?: boolean; receiptsOnly?: boolean; extraNotes?: BusinessCapture[]; activity?: Partial<ReceiptActivityCounts> } = {}) {
+async function mount({ width = 1440, role = "owner", prepare = true, permissions, tweak = receipts => receipts, markRead, bar = false, approveListos, joinParts, onRestore, receiptsOnly = false, extraNotes = [], activity }: { approveListos?: BusinessDataSource["approveListos"]; joinParts?: BusinessDataSource["joinParts"]; onRestore?: (id: string) => void; width?: number; role?: GrantedSpace["role"]; prepare?: boolean; permissions?: GrantedSpace["permissions"]; tweak?: (receipts: ReceiptSummary[]) => ReceiptSummary[]; markRead?: (id: string, cursor: string) => Promise<ReceiptActivity>; bar?: boolean; receiptsOnly?: boolean; extraNotes?: BusinessCapture[]; activity?: Partial<ReceiptActivityCounts> } = {}) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 1000 });
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -53,7 +53,12 @@ async function mount({ width = 1440, role = "owner", prepare = true, permissions
   const announced = { counts: NO_CHANGES, changed: (what: readonly string[]) => { if (what.includes("lists")) listsChanged++; } };
   const opened: BusinessPanelState[] = [];
   let context: BusinessContextValue = { receivingChannels: { email: { available: true }, whatsapp: { available: true } },
-    userId: "count-person", source: { ...source, receiptPage: async () => ({ items: receipts, activity: globalActivity }), ...(receiptsOnly ? { captures: async () => ({ items: [], has_more: false }) } : {}), ...(markRead ? { markReceiptRead: markRead } : {}), ...(approveListos ? { approveListos } : {}) },
+    userId: "count-person", source: { ...source, receiptPage: async () => ({ items: receipts, activity: globalActivity }), ...(receiptsOnly ? { captures: async () => ({ items: [], has_more: false }) } : {}), ...(markRead ? { markReceiptRead: markRead } : {}), ...(approveListos ? { approveListos } : {}), ...(joinParts ? { joinParts } : {}),
+      ...(onRestore ? { restoreDocument: async (id: string) => {
+        onRestore(id);
+        receipts = receipts.filter(row => row.id !== id);
+        return { document_id: id, deleted: false, inbox_counts: globalActivity };
+      } } : {}) },
     records: { workspace: await source.workspace(), inbox: receipts, notes, notesTruncated: false, emails, error: false, receiptActivity: globalActivity },
     spaces: [chosen], chosen, chooseBusiness: () => {}, markAccessSeen: async () => {}, revision: 0, reload: () => { reloads++; }, refresh: async () => "updated",
     period: { key: "all", from: "", to: null }, setPeriod: () => {}, panel: { kind: "inbox" }, openPanel: next => opened.push(next),
@@ -375,7 +380,7 @@ test("the file button names the file in one tooltip and keeps its label", async 
   assert.equal(document.querySelector('[role="tooltip"]')?.textContent, name);
 });
 
-test("the boxes live only on Listos, for the owner", async () => {
+test("Listos keeps the owner selection; Por resolver reserves blank slots for ineligible rows", async () => {
   const page = await mount();
   const boxes = () => page.host.querySelectorAll("#reception-list input[type=checkbox]").length;
   const slots = () => page.host.querySelectorAll('[class~="checkbox"]').length;
@@ -383,7 +388,8 @@ test("the boxes live only on Listos, for the owner", async () => {
   assert.equal(boxes(), 0);
   assert.equal(slots(), 0, "no empty box column either");
   await page.click(page.tab("attention"));
-  assert.equal(boxes() + slots(), 0);
+  assert.equal(boxes(), 0);
+  assert.equal(slots() > 0, true, "the rows without server join flags have empty slots");
   await page.click(page.tab("listos"));
   assert.equal(boxes(), 4, "three rows and the page box");
 });
@@ -594,7 +600,7 @@ test("Bandeja renders Moneda at 80px in every table layout and review tab", asyn
     assert.equal(headings(page)[1], "currency");
     for (const variable of ["--columns", "--laptop-columns", "--compact-columns"]) {
       const tracks = preview.style.getPropertyValue(variable).match(/minmax\([^)]*\)|\S+/g)!;
-      assert.equal(tracks[tab === "listos" ? 2 : 1], "80px");
+      assert.equal(tracks[tab === "all" ? 1 : 2], "80px");
     }
   }
 });
@@ -717,6 +723,24 @@ test("on a phone the original covers the page: a tap on its header opens nothing
 const DELETION = { actor: { actor_id: "c93a5c81-2f69-4c0d-932e-1a7c5526c941", display_name: "María Pérez", shown_as: "name" as const }, at: "2026-11-12T10:00:00Z", purge_at: "2026-11-19T10:00:00Z", key: "earlier-delete", previous_state: { state: "open", group: "attention" as const } };
 const withDeleted = (receipts: ReceiptSummary[]): ReceiptSummary[] => [...receipts, { ...receipts[0], id: "deleted-receipt", title: "Recibo eliminado", merchant: "Recibo eliminado", status: "dismissed", deleted: DELETION, restore_available: true, bandeja: { por_revisar: false, leyendo: false, con_problema: false }, bandeja_group: { group: "eliminados", reason: null, draft_id: null, version: null } }];
 const deletedRows = (page: Awaited<ReturnType<typeof mount>>) => [...page.host.querySelectorAll<HTMLElement>('[data-testid="deleted-document-row"]')];
+
+test("Eliminados lets a person restore each original separately after a joined document is deleted", async () => {
+  const names = ["Primera factura", "Segunda factura"];
+  const restored: string[] = [];
+  const page = await mount({ onRestore: id => restored.push(id), tweak: items => [...items, ...names.map((name, i) => ({
+    ...withDeleted(items).at(-1)!, id: `original-${i}`, title: name, merchant: name, part_count: 1 as const,
+  }))] });
+  await page.click(page.tab("eliminados"));
+  await page.settle(() => deletedRows(page).length === 2);
+  for (const i of [1, 0]) {
+    const row = deletedRows(page).find(node => node.textContent?.includes(names[i]));
+    const button = [...(row?.querySelectorAll("button") ?? [])].find(node => node.textContent === "Restaurar");
+    assert.ok(button !== undefined && !button.disabled);
+    await page.click(button);
+    assert.equal(restored.at(-1), `original-${i}`);
+  }
+  assert.deepEqual(restored, ["original-1", "original-0"]);
+});
 const toolbar = (page: Awaited<ReturnType<typeof mount>>) => page.host.querySelector<HTMLElement>('[data-surface-block="toolbar"]')!;
 const LIST_CONTROLS: Record<string, (page: Awaited<ReturnType<typeof mount>>) => Element | null | undefined> = {
   "the arrival date": page => toolbar(page).querySelector('[role="group"][aria-label="Fecha de llegada"]'),
@@ -780,4 +804,45 @@ test("Bandeja uses the shared toolbar for filter controls and the Eliminados hel
   assert.ok(toolbar()?.querySelector('[data-testid="reception-filter-chips"]') != null, "chips are inside the toolbar");
   await page.click(page.tab("eliminados"));
   assert.ok(toolbar()?.querySelector('[data-testid="deleted-list-help"]') != null, "Eliminados help occupies the same toolbar");
+});
+
+test("Por resolver joins only the two checked rows the server marks joinable", async () => {
+  const page = await mount({ receiptsOnly: true, tweak: receipts => receipts.map((item) => item.id.startsWith("listo-")
+    ? { ...item, join_available: true, bandeja_group: { group: "attention", label: "needs_attention", reason: "missing_ncf", draft_id: item.bandeja_group!.draft_id, version: 1 } }
+    : item) });
+  const boxes = () => [...page.host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const join = () => page.host.querySelector<HTMLButtonElement>('[data-testid="reception-join-selected"]');
+  assert.equal(boxes().length, 0);
+  await page.click(page.tab("attention"));
+  assert.equal(boxes().length, 3);
+  assert.equal(boxes().some(box => box.getAttribute("aria-label")?.includes("página")), false);
+  await page.click(boxes()[0]);
+  assert.equal(join()?.textContent ?? null, null);
+  await page.click(boxes()[1]);
+  assert.equal(join()?.textContent, "Unir");
+  assert.equal(join()?.disabled, false);
+  assert.equal(boxes()[2].disabled, true);
+  await page.click(boxes()[0]);
+  assert.equal(boxes()[2].disabled, false);
+  assert.equal(join()?.textContent ?? null, null);
+});
+
+test("a joined row names its stack and a refused join shows the existing page-limit words", async () => {
+  const chosen: string[][] = [];
+  const page = await mount({ receiptsOnly: true, joinParts: async (ids) => {
+    chosen.push([...ids]);
+    throw Object.assign(new Error("Too many pages"), { status: 422, code: "document_page_limit" });
+  }, tweak: items => items.map(item => item.id.startsWith("listo-") ? {
+    ...item, join_available: item.id !== "listo-tres", part_count: item.id === "listo-tres" ? 2 : 1,
+    bandeja_group: { group: "attention", label: "needs_attention", reason: "missing_ncf", draft_id: item.bandeja_group!.draft_id, version: 2 },
+  } : item) });
+  await page.click(page.tab("attention"));
+  assert.equal(page.host.querySelector('[aria-label="Documento con 2 partes"]')?.textContent, "2");
+  const boxes = [...page.host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  assert.equal(boxes.length, 2);
+  for (const box of boxes) await page.click(box);
+  await page.click(page.host.querySelector('[data-testid="reception-join-selected"]'));
+  assert.equal(chosen.length, 1);
+  assert.equal(chosen[0].length, 2);
+  assert.equal(page.host.querySelector('[role="alert"]')?.textContent, "El documento tiene demasiadas páginas");
 });

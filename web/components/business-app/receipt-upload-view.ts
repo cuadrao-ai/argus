@@ -31,7 +31,7 @@ export function uploadStage(item: ReceiptUpload, retryWaiting: boolean): UploadS
     case "failed":
       return retryWaiting ? { kind: "waiting" } : { kind: "stopped", percent: Math.round(item.share * 100), failure: item.failure };
     case "saved":
-      return item.receipt.deleted ? { kind: "deleted" } : { kind: "saved", replayed: item.receipt.replayed === true };
+      return "receipt" in item && item.receipt.deleted ? { kind: "deleted" } : { kind: "saved", replayed: "receipt" in item && item.receipt.replayed === true };
     case "rejected":
       return { kind: "rejected", reason: item.reason };
   }
@@ -66,8 +66,10 @@ export function uploadBatchView(
   const active = entries.filter((item) => item.status === "uploading");
   const waiting = entries.filter((item) => item.status === "queued" || (item.status === "failed" && retryWaiting(item.key)));
   const completed = entries.filter((item) => item.status === "saved");
-  const saved = completed.filter(item => !item.receipt.deleted);
-  const deleted = completed.filter(item => item.receipt.deleted);
+  const receipts = completed.filter(item => "receipt" in item);
+  const saved = receipts.filter(item => !item.receipt.deleted);
+  const deleted = receipts.filter(item => item.receipt.deleted);
+  const landed = completed.filter(item => !("receipt" in item) || !item.receipt.deleted);
   const bytesOf = (items: readonly ReceiptUpload[]) => items.reduce((sum, item) => sum + item.file.size, 0);
   const sending = active.reduce((sum, item) => sum + (item.status === "uploading" && item.bytes ? item.bytes.sent : 0), 0);
   const total = bytesOf([...active, ...waiting, ...completed]);
@@ -89,8 +91,8 @@ export function uploadBatchView(
   const sentShares = active.reduce((sum, item) => sum + (item.status === "uploading" && item.bytes?.total ? Math.min(1, item.bytes.sent / item.bytes.total) : 0), 0);
   const fileShare = progress ? (finished + sentShares) / progress.total : 0;
   const savedReceipts = receiptsOf(saved);
-  const first = attention[0] ?? active[0] ?? waiting[0] ?? saved[0];
-  const state: "uploading" | "failed" | "saved" | "idle" = progress ? "uploading" : attention.length ? "failed" : savedReceipts.length ? "saved" : "idle";
+  const first = attention[0] ?? active[0] ?? waiting[0] ?? landed[0];
+  const state: "uploading" | "failed" | "saved" | "idle" = progress ? "uploading" : attention.length ? "failed" : landed.length ? "saved" : "idle";
   return {
     attention,
     active,
@@ -98,7 +100,7 @@ export function uploadBatchView(
     saved,
     deleted,
     savedReceipts,
-    lastSavedAt: saved.reduce((latest, item) => Math.max(latest, item.savedAt ?? 0), 0),
+    lastSavedAt: landed.reduce((latest, item) => Math.max(latest, item.savedAt ?? 0), 0),
     /** When the newest file of the batch was added. */
     lastAddedAt: entries.reduce((latest, item) => Math.max(latest, item.addedAt ?? 0), 0),
     state,

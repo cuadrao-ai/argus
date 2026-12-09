@@ -8399,17 +8399,33 @@ A foreign draft is not found. A viewer can read the result but cannot change it.
   own reading; human edits since the join are not copied. Deleting splits two
   originals into separate deleted rows, each restorable as open or purgeable alone.
 
-Bandeja reports a `part_count` of one or two per record. The dossier's `parts`
-carry the receipt ID, filename, media type, channel, viewer-visible sender,
-arrival and read state in arrival order. The states are `reading`, `read`,
+Both join and add enforce the existing document page limit over the two
+files together, before joining, saving or starting a read. A total above the
+limit answers 422 `document_page_limit`, including with automatic reading off.
+
+Bandeja reports a `part_count` of one or two per record. `join_available`
+applies the join command's per-draft guard: an open, read, single-file draft
+that needs attention and which the caller may prepare. Notes and email
+delivery rows offer no join action. The command also checks distinct IDs
+and the combined page limit. `part_origins` lists the channel and viewer-visible
+sender of each file of a joined receipt, in arrival order.
+
+The dossier exposes `add_part_available` and `separate_available` from the
+commands' own role, open-state and file-count guards. When separation is
+available, `hand_edits` says whether it would discard edits by a person.
+The dossier's `parts` carry the receipt ID, filename, media type, size in
+bytes, channel, viewer-visible sender, arrival and read state in arrival order. The states are `reading`, `read`,
 `cant_read`, `held` (read limit), and `not_read` (saved without a read).
 Supporting files are not parts. Equal
 printed values retain both source IDs. Conflicting values stay empty and carry
 the field-specific `parts_mismatch` flag unless a person has set the field.
+Conflicting printed item lines remain evidence on each original only: there
+is no combined goods/services split, field prompt or named line-item change.
 A conflicting purchase/sale direction is null; it cannot be approved, become
 ready, or enter a 606/607 file. Revisions carry `part_change` with the other
 receipt, the filled and mismatched fields and whether separation discarded
-manual edits. Activity names each human command once.
+manual edits. `part_other_filename` reads that file's existing name in this
+Business, or is null when no name remains. Activity names each human command once.
 
 The 422 reasons are `business_parts_two_distinct_required`,
 `business_parts_one_file_required`, `business_parts_two_files_required`,

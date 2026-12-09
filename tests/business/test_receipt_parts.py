@@ -1,8 +1,14 @@
 from uuid import UUID
 
 import pytest
-from argus.domain.business.contracts.facts import BusinessFacts, BusinessResolution, Known
+from argus.domain.business.contracts.facts import (
+    BusinessFacts,
+    BusinessResolution,
+    Known,
+    ReceiptLine,
+)
 from argus.domain.business.document_type import direction, kind_disagrees
+from argus.domain.business.purchase_review import line_split
 from argus.domain.business.receipt_parts import PartRead, fill_parts
 
 FIRST = UUID(int=1)
@@ -29,6 +35,31 @@ def test_fill_amount_from_two_readings(left, right, expected, sources, mismatche
     assert filled.facts.amount.value == expected
     assert filled.facts.amount.source_ids == sources
     assert filled.mismatched_fields == mismatches
+
+
+def test_conflicting_printed_lines_stay_on_the_originals_only():
+    def reading(source: UUID, goods: str, services: str) -> PartRead:
+        lines = (
+            ReceiptLine(kind="good", amount=goods),
+            ReceiptLine(kind="service", amount=services),
+        )
+        return PartRead(
+            BusinessFacts(
+                lines=Known(value=lines, source_ids=(source,), origin="extracted")
+            ),
+            "recibo",
+        )
+
+    reads = (reading(FIRST, "40", "60"), reading(SECOND, "75", "25"))
+    joined = fill_parts(reads)
+    assert joined.facts.lines.value is None
+    assert joined.facts.lines.source_ids == (FIRST, SECOND)
+    assert line_split(joined.facts, "100") is None
+    assert joined.mismatched_fields == ()
+    assert [line_split(part.facts, "100") for part in reads] == [
+        ("60.00", "40.00"),
+        ("25.00", "75.00"),
+    ]
 
 
 def test_fill_never_overwrites_a_person_set_value():

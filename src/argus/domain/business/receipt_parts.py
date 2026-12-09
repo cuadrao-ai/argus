@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from argus.domain.business.contracts.facts import (
+    PART_FIELDS,
     BusinessFacts,
     FiscalFacts,
     Known,
@@ -61,7 +62,8 @@ def fill_parts(
             dict.fromkeys(source_id for fact in evidence for source_id in fact.source_ids)
         )
         if mismatch:
-            mismatches.append(name)
+            if name in PART_FIELDS:
+                mismatches.append(name)
             return Unknown(origin="extracted", source_ids=ids)
         if evidence:
             return evidence[0].model_copy(update={"source_ids": ids})

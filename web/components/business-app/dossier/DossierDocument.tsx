@@ -187,12 +187,14 @@ function DocumentFoot({ file, download }: { file: DossierFile; download?: (name:
  * and its file line. `children` shows in its place when the record has no file
  * (a message, or the line that says there is none), and `extra` follows the file.
  */
-export default function DossierDocument({ file, children, extra, reading = false, supporting = [], selected, onPick, readSupport }: {
+export default function DossierDocument({ file, parts = [], children, extra, reading = false, supporting = [], selected, onPick, readSupport }: {
+  parts?: readonly { file: DossierFile; reading: boolean }[];
   readSupport?: ReadReceiptFile;
   supporting?: BusinessSupportingFile[];
   selected?: BusinessSupportingFile;
   onPick?: (sourceId: string | null) => void; file?: DossierFile | null; children?: ReactNode; extra?: ReactNode; /** A read is running: the band sweeps the original. */ reading?: boolean }) {
   const { t } = useTranslation();
+  const channelLabel = useChannelLabel();
   const displayed: DossierFile | null | undefined = selected ? {
     id: selected.receipt_id, filename: selected.filename,
     preview_media_type: selected.preview_media_type, supporting: true,
@@ -204,7 +206,12 @@ export default function DossierDocument({ file, children, extra, reading = false
         {supporting.map(item => <button type="button" key={item.source_id} aria-pressed={selected?.source_id === item.source_id}
           title={item.filename ?? undefined} onClick={() => onPick(item.source_id)}>{item.filename ?? t("business.document_delete.unnamed")}</button>)}
       </div> : null}
-      {displayed ? <FileStage key={displayed.id} file={displayed} reading={reading} read={selected ? readSupport : undefined} /> : null}
+      {!selected && parts.length > 1 ? <div className={styles.docParts} data-testid="dossier-document-parts">
+        {parts.map(({ file: part, reading: isReading }, index) => <div className={styles.docPart} key={part.id}>
+          <p>{t("business.dossier.parts.label", { n: index + 1, channel: part.channel ? channelLabel(part.channel) : "" })}</p>
+          <FileStage file={part} reading={isReading} />
+        </div>)}
+      </div> : displayed ? <FileStage key={displayed.id} file={displayed} reading={reading} read={selected ? readSupport : undefined} /> : null}
       <div className={styles.docStage} data-beside-file={file ? true : undefined}>{!selected && <>{children}{extra}</>}</div>
     </section>
   );

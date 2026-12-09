@@ -105,3 +105,21 @@ describe("why a record is not Listos", () => {
     assert.equal(problem.compare, "other-draft");
   });
 });
+
+test("parts that disagree name the exact RNC and Tipo rows without guessing direction", async () => {
+  const { fixtures, problems } = await setup();
+  const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+  const found = problems({
+    ...dossier,
+    document_type: null,
+    listo_gaps: ["review_flag"],
+    review_flags: [
+      { code: "parts_mismatch", field: "rnc", confirm: false },
+      { code: "parts_mismatch", field: "document_type", confirm: false },
+    ],
+  });
+  assert.deepEqual(found.map(item => [item.row, item.text]), [
+    ["rnc", "RNC no coincide entre las partes"],
+    ["document_type", "Tipo no coincide entre las partes"],
+  ]);
+});

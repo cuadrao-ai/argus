@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar, get_args
 from uuid import UUID
 
 from loguru import logger
@@ -84,8 +84,11 @@ FactField = Literal[
 ]
 
 PartsField = FactField | Literal[
-    "document_type", "rnc", "ncf", "ecf", "itbis", "net_amount", "legal_tip", "discount", "lines",
+    "document_type", "rnc", "ncf", "ecf", "itbis", "net_amount", "legal_tip", "discount",
 ]
+
+# Only dossier fields can prompt a correction or appear as a named part change.
+PART_FIELDS = frozenset(name for group in get_args(PartsField) for name in get_args(group))
 
 
 class Contract(BaseModel):

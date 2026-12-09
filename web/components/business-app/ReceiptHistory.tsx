@@ -147,6 +147,19 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
     const name = personName(t, revision.actor);
     const who = revision.reason ? t("business.history.via_cuadrao", { name }) : name;
     const start = events.length;
+    const part = revision.part_change;
+    if (part) {
+      const line = (key: string, value?: { document: string } | { field: string }) =>
+        events.push({ id: `${revision.version}-part-${events.length}`, at, kind: "supporting", line: t(`business.history.parts.${key}`, value), who });
+      const document = revision.part_other_filename ?? t("business.document_delete.unnamed");
+      if (part.action === "joined" || part.action === "separated") line(part.action, { document });
+      if (part.action === "added") line("added");
+      if (part.action === "filled") events.push({ id: `read-${revision.version}`, at, kind: "read", line: t("business.history.read"), who: t("business.activity_feed.extractor_name") });
+      for (const field of part.filled) line("filled", { field: dossierRowLabel(t, field as BusinessFactField, { document_type: documentType }) });
+      for (const field of part.mismatched) line("mismatched", { field: dossierRowLabel(t, field as BusinessFactField, { document_type: documentType }) });
+      if (part.hand_edits_lost) line("hand_edits_lost");
+      continue;
+    }
     if (revision.duplicate) {
       const { other_counterparty: counterparty, other_filename: filename } = revision.duplicate;
       const other = [counterparty, filename].filter(Boolean).join(", ") || t("business.receipts.duplicate_resolution.documents.other");

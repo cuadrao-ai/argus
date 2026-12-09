@@ -2225,7 +2225,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Applied'
         '422':
-          description: Validation Error
+          description: Validation Error or document_page_limit when the two files together exceed the document page limit.
           content:
             application/json:
               schema:
@@ -2724,7 +2724,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AddedPart'
         '422':
-          description: Validation Error
+          description: Validation Error or document_page_limit when the two files together exceed the document page limit.
           content:
             application/json:
               schema:
@@ -17646,6 +17646,15 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
         parts:
           items:
             $ref: '#/components/schemas/ReceiptPart'
@@ -20764,6 +20773,15 @@ components:
             - approve
           type: array
           uniqueItems: true
+        add_part_available:
+          type: boolean
+          default: false
+        separate_available:
+          type: boolean
+          default: false
+        hand_edits:
+          type: boolean
+          default: false
         parts:
           items:
             $ref: '#/components/schemas/ReceiptPart'
@@ -21277,6 +21295,10 @@ components:
         part_change:
           anyOf:
           - $ref: '#/components/schemas/PartChange'
+          - type: 'null'
+        part_other_filename:
+          anyOf:
+          - type: string
           - type: 'null'
         supporting_change:
           anyOf:
@@ -29166,12 +29188,20 @@ components:
       - por_igualar_count
     ReceiptDetail:
       properties:
+        join_available:
+          type: boolean
+          default: false
         part_count:
           type: integer
           enum:
           - 1
           - 2
           default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -29545,6 +29575,8 @@ components:
           - type: 'null'
         media_type:
           type: string
+        size_bytes:
+          type: integer
         channel:
           type: string
           enum:
@@ -29572,10 +29604,28 @@ components:
       - receipt_id
       - filename
       - media_type
+      - size_bytes
       - channel
       - sent_by
       - received_at
       - read_state
+    ReceiptPartOrigin:
+      properties:
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - channel
+      - sent_by
     ReceiptReadBody:
       properties:
         completion_cursor:
@@ -29673,12 +29723,20 @@ components:
       - pagado
     ReceiptSummary:
       properties:
+        join_available:
+          type: boolean
+          default: false
         part_count:
           type: integer
           enum:
           - 1
           - 2
           default: 1
+        part_origins:
+          items:
+            $ref: '#/components/schemas/ReceiptPartOrigin'
+          type: array
+          default: []
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -31489,7 +31547,6 @@ components:
             - net_amount
             - legal_tip
             - discount
-            - lines
         confirm:
           type: boolean
         difference:

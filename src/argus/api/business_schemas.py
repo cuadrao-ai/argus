@@ -28,6 +28,7 @@ from argus.domain.business.contracts.deletion import (
 from argus.domain.business.contracts.dossier import (
     BusinessDossier,
     DetailReadiness,
+    ReceiptPartOrigin,
     RecordContext,
 )
 from argus.domain.business.contracts.listos import ListosApproved
@@ -374,7 +375,9 @@ class ReceiptReadBody(_Wire):
 
 
 class ReceiptSummary(ReceiptPreview, _Wire):
+    join_available: bool = False
     part_count: Literal[1, 2] = 1
+    part_origins: tuple[ReceiptPartOrigin, ...] = ()
     deleted: DeletedDocument | None = None
     delete_available: bool = False
     restore_available: bool = False

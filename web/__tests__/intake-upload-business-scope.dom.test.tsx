@@ -20,6 +20,7 @@ let page: Awaited<ReturnType<typeof mountIntakeWorkspace>> | null = null;
 afterEach(async () => {
   await page?.unmount();
   page = null;
+  (await import("@/components/business-app/foundation/toasts")).clearToasts();
   (await import("@/components/layout/overlayStack")).resetOverlayStack();
   document.body.innerHTML = "";
 });
@@ -90,4 +91,26 @@ test("the same file picked in two Businesses uploads to each; one Business's cop
   await page.pickFile("recibo.png", 1_700_000_000_000);
   assert.deepEqual(page.uploads.map((upload) => upload.grant), [A, B], "B's copy is uploaded to B");
   assert.deepEqual(page.uploadRows(), ["saved"]);
+});
+
+for (const refused of [false, true]) test(`the part-only upload ${refused ? "shows the page limit" : "saves with no Undo"}`, async () => {
+  const sent: string[] = [];
+  page = await mountIntakeWorkspace([ownSpace, clientSpace], [], async (draft, file) => {
+    sent.push(draft, file.name);
+    if (refused) throw Object.assign(new Error("Too many pages"), { status: 422, code: "document_page_limit" });
+    return { draft_id: draft, receipt_id: "part", version: 2 };
+  });
+  await page.openPart();
+  assert.equal(page.dialog()?.querySelector("h2")?.textContent, "Agregar otra parte");
+  assert.equal(page.dialog()?.querySelector('[data-part-upload="true"]')?.className.includes("h-full"), true);
+  assert.equal(page.dialog()?.querySelector('[data-testid="intake-options"], [data-testid="intake-document-type"]') === null, true);
+  assert.equal(page.dialog()?.querySelector<HTMLInputElement>('input[type=file]')?.multiple, false);
+  await page.pickFile("segunda.png");
+  assert.deepEqual(sent, ["draft-parts", "segunda.png"]);
+  assert.equal(page.uploads.length, 0, "no separate Bandeja upload");
+  if (refused) assert.equal(page.dialog()?.querySelector('[role="alert"]')?.textContent, "El documento tiene demasiadas páginas");
+  else {
+    assert.equal(page.dialog() === null, true);
+    assert.equal(document.querySelector('[data-testid="part-test-toast"]')?.textContent, "Parte agregada.");
+  }
 });

@@ -1693,7 +1693,7 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
 - Every row has one quiet pill, **Abrir**, with the same label and width in every
   state. Abrir and the row click open the record. A receipt with no draft opens
   its original and its reason, with no form.
-- Checkboxes are only on Listos, for owners. Aprobar, Aprobar todos and the
+- Listos has checkboxes for Aceptar; Por resolver has checkboxes for Unir on Necesita atención rows. Aprobar, Aprobar todos and the
   accountant's Revisar recibos are quiet. The confirm step keeps its emphasis.
 - An email is only how a receipt arrived (Lucas, October 20, 2026). Once it
   saves a receipt, that receipt is the row. An email is a row of its own only
@@ -1843,6 +1843,8 @@ deletes the document with a reason, and stores the reason on the deletion
 marker.
 
 ### Receipt detail
+
+One part uses the centered document viewer. Two parts stack from the top, in server arrival order, each with its part and channel label.
 
 Every receipt that Cuadrao sorted automatically shows why it was sorted that way.
 
@@ -2024,6 +2026,7 @@ full timestamp and, when the server names one, who did it.
 the actions sit on the right.
 
 - Más holds the less frequent actions: Agregar nota when typed notes are on,
+  Agregar otra parte or Separar only when the respective server action is available,
   the Personal switch, the Venta switch when the server lets the type change,
   and "Eliminar documento" last, in red. The Venta switch is drawn as the
   Personal row. Turning it on makes the record a sale and shows the toast

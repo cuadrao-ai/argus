@@ -52,12 +52,6 @@ CODE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
 # Today's gaps: a code with no web owner, or with more than one. Delete the entry
 # when its code gets exactly one web owner; the test fails while a stale entry stays.
 PINNED: dict[str, str] = {
-    "business_parts_file_already_linked": "Unificar web half lands in this same PR (#2797)",
-    "business_parts_one_file_required": "Unificar web half lands in this same PR (#2797)",
-    "business_parts_read_attention_required": "Unificar web half lands in this same PR (#2797)",
-    "business_parts_record_not_open": "Unificar web half lands in this same PR (#2797)",
-    "business_parts_two_distinct_required": "Unificar web half lands in this same PR (#2797)",
-    "business_parts_two_files_required": "Unificar web half lands in this same PR (#2797)",
     "account_not_in_space": "bank matching: no web words yet",
     "activity_kind_unsupported": "accepted record edit: no web words yet",
     "amount_positive_required": "accepted record edit: no web words yet",

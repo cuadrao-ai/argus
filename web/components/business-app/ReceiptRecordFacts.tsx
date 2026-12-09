@@ -149,7 +149,7 @@ export default function ReceiptRecordFacts({ dossier, accounts, problems = [], f
   const kind = dossier.facts.kind;
   const waits = (key: BusinessFactField) => blocked.has(key) || asked.has(key);
   // A clean purchase says its kind nowhere: the kind row and Compra/Venta show only while the kind needs a person.
-  const kindWaits = kind.state !== "known" || waits("kind");
+  const kindWaits = dossier.document_type === null || kind.state !== "known" || waits("kind");
   const kindShown = !typeRow || kindWaits;
   const showsFiscal = Boolean(fiscal) || noFiscal || Boolean(edit("rnc")?.onOpen);
   // One payment fact on screen: forma de pago lives in the report card, and funding shows only while the server waits on it.

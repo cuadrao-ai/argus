@@ -24,7 +24,13 @@ from argus.domain.business.transactions import (
     capture_transaction,
     transaction,
 )
+from argus.domain.ingestion.documents.config import load_document_extraction_settings
 from argus.domain.ingestion.documents.models import DocumentDraft
+from argus.domain.ingestion.documents.preparation import (
+    require_page_limit,
+    source_pages,
+    validate_source,
+)
 from argus.domain.ingestion.documents.service import stored_filename
 from argus.domain.ingestion.reconcile.model import ImportEvent
 
@@ -34,11 +40,12 @@ if TYPE_CHECKING:
     from argus.domain.business.service import BusinessService
 
 
-def _eligible(tx: ActionTransaction, command: AddPartCommand) -> ImportEvent:
+def _eligible(tx: ActionTransaction, command: AddPartCommand) -> tuple[ImportEvent, dict]:
+    parts.require_part_member(tx.authorization)
     event = parts.open_record(tx, command.draft_id)
-    if len(parts.files(tx, event.id)) != 1:
-        raise ActionError("invalid_input", "business_parts_one_file_required")
-    return event
+    rows = parts.files(tx, event.id)
+    parts.require_one([row["receipt_part"] for row in rows])
+    return event, rows[0]
 
 
 def _replay(saved: dict | None) -> AddedPart | None:
@@ -54,11 +61,14 @@ def _attached(
     command: AddPartCommand,
     key: str,
     receipt_id: UUID,
+    checked_source: UUID,
     consent: BusinessReceiptConsentStore | None,
 ) -> AddedPart:
     if seen := _replay(plans.receipt(tx, key, command)):
         return seen
-    event = _eligible(tx, command)
+    event, original = _eligible(tx, command)
+    if original["source_id"] != checked_source:
+        raise ActionError("stale_version", "stale_version")
     if tx.rows(
         "select 1 from public.business_sources where space_id=%s and connection_id=%s"
         " union select 1 from public.financial_import_observations o join public.financial_source_connections c on c.id=o.connection_id"
@@ -139,18 +149,26 @@ async def add(
         media_type=media_type,
     )
 
-    def preflight() -> AddedPart | None:
+    def preflight() -> AddedPart | UUID:
         with transaction(store.authority, store.context, "prepare") as tx:
             receipt = plans.receipt(tx, key, command)
             if saved := _replay(receipt):
                 return saved
-            _eligible(tx, command)
+            _, row = _eligible(tx, command)
+            validate_source(content, media_type)
+            settings = load_document_extraction_settings()
+            require_page_limit(
+                parts.part_pages(tx, row, service.documents.store, settings)
+                + source_pages(content, media_type, settings),
+                settings,
+            )
             if receipt is None:
                 plans.start_receipt(tx, key, command)
-        return None
+            return row["source_id"]
 
-    if seen := await asyncio.to_thread(preflight):
-        return seen, False
+    checked = await asyncio.to_thread(preflight)
+    if isinstance(checked, AddedPart):
+        return checked, False
 
     result = None
 
@@ -162,6 +180,7 @@ async def add(
                 command,
                 key,
                 UUID(connection_id),
+                checked,
                 service.documents.business_receipt_consent,
             )
 

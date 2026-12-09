@@ -144,6 +144,7 @@ class DraftRevision(Contract):
     reason: RevisionReason | None = None
     duplicate: DuplicateRevision | None = None
     part_change: PartChange | None = None
+    part_other_filename: str | None = None
     #: What the revision did to the one supporting file in ``source_ids``, and
     #: the file's name then. The name stays after the file's bytes are erased.
     supporting_change: SupportingChange | None = None
@@ -379,17 +380,24 @@ class RecordOrigin(Contract):
     size_bytes: int | None
 
 
-class ReceiptPart(Contract):
+class ReceiptPartOrigin(Contract):
+    channel: Literal["web", "whatsapp", "email"]
+    sent_by: SentBy | None
+
+
+class ReceiptPart(ReceiptPartOrigin):
     receipt_id: UUID
     filename: str | None
     media_type: str
-    channel: Literal["web", "whatsapp", "email"]
-    sent_by: SentBy | None
+    size_bytes: int
     received_at: datetime
     read_state: Literal["reading", "read", "cant_read", "held", "not_read"]
 
 
 class BusinessDossier(RecordContext, DetailReadiness):
+    add_part_available: bool = False
+    separate_available: bool = False
+    hand_edits: bool = False
     parts: tuple[ReceiptPart, ...] = ()
     retained_source_ids: tuple[UUID, ...] = ()
     original_connection_id: UUID | None = None

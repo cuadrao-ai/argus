@@ -667,8 +667,12 @@ def dossier(
     history = tx.rows(
         "select draft_id,version,actor,before_facts as before,after_facts as after,"
         " source_ids,turn_key,created_at,before_dgii,after_dgii,before_due_on,after_due_on,before_current_note,after_current_note,reason,"
-        " supporting_change,supporting_filename,before_document_type,after_document_type,part_change"
-        " from public.business_draft_revisions"
+        " supporting_change,supporting_filename,before_document_type,after_document_type,part_change,"
+        " (select d.draft->>'filename' from public.financial_document_extractions d"
+        " join public.financial_source_connections c on c.id=d.connection_id and c.user_id=d.user_id"
+        " where c.owner_space_id=r.space_id and d.connection_id=(r.part_change->>'other_receipt_id')::uuid)"
+        " as part_other_filename"
+        " from public.business_draft_revisions r"
         " where space_id=%s and draft_id=%s order by version",
         (tx.context.actor.space_id, draft_id),
     )
@@ -865,8 +869,16 @@ def dossier(
     if source:
         key = source.connection_id if isinstance(source, OriginUpload) else str(source.id)
         origin = origins[key].model_copy(update={"received_at": arrival.received_at})
+    from argus.domain.business.actions import parts
+
+    shape = parts.shapes(tx, [draft_id]).get(draft_id, ())
+    add_part_available = parts.available(tx, event.state, lambda: parts.require_one(shape))
+    separate_available = parts.available(tx, event.state, lambda: parts.require_pair(shape))
     fiscal_direction = direction(resolution.document_type)
     dossier = BusinessDossier(
+        add_part_available=add_part_available,
+        separate_available=separate_available,
+        hand_edits=separate_available and parts.hand_edits_since_link(tx, draft_id),
         **DetailReadiness.from_codes(row.missing if row else (), gaps).model_dump(),
         origin=origin,
         parts=dossier_parts(source_rows, origins),

@@ -37,6 +37,7 @@ const GAP = "business.dossier.gap";
 /** Copy the locked design does not hold yet waits here for its owner. */
 const PLACEHOLDER_GAP = "business.dossier.placeholder.gap";
 function problemRow(field: string | null | undefined): ReviewRow | null {
+  if (field === "document_type") return "document_type";
   if (field === "ncf") return "fiscal_number";
   return READ_FACT_ROWS.find(row => row === field) ?? RECORD_FIELDS.find(row => row === field) ?? null;
 }
@@ -119,12 +120,14 @@ export function dossierProblems(dossier: Standing, t: TFunction): DossierProblem
     const row = reason === "check_details" && dossier.year_to_check ? "occurred_on"
       : blockedField ?? problemRow(flag?.field ?? dossier.reasons?.[reason]?.field);
     const comparison = flag?.code === "amounts_mismatch" && currency ? amountComparison(flag, dossier, t, currency, locale) : undefined;
-    const text = reason === "invalid_rnc" && !flags.some((item) => item.code === "rnc_check_digit") ? t("business.dgii.rnc_check.invalid_length.reason")
+    const text = flag?.code === "parts_mismatch" && row
+      ? t("business.dossier.parts.mismatch", { field: dossierRowLabel(t, row, dossier) })
+      : reason === "invalid_rnc" && !flags.some((item) => item.code === "rnc_check_digit") ? t("business.dgii.rnc_check.invalid_length.reason")
       : flag?.code === "amounts_mismatch" ? comparison?.difference ?? words(reason, "text")
       : flag ? t(`business.dossier.review_flag.${flag.code}.text`)
       : words(reason, "text");
     return {
-      key, reason, title: flag?.code === "amounts_mismatch" ? t("business.dossier.confirm.placeholder.amounts_mismatch") : words(reason, "title"), text, tab: "general", row,
+      key, reason, title: flag?.code === "parts_mismatch" ? text : flag?.code === "amounts_mismatch" ? t("business.dossier.confirm.placeholder.amounts_mismatch") : words(reason, "title"), text, tab: "general", row,
       where: row ? `${rowSection(row, t, general)} · ${dossierRowLabel(t, row, dossier)}` : general,
       amountComparison: comparison,
     };

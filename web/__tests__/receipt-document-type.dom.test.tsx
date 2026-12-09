@@ -72,3 +72,12 @@ test("a record the server marks fixed shows its type as text, with no control", 
     assert.match(view.host.textContent ?? "", /Venta/);
   } finally { await view.close(); }
 });
+
+test("a joined record with an unknown direction shows the missing value in its existing editable Tipo row", async () => {
+  const view = await mount({ ...await fixtures().dossier(dossierFixtureIds.ready), document_type: null }, picker);
+  try {
+    const value = view.host.querySelector('button[data-row-value]')?.textContent;
+    assert.equal(value, spanish.business.dossier.row.no_data);
+    assert.ok(!view.host.textContent?.includes("Compra"));
+  } finally { await view.close(); }
+});

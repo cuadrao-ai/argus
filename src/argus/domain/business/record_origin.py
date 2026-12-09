@@ -266,6 +266,7 @@ def dossier_parts(source_rows: list[dict], origins: Mapping[str, RecordOrigin]):
             continue
         parts.append(ReceiptPart(
             receipt_id=row["connection_id"], filename=draft["filename"], media_type=draft["media_type"],
+            size_bytes=draft["size_bytes"],
             channel=origin.channel, sent_by=origin.sent_by, received_at=origin.received_at, read_state=state,
         ))
     return tuple(sorted(parts, key=lambda p: (p.received_at, p.receipt_id)))
