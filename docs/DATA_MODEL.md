@@ -2115,6 +2115,11 @@ checks before replay. Committed financial receipts replay before rejecting an
 old Household generation; generation checks continue to protect new writes.
 All Household authorization tables and receipts are
 service-owned, RLS-enabled, with no direct anon/authenticated table grants.
+Migration `20261209011151_retire_household_member_helper.sql` drops the legacy
+`public.is_active_household_member(uuid, uuid)` helper and the three policies that
+called it: `households_member_select`, `household_members_peer_select` and
+`household_account_grants_member_select`. Row security stays on for every
+Household table.
 
 Financial records and legitimate activity survive leave/removal/closure.
 The forward `20261001130000_household_grant_deletion.sql` migration makes both
