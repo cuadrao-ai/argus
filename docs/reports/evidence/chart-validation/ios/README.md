@@ -23,9 +23,9 @@ Earlier local captures are superseded by this evidence.
 - iOS 17.0 configured deployment floor compiles. No local iOS 17 runtime exists;
   that minimum is **unverified at runtime**. No physical-device claim.
 
-## Repeat and inspect
+## Historical reproduction
 
-From repository root, with your owned device UDID and a new result bundle path:
+From the [pre-retirement tree](https://github.com/cuadrao-ai/argus/blob/55ca361080b5b44f20555fc8777ac4755a18c39f/prototypes/chart-validation/ios/README.md), with your owned device UDID and a new result bundle path:
 
 ```sh
 prototypes/chart-validation/ios/capture-evidence.sh \
@@ -118,8 +118,7 @@ attachment; the additional test passed. The 3.02-second recording decoded succes
 and inspected beginning/end frames contain only the chart app. It is a visual demonstration, not an FPS
 measurement. `motion-identity.json` records head/device/result provenance.
 
-Reproduce after the full capture build, from repository root with the owned device
-still booted:
+The [archived replay script](https://github.com/cuadrao-ai/argus/blob/55ca361080b5b44f20555fc8777ac4755a18c39f/docs/reports/evidence/chart-validation/ios/record-motion.py) ran after the full capture build, with the owned device still booted:
 
 ```sh
 python3 docs/reports/evidence/chart-validation/ios/record-motion.py \
