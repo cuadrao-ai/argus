@@ -9,6 +9,37 @@ import {
   recoveryRedirectTarget,
 } from "../lib/recovery-request";
 
+function recoveryAttemptFixture(providerError?: Error) {
+  const origin = "https://app.example.test";
+  const windowMs = 10 * 60_000;
+  let providerCalls = 0;
+  const dependencies = {
+    configuredAppOrigin: origin,
+    environment: "production",
+    limiter: new RecoveryAttemptLimiter({ limit: 5, windowMs, now: () => 1_000 }),
+    globalLimiter: new RecoveryAttemptLimiter({ limit: 100, windowMs, now: () => 1_000 }),
+    async sendRecovery(_email: string, _redirectTo: string, captchaToken: string) {
+      providerCalls += 1;
+      if (captchaToken === "rejected") throw new RecoveryCaptchaRejectedError();
+      if (providerError) throw providerError;
+    },
+  };
+  return {
+    get providerCalls() { return providerCalls; },
+    request(email: string, address: string, captchaToken = "accepted") {
+      return handleRecoveryRequest(new Request(`${origin}/api/auth/recovery`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: origin,
+          "CF-Connecting-IP": address,
+        },
+        body: JSON.stringify({ email, captcha_token: captchaToken }),
+      }), dependencies);
+    },
+  };
+}
+
 describe("recovery request safety", () => {
   test("production recovery uses one configured origin and rejects another", () => {
     expect(
@@ -92,11 +123,21 @@ describe("recovery request safety", () => {
       now: () => now,
     });
 
-    expect(limiter.retryAfterMs(["email:user@example.com", "ip:127.0.0.1"])).toBe(0);
-    expect(limiter.retryAfterMs(["email:user@example.com", "ip:127.0.0.2"])).toBe(0);
-    expect(limiter.retryAfterMs(["email:user@example.com", "ip:127.0.0.3"])).toBe(1_000);
+    const first = ["email:user@example.com", "ip:127.0.0.1"];
+    const second = ["email:user@example.com", "ip:127.0.0.2"];
+    const sameEmail = ["email:user@example.com", "ip:127.0.0.3"];
+    const sameAddress = ["email:other@example.com", "ip:127.0.0.1"];
+    for (const keys of [first, first, second]) {
+      expect(limiter.check(keys)).toBe(0);
+    }
+    limiter.record(first);
+    expect(limiter.check(second)).toBe(0);
+    limiter.record(second);
+    limiter.record(sameAddress);
+    expect(limiter.check(sameEmail)).toBe(1_000);
+    expect(limiter.check(["email:next@example.com", "ip:127.0.0.1"])).toBe(1_000);
     now = 2_001;
-    expect(limiter.retryAfterMs(["email:user@example.com", "ip:127.0.0.3"])).toBe(0);
+    expect(limiter.check(sameEmail)).toBe(0);
   });
 
   test("rate limiting bounds active unique-key churn", () => {
@@ -108,19 +149,13 @@ describe("recovery request safety", () => {
     });
 
     for (let index = 0; index < 32; index += 1) {
-      expect(
-        limiter.retryAfterMs([
-          `email:person-${index}@example.com`,
-          `ip:192.0.2.${index}`,
-        ]),
-      ).toBe(0);
+      const keys = [`email:person-${index}@example.com`, `ip:192.0.2.${index}`];
+      expect(limiter.check(keys)).toBe(0);
+      limiter.record(keys);
     }
-    expect(
-      limiter.retryAfterMs([
-        "email:capacity@example.com",
-        "ip:198.51.100.1",
-      ]),
-    ).toBeGreaterThan(0);
+    const next = ["email:capacity@example.com", "ip:198.51.100.1"];
+    expect(limiter.check(next)).toBeGreaterThan(0);
+    limiter.record(next);
 
     const attempts = (
       limiter as unknown as { attempts: Map<string, number[]> }
@@ -129,23 +164,30 @@ describe("recovery request safety", () => {
   });
 
   test("key churn never evicts an actively blocked recovery victim", () => {
+    let now = 1_000;
     const limiter = new RecoveryAttemptLimiter({
       limit: 2,
       windowMs: 60_000,
-      now: () => 1_000,
+      now: () => now,
       maxTrackedKeys: 4,
     });
     const victimKeys = ["email:victim@example.com", "ip:192.0.2.1"];
+    const filler = ["email:filler@example.com", "ip:192.0.2.2"];
+    const next = ["email:churn@example.com", "ip:192.0.2.3"];
 
-    expect(limiter.retryAfterMs(victimKeys)).toBe(0);
-    expect(limiter.retryAfterMs(victimKeys)).toBe(0);
-    expect(
-      limiter.retryAfterMs(["email:filler@example.com", "ip:192.0.2.2"]),
-    ).toBe(0);
-    expect(
-      limiter.retryAfterMs(["email:churn@example.com", "ip:192.0.2.3"]),
-    ).toBeGreaterThan(0);
-    expect(limiter.retryAfterMs(victimKeys)).toBeGreaterThan(0);
+    for (let i = 0; i < 2; i += 1) {
+      expect(limiter.check(victimKeys)).toBe(0);
+      limiter.record(victimKeys);
+    }
+    now = 2_000;
+    expect(limiter.check(next)).toBe(0);
+    expect(limiter.check(filler)).toBe(0);
+    limiter.record(filler);
+    expect(limiter.check(next)).toBeGreaterThan(0);
+    limiter.record(next);
+    for (const key of victimKeys) {
+      expect(limiter.check([key])).toBe(59_000);
+    }
   });
 
   test("rate limiting globally removes expired one-off keys", () => {
@@ -157,18 +199,36 @@ describe("recovery request safety", () => {
     });
 
     for (let index = 0; index < 100; index += 1) {
-      limiter.retryAfterMs([
+      limiter.record([
         `email:person-${index}@example.com`,
         `ip:198.51.100.${index}`,
       ]);
     }
     now = 2_001;
-    limiter.retryAfterMs(["email:current@example.com", "ip:203.0.113.1"]);
+    limiter.record(["email:current@example.com", "ip:203.0.113.1"]);
 
     const attempts = (
       limiter as unknown as { attempts: Map<string, number[]> }
     ).attempts;
     expect(attempts.size).toBe(2);
+  });
+
+  test("the retry window uses the latest completed tries", () => {
+    let now = 1_000;
+    const limiter = new RecoveryAttemptLimiter({ limit: 2, windowMs: 1_000, now: () => now });
+    const keys = ["global"];
+    expect(limiter.check(keys)).toBe(0);
+    limiter.record(keys);
+    now = 1_100;
+    expect(limiter.check(keys)).toBe(0);
+    expect(limiter.check(keys)).toBe(0);
+    limiter.record(keys);
+    now = 1_200;
+    limiter.record(keys);
+
+    expect(limiter.check(keys)).toBe(900);
+    now = 2_100;
+    expect(limiter.check(keys)).toBe(0);
   });
 
   test("account-dependent provider rejection matches the accepted response", async () => {
@@ -247,6 +307,63 @@ describe("recovery request safety", () => {
 
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ accepted: false });
+  });
+
+  test("rejected CAPTCHA requests leave the email and address limits untouched", async () => {
+    const recovery = recoveryAttemptFixture();
+    const statuses = [];
+    for (let i = 0; i < 6; i += 1) {
+      statuses.push((await recovery.request("person@example.test", "192.0.2.1", "rejected")).status);
+    }
+    const accepted = await recovery.request("person@example.test", "192.0.2.1");
+
+    expect(accepted.status).toBe(202);
+    expect(await accepted.json()).toEqual({ accepted: true });
+    expect(statuses).toEqual(Array(6).fill(502));
+    expect(recovery.providerCalls).toBe(7);
+  });
+
+  test("rejected CAPTCHA requests leave the global limit untouched", async () => {
+    const recovery = recoveryAttemptFixture();
+    const statuses = [];
+    for (let i = 1; i <= 101; i += 1) {
+      statuses.push((await recovery.request(`person-${i}@example.test`, `192.0.2.${i}`, "rejected")).status);
+    }
+    const accepted = await recovery.request("next@example.test", "198.51.100.1");
+
+    expect(accepted.status).toBe(202);
+    expect(statuses).toEqual(Array(101).fill(502));
+    expect(recovery.providerCalls).toBe(102);
+  });
+
+  test.each([
+    ["accepted request", undefined],
+    ["non-CAPTCHA provider error", new Error("account missing")],
+  ] as const)("%s counts toward the email limit", async (_outcome, providerError) => {
+    const recovery = recoveryAttemptFixture(providerError);
+    for (let i = 1; i <= 5; i += 1) {
+      const accepted = await recovery.request("person@example.test", `192.0.2.${i}`);
+      expect(accepted.status).toBe(202);
+      expect(await accepted.json()).toEqual({ accepted: true });
+    }
+    const blocked = await recovery.request("person@example.test", "192.0.2.6");
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("600");
+    expect(await blocked.json()).toEqual({ accepted: false });
+    expect(recovery.providerCalls).toBe(5);
+  });
+
+  test("a non-CAPTCHA provider error also counts toward the global limit", async () => {
+    const recovery = recoveryAttemptFixture(new Error("account missing"));
+    for (let i = 1; i <= 100; i += 1) {
+      expect((await recovery.request(`person-${i}@example.test`, `192.0.2.${i}`)).status).toBe(202);
+    }
+    const blocked = await recovery.request("next@example.test", "198.51.100.1");
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("600");
+    expect(recovery.providerCalls).toBe(100);
   });
 
   test("recovery forwards one bounded CAPTCHA token to the provider", async () => {

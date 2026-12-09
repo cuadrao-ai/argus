@@ -119,33 +119,43 @@ export class RecoveryAttemptLimiter {
     }
   }
 
-  retryAfterMs(keys: string[]): number {
-    const now = this.options.now?.() ?? Date.now();
-    this.compact(now);
-    const uniqueKeys = [...new Set(keys)];
-    const recentByKey = uniqueKeys.map((key) => {
-      const recent = this.attempts.get(key) ?? [];
-      return { key, recent };
-    });
-    const retryAfter = recentByKey.reduce((longest, { recent }) => {
-      if (recent.length < this.options.limit) return longest;
-      return Math.max(longest, this.options.windowMs - (now - recent[0]));
-    }, 0);
-    if (retryAfter > 0) return retryAfter;
-    const maxTrackedKeys = Math.max(
+  private get remainingKeyCapacity(): number {
+    const cap = Math.max(
       1,
       Math.floor(this.options.maxTrackedKeys ?? MAX_TRACKED_RECOVERY_KEYS),
     );
-    const unseenKeyCount = recentByKey.filter(
-      ({ key }) => !this.attempts.has(key),
-    ).length;
-    if (this.attempts.size + unseenKeyCount > maxTrackedKeys) {
-      return this.options.windowMs;
+    return cap - this.attempts.size;
+  }
+
+  check(keys: readonly string[]): number {
+    const now = this.options.now?.() ?? Date.now();
+    this.compact(now);
+    let retryAfter = 0;
+    let unseenKeyCount = 0;
+    for (const key of new Set(keys)) {
+      const recent = this.attempts.get(key);
+      if (!recent) {
+        unseenKeyCount += 1;
+      } else if (recent.length >= this.options.limit) {
+        retryAfter = Math.max(retryAfter, this.options.windowMs - (now - recent[0]));
+      }
     }
-    recentByKey.forEach(({ key, recent }) => {
-      this.attempts.set(key, [...recent, now]);
-    });
-    return 0;
+    if (retryAfter > 0) return retryAfter;
+    return unseenKeyCount > this.remainingKeyCapacity ? this.options.windowMs : 0;
+  }
+
+  record(keys: readonly string[]): void {
+    const now = this.options.now?.() ?? Date.now();
+    this.compact(now);
+    for (const key of new Set(keys)) {
+      const recent = this.attempts.get(key);
+      if (recent) {
+        recent.push(now);
+        if (recent.length > this.options.limit) recent.shift();
+      } else if (this.remainingKeyCapacity > 0) {
+        this.attempts.set(key, [now]);
+      }
+    }
   }
 }
 
@@ -297,12 +307,11 @@ export async function handleRecoveryRequest(
     return jsonResponse({ accepted: false }, 400);
   }
 
-  const retryAfterMs = dependencies.limiter.retryAfterMs([
-    `email:${email}`,
-    `ip:${address}`,
-  ]);
+  const localKeys = [`email:${email}`, `ip:${address}`];
+  const globalKeys = ["global"];
+  const retryAfterMs = dependencies.limiter.check(localKeys);
   if (retryAfterMs > 0) return rateLimitResponse(retryAfterMs);
-  const globalRetryAfterMs = dependencies.globalLimiter.retryAfterMs(["global"]);
+  const globalRetryAfterMs = dependencies.globalLimiter.check(globalKeys);
   if (globalRetryAfterMs > 0) return rateLimitResponse(globalRetryAfterMs);
 
   try {
@@ -311,7 +320,8 @@ export async function handleRecoveryRequest(
     if (error instanceof RecoveryCaptchaRejectedError) {
       return jsonResponse({ accepted: false }, 502);
     }
-    return jsonResponse({ accepted: true }, 202);
   }
+  dependencies.limiter.record(localKeys);
+  dependencies.globalLimiter.record(globalKeys);
   return jsonResponse({ accepted: true }, 202);
 }
