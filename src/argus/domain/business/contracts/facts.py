@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar, get_args
 from uuid import UUID
 
 from loguru import logger
@@ -82,6 +82,13 @@ FactField = Literal[
     "receipt_state",
     "category_id",
 ]
+
+PartsField = FactField | Literal[
+    "document_type", "rnc", "ncf", "ecf", "itbis", "net_amount", "legal_tip", "discount",
+]
+
+# Only dossier fields can prompt a correction or appear as a named part change.
+PART_FIELDS = frozenset(name for group in get_args(PartsField) for name in get_args(group))
 
 
 class Contract(BaseModel):
@@ -293,7 +300,8 @@ class ReadPurchase(Contract):
 
 class BusinessResolution(Contract):
     schema_version: Literal[1] = 1
-    document_type: DocumentType = "recibo"
+    document_type: DocumentType | None = "recibo"
+    part_mismatches: tuple[PartsField, ...] = Field(default=(), exclude_if=lambda value: not value)
     #: The read set the type because the upload named none; false once a person sets it.
     document_type_detected: bool = Field(
         default=False, exclude_if=lambda value: value is False

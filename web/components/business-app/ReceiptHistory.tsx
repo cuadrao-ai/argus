@@ -135,11 +135,16 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
 
   const events: HistoryEvent[] = [];
   const filesBySource = new Map(supportingFiles.map((file) => [file.source_id, file]));
-  if (origin && origin.channel !== "note") {
-    const channel = origin.channel === "whatsapp" ? "WhatsApp" : origin.channel === "email" ? t("business.dossier.email", "Email") : t("business.dossier.web");
-    events.push({ id: "arrival", at: origin.received_at, kind: "received", line: t("business.history.arrived", { channel }), sub: origin.filename ?? undefined, who: null });
-  }
-  for (const revision of history) {
+  const accepted = approval?.status === "recorded" ? approval : null;
+  const approvalEvent: HistoryEvent | null = accepted ? {
+    id: "approved", at: accepted.approved_at, kind: "approved", line: t("business.history.approved", "Approved"),
+    sub: t("business.history.accepted_note"), who: personName(t, accepted.actor), approved: true,
+  } : null;
+  // Read the server's chronological revisions from newest to oldest. The approval
+  // follows the draft version it reviewed, and an upload arrives before its revisions.
+  if (approvalEvent && !history.length) events.push(approvalEvent);
+  for (const revision of [...history].reverse()) {
+    if (accepted?.approved_revision === revision.version && approvalEvent) events.push(approvalEvent);
     // What an approval saved is what its review showed: the approval's own line stands for it.
     if (revision.approval) continue;
     const at = revision.created_at;
@@ -147,6 +152,19 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
     const name = personName(t, revision.actor);
     const who = revision.reason ? t("business.history.via_cuadrao", { name }) : name;
     const start = events.length;
+    const part = revision.part_change;
+    if (part) {
+      const line = (key: string, value?: { document: string } | { field: string }) =>
+        events.push({ id: `${revision.version}-part-${events.length}`, at, kind: "supporting", line: t(`business.history.parts.${key}`, value), who });
+      const document = revision.part_other_filename ?? t("business.document_delete.unnamed");
+      if (part.action === "joined" || part.action === "separated") line(part.action, { document });
+      if (part.action === "added") line("added");
+      if (part.action === "filled") events.push({ id: `read-${revision.version}`, at, kind: "read", line: t("business.history.read"), who: t("business.activity_feed.extractor_name") });
+      for (const field of part.filled) line("filled", { field: dossierRowLabel(t, field as BusinessFactField, { document_type: documentType }) });
+      for (const field of part.mismatched) line("mismatched", { field: dossierRowLabel(t, field as BusinessFactField, { document_type: documentType }) });
+      if (part.hand_edits_lost) line("hand_edits_lost");
+      continue;
+    }
     if (revision.duplicate) {
       const { other_counterparty: counterparty, other_filename: filename } = revision.duplicate;
       const other = [counterparty, filename].filter(Boolean).join(", ") || t("business.receipts.duplicate_resolution.documents.other");
@@ -236,18 +254,17 @@ export default function ReceiptHistory({ history, accounts, origin, sources = []
     const explained = revision.reason ? events.slice(start).find((event) => event.line !== null) : undefined;
     if (explained) explained.note = t(`business.history.reason.${revision.reason}`);
   }
-  if (approval?.status === "recorded") {
-    events.push({ id: "approved", at: approval.approved_at, kind: "approved", line: t("business.history.approved", "Approved"), sub: t("business.history.accepted_note"), who: personName(t, approval.actor), approved: true });
+  if (origin && origin.channel !== "note") {
+    const channel = origin.channel === "whatsapp" ? "WhatsApp" : origin.channel === "email" ? t("business.dossier.email", "Email") : t("business.dossier.web");
+    events.push({ id: "arrival", at: origin.received_at, kind: "received", line: t("business.history.arrived", { channel }), sub: origin.filename ?? undefined, who: null });
   }
   const kept = events.filter((event): event is HistoryEvent & { line: string } => event.line !== null);
   if (!kept.length) return null;
-  // Newest first; events of one revision keep their field order.
-  const newestFirst = kept.map((event, index) => ({ event, index })).sort((a, b) => Date.parse(b.event.at) - Date.parse(a.event.at) || a.index - b.index).map(({ event }) => event);
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const dayName = (day: string) => day === localDay(today) ? t("business.history.today") : day === localDay(yesterday) ? t("business.history.yesterday") : formatDay(day, locale);
-  const days: { day: string; events: typeof newestFirst }[] = [];
-  for (const event of newestFirst) {
+  const days: { day: string; events: typeof kept }[] = [];
+  for (const event of kept) {
     const at = new Date(event.at);
     const day = Number.isNaN(at.getTime()) ? "" : localDay(at);
     const last = days[days.length - 1];

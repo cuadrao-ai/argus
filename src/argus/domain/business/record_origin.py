@@ -18,6 +18,7 @@ from argus.domain.business.contracts.dossier import (
     ComparedDocument,
     ComparedFile,
     MessageSource,
+    ReceiptPartDisplayField,
     RecordOrigin,
     WebActionSource,
 )
@@ -235,4 +236,76 @@ def with_source_channels(
         candidates.append(candidate.model_copy(update={"comparison": comparison}))
     return dossier.model_copy(
         update={"sources": sources, "duplicate_candidates": tuple(candidates)}
+    )
+
+
+def _sender_display_value(value: object) -> object:
+    if value is None:
+        return None
+    sender = SentBy.model_validate(value)
+    if sender.kind == "email":
+        return sender.address
+    if sender.kind == "whatsapp":
+        return ("phone", sender.phone_last4)
+    person = sender.person
+    if person is None:
+        return None
+    return person.display_name or person.email or ("person", person.shown_as)
+
+
+def part_display_fields(
+    ordered: Sequence[Mapping[str, object]],
+    fields: tuple[ReceiptPartDisplayField, ...],
+) -> tuple[tuple[ReceiptPartDisplayField, ...], ...]:
+    """Only the first part with a given displayed value contributes it to a row."""
+    seen: dict[ReceiptPartDisplayField, set[object]] = {field: set() for field in fields}
+    result = []
+    for part in ordered:
+        visible = []
+        for name in fields:
+            value = part[name]
+            key = _sender_display_value(value) if name == "sent_by" else value
+            if key not in seen[name]:
+                seen[name].add(key)
+                visible.append(name)
+        result.append(tuple(visible))
+    return tuple(result)
+
+
+def dossier_parts(source_rows: list[dict], origins: Mapping[str, RecordOrigin]):
+    """Files of a single receipt in their actual arrival order, using its normal sender visibility."""
+    from argus.domain.business.bandeja_group import READ_HELD
+    from argus.domain.business.contracts.dossier import ReceiptPart
+    from argus.domain.business.receipts import failure_attention
+
+    rows = [r for r in source_rows if r["own"] and r["kind"] == "attachment" and r["draft"]]
+    if len(rows) > 1 and not any(r["receipt_part"] for r in rows):
+        # An old multi-source draft isn't a manually joined receipt.
+        return ()
+    parts = []
+    for row in rows:
+        draft = row["draft"]
+        origin = origins[str(row["connection_id"])]
+        if failure_attention(draft.get("error_code", "")) in READ_HELD:
+            state = "held"
+        elif draft["status"] == "review_ready":
+            state = "read"
+        elif draft["status"] in {"queued", "preparing"}:
+            state = "reading"
+        elif draft["status"] == "needs_attention":
+            state = "cant_read"
+        elif draft["status"] == "saved":
+            state = "not_read"
+        else:
+            continue
+        parts.append(dict(
+            receipt_id=row["connection_id"], filename=draft["filename"], media_type=draft["media_type"],
+            size_bytes=draft["size_bytes"],
+            channel=origin.channel, sent_by=origin.sent_by, received_at=origin.received_at, read_state=state,
+        ))
+    ordered = sorted(parts, key=lambda p: (p["received_at"], p["receipt_id"]))
+    displayed = part_display_fields(ordered, ("channel", "sent_by", "filename", "size_bytes"))
+    return tuple(
+        ReceiptPart(**part, display_fields=fields)
+        for part, fields in zip(ordered, displayed, strict=True)
     )

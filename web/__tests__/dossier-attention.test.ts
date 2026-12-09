@@ -105,3 +105,54 @@ describe("why a record is not Listos", () => {
     assert.equal(problem.compare, "other-draft");
   });
 });
+
+test("parts that disagree name the exact RNC and Tipo rows without guessing direction", async () => {
+  const { fixtures, problems } = await setup();
+  const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+  const found = problems({
+    ...dossier,
+    document_type: null,
+    listo_gaps: ["review_flag"],
+    review_flags: [
+      { code: "parts_mismatch", field: "rnc", confirm: false },
+      { code: "parts_mismatch", field: "document_type", confirm: false },
+    ],
+  });
+  assert.deepEqual(found.map(item => [item.row, item.text]), [
+    ["rnc", "RNC no coincide entre las partes"],
+    ["document_type", "Tipo no coincide entre las partes"],
+  ]);
+});
+
+test("each server-reported part conflict points at its own field and uses its existing label", async () => {
+  const { fixtures, problems, t } = await setup();
+  const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+  const fields = [
+    ["ecf", "fiscal_number", "business.dossier.field.ecf"],
+    ["amount", "amount", "business.terms.total"],
+    ["net_amount", "net_amount", "business.dossier.row.subtotal"],
+    ["legal_tip", "legal_tip", "business.terms.legal_tip"],
+    ["discount", "discount", "business.terms.discount"],
+  ] as const;
+  const found = problems({
+    ...dossier, listo_gaps: ["review_flag"],
+    review_flags: fields.map(([field]) => ({ code: "parts_mismatch", field, confirm: false })),
+  });
+  assert.deepEqual(found.map(({ row, text }) => [row, text]), fields.map(([, row, label]) =>
+    [row, t("business.dossier.parts.mismatch", { field: t(label) })]));
+  assert.equal(new Set(found.map(item => item.key)).size, fields.length);
+});
+
+
+test("a server-supplied blocker reason names its own row rather than the nearby part conflict", async () => {
+  const { fixtures, problems } = await setup();
+  const dossier = await fixtures.dossier(dossierFixtureIds.fiscal);
+  const standing: BusinessDossier = {
+    ...dossier, listo_gaps: ["blocked", "review_flag"],
+    blockers: [{ code: "unknown_amount", field: "amount" }, { code: "unknown_funding", field: "funding" }],
+    review_flags: [{ code: "parts_mismatch", field: "amount", confirm: false }],
+    reasons: { ...dossier.reasons, blocked: { field: "funding", words: "business.dossier.gap.blocked.title" } },
+  };
+  assert.deepEqual(problems(standing).map(({ row }) => row), ["funding", "amount"]);
+  assert.equal(problems({ ...standing, reasons: { ...standing.reasons, blocked: { field: null, words: "business.dossier.gap.blocked.title" } } })[0].row, null);
+});

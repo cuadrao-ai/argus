@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from functools import partial
 from typing import Callable, Mapping, Sequence, TypeVar
 from uuid import UUID
 
+from argus.domain.business.actions import parts
 from argus.domain.business.actions.listos import linked_standings
 from argus.domain.business.bandeja_group import group_of
 from argus.domain.business.receipt_activity import (
@@ -17,7 +19,7 @@ from argus.domain.business.receipt_activity import (
     inbox_counts,
     project_activity,
 )
-from argus.domain.business.record_origin import UploadIntake
+from argus.domain.business.record_origin import UploadIntake, part_display_fields
 from argus.domain.business.transactions import GrantImportStore, reading, transaction
 
 Also = TypeVar("Also")
@@ -60,13 +62,28 @@ def project(
             )
             from argus.api.business_drafts import overlaid
 
+            originals = {row["id"]: row for row in views}
             views, drafts = overlaid(tx, views, intake)
+            part_origins = _part_origins(originals, drafts)
             states = {str(row["connection_id"]): row for row in rows}
             baseline = tx.rows(
                 "select established_at from public.business_receipt_activity_baseline where singleton=true"
             )[0]["established_at"]
+            standings = linked_standings(tx, drafts)
+            shapes = parts.shapes(tx, list({UUID(key) for key in standings}))
             result = _project(
-                views, states, baseline, drafts, linked_standings(tx, drafts)
+                views,
+                states,
+                baseline,
+                drafts,
+                standings,
+                part_origins=part_origins,
+                joinable={
+                    key for key, standing in standings.items()
+                    if parts.available(
+                        tx, "open", partial(parts.require_joinable, shapes.get(UUID(key), ()), standing)
+                    )
+                },
             )
             if acknowledge_id:
                 chosen = next(view for view in result if view["id"] == acknowledge_id)
@@ -101,7 +118,28 @@ def project(
     return result
 
 
-def _project(views, states, baseline, drafts=None, standings=None):
+def _part_origins(
+    originals: dict[str, dict], drafts: dict[str, list[dict]]
+) -> dict[str, list[dict]]:
+    joined: dict[str, list[dict]] = {}
+    for receipt_id, linked in drafts.items():
+        if len(linked) == 1 and linked[0]["joined"]:
+            joined.setdefault(str(linked[0]["id"]), []).append(originals[receipt_id])
+    projected = {}
+    for key, rows in joined.items():
+        if len(rows) != 2:
+            continue
+        ordered = sorted(rows, key=lambda row: (row["received_at"], row["id"]))
+        displayed = part_display_fields(ordered, ("channel", "sent_by"))
+        projected[key] = [
+            {"channel": row["channel"], "sent_by": row["sent_by"], "display_fields": fields}
+            for row, fields in zip(ordered, displayed, strict=True)
+        ]
+    return projected
+
+
+def _project(views, states, baseline, drafts=None, standings=None, *,
+             part_origins: dict[str, list[dict]] | None = None, joinable: set[str] | None = None):
     output = []
     for view in views:
         row = states.get(view["id"], {})
@@ -135,7 +173,11 @@ def _project(views, states, baseline, drafts=None, standings=None):
         group = group_of(
             row, standing, accepting=bool(only) and only["state"] == "accepting"
         )
-        output.append({**row, "bandeja": bandeja(row), "bandeja_group": group})
+        output.append({
+            **row, "bandeja": bandeja(row), "bandeja_group": group,
+            "join_available": bool(only and joinable and str(only["id"]) in joinable),
+            "part_origins": (part_origins or {}).get(str(only["id"]), ()) if only else (),
+        })
     return output
 
 

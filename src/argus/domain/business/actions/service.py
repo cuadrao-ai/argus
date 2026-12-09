@@ -708,11 +708,15 @@ class BusinessActions:
         actor = context.actor.model_copy(update={"actor_kind": "extractor"})
         original = self.resolve_actor(actor, grant_id=context.grant_id)
         with transaction(self.authority, original, "prepare") as tx:
-            row = self._attachment_row(tx, connection_id)
+            row = self._attachment_row(tx, connection_id, with_part=True)
             draft = DocumentDraft.model_validate(row["draft"])
             self._require_email_read(tx, connection_id)
             if not draft.consent or not draft.source_available:
                 raise ActionError("invalid_input", "document_extraction_consent_required")
+            # Part custody was recorded at add time, possibly before any
+            # read was allowed. Keep that owner in its immutable revision,
+            # not in an explicit preparation target (which is version-pinned).
+            added_part = target is None and row["is_added_part"]
             if row["preparation_binding"] is not None:
                 binding = AttachmentPreparationBinding.model_validate(
                     row["preparation_binding"]
@@ -738,6 +742,7 @@ class BusinessActions:
                 source_sha256=draft.sha256,
                 actor=tx.authorization.provenance,
                 target=target,
+                receipt_part=True if added_part else None,
                 consent=True,
                 captured_at=datetime.now(timezone.utc),
             )
@@ -829,9 +834,16 @@ class BusinessActions:
         return rebound
 
     @staticmethod
-    def _attachment_row(tx: ActionTransaction, connection_id: UUID) -> dict:
+    def _attachment_row(tx: ActionTransaction, connection_id: UUID, *, with_part: bool = False) -> dict:
+        # Resolve the original part owner in the capture read, not once per worker check.
+        part = (
+            ",exists(select 1 from public.business_draft_revisions r"
+            " where r.space_id=c.owner_space_id and r.part_change->>'action'='added'"
+            " and r.part_change->>'other_receipt_id'=c.id::text) as is_added_part"
+            if with_part else ""
+        )
         rows = tx.rows(
-            "select d.*,c.lease_holder,c.lease_until,clock_timestamp() as checked_at from public.financial_source_connections c"
+            f"select d.*,c.lease_holder,c.lease_until,clock_timestamp() as checked_at{part} from public.financial_source_connections c"
             " join public.financial_document_extractions d on d.connection_id=c.id and d.user_id=c.user_id"
             " where c.id=%s and c.user_id=%s and c.owner_space_id=%s"
             " and c.source='statement' and c.status<>'disconnected' for update of c,d",
@@ -1008,23 +1020,20 @@ class BusinessActions:
                 if result.outcome not in {"applied", "replayed"}:
                     raise ActionError("invalid_input", "business_preparation_unsettled")
                 return result
-            if binding.target is not None:
-                mutations.event_at(tx, binding.target)
-            plans.start_receipt(tx, key, command)
-            result = mutations.prepare_attachment(
-                tx, binding.target, batch, draft, binding.actor
-            )
-            # The read is saved; a repeat of another receipt is marked on this
-            # draft's event before the command settles.
+            from argus.domain.business.actions import part_upload
             from argus.domain.business.actions.duplicate_resolution import (
                 attachment_signature,
             )
 
-            flag_receipt_duplicates(
-                tx.imports,
-                str(result.draft_id),
-                lambda event_id: attachment_signature(tx, event_id),
-            )
+            plans.start_receipt(tx, key, command)
+            if binding.receipt_part:
+                result = part_upload.finish(tx, binding)
+            else:
+                result = mutations.prepare_attachment(tx,binding.target,batch,draft,binding.actor)
+            if result.draft_id is not None:
+                flag_receipt_duplicates(
+                    tx.imports,str(result.draft_id),lambda event_id: attachment_signature(tx,event_id),
+                )
             live = authorize(tx.connection, context.actor, binding.actor.grant_id)
             live.require("prepare")
             final_tx = ActionTransaction(tx.connection, live, tx.imports)

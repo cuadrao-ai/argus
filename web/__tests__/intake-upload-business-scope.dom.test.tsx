@@ -20,6 +20,7 @@ let page: Awaited<ReturnType<typeof mountIntakeWorkspace>> | null = null;
 afterEach(async () => {
   await page?.unmount();
   page = null;
+  (await import("@/components/business-app/foundation/toasts")).clearToasts();
   (await import("@/components/layout/overlayStack")).resetOverlayStack();
   document.body.innerHTML = "";
 });
@@ -90,4 +91,68 @@ test("the same file picked in two Businesses uploads to each; one Business's cop
   await page.pickFile("recibo.png", 1_700_000_000_000);
   assert.deepEqual(page.uploads.map((upload) => upload.grant), [A, B], "B's copy is uploaded to B");
   assert.deepEqual(page.uploadRows(), ["saved"]);
+});
+
+for (const refused of [false, true]) test(`the part-only upload ${refused ? "shows the page limit" : "saves with no Undo"}`, async () => {
+  const sent: string[] = [];
+  page = await mountIntakeWorkspace([ownSpace, clientSpace], [], async (draft, file) => {
+    sent.push(draft, file.name);
+    if (refused) throw Object.assign(new Error("Too many pages"), { status: 422, code: "document_page_limit" });
+    return { draft_id: draft, receipt_id: "part", version: 2 };
+  });
+  await page.openPart();
+  assert.equal(page.dialog()?.querySelector("h2")?.textContent, "Agregar otra parte");
+  assert.equal(page.dialog()?.querySelector('[data-part-upload="true"]')?.className.includes("h-full"), true);
+  assert.equal(page.dialog()?.querySelector('[data-testid="intake-options"], [data-testid="intake-document-type"]') === null, true);
+  assert.equal(page.dialog()?.querySelector<HTMLInputElement>('input[type=file]')?.multiple, false);
+  await page.pickFile("segunda.png");
+  assert.deepEqual(sent, ["draft-parts", "segunda.png"]);
+  assert.equal(page.uploads.length, 0, "no separate Bandeja upload");
+  if (refused) assert.equal(page.dialog()?.querySelector('[role="alert"]')?.textContent, "El documento tiene demasiadas páginas");
+  else {
+    assert.equal(page.dialog() === null, true);
+    assert.equal(document.querySelector('[data-testid="part-test-toast"]')?.textContent, "Parte agregada.");
+  }
+});
+
+test("the part panel uses the server's narrow chooser and existing unsupported-file words", async () => {
+  page = await mountIntakeWorkspace([ownSpace, clientSpace], [], async () => {
+    throw Object.assign(new Error("Unsupported media type"), { status: 415, code: "unsupported_media_type" });
+  });
+  await page.openPart();
+  const file = () => page?.dialog()?.querySelector<HTMLInputElement>('input[type="file"]:not([capture])');
+  assert.equal(file()?.accept, "application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png");
+  assert.ok(page.dialog()?.textContent?.includes("PDF, JPG, PNG · hasta 10 MB cada uno") === true);
+  await page.pickFile("parte.png");
+  assert.ok(page.dialog()?.textContent?.includes("Este archivo no es compatible. Prueba con PDF, JPG, PNG.") === true);
+  await page.closeAgregar();
+  await page.openAgregar();
+  assert.ok(file()?.accept.includes("text/plain") === true, "regular upload still offers the fixture's extra MIME type");
+});
+
+
+test("a saved part refreshes the already open dossier once and shows both originals", async () => {
+  const { createDossierFixtures, dossierFixtureIds } = await import("@/components/business-app/dossier-fixtures");
+  const original = await createDossierFixtures([{ id: "caja", nickname: "Caja", type: "cash", currency: "DOP" }]).dossier(dossierFixtureIds.ready);
+  const parts = ["first", "second"].map(receipt_id => ({
+    receipt_id, filename: `${receipt_id}.png`, size_bytes: 1024,
+    display_fields: receipt_id === "first" ? ["channel", "sent_by", "filename", "size_bytes"] as const : ["filename"] as const,
+    channel: "web" as const, sent_by: null, read_state: "read" as const, media_type: "image/png", received_at: "2026-12-09T10:00:00Z",
+  }));
+  let version = 1;
+  const reads: number[] = [];
+  page = await mountIntakeWorkspace([ownSpace, clientSpace], [], async (draft_id) => {
+    version = 2;
+    return { draft_id, receipt_id: "second", version };
+  }, async draft_id => {
+    reads.push(version);
+    return { ...original, draft_id, version, parts: parts.slice(0, version) };
+  });
+  assert.deepEqual(reads, [1]);
+  assert.equal(document.querySelectorAll('[data-testid="dossier-document-parts"]').length, 0);
+  await page.openPart();
+  await page.pickFile("segunda.png");
+  assert.deepEqual(reads, [1, 2]);
+  assert.deepEqual([...document.querySelectorAll('[data-testid="dossier-document-parts"] > div > p')].map(node => node.textContent),
+    ["Parte 1 · Carga web", "Parte 2 · Carga web"]);
 });

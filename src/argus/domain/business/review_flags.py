@@ -8,6 +8,7 @@ still refuses the ``confirm`` ones.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -17,7 +18,7 @@ from argus.domain.business.contracts.dgii import (
     DgiiDeclaration,
 )
 from argus.domain.business.contracts.dossier import AmountsCheck, ReviewFlag
-from argus.domain.business.contracts.facts import BusinessFacts, Known
+from argus.domain.business.contracts.facts import BusinessFacts, Known, PartsField
 from argus.domain.business.dgii_606_rules import itbis_limit
 from argus.domain.business.fiscal_identity import identity_digits, normalized_ncf
 from argus.domain.business.purchase_review import (
@@ -43,17 +44,37 @@ def itbis_too_high(total: Decimal, itbis: Decimal, on: date | None = None) -> bo
     return itbis > itbis_limit(Decimal(base.amount), on)
 
 
+def mismatch_fields(flags: tuple[ReviewFlag, ...] | list[ReviewFlag]) -> set[str]:
+    """Fields whose review line is already owned by a parts mismatch."""
+    fields = {flag.field for flag in flags if flag.code == "parts_mismatch"}
+    if "ecf" in fields:
+        fields.add("ncf")  # Both numbers use the same fiscal-number control.
+    if "document_type" in fields:
+        fields.add("kind")  # A direction conflict blanks its corresponding money kind.
+    return fields
+
+
+def direction_mismatch_hides_blocked(
+    covered: Collection[str], *, has_other_blocker: bool,
+) -> bool:
+    """The mismatch names the direction gap, but never hides a separate blocker."""
+    return "document_type" in covered and not has_other_blocker
+
+
 def review_flags(
     facts: BusinessFacts, registry: RncRegistry | None = None,
-    *, declaration: DgiiDeclaration | None = None,
+    *, declaration: DgiiDeclaration | None = None, parts: tuple[PartsField, ...] = (),
 ) -> tuple[ReviewFlag, ...]:
     """A number the DGII register lists is never a check-digit flag, the same
     rule the 606 export applies."""
 
+    flags = [
+        ReviewFlag(code="parts_mismatch", field=field, confirm=field == "document_type")
+        for field in parts
+    ]
     fiscal = facts.fiscal
     if fiscal is None:
-        return ()
-    flags = []
+        return tuple(flags)
     digits = identity_digits(_known(fiscal.rnc))
     verdict = fiscal_identity.taxpayer_id_validity(digits, registry or UnknownRncRegistry())
     if verdict == "check_digit":
@@ -71,7 +92,8 @@ def review_flags(
     amounts = _amounts_result(facts, declaration)
     if isinstance(amounts, ReviewFlag):
         flags.append(amounts)
-    return tuple(flags)
+    covered = mismatch_fields(flags)
+    return tuple(flag for flag in flags if flag.code == "parts_mismatch" or flag.field not in covered)
 
 
 def amounts_check(

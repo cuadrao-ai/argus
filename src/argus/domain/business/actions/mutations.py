@@ -62,6 +62,7 @@ from argus.domain.business.contracts.facts import (
     Unknown,
     read_fills,
 )
+from argus.domain.business.contracts.parts import PartChange
 from argus.domain.business.document_type import (
     TYPE_OF_KIND,
     DocumentType,
@@ -167,6 +168,8 @@ def save_revision(
     reason: RevisionReason | None = None,
     accepted_accounts: FinancialAccountService | None = None,
     unchanged_version: int | None = None,
+    part_mismatches: tuple[str, ...] | None = None,
+    part_change: PartChange | None = None,
 ) -> Applied:
     if before is None and isinstance(after.legal_tip, Unknown) and after.legal_tip.origin is None:
         after = after.model_copy(update={"legal_tip": Unknown(origin="matched", source_ids=source_ids)})
@@ -191,7 +194,7 @@ def save_revision(
         dgii_qr = DgiiQr.model_validate(kept_qr) if kept_qr else None
     if bill_mark is None:
         bill_mark = previous.get("bill_mark")
-    if document_type is None:
+    if document_type is None and part_mismatches is None:
         document_type = previous.get("document_type", "recibo")
         document_type_detected = previous.get("document_type_detected", False)
     if document_type == "venta":
@@ -231,6 +234,15 @@ def save_revision(
         fiscal_overrides=fiscal_overrides,
         document_type=document_type,
         document_type_detected=document_type_detected,
+        part_mismatches=(
+            part_mismatches if part_mismatches is not None else tuple(
+                field for field in previous.get("part_mismatches", ())
+                if (
+                    document_type is None if field == "document_type"
+                    else (getattr(after, field, None) or getattr(after.fiscal, field, None)).value is None
+                )
+            )
+        ),
         due_on=after_due_on,
     ).model_dump(mode="json")
     # Normalize older omitted defaults; repeated human answers write no revision.
@@ -263,8 +275,8 @@ def save_revision(
     tx.rows(
         "insert into public.business_draft_revisions"
         " (space_id,draft_id,version,actor,before_facts,after_facts,source_ids,turn_key,"
-        "before_dgii,after_dgii,before_due_on,after_due_on,reason,before_document_type,after_document_type)"
-        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "before_dgii,after_dgii,before_due_on,after_due_on,reason,before_document_type,after_document_type,part_change)"
+        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             tx.context.actor.space_id,
             event.id,
@@ -283,6 +295,7 @@ def save_revision(
             reason,
             previous.get("document_type", "recibo") if before is not None else None,
             document_type,
+            Jsonb(part_change.model_dump(mode="json")) if part_change else None,
         ),
     )
     return Applied(outcome="applied", draft_id=event.id, version=event.version, activity_id=activity_id)
@@ -394,7 +407,8 @@ def revise(
             value = getattr(patch, question["field"])
             if value is not None and value.state in {"known", "owner_does_not_know"}:
                 answer_question(tx, event.id, question["id"], patch, source_ids[-1])
-    current_form = direction(current_type).form
+    fiscal_direction = direction(current_type)
+    current_form = fiscal_direction.form if fiscal_direction else None
     reviewed = fiscal_review.declaration if fiscal_review else None
     if reviewed is not None and reviewed.form != current_form:
         raise ActionError("invalid_input", "fiscal_direction_unsupported")
@@ -484,14 +498,14 @@ def revise(
 
 
 def _stored_declaration(
-    event: ImportEvent, retyped: bool, form: str
+    event: ImportEvent, retyped: bool, form: str | None
 ) -> DgiiDeclaration | None:
     """The draft's saved declaration on the type's own ``form``. One filled
     under another type is gone, and one saved for the other form is no
     declaration of this record: a write starts its own form's afresh."""
 
     raw = (event.resolution.get("business") or {}).get("dgii")
-    if retyped or not raw or raw.get("form") != form:
+    if retyped or form is None or not raw or raw.get("form") != form:
         return None
     return TypeAdapter(DgiiDeclaration).validate_python(raw)
 
@@ -633,7 +647,60 @@ def prepare_attachment(
     draft: DocumentDraft,
     actor: ActorProvenance,
 ) -> Applied:
+    source_id = receipt_source(tx, draft)
+    now = datetime.now(timezone.utc)
+    if target is None:
+        event, before = new_candidate(tx.context.owner_id, now), None
+    else:
+        event = event_at(tx, target)
+        before = facts_of(event)
+        event = replace(event, version=event.version + 1, updated_at=now)
+    # Only a new read clears its old stamp; human revisions keep it.
+    event = replace(
+        event,
+        resolution={key: value for key, value in event.resolution.items() if key != "read_group"},
+    )
+    read = project_read(tx, event, before, source_id, batch, draft)
+    return save_revision(
+        tx, event, before, read.facts, (source_id,), actor, None, read.purchases,
+        read.total, read.checks, batch.dgii_qr, read.bill_mark,
+        document_type=read.document_type, document_type_detected=read.detected,
+    )
+
+
+@dataclass(frozen=True)
+class AttachmentProjection:
+    facts: BusinessFacts
+    document_type: DocumentType | None
+    detected: bool
+    purchases: tuple[ReadPurchase, ...]
+    total: str | None
+    checks: EcfVerification | None
+    bill_mark: str | None
+
+
+def receipt_source(tx: ActionTransaction, draft: DocumentDraft) -> UUID:
     from argus.domain.business.contracts.dossier import AttachmentSource
+
+    return sources.record_source(
+        tx,
+        f"attachment:{draft.connection_id}",
+        AttachmentSource(
+            id=uuid4(),
+            channel="web",
+            received_at=draft.created_at,
+            connection_id=draft.connection_id,
+            filename=draft.filename,
+            media_type=draft.media_type,
+        ),
+    )
+
+
+def project_read(
+    tx: ActionTransaction, event: ImportEvent, before: BusinessFacts | None, source_id: UUID,
+    batch: ExtractionBatch, draft: DocumentDraft,
+) -> AttachmentProjection:
+    """The original reading, by the same projection a newly captured file uses."""
     from argus.domain.ingestion.documents.extractor import (
         fiscal_facts_from_receipt,
         kept_from_qr,
@@ -668,36 +735,12 @@ def prepare_attachment(
     )
     read_total = batch.receipt.total if ambiguous and batch.receipt is not None else None
     candidate = read.candidate
-    source_id = sources.record_source(
-        tx,
-        f"attachment:{draft.connection_id}",
-        AttachmentSource(
-            id=uuid4(),
-            channel="web",
-            received_at=draft.created_at,
-            connection_id=draft.connection_id,
-            filename=draft.filename,
-            media_type=draft.media_type,
-        ),
-    )
-    now = datetime.now(timezone.utc)
-    if target is None:
-        event, before = new_candidate(tx.context.owner_id, now), None
-    else:
-        event = event_at(tx, target)
-        before = facts_of(event)
-        event = replace(event, version=event.version + 1, updated_at=now)
     values = {
         "amount": _read_amount(candidate.amount),
         "currency": candidate.currency,
         "occurred_on": candidate.occurred_on,
         "kind": _kind(candidate.kind_hint),
     }
-    # Only a new read clears its old stamp; human revisions keep it.
-    event = replace(
-        event,
-        resolution={key: value for key, value in event.resolution.items() if key != "read_group"},
-    )
     if candidate.amount is not None and values["amount"] is None:
         logger.info(
             "business_post_read_rule draft_id={} rule=read_amount_unknown", event.id
@@ -790,28 +833,13 @@ def prepare_attachment(
             logger.info("business_venta_issuer_rnc_cleared detected={}", detected)
     after = kind_follows_type(after, document_type, (source_id,), typed_origin)
     require_type_kind(document_type, after)
-    return save_revision(
-        tx,
-        event,
-        before,
-        after,
-        (source_id,),
-        actor,
-        None,
-        read_purchases,
-        read_total,
+    return AttachmentProjection(
+        after, document_type, detected, read_purchases, read_total,
         record_qr_checks(
-            batch.ecf_checks,
-            batch.dgii_qr,
-            after,
-            read_total,
-            amount_is_total=amount_is_total,
-            rnc_side=other.side,
+            batch.ecf_checks, batch.dgii_qr, after, read_total,
+            amount_is_total=amount_is_total, rnc_side=other.side,
         ),
-        batch.dgii_qr,
         _due_notice_mark(batch, bill=read.bill, booked_from_bill=read.booked_from_bill),
-        document_type=document_type,
-        document_type_detected=detected,
     )
 
 
@@ -912,20 +940,37 @@ def _retyped_parties(
     document_type: DocumentType,
 ) -> BusinessFacts:
     """A type change names the record's other party again by the read's rule,
-    from the draft's newest stored read: a Venta's client, a receipt's issuer.
+    from its original readings: a Venta's client, a receipt's issuer.
     A name or RNC a person gave stays, and so do the parties of a draft no
     read reaches."""
 
+    from argus.domain.business.receipt_parts import PartRead, fill_parts
+
+    reads = dossier.own_reads(tx, event.id, with_receipt=False)
+    if not reads:
+        return facts
+    tax_id = business_tax_id(tx)
+    readings = tuple(
+        PartRead(_party_read(source_id, ExtractionBatch.model_validate(batch), document_type, tax_id), document_type)
+        for source_id, batch in reads
+    )
+    read = fill_parts(readings).facts.model_dump(mode="json")
+    data = facts.model_dump(mode="json")
+    if data["counterparty"].get("origin") in _READ_ORIGINS:
+        data["counterparty"] = read["counterparty"]
+    fiscal = data["fiscal"]
+    if fiscal is not None and fiscal["rnc"].get("origin") in _READ_ORIGINS:
+        fiscal["rnc"] = read["fiscal"]["rnc"]
+    return BusinessFacts.model_validate(data)
+
+
+def _party_read(source_id: UUID, batch: ExtractionBatch, document_type: DocumentType, tax_id: str | None) -> BusinessFacts:
     from argus.domain.ingestion.documents.extractor import fiscal_facts_from_receipt
 
-    stored = dossier.newest_read(tx, event.id, with_receipt=False)
-    if stored is None:
-        return facts
-    source_id, batch = stored[0], ExtractionBatch.model_validate(stored[1])
     receipt, qr = batch.receipt, batch.dgii_qr
     issuer, buyer = _parties(batch)
     other = counterparty(
-        document_type, issuer=issuer, buyer=buyer, business_tax_id=business_tax_id(tx)
+        document_type, issuer=issuer, buyer=buyer, business_tax_id=tax_id
     )
     read = BusinessFacts().model_dump(mode="json")
     read["counterparty"] = {
@@ -939,19 +984,7 @@ def _retyped_parties(
         _side_read(receipt, other.side), source_id=source_id
     ).model_dump(mode="json")
     read = fill_from_qr(read, qr, source_id, fill_amount=False, rnc_side=other.side)
-    data = facts.model_dump(mode="json")
-    if data["counterparty"].get("origin") in _READ_ORIGINS:
-        data["counterparty"] = read["counterparty"]
-    fiscal = data["fiscal"]
-    if fiscal is not None and fiscal["rnc"].get("origin") in _READ_ORIGINS:
-        fiscal["rnc"] = read["fiscal"]["rnc"]
-    logger.info(
-        "business_retype_counterparty draft_id={} type={} side={}",
-        event.id,
-        document_type,
-        other.side,
-    )
-    return BusinessFacts.model_validate(data)
+    return BusinessFacts.model_validate(read)
 
 
 def business_tax_id(tx: ActionTransaction) -> str | None:

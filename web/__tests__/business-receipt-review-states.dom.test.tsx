@@ -133,6 +133,7 @@ test("a server-blocked action keeps the reason beside the pill and opens its fie
   // The server's rule says a blocked draft is not Listos.
   dossier.bandeja_group = { group: "attention", reason: "blocked", label: "needs_attention" };
   dossier.listo_gaps = ["blocked"];
+  dossier.reasons = { ...dossier.reasons, blocked: { field: "funding", words: "business.dossier.gap.blocked.title" } };
   serveDossier(dossier, () => Response.json(dossier));
   const { default: Review } = await import("@/components/business-app/ReceiptDossierReview");
   const page = await render(() => <Review draftId={dossier.draft_id} />);

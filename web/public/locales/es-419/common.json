@@ -1134,6 +1134,7 @@
     "activity_feed": {
       "actions": {
         "accept_invite": "aceptó una invitación",
+        "add_part": "agregó una parte a un documento",
         "append_supporting_file": "adjuntó un archivo de soporte",
         "approve_expense": "aceptó un gasto",
         "approve_income": "aceptó un ingreso",
@@ -1154,6 +1155,7 @@
         "invite_access": "envió una invitación",
         "invoice_draft_created": "creó un borrador de factura",
         "invoice_revision_saved": "guardó cambios en una factura",
+        "join_parts": "unió dos partes en un documento",
         "mark_personal": "marcó un gasto como personal",
         "other": "hizo un cambio",
         "owner_grant": "dio acceso de dueño",
@@ -1172,6 +1174,7 @@
         "review_draft": "revisó un registro",
         "revoke_grant": "quitó un acceso",
         "revoke_invite": "canceló una invitación",
+        "separate_parts": "separó las partes de un documento",
         "set_business_legal_name": "confirmó la razón social del negocio",
         "set_business_rnc": "actualizó el RNC del negocio",
         "settle_remainder": "saldó el resto de un registro"
@@ -1752,6 +1755,7 @@
         "save_error": "No pudimos guardar la nota. Inténtalo de nuevo.",
         "title": "Nota"
       },
+      "parts": {"failed": "No pudimos leer la parte nueva · Nada cambió.", "label": "Parte {{n}} · {{channel}}", "mismatch": "{{field}} no coincide entre las partes", "separate": "Separar", "separate_title": "¿Separar las partes?", "separate_warning": "Se perderán los cambios hechos a mano."},
       "problems": {
         "count_one": "{{count}} por resolver",
         "count_other": "{{count}} por resolver",
@@ -2191,6 +2195,7 @@
       "fiscal_saved": "Datos del {{form}} guardados",
       "more_changes_one": "Ver {{count}} cambio más",
       "more_changes_other": "Ver {{count}} cambios más",
+      "parts": {"added": "Parte agregada", "filled": "Se completó {{field}} con la otra parte", "hand_edits_lost": "Se perdieron los cambios hechos a mano", "joined": "Unido con {{document}}", "mismatched": "{{field}} no coincidía entre las partes", "separated": "Separado de {{document}}"},
       "read": "Leído",
       "reason": { "business_rnc_set": "Lo emitió tu negocio" },
       "rnc_verified": "RNC verificado",
@@ -2471,6 +2476,8 @@
       "not_found": "No encontramos este correo."
     },
     "intake": {
+      "add_part": "Agregar otra parte",
+      "part_added": "Parte agregada.",
       "replayed": "Ya estaba guardado.",
       "choose_another": "Elegir otro archivo",
       "heic": "Esta es una foto HEIC de iPhone. Súbela desde el navegador de tu iPhone, que la convierte, o expórtala como JPG primero.",
@@ -3244,6 +3251,7 @@
       "forward_options": "Recibir por correo",
       "intake_exception": "Correo recibido",
       "intake_pending": "Recepción en proceso",
+      "join": "Unir",
       "list_label": "Contenido recibido",
       "loading": "Cargando contenido",
       "next_action": "Siguiente acción",
@@ -3251,6 +3259,7 @@
       "open_file": "Abrir original: {{name}}",
       "page_size": "Elementos por página",
       "pagination": "Páginas de Bandeja",
+      "parts_count": "Documento con {{count}} partes",
       "placeholder": {
         "approve_all": "Aceptar todos",
         "approve_confirm_help_one": "Pasa a Registros como gasto aceptado.",

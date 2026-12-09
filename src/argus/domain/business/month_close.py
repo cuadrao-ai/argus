@@ -834,17 +834,24 @@ def project_documents(
         if settlement is None:
             continue
         activity_id = str(activity["activity_id"])
+        saved_resolution = latest.get(activity_id, {}).get("resolution")
         parts = read_fiscal(
-            latest.get(activity_id, {}).get("resolution"),
+            saved_resolution,
             activity["currency"],
             total_minor=int(activity["amount_minor"]),
         )
-        document_type = parts.document_type or money_document_type(activity["kind"])
+        document_type = (
+            parts.document_type if saved_resolution and "business" in saved_resolution
+            else money_document_type(activity["kind"])
+        )
+        side = direction(document_type)
+        if side is None:
+            continue
         documents.append(
             MonthDocument(
                 activity_id=activity_id,
                 space_id=space_id,
-                role="invoice" if direction(document_type) is SALE else "receipt",
+                role="invoice" if side is SALE else "receipt",
                 currency=str(activity["currency"]),
                 total_minor=int(activity["amount_minor"]),
                 itbis_minor=parts.itbis_minor,

@@ -1,3 +1,4 @@
+import partMedia from "@cuadrao/shared/receipt-part-media-types.json";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { BusinessDataSource } from "@/components/business-app/business-data";
 import type { BusinessCountry, GrantedSpace } from "@/lib/business-api";
@@ -168,6 +169,7 @@ export function withLocalBusinessPreview(
       receipt_limits: {
         max_bytes: 10 * 1024 * 1024,
         media_types: ["application/pdf", "image/jpeg", "image/png"],
+        part_media_types: partMedia,
       },
     }),
     overview: async (from, to) => ({

@@ -383,6 +383,8 @@ class AttachmentPreparationBinding(Contract):
     source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     actor: ActorProvenance
     target: ExistingDraft | None
+    # Reads of an added part use its custody revision, not an explicit target.
+    receipt_part: Literal[True] | None = None
     consent: Literal[True]
     captured_at: AwareDatetime
 
@@ -393,6 +395,8 @@ class AttachmentPreparationBinding(Contract):
         payload = handler(self)
         if self.target is None:
             payload["target"] = None
+        if self.receipt_part is None:
+            payload.pop("receipt_part", None)
         return payload
 
     @field_validator("target", mode="before")
@@ -415,6 +419,8 @@ class AttachmentPreparationBinding(Contract):
     def original_preparer(self) -> AttachmentPreparationBinding:
         if self.actor.actor_kind != "extractor":
             raise ValueError("attachment preparation requires extractor provenance")
+        if self.receipt_part and self.target is not None:
+            raise ValueError("part preparation cannot have an explicit target")
         return self
 
 

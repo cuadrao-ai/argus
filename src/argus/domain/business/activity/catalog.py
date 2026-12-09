@@ -92,6 +92,9 @@ CATALOG: Mapping[str, ActionSpec] = MappingProxyType(
         # Historical receipts remain readable after the command was retired.
         "reopen_draft": ActionSpec("records", "approvals", object=_DRAFT),
         "capture_note": ActionSpec("records", "edits", object=_DRAFT),
+        "add_part": ActionSpec("documents", "files", object=_DRAFT),
+        "join_parts": ActionSpec("documents", "files", object=_DRAFT),
+        "separate_parts": ActionSpec("documents", "files", object=_DRAFT),
         "prepare_attachment": ActionSpec("documents", "reading", object=_DRAFT),
         "rebind_attachment": ActionSpec("documents", "files", object=_DRAFT),
         "settle_remainder": ActionSpec("records", "edits", object=_DRAFT),

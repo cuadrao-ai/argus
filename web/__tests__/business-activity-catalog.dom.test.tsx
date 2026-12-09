@@ -94,6 +94,12 @@ test("every feed action uses the supplied area and managers-only mark", async ()
     assert.ok(row.textContent.includes(words.areas[item.area]), item.action);
     assert.equal(!!row.querySelector(`[aria-label="${copy.managers_only}"]`), item.restricted, item.action);
   });
+  for (const [action, expected] of Object.entries({
+    add_part: "agregó una parte a un documento", join_parts: "unió dos partes en un documento", separate_parts: "separó las partes de un documento",
+  })) {
+    const index = items.findIndex(item => item.action === action);
+    assert.ok(index >= 0 && rows[index].textContent.includes(expected), action);
+  }
   assert.ok(rows.at(-1)?.textContent.includes(copy.actions.other));
 });
 

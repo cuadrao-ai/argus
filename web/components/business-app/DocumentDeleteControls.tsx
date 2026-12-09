@@ -2,7 +2,7 @@
 
 import { useReceiptSource } from "./useReceiptSource";
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileText, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -22,7 +22,8 @@ import { secondaryButtonClass, quietButtonClass } from "./business-ui";
 import { CONFIRM_ACTION, FOCUS_RING } from "./foundation/presentation";
 import { showToast } from "./foundation/toasts";
 import { Unknown } from "./transacciones/transacciones-parts";
-import { MenuItem } from "./ReceiptReviewFooter";
+import { MenuItem, useCloseMoreMenu } from "./ReceiptReviewFooter";
+import { loadReceiptPdf } from "./receipt-pdf-renderer";
 
 export type DeleteDocumentTarget = {
   id: string;
@@ -34,6 +35,7 @@ export type DeleteDocumentTarget = {
   amount: string | null;
   currency: string | null;
   filename: string | null;
+  partCount?: number;
   /** The server's Bandeja label in words; null when the server gave the document none. */
   state: string | null;
   accepted?: boolean;
@@ -41,7 +43,7 @@ export type DeleteDocumentTarget = {
 };
 
 export function receiptDeleteTarget(receipt: ReceiptSummary, state: string | null, unnamed: string): DeleteDocumentTarget {
-  return { id: receipt.id, name: receipt.title ?? unnamed, merchant: receipt.merchant, family: documentFamily(receipt.document_type), date: receipt.occurred_on, amount: receipt.amount, currency: receipt.currency, filename: receipt.filename, state, accepted: receipt.bandeja_group?.label === "accepted", receipt };
+  return { id: receipt.id, name: receipt.title ?? unnamed, merchant: receipt.merchant, family: documentFamily(receipt.document_type), date: receipt.occurred_on, amount: receipt.amount, currency: receipt.currency, filename: receipt.filename, partCount: receipt.part_count, state, accepted: receipt.bandeja_group?.label === "accepted", receipt };
 }
 
 export function documentPurgeDistance(purgeAt: string | null | undefined) {
@@ -51,27 +53,47 @@ export function documentPurgeDistance(purgeAt: string | null | undefined) {
   return dueDistance(todayIso(deadline), todayIso());
 }
 
-function DocumentThumbnail({ receipt }: { receipt?: Pick<ReceiptSummary, "id" | "preview_media_type"> }) {
-  const { current } = useReceiptSource(receipt?.preview_media_type?.startsWith("image/") ? receipt : undefined);
-  const image = current.kind === "ready" ? current.url : null;
+function ThumbnailPdf({ blob }: { blob: Blob }) {
+  const surface = useRef<HTMLCanvasElement>(null);
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    const target = surface.current;
+    if (!target) return;
+    const control = new AbortController();
+    void loadReceiptPdf(blob, control.signal).then(async pdf => {
+      try {
+        await pdf.drawPage(1, target, 1, control.signal);
+        if (!control.signal.aborted) setDrawn(true);
+      } finally { await pdf.destroy(); }
+    }).catch(() => undefined);
+    return () => control.abort();
+  }, [blob]);
+  return <>{!drawn ? <FileText size={24} aria-hidden="true" /> : null}<canvas ref={surface} hidden={!drawn} aria-hidden="true" className="h-full w-full object-contain" /></>;
+}
+
+export function DocumentThumbnail({ receipt, pdf = false }: { receipt?: Pick<ReceiptSummary, "id" | "preview_media_type">; pdf?: boolean }) {
+  const usePdf = pdf && receipt?.preview_media_type === "application/pdf";
+  const { current } = useReceiptSource(usePdf || receipt?.preview_media_type?.startsWith("image/") ? receipt : undefined);
   return <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-item border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-white/5">
-    {image ? <Image unoptimized src={image} alt="" width={64} height={80} className="h-full w-full object-contain" /> : <FileText size={24} aria-hidden="true" />}
+    {current.kind === "ready" ? usePdf ? <ThumbnailPdf key={current.sourceId} blob={current.blob} />
+      : <Image unoptimized src={current.url} alt="" width={64} height={80} className="h-full w-full object-contain" /> : <FileText size={24} aria-hidden="true" />}
   </div>;
 }
 
-function DeleteFacts({ target, withState = true }: { target: DeleteDocumentTarget; withState?: boolean }) {
+export function DeleteFacts({ target, withState = true, withThumbnail = true }: { target: DeleteDocumentTarget; withState?: boolean; withThumbnail?: boolean }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? resolveLanguage({});
   const empty = t("business.dossier.row.no_data");
+  const joined = (target.partCount ?? 0) > 1;
   const facts = {
     counterparty: target.merchant || empty,
     date: target.date ? formatDay(target.date, locale) : empty,
     total: formatMoney(target.amount, target.currency, locale) || <Unknown />,
-    file: target.filename || empty,
+    file: joined ? t("business.intake.files_count", { count: target.partCount }) : target.filename || empty,
     ...(withState && target.state ? { state: target.state } : {}),
   };
   return <div className="mt-4 flex items-start gap-3" role="group" aria-label={target.name} data-testid="document-delete-facts">
-    <DocumentThumbnail receipt={target.receipt} />
+    {withThumbnail ? <DocumentThumbnail receipt={target.receipt} pdf={joined} /> : null}
     <dl className="min-w-0 flex-1 space-y-2 text-[14px]">
       {Object.entries(facts).map(([key, value]) => <div key={key} className="flex flex-wrap justify-between gap-x-3"><dt className="text-[#56635e] dark:text-white/70">{key === "counterparty" ? counterpartyTerm(t, target.family) : t(`business.document_delete.fields.${key}`)}</dt><dd className={`min-w-0 break-words text-right ${key === "total" ? "cuadrao-amount tabular-nums" : ""}`}>{value}</dd></div>)}
     </dl>
@@ -147,7 +169,8 @@ export function useDocumentDelete(target: DeleteDocumentTarget | null, { initial
 
 export function DeleteDocumentMenuItem({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
   const { t } = useTranslation();
-  return <MenuItem icon={Trash2} label={t("business.document_delete.menu")} onSelect={onClick} disabled={disabled} danger testId="delete-document-menu" />;
+  const closeMenu = useCloseMoreMenu();
+  return <MenuItem icon={Trash2} label={t("business.document_delete.menu")} onSelect={() => { closeMenu(); onClick(); }} disabled={disabled} danger testId="delete-document-menu" />;
 }
 
 /** The server's answer when the document was already purged: the row leaves on the next read. */

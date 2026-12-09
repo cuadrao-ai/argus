@@ -29,6 +29,7 @@ from argus.domain.business.people import named, named_deletion, people
 from argus.domain.business.record_origin import draft_arrivals
 from argus.domain.business.sent_by import member_sender
 from argus.domain.business.transactions import ActionTransaction, reading, transaction
+from argus.domain.ingestion.reconcile.store_postgres import listed_event
 
 if TYPE_CHECKING:
     from argus.domain.business.actions.service import BusinessActions
@@ -146,7 +147,7 @@ _NOTES = (
     " join public.business_sources s on s.id=v.source_ids[1] and s.space_id=v.space_id"
     " join public.business_draft_sources l on l.draft_id=e.id"
     " and l.source_id=s.id and l.space_id=s.space_id"
-    " where r.space_id=%s and e.user_id=%s and r.command->>'action'='capture_note'"
+    f" where {listed_event('e')} and r.space_id=%s and e.user_id=%s and r.command->>'action'='capture_note'"
     " and r.outcome->>'outcome' in ('applied','replayed')"
     " and cardinality(v.source_ids)=1 and s.kind='message' and s.channel='web'"
 )

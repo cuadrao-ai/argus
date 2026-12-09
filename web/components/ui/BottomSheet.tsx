@@ -96,8 +96,8 @@ type BottomSheetProps = {
   titleIcon?: ReactNode;
   /** Accessible name for the close control. */
   closeLabel: string;
-  /** Accessible name for the back arrow shown when another sheet waits beneath. */
-  backLabel?: string;
+  /** Accessible name for the stacked back arrow; null keeps the close control. */
+  backLabel?: string | null;
   dismissible?: boolean;
   snaps?: SheetSnaps;
   /** How tall a `fit` sheet may grow before its body scrolls: 70% of the screen unless it names a snap. */
@@ -152,6 +152,7 @@ export function BottomSheetSurface({
   const [snap, setSnap] = useState<SheetSnap | "fit">(firstSnap);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const { drawn, hasBelow } = useSheetStack(overlayId, isOpen);
+  const useBackControl = hasBelow && backLabel !== null;
 
   useModalSurface({
     isOpen,
@@ -250,7 +251,7 @@ export function BottomSheetSurface({
         >
           <div className="mx-auto my-1 h-1.5 w-10 rounded-full bg-black/15 dark:bg-white/15" />
           <div className="mt-1 flex items-start gap-2">
-            {hasBelow && dismissible ? (
+            {useBackControl && dismissible ? (
               <button
                 type="button"
                 onClick={onClose}
@@ -272,7 +273,7 @@ export function BottomSheetSurface({
                 </div>
               ) : null}
             </div>
-            {dismissible && !hasBelow ? (
+            {dismissible && !useBackControl ? (
               <button
                 ref={closeButtonRef}
                 type="button"

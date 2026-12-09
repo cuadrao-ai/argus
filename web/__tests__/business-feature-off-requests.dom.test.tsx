@@ -269,7 +269,7 @@ test("a phone that opens a receipt link directly with email off shows no See ema
 async function answerWithRecordFeatures(): Promise<BusinessWorkspaceInfo> {
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const answer = await createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: true } }).workspace();
-  return { ...answer, ...EMAIL_ON, typed_notes_available: true, receipt_limits: { max_bytes: 4_000_000, media_types: ["application/pdf"] } };
+  return { ...answer, ...EMAIL_ON, typed_notes_available: true, receipt_limits: { ...answer.receipt_limits, max_bytes: 4_000_000, media_types: ["application/pdf"] } };
 }
 
 test("a phone that opens a receipt link directly gives every reader the one workspace answer", async () => {
@@ -280,7 +280,7 @@ test("a phone that opens a receipt link directly gives every reader the one work
     const { records, receivingChannels } = page.api();
     assert.equal(receivingChannels.email.available, true, "the email link");
     assert.equal(records.workspace?.typed_notes_available, true, "the typed-note items");
-    assert.deepEqual(records.workspace?.receipt_limits, { max_bytes: 4_000_000, media_types: ["application/pdf"] }, "the receipt limits");
+    assert.deepEqual(records.workspace?.receipt_limits, (await answerWithRecordFeatures()).receipt_limits, "both receipt policies come from that answer");
     assert.equal(workspaceReading(records)?.enabled, true, "the reading control");
     const more = [...page.host.querySelectorAll('[data-testid="receipt-more"] [role="menuitem"]')].map((item) => item.textContent);
     assert.ok(more.includes("Agregar nota"), `the record offers the note the server turned on; it offers ${JSON.stringify(more)}`);

@@ -35,8 +35,10 @@ from .facts import (
     FactField,
     InheritedValue,
     NetAmount,
+    PartsField,
     ReadPurchase,
 )
+from .parts import PartChange
 
 
 class MessageSource(Contract):
@@ -141,6 +143,8 @@ class DraftRevision(Contract):
     after_document_type: DocumentType | None = None
     reason: RevisionReason | None = None
     duplicate: DuplicateRevision | None = None
+    part_change: PartChange | None = None
+    part_other_filename: str | None = None
     #: What the revision did to the one supporting file in ``source_ids``, and
     #: the file's name then. The name stays after the file's bytes are erased.
     supporting_change: SupportingChange | None = None
@@ -174,8 +178,8 @@ class ReviewFlag(Contract):
     """A read value to check again. Each is a Listos gap an accept names to go
     over it; the 606 export still refuses the ``confirm`` ones."""
 
-    code: Literal["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch"]
-    field: Literal["rnc", "ncf", "itbis", "amount"]
+    code: Literal["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch", "parts_mismatch"]
+    field: PartsField
     confirm: bool
     difference: str | None = Field(default=None, exclude_if=lambda value: value is None)
     computed_sum: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -355,14 +359,18 @@ class DetailReadiness(Contract):
 
     @classmethod
     def from_codes(
-        cls, missing: tuple[str, ...], gaps: tuple[BandejaReason, ...] = ()
+        cls, missing: tuple[str, ...], gaps: tuple[BandejaReason, ...] = (),
+        *, blocked_field: str | None = None,
     ) -> DetailReadiness:
         from argus.domain.business.missing_reasons import REASONS
 
         return cls(
             missing=missing,
             reasons={
-                code: ReasonDetails(field=REASONS[code].field, words=REASONS[code].words)
+                code: ReasonDetails(
+                    field=blocked_field if code == "blocked" else REASONS[code].field,
+                    words=REASONS[code].words,
+                )
                 for code in dict.fromkeys((*missing, *gaps))
             },
         )
@@ -376,7 +384,30 @@ class RecordOrigin(Contract):
     size_bytes: int | None
 
 
+ReceiptPartDisplayField = Literal["channel", "sent_by", "filename", "size_bytes"]
+
+
+class ReceiptPartOrigin(Contract):
+    channel: Literal["web", "whatsapp", "email"]
+    sent_by: SentBy | None
+    #: First occurrence of each value among the parts, in arrival order.
+    display_fields: tuple[ReceiptPartDisplayField, ...]
+
+
+class ReceiptPart(ReceiptPartOrigin):
+    receipt_id: UUID
+    filename: str | None
+    media_type: str
+    size_bytes: int
+    received_at: datetime
+    read_state: Literal["reading", "read", "cant_read", "held", "not_read"]
+
+
 class BusinessDossier(RecordContext, DetailReadiness):
+    add_part_available: bool = False
+    separate_available: bool = False
+    hand_edits: bool = False
+    parts: tuple[ReceiptPart, ...] = ()
     retained_source_ids: tuple[UUID, ...] = ()
     original_connection_id: UUID | None = None
     origin: RecordOrigin | None = None
@@ -459,7 +490,7 @@ class BusinessDossier(RecordContext, DetailReadiness):
     sin_comprobante: bool = False
     #: The document type: a receipt (recibo) or an invoice the business issued
     #: (venta). Detected when no person named it.
-    document_type: DocumentType = "recibo"
+    document_type: DocumentType | None = "recibo"
     document_type_detected: bool = False
     document_type_editable: bool = False
     facts_editable: bool = False

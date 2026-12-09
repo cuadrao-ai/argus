@@ -162,3 +162,97 @@ for (const width of [1440, 390]) test.describe(`Eliminados at ${width}px`, () =>
     }
   });
 });
+
+test("two receipts join and separate; adding a file only confirms the part was saved", async ({ page }) => {
+  const first = "rcpt-need-info";
+  const second = "rcpt-need-info-two";
+  const draftId = dossierFixtureIds.ready;
+  const otherId = "draft-part-two";
+  let joined = false;
+  let added = false;
+  let joins = 0;
+  let separations = 0;
+  let attachments = 0;
+  const group = (id: string) => ({ group: "attention" as const, reason: "missing_ncf" as const, label: "needs_attention" as const, draft_id: id, version: 2 });
+  const part = (id: string, filename: string) => ({
+    display_fields: id === first ? ["channel", "sent_by", "filename", "size_bytes"] as const : ["filename"] as const,
+    receipt_id: id, filename, media_type: "image/png", size_bytes: 500, channel: "web" as const,
+    sent_by: null, received_at: "2026-10-20T14:00:00Z", read_state: "read" as const,
+  });
+
+  await atMidMonth(page);
+  await installReceiptBusiness(page, (path, route, source) => {
+    const request = route.request();
+    if (path[0] === "receipts" && path.length === 1) return source.receiptPage!("inbox").then(({ items, activity }) => {
+      const base = items[0];
+      const primary = { ...base, id: first, filename: "primera.png", title: "Factura primera", merchant: "Factura primera", join_available: !joined && !added, part_count: joined || added ? 2 : 1, bandeja_group: group(draftId) };
+      const secondary = { ...base, id: second, filename: "segunda.png", title: "Factura segunda", merchant: "Factura segunda", join_available: true, part_count: 1, bandeja_group: group(otherId) };
+      const part_origins = [{ channel: "whatsapp", sent_by: null, display_fields: ["channel", "sent_by"] }, { channel: "web", sent_by: null, display_fields: ["channel"] }] as const;
+      return { items: joined ? [{ ...primary, part_origins }] : [primary, secondary], activity };
+    });
+    if (path[0] === "drafts" && path[1] === "join") {
+      expect(request.method()).toBe("POST");
+      expect(request.headers()["idempotency-key"]).toBeTruthy();
+      expect((request.postDataJSON().draft_ids as string[]).sort()).toEqual([draftId, otherId].sort());
+      joins += 1;
+      joined = true;
+      return Promise.resolve({ outcome: "applied", draft_id: draftId, version: 2 });
+    }
+    if (path[0] === "drafts" && path[2] === "dossier") return source.dossier(draftId).then(dossier => ({
+      ...dossier, add_part_available: !joined && !added, separate_available: joined || added, hand_edits: false,
+      parts: joined || added ? [part(first, "primera.png"), part(second, "segunda.png")] : [part(first, "primera.png")],
+    }));
+    if (path[0] === "drafts" && path[2] === "separate") {
+      expect(request.method()).toBe("POST");
+      expect(request.headers()["idempotency-key"]).toBeTruthy();
+      separations += 1;
+      joined = false;
+      return Promise.resolve({ outcome: "applied", draft_id: draftId, version: 3 });
+    }
+    if (path[0] === "drafts" && path[2] === "parts") {
+      expect(request.method()).toBe("POST");
+      expect(request.headers()["content-type"]).toContain("multipart/form-data;");
+      expect(request.postData()).toContain('name="file"; filename="parte.png"');
+      expect(request.postData()).not.toContain('name="document_type"');
+      attachments += 1;
+      added = true;
+      return Promise.resolve({ draft_id: draftId, version: 4, receipt_id: "uploaded-part" });
+    }
+    return undefined;
+  });
+
+  await page.goto("/biz?view=inbox");
+  await page.getByRole("tab", { name: /Por resolver/ }).click();
+  const row = (name: string) => page.getByTestId("reception-row").filter({ hasText: name });
+  await row("Factura primera").getByRole("checkbox").check();
+  await row("Factura segunda").getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Unir", exact: true }).click();
+  await expect(row("Factura segunda")).toHaveCount(0);
+  const attachment = row("Factura primera").getByRole("button", { name: "Documento con 2 partes" });
+  await expect(attachment.locator(".lucide-images")).toBeVisible();
+  const channels = row("Factura primera").getByRole("group", { name: "Parte 1 · WhatsApp, Parte 2 · Carga web", exact: true });
+  await expect(channels).toBeVisible();
+  await page.keyboard.press("Tab");
+  await channels.focus();
+  await expect(channels).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveText("Parte 1 · WhatsApp Parte 2 · Carga web");
+  await page.keyboard.press("Escape");
+  await row("Factura primera").getByRole("button", { name: "Documento con 2 partes" }).click();
+  await page.getByRole("button", { name: "Más", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Separar", exact: true }).click();
+  await expect(row("Factura segunda")).toBeVisible();
+  await page.goto("/biz?draft=" + draftId);
+  await page.getByRole("button", { name: "Más", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Agregar otra parte", exact: true }).click();
+  const partPanel = page.getByRole("dialog", { name: "Agregar otra parte" });
+  await expect(partPanel.getByTestId("intake-options")).toHaveCount(0);
+  const close = partPanel.getByRole("button", { name: "Cerrar", exact: true });
+  await expect(close.locator(".lucide-x")).toBeVisible();
+  await expect(partPanel.getByRole("button", { name: "Atrás", exact: true })).toHaveCount(0);
+  await expect(partPanel.getByText("PDF, JPG, PNG · hasta 10 MB cada uno")).toBeVisible();
+  await partPanel.locator('input[type="file"]:not([capture])').setInputFiles({ name: "parte.png", mimeType: "image/png", buffer: Buffer.from("synthetic file") });
+  const toast = page.getByTestId("toast-viewport");
+  await expect(toast).toContainText("Parte agregada.");
+  await expect(toast.getByText("Deshacer")).toHaveCount(0);
+  expect([joins, separations, attachments]).toEqual([1, 1, 1]);
+});

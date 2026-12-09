@@ -26,6 +26,7 @@ import {
   NO_RECEIVING_CHANNELS,
   type ReceivingChannels,
   businessInvoicingAvailable,
+  type AddedReceiptPart,
   type BusinessCapture,
   type BusinessWorkspaceInfo,
   type GrantedSpace,
@@ -61,7 +62,7 @@ import { useBusinessKeyboardShortcuts } from "./business-keyboard-shortcuts";
 import BusinessBottomTabs from "./BusinessBottomTabs";
 import { PhoneSearchButton } from "./foundation/BusinessPhoneHeader";
 import BusinessPanel from "./BusinessPanel";
-import { ReceiptUploadQueue, composerUploadDisposition, type IntakeTarget } from "./receipt-upload-queue";
+import { ReceiptUploadQueue, composerUploadDisposition, isPartTarget, type IntakeTarget } from "./receipt-upload-queue";
 import ReceiptIntakeDialog from "./ReceiptIntakeDialog";
 import { RecordsExportJob, RecordsExportJobContext } from "./transacciones/records-export-job";
 import ReceiptUploadIsland, { morphUploadPanel, ReportRecordDrawer, type RecordDrawer } from "./ReceiptUploadIsland";
@@ -195,6 +196,8 @@ export type BusinessContextValue = Readonly<{
   panel: BusinessPanelState;
   panelNow: () => BusinessPanelState;
   openPanel: (panel: BusinessPanelState) => void;
+  openReceiptPart?: (draftId: string) => void;
+  savedPart?: AddedReceiptPart;
   /** A dossier opened from the Bandeja follows these ids when its list changes. */
   followReceiptList: (receiptIds: readonly string[]) => void;
   /** Asks `guard` before the open panel changes, until the returned function runs. */
@@ -539,6 +542,7 @@ function BusinessWorkspaceContent({
     setRevision((value) => value + 1);
   }, [readCache]);
   const [changes, setChanges] = useState(NO_CHANGES);
+  const [savedPart, setSavedPart] = useState<AddedReceiptPart>();
   const changed = useCallback((what: readonly WorkspaceChange[]) => {
     readCache.invalidate(BUSINESSES);
     setChanges((counts) => countChanges(counts, what));
@@ -565,6 +569,10 @@ function BusinessWorkspaceContent({
   const [uploadQueue] = useState(() => new ReceiptUploadQueue(
     (file, consent, key, documentType, onProgress, grant) => runQuietRetries(() => source.uploadReceipt(file, consent, key, documentType, onProgress, grant)),
     () => undefined,
+    (draftId, file, key, progress, grant) => {
+      if (!source.addPart) return Promise.reject(new Error("Part upload unavailable"));
+      return runQuietRetries(() => source.addPart!(draftId, file, key, progress, grant));
+    },
   ));
   // A saved file adds one row: the list's change check brings it while the batch runs, and the batch is read once when it ends.
   useLayoutEffect(() => {
@@ -575,7 +583,17 @@ function BusinessWorkspaceContent({
       if (disposition === "attach_and_close") setIntake(null);
     });
     uploadQueue.setOnDrained(() => changed(["lists", "setup"]));
-  }, [uploadQueue, readCache, changed, conversationId, intakeTarget]);
+    uploadQueue.setPartHandlers((part, target, grant) => {
+      if (grant !== chosenGrant) return;
+      setSavedPart(part);
+      readCache.invalidate(BUSINESSES);
+      changed(["record"]);
+      setIntake(current => current?.target === target ? null : current);
+      showToast({ kind: "success", text: t("business.intake.part_added"), edge: "top" });
+    }, grant => {
+      if (grant === chosenGrant) changed(["lists", "record"]);
+    });
+  }, [uploadQueue, readCache, changed, conversationId, intakeTarget, chosenGrant, t]);
   const uploading = useSyncExternalStore(uploadQueue.subscribe, () => uploadQueue.uploading, () => false);
   // A lost connection stops a file where it was; when the browser is back online each one goes again by itself.
   useEffect(() => {
@@ -597,6 +615,8 @@ function BusinessWorkspaceContent({
     if (target === "composer" && !uploadQueue.snapshot().filter(enteredIn(chosenGrant)).some((item) => item.target === target && item.status !== "saved" && item.status !== "rejected")) uploadQueue.clear(target, chosenGrant);
     setIntake({ target, fromIsland: false });
   }, [uploadQueue, chosenGrant]);
+
+  const openReceiptPart = useCallback((draftId: string) => openIntake(`part:${draftId}`), [openIntake]);
 
   // The workspace and its inbox are scoped to the chosen grant, language and channel settings.
   useEffect(() => {
@@ -782,6 +802,8 @@ function BusinessWorkspaceContent({
       panel,
       panelNow,
       openPanel,
+      openReceiptPart,
+      savedPart,
       followReceiptList,
       guardPanel,
       actions,
@@ -791,7 +813,7 @@ function BusinessWorkspaceContent({
       emailRefresh,
       retrySources,
     }),
-    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, setPeriod, source, spaces, closedSpaces],
+    [userId,actions, attachedReceipt, bridge, chooseBusiness, chosen, guardPanel, invoicing, receivingChannels, localPreview, renamePreviewBusiness, emailRefresh, followReceiptList, invitationsAvailable, markAccessSeen, openPanel, openReceiptPart, panel, period, panelNow, workspaceRecords, visibleSettings, reload, refresh, retrySources, revision, savedPart, setPeriod, source, spaces, closedSpaces],
   );
 
   // A null choice is legitimate while the directory loads, but is not a list scope.
@@ -898,6 +920,7 @@ function BusinessWorkspaceContent({
         {creatingBusiness?<CreateBusinessPreview countries={countries} accountKey={source.mode==="live"?userId??"":"preview"} live={source.mode==="live"} onClose={()=>setCreatingBusiness(false)} onCreated={business=>{setCreatingBusiness(false);window.dispatchEvent(new Event(LOCAL_BUSINESS_EVENT));chooseBusiness(business.grant_id??business.id);reload();openPanel({kind:"overview"});showToast({kind:"success",text:t("identity.business_created",{name:formatBusinessName(business.name,t("business.overview.title","My business"))})});}}/>:null}
         {canInvite && invitationBusiness === chosen?.space_id ? <BusinessInvitationForm onClose={() => setInvitationBusiness(null)} /> : null}
         <ReceiptIntakeDialog
+          key={isPartTarget(intakeTarget) ? intakeTarget : "intake"}
           target={intakeTarget}
           focusAttention={intake?.fromIsland}
           queue={uploadQueue}

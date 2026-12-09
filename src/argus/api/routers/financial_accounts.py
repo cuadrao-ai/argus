@@ -30,6 +30,7 @@ from argus.api.routers.business_month_close import (
     open_items_router as business_open_items_router,
 )
 from argus.api.routers.business_month_close import router as business_month_close_router
+from argus.api.routers.business_parts import router as business_parts_router
 from argus.api.routers.business_receipt_preview import router as receipt_preview_router
 from argus.api.routers.business_transfer import router as business_transfer_router
 from argus.api.routers.email_intake import router as business_email_router
@@ -204,6 +205,7 @@ router.include_router(business_router)
 router.include_router(receipt_preview_router)
 router.include_router(business_lifecycle_router)
 router.include_router(business_transfer_router)
+router.include_router(business_parts_router)
 router.include_router(business_drafts_router)
 router.include_router(business_manual_router)
 router.include_router(resend_webhook_router)

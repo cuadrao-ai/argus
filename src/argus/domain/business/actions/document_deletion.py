@@ -181,6 +181,7 @@ def _change(
     command: DocumentCommand,
     key: str,
     reason: DeletionReason | None = None,
+    *, split_part: bool = False,
 ) -> Applied:
     from argus.domain.business.actions.document_purge import was_purged
 
@@ -210,7 +211,24 @@ def _change(
             )
         ):
             raise ActionError("invalid_input", "business_document_not_open")
-        if reading_uploads(tx, attachments):
+        if not split_part and event is not None and len(attachments) >= 2:
+            from argus.domain.business.actions import parts
+
+            originals = parts.files(tx, event.id)
+            if any(row["receipt_part"] for row in originals):
+                if accepted:
+                    activity = document_ledger.original_activity(event)
+                    if document_ledger.linked_reason(tx, event, activity) is not None:
+                        raise ActionError("invalid_input", "business_document_linked")
+                    document_ledger.set_reversed(tx, activity, now)
+                    event = replace(event, state="open", accept_key=None, activity_id=None)
+                first, second = parts.separate(tx, event)
+                result = _change(tx, command.model_copy(update={"document_id": first.draft_id}),
+                                 key, reason, split_part=True)
+                _change(tx, command.model_copy(update={"document_id": second.draft_id}),
+                        key, reason, split_part=True)
+                return result.model_copy(update={"activity_id": activity})
+        if not split_part and reading_uploads(tx, attachments):
             raise ActionError("invalid_input", "business_document_reading")
         group = "attention"
         if accepted:

@@ -1,14 +1,17 @@
-import type { ReceiptLimits, ReceiptSummary } from "@/lib/business-api";
+import type { AddedReceiptPart, ReceiptLimits, ReceiptSummary, UploadProgressListener } from "@/lib/business-api";
 import { enteredIn } from "@/lib/business-grant";
 import { classifyFailure, type FailureClass } from "@/lib/failure-screen";
 import { randomId } from "@/lib/random-id";
+import { STALE_PART_WORD, receiptPartFailure } from "@/lib/receipt-part-errors";
 import { receiptFileWithType } from "./receipt-file";
 import { runLanes, type Lanes } from "./receipt-upload-lanes";
 
 /** Where a captured receipt goes next: its review, or the composer. */
-export type IntakeTarget = "inbox" | "composer";
+export type PartTarget = `part:${string}`;
+export type IntakeTarget = "inbox" | "composer" | PartTarget;
+export const isPartTarget = (target: IntakeTarget | null): target is PartTarget => target?.startsWith("part:") === true;
 export type UploadRejection = "unsupported" | "too_large" | "heic";
-export type UploadOrigin = { target: "inbox" } | { target: "composer"; conversationId: string | null };
+export type UploadOrigin = { target: "inbox" | PartTarget } | { target: "composer"; conversationId: string | null };
 /**
  * Each file keeps the type picked when it was added, so one batch can mix receipts and sales; null lets the server
  * detect it. It also keeps the Business it was added in, so a file sent or retried after a switch still lands there.
@@ -24,8 +27,9 @@ export function composerUploadDisposition(origin: UploadOrigin, current: { conve
 export type ReceiptUpload = UploadFile & (
   | { status: "queued" }
   | { status: "uploading"; consent: boolean; bytes: UploadBytes | null }
-  | { status: "failed"; consent: boolean; failure: FailureClass; share: number }
+  | { status: "failed"; consent: boolean; failure: FailureClass; share: number; partFailure?: ReturnType<typeof receiptPartFailure> }
   | { status: "saved"; consent: boolean; receipt: ReceiptSummary; savedAt?: number }
+  | { status: "saved"; consent: boolean; part: AddedReceiptPart; savedAt?: number }
   | { status: "rejected"; reason: UploadRejection }
 );
 
@@ -95,8 +99,16 @@ export class ReceiptUploadQueue {
   /** A file was saved since the queue last stood still. */
   private savedSinceIdle = false;
   private onDrained = () => {};
+  private onPartSaved: (part: AddedReceiptPart, target: IntakeTarget, grant: string | null) => void = () => {};
+  private onPartStale: (grant: string | null) => void = () => {};
 
-  constructor(private upload: Upload, private onSaved: (receipt: ReceiptSummary, origin: UploadOrigin) => void) {}
+  setPartHandlers(saved: typeof this.onPartSaved, stale: typeof this.onPartStale) {
+    this.onPartSaved = saved;
+    this.onPartStale = stale;
+  }
+
+  constructor(private upload: Upload, private onSaved: (receipt: ReceiptSummary, origin: UploadOrigin) => void,
+    private uploadPart?: (draftId: string, file: File, key: string, onProgress: UploadProgressListener, grant: string | null) => Promise<AddedReceiptPart>) {}
 
   setOnSaved(listener: (receipt: ReceiptSummary, origin: UploadOrigin) => void) { this.onSaved = listener; }
   /** Runs once the queue stands still after saving at least one file: what the batch changed is read once, here. */
@@ -145,7 +157,7 @@ export class ReceiptUploadQueue {
     for (const receipts of this.runReceipts.values()) {
       if (receipts.has(receipt.id)) receipts.set(receipt.id, !receipt.deleted);
     }
-    this.publish(this.items.map(item => item.status === "saved" && item.receipt.id === receipt.id ? { ...item, receipt } : item));
+    this.publish(this.items.map(item => item.status === "saved" && "receipt" in item && item.receipt.id === receipt.id ? { ...item, receipt } : item));
   }
 
   private waiting = (item: ReceiptUpload) => item.status === "queued" || (item.status === "failed" && this.asked.has(item.key));
@@ -167,7 +179,7 @@ export class ReceiptUploadQueue {
   /** A file already in this Business's list for the target (same name, size and last change) is not added twice.
    *  A file added while a save is running joins the tail instead of being dropped. */
   add(files: readonly File[], limits: ReceiptLimits, target: IntakeTarget, conversationId: string | null = null, documentType: DocumentType | null = null, grant: string | null = null): boolean {
-    const selected = target === "composer" ? files.slice(0, 1) : files;
+    const selected = target === "inbox" ? files : files.slice(0, 1);
     if (!selected.length) return true;
     const identity = (file: File) => `${file.name}\u0000${file.size}\u0000${file.lastModified}`;
     const own = this.within(target, grant);
@@ -185,8 +197,9 @@ export class ReceiptUploadQueue {
       const reason = rejectionFor(file, limits);
       return reason ? { ...base, status: "rejected", reason } : { ...base, status: "queued" };
     });
-    const idleComposer = target === "composer" && !this.running;
-    this.publish([...(idleComposer ? this.items.filter((item) => !own(item)) : this.items), ...incoming]);
+    const replaceSingle = target === "composer" ? !this.running : isPartTarget(target) && !this.items.some(item => own(item) && (item.status === "queued" || item.status === "uploading"));
+    if (isPartTarget(target) && !replaceSingle) return false;
+    this.publish([...(replaceSingle ? this.items.filter((item) => !own(item)) : this.items), ...incoming]);
     return true;
   }
 
@@ -249,9 +262,9 @@ export class ReceiptUploadQueue {
             painted = now;
             this.replace({ ...uploading, bytes: { sent, total, bytesPerSecond: bytesPerSecond(sent, now - startedAt), secondsLeft: uploadSecondsLeft(sent, total, now - startedAt) } });
           };
-          let receipt: ReceiptSummary;
+          let result: ReceiptSummary | AddedReceiptPart;
           try {
-            receipt = await this.uploadPastLimits(item, consent, onProgress);
+            result = await this.uploadPastLimits(item, consent, onProgress);
           } catch (error: unknown) {
             if (error instanceof Error && "status" in error && error.status === 415) {
               this.replace({ ...item, status: "rejected", reason: "unsupported" });
@@ -262,17 +275,26 @@ export class ReceiptUploadQueue {
                 status: "failed",
                 failure: classifyFailure(error, { fetch: true, online }),
                 share,
+                ...(isPartTarget(item.target) ? { partFailure: receiptPartFailure(error) } : {}),
               });
+              if (isPartTarget(item.target) && receiptPartFailure(error) === STALE_PART_WORD) this.onPartStale(item.grant);
             }
             return;
           }
           const receipts = this.runReceipts.get(item.grant) ?? new Map<string, boolean>();
           // A replay of the same server receipt is still one saved document.
-          receipts.set(receipt.id, !receipt.deleted);
           this.runReceipts.set(item.grant, receipts);
-          this.replace({ ...attempt, status: "saved", receipt, savedAt: Date.now() });
           this.savedSinceIdle = true;
-          this.onSaved(receipt, item);
+          const saved = { ...attempt, status: "saved" as const, savedAt: Date.now() };
+          if ("receipt_id" in result) {
+            receipts.set(result.receipt_id, true);
+            this.replace({ ...saved, part: result });
+            this.onPartSaved(result, item.target, item.grant);
+          } else {
+            receipts.set(result.id, !result.deleted);
+            this.replace({ ...saved, receipt: result });
+            this.onSaved(result, item);
+          }
         },
       );
       await this.lanes.idle;
@@ -290,11 +312,16 @@ export class ReceiptUploadQueue {
     }
   }
 
-  private async uploadPastLimits(item: UploadFile, consent: boolean, onProgress: (sent: number, total: number, startedAt: number) => void): Promise<ReceiptSummary> {
+  private async uploadPastLimits(item: UploadFile, consent: boolean, onProgress: (sent: number, total: number, startedAt: number) => void): Promise<ReceiptSummary | AddedReceiptPart> {
     for (;;) {
       const startedAt = Date.now();
       try {
-        return await this.upload(item.file, consent, item.key, item.documentType, (sent, total) => onProgress(sent, total, startedAt), item.grant);
+        const progress: UploadProgressListener = (sent, total) => onProgress(sent, total, startedAt);
+        if (isPartTarget(item.target)) {
+          if (!this.uploadPart) throw new Error("Part upload unavailable");
+          return await this.uploadPart(item.target.slice("part:".length), item.file, item.key, progress, item.grant);
+        }
+        return await this.upload(item.file, consent, item.key, item.documentType, progress, item.grant);
       } catch (error: unknown) {
         const waitMs = limitedFor(error);
         if (waitMs === null) throw error;

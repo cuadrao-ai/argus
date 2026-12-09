@@ -8312,6 +8312,8 @@ stand-in such as "Member". The dossier's `history[].actor` and
 `approval_result.actor` are `{actor_id, actor_kind, grant_id, issuer_id,
 display_name, email, shown_as, issuer_display_name, issuer_email,
 issuer_shown_as}`.
+`history` lists revisions from oldest to newest by saved event time, with
+version breaking a same-instant tie.
 A recorded `approval_result` carries `activity_id`, the approving `actor`,
 `reviewed_version` (the draft version the approval named, which also counts
 approvals and settlements), `approved_revision` (the latest `history` version
@@ -8377,6 +8379,67 @@ no source of its own. That revision saves the declaration the review showed,
 the answers the app filled in included, so it holds no edit of the person's.
 History shows the approval's own line in its place. The field is excluded from
 the model-facing dossier.
+
+**Receipt parts.** All three writes require a live member with `prepare` and an
+`Idempotency-Key`. An accepted, accepting or deleted draft refuses the write.
+A foreign draft is not found. A viewer can read the result but cannot change it.
+
+- `POST /business/drafts/join` takes `{draft_ids: [a,b]}`. Exactly two distinct,
+  single-file drafts must both be read and need attention. The earlier arrival
+  stays in Bandeja. Joining uses existing reads; it neither queues nor charges a read.
+- `POST /business/drafts/{draft_id}/parts` takes one multipart `file` on a one-file
+  draft. It returns `draft_id`, `version` and `receipt_id`. The ordinary document
+  queue, consent and read limit apply. This part upload accepts only the workspace's
+  `receipt_limits.part_media_types` (PDF, JPEG and PNG); other types answer 415
+  `document_media_type_unsupported` without saving the file. If automatic reading is off, including
+  when it was turned off while saving, the file stays attached and unread and
+  the record fields do not change. Turning reading back on queues its one read
+  through the usual unread backlog. An unsuccessful read changes no record
+  fields. A late result can fill empty fields on a newer version only if the
+  same open record still owns this file. Accepted, deleted or separated records
+  do not change. All other version-pinned preparations stay strict.
+- `POST /business/drafts/{draft_id}/separate` revives the original drafts or
+  creates the second draft if its file was added directly. Each gets only its
+  own reading; human edits since the join are not copied. Deleting splits two
+  originals into separate deleted rows, each restorable as open or purgeable alone.
+
+Both join and add enforce the existing document page limit over the two
+files together, before joining, saving or starting a read. A total above the
+limit answers 422 `document_page_limit`, including with automatic reading off.
+
+Bandeja reports a `part_count` of one or two per record. `join_available`
+applies the join command's per-draft guard: an open, read, single-file draft
+that needs attention and which the caller may prepare. Notes and email
+delivery rows offer no join action. The command also checks distinct IDs
+and the combined page limit. `part_origins` lists the channel and viewer-visible
+sender of each file of a joined receipt, in arrival order. Each part has
+`display_fields`: the channel and sender it contributes to joined rows. A
+repeated value contributes only at its first part. Dossier parts use the
+same rule for filename and size as well; the original values stay per part.
+
+The dossier exposes `add_part_available` and `separate_available` from the
+commands' own role, open-state and file-count guards. When separation is
+available, `hand_edits` says whether it would discard edits by a person.
+The dossier's `parts` carry the receipt ID, filename, media type, size in
+bytes, channel, viewer-visible sender, arrival and read state in arrival order. The states are `reading`, `read`,
+`cant_read`, `held` (read limit), and `not_read` (saved without a read).
+Supporting files are not parts. Equal
+printed values retain both source IDs. Conflicting values stay empty and carry
+the field-specific `parts_mismatch` flag unless a person has set the field.
+The mismatch replaces that field's ordinary missing-value reason; other gaps and approval checks remain.
+Conflicting printed item lines remain evidence on each original only: there
+is no combined goods/services split, field prompt or named line-item change.
+A conflicting purchase/sale direction is null; it cannot be approved, become
+ready, or enter a 606/607 file. Revisions carry `part_change` with the other
+receipt, the filled and mismatched fields and whether separation discarded
+manual edits. `part_other_filename` reads that file's existing name in this
+Business, or is null when no name remains. Activity names each human command once.
+
+The 422 reasons are `business_parts_two_distinct_required`,
+`business_parts_one_file_required`, `business_parts_two_files_required`,
+`business_parts_read_attention_required`, `business_parts_record_not_open`
+and `business_parts_file_already_linked`. An attempted approval with a missing
+direction refuses with `business_parts_direction_required`.
 
 `POST /business/drafts/{draft_id}/duplicate-resolution` takes
 `{version, other_draft_id, other_version, decision}` and `Idempotency-Key`.
@@ -10061,7 +10124,7 @@ accept path recorded.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,
   currencies, chat_available, invoicing_available,
-  settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types}, receipt_reading, logo_url}`. `settlement_available` is the
+  settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types, part_media_types}, receipt_reading, logo_url}`. `settlement_available` is the
   server's one answer on Por cobrar and Por pagar, true only while `CUADRAO_BUSINESS_SETTLEMENT_ENABLED`
   is on (default off). While it is false the month close carries no settlement state, its net result
   is final, the open items read and the settlement PATCH are refused with 404

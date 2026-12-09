@@ -19,7 +19,7 @@ import { primaryButtonClass } from "./business-ui";
 import { Settle } from "./business-skeletons";
 import { receiptFileAccept, receiptFormatLabels } from "./receipt-file";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { ReceiptUploadQueue, type DocumentType, type IntakeTarget, type ReceiptUpload, type UploadRejection } from "./receipt-upload-queue";
+import { ReceiptUploadQueue, isPartTarget, type DocumentType, type IntakeTarget, type ReceiptUpload, type UploadRejection } from "./receipt-upload-queue";
 import { uploadBatchView, uploadStage, uploadSummaryText, uploadTimeLeftText } from "./receipt-upload-view";
 import ReceiptDropZone, { type DragState } from "./ReceiptDropZone";
 import ReceiptUploadRow, { intakeLinkClass } from "./ReceiptUploadRow";
@@ -65,10 +65,12 @@ function IntakeSurface(props: IntakeProps) {
   const { t } = useTranslation();
   const { records, reload } = useBusiness();
   const limits = records.workspace?.receipt_limits;
-  if (limits) return <IntakeForm limits={limits} {...props} />;
-  const failed = records.error || Boolean(records.serverReference);
+  const isPart = isPartTarget(props.target);
+  const media = isPart ? limits?.part_media_types : limits?.media_types;
+  if (limits && media) return <IntakeForm limits={{ max_bytes: limits.max_bytes, media_types: media }} {...props} />;
+  const failed = records.error || Boolean(records.serverReference) || Boolean(limits);
   return (
-    <AdaptivePanel title={props.target === "inbox" ? t("business.intake.panel_title") : t("business.intake.title")} closeLabel={t("common.close")} onClose={props.onClose} width="record">
+    <AdaptivePanel stackDismissal={isPart ? "close" : undefined} title={isPart ? t("business.intake.add_part") : props.target === "inbox" ? t("business.intake.panel_title") : t("business.intake.title")} closeLabel={t("common.close")} onClose={props.onClose} width="record">
       <div className="px-4 pb-4">
         {failed ? (
           <EmptyState kind="error" compact testId="receipt-intake-error" title={t("business.empty.overview_error", "We couldn't load your business")} body={t("business.empty.error_body", "Your data is still saved. Check your connection and try again.")} action={{ label: t("common.retry", "Retry"), run: reload }} />
@@ -185,14 +187,14 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
     if (restored.length > 0) showToast({ kind: "success", text: t("business.document_delete.restored"), action: { label: t("business.document_delete.view"), run: () => openPanel(view === "receipt" ? { kind: "receipt", receiptId: restored[0], list: "inbox" } : { kind: "inbox" }) } });
   };
   const renderRow = (item: ReceiptUpload) => {
-    const restoreFailure = item.status === "saved" ? restoreFailures.get(item.receipt.id) : undefined;
+    const restoreFailure = item.status === "saved" && "receipt" in item ? restoreFailures.get(item.receipt.id) : undefined;
     return <ReceiptUploadRow
       key={item.key}
       item={item}
       stage={uploadStage(item, queue.retryWaiting(item.key))}
       size={fileSize(item.file.size)}
       problem={item.status === "rejected" ? rejectionText[item.reason] : null}
-      restoreControl={item.status === "saved" && item.receipt.deleted ? <span className="inline-flex flex-col items-end">
+      restoreControl={item.status === "saved" && "receipt" in item && item.receipt.deleted ? <span className="inline-flex flex-col items-end">
         {canRestore && item.receipt.restore_available ? <button type="button" className={intakeLinkClass} disabled={restoring} onClick={() => void restore([item.receipt.id], "receipt")}>{t("common.restore")}</button> : null}
         {restoreFailure ? <span role="alert" className={`text-[13px] ${DANGER}`}>{t("business.document_delete.restore_failed")} <ReferenceCode reference={restoreFailure} /></span> : null}
       </span> : null}
@@ -203,6 +205,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   };
   const [savedOpen, setSavedOpen] = useState(false);
   const many = target === "inbox";
+  const isPart = isPartTarget(target);
   const batchSummary = uploadSummaryText(t, batch, many ? "panel" : "composer");
   const firstAttention = useRef<HTMLElement | null>(null);
   const timeLeft = uploadTimeLeftText(t, batch, useOnlyShrinks(batch.secondsLeft, batch.busy));
@@ -219,7 +222,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   // With reading off nothing detects the type, so the batch is a purchase until the person says it is a sale.
   const noDetect = reading !== null && !reading.enabled;
   const [picked, setPicked] = useState<DocumentType | null>(null);
-  const documentType: DocumentType | null = picked ?? (noDetect ? "recibo" : null);
+  const documentType: DocumentType | null = isPart ? null : picked ?? (noDetect ? "recibo" : null);
   /** Files start uploading as soon as they arrive; a running drain takes them at its tail. */
   const choose = (files: readonly File[]) => {
     const before = new Set(queue.snapshot().map((item) => item.key));
@@ -297,9 +300,9 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
       ? t("business.intake.drop_release")
       : drag === "reject"
         ? t("business.intake.drop_reject", { formats })
-        : hasFiles && canDrag
+        : !isPart && hasFiles && canDrag
           ? t("business.intake.drop_more")
-          : many ? t("business.intake.drop_title_multiple") : t("business.intake.drop_title");
+          : !isPart && many ? t("business.intake.drop_title_multiple") : t("business.intake.drop_title");
   const kindHelp = noDetect
     ? t("business.intake.kind_help_no_reading")
     : documentType === null
@@ -311,16 +314,17 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
   if (linkOpen) return <WhatsAppLinkModal onClose={() => setLinkOpen(false)} />;
   return (
     <AdaptivePanel
-      title={many ? t("business.intake.panel_title") : t("business.intake.title")}
+      title={isPart ? t("business.intake.add_part") : many ? t("business.intake.panel_title") : t("business.intake.title")}
       closeLabel={t("common.close")}
+      stackDismissal={isPart ? "close" : undefined}
       onClose={onClose}
       width="record"
       initialFocusRef={focusAttention ? firstAttention : undefined}
-      summary={batchSummary || undefined}
+      summary={isPart ? undefined : batchSummary || undefined}
       snaps={["peek", "half", "full"]}
       initialSnap={isBelowTablet ? "full" : "half"}
       // Closing never stops an upload, so the footer says what does: closing the tab.
-      footer={hasFiles ? (
+      footer={!isPart && hasFiles ? (
         <div className="flex items-center justify-between gap-3" data-testid="receipt-intake-footer">
           {batch.busy ? (
             <p data-testid="receipt-intake-keep" className={`flex items-center gap-2 text-[13px] leading-[18px] ${MUTED}`}>
@@ -334,9 +338,9 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
         </div>
       ) : undefined}
     >
-      <div data-upload-form="" className="flex flex-col gap-4 px-4 pb-6 pt-5 desktop:px-6">
+      <div data-upload-form="" data-part-upload={isPart || undefined} className={`flex flex-col gap-4 px-4 pb-6 pt-5 desktop:px-6 ${isPart ? "h-full [&>[data-testid=intake-drop-zone]]:flex-1" : ""}`}>
         <ReceiptDropZone
-          compact={hasFiles}
+          compact={!isPart && hasFiles}
           drag={drag}
           title={zoneTitle}
           formats={t("business.intake.formats_each", { formats, size: sizeLabel(limits.max_bytes) })}
@@ -379,6 +383,10 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
             }}
           />
 
+        {isPart ? (
+          failed?.status === "failed" && failed.partFailure ? <p role="alert" className={DANGER}>{t([failed.partFailure, "business.reception_preview.error"])}</p>
+          : batch.attention.length ? <ul className="shrink-0">{batch.attention.map(renderRow)}</ul> : null
+        ) : <>
         <section className={`${CARD} pr-3`} aria-label={t("business.intake.options_label")} data-testid="intake-options">
           <ReceiptReadingOption state={readingState} className="border-b border-[#ECEAE3] dark:border-white/[0.07]" />
           <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
@@ -495,6 +503,7 @@ function IntakeForm({ limits, target, queue, onClose, onReview, focusAttention }
             </ul>
           </section>
         ) : null}
+      </>}
       </div>
     </AdaptivePanel>
   );

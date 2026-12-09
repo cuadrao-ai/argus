@@ -35,7 +35,7 @@ from argus.domain.business.fiscal_identity import identity_digits, normalized_nc
 AMOUNT_SIDES = ("services_amount", "goods_amount")
 
 
-def takes_purchase_declaration(document_type: DocumentType, facts: BusinessFacts) -> bool:
+def takes_purchase_declaration(document_type: DocumentType | None, facts: BusinessFacts) -> bool:
     """Whether a 606 declaration belongs on this record: a purchase with a
     comprobante. The one rule behind the dossier's declaration_editable and
     the review's 606 write."""
@@ -43,7 +43,7 @@ def takes_purchase_declaration(document_type: DocumentType, facts: BusinessFacts
     return direction(document_type) is PURCHASE and not is_sin_comprobante(facts)
 
 
-def takes_payment_split(document_type: DocumentType) -> bool:
+def takes_payment_split(document_type: DocumentType | None) -> bool:
     """Whether a 607 payment split belongs on this record: a sale. The one
     rule behind the dossier's payment_split_editable and the review's write."""
 
@@ -91,7 +91,7 @@ def _paid_forms(declaration: DgiiDeclaration | None) -> list[str]:
 
 
 def sale_payment(
-    document_type: DocumentType, declaration: DgiiDeclaration | None, total: str | None
+    document_type: DocumentType | None, declaration: DgiiDeclaration | None, total: str | None
 ) -> SalePayment | None:
     """How a sale was paid, as the one pick a review offers: the form whose
     bucket holds the whole ``total``. A split across forms, or one bucket that
@@ -508,7 +508,7 @@ def changes_recorded_refund(
     )
 
 
-def states_declaration(document_type: DocumentType, facts: BusinessFacts) -> bool:
+def states_declaration(document_type: DocumentType | None, facts: BusinessFacts) -> bool:
     """Whether the facts of a record with no saved declaration state its own:
     an expense the 606 takes. The review of an open one builds it, and an
     approved one saved with none reports it."""

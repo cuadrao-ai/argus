@@ -1,4 +1,5 @@
-import type { GrantedSpace, ReceiptSummary } from "../../lib/business-api";
+import type { AddedReceiptPart, GrantedSpace, ReceiptSummary } from "../../lib/business-api";
+import type { BusinessDataSource } from "../../components/business-app/business-data";
 
 export type Upload = { key: string; grant: string | null | undefined };
 type Answer = "lost" | "ok";
@@ -12,13 +13,13 @@ export const clientSpace = { space_id: "client-admin", name: "Ferretería sinté
  * `uploadAnswers` script each file upload, in order; with none, the fixture's own upload answers.
  * When `spaces` are given, the person starts in the second one.
  */
-export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswers: Answer[] = []) {
+export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswers: Answer[] = [], addPart?: (draft: string, file: File) => Promise<AddedReceiptPart>, dossier?: BusinessDataSource["dossier"]) {
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const i18next = (await import("i18next")).default;
   const { I18nextProvider } = await import("react-i18next");
   const spanish = (await import("../../public/locales/es-419/common.json")).default;
-  const { BusinessWorkspaceProvider } = await import("../../components/business-app/BusinessWorkspace");
+  const { BusinessWorkspaceProvider, useBusiness } = await import("../../components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("../../components/business-app/business-consent-context");
   const { createFixtureBusinessDataSource } = await import("../../components/business-app/fixture-data");
   const BusinessHeader = (await import("../../components/business-app/foundation/BusinessHeader")).default;
@@ -28,8 +29,25 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
   const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
   const uploads: Upload[] = [];
+  const { useToasts } = await import("../../components/business-app/foundation/toasts");
+  const ReceiptDossierReview = dossier ? (await import("../../components/business-app/ReceiptDossierReview")).default : null;
+  function TestPartDoor() {
+    const { openReceiptPart } = useBusiness();
+    const toast = useToasts()[0];
+    return <><button type="button" data-testid="test-part-door" onClick={() => openReceiptPart?.("draft-parts")} />
+      {toast ? <p data-testid="part-test-toast">{toast.text}{toast.action?.label}</p> : null}
+      {ReceiptDossierReview ? <ReceiptDossierReview draftId="draft-parts" /> : null}</>;
+  }
   const source = {
     ...fixture,
+    ...(dossier ? { dossier } : {}),
+    ...(addPart ? { addPart, workspace: async () => {
+      const answer = await fixture.workspace();
+      return { ...answer, receipt_limits: { ...answer.receipt_limits,
+        media_types: [...answer.receipt_limits.media_types, "text/plain"],
+        part_media_types: ["application/pdf", "image/jpeg", "image/png"],
+      } };
+    } } : {}),
     ...(spaces ? { spaces: async () => spaces } : {}),
     uploadReceipt: async (file: File, consent: boolean, key: string, type?: "recibo" | "venta" | null, onProgress?: (sent: number, total: number) => void, grant?: string | null) => {
       uploads.push({ key, grant });
@@ -47,6 +65,7 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
       <I18nextProvider i18n={i18n}>
         <BusinessConsentTestProvider accepted>
           <BusinessWorkspaceProvider source={source as never}>
+            {addPart ? <TestPartDoor /> : null}
             <BusinessHeader home={false} name={null} title="Bandeja" screen="inbox" />
           </BusinessWorkspaceProvider>
         </BusinessConsentTestProvider>
@@ -60,6 +79,10 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
   const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === text || item.getAttribute("aria-label") === text);
   const openAgregar = async () => {
     await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="business-primary-upload"]')!.click());
+    for (let i = 0; i < 40 && !dialog()?.querySelector('input[type="file"]'); i += 1) await settle();
+  };
+  const openPart = async () => {
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="test-part-door"]')?.click());
     for (let i = 0; i < 40 && !dialog()?.querySelector('input[type="file"]'); i += 1) await settle();
   };
   const closeAgregar = async () => {
@@ -89,5 +112,5 @@ export async function mountIntakeWorkspace(spaces?: GrantedSpace[], uploadAnswer
     await act(async () => { input.files = transfer.files; input.dispatchEvent(new Event("change", { bubbles: true })); });
     for (let i = 0; i < 40 && (uploads.length === before || uploadRows().some((status) => status === "queued" || status === "uploading")); i += 1) await settle();
   };
-  return { uploads, dialog, button, openAgregar, closeAgregar, uploadRows, retryFile, review, reviewSaved, settle, choose, pickFile, unmount };
+  return { uploads, dialog, button, openAgregar, openPart, closeAgregar, uploadRows, retryFile, review, reviewSaved, settle, choose, pickFile, unmount };
 }

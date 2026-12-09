@@ -59,7 +59,7 @@ export default function ReceiptUploadRow({ item, stage, size, problem, restoreCo
   const name = item.file.name;
   const bad = stage.kind === "stopped" || stage.kind === "rejected";
   // A picked type shows at once; a detected one only once the server has read it.
-  const shownType = item.documentType ?? (item.status === "saved" ? item.receipt.document_type ?? "recibo" : null);
+  const shownType = item.documentType ?? (item.status === "saved" && "receipt" in item ? item.receipt.document_type === undefined ? "recibo" : item.receipt.document_type : null);
   const error = stage.kind === "rejected"
     ? problem
     : stage.kind === "stopped"

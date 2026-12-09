@@ -114,9 +114,9 @@ export default function ReceiptAmounts({ dossier, review, problems = [], flash =
       <div aria-busy={review?.amountsPreview?.status === "pending" || undefined}>
         <DossierRows>
           {row("net_amount", net?.amount)}
-          {discount != null ? row("discount", discount, money(/[1-9]/.test(discount) ? `-${discount}` : discount)) : null}
+          {discount != null || rowProblems(problems, "discount").length ? row("discount", discount, money(discount != null && /[1-9]/.test(discount) ? `-${discount}` : discount)) : null}
           {row("itbis", dossier.facts.fiscal?.itbis.value)}
-          {tip != null ? row("legal_tip", tip) : null}
+          {tip != null || rowProblems(problems, "legal_tip").length ? row("legal_tip", tip) : null}
           {row("amount", dossier.facts.amount.value)}
         </DossierRows>
         {review?.currency.note ? <div className={styles.cardBody}>{review.currency.note}</div> : null}

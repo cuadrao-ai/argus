@@ -10,6 +10,8 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type
 import { useTranslation } from "react-i18next";
 import { sentByName } from "@/lib/sent-by";
 import { Check } from "lucide-react";
+import { STALE_PART_WORD, receiptPartFailure } from "@/lib/receipt-part-errors";
+import { randomId } from "@/lib/random-id";
 import { resolveLanguage } from "@/lib/language-features";
 import { supportEmail } from "@/lib/support-email";
 import type { ReceiptSummary } from "@/lib/business-api";
@@ -214,8 +216,9 @@ function ReceptionWorkspace() {
   const currentPage = Math.min(page, pages);
   const shown = matched.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const amountSize = previewAmountColumnSize(matched.flatMap(row => row.kind === "receipt" && row.receipt.amount != null && row.receipt.currency ? [{ amount: row.receipt.amount, currency: row.receipt.currency }] : []), locale);
-  // The boxes live on Listos, for owners.
-  const selectable = view === "listos" && chosen?.capabilities.includes("approve") === true;
+  const choosingListos = view === "listos" && chosen?.capabilities.includes("approve") === true;
+  const choosingParts = view === "attention";
+  const selectable = choosingListos || choosingParts;
   const columns = shownReceptionColumns(preferences);
   // Receipts opened from the Bandeja follow the list as the server last answered it.
   const listedReceipts = matched.flatMap(row => row.kind === "receipt" ? [row.id] : []).join("|");
@@ -237,9 +240,33 @@ function ReceptionWorkspace() {
   const titleOf = (row: ReceptionRow) => receptionDocumentTitle(row, { untitled: t("business.document_delete.unnamed"), pending: word("intake_pending"), exception: word("intake_exception"), text: word("text_intake") });
   const target = (row: ReceptionRow): ListoTarget[] => { const item = listoItem(row); return item ? [{ ...item, rowId: rowKey(row), title: titleOf(row) }] : []; };
   // A row that stops being Listos leaves the count and comes back if it returns; a poll never touches `selectedIds`.
-  const selected = selectable ? rows.filter(row => selectedIds.includes(rowKey(row))).flatMap(target) : [];
-  const pageListos = selectable ? shown.flatMap(target) : [];
-  const allListos = selectable ? matched.flatMap(target) : [];
+  const selected = choosingListos ? rows.filter(row => selectedIds.includes(rowKey(row))).flatMap(target) : [];
+  const joinId = (row: ReceptionRow) => row.kind === "receipt" && row.receipt.join_available ? row.receipt.bandeja_group?.draft_id ?? null : null;
+  const selectedParts = choosingParts ? rows.filter(row => selectedIds.includes(rowKey(row))).map(joinId).filter((id): id is string => !!id) : [];
+  const selectionCount = selected.length + selectedParts.length;
+  const joining = useRef(false);
+  const [joinProblem, setJoinProblem] = useState<{ scope: string; word: string } | null>(null);
+  const joinParts = async () => {
+    if (joining.current || selectedParts.length !== 2 || !source.joinParts) return;
+    joining.current = true;
+    setJoinProblem(null);
+    try {
+      await source.joinParts(selectedParts, randomId());
+      setSelectedIds([]);
+      changed(RECORD_SAVED);
+    } catch (error) {
+      const failure = receiptPartFailure(error);
+      setJoinProblem({ scope, word: failure ?? "business.reception_preview.error" });
+      if (failure === STALE_PART_WORD) {
+        setSelectedIds([]);
+        changed(RECORD_SAVED);
+      }
+    } finally {
+      joining.current = false;
+    }
+  };
+  const pageListos = choosingListos ? shown.flatMap(target) : [];
+  const allListos = choosingListos ? matched.flatMap(target) : [];
   const allSelected = pageListos.length > 0 && pageListos.every(row => selectedIds.includes(row.rowId));
   const approval = useListosApproval({
     send: source.approveListos,
@@ -286,17 +313,18 @@ function ReceptionWorkspace() {
       <div className={styles.topline} data-surface-block="tabs">
         <BusinessListTabs label={word("views")} idPrefix="reception-tab" controls="reception-list" value={view} onChange={chooseTab} items={VIEWS.map(value => ({ value, label: <>{word(VIEW_WORD[value])}{value !== "all" ? <span className={styles.count} data-testid={`reception-count-${value}`}>{pending || failed ? "-" : counts[value] ?? "-"}</span> : null}</> }))} />
       </div>
-      <ListFilterToolbar controlsClassName={styles.toolbar} selecting={selected.length > 0} chips={searchOnly ? null : <ReceptionFilterChips value={filters} senders={senders} onChange={applyFilters} />}>
+      <ListFilterToolbar controlsClassName={styles.toolbar} selecting={selectionCount > 0} chips={searchOnly ? null : <ReceptionFilterChips value={filters} senders={senders} onChange={applyFilters} />}>
         {searchInBar ? null : <ReceptionSearch value={query} onChange={searchQuery} />}
         {searchOnly ? <p className={`${styles.toolbarHelp} text-[#56635e] dark:text-white/70`} data-testid="deleted-list-help">{t("business.document_delete.list_help")}</p> : <>
           <div role="group" aria-label={word("arrival_date")}><RecordsDatePreview period={period} value={period} title={word("arrival_date")} onChange={next => { setSelectedIds([]); setPage(1); setPeriod(next); }} /></div>
           <ReceptionFilters key={scope} senders={senders} value={filters} onChange={applyFilters} />
-          <div className={styles.bulkSlot}>{selected.length ? <ReceptionBulkBar count={selected.length} approve={() => approval.ask(selected)} clear={() => setSelectedIds([])} /> : null}</div>
+          <div className={styles.bulkSlot}>{selectionCount ? <ReceptionBulkBar count={selectionCount} approve={choosingListos ? () => approval.ask(selected) : undefined} join={selectedParts.length === 2 ? () => void joinParts() : undefined} clear={() => setSelectedIds([])} /> : null}</div>
         </>}
         {(query && !searchInBar) || (!searchOnly && period.key !== "all") ? <button className={quietButtonClass} onClick={clear}>{word("clear")}</button> : null}
         <div className={styles.tools}>{reviewNext && !searchOnly ? <button type="button" data-testid="business-primary-review" className={`${styles.quietAction} rounded-full`} onClick={() => navigateFrom({ kind: "receipt", receiptId: reviewNext.id, list: "inbox" })}>{t("business.inbox.review_receipts")}</button> : null}{allListos.length && !selected.length ? <button type="button" data-testid="reception-approve-all" className={`${styles.quietAction} rounded-full`} onClick={() => approval.ask(allListos)}><Check size={16} aria-hidden="true" />{word("placeholder.approve_all")}</button> : null}<ReceptionAddMenu key={scope} addInBar={barTools} />{searchOnly ? <span className={styles.settingsSlot} aria-hidden="true" /> : <ReceptionSettings value={preferences} onChange={setPreferences} />}</div>
       </ListFilterToolbar>
       <ReceiptReadingControl pending={waiting} />
+      {choosingParts && joinProblem?.scope === scope ? <p className={styles.error} role="alert">{t([joinProblem.word, "business.reception_preview.error"])}</p> : null}
       {approval.failed.length ? <ReceptionApprovalFailure failed={approval.failed} attempted={approval.attempted} onRetry={approval.retry} onDismiss={approval.dismiss} /> : null}
       {failed ? <div className={styles.error} role="alert"><p>{onlySourcesFailed ? t(`business.inbox.${sourcesLine}`) : word("error")}{emailUnavailable ? <> {t("auth.business_unavailable.body", { supportEmail })}</> : null}{reference ? <span className="ml-2 inline-flex align-middle"><ReferenceCode reference={reference} /></span> : null}</p>{canRetry ? <button className={quietButtonClass} onClick={retry}>{t("common.retry")}</button> : null}</div> : null}
       <div ref={list} id="reception-list" role="tabpanel" aria-labelledby={`reception-tab-${view}`} tabIndex={0} className={styles.list} data-surface-block="list">
@@ -305,7 +333,7 @@ function ReceptionWorkspace() {
           {[0, 1, 2, 3, 4].map(index => <ReceptionPendingRow key={index} index={index} preferences={preferences} selectable={selectable} />)}
         </ul> : <ul aria-label={word("list_label")}>
           {/* The server says what can be deleted. A Listos row offers it only in its review menu. */}
-          {shown.map(row => view === "eliminados" ? <ReceptionDeletedRow key={`${row.kind}-${row.id}`} row={row} title={titleOf(row)} openPanel={navigateFrom} /> : <ReceptionArrivalRow key={`${row.kind}-${row.id}`} row={row} rowKey={rowKey(row)} arrived={fresh.has(rowKey(row))} onDelete={(row.kind === "receipt" ? row.receipt.delete_available && row.receipt.bandeja_group?.group !== "listo" : row.kind === "note" && row.note.delete_available && row.note.bandeja_group?.group !== "listo") && chosen?.capabilities.includes("approve") && source.deleteDocument ? () => { setDeleting(row); deletion.ask(); } : undefined} panel={panel} openPanel={navigateFrom} preferences={preferences} selectable={selectable} checkable={selectable && listoItem(row) !== null} checked={selectedIds.includes(rowKey(row))} unseen={unseenIds.has(rowKey(row))} onCheck={() => setSelectedIds(current => current.includes(rowKey(row)) ? current.filter(id => id !== rowKey(row)) : [...current, rowKey(row)])} />)}
+          {shown.map(row => view === "eliminados" ? <ReceptionDeletedRow key={`${row.kind}-${row.id}`} row={row} title={titleOf(row)} openPanel={navigateFrom} /> : <ReceptionArrivalRow key={`${row.kind}-${row.id}`} row={row} rowKey={rowKey(row)} arrived={fresh.has(rowKey(row))} onDelete={(row.kind === "receipt" ? row.receipt.delete_available && row.receipt.bandeja_group?.group !== "listo" : row.kind === "note" && row.note.delete_available && row.note.bandeja_group?.group !== "listo") && chosen?.capabilities.includes("approve") && source.deleteDocument ? () => { setDeleting(row); deletion.ask(); } : undefined} panel={panel} openPanel={navigateFrom} preferences={preferences} selectable={selectable} checkable={choosingListos ? listoItem(row) !== null : choosingParts && joinId(row) !== null} checkDisabled={choosingParts && selectedParts.length === 2 && !selectedIds.includes(rowKey(row))} checked={selectedIds.includes(rowKey(row))} unseen={unseenIds.has(rowKey(row))} onCheck={() => setSelectedIds(current => current.includes(rowKey(row)) ? current.filter(id => id !== rowKey(row)) : choosingParts && selectedParts.length === 2 ? current : [...current, rowKey(row)])} />)}
         </ul>}
         {!pending && !failed && !shown.length ? empty.kind === "filtered" ? <EmptyState {...empty} testId="reception-empty" /> : <ReceptionEmptyState {...empty} /> : null}
       </div>

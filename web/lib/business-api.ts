@@ -113,6 +113,12 @@ export function markReceiptRead(id: string, completionCursor: string): Promise<R
   return apiFetch(`/business/receipts/${encodeURIComponent(id)}/read`, { method: "POST", body: JSON.stringify({ completion_cursor: completionCursor }) });
 }
 
+export type ReceiptPartOrigin = {
+  channel: "web" | "whatsapp" | "email";
+  sent_by: SentBy | null;
+  display_fields: readonly ("channel" | "sent_by" | "filename" | "size_bytes")[];
+};
+
 export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   id: string;
   title: string | null;
@@ -140,7 +146,10 @@ export type ReceiptSummary = ReceiptReviewFields & DocumentDeleteAccess & {
   /** The caller may mark or unmark it: anyone holding prepare, on a receipt that has a draft. */
   personal_editable?: boolean;
   /** `venta` is an invoice this business already issued. Absent means a receipt. */
-  document_type?: "recibo" | "venta";
+  document_type?: "recibo" | "venta" | null;
+  join_available?: boolean;
+  part_count?: 1 | 2;
+  part_origins?: readonly ReceiptPartOrigin[];
   /** The type was read from the document (its RNC is the Business's own), not picked; absent when false. */
   document_type_detected?: boolean;
   /** True while the draft is open and the caller can prepare: the type can still change. */
@@ -384,7 +393,7 @@ export type BusinessWorkspaceInfo = {
   /** Server-owned channel availability, independent of address or linking state. */
   receiving_channels?: ReceivingChannels;
   /** What a receipt upload accepts. The backend's document settings own it. */
-  receipt_limits: ReceiptLimits;
+  receipt_limits: ReceiptLimits & { part_media_types: string[] };
   /** The Business's reading permission arrives before its lists render; null means unavailable. */
   receipt_reading?: ReceiptReading | null;
 };
@@ -751,20 +760,34 @@ export async function uploadBusinessReceipt(
     authHeaders,
     grant,
   );
-  const path = "/business/receipts";
+  return sendBusinessUpload<ReceiptSummary>("/business/receipts", file, file.size, headers, onProgress);
+}
+
+export async function addBusinessPart(draftId: string, file: File, key: string, onProgress?: UploadProgressListener, grant = getChosenGrant()): Promise<AddedReceiptPart> {
+  const generation = browserAuthGeneration();
+  const auth = await authenticatedRequestHeaders();
+  requireBrowserAuthGeneration(generation);
+  const headers = argusApiRequestHeaders({ "Idempotency-Key": key }, auth, grant);
+  headers.delete("Content-Type");
+  const body = new FormData();
+  body.append("file", file);
+  return sendBusinessUpload<AddedReceiptPart>(`/business/drafts/${encodeURIComponent(draftId)}/parts`, body, file.size, headers, onProgress);
+}
+
+async function sendBusinessUpload<T>(path: string, body: File | FormData, size: number, headers: Headers, onProgress?: UploadProgressListener): Promise<T> {
   if (onProgress && typeof XMLHttpRequest !== "undefined") {
-    return new Promise<ReceiptSummary>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       const request = new XMLHttpRequest();
       const heard = onSessionEnded();
       request.open("POST", `${CUADRAO_API_BASE_URL}${path}`);
       request.withCredentials = true;
       headers.forEach((value, key) => request.setRequestHeader(key, value));
-      request.upload.onprogress = (event) => onProgress(event.loaded, event.lengthComputable ? event.total : file.size);
+      request.upload.onprogress = (event) => onProgress(event.loaded, event.lengthComputable ? event.total : size);
       request.onload = () => {
         heard(request.status);
         if (request.status >= 200 && request.status < 300) {
           try {
-            resolve(JSON.parse(request.responseText) as ReceiptSummary);
+            resolve(JSON.parse(request.responseText) as T);
           } catch (error) {
             reject(error);
           }
@@ -774,17 +797,27 @@ export async function uploadBusinessReceipt(
       };
       request.onerror = () => reject(new TypeError("Network request failed"));
       request.onabort = () => reject(new TypeError("Upload aborted"));
-      request.send(file);
+      request.send(body);
     });
   }
   const response = await businessFetch(path, {
     method: "POST",
-    body: file,
+    body,
     credentials: "include",
     headers,
   });
   if (!response.ok) throw uploadError(response.status, await response.text().catch(() => ""), response.headers.get("Retry-After"));
-  return response.json() as Promise<ReceiptSummary>;
+  return response.json() as Promise<T>;
+}
+
+export type AddedReceiptPart = { draft_id: string; version: number; receipt_id: string };
+
+export function joinBusinessParts(draftIds: readonly string[], key: string) {
+  return apiFetch("/business/drafts/join", { method: "POST", body: JSON.stringify({ draft_ids: draftIds }), headers: { "Idempotency-Key": key } });
+}
+
+export function separateBusinessParts(draftId: string, key: string) {
+  return apiFetch(`/business/drafts/${encodeURIComponent(draftId)}/separate`, { method: "POST", headers: { "Idempotency-Key": key } });
 }
 
 /** A source fetch that never answers ends here, so the preview can say so and offer a retry instead of loading forever. */

@@ -29,7 +29,11 @@ from argus.domain.business.contracts.dossier import Blocker, ReviewFlag
 from argus.domain.business.contracts.facts import BusinessResolution, fiscal_value
 from argus.domain.business.receipts import read_attention
 from argus.domain.business.record_origin import DraftArrival, first_draft_sources
-from argus.domain.business.review_flags import review_flags
+from argus.domain.business.review_flags import (
+    direction_mismatch_hides_blocked,
+    mismatch_fields,
+    review_flags,
+)
 from argus.domain.business.transactions import ActionTransaction
 from argus.domain.ingestion.email_intake.store import email_draft_standings
 from argus.domain.ingestion.reconcile.model import ImportEvent
@@ -45,7 +49,7 @@ def attachment_reads(
     the completed read still holds its lease and needs the settled standing."""
 
     rows = tx.rows(
-        "select l.draft_id,s.connection_id,d.draft->>'status' as status,"
+        "select l.draft_id,l.receipt_part,s.connection_id,d.draft->>'status' as status,"
         " exists (select 1 from public.business_draft_sources o"
         "   where o.space_id=l.space_id and o.source_id=l.source_id"
         "   and o.draft_id<>l.draft_id) as shared"
@@ -100,6 +104,8 @@ def _read_state(attachments: list[dict[str, Any]]) -> ReadState:
 
     if not attachments:
         return "none"
+    if len(attachments) == 2 and any(row.get("receipt_part") for row in attachments):
+        return "finished" if all(not row["shared"] and row["status"] == "review_ready" for row in attachments) else "unclear"
     if len(attachments) > 1 or attachments[0]["shared"]:
         return "unclear"
     return "finished" if attachments[0]["status"] == "review_ready" else "unclear"
@@ -151,6 +157,14 @@ def _standing(
     repeated: bool,
     uploaded: int | None,
 ) -> DraftStanding:
+    covered = mismatch_fields(flags)
+    # Keep all command blockers. The review only needs ones no other line names.
+    remaining = tuple(
+        blocker for blocker in blocked
+        if blocker.field not in covered
+        and not (blocker.code == "business_parts_direction_required" and direction_mismatch_hides_blocked(covered, has_other_blocker=False))
+        and not (blocker.code == "fact_required" and blocker.field in {"occurred_on", "amount", "currency"})
+    )
     return DraftStanding(
         draft_id=event.id,
         version=event.version,
@@ -161,15 +175,8 @@ def _standing(
         credit_note=refund_shaped(resolution.facts),
         ecf_failed=_ecf_failed(resolution),
         repeated=repeated,
-        # RULE already reports these missing facts individually.
-        blockers=tuple(
-            blocker.code
-            for blocker in blocked
-            if not (
-                blocker.code == "fact_required"
-                and blocker.field in {"occurred_on", "amount", "currency"}
-            )
-        ),
+        blockers=tuple(blocker.code for blocker in remaining),
+        blocked_field=next((blocker.field for blocker in remaining if blocker.field), None),
         flags=flags,
         upload_year=uploaded,
     )
@@ -230,7 +237,7 @@ def draft_standings(
         found[event.id] = _standing(
             event, resolution,
             blocked=blocked,
-            flags=review_flags(facts, registry, declaration=resolution.dgii),
+            flags=review_flags(facts, registry, declaration=resolution.dgii, parts=resolution.part_mismatches),
             read=reads.get(draft_id, "none"),
             repeated=draft_id in repeated,
             uploaded=uploaded.get(draft_id),

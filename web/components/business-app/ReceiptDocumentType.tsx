@@ -12,19 +12,20 @@ import { DOCUMENT_TYPE_LABELS } from "./receipt-fact-rows";
  * While the record is open, a sale read from the business's RNC asks for the
  * client's RNC.
  */
-export default function ReceiptDocumentType({ dossier, edit, note }: {
+export default function ReceiptDocumentType({ dossier, edit, note, problem }: {
   dossier: BusinessDossier;
   edit?: RowEdit;
   /** The row's save state. */
   note?: ReactNode;
+  problem?: string;
 }) {
   const { t } = useTranslation();
   const current = dossier.document_type;
-  if (!current) return null;
+  if (current === undefined) return null;
   const detected = dossier.document_type_detected && dossier.review_state === "open" && current === "venta"
     ? t("business.dossier.type_detected_venta", "We read it as a sale from your business's RNC. Add the client's RNC.")
     : null;
   return (
-    <DossierRow row="document_type" testId="receipt-document-type" data={{ "data-type": current, "data-detected": dossier.document_type_detected ? "true" : undefined }} label={t("business.dossier.type_label", "Type")} value={t(DOCUMENT_TYPE_LABELS[current])} edit={edit} below={detected || note ? <>{detected ? <p>{detected}</p> : null}{note}</> : undefined} />
+    <DossierRow row="document_type" testId="receipt-document-type" data={{ "data-type": current ?? undefined, "data-detected": dossier.document_type_detected ? "true" : undefined }} label={t("business.dossier.type_label", "Type")} value={current ? t(DOCUMENT_TYPE_LABELS[current]) : t("business.dossier.row.no_data")} status={problem ? { kind: "warn", text: problem } : null} edit={edit} below={detected || note ? <>{detected ? <p>{detected}</p> : null}{note}</> : undefined} />
   );
 }

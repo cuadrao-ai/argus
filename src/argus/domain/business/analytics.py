@@ -248,7 +248,7 @@ def approval_field_edits(
 class ApprovalFacts:
     read_facts: Mapping[str, Any] | None
     received_at: datetime | None
-    document_type: DocumentType
+    document_type: DocumentType | None
     read_group: ApprovalGroup | None = None
 
 
@@ -275,7 +275,7 @@ def read_approval(
     facts = ApprovalFacts(
         read_facts=reads[-1] if reads else None,
         received_at=arrived.received_at if arrived else None,
-        document_type=business.get("document_type") or "recibo",
+        document_type=business.get("document_type", "recibo"),
         read_group=event.resolution.get("read_group"),
     )
     return facts, revisions[-1]["after_facts"] if revisions else {}
@@ -299,7 +299,7 @@ def approval_events(
         else None
     )
     family = direction(facts.document_type)
-    return [
+    events = [
         BusinessRecordApproved(
             business_hash=business_hash,
             bandeja_group_at_read=facts.read_group,
@@ -309,14 +309,14 @@ def approval_events(
             corrected_count=len(corrected) if corrected is not None else None,
             seconds_to_approve=seconds,
         ),
-        BusinessRecordRecorded(
-            business_hash=business_hash,
-            direction="venta"
-            if family is not None and family.family == "sale"
-            else "compra",
-            document_type=facts.document_type,
-        ),
     ]
+    if family is not None and facts.document_type is not None:
+        events.append(BusinessRecordRecorded(
+            business_hash=business_hash,
+            direction="venta" if family.family == "sale" else "compra",
+            document_type=facts.document_type,
+        ))
+    return events
 
 
 def record_approved(

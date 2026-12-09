@@ -6,7 +6,7 @@ import { CircleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { enteredIn } from "@/lib/business-grant";
 import { prefersReducedMotion } from "@/components/ui/spring";
-import type { IntakeTarget, ReceiptUploadQueue } from "./receipt-upload-queue";
+import { isPartTarget, type IntakeTarget, type ReceiptUploadQueue } from "./receipt-upload-queue";
 import { uploadBatchView, uploadSummaryText } from "./receipt-upload-view";
 import { exportFailureText, failureOn, useRecordsExportJob } from "./transacciones/records-export-job";
 import styles from "./receipt-upload-island.module.css";
@@ -111,7 +111,7 @@ export default function ReceiptUploadIsland({ queue, grant, panelOpen, drawer, p
 
   const anchor = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLSpanElement>(null);
-  const shown = !panelOpen && state !== "idle" && !(drawer && !drawer.narrow);
+  const shown = !panelOpen && state !== "idle" && (!(drawer && !drawer.narrow) || (!exportInFront && isPartTarget(batch.target ?? null)));
   const announcedState = panelOpen || closing ? "idle" : `${exportInFront ? "export" : "upload"} ${state}`;
   const [announcement, setAnnouncement] = useState({ state: "idle", text: "" });
   if (announcement.state !== announcedState) {
