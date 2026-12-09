@@ -11295,8 +11295,9 @@ accept path recorded.
   `annotation_unavailable_reason`; standalone activities cannot be annotated.
   `revision` is the exact draft version for these commands. `attachment_sources`
   carries source/receipt IDs, filename, media type, nullable source availability
-  and `download_available` for the current viewer. `attachment_count` counts linked
-  files with retained content. Evidence stays linked when its stored content is missing.
+  and `download_available` for the current viewer. `attachment_count` counts only
+  linked supporting files with retained content, not the original document or its parts.
+  Evidence stays linked when its stored content is missing.
 
 - PUT `/api/v1/business/drafts/{draft_id}/current-note` accepts
   `{expected_version, note}` and `Idempotency-Key` (1..80 characters). A current

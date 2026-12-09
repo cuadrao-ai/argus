@@ -31152,6 +31152,7 @@ components:
           type: integer
           minimum: 0.0
           default: 0
+          description: Counts only linked supporting files with retained content, not the original document or its parts.
         personal:
           type: boolean
           default: false
