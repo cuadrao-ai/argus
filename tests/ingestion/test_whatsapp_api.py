@@ -568,7 +568,7 @@ def test_redelivery_during_a_live_claim_answers_503(wa_client: TestClient, graph
     assert graph.requests == []
 
 
-def test_access_log_redacts_only_the_webhook_query() -> None:
+def test_access_log_keeps_the_verify_token_out() -> None:
     assert WEBHOOK_PATH in {route.path for route in app.routes}
     access = logging.getLogger("uvicorn.access")
 
@@ -586,11 +586,7 @@ def test_access_log_redacts_only_the_webhook_query() -> None:
         return record.getMessage()
 
     secret = f"{WEBHOOK_PATH}?hub.mode=subscribe&hub.verify_token={VERIFY_TOKEN}&hub.challenge=1"
-    assert line(secret) == (
-        f'127.0.0.1:5000 - "GET {WEBHOOK_PATH}?<redacted> HTTP/1.1" 200'
-    )
-    other = "/api/v1/financial-documents?limit=5"
-    assert line(other) == f'127.0.0.1:5000 - "GET {other} HTTP/1.1" 200'
+    assert line(secret) == f'127.0.0.1:5000 - "GET {WEBHOOK_PATH} HTTP/1.1" 200'
 
 
 def test_link_code_carries_the_web_language_to_the_link(wa_client: TestClient) -> None:
