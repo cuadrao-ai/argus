@@ -8,7 +8,6 @@ or wait privately for the linked sender. Every route but unlinking answers 404 w
 from __future__ import annotations
 
 import asyncio
-import logging
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
@@ -70,26 +69,6 @@ from argus.domain.ingestion.whatsapp.store import (
 from argus.domain.owner_scope import PERSONAL, BusinessSpace, scope_of, space_id
 
 WEBHOOK_PATH = "/api/v1/webhooks/whatsapp"
-
-
-class _RedactWebhookQuery(logging.Filter):
-    """uvicorn's access line carries the query string, and so the verify token."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        args = record.args
-        if (
-            isinstance(args, tuple)
-            and len(args) >= 3
-            and isinstance(args[2], str)
-            and args[2].startswith(f"{WEBHOOK_PATH}?")
-        ):
-            record.args = (*args[:2], f"{WEBHOOK_PATH}?<redacted>", *args[3:])
-        return True
-
-
-_access_logger = logging.getLogger("uvicorn.access")
-if not any(isinstance(f, _RedactWebhookQuery) for f in _access_logger.filters):
-    _access_logger.addFilter(_RedactWebhookQuery())
 
 
 _REJECTED_CAPTURE = {
