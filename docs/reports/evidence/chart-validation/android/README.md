@@ -84,10 +84,10 @@ An attempted post-test file-copy hook did not preserve artifacts through AGP
 uninstall; it was removed. The final direct adb runner pulls before cleanup.
 None of those discarded attempts supports the table above.
 
-## Reproduce and cleanup
+## Historical reproduction and cleanup
 
-Runnable build, dedicated-device and direct-test commands live in
-`prototypes/chart-validation/android/README.md`. Screenshots cover every case,
+Build, dedicated-device and direct-test commands are in the [archived prototype setup](https://github.com/cuadrao-ai/argus/blob/55ca361080b5b44f20555fc8777ac4755a18c39f/prototypes/chart-validation/android/README.md).
+Screenshots cover every case,
 Spanish appearance, System responding to the OS, endpoint scrub and vertical
 scroll. `screenshots.sha256.json` indexes the durable images.
 

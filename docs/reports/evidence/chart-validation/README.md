@@ -6,10 +6,10 @@ PR closeout comment. See the [recommendations report](../../chart-validation-pro
 - [iPhone](ios/README.md): adopt Swift Charts direction; simulator limits apply.
 - [Android](android/axis-precision/README.md): change dependency alignment and long-series
   performance before adoption.
-- [Web](../../../../prototypes/chart-validation/web/README.md): adopt Lightweight Charts direction; WebKit touch remains
+- [Web prototype (archived)](https://github.com/cuadrao-ai/argus/blob/55ca361080b5b44f20555fc8777ac4755a18c39f/prototypes/chart-validation/web/README.md): adopt Lightweight Charts direction; WebKit touch remains
   unverified.
 
-All data comes from the synthetic fixture bundle under
+All data came from the prototype’s synthetic fixture bundle under
 `prototypes/chart-validation/fixtures/series.json`. No market/provider request,
 account, backtest, hosted change or deployment is involved.
 
@@ -18,7 +18,7 @@ capture provenance. Preserve original capture heads. When an evidence-only commi
 advances HEAD, record a separate source comparison rather than rewriting capture
 history. Re-run any acceptance whose source changed.
 
-## Common checks
+## Common checks at the recorded revision
 
 `python3 -m unittest discover -s prototypes/chart-validation/scripts -p 'test_*.py' -v`
 passes five fixture/presentation tests: dates/units/values, coverage matrix,
@@ -30,7 +30,7 @@ The required local mocked backend harness was attempted September 28, 2026:
 `tests/evals/test_chat_runtime_trajectory_harness.py` importing SciPy `_spropack`:
 `section '__DATA/__thread_bss' has a zero-fill section type, but offset field is not zero`.
 No local full-harness pass is claimed and no dependency/environment repair is
-part of this chart lane. See `tests/evals/README.md` for the exact Mocked Run.
+part of this chart lane. See the [historical eval instructions](https://github.com/cuadrao-ai/argus/blob/c3b2042b9b69c5b75e173d145ed0020f00ccd79e/tests/evals/README.md) for the exact Mocked Run.
 
 ## Coordination
 
