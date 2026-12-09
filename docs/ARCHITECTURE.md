@@ -16,10 +16,7 @@
 
 # 1. Architecture Philosophy
 
-The existing conversational runtime and backtesting engine are infrastructure
-that the approved ecosystem carries forward.
-
-Their architectural responsibilities remain:
+The investing chat and backtest engine are retired. Current services follow these principles:
 
 - Preserve conversational state, grounded responses, and artifact continuity.
 - Keep quantitative execution reproducible and separate from interpretation.
@@ -106,7 +103,7 @@ bounded runtime contract and its migration plan.
 
 | Foundation | Direction | What remains to deliver |
 | --- | --- | --- |
-| Render Workflows | Extend the existing backtest execution foundation to assigned import and export jobs. Receipt reads run in a plain background worker instead, as recorded below. | Separate task families, persisted product state, duplicate-safe effects, bounded retries and recovery after interruption. This extension is not already delivered. |
+| Render Workflows | Proposed import and export tasks are separate from the retired backtest engine. Receipt reads run in a plain background worker instead, as recorded below. | Separate task families, persisted product state, duplicate-safe effects, bounded retries and recovery after interruption. This extension is not already delivered. |
 | LangGraph | Start from the existing orchestration and checkpointing foundation. | Define Cuadrao's state and action contract. Preserve the active Argus runtime until its authorized transition; do not start a second chat brain per client. |
 | Mem0 and pgvector | Reuse the existing semantic-recall integration; retain Supabase/Postgres as the storage foundation rather than adding a second memory database. | Define Cuadrao recall scope, consent, correction, revocation, deletion and first-release availability in #826. The current adapter configures pgvector and returns canonical record IDs; this is code evidence, not hosted enablement evidence. |
 | On-demand context injection | Retrieve the permitted records and memories needed for the current request. | Resolve retrieved IDs through current authorization and canonical records before model dispatch. Define bounded context selection and stale/deleted/revoked-result handling; similarity is not authority or financial truth. |
@@ -390,13 +387,11 @@ The backend should coordinate systems, not become monolithic business chaos.
 - Route requests
 - Persist data
 - Call LLM provider
-- Create durable backtest jobs
 - Trigger execution workflows
 - Hydrate job/result state from Supabase
 - Stream responses
 - Enforce quotas (Usage Counters)
 - Enforce rate limits
-- Enforce per-user and global backtest concurrency limits
 - Enforce engine constraints
 - Enforce asset_class coherence (Same-asset runs only)
 - Expose clean APIs
@@ -1126,20 +1121,6 @@ while intake is off, because a Bandeja list reads them from stored rows.
 - Ideal for one-way streaming
 - Lower implementation overhead
 
-## Backtest Job Status
-
-**Private-Alpha Transport:** API polling on durable job rows now; Supabase
-Realtime is the selected target once the first workflow-backed path is stable.
-
-**Use for:**
-
-- queued/running/succeeded/failed/canceled/expired job updates
-- result-card hydration after the chat request has ended
-- refresh/reload recovery from durable state
-
-API SSE remains request-scoped. Do not hold long-lived API streams open for
-workflow-duration backtests.
-
 ## Standard Request / Response (REST)
 
 **Use for:**
@@ -1285,25 +1266,6 @@ portfolio results, persistence, or quotas.
 Build prompt → call LLM → parse response → validate facts → route.
 - **Rule**: The API opens no LangGraph checkpointer. The investing chat that used one was retired in #2001, and its checkpointer was removed after it. `InMemorySessionManager` is not used.
 - One LLM call per turn for intent classification. Downstream calls (explain, clarify, name suggestion) are permitted but do not reclassify intent.
-
-### Execution Workflow (Stateless)
-
-The runtime compute process that executes simulations. In the private-alpha
-target architecture this is a Render Workflow task, not the API process. It
-loads pandas/numpy/vectorbt/numba and the backtest engine only for the lifetime
-of the job.
-
-### Backtest Engine (Domain Logic)
-
-The simulation logic (Numba/Python) that calculates metrics and returns results.
-It remains domain code in the monorepo, but the production runtime boundary is
-the workflow execution plane. Execution realism (trading fees + slippage) is
-modeled in the engine behind `ARGUS_ENABLE_EXECUTION_REALISM`. The capability is
-active by default, while modeled costs remain opt-in per idea. An explicit
-`false|0|off|no` value is the kill switch and preserves the pre-realism cost path
-byte-identical, so evidence artifacts stay reproducible across the flag boundary.
-
-*Stateless systems should scale horizontally later.*
 
 # 9. Third Party Systems
 
@@ -1700,39 +1662,9 @@ Mapped internally to:
 - Simpler engine integration
 - Faster shipping
 
-# 13. Backtest Execution Flow
+# 13. Retired simulation execution
 
-1. User requests simulation in chat
-2. API validates request (symbol set, **asset_class parity**, and quota)
-3. AI extracts supported strategy config if needed
-4. API creates a durable `backtest_jobs` row with status `queued`
-5. API triggers a Render Workflow with a compact job id or payload reference
-6. Workflow marks the job `running`
-7. Workflow reads fresh market data from Supabase cache or fetches from provider
-   on cache miss
-8. Strategy kernel produces raw signals
-9. Execution reducer applies long-only position state, cash, sizing, and policy
-   constraints
-10. Engine computes metrics and chart markers from executed fills only
-11. The shared typed finalizer idempotently commits the immutable run, Idea,
-    IdeaVersion, EvidenceArtifact, and enriched result-card identity as one
-    logical operation. Local/in-process execution uses this same boundary.
-12. Workflow marks the job `succeeded` only after finalization returns the
-    complete identity and links `result_run_id`; a recoverable finalization
-    failure uses the existing `failed` status with
-    `failure_code = finalization_failed` and `retryable = true`.
-13. Supabase Realtime notifies the browser of job status changes.
-14. The server reconciles a completed asynchronous job to its canonical
-    finalized result before the chat UI hydrates durable Supabase records. The
-    result, evidence, and decision identities therefore survive reload; reload,
-    history, and search cannot expose partial or client-reconstructed state.
-15. The finalized run appears in history.
-
-The execution ledger is the boundary between strategy logic and result
-presentation. Signals are diagnostics until they become order intents and fills.
-Long-only runs must ignore exit signals while flat and duplicate full-position
-entries while already long. Chart markers, trade counts, win-rate inputs, and
-user-facing trade explanations consume fills, not raw triggers.
+No application worker starts or finalizes a backtest. The receipt reader runs separately.
 
 # 14. Search Architecture
 

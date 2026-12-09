@@ -427,8 +427,6 @@
   "tests/test_auth_without_investing.py": 0.070715,
   "tests/test_avatar_theme_migration.py": 0.001484,
   "tests/test_avatar_theme_rls_postgres.py": 0.000211,
-  "tests/test_backtest_finalization.py": 0.011472,
-  "tests/test_backtest_job_lifecycle.py": 0.003953,
   "tests/test_backtest_job_scopes.py": 2.024494,
   "tests/test_backtest_job_write_invariant.py": 2.08347,
   "tests/test_backtest_message_projection.py": 0.014166,
@@ -832,7 +830,6 @@
   "tests/test_startup_fail_closed.py": 18.920775,
   "tests/test_strategy_capabilities.py": 0.009495,
   "tests/test_strategy_registry_i18n.py": 0.000563,
-  "tests/test_supabase_backtest_finalization.py": 0.002374,
   "tests/test_supabase_gateway_pagination.py": 0.019249,
   "tests/test_supplier_fast_path_postgres.py": 0.000458,
   "tests/test_support_email_agreement.py": 0.205434,
@@ -853,7 +850,5 @@
   "tests/test_whatsapp_receipt_read_postgres.py": 0.0008,
   "tests/test_whatsapp_webhook_postgres.py": 0.001112,
   "tests/test_workflow_action_pins.py": 0.104785,
-  "tests/test_workflow_proof_jobs_migration.py": 0.002244,
-  "tests/test_workflow_proof_jobs_postgres.py": 0.014594,
   "tests/test_worktree_environment_setup.py": 0.153345
 }

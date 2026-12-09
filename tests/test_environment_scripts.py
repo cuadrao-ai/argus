@@ -313,29 +313,6 @@ def test_render_blueprint_uses_current_env_contract_names_only() -> None:
         assert legacy_key not in render_yaml
 
 
-def test_render_workflow_task_slug_is_single_current_default() -> None:
-    env_example = _source(".env.example")
-    env_contract = ENV_CONTRACT.read_text()
-
-    assert (
-        'ARGUS_BACKTEST_WORKFLOW_TASK_DEFAULT="argus-backtests/workflow_proof"'
-        in env_contract
-    )
-    assert (
-        'ARGUS_BACKTEST_REAL_WORKFLOW_TASK_DEFAULT="argus-backtests/run_backtest_job"'
-        in env_contract
-    )
-    assert "ARGUS_BACKTEST_WORKFLOW_TASK=argus-backtests/workflow_proof" in env_example
-    assert (
-        "ARGUS_BACKTEST_REAL_WORKFLOW_TASK=argus-backtests/run_backtest_job"
-        in env_example
-    )
-    assert (
-        "ARGUS_RENDER_WORKFLOW_PROOF_TASK=argus-backtests/workflow_proof" in env_example
-    )
-    assert "argus-render-workflow-proof" not in env_example
-
-
 def test_render_python_builds_use_managed_poetry() -> None:
     render_yaml = _source("render.yaml")
     env_contract = ENV_CONTRACT.read_text()
@@ -467,36 +444,16 @@ def test_render_blueprint_keeps_true_secrets_manual() -> None:
         assert api_env[key] == {"key": key, "sync": False}
 
 
-def test_workflow_proof_env_is_documented_without_a_hosted_service() -> None:
-    env_example = _source(".env.example")
+def test_no_workflow_service_is_declared() -> None:
     render_config = yaml.safe_load(_source("render.yaml"))
     manifest = json.loads(_source("scripts/ops/staging_env_manifest.json"))
 
-    assert "ARGUS_RENDER_WORKFLOW_PROOF_TASK=" in env_example
-    assert (
-        "ARGUS_WORKFLOW_DATABASE_URL=${SUPABASE_POSTGRES_TRANSACTION_POOLER_URL}"
-        in env_example
-    )
-    assert "ARGUS_WORKFLOW_PROOF_PLAN=" in env_example
-    assert "POETRY_VERSION=2.1.3" in env_example
-    assert "ARGUS_BACKTEST_WORKFLOW_TIMEOUT_SECONDS=300" in env_example
-    assert "CUADRAO_OPENROUTER_RESULT_SUMMARY_TIMEOUT_SECONDS=30" in env_example
     assert "workflow" not in manifest["services"]
     assert "ARGUS_RENDER_WORKFLOW_PROOF_ENV" not in ENV_CONTRACT.read_text()
     render_sync = _source(".github/render-env-sync.sh")
     assert "WORKFLOW_SERVICE_ID" not in render_sync
     assert "api.render.com/v1/workflows" not in render_sync
     assert all(service["type"] != "workflow" for service in render_config["services"])
-
-
-def test_workflow_proof_seed_usage_reuses_stable_proof_principal() -> None:
-    proof_script = _source(".github/workflow-proof.sh")
-
-    assert ".github/workflow-proof.sh seed [--user-id <uuid>]" in proof_script
-    assert "Seed reuses a stable proof auth/profile by default" in proof_script
-    assert "operation_scope=workflows.proof and no conversation" in proof_script
-    assert "--conversation-id" not in proof_script
-    assert "local or preview Supabase database" in proof_script
 
 
 def test_render_env_sync_uses_shared_contract_and_single_var_updates() -> None:
@@ -565,30 +522,6 @@ def test_render_env_sync_can_sync_api_runtime_config() -> None:
     assert "set -x" not in source
 
 
-def test_env_example_separates_shadow_jobs_from_workflow_dispatch() -> None:
-    env_example = _source(".env.example")
-    shadow_block = env_example.split("# Backtest jobs shadow mode", maxsplit=1)[1].split(
-        "# Backtest jobs workflow dispatch",
-        maxsplit=1,
-    )[0]
-    dispatch_block = env_example.split(
-        "# Backtest jobs workflow dispatch",
-        maxsplit=1,
-    )[1].split("# Collections", maxsplit=1)[0]
-
-    assert "workflow dispatch" not in shadow_block.lower()
-    assert "durable" in shadow_block
-    assert "ARGUS_BACKTEST_JOBS_SHADOW_ENABLED=false" in shadow_block
-    assert "ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED=false" in dispatch_block
-    assert "ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED=false" in dispatch_block
-    assert "ARGUS_BACKTEST_WORKFLOW_TASK=argus-backtests/workflow_proof" in dispatch_block
-    assert (
-        "ARGUS_BACKTEST_REAL_WORKFLOW_TASK=argus-backtests/run_backtest_job"
-        in dispatch_block
-    )
-    assert "still returns the current in-process result" in dispatch_block
-
-
 def _run_isolated_sync(
     tmp_path: Path, mode: str, values: dict[str, str]
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -636,32 +569,6 @@ def test_retired_render_sync_modes_make_no_network_calls(
     assert requests == []
 
 
-def test_mode_scripts_pin_render_workflow_dispatch_off() -> None:
-    env_contract = ENV_CONTRACT.read_text()
-    dev_block = env_contract.split("argus_export_dev_mode() {", maxsplit=1)[1].split(
-        "\n}",
-        maxsplit=1,
-    )[0]
-    qa_block = env_contract.split("argus_export_qa_mode() {", maxsplit=1)[1].split(
-        "\n}",
-        maxsplit=1,
-    )[0]
-
-    # Dev mode: hard-off. Local iteration must never spend on Render.
-    assert "export ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED=false" in dev_block
-    assert "export ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED=false" in dev_block
-
-    # QA mode: default-off; ceremony runs opt in by exporting before qa.sh.
-    assert (
-        "ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED="
-        '"${ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED:-false}"' in qa_block
-    )
-    assert (
-        "ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED="
-        '"${ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED:-false}"' in qa_block
-    )
-
-
 def test_render_env_sync_can_audit_release_config_without_mutation() -> None:
     source = _source(".github/render-env-sync.sh")
 
@@ -700,9 +607,6 @@ def test_render_env_sync_audit_uses_large_render_env_page(
             "cuadrao-api",
             overrides={
                 "RENDER_API_KEY": "",
-                "ARGUS_BACKTEST_JOBS_SHADOW_ENABLED": "false",
-                "ARGUS_BACKTEST_JOBS_DISPATCH_ENABLED": "false",
-                "ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED": "false",
             },
         ),
         web_env_json=_render_env_payload("cuadrao-marketing"),
@@ -841,11 +745,10 @@ def test_warmup_script_can_assert_expected_api_mode_without_mutating_render() ->
 def test_private_launch_runbook_uses_the_live_service_readiness_gate() -> None:
     runbook = _source("docs/PRIVATE_LAUNCH_RUNBOOK.md")
     before_sessions = runbook.split("## Before Tester Sessions", maxsplit=1)[1].split(
-        "## Backtest Workflow Modes", maxsplit=1
+        "## Render Environment Ownership", maxsplit=1
     )[0]
     normalized_before_sessions = " ".join(before_sessions.split())
 
-    assert "Confirm the approved workflow controls" in before_sessions
     assert ".github/render-env-sync.sh api-real-workflow-on" not in before_sessions
     assert ".github/render-env-sync.sh api-deploy-status" in before_sessions
     assert ".github/render-env-sync.sh web-deploy-status" in before_sessions

@@ -99,8 +99,7 @@ cd marketing && bun run lint && bun run typecheck && bun test && bun run build
 - Every new table gets row-level security (own rows only), proven by disposable Postgres tests.
 - Hosted databases change only via `scripts/ops/apply_approved_migrations.py` with a
   committed approval record, and staging gets a migration only from a merged PR.
-- Staging only. Never touch production databases, services or keys. Keep paid hosted
-  jobs off locally (`ARGUS_BACKTEST_WORKFLOW_EXECUTION_ENABLED` unset).
+- Staging only. Never touch production databases, services or keys.
 - Never commit secrets or env files (`.example` files hold placeholders). Never print
   secret values or write through a linked `.env`. The web gets only `NEXT_PUBLIC_*`.
 - New settings use `CUADRAO_*` names (`ARGUS_*` is a read-only fallback). Declare hosted
