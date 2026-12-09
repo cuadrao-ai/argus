@@ -236,3 +236,36 @@ def with_source_channels(
     return dossier.model_copy(
         update={"sources": sources, "duplicate_candidates": tuple(candidates)}
     )
+
+
+def dossier_parts(source_rows: list[dict], origins: Mapping[str, RecordOrigin]):
+    """Files of a single receipt in their actual arrival order, using its normal sender visibility."""
+    from argus.domain.business.bandeja_group import READ_HELD
+    from argus.domain.business.contracts.dossier import ReceiptPart
+    from argus.domain.business.receipts import failure_attention
+
+    rows = [r for r in source_rows if r["own"] and r["kind"] == "attachment" and r["draft"]]
+    if len(rows) > 1 and not any(r["receipt_part"] for r in rows):
+        # An old multi-source draft isn't a manually joined receipt.
+        return ()
+    parts = []
+    for row in rows:
+        draft = row["draft"]
+        origin = origins[str(row["connection_id"])]
+        if failure_attention(draft.get("error_code", "")) in READ_HELD:
+            state = "held"
+        elif draft["status"] == "review_ready":
+            state = "read"
+        elif draft["status"] in {"queued", "preparing"}:
+            state = "reading"
+        elif draft["status"] == "needs_attention":
+            state = "cant_read"
+        elif draft["status"] == "saved":
+            state = "not_read"
+        else:
+            continue
+        parts.append(ReceiptPart(
+            receipt_id=row["connection_id"], filename=draft["filename"], media_type=draft["media_type"],
+            channel=origin.channel, sent_by=origin.sent_by, received_at=origin.received_at, read_state=state,
+        ))
+    return tuple(sorted(parts, key=lambda p: (p.received_at, p.receipt_id)))

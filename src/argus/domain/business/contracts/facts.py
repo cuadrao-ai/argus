@@ -83,6 +83,10 @@ FactField = Literal[
     "category_id",
 ]
 
+PartsField = FactField | Literal[
+    "document_type", "rnc", "ncf", "ecf", "itbis", "net_amount", "legal_tip", "discount", "lines",
+]
+
 
 class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -293,7 +297,8 @@ class ReadPurchase(Contract):
 
 class BusinessResolution(Contract):
     schema_version: Literal[1] = 1
-    document_type: DocumentType = "recibo"
+    document_type: DocumentType | None = "recibo"
+    part_mismatches: tuple[PartsField, ...] = Field(default=(), exclude_if=lambda value: not value)
     #: The read set the type because the upload named none; false once a person sets it.
     document_type_detected: bool = Field(
         default=False, exclude_if=lambda value: value is False

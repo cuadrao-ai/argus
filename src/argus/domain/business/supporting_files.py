@@ -25,20 +25,22 @@ from argus.domain.business.authority import (
     ActionContext,
     ActionError,
     BusinessAuthority,
-    authorize,
 )
 from argus.domain.business.contracts.actions import SUPPORTING_FILE_LIMIT
 from argus.domain.business.contracts.deletion import PurgeWindow
 from argus.domain.business.contracts.dossier import AttachmentSource, SupportingFile
 from argus.domain.business.reporting_query import Contract
-from argus.domain.business.transactions import ActionTransaction, transaction
+from argus.domain.business.transactions import (
+    ActionTransaction,
+    capture_transaction,
+    transaction,
+)
 from argus.domain.ingestion.documents.service import (
     DocumentsService,
     document_ref,
     stored_filename,
 )
 from argus.domain.ingestion.reconcile.model import ImportEvent
-from argus.domain.ingestion.reconcile.store_postgres import _PostgresTx
 
 SupportingAction = Literal[
     "append_supporting_file", "unlink_supporting_file", "restore_supporting_file"
@@ -382,19 +384,8 @@ def append_file(
 
     def captured(connection: Connection, connection_id: str) -> None:
         nonlocal result
-        connection.execute(
-            "select pg_advisory_xact_lock(hashtextextended(%s,0))",
-            (f"financial_import:{context.owner_id}",),
-        )
-        live = authorize(connection, context.actor, context.grant_id)
-        live.require("prepare")
-        if live.context.owner_id != context.owner_id:
-            raise ActionError("not_found", "business_record_not_found")
-        tx = ActionTransaction(
-            connection, live, _PostgresTx(connection, context.owner_id, context.scope)
-        )
-        result = _attach(tx, command, key, UUID(connection_id))
-        authorize(connection, context.actor, context.grant_id).require("prepare")
+        with capture_transaction(connection, context) as tx:
+            result = _attach(tx, command, key, UUID(connection_id))
 
     # This capture primitive validates/stores bytes only. It never reads consent,
     # dispatches preparation, or creates an activity. The hook commits with custody.

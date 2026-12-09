@@ -32,8 +32,10 @@ def receipt_senders(tx, views: list[dict]) -> dict[str, SentBy]:  # noqa: ANN001
         rows = tx.rows(
             "select distinct on (subject) subject, actor_id"
             " from public.business_action_receipts,"
-            " jsonb_array_elements_text(command->'subjects') subject"
-            " where space_id=%s and command->>'action'='receipt_upload'"
+            " jsonb_array_elements_text(case when command->>'action'='add_part'"
+            " then jsonb_build_array(outcome#>>'{annotation_result,receipt_id}')"
+            " else command->'subjects' end) subject"
+            " where space_id=%s and command->>'action' in ('receipt_upload','add_part')"
             " and outcome->>'outcome'='applied' and subject = any(%s)"
             " order by subject, created_at",
             (space_id, [view["id"] for view in uploads]),

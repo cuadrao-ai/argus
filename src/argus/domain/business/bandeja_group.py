@@ -123,7 +123,7 @@ class DraftStanding:
 
     draft_id: str
     version: int
-    document_type: DocumentType
+    document_type: DocumentType | None
     facts: BusinessFacts
     read: ReadState
     read_attention: Attention | None
@@ -155,6 +155,8 @@ def _sale(draft: DraftStanding) -> bool:
 def _names_a_party(draft: DraftStanding) -> bool:
     """Every record names its other party but a sale the DGII lets go unnamed."""
 
+    if draft.document_type is None:
+        return False
     if not _sale(draft):
         return True
     fiscal = _fiscal(draft)
@@ -280,7 +282,7 @@ RULE: tuple[Gap, ...] = (
     Gap("ecf_check_failed", True, lambda draft: draft.ecf_failed),
     Gap("missing_itbis", True, lambda draft: _blank(_fiscal(draft).itbis)),
     Gap("review_flag", True, _other_flag),
-    Gap("blocked", False, _other_blocker),
+    Gap("blocked", False, lambda draft: draft.document_type is None or _other_blocker(draft)),
     Gap("unverified_sender", False, _unverified_sender),
 )
 

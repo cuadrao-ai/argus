@@ -272,6 +272,21 @@ def purge(
         duplicates.forget(imports, item, now)
     if event is not None and marker.previous_state.state == "accepted":
         _remove_activity(connection, owner_id, original_activity(event))
+    if event is not None:
+        # Split deletion restores both parts as open, so previous_state is
+        # deliberately not "accepted". Its original delete receipt identifies
+        # exactly the reversal this draft still owns, even after restoration.
+        for (activity,) in connection.execute(
+            "select distinct g.id from public.business_action_receipts a"
+            " join public.financial_activity_groups g on g.id=(a.outcome->>'activity_id')::uuid"
+            " and g.user_id=%s and g.reversed_at is not null"
+            " where a.space_id=%s and a.command->>'action'='delete_document'"
+            " and a.outcome->>'draft_id'=%s"
+            " and exists(select 1 from public.business_draft_revisions r"
+            " where r.space_id=a.space_id and r.draft_id=%s and r.part_change->>'action'='separated')",
+            (owner_id, space_id, event.id, event.id),
+        ).fetchall():
+            _remove_activity(connection, owner_id, activity)
     _remove(
         connection,
         space_id,

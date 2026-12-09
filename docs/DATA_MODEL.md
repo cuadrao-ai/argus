@@ -3740,6 +3740,31 @@ same paths. The erase then removes each path no
 live document or custody copy still references, under the owner's stored-object
 lock, and takes it off `pending_objects`.
 
+### Business receipt parts (#2797)
+
+Migration `20261209065450_business_receipt_parts.sql` adds no table or client
+grant. A file's reading stays on `financial_document_extractions`; its owner
+is the existing `business_draft_sources` link. At most one secondary original
+per draft, and one owning link per secondary original, may have `receipt_part`
+set. Supporting-file links are never part links. The joined-away event keeps
+its immutable revisions and `resolution.joined_into`, but is not a separate
+list row. The indexed document projection omits the secondary file; existing
+link triggers refresh both rows after join, separation or deletion.
+
+A member's command outcome is recorded once in `business_action_receipts`.
+`business_draft_revisions.part_change` records added, joined, filled and
+separated evidence. The added revision owns the file's original draft ID.
+Its read uses the ordinary preparation binding without a version-pinned
+target. The worker checks the original draft ID, current source link and open
+state before writing the record. No separate queue or persisted read state is
+added: a part saved while reading is disabled stays unread in the existing
+document row and uses the ordinary backlog when reading is enabled again.
+The original file read is kept even if that write is no longer allowed.
+Business resolution may have a null document type while reads disagree;
+unresolved fields carry their conflict names, with the field's source IDs
+on its fact. Releasing two parts returns each to its own reading and its own
+history. The original single-file deletion and retention rules still apply.
+
 ### Business record annotations and version-two preferences
 
 The additive `20261026095000_registros_preferences_annotations.sql` migration

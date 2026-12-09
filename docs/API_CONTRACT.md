@@ -8378,6 +8378,45 @@ the answers the app filled in included, so it holds no edit of the person's.
 History shows the approval's own line in its place. The field is excluded from
 the model-facing dossier.
 
+**Receipt parts.** All three writes require a live member with `prepare` and an
+`Idempotency-Key`. An accepted, accepting or deleted draft refuses the write.
+A foreign draft is not found. A viewer can read the result but cannot change it.
+
+- `POST /business/drafts/join` takes `{draft_ids: [a,b]}`. Exactly two distinct,
+  single-file drafts must both be read and need attention. The earlier arrival
+  stays in Bandeja. Joining uses existing reads; it neither queues nor charges a read.
+- `POST /business/drafts/{draft_id}/parts` takes one multipart `file` on a one-file
+  draft. It returns `draft_id`, `version` and `receipt_id`. The ordinary document
+  queue, consent and read limit apply. If automatic reading is off, including
+  when it was turned off while saving, the file stays attached and unread and
+  the record fields do not change. Turning reading back on queues its one read
+  through the usual unread backlog. An unsuccessful read changes no record
+  fields. A late result can fill empty fields on a newer version only if the
+  same open record still owns this file. Accepted, deleted or separated records
+  do not change. All other version-pinned preparations stay strict.
+- `POST /business/drafts/{draft_id}/separate` revives the original drafts or
+  creates the second draft if its file was added directly. Each gets only its
+  own reading; human edits since the join are not copied. Deleting splits two
+  originals into separate deleted rows, each restorable as open or purgeable alone.
+
+Bandeja reports a `part_count` of one or two per record. The dossier's `parts`
+carry the receipt ID, filename, media type, channel, viewer-visible sender,
+arrival and read state in arrival order. The states are `reading`, `read`,
+`cant_read`, `held` (read limit), and `not_read` (saved without a read).
+Supporting files are not parts. Equal
+printed values retain both source IDs. Conflicting values stay empty and carry
+the field-specific `parts_mismatch` flag unless a person has set the field.
+A conflicting purchase/sale direction is null; it cannot be approved, become
+ready, or enter a 606/607 file. Revisions carry `part_change` with the other
+receipt, the filled and mismatched fields and whether separation discarded
+manual edits. Activity names each human command once.
+
+The 422 reasons are `business_parts_two_distinct_required`,
+`business_parts_one_file_required`, `business_parts_two_files_required`,
+`business_parts_read_attention_required`, `business_parts_record_not_open`
+and `business_parts_file_already_linked`. An attempted approval with a missing
+direction refuses with `business_parts_direction_required`.
+
 `POST /business/drafts/{draft_id}/duplicate-resolution` takes
 `{version, other_draft_id, other_version, decision}` and `Idempotency-Key`.
 `decision` is `different_purchase` or `same_purchase`. Both versions are

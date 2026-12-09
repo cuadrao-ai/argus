@@ -36,7 +36,7 @@ def recheck_open_drafts(tx: ActionTransaction) -> int:
         if saved is None:
             continue
         resolution = BusinessResolution.model_validate(saved)
-        if not resolution.document_type_detected or resolution.document_type == "venta":
+        if not resolution.document_type_detected or resolution.document_type != "recibo":
             continue
         fiscal = resolution.facts.fiscal
         read_rnc = (

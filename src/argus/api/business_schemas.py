@@ -374,6 +374,7 @@ class ReceiptReadBody(_Wire):
 
 
 class ReceiptSummary(ReceiptPreview, _Wire):
+    part_count: Literal[1, 2] = 1
     deleted: DeletedDocument | None = None
     delete_available: bool = False
     restore_available: bool = False
@@ -412,7 +413,7 @@ class ReceiptSummary(ReceiptPreview, _Wire):
     # The whole message of an email whose attachment is already a receipt. It
     # cannot be prepared or approved; its attachment is the receipt.
     email_original: bool = False
-    document_type: DocumentType = "recibo"
+    document_type: DocumentType | None = "recibo"
     # The read set the type because the upload named none.
     document_type_detected: bool = Field(
         default=False, exclude_if=lambda value: value is False

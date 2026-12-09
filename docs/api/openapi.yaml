@@ -2185,6 +2185,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/join:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinParts'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/amounts-preview:
     post:
       tags:
@@ -2625,6 +2678,65 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/parts:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_add_part_api_v1_business_drafts__draft_id__parts_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddedPart'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/drafts/{draft_id}/personal:
     post:
       tags:
@@ -2930,6 +3042,59 @@ paths:
         '409':
           description: '`stale_version` or `idempotency_conflict`; an uncertain action returns
             409 with its existing outcome code.'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/drafts/{draft_id}/separate:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: draft_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Applied'
         '422':
           description: Validation Error
           content:
@@ -15058,6 +15223,9 @@ components:
           - purge_document
           - capture_note
           - prepare_attachment
+          - add_part
+          - join_parts
+          - separate_parts
           - rebind_attachment
           - settle_remainder
           - mark_personal
@@ -15459,6 +15627,22 @@ components:
       - issuer_display_name
       - issuer_shown_as
       description: Who acted and who granted their access, each named live for the viewer.
+    AddedPart:
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        receipt_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+      type: object
+      required:
+      - draft_id
+      - version
+      - receipt_id
     AliasBody:
       properties:
         alias:
@@ -15650,6 +15834,37 @@ components:
       type: object
       required:
       - subject
+    Applied:
+      properties:
+        outcome:
+          type: string
+          enum:
+          - applied
+          - replayed
+        draft_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        version:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+        question_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        activity_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - outcome
     ApproveExpense:
       properties:
         version:
@@ -16764,6 +16979,14 @@ components:
       type: object
       required:
       - code
+    Body_add_part_api_v1_business_drafts__draft_id__parts_post:
+      properties:
+        file:
+          type: string
+          format: binary
+      type: object
+      required:
+      - file
     Body_import_statement_api_v1_business_bank_imports_post:
       properties:
         statement:
@@ -17423,6 +17646,11 @@ components:
             - approve
           type: array
           uniqueItems: true
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -17655,10 +17883,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -20534,6 +20764,11 @@ components:
             - approve
           type: array
           uniqueItems: true
+        parts:
+          items:
+            $ref: '#/components/schemas/ReceiptPart'
+          type: array
+          default: []
         retained_source_ids:
           items:
             type: string
@@ -20766,10 +21001,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -21036,6 +21273,10 @@ components:
         duplicate:
           anyOf:
           - $ref: '#/components/schemas/DuplicateRevision'
+          - type: 'null'
+        part_change:
+          anyOf:
+          - $ref: '#/components/schemas/PartChange'
           - type: 'null'
         supporting_change:
           anyOf:
@@ -24642,6 +24883,17 @@ components:
       type: object
       required:
       - data
+    JoinParts:
+      properties:
+        draft_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+      additionalProperties: false
+      type: object
+      required:
+      - draft_ids
     KindNumbers:
       properties:
         sent:
@@ -27644,6 +27896,36 @@ components:
       required:
       - owner_space_id
       - currency
+    PartChange:
+      properties:
+        action:
+          type: string
+          enum:
+          - added
+          - joined
+          - filled
+          - separated
+        other_receipt_id:
+          type: string
+          format: uuid
+        filled:
+          items:
+            type: string
+          type: array
+          default: []
+        mismatched:
+          items:
+            type: string
+          type: array
+          default: []
+        hand_edits_lost:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - action
+      - other_receipt_id
     PartialBusinessShare:
       properties:
         kind:
@@ -28884,6 +29166,12 @@ components:
       - por_igualar_count
     ReceiptDetail:
       properties:
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -28997,10 +29285,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -29244,6 +29534,48 @@ components:
       type: object
       required:
       - items
+    ReceiptPart:
+      properties:
+        receipt_id:
+          type: string
+          format: uuid
+        filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+        media_type:
+          type: string
+        channel:
+          type: string
+          enum:
+          - web
+          - whatsapp
+          - email
+        sent_by:
+          anyOf:
+          - $ref: '#/components/schemas/SentBy'
+          - type: 'null'
+        received_at:
+          type: string
+          format: date-time
+        read_state:
+          type: string
+          enum:
+          - reading
+          - read
+          - cant_read
+          - held
+          - not_read
+      additionalProperties: false
+      type: object
+      required:
+      - receipt_id
+      - filename
+      - media_type
+      - channel
+      - sent_by
+      - received_at
+      - read_state
     ReceiptReadBody:
       properties:
         completion_cursor:
@@ -29341,6 +29673,12 @@ components:
       - pagado
     ReceiptSummary:
       properties:
+        part_count:
+          type: integer
+          enum:
+          - 1
+          - 2
+          default: 1
         deleted:
           anyOf:
           - $ref: '#/components/schemas/DeletedDocument'
@@ -29454,10 +29792,12 @@ components:
           type: boolean
           default: false
         document_type:
-          type: string
-          enum:
-          - recibo
-          - venta
+          anyOf:
+          - type: string
+            enum:
+            - recibo
+            - venta
+          - type: 'null'
           default: recibo
         document_type_detected:
           type: boolean
@@ -31125,13 +31465,31 @@ components:
           - ncf_malformed
           - itbis_high
           - amounts_mismatch
+          - parts_mismatch
         field:
-          type: string
-          enum:
-          - rnc
-          - ncf
-          - itbis
-          - amount
+          anyOf:
+          - type: string
+            enum:
+            - kind
+            - amount
+            - currency
+            - occurred_on
+            - counterparty
+            - funding
+            - business_share
+            - receipt_state
+            - category_id
+          - type: string
+            enum:
+            - document_type
+            - rnc
+            - ncf
+            - ecf
+            - itbis
+            - net_amount
+            - legal_tip
+            - discount
+            - lines
         confirm:
           type: boolean
         difference:

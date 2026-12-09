@@ -176,11 +176,11 @@ def qr_counterparty_tax_id(qr: DgiiQr | None, side: Side) -> str | None:
     return qr.rnc_comprador if side == "buyer" else qr.rnc_emisor
 
 
-def kind_disagrees(document_type: DocumentType, facts: BusinessFacts) -> bool:
+def kind_disagrees(document_type: DocumentType | None, facts: BusinessFacts) -> bool:
     from argus.domain.business.contracts.facts import Known
 
     kind = facts.kind
-    return isinstance(kind, Known) and kind.value not in TYPE_KINDS[document_type]
+    return document_type is not None and isinstance(kind, Known) and kind.value not in TYPE_KINDS[document_type]
 
 
 def kind_follows_type(
@@ -276,7 +276,7 @@ def require_venta_kind(document_type: str | None, facts: BusinessFacts) -> None:
         raise ActionError("invalid_input", "activity_kind_unsupported")
 
 
-def require_type_kind(document_type: DocumentType, facts: BusinessFacts) -> None:
+def require_type_kind(document_type: DocumentType | None, facts: BusinessFacts) -> None:
     """A known kind is one the type admits, and a Venta's kind is known."""
 
     if kind_disagrees(document_type, facts):

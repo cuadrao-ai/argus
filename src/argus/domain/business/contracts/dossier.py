@@ -35,8 +35,10 @@ from .facts import (
     FactField,
     InheritedValue,
     NetAmount,
+    PartsField,
     ReadPurchase,
 )
+from .parts import PartChange
 
 
 class MessageSource(Contract):
@@ -141,6 +143,7 @@ class DraftRevision(Contract):
     after_document_type: DocumentType | None = None
     reason: RevisionReason | None = None
     duplicate: DuplicateRevision | None = None
+    part_change: PartChange | None = None
     #: What the revision did to the one supporting file in ``source_ids``, and
     #: the file's name then. The name stays after the file's bytes are erased.
     supporting_change: SupportingChange | None = None
@@ -174,8 +177,8 @@ class ReviewFlag(Contract):
     """A read value to check again. Each is a Listos gap an accept names to go
     over it; the 606 export still refuses the ``confirm`` ones."""
 
-    code: Literal["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch"]
-    field: Literal["rnc", "ncf", "itbis", "amount"]
+    code: Literal["rnc_check_digit", "ncf_malformed", "itbis_high", "amounts_mismatch", "parts_mismatch"]
+    field: PartsField
     confirm: bool
     difference: str | None = Field(default=None, exclude_if=lambda value: value is None)
     computed_sum: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -376,7 +379,18 @@ class RecordOrigin(Contract):
     size_bytes: int | None
 
 
+class ReceiptPart(Contract):
+    receipt_id: UUID
+    filename: str | None
+    media_type: str
+    channel: Literal["web", "whatsapp", "email"]
+    sent_by: SentBy | None
+    received_at: datetime
+    read_state: Literal["reading", "read", "cant_read", "held", "not_read"]
+
+
 class BusinessDossier(RecordContext, DetailReadiness):
+    parts: tuple[ReceiptPart, ...] = ()
     retained_source_ids: tuple[UUID, ...] = ()
     original_connection_id: UUID | None = None
     origin: RecordOrigin | None = None
@@ -459,7 +473,7 @@ class BusinessDossier(RecordContext, DetailReadiness):
     sin_comprobante: bool = False
     #: The document type: a receipt (recibo) or an invoice the business issued
     #: (venta). Detected when no person named it.
-    document_type: DocumentType = "recibo"
+    document_type: DocumentType | None = "recibo"
     document_type_detected: bool = False
     document_type_editable: bool = False
     facts_editable: bool = False

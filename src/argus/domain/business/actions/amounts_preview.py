@@ -68,10 +68,13 @@ def previewed_declaration(
 
     before = resolution.facts
     previous = resolution.fiscal_overrides
-    form = direction(resolution.document_type).form
+    fiscal_direction = direction(resolution.document_type)
+    form = fiscal_direction.form if fiscal_direction else None
     declared = request.declaration
     overrides = None
     if declared is not None or request.override_inherited or request.restore_inherited:
+        if form is None:
+            raise ActionError("invalid_input", "fiscal_direction_unsupported")
         if not {*request.override_inherited, *request.restore_inherited} <= INHERITANCE.keys():
             raise ActionError("invalid_input", "business_amount_inheritance_invalid")
         if declared is not None and declared.form != form:

@@ -398,6 +398,11 @@ def require_legacy_receipt_write(context: BusinessContext, receipt_id: str) -> N
             ):
                 raise ActionError("invalid_input", "business_document_deleted")
             draft_id, ambiguous = draft_for_receipt(tx, UUID(receipt_id), None)
+            if draft_id is not None and not ambiguous:
+                from argus.domain.business.actions.part_upload import current_target
+
+                if current_target(tx, receipt_id) is not None:
+                    return
             if draft_id is not None or ambiguous:
                 raise ActionError("invalid_input", "business_action_required")
 
@@ -412,7 +417,9 @@ def linked_drafts(
     if not connection_ids:
         return {}
     rows = tx.rows(
-        "select distinct s.connection_id, e.id, e.state, e.version, e.updated_at, e.attention,"
+        "select distinct s.connection_id,l.receipt_part,"
+        " exists(select 1 from public.business_draft_sources p where p.draft_id=e.id and p.receipt_part) as joined,"
+        " e.id, e.state, e.version, e.updated_at, e.attention,"
         " e.possible_duplicates, e.activity_id, e.resolution,"
         " o.connection_id as duplicate_receipt_id,"
         + MARKER_COLUMNS
@@ -495,7 +502,13 @@ def draft_overlay(summary: dict, drafts: list[dict]) -> dict:
     if not drafts:
         return summary
     row = drafts[0]
-    summary = {**summary, "deleted": deletion(row["state"], row["resolution"])}
+    summary = {
+        **summary,
+        "deleted": deletion(row["state"], row["resolution"]),
+        "part_count": 2 if row.get("joined") else 1,
+    }
+    if row.get("receipt_part"):
+        summary["_secondary_part"] = True
     type_editable = row["state"] in ("open", "accepted")
     resolution = BusinessResolution.model_validate(row["resolution"]["business"])
     counterparty = resolution.facts.counterparty.value
@@ -630,13 +643,17 @@ def bridged(
 
 
 def _receipt_views(
-    context: BusinessContext, receipts: list[Receipt], *, detail: bool = False
+    context: BusinessContext, receipts: list[Receipt], *, detail: bool = False, list_only: bool = False
 ) -> list[dict]:
     if not receipts:
         return []
     with one_read(context.service.imports.store):
         items = bridged(context, *_origin_views(context, receipts, detail=detail))
-    return [item for item in items if not (item.get("deleted") and item["deleted"].expired())]
+    return [
+        item for item in items
+        if (not item.pop("_secondary_part", False) or not list_only)
+        and not (item.get("deleted") and item["deleted"].expired())
+    ]
 
 
 def _one_receipt_view(context: BusinessContext, receipt: Receipt, *, detail: bool = False) -> dict:
@@ -708,7 +725,7 @@ def receipt_summaries(context: BusinessContext, view: str) -> list[dict]:
 def _summaries(context: BusinessContext, receipts: list[Receipt], view: str) -> list[dict]:
     from argus.domain.business.receipts import CLOSED
 
-    items = _receipt_views(context, receipts)
+    items = _receipt_views(context, receipts, list_only=True)
     if view == "inbox":
         items = [item for item in items if item["status"] not in CLOSED]
     return sorted(items, key=lambda row: row["received_at"], reverse=True)
@@ -736,7 +753,7 @@ def _listed_summaries(context: BusinessContext, receipts: list[Receipt]) -> list
     if not views or not isinstance(store, GrantImportStore):
         return views
     with reading(store.authority, store.context) as tx:
-        return overlaid(tx, views, intake)[0]
+        return [row for row in overlaid(tx, views, intake)[0] if not row.get("_secondary_part")]
 
 
 def summaries_and_read_dates(
