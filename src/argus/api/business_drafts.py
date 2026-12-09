@@ -635,7 +635,15 @@ def _receipt_views(
     if not receipts:
         return []
     with one_read(context.service.imports.store):
-        return bridged(context, *_origin_views(context, receipts, detail=detail))
+        items = bridged(context, *_origin_views(context, receipts, detail=detail))
+    return [item for item in items if not (item.get("deleted") and item["deleted"].expired())]
+
+
+def _one_receipt_view(context: BusinessContext, receipt: Receipt, *, detail: bool = False) -> dict:
+    items = _receipt_views(context, [receipt], detail=detail)
+    if not items:
+        raise ActionError("not_found", "business_document_purged")
+    return items[0]
 
 
 def _origin_views(
@@ -789,7 +797,7 @@ def overview_with_drafts(context: BusinessContext, start, end) -> dict:  # noqa:
 def receipt_summary(context: BusinessContext, receipt) -> dict:  # noqa: ANN001
     """One receipt's summary, overlaid: what upload and prepare answer with."""
 
-    return _receipt_views(context, [receipt])[0]
+    return _one_receipt_view(context, receipt)
 
 
 def linked_records(tx, activity_ids: list[str]) -> dict[str, dict[str, str | None]]:  # noqa: ANN001
@@ -941,7 +949,7 @@ def updates_with_drafts(context: BusinessContext) -> list[dict]:
 
 
 def receipt_detail(context: BusinessContext, receipt) -> dict:
-    [detail] = _receipt_views(context, [receipt], detail=True)
+    detail = _one_receipt_view(context, receipt, detail=True)
     # The request read its record context when it bound the caller's grant.
     if context.record_context is not None:
         detail["record_context"] = context.record_context.model_dump(mode="json")

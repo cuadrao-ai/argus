@@ -1660,6 +1660,8 @@ the label to a tone in `ReceptionStatus.tsx` and decides no label of its own.
 
 #### Eliminados
 
+- A document leaves Eliminados at its Borrado definitivo time. The daily pass erases its files and rows later.
+- Ver, Restaurar and the trash action have fixed places, even when an action is unavailable.
 - The toolbar shows only search and Agregar. The help line sits where the
   filters sit on the other tabs. The date, Filtros, the chips, the column
   settings and Revisar recibos are not on Eliminados.

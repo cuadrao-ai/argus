@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { createBusinessReportHttpFixture } from "../__tests__/fixtures/business-report-http-fixture";
 import { dossierFixtureIds } from "../components/business-app/dossier-fixtures";
-import { installReceiptBusiness } from "./support/business-receipt-fixture";
+import { join } from "node:path";
+import { atMidMonth, installReceiptBusiness } from "./support/business-receipt-fixture";
 
 test("an accepted record can be deleted, undone, and restored from Eliminados", async ({ page }, testInfo) => {
   const now = "2026-10-20T15:00:00Z";
@@ -109,4 +110,55 @@ test("an accepted record can be deleted, undone, and restored from Eliminados", 
   await expect(deletedRow).toHaveCount(0);
   await page.getByRole("button", { name: "Registros", exact: true }).click();
   await expect(recordRow).toBeVisible();
+});
+
+for (const width of [1440, 390]) test.describe(`Eliminados at ${width}px`, () => {
+  test.use({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 });
+
+  for (const theme of ["light", "dark"] as const) test(`Ver keeps its position without Restaurar in ${theme}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+    await atMidMonth(page);
+    const [canRestore, cannotRestore] = ["Materiales de oficina", "Factura de transporte"];
+    await installReceiptBusiness(page, (parts, route, source) => {
+      if (parts[0] !== "receipts" || parts.length !== 1) return undefined;
+      return source.receiptPage!("all").then(({ items, activity }) => ({
+        activity: { ...activity, bandeja_eliminados_count: 2 },
+        items: new URL(route.request().url()).searchParams.get("view") !== "all" ? [] :
+          [canRestore, cannotRestore].map((title, index) => ({
+            ...items[index], title, status: "dismissed", delete_available: false, restore_available: index === 0,
+            bandeja_group: { ...items[index].bandeja_group, group: "eliminados" },
+            deleted: {
+              actor: { actor_id: "30000000-0000-4000-8000-000000000001", display_name: "Ana Peña", shown_as: "name" },
+              at: "2026-10-19T15:00:00Z", purge_at: "2026-10-26T15:00:00Z", key: `delete-${index}`,
+              previous_state: { state: "accepted", group: null },
+            },
+          })),
+      }));
+    }, theme);
+    await page.goto("/biz?view=inbox");
+    await page.getByRole("tab", { name: /Eliminados/ }).click();
+    const rows = page.getByTestId("deleted-document-row");
+    await expect(rows).toHaveCount(2);
+    const restorable = rows.filter({ hasText: canRestore });
+    const notRestorable = rows.filter({ hasText: cannotRestore });
+    const restore = { name: "Restaurar", exact: true };
+    // Rows can paint before the directory has supplied the chosen grant's approval capability.
+    await expect(restorable.getByRole("button", restore)).toBeVisible();
+    await expect(restorable.getByTestId("purge-document")).toHaveCount(1);
+    await expect(notRestorable.getByRole("button", restore)).toHaveCount(0);
+    await expect(notRestorable.getByTestId("purge-document")).toHaveCount(0);
+    const view = { name: "Ver", exact: true };
+    const restorableView = restorable.getByRole("button", view);
+    const notRestorableView = notRestorable.getByRole("button", view);
+    const firstX = await restorableView.evaluate(button => button.getBoundingClientRect().x);
+    const secondX = await notRestorableView.evaluate(button => button.getBoundingClientRect().x);
+    expect(firstX).toBe(secondX);
+    if (process.env.EVIDENCE_DIR) {
+      await notRestorableView.scrollIntoViewIfNeeded();
+      if (width === 1440) await restorable.hover();
+      await expect(restorableView).toBeInViewport();
+      await expect(notRestorableView).toBeInViewport();
+      await page.screenshot({ path: join(process.env.EVIDENCE_DIR, `eliminados-${width}-${theme}.png`), animations: "disabled", style: "nextjs-portal { display: none }" });
+    }
+  });
 });

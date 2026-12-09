@@ -655,6 +655,9 @@ def dossier(
         event = tx.imports.event(str(draft_id))
     except EventNotFound:
         raise ActionError("not_found", "business_record_not_found") from None
+    marker = deletion(event.state, event.resolution)
+    if marker:
+        marker.require_available()
     facts = facts_of(event)
     questions = review_questions(tx, [draft_id]).get(str(draft_id), ())
     history = tx.rows(
@@ -756,7 +759,6 @@ def dossier(
     from argus.domain.business.actions.document_deletion import reading_uploads
     from argus.domain.business.supporting_files import supporting_state
 
-    marker = deletion(event.state, event.resolution)
     deleted = named_deletion(
         marker,
         people(tx.connection, tx.authorization, [marker and marker.actor.actor_id]),

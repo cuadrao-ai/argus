@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
+from psycopg.types.range import TimestamptzRange
 from pydantic import Field, computed_field, model_validator
 
 from argus.domain.business.bandeja_group import ApprovalGroup
@@ -37,9 +38,32 @@ class PreviousDocumentState(Contract):
     )
 
 
-class DeletedDocument(Contract):
-    actor: DeletingActor
+class PurgeWindow(Contract):
+    """One deadline for a deletion or unlink. SQL readers use the very same
+    closed interval as expired(), before counting or paging."""
     at: datetime
+
+    @staticmethod
+    def expired_times(now: datetime | None = None) -> TimestamptzRange:
+        return TimestamptzRange(None, (now or datetime.now(timezone.utc)) - PURGE_AFTER, "(]")
+
+    @computed_field
+    @property
+    def purge_at(self) -> datetime:
+        return self.at + PURGE_AFTER
+
+    def expired(self, now: datetime | None = None) -> bool:
+        return self.at in self.expired_times(now)
+
+    def require_available(self) -> None:
+        if self.expired():
+            from argus.domain.business.authority import ActionError
+
+            raise ActionError("not_found", "business_document_purged")
+
+
+class DeletedDocument(PurgeWindow):
+    actor: DeletingActor
     key: str
     previous_state: PreviousDocumentState
     #: Why it was deleted, when the person gave a reason by how they deleted
@@ -56,13 +80,8 @@ class DeletedDocument(Contract):
             return {key: item for key, item in value.items() if key != "purge_at"}
         return value
 
-    @computed_field
-    @property
-    def purge_at(self) -> datetime:
-        return self.at + PURGE_AFTER
-
     def can_restore(self, now: datetime | None = None) -> bool:
-        return self.purge_at > (now or datetime.now(timezone.utc))
+        return not self.expired(now)
 
     def stored(self) -> dict:
         return self.model_dump(

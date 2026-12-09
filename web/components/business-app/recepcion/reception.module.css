@@ -220,7 +220,7 @@ input.filterSearch[data-compact=true] { min-height:36px; padding:6px 10px; font-
 @media (hover:none) { .trashAction { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .trashAction,.deletedRow { transition:none; } }
 
-/* Eliminados: the header, the list and every row share one grid, so each column is as wide as its widest cell and no row reserves space for a hidden action. */
+/* Eliminados: the header, the list and every row share one grid, so each column is as wide as its widest cell and row actions keep their slots when a control is unavailable. */
 .list:has(> .deletedColumns) { display:grid; grid-template-columns:minmax(160px,var(--content-cap)) repeat(3,max-content) minmax(max-content,1fr); }
 .list:has(> .deletedColumns) > * { grid-column:1 / -1; }
 .list:has(> .deletedColumns) > ul { display:grid; grid-template-columns:subgrid; min-width:0; }
@@ -237,7 +237,8 @@ input.filterSearch[data-compact=true] { min-height:36px; padding:6px 10px; font-
 .deletedRow time[data-last-day=true] { color:#8a5a00; }
 :global(.dark) .deletedRow time[data-last-day=true] { color:#e8c56f; }
 .purgeLead { display:none; }
-.deletedActions { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-right:8px; }
+.deletedActions { display:grid; grid-template-columns:max-content 6.25rem var(--purge-slot,44px); align-items:center; justify-content:end; gap:8px; padding-right:8px; }
+.deletedActions .trashAction { grid-column:3; justify-self:end; }
 .viewAction { display:inline-flex; align-items:center; min-height:44px; padding:0 8px; border-radius:999px; color:var(--cuadrao-green); font-size:14px; font-weight:500; text-underline-offset:4px; }
 .viewAction:hover { text-decoration:underline; }
 /* A 44px target that draws a 34px pill, the height of the two lines beside it. */
@@ -264,8 +265,7 @@ input.filterSearch[data-compact=true] { min-height:36px; padding:6px 10px; font-
   .deletedActorName { display:inline; }
   .deletedActor,.deletedRow > time { flex-basis:100%; font-size:13px; }
   .purgeLead { display:inline; }
-  .deletedActions { flex-basis:100%; justify-content:flex-start; margin:4px -8px 0; padding:0; }
-  .deletedActions .trashAction { margin-left:auto; }
+  .deletedActions { --purge-slot:1fr; flex-basis:100%; margin:4px -8px 0; padding:0; }
 }
 /* A phone's card has no column order: every piece keeps its place in the card. */
 @container reception (max-width:819px) {
