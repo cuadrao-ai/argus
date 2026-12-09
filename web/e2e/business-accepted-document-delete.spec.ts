@@ -118,12 +118,13 @@ for (const width of [1440, 390]) test.describe(`Eliminados at ${width}px`, () =>
   for (const theme of ["light", "dark"] as const) test(`Ver keeps its position without Restaurar in ${theme}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
     await atMidMonth(page);
+    const [canRestore, cannotRestore] = ["Materiales de oficina", "Factura de transporte"];
     await installReceiptBusiness(page, (parts, route, source) => {
       if (parts[0] !== "receipts" || parts.length !== 1) return undefined;
       return source.receiptPage!("all").then(({ items, activity }) => ({
         activity: { ...activity, bandeja_eliminados_count: 2 },
         items: new URL(route.request().url()).searchParams.get("view") !== "all" ? [] :
-          ["Materiales de oficina", "Factura de transporte"].map((title, index) => ({
+          [canRestore, cannotRestore].map((title, index) => ({
             ...items[index], title, status: "dismissed", delete_available: false, restore_available: index === 0,
             bandeja_group: { ...items[index].bandeja_group, group: "eliminados" },
             deleted: {
@@ -138,17 +139,25 @@ for (const width of [1440, 390]) test.describe(`Eliminados at ${width}px`, () =>
     await page.getByRole("tab", { name: /Eliminados/ }).click();
     const rows = page.getByTestId("deleted-document-row");
     await expect(rows).toHaveCount(2);
-    expect(await rows.getByRole("button", { name: "Restaurar", exact: true }).count()).toBe(1);
-    expect(await rows.getByTestId("purge-document").count()).toBe(1);
-    const viewButtons = rows.getByRole("button", { name: "Ver", exact: true });
-    await expect(viewButtons).toHaveCount(2);
-    const [firstX, secondX] = await viewButtons.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().x));
+    const restorable = rows.filter({ hasText: canRestore });
+    const notRestorable = rows.filter({ hasText: cannotRestore });
+    const restore = { name: "Restaurar", exact: true };
+    // Rows can paint before the directory has supplied the chosen grant's approval capability.
+    await expect(restorable.getByRole("button", restore)).toBeVisible();
+    await expect(restorable.getByTestId("purge-document")).toHaveCount(1);
+    await expect(notRestorable.getByRole("button", restore)).toHaveCount(0);
+    await expect(notRestorable.getByTestId("purge-document")).toHaveCount(0);
+    const view = { name: "Ver", exact: true };
+    const restorableView = restorable.getByRole("button", view);
+    const notRestorableView = notRestorable.getByRole("button", view);
+    const firstX = await restorableView.evaluate(button => button.getBoundingClientRect().x);
+    const secondX = await notRestorableView.evaluate(button => button.getBoundingClientRect().x);
     expect(firstX).toBe(secondX);
     if (process.env.EVIDENCE_DIR) {
-      await viewButtons.last().scrollIntoViewIfNeeded();
-      if (width === 1440) await rows.filter({ has: page.getByTestId("purge-document") }).hover();
-      await expect(viewButtons.first()).toBeInViewport();
-      await expect(viewButtons.last()).toBeInViewport();
+      await notRestorableView.scrollIntoViewIfNeeded();
+      if (width === 1440) await restorable.hover();
+      await expect(restorableView).toBeInViewport();
+      await expect(notRestorableView).toBeInViewport();
       await page.screenshot({ path: join(process.env.EVIDENCE_DIR, `eliminados-${width}-${theme}.png`), animations: "disabled", style: "nextjs-portal { display: none }" });
     }
   });
