@@ -15,7 +15,7 @@ from typing import Iterable
 
 from psycopg_pool import ConnectionPool
 
-from argus.domain.business.contracts.deletion import PURGE_AFTER
+from argus.domain.business.contracts.deletion import PURGE_AFTER, DeletedDocument
 from argus.domain.business.ledger import next_day_start
 
 # Every table the statement reads. A list that starts to depend on another
@@ -115,15 +115,14 @@ least(
      from public.financial_import_events e
     where e.owner_space_id = %(space)s and e.state = 'dismissed'
       and e.resolution ? 'deleted'
-      and (e.resolution->'deleted'->>'at')::timestamptz + %(restorable)s > %(now)s),
+      and not ((e.resolution->'deleted'->>'at')::timestamptz <@ %(expired)s)),
   (select min((d.draft->'resolution'->'deleted'->>'at')::timestamptz) + %(restorable)s
      from public.financial_document_extractions d
      join public.financial_source_connections c
        on c.id = d.connection_id and c.user_id = d.user_id
     where c.owner_space_id = %(space)s and (d.draft->>'status') = 'dismissed'
       and (d.draft->'resolution') ? 'deleted'
-      and (d.draft->'resolution'->'deleted'->>'at')::timestamptz + %(restorable)s
-          > %(now)s)
+      and not ((d.draft->'resolution'->'deleted'->>'at')::timestamptz <@ %(expired)s))
 ) as due_at
 """
 
@@ -145,6 +144,7 @@ def records_state(
                 "person": person_id,
                 "now": now,
                 "restorable": PURGE_AFTER,
+                "expired": DeletedDocument.expired_times(now),
             },
         ).fetchone()
     today_ends = next_day_start(now)

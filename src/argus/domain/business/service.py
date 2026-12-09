@@ -295,9 +295,19 @@ class BusinessService:
     def source(
         self, scope: BusinessScope, receipt_id: str, *, preview: bool = False
     ) -> tuple[str, bytes]:
+        from argus.domain.business.contracts.deletion import deletion
+        from argus.domain.business.supporting_files import file_window
+        from argus.domain.business.transactions import one_read
+
         before = self.documents.get(
             user_id=scope.person_id, connection_id=receipt_id, scope=scope.owner
         )
+        window = deletion(before.status, before.resolution)
+        if window is None:
+            with one_read(self.imports.store) as tx:
+                window = file_window(tx, receipt_id) if tx else None
+        if window:
+            window.require_available()
         if preview and before.media_type not in RECEIPT_PREVIEW_TYPES:
             raise DocumentServiceError("document_media_type_unsupported")
 
@@ -328,6 +338,8 @@ class BusinessService:
             preview and download[0] != RECEIPT_PREVIEW_TYPES[before.media_type]
         ):
             raise DocumentServiceError("document_source_unavailable")
+        if window:
+            window.require_available()
         return download
 
     async def start_entry(

@@ -224,7 +224,7 @@ def same_comprobante(
             wanted.setdefault(identity, []).append(draft_id)
     if not wanted:
         return {}
-    from argus.domain.business.contracts.deletion import PURGE_AFTER
+    from argus.domain.business.contracts.deletion import DeletedDocument
 
     # Only a draft whose stored number is or holds a wanted one can be its
     # comprobante; the rule above still decides, on these rows alone. The
@@ -237,7 +237,7 @@ def same_comprobante(
         " from public.financial_import_events where owner_space_id=%s"
         " and (state=any(%s) or (%s and state='dismissed'"
         " and resolution->'deleted'->'previous_state'->>'state'='accepted'"
-        " and (resolution->'deleted'->>'at')::timestamptz > clock_timestamp() - %s))"
+        " and not ((resolution->'deleted'->>'at')::timestamptz <@ %s)))"
         " and case when business_fiscal_number is not null"
         " then business_fiscal_number=any(%s)"
         " else resolution->'business'->'facts'->'fiscal' is not null"
@@ -248,7 +248,7 @@ def same_comprobante(
             tx.context.actor.space_id,
             list(states),
             reserve_restorable,
-            PURGE_AFTER,
+            DeletedDocument.expired_times(),
             numbers,
             holding,
             holding,

@@ -1646,6 +1646,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/v1/business/captures:
     get:
+      description: Deleted notes are listed only before their purge time, regardless of when the daily erasure pass runs.
       tags:
       - financial-accounts
       - business

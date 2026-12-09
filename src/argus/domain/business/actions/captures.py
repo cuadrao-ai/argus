@@ -17,7 +17,7 @@ from argus.domain.business.contracts.actions import (
     CaptureCommand,
     CaptureNote,
 )
-from argus.domain.business.contracts.deletion import deletion
+from argus.domain.business.contracts.deletion import DeletedDocument, deletion
 from argus.domain.business.contracts.dossier import MessageSource
 from argus.domain.business.contracts.facts import (
     BusinessFactPatch,
@@ -170,6 +170,11 @@ _DELETED_NOTES = (
     " where e.owner_space_id=%s and e.user_id=%s and s.kind='message'"
     " and e.state='dismissed' and e.resolution ? 'deleted'" + _WITHOUT_RECEIPT
 )
+# Restrict before counting and paging, including the all-notes view.
+_VISIBLE = (
+    " and (e.state<>'dismissed' or"
+    " ((e.resolution#>>'{deleted,at}')::timestamptz <@ %s) is not true)"
+)
 # Who typed a deleted note: the actor of the revision that brought its source.
 _DELETED_AUTHOR = (
     " (select x.actor->>'actor_id' from public.business_draft_revisions x"
@@ -216,10 +221,11 @@ def page(
             " rows between unbounded preceding and 1 preceding) as earlier_count"
             + (_DELETED_NOTES if view == "eliminados" else _NOTES)
             + (_AWAITING_WITHOUT_RECEIPT if view == "inbox" else "")
+            + _VISIBLE
             + ") n where strpos(lower(n.text),lower(%s))>0"
             + (" and n.earlier_count=0" if view == "eliminados" else "")
             + " order by n.received_at desc,n.source_id desc limit %s offset %s",
-            (context.actor.space_id, context.owner_id, query, limit + 1, offset),
+            (context.actor.space_id, context.owner_id, DeletedDocument.expired_times(), query, limit + 1, offset),
         )
         markers = [deletion(row["review_state"], row.pop("resolution")) for row in rows]
         authors = [row.pop("author") for row in rows]
@@ -279,6 +285,6 @@ def awaiting_notes(tx) -> tuple[int, int]:  # noqa: ANN001
 
 def deleted_notes(tx: ActionTransaction) -> int:
     return tx.rows(
-        "select count(distinct e.id) as drafts" + _DELETED_NOTES,
-        (tx.context.actor.space_id, tx.context.owner_id),
+        "select count(distinct e.id) as drafts" + _DELETED_NOTES + _VISIBLE,
+        (tx.context.actor.space_id, tx.context.owner_id, DeletedDocument.expired_times()),
     )[0]["drafts"]

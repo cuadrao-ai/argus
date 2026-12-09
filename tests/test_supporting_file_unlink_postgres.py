@@ -236,16 +236,23 @@ def test_restore_within_the_window_puts_the_file_back(actions, documents):
 
 
 def test_restore_is_refused_once_the_window_has_passed(actions, documents, monkeypatch):
+    from tests.test_business_receipt_views_postgres import _web
+
     service, context, _ = actions
     docs, _ = documents
     draft_id, _ = record_expense(service, context)
     file = _append(service, docs, context, draft_id)
     _change(service, context, draft_id, file.source_id, "unlink")
-    monkeypatch.setattr(supporting_files, "PURGE_AFTER", timedelta(0))
+    web = _web(service, context)
+    web.service.documents = docs
+    assert web.service.source(web.scope, str(file.receipt_id))[0] == "text/plain"
+    monkeypatch.setattr("argus.domain.business.contracts.deletion.PURGE_AFTER", timedelta(0))
 
     with pytest.raises(ActionError, match="supporting_file_restore_expired"):
         _change(service, context, draft_id, file.source_id, "restore")
     assert _files(service, context, draft_id) == {}
+    with pytest.raises(ActionError, match="business_document_purged"):
+        web.service.source(web.scope, str(file.receipt_id))
 
 
 def test_purge_erases_the_unlinked_file_and_restore_is_refused(actions, documents):
@@ -449,7 +456,7 @@ def _record_state(service, docs, context, state: str, monkeypatch):
     if state == "unlinked_bytes_on_another_record":
         _receipt_on_another_record(service, docs, context, content)
     if state == "unlinked_past_the_window":
-        monkeypatch.setattr(supporting_files, "PURGE_AFTER", timedelta(0))
+        monkeypatch.setattr("argus.domain.business.contracts.deletion.PURGE_AFTER", timedelta(0))
     if state == "linked_asked_by_an_agent":
         context = replace(
             context,
