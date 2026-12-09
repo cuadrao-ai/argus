@@ -7,7 +7,6 @@ import importlib
 import io
 import subprocess
 import sys
-from types import ModuleType
 from typing import Any
 
 import anyio
@@ -197,47 +196,6 @@ def test_api_app_import_installs_safe_handler() -> None:
 
     importlib.reload(app_setup)
     _assert_handlers_are_safe()
-
-
-def test_workflows_main_import_installs_safe_handler(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeRetry:
-        def __init__(self, **kwargs: object) -> None:
-            del kwargs
-
-    class FakeWorkflows:
-        def __init__(self, **kwargs: object) -> None:
-            del kwargs
-
-        def task(self, fn: object | None = None, **kwargs: object):
-            del kwargs
-
-            def decorate(inner: object) -> object:
-                return inner
-
-            if fn is not None:
-                return decorate(fn)
-            return decorate
-
-        def start(self) -> None:
-            return None
-
-    fake_render_sdk = ModuleType("render_sdk")
-    fake_render_sdk.Retry = FakeRetry
-    fake_render_sdk.Workflows = FakeWorkflows
-    fake_proof = ModuleType("workflows.proof")
-    fake_proof.PostgresProofJobGateway = object
-    fake_proof.run_workflow_proof = lambda *args, **kwargs: {}
-    monkeypatch.setitem(sys.modules, "render_sdk", fake_render_sdk)
-    monkeypatch.setitem(sys.modules, "workflows.proof", fake_proof)
-    logger.remove()
-    logger.add(sys.stderr)
-    sys.modules.pop("workflows.main", None)
-    importlib.import_module("workflows.main")
-    _assert_handlers_are_safe()
-
-
 
 
 @pytest.mark.parametrize("module_name", _OPS_SCRIPT_MODULES)

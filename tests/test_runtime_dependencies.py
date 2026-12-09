@@ -18,11 +18,6 @@ except ModuleNotFoundError:
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_ROOTS = ("src", "workflows")
-# workflows/main.py guards these with try/except ModuleNotFoundError. Only the
-# hosted workflow service runs it, and that service installs the workflows group
-# for render_sdk. proof is the sibling module when the file runs as a script.
-GUARDED_IMPORTS = {"render_sdk": "workflows/main.py", "proof": "workflows/main.py"}
-
 
 def _canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
@@ -87,20 +82,13 @@ def test_runtime_imports_come_from_the_main_dependency_group() -> None:
 
     missing_from_main = {}
     for module, files in sorted(imports.items()):
-        unguarded = sorted(files - {GUARDED_IMPORTS.get(module)})
-        if module in skipped or not unguarded:
+        if module in skipped:
             continue
         groups = {
             distribution: sorted(lock_groups.get(_canonical(distribution), ()))
             for distribution in sorted(installed.get(module, ()))
         }
         if not any("main" in group for group in groups.values()):
-            missing_from_main[module] = {"lock_groups": groups, "files": unguarded}
+            missing_from_main[module] = {"lock_groups": groups, "files": sorted(files)}
 
-    stale_guards = {
-        module: file
-        for module, file in GUARDED_IMPORTS.items()
-        if file not in imports.get(module, ())
-    }
-    assert stale_guards == {}
     assert missing_from_main == {}

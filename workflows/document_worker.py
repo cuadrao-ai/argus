@@ -13,6 +13,7 @@ intake replies and expires their state.
 from __future__ import annotations
 
 import asyncio
+import os
 import signal
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
@@ -38,8 +39,14 @@ from argus.log_sink import configure_logging
 from loguru import logger
 
 from workflows.document_job import postgres_documents_service, storage_source_objects
-from workflows.proof import require_database_url
 from workflows.read_resume import ReadResume
+
+
+def require_database_url() -> str:
+    database_url = (os.getenv("ARGUS_WORKFLOW_DATABASE_URL") or os.getenv("DATABASE_URL") or "").strip()
+    if not database_url:
+        raise RuntimeError("The document worker needs a database URL.")
+    return database_url
 
 
 def in_turn(*passes: Callable[[], object]) -> Callable[[], None]:

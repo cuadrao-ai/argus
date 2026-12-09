@@ -264,6 +264,5 @@
   "tests/test_whatsapp_link_disclosure_postgres.py": 0.623863,
   "tests/test_whatsapp_outcome_groups_postgres.py": 1.657943,
   "tests/test_whatsapp_receipt_read_postgres.py": 1.925731,
-  "tests/test_whatsapp_webhook_postgres.py": 3.566927,
-  "tests/test_workflow_proof_jobs_postgres.py": 0.163222
+  "tests/test_whatsapp_webhook_postgres.py": 3.566927
 }

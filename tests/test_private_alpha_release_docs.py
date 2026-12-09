@@ -741,7 +741,7 @@ def test_production_migration_gate_is_executable_and_precedes_service_deploy() -
         1,
     )[0]
     tester_gate = runbook.split("## Before Tester Sessions", 1)[1].split(
-        "## Backtest Workflow Modes",
+        "## Render Environment Ownership",
         1,
     )[0]
 
@@ -787,15 +787,9 @@ def test_production_migration_gate_is_executable_and_precedes_service_deploy() -
     assert runbook_landing_index < runbook_landed_gate_index
     assert runbook_landed_gate_index < tester_gate.index("sync the Blueprint")
     assert runbook_landed_gate_index < tester_gate.index(
-        "Confirm the approved workflow controls"
-    )
-    assert runbook_landed_gate_index < tester_gate.index(
         "Deploy production `cuadrao-api`, then **`cuadrao-documents-worker`**"
     )
     assert runbook_gate_index < tester_gate.index("sync the Blueprint")
-    assert runbook_gate_index < tester_gate.index(
-        "Confirm the approved workflow controls"
-    )
     assert runbook_gate_index < tester_gate.index(
         "Deploy production `cuadrao-api`, then **`cuadrao-documents-worker`**"
     )
@@ -1101,21 +1095,6 @@ def test_private_launch_runbook_assigns_app_origin_and_smtp_secret_correctly() -
     assert "password-recovery redirects" in ownership_text
     assert "the API uses it for Business invitations." in ownership_text
     assert "`CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`" in ownership_text
-
-
-def test_execution_realism_contract_is_consistent_across_canon_and_release_docs() -> None:
-    for path in (
-        "docs/ARCHITECTURE.md",
-        "docs/API_CONTRACT.md",
-        "docs/PRIVATE_LAUNCH_RUNBOOK.md",
-        "docs/specs/private-alpha-next-roadmap.md",
-    ):
-        source = " ".join(_source(path).split())
-
-        assert "ARGUS_ENABLE_EXECUTION_REALISM" in source
-        assert "active by default" in source
-        assert "costs remain opt-in per idea" in source
-        assert "`false|0|off|no`" in source
 
 
 def test_api_contract_does_not_exclude_supported_execution_costs() -> None:

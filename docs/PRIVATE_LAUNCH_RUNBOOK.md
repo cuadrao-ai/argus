@@ -435,7 +435,7 @@ Before the separately approved first load, confirm these steps.
 After the landed gate reports `status=pass` and the env readbacks above match the founder choices:
 
 1. Do not Blueprint-sync. Never Blueprint-sync until someone has reviewed the sync diff. The `cuadrao-api-staging` start command is still unconfirmed and is a must-check before that sync. This checklist does not sync. `renderSubdomainPolicy: disabled` stays on `cuadrao-api` in the file. Disabling the live subdomain is the promotion-day item in [item 4](#render-services-and-promotion-day-items). Autodeploy on the production dashboard services stays off.
-2. Set the env in [section 3](#3-render-environment-on-production) on dashboard `cuadrao-api` before that service deploys. Confirm the approved workflow controls through a separate operator readback before restarting the service. The retired API mode commands no longer write those controls. Do not set the business-web contract on dashboard `cuadrao-marketing`.
+2. Set the env in [section 3](#3-render-environment-on-production) on dashboard `cuadrao-api` before that service deploys. Do not set the business-web contract on dashboard `cuadrao-marketing`.
 3. Run the six commands in the [staging drift check](#staging-drift-check), for the three staging and the three production services. Stop on any `drift` line. Then run the audit before the deploys:
 
 ```bash
@@ -474,7 +474,6 @@ The `cuadrao-api` commit matches `ARGUS_RELEASE_SHA`. Read the `cuadrao-document
 2. Emergency-only env flips, used for the incident they match and then recorded:
    - Workflow dispatch and execution controls require a separately approved operator change and readback. The retired `api-safe-off` command cannot perform emergency rollback.
    - Guest access: set `NEXT_PUBLIC_GUEST_ACCESS_ENABLED=false`, then `CUADRAO_GUEST_ACCESS_ENABLED=false`. Leave `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false`.
-   - `ARGUS_ENABLE_EXECUTION_REALISM=false` is the execution-realism kill switch.
    Sharing flags, the three ceilings, `ARGUS_TRUSTED_CLIENT_IP_HEADER`, and `renderSubdomainPolicy` are not emergency flips.
 3. Revert code, keep migrations. Roll dashboard `cuadrao-api` and `cuadrao-documents-worker` back to the same previous successful deploy. Leave `cuadrao-marketing` on its current marketing deploy. Do not roll `cuadrao-app` back unless this promotion deployed it. A Render rollback restores that deploy's env values as well, so read the env back afterward and re-apply any secret that was rotated since that artifact. Do not reverse, edit, or delete applied SQL. Old code has to tolerate the expanded schema, or Lucas approves a forward fix. The [waitlist rollback floor](#waitlist-rollback-floor) still forbids a code rollback below `061ba50e` while active `requested` rows can exist, until that section's maintenance proof is done.
 4. If the hook was enabled despite section 4, disable production Supabase's Send Email Hook first, then set the web flag false. Restoring the previous Auth SMTP sender is part of that readback.
@@ -762,15 +761,6 @@ For local founder/operator runs, `.github/canary-render.sh` also accepts
 `MOCK_USER_EMAIL`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` from the root
 `.env`. The `ARGUS_CANARY_*` names remain the preferred GitHub Actions names.
 
-9. Confirm the approved workflow controls through a separate operator readback.
-   Real-workflow validation still requires `Run backtest` to use the durable
-   Render Workflow job path. The retired API mode commands exit with code 2
-   without hosted writes. The release-profile audit cannot prove controls that
-   are outside its app-managed declarations. Keep the workflow runtime proof
-   and canary gates below, and stop if the intended mode cannot be verified.
-
-Restart `cuadrao-api` after an approved operator change to Render env values.
-
 10. Deploy production `cuadrao-api`, then **`cuadrao-documents-worker`**, from the candidate commit.
    Deploy `cuadrao-marketing` manually from `main`, per [§5](#5-deploy-order).
 
@@ -794,20 +784,11 @@ Read the `cuadrao-documents-worker` deploy commit on the dashboard. If the API
 or worker commit is not `ARGUS_RELEASE_SHA`, stop and deploy that stale service
 before running the strict canaries.
 
-12. Run the product warmup script and verify the release config. When Supabase
-   verifier credentials are present, this also runs the stale queued/running
-   job scan:
+12. Run the product warmup script and verify the release config:
 
 ```bash
 .github/warmup-render.sh --expect-mode safe-off
 ```
-
-Render workflow dispatch is ceremony-gated spend: the hosted product (real
-users) and the scheduled Private Alpha Canary workflow are the only paths that
-run paid `workflow_proof` / `run_backtest_job` tasks.
-Local and dev-agent work runs backtests in-process on local compute; the mode
-scripts pin dispatch off (dev hard-off, QA default-off with explicit
-pre-export opt-in).
 
 13. Run both authoritative canary surfaces with privacy-safe evidence. They are
 separate fail-red jobs, so one cannot hide or relabel a failure in the other.
@@ -1043,9 +1024,6 @@ remains the API/web environment fingerprint; record it as
 manifest must also name the candidate SHA, deployed API/web SHAs, canary
 evidence, rollback target, and approver.
 
-The stale job scan is an operator-run step. It is not a deployed release
-surface, and nothing runs it automatically.
-
 **Destructive ops jobs refuse to guess their target.** `DATABASE_URL`,
 `SUPABASE_URL` (or `SUPABASE_PROJECT_URL`), and `SUPABASE_SERVICE_ROLE_KEY`
 must be set explicitly in the process environment. Dotenv discovery is disabled,
@@ -1053,67 +1031,6 @@ so a job with none of them set exits 2 rather than resolving whatever `.env`
 happens to sit above it. Each job prints the resolved database and Supabase host,
 without credentials, before doing anything destructive; read that line and
 confirm it is the environment you meant.
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  .github/stale-backtest-jobs.sh --json
-```
-
-## Backtest Workflow Modes
-
-The Render Workflow service these tasks ran on no longer exists. The legacy
-code still names two tasks:
-
-- `argus-backtests/workflow_proof`: proof/canary task for API -> Render Workflow
-  -> Supabase lifecycle validation.
-- `argus-backtests/run_backtest_job`: real backtest execution task.
-
-The `api-safe-off`, `api-proof-shadow-on`, and `api-real-workflow-on` commands
-are retired. They exit with code 2 without hosted writes because their settings
-are outside the approved app-managed hosted declarations. Compatibility aliases
-have the same behavior. Do not use these commands to activate or roll back a
-workflow mode.
-
-The runtime controls remain in code with their existing behavior. Any operator
-change needs separate approval and a readback of the intended controls. In
-real-workflow mode, `Run backtest` must create a durable real job, and the UI must
-read its queued, running, succeeded, or failed state from Supabase. Prove that
-behavior with the existing workflow and canary gates before tester exposure.
-The profile audit alone does not establish a runtime mode.
-
-### Retrieving workflow task logs
-
-Use the workflow ID as `resource` and the run ID as the separate `taskRun`
-filter. A `trn-...` ID is not a log resource: that call returned HTTP 500 in
-the [issue #484 production probe](reports/evidence/484/README.md). The same
-run returned HTTP 200 with logs using the correct filter. This is a call-pattern
-problem, not a current Render limitation; no duplicate log store is needed.
-
-The read-only query below follows Render's [List logs API](https://api-docs.render.com/reference/list-logs).
-Set the workspace, workflow, and task-run IDs from Render. Choose explicit UTC
-bounds around the run's `startedAt` and `completedAt` from
-`GET /v1/task-runs/{taskRunId}`; for a running task use the current time as the
-end. The default one-hour window can miss an older run entirely.
-
-```bash
-curl --fail-with-body --silent --show-error --get \
-  'https://api.render.com/v1/logs' \
-  --header "Authorization: Bearer ${RENDER_API_KEY}" \
-  --data-urlencode "ownerId=${RENDER_OWNER_ID}" \
-  --data-urlencode "resource=${RENDER_WORKFLOW_ID}" \
-  --data-urlencode "taskRun=${RENDER_TASK_RUN_ID}" \
-  --data-urlencode "startTime=${TASK_LOG_START_UTC}" \
-  --data-urlencode "endTime=${TASK_LOG_END_UTC}" \
-  --data-urlencode 'direction=forward' \
-  --data-urlencode 'limit=100'
-```
-
-Read the `logs` array from the response object. When `hasMore` is true, repeat
-with `nextStartTime` and `nextEndTime` as the next bounds until it is false.
-An HTTP failure or a null response is not an empty log result. For no matching
-lines, check the owner, workflow, run, time window, and retention first.
-The job's `execution_metadata.workflow_backtest` remains durable execution
-evidence when a task crashes or its logs have expired.
 
 ## Render Environment Ownership
 
@@ -1408,12 +1325,6 @@ poetry run python scripts/ops/apply_approved_migrations.py \
 These are optional runtime knobs (not secrets). Defaults are safe for
 private-alpha launch; record any override in the release manifest.
 
-- `ARGUS_ENABLE_EXECUTION_REALISM` — models trading fees + slippage end to end.
-  The capability is active by default, but modeled costs remain opt-in per
-  idea. Runs without stated fees or slippage stay idealized and retain the "No
-  fees/slippage" assumptions footer. Set the flag explicitly to
-  `false|0|off|no` only as a kill switch; that restores the pre-realism path
-  byte-for-byte. Record any kill-switch override in the release manifest.
 - `CUADRAO_STRUCTURED_REASONING_EFFORT` / `CUADRAO_CAPABILITY_REASONING_EFFORT` —
   per-tier OpenRouter reasoning-effort overrides for the structured
   interpretation and capability-conflict calls

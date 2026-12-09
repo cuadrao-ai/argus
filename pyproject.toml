@@ -65,14 +65,6 @@ respx = "^0.23.1"
 hypothesis = "^6.151.12"
 pytest-benchmark = "^5.2.3"
 
-
-[tool.poetry.group.workflows]
-optional = true
-
-[tool.poetry.group.workflows.dependencies]
-render-sdk = ">=0.7.0,<0.8.0"
-psycopg = {version = ">=3.3.4,<4.0.0", extras = ["binary"]}
-
 [tool.mypy]
 python_version = "3.10"
 warn_return_any = true

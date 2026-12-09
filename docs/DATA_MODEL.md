@@ -1045,7 +1045,7 @@ Join table mapping strategies to collections.
 
 # 12. backtest_runs
 
-Represents an immutable result of a simulation. Every run is reproducible from its `config_snapshot`.
+Retained simulation results. No application job creates or finalizes runs.
 
 ### Fields
 - `id`: `uuid` (Primary Key)
@@ -2183,8 +2183,7 @@ canonical immutable `backtest_runs` row and reference it through
   `workflows.proof` (thorough research runs ride this same lifecycle; a
   succeeded research job keeps `result_run_id` null and references its answer
   message through `execution_metadata.research_result_message_id`. A
-  `workflows.proof` row is the Render workflow runtime proof seeded by
-  `workflows/proof.py` for the canary: it is not conversation work, carries no
+  `workflows.proof` row identifies a historical proof, not conversation work. It carries no
   conversation, no request or confirmation message, and no run, and is never
   admitted through the API. Because every conversation activity reader joins
   jobs to a conversation, a proof row cannot project as activity; before this

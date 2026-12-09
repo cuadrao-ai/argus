@@ -467,7 +467,7 @@ def test_private_alpha_smoke_workflow_runs_local_predeploy_gate() -> None:
         f"({_DRAFT_OR_NON_PR}) && " "needs.docs-change-gate.outputs.run_heavy == 'true'"
     )
     joined_steps = "\n".join(str(step.get("run", "")) for step in job["steps"])
-    assert "poetry install --with dev,workflows --no-interaction" in joined_steps
+    assert "poetry install --with dev --no-interaction" in joined_steps
     assert "cd web && bun install --frozen-lockfile" in joined_steps
     assert '.github/local-smoke.sh --expected-sha "$GITHUB_SHA"' in joined_steps
     assert "RENDER_API_KEY" not in SMOKE_WORKFLOW_PATH.read_text(encoding="utf-8")

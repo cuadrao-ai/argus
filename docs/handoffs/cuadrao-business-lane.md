@@ -893,7 +893,7 @@ Optional; it is not needed to resume.
 ### How to reproduce
 - **The Linux container.** Run in `argus-linuxci:base`, with no network:
   ```bash
-  docker run --rm --network none -v <tree>:/work -w /work argus-linuxci:base bash -c "export POETRY_VIRTUALENVS_CREATE=false POETRY_NO_INTERACTION=1; poetry install --with dev,workflows --no-interaction >/dev/null 2>&1; python -m pytest <tests> -q --no-cov -p no:cacheprovider"
+  docker run --rm --network none -v <tree>:/work -w /work argus-linuxci:base bash -c "export POETRY_VIRTUALENVS_CREATE=false POETRY_NO_INTERACTION=1; poetry install --with dev --no-interaction >/dev/null 2>&1; python -m pytest <tests> -q --no-cov -p no:cacheprovider"
   ```
   That image was built locally by earlier lanes. Where it's missing, GitHub CI on a PR is the authoritative Linux run.
 - **Postgres tests.** These need a disposable local Supabase stack, with `ARGUS_DISPOSABLE_DATABASE_URL`, plus `ARGUS_LOCAL_SUPABASE_URL`, `ARGUS_LOCAL_SUPABASE_ANON_KEY` and `ARGUS_LOCAL_SUPABASE_SERVICE_ROLE_KEY` for the Storage tests. Use one database per pytest process.

@@ -64,3 +64,28 @@ def test_staging_document_worker_refuses_to_start_with_another_environment_key(
         document_worker.main()
 
     assert reached == []
+
+
+@pytest.mark.parametrize(
+    ("worker_url", "default_url", "expected"),
+    [
+        (" worker ", "default", "worker"),
+        (None, " default ", "default"),
+        ("", "default", "default"),
+        (None, None, None),
+        ("   ", "default", None),
+    ],
+)
+def test_worker_database_url_precedence(monkeypatch, worker_url, default_url, expected):
+    from workflows.document_worker import require_database_url
+
+    for name, value in (("ARGUS_WORKFLOW_DATABASE_URL", worker_url), ("DATABASE_URL", default_url)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    if expected is None:
+        with pytest.raises(RuntimeError):
+            require_database_url()
+    else:
+        assert require_database_url() == expected

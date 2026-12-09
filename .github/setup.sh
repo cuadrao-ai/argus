@@ -129,9 +129,9 @@ poetry env use "$PYTHON_CMD"
 # 6. INSTALL PYTHON DEPENDENCIES
 # ============================================================================
 echo "🔵 [Setup] Installing Python dependencies via Poetry..."
-poetry install --with dev,workflows --no-interaction
+poetry install --with dev --no-interaction
 # poetry sync requires Poetry 2.x; skip gracefully if unavailable
-poetry sync --with dev,workflows --no-interaction 2>/dev/null || echo "⚠️ [Setup] poetry sync skipped (requires Poetry 2.x)"
+poetry sync --with dev --no-interaction 2>/dev/null || echo "⚠️ [Setup] poetry sync skipped (requires Poetry 2.x)"
 
 # ============================================================================
 # 7. VALIDATE PYTHON PACKAGE IMPORTS

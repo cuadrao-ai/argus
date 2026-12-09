@@ -1,17 +1,4 @@
-"""No writer may attach a result or advance a job's lifecycle ungated.
-
-Three review rounds each found a new writer bypassing the consumption
-guard's one statement: the mark_succeeded-only link guard, the
-unconditional publisher, and the proof task's raw status write. This
-suite enumerates, by construction, every site in ``src/`` and
-``workflows/`` that writes ``public.backtest_jobs``, every migration
-that writes it, and every caller of the link write, and asserts each one
-is gated by (or provably inside) the lifecycle statement in
-``argus.domain.backtest_job_lifecycle``. A future writer or caller that
-is not classified here fails the suite instead of shipping a hole: the
-fix is to route the write through a gated site, or to add it here WITH
-its gate assertion, never to widen a gate.
-"""
+"""No application writer remains. Applied migration writers stay classified."""
 
 from __future__ import annotations
 
@@ -115,17 +102,6 @@ def _module_sites(path: Path) -> list[tuple[str, str, str]]:
     return sorted(set(sites))
 
 
-def _function_source(path: Path, function: str) -> str:
-    source = (REPO / path).read_text()
-    tree = ast.parse(source)
-    index = _FunctionIndex()
-    index.visit(tree)
-    for start, end, name in index.spans:
-        if name == function:
-            return "\n".join(source.splitlines()[start - 1 : end])
-    raise AssertionError(f"{function} not found in {path}")
-
-
 def _requires(*needles: str, absent: tuple[str, ...] = ()):
     def check(function_source: str) -> None:
         for needle in needles:
@@ -136,74 +112,8 @@ def _requires(*needles: str, absent: tuple[str, ...] = ()):
     return check
 
 
-# Every known writer of public.backtest_jobs, each with the assertion
-# that proves its gate. Ordering: admission inserts, metadata merges,
-# lifecycle transitions, result links.
-EXPECTED_WRITE_SITES = {
-    (
-        "workflows/proof.py",
-        "PostgresProofJobGateway.update_job_status",
-        "sql-update",
-    ): _requires("{job_success_write_sql_predicate()}"),
-    (
-        "workflows/proof.py",
-        "PostgresProofJobGateway.create_proof_job",
-        "sql-insert",
-    ): _requires("'queued'", absent=("result_run_id",)),
-}
-
-
-def test_every_backtest_jobs_write_site_is_classified_and_gated() -> None:
-    found: dict[tuple[str, str, str], None] = {}
-    for path in _python_files():
-        for rel, function, kind in _module_sites(path):
-            found[(rel, function, kind)] = None
-
-    unexpected = sorted(set(found) - set(EXPECTED_WRITE_SITES))
-    missing = sorted(set(EXPECTED_WRITE_SITES) - set(found))
-    assert not unexpected, (
-        "New backtest_jobs write site(s) outside the lifecycle contract: "
-        f"{unexpected}. Route the write through an existing gated writer, "
-        "or classify it here together with the assertion that proves its "
-        "gate derives from argus.domain.backtest_job_lifecycle."
-    )
-    assert not missing, (
-        f"Known write site(s) disappeared: {missing}. If the writer moved "
-        "or was renamed, update its classification here so the gate stays "
-        "asserted."
-    )
-
-    for (rel, function, _kind), check in EXPECTED_WRITE_SITES.items():
-        if function == "<module>":
-            continue
-        check(_function_source(Path(rel), function))
-
-
-def test_link_write_callers_are_enumerated() -> None:
-    """Callers inherit the gate from the implementations, which the write
-    sites above pin; enumerating callers keeps a new call path a
-    conscious, reviewed decision rather than a drive-by."""
-    callers: set[tuple[str, str]] = set()
-    for path in _python_files():
-        source = path.read_text()
-        if "link_backtest_job_result" not in source:
-            continue
-        tree = ast.parse(source)
-        index = _FunctionIndex()
-        index.visit(tree)
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "link_backtest_job_result"
-            ):
-                callers.add((str(path.relative_to(REPO)), index.function_at(node.lineno)))
-    assert callers == set(), (
-        f"Unrecognized link_backtest_job_result caller set: {sorted(callers)}. "
-        "A new caller is gated by the implementation, but it must be "
-        "enumerated here and its publisher must derive from the returned "
-        "row, the way routers/agent.py derives from ResultLinkOutcome."
-    )
+def test_no_application_writes_backtest_jobs() -> None:
+    assert [site for path in _python_files() for site in _module_sites(path)] == []
 
 
 MIGRATIONS = REPO / "supabase"

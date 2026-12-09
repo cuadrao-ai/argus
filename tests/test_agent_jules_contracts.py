@@ -16,8 +16,8 @@ def test_setup_sh_is_executable_and_has_correct_commands() -> None:
 
     content = SETUP_SH_PATH.read_text(encoding="utf-8")
 
-    assert "poetry install --with dev,workflows --no-interaction" in content
-    assert "poetry sync --with dev,workflows --no-interaction" in content
+    assert "poetry install --with dev --no-interaction" in content
+    assert "poetry sync --with dev --no-interaction" in content
     assert "bun install --frozen-lockfile" in content
 
 
