@@ -55,7 +55,7 @@ try {
       return route.abort();
     });
     await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-    let dossier: BusinessDossier = { ...base, draft_id: "synthetic-new", version: 7, sources: [], capabilities: state === "readonly" ? ["read"] : ["read", "prepare", "approve"], document_type_editable: state !== "readonly", approval_available: false, approval_action: null, blockers: [{ code: "possible_duplicate", field: null }, { code: "fact_required", field: "funding" }], bandeja_group: { group: "attention", reason: "duplicate", label: "needs_attention" }, listo_gaps: ["duplicate", "blocked"], duplicate_candidates: [candidate(state)], facts: { ...base.facts, funding: { state: "unknown", value: null, origin: null, verified: false, source_ids: [] } } };
+    let dossier: BusinessDossier = { ...base, draft_id: "synthetic-new", version: 7, sources: [], capabilities: state === "readonly" ? ["read"] : ["read", "prepare", "approve"], document_type_editable: state !== "readonly", approval_available: false, approval_action: null, blockers: [{ code: "possible_duplicate", field: null }, { code: "fact_required", field: "funding" }], bandeja_group: { group: "attention", reason: "duplicate", label: "needs_attention" }, listo_gaps: ["duplicate", "blocked"], reasons: { ...base.reasons, blocked: { field: "funding", words: "business.dossier.placeholder.gap.blocked.title" } }, duplicate_candidates: [candidate(state)], facts: { ...base.facts, funding: { state: "unknown", value: null, origin: null, verified: false, source_ids: [] } } };
     const decision = state === "deleted" ? "same_purchase" : "different_purchase";
     const writes: { body: unknown; key: string | undefined }[] = [];
     let release = () => {};
