@@ -29,7 +29,7 @@ const safeText = value => String(value).replace(/https?:\/\/[^\s"'<>]+/g, "[URL 
 const safeUrl = value => { try { const url = new URL(value); return { origin: url.origin, pathname: [web, fixture].includes(url.origin) ? url.pathname : "[omitted]" }; } catch { return { origin: "[invalid]" }; } };
 mkdirSync(output, { recursive: true });
 writeFileSync(join(output, "source-sha.txt"), `${head}\n`);
-const source = createFixtureBusinessDataSource({ chatAvailable: false });
+const source = createFixtureBusinessDataSource();
 // The fixture API offers Facturación; the web shows it only because this answer says so.
 const workspace = { ...await source.workspace(), invoicing_available: true };
 const browser = await chromium.launch({ headless: true });
