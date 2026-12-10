@@ -62,16 +62,13 @@ No vendemos tu información. No la usamos para publicidad dirigida. [A CONFIRMAR
 <a id="es-ai-providers"></a>
 ### 4. Proveedores de IA y qué se envía
 
-En Business pedimos tu permiso para cada función de IA, proveedor, propósito y tipo de dato, y puedes retirarlo. Para el chat, la memoria y la investigación de Personal todavía no existe un permiso guardado. [A CONFIRMAR #828: diseño del permiso antes del lanzamiento]. Cuando exista, retirarlo detendrá las solicitudes futuras. No puede recuperar datos ya enviados.
+En Business pedimos tu permiso para cada función de IA, proveedor, propósito y tipo de dato, y puedes retirarlo. Para el chat y la investigación de Personal todavía no existe un permiso guardado. [A CONFIRMAR #828: diseño del permiso antes del lanzamiento]. Cuando exista, retirarlo detendrá las solicitudes futuras. No puede recuperar datos ya enviados.
 
 <a id="es-ai-receipts"></a>
 **Lectura de recibos (Personal y Business).** La foto, el PDF o el documento que eliges se envía a un modelo de visión a través de OpenRouter. Se usa solo para leer comercio, monto, fecha y datos fiscales (RNC, NCF, e-CF, ITBIS). El texto actual del permiso de WhatsApp no menciona los datos fiscales y debe actualizarse (ver OPEN_QUESTIONS Q24). El resultado es un borrador. Registrar dinero siempre necesita tu aprobación. Para WhatsApp, el permiso es un interruptor guardado con el texto exacto que viste y el modelo. Si cambia el texto o el modelo, te pedimos permiso otra vez. El modelo exacto se muestra junto al permiso en los ajustes de WhatsApp. [A CONFIRMAR: lista de modelos permitidos y, para cada uno, retención y uso para entrenamiento, ver OPEN_QUESTIONS Q7]. Cada número vinculado tiene un solo permiso de IA activo a la vez: activar uno (lectura de recibos o agente) reemplaza al otro.
 
 <a id="es-ai-business-agent"></a>
 **Agente de Business.** Si lo activas para tu WhatsApp vinculado, el texto de tus mensajes y el contexto de borradores que necesita se envían, a través de OpenRouter, a los modelos autorizados para el agente. El agente prepara borradores. No registra gastos por sí solo.
-
-<a id="es-ai-memory"></a>
-**Agente de Cuadrao Full y memoria (Personal).** [A CONFIRMAR: el alcance del primer lanzamiento no está decidido]. Según el código actual: un clasificador de OpenRouter revisa el texto de un recuerdo candidato antes de guardarlo, y Perplexity recibe el texto de recuerdos confirmados y tus búsquedas para calcular embeddings. La investigación financiera usa Perplexity.
 
 **Qué pasa con tus datos en esos proveedores.** [A CONFIRMAR: retención y uso para entrenamiento de cada proveedor y modelo]. OpenRouter dice que las políticas de los proveedores varían, así que pasar por OpenRouter no garantiza cero retención. No prometemos que los proveedores no entrenen con tus datos hasta confirmarlo.
 
@@ -98,7 +95,7 @@ Solo el dueño da acceso. Un permiso indica qué puede hacer la persona y puede 
 | Supabase | Inicio de sesión y base de datos | Cuenta y registros |
 | Render | Alojamiento del servidor | Datos técnicos, registros |
 | OpenRouter y los proveedores de modelos detrás | Leer recibos, agentes | Ver sección 4 |
-| Perplexity | Investigación financiera y embeddings de memoria | Consultas y texto de recuerdos |
+| Perplexity | Investigación financiera | Consultas |
 | Meta (WhatsApp) | Mensajería | Mensajes y archivos |
 | Resend | Correo de recibos, consultas y avisos | Correos |
 | PostHog | Analítica sin perfiles | Eventos con identificador cifrado |
@@ -220,16 +217,13 @@ We do not sell your information. We do not use it for targeted advertising. [A C
 <a id="en-ai-providers"></a>
 ### 4. AI providers and what is sent
 
-In Business we ask your permission for each AI feature, provider, purpose and kind of data, and you can withdraw it. For Personal chat, memory and research no stored permission exists yet. [A CONFIRMAR #828: permission design before launch]. When it exists, withdrawing it will stop later requests. It cannot recall data already sent.
+In Business we ask your permission for each AI feature, provider, purpose and kind of data, and you can withdraw it. For Personal chat and research no stored permission exists yet. [A CONFIRMAR #828: permission design before launch]. When it exists, withdrawing it will stop later requests. It cannot recall data already sent.
 
 <a id="en-ai-receipts"></a>
 **Receipt reading (Personal and Business).** The photo, PDF or document you choose is sent to a vision model through OpenRouter. It is used only to read the merchant, amount, date and tax data (RNC, NCF, e-CF, ITBIS). The current WhatsApp permission text does not mention tax data and must be updated (see OPEN_QUESTIONS Q24). The result is a draft. Recording money always needs your approval. For WhatsApp, the permission is a switch stored with the exact text you saw and the model. If the text or the model changes, we ask again. The exact model is shown next to the permission in the WhatsApp settings. [A CONFIRMAR: list of allowed models and, for each, retention and training use, see OPEN_QUESTIONS Q7]. Each linked number has only one active AI permission at a time: turning on one (receipt reading or agent) replaces the other.
 
 <a id="en-ai-business-agent"></a>
 **Business agent.** If you turn it on for your linked WhatsApp, the text of your messages and the draft context it needs are sent through OpenRouter to the models authorized for the agent. The agent prepares drafts. It does not record expenses by itself.
-
-<a id="en-ai-memory"></a>
-**Cuadrao Full agent and memory (Personal).** [A CONFIRMAR: first-release scope is not decided]. Under the current code: an OpenRouter classifier checks the text of a candidate memory before it is stored, and Perplexity receives the text of confirmed memories and your searches to compute embeddings. Financial research uses Perplexity.
 
 **What happens to your data at those providers.** [A CONFIRMAR: retention and training use for each provider and model]. OpenRouter says provider policies vary, so routing through OpenRouter does not guarantee zero retention. We do not promise that providers do not train on your data until that is confirmed.
 
@@ -256,7 +250,7 @@ Only the owner grants access. A grant says what the person can do and can expire
 | Supabase | Sign-in and database | Account and records |
 | Render | Server hosting | Technical data, logs |
 | OpenRouter and the model providers behind it | Receipt reading, agents | See section 4 |
-| Perplexity | Financial research and memory embeddings | Queries and memory text |
+| Perplexity | Financial research | Queries |
 | Meta (WhatsApp) | Messaging | Messages and files |
 | Resend | Receipt email, inquiries and notices | Emails |
 | PostHog | Analytics without profiles | Events with a keyed identifier |
@@ -329,9 +323,8 @@ If we change this policy, we publish the new version with its date. If the chang
 Cada afirmación factual sale de estas rutas. / Each factual claim comes from these paths.
 
 - Flujos y consentimientos: [data-use-register.yaml](data-use-register.yaml), [ai_consent.py](../../src/argus/domain/ingestion/whatsapp/ai_consent.py), [receipt_consent.py](../../src/argus/domain/ingestion/whatsapp/receipt_consent.py).
-- WhatsApp (huella del número, últimos 4 dígitos, solo mensajes del dueño): [migración whatsapp_intake](../../supabase/migrations/20261008130000_whatsapp_intake.sql), [cuadrao-whatsapp-intake](../specs/lanes/cuadrao-whatsapp-intake.md), [API_CONTRACT](../API_CONTRACT.md).
+- WhatsApp (huella del número, últimos 4 dígitos, solo mensajes del dueño): [migración whatsapp_intake](../../supabase/migrations_archive/20261008130000_whatsapp_intake.sql), [cuadrao-whatsapp-intake](../specs/lanes/cuadrao-whatsapp-intake.md), [API_CONTRACT](../API_CONTRACT.md).
 - Correo de recibos y documentos con consentimiento falso hasta que el dueño elige: [API_CONTRACT](../API_CONTRACT.md).
-- Modelos del agente de Business: [interpretation.py](../../src/argus/agent_runtime/business/interpretation.py), [runner.py](../../src/argus/agent_runtime/business/runner.py).
 - Proveedores, memoria, embeddings, análisis, eliminación pendiente: [informe de privacidad](../reports/2026-10-05-cuadrao-privacy-preflight.md), [ARCHITECTURE](../ARCHITECTURE.md).
 - Sitio de marketing: [contrato de formularios](../specs/cuadrao-marketing-forms-contract.md).
 - Retención de Business abierta: [DATA_MODEL](../DATA_MODEL.md), [decision log](../specs/argus-decision-log.md).

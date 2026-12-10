@@ -23,7 +23,6 @@ from argus.api.routers import (
     households,
     internal_client_ip,
     ops,
-    personalization_memory,
     profile,
     profile_apple_name,
 )
@@ -60,7 +59,6 @@ for api_router in (
     dev.router,
     profile.router,
     profile_apple_name.router,
-    personalization_memory.router,
     financial_accounts.router,
     households.router,
     household_financial.router,

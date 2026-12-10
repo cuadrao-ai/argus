@@ -39,7 +39,6 @@ def startup(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FastAPI, Mock, li
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "memory")
     for module, stem in (
-        ("personalization_memory", "personalization_memory"),
         ("financial_accounts", "financial_accounts"),
         ("ingestion", "ingestion"),
         ("households", "households"),

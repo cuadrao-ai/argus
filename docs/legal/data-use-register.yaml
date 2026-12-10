@@ -34,10 +34,6 @@ consent_scopes:
     meaning: "Per-document permission sent as header X-Extraction-Consent: true before AI preparation of that document."
     owner: "src/argus/api/routers/business.py"
     store: "document draft field consent"
-  memory_consent_v1:
-    meaning: "Remembering and indexing a confirmed memory."
-    owner: "src/argus/memory/contracts.py (argus.memory-consent/v1)"
-    store: "confirmed memory consent receipt"
 
 flows:
   - id: personal_account_identity
@@ -99,47 +95,6 @@ flows:
     sources:
       - docs/reports/2026-10-05-cuadrao-privacy-preflight.md
       - src/argus/llm/openrouter.py
-
-  - id: personal_memory_assessment
-    product: personal_full
-    data_categories: [memory_candidate_label, memory_candidate_value]
-    purpose: "Check whether a candidate memory is sensitive before it is stored."
-    recipient: [OpenRouter]
-    sent: "The candidate text, including text later refused as sensitive."
-    retention: "Not stored by Cuadrao when refused. Provider retention: [A CONFIRMAR]"
-    training_use: to_confirm
-    consent:
-      scope: none_persisted
-      note: "Preflight: the memory consent receipt covers remembering, not this transmission. [A CONFIRMAR #828]"
-    consent_text:
-      es: "[A CONFIRMAR #828] Para guardar un recuerdo, Cuadrao revisa su texto con un proveedor de IA."
-      en: "[A CONFIRMAR #828] To save a memory, Cuadrao checks its text with an AI provider."
-    consent_text_status: proposed
-    policy_anchor: ai-memory
-    sources:
-      - src/argus/llm/memory_sensitivity.py
-      - docs/reports/2026-10-05-cuadrao-privacy-preflight.md
-
-  - id: personal_memory_embeddings
-    product: personal_full
-    data_categories: [confirmed_memory_text, search_query]
-    purpose: "Find a remembered fact again."
-    recipient: [Perplexity]
-    sent: "Confirmed memory text and the search query, for embeddings."
-    retention: "Vectors stay in Cuadrao's database until the memory is forgotten or the account is deleted. Perplexity embeddings retention: [A CONFIRMAR]"
-    training_use: to_confirm
-    consent:
-      scope: memory_consent_v1
-      note: "Covers remembering. Whether it also covers transmission is [A CONFIRMAR #828]."
-    consent_text:
-      es: "Cuadrao puede recordar esto y usar un proveedor externo para encontrarlo después."
-      en: "Cuadrao can remember this and use an outside provider to find it later."
-    consent_text_status: proposed
-    policy_anchor: ai-memory
-    sources:
-      - src/argus/llm/memory_embedding.py
-      - src/argus/memory/contracts.py
-      - docs/reports/2026-10-05-cuadrao-privacy-preflight.md
 
   - id: personal_finance_research
     product: personal_full

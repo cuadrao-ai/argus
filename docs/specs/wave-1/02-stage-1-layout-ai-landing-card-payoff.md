@@ -476,10 +476,9 @@ into `codex/private-alpha-next`.
   `note("before_taxes")` once in `result_card()`, so no presenter can forget
   it), both locale files (`tools.calc.notes.before_taxes`), backtest:
   `web/components/chat/StrategyResultCard.tsx` and the backtest receipt fine
-  print (`receipt.fine_print.*`), regenerate
-  `web/__tests__/fixtures/calculation-cards.json`.
+  print (`receipt.fine_print.*`).
 - Tests: `tests/domain/calculations/test_before_taxes_note.py::test_every_registered_calculation_card_has_before_taxes`
-  (loops over `get_calculation_declarations()`); `test_web_fixture.py` green;
+  (loops over `get_calculation_declarations()`);
   a web test that the backtest result card and receipt render the line;
   `locales.test.ts` exact copy.
 - Depends on: nothing. Gate: E6 plus Priya and Codex re-review (money copy).

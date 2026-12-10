@@ -32,7 +32,6 @@ OTHER_OWNERS = {
     "memory/postgres_store.py": {"candidate", "owner"},
     "memory/service.py": {"record", "owner"},
     "memory/store.py": {"candidate", "owner"},
-    "api/routers/personalization_memory.py": {"ctx.subject"},
     "domain/household/projection.py": {"access"},
     "domain/recording/canonical_groups.py": {"member", "group"},
 }

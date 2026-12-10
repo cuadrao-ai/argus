@@ -1311,14 +1311,9 @@ Constraints:
 - The public decision write contract accepts at most 500 note characters. The
   durable column remains nullable `text` so previously accepted longer notes
   stay readable; no migration or destructive truncation is introduced.
-- A stored `computation` may carry `symbols`, at most five asset identities the
-  marker owner derives from the computation's typed `symbol` inputs; a
-  computation about no asset omits the key. Search counts a computed answer
-  under an asset from `messages.metadata->'computation'->'symbols'` on the
-  owner's assistant messages, bounded and owner-scoped, with no new table,
-  index or migration. The message marker itself is written from the answer's
-  tool result card by one owner (`argus.domain.computation_marker`), on the
-  chat turn and on the recompute route alike.
+- Historical `metadata.computation` may include up to five asset identities
+  in `symbols`. The calculator fixture and marker writer are retired. Stored
+  message metadata and share snapshots are not rewritten.
 
 ### Run dossier read projection
 
@@ -1830,13 +1825,11 @@ audience split is enforced. The public read selects only
 grant would be dead code that reads like protection, and adding the grant would
 put the owner and source columns one PostgREST call away from the browser.
 
-## 12.1.2 Memory Persistence Incubation
+## 12.1.2 Retired Memory storage
 
-Memory is an isolated, no-consumer persistence checkpoint. It
-does not change P2 recall, Omnisearch, canonical Ideas, EvidenceArtifacts,
-DecisionNotes, conversations, backtests, LangGraph state, or ordinary Guest
-chat. Product exposure, API wiring, runtime retrieval, Data Controls, providers,
-analytics, and hosted-database application remain closed.
+Personalization Memory no longer exposes application routes or writes. The
+following database objects and stored rows remain until the separately approved
+database retirement. Existing account-erasure behavior remains in place.
 
 Memory is registered-account-only and off by absence. Supabase Auth and
 `guest_workspaces` are the database-canonical eligibility boundary:
