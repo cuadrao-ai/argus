@@ -42,10 +42,7 @@ def test_active_contract_endpoints_exist_in_openapi() -> None:
             r"`(GET|POST|PATCH|DELETE|PUT|HEAD|OPTIONS)(?:`\s*\|\s*`| )([^`]+)`",
             line,
         ):
-            if section == "### Routes and commands":
-                # This table explicitly declares its household-plan base above it.
-                path = "/api/v1/households/{household_id}/plan" + path.rstrip("/")
-            elif not path.startswith("/api/"):
+            if not path.startswith("/api/"):
                 path = "/api/v1" + path
             operations.append((method, path))
     assert operations

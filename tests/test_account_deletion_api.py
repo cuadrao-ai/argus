@@ -425,14 +425,14 @@ def test_a_pending_third_party_is_in_progress_not_done(enabled, error, pending) 
     assert response.json() == {"status": "in_progress", "pending": pending}
 
 
-def test_deletion_does_not_need_the_households_surface(enabled, monkeypatch) -> None:  # noqa: ANN001
-    """Households (and accounts, ingestion, Apple capture) off, deletion on:
-    the command is still built, from deletion's own pool."""
+def test_deletion_does_not_need_an_invite_store(enabled, monkeypatch) -> None:  # noqa: ANN001
+    """Deletion builds from its own pool even with beta invitations off."""
     from argus.api import account_deletion_runtime as runtime
-    from argus.api import households as households_api
+    from argus.api import beta_invites
     from argus.api import state as api_state
 
-    monkeypatch.setattr(households_api, "_service", None)
+    monkeypatch.delenv("CUADRAO_BETA_INVITES_ENABLED", raising=False)
+    monkeypatch.setattr(beta_invites, "_invites", None)
     monkeypatch.setattr(api_state, "PERSISTENCE_MODE", "supabase")
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://deletion@db/argus")
     monkeypatch.setattr(api_state, "supabase_gateway", MagicMock())
@@ -447,7 +447,7 @@ def test_deletion_does_not_need_the_households_surface(enabled, monkeypatch) -> 
     monkeypatch.setattr(runtime, "build_service", fake_build)
     with patch.object(account_route, "deletion_requester", _registered):
         response = client.post(URL, json={"confirm": True})
-    assert households_api.households_service() is None
+    assert beta_invites.invites_store() is None
     assert response.status_code == 200, response.text
     assert built["database_url"] == "postgresql://deletion@db/argus"
 
