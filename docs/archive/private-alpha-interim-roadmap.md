@@ -354,7 +354,7 @@ captain must:
 6. complete the release manifest and obtain founder go/no-go approval.
 
 The authoritative operational checklist is
-[`docs/GUEST_PUBLIC_LAUNCH_SAFETY.md`](../GUEST_PUBLIC_LAUNCH_SAFETY.md).
+[the archived guest launch safety checklist](guest-public-launch-safety.md).
 Execution commands and rollback order live in
 [`docs/PRIVATE_LAUNCH_RUNBOOK.md`](../PRIVATE_LAUNCH_RUNBOOK.md), and the
 promotion record uses

@@ -360,7 +360,9 @@ product behavior reads it, and no API path writes it.
 
 ## 5.1 guest_workspaces
 
-Server-owned policy record for one temporary anonymous identity.
+Legacy workspace record for one temporary anonymous identity. No app or API
+creates guest workspaces after #2170. Keep the rows and expiry job until an
+approved database retirement removes them together.
 
 ### Fields
 - `user_id`: `uuid` (Primary Key, references `profiles.id`)
@@ -391,19 +393,14 @@ Server-owned policy record for one temporary anonymous identity.
   reconciliation grace and abandoned bootstrap identities after five minutes.
   Privacy-safe append-only cost and route/security evidence may retain nullable
   attribution; transcript-bearing state may not.
-- Guest Start over is one service-owned transaction. It locks the workspace,
-  validates the complete conversation-owned graph, removes that graph and its
-  checkpoint thread, and binds one new empty conversation to the same
-  workspace. It does not replace the Auth identity, move `expires_at`, or reset
-  any lifetime allowance or feedback counter. Append-only cost, route, security,
-  and audit evidence is not rewritten.
 
 ---
 
 ## 5.2 guest_workspace_handoffs
 
-Server-owned claim record for moving one anonymous workspace into one permanent
-account created by signup or verified by login.
+Legacy claim records from the former signup and login handoff. The app no longer
+creates or claims them. The stored rows, their database guards, and cleanup
+remain until the separate database retirement.
 
 ### Fields
 - `id`: `uuid` (Primary Key)
@@ -428,23 +425,8 @@ account created by signup or verified by login.
 - Browser roles cannot read or execute against this table. Only the service
   role may create or claim a handoff.
 - A pending source workspace has at most one handoff.
-- Preparing a signup handoff locks the source state, reuses the same pending row
-  for a same-email retry, rotates its opaque-secret hash, and refuses to change
-  the email after a destination Auth UUID is bound.
-- A server-only proof in password-signup metadata binds the newly inserted
-  non-anonymous Auth UUID in the same database transaction, then is removed
-  from Auth metadata. A signup handoff never outlives its source workspace.
-- Claim locks the handoff and complete source product graph, resolves the
-  destination only from verified Auth email truth, verifies every foreign
-  owner, and transfers all mutable product rows in one transaction.
-- A consumed handoff remains a read-only replay oracle for the same bound
-  destination when a signup or login response is lost. It never repeats the
-  transfer or accepts another destination.
-- Conversation, message, strategy, job/run, Idea/IdeaVersion, evidence,
-  decision, and context ids do not change. Checkpoint rows keep
-  `thread_id == conversation_id`.
-- Guest counters and feedback are not merged into registered allowances.
-  Immutable cost, provider, security, and audit evidence is not rewritten.
+- The retained signup trigger binds a destination only from a proof in Auth
+  metadata. Normal signup does not submit a guest handoff proof.
 - Source anonymous Auth deletion occurs in bounded cleanup only after a
   fifteen-minute claim-reconciliation grace, and in the same transaction that
   re-verifies the source owns no transferred product row. Any claim or cleanup
@@ -2456,9 +2438,8 @@ subject on `research_searches`.
 
 ## 14.2 guest_funnel_milestones
 
-Records that a guest funnel milestone has been reached, so it is emitted at most
-once per subject. Milestone events are the acquisition funnel's numerator, and a
-duplicate inflates conversion counts in one direction.
+Legacy at-most-once milestone claims. No live app or worker records these
+events. The expiry job still purges the retained rows.
 
 The subject is the same visitor key that meters guest allowances, not a
 `user_id`: renewing a temporary workspace mints a fresh `user_id`, so a
@@ -2493,21 +2474,6 @@ user-keyed milestone would re-fire on every renewal. Like
 - `claim_guest_funnel_milestone` also takes over an already-expired claim in the
   same statement, so a returning visitor is correct even between purge runs.
 
-### Milestone policy
-- Milestone-class kinds are `first_useful_assistant_response_completed`,
-  `first_simulation_admitted`, `first_result_completed`,
-  `account_creation_completed`, `existing_account_sign_in_completed`, and
-  `temporary_workspace_claimed`.
-- Every other guest funnel kind is repeatable volume or step data and is not
-  claimed. A guest reaches confirmation, sees a conversion prompt, hits a limit,
-  and submits feedback as many times as they actually do.
-- A duplicate claim is a silent no-op. A retried request must not fail because
-  it already succeeded.
-- A milestone whose claim cannot be resolved or persisted is suppressed rather
-  than emitted, because duplicates bias the funnel in one direction.
-- Visitor keys are IP-derived, so callers sharing one egress address share a
-  subject and a second visitor's milestone can be suppressed. This is the same
-  property guest allowance metering already accepts.
 
 ---
 
