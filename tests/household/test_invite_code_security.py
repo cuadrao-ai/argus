@@ -11,11 +11,10 @@ import hashlib
 import math
 import threading
 import time
-from collections.abc import Iterator
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
-from argus.api import households as surface
+from argus.api import beta_invites as surface
 from argus.api import invite_limits
 from argus.api import state as api_state
 from argus.api.main import app
@@ -31,11 +30,6 @@ from argus.domain.household.invite_codes import (
     new_code,
     normalize_code,
 )
-from argus.domain.household.repository import (
-    FinancialAccountLookup,
-    InMemoryHouseholdRepository,
-)
-from argus.domain.recording.repository import InMemoryFinancialAccountRepository
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -96,17 +90,6 @@ def test_missing_or_short_secret_fails_closed(secret, monkeypatch):
         monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", secret)
     with pytest.raises(InviteCodesUnavailable):
         CodeHasher.from_env()
-    # No unkeyed fallback: the repository refuses to make or look up a code.
-    repo = InMemoryHouseholdRepository(
-        FinancialAccountLookup(InMemoryFinancialAccountRepository())
-    )
-    household = repo.create_household(user_id="u1", name="Casa")
-    with pytest.raises(InviteCodesUnavailable):
-        repo.create_invitation(user_id="u1", household_id=household.id)
-    with pytest.raises(InviteCodesUnavailable):
-        repo.preview_invitation(user_id="u2", code="ABCD-EFGH-JKMN")
-
-
 def test_skewed_secret_fails_the_entropy_floor():
     """Ten distinct characters cannot substitute for the 96-bit estimate."""
     secret = "a" * 23 + "bcdefghij"
@@ -167,29 +150,9 @@ def test_code_has_sixty_bits_in_a_typeable_shape():
 # -- Fail closed at startup and readiness -------------------------------------
 
 
-@pytest.fixture
-def secretless_client(surface_env, gateway, monkeypatch) -> Iterator[TestClient]:  # noqa: ANN001
-    monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET", raising=False)
-    with (
-        patch.object(api_state, "supabase_gateway", gateway),
-        TestClient(app) as test_client,
-    ):
-        yield test_client
-
-
-def test_households_stay_off_without_the_secret(secretless_client):
-    assert surface.households_service() is None
-    response = secretless_client.get(
-        "/api/v1/households", headers={"Authorization": f"Bearer {ALICE}"}
-    )
-    assert response.status_code == 404
-    assert response.json()["code"] == "households_unavailable"
-
-
 def test_readiness_fails_when_a_code_flag_is_on_without_the_secret(monkeypatch):
     for flag in (
-        "CUADRAO_HOUSEHOLDS_ENABLED",
-        "CUADRAO_BETA_INVITES_ENABLED",
+            "CUADRAO_BETA_INVITES_ENABLED",
         "CUADRAO_BETA_INVITE_GATE_ENABLED",
     ):
         monkeypatch.delenv(flag, raising=False)
@@ -215,19 +178,18 @@ def test_beta_invites_start_closed_without_the_secret(monkeypatch):
         return MagicMock()
 
     monkeypatch.setattr("argus.api.business_database.TimedConnectionPool", _pool)
-    application = MagicMock()
     try:
         monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET", raising=False)
-        surface.start_invites(application)
+        surface.start_invites()
         assert surface.invites_store() is None and pools == []
 
         monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", "a" * 40)  # placeholder
-        surface.start_invites(application)
+        surface.start_invites()
         assert surface.invites_store() is None and pools == []
 
         # Control: with a usable secret the same start does open the store.
         monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
-        surface.start_invites(application)
+        surface.start_invites()
         assert surface.invites_store() is not None and len(pools) == 1
     finally:
         surface.configure_invites_store(None)
@@ -242,7 +204,7 @@ def test_readiness_runs_the_invite_code_check(monkeypatch):
     gateway.health_check.return_value = {"status": "ready", "duration_ms": 1}
     monkeypatch.setattr(api_state, "supabase_gateway", gateway)
     monkeypatch.setenv("CUADRAO_OPS_TOKEN", "test-ops-token")
-    monkeypatch.setenv("CUADRAO_HOUSEHOLDS_ENABLED", "true")
+    monkeypatch.setenv("CUADRAO_BETA_INVITES_ENABLED", "true")
     monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET", raising=False)
     calls: list[object] = []
     real_check = ops._invite_code_check  # noqa: SLF001
@@ -274,16 +236,6 @@ def test_readiness_runs_the_invite_code_check(monkeypatch):
     assert response.json()["status"] == "ready"
 
 
-def test_secret_removed_after_start_answers_503(client, alice, bob, monkeypatch):
-    hid = alice.create_household({"name": "Casa"}).json()["household_id"]
-    monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET")
-    created = alice.invite(hid)
-    assert created.status_code == 503
-    assert created.json()["code"] == "invite_codes_unavailable"
-    by_code = bob.write("/household-invitations/preview", {"code": "ABCD-EFGH-JKMN"})
-    assert by_code.status_code == 503
-
-
 # -- Lookup rate limits -------------------------------------------------------
 
 
@@ -297,91 +249,6 @@ def _post(api, path, body, *, ip):  # noqa: ANN001, ANN202
         json=body,
         headers=api._headers | _ip(ip) | {"Idempotency-Key": new_code()},  # noqa: SLF001
     )
-
-
-def _guess() -> dict[str, str]:
-    return {"code": format_code(new_code()), "display_name": "Guess"}
-
-
-def _invite_code(api) -> str:  # noqa: ANN001
-    hid = api.create_household({"name": "Casa"}).json()["household_id"]
-    return api.invite(hid).json()["invitation"]["code"]
-
-
-@pytest.mark.parametrize(
-    "path", ["/household-invitations/accept", "/household-invitations/preview"]
-)
-def test_failed_guesses_trip_the_account_limit_with_retry_after(alice, bob, path):
-    code = _invite_code(alice)
-    limit = invite_limits.FAILED_PER_ACCOUNT[0][0]
-    for _ in range(limit):
-        assert _post(bob, path, _guess(), ip="198.51.100.1").status_code == 404
-    # Blocked before the lookup: even a real code from a fresh IP is refused.
-    blocked = _post(bob, path, {"code": code, "display_name": "Bob"}, ip="198.51.100.9")
-    assert blocked.status_code == 429
-    assert blocked.json()["code"] == "invite_rate_limited"
-    assert 0 < int(blocked.headers["Retry-After"]) <= 3600
-    # Another account behind the same IP is unaffected (IP budget is larger).
-    mine = _post(alice, path, {"code": code, "display_name": "Alice"}, ip="198.51.100.1")
-    assert mine.status_code != 429
-
-
-def test_failed_guesses_trip_the_ip_limit_and_spare_other_ips(alice, bob, monkeypatch):
-    # Raise the account budget so the IP budget is the one that trips.
-    monkeypatch.setattr(
-        invite_limits, "FAILED_PER_ACCOUNT", ((1000, 3600, WeightedWindow()),)
-    )
-    code = _invite_code(alice)
-    limit = invite_limits.FAILED_PER_IP[0][0]
-    path = "/household-invitations/accept"
-    for _ in range(limit):
-        assert _post(bob, path, _guess(), ip="203.0.113.7").status_code == 404
-    assert _post(bob, path, _guess(), ip="203.0.113.7").status_code == 429
-    same_ip_other_account = _post(alice, path, _guess(), ip="203.0.113.7")
-    assert same_ip_other_account.status_code == 429
-    # A valid code still works for the same account from another IP.
-    accepted = _post(bob, path, {"code": code, "display_name": "Bob"}, ip="203.0.113.8")
-    assert accepted.status_code == 200, accepted.text
-
-
-def test_token_guesses_count_too(alice, bob):
-    for _ in range(invite_limits.FAILED_PER_ACCOUNT[0][0]):
-        response = _post(
-            bob,
-            "/household-invitations/accept",
-            {"token": "x" * 43, "display_name": "Bob"},
-            ip="198.51.100.2",
-        )
-        assert response.status_code == 404
-    again = _post(
-        bob, "/household-invitations/accept", {"token": "y" * 43}, ip="198.51.100.3"
-    )
-    assert again.status_code == 429
-
-
-def test_found_but_closed_invites_cost_no_failure(alice, bob):
-    code = _invite_code(alice)
-    assert alice.write("/household-invitations/accept", {"code": code}).status_code in {
-        200,
-        409,
-    }
-    for _ in range(invite_limits.FAILED_PER_ACCOUNT[0][0] + 2):
-        # Used up for Bob (consumed by Alice): found, so not a failed guess.
-        response = _post(
-            bob, "/household-invitations/preview", {"code": code}, ip="198.51.100.4"
-        )
-        assert response.status_code == 200
-
-
-def test_request_budget_caps_lookups_of_any_outcome(alice, bob):
-    code = _invite_code(alice)
-    for _ in range(invite_limits.REQUESTS_PER_MINUTE):
-        response = _post(
-            bob, "/household-invitations/preview", {"code": code}, ip="192.0.2.10"
-        )
-        assert response.status_code == 200
-    capped = _post(bob, "/household-invitations/preview", {"code": code}, ip="192.0.2.11")
-    assert capped.status_code == 429 and "Retry-After" in capped.headers
 
 
 class _FakeInviteStore:

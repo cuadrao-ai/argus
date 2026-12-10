@@ -18,8 +18,6 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from argus.domain.household import planning_schemas as wire
-from argus.domain.household.schemas import CreateHouseholdRequest
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.asset_schemas import AssetDetailsRequest
@@ -30,13 +28,28 @@ from psycopg_pool import ConnectionPool
 from tests.account_deletion_census import PROTECTED_HISTORY, sweep, user_columns
 from tests.account_deletion_retained_rows import seed_retired_memory_state
 from tests.financial_accounts.test_assets import create as create_asset
-from tests.household.conftest import TEST_CODE_SECRET
-from tests.household.financial_fixtures import DSN, NOW, account, key, share
+from tests.household import planning_schemas as wire
+from tests.household.financial_fixtures import (
+    DSN,
+    NOW,
+    TEST_CODE_SECRET,
+    account,
+    key,
+    share,
+)
 from tests.household.financial_fixtures import command as household_command
 from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
+from tests.household.schemas import CreateHouseholdRequest
+from tests.household.shared_plan_fixtures import (
+    accept,
+    create,
+    invitation,
+    leave,
+    money,
+    request,
+    scene,
+)
 from tests.household.shared_plan_fixtures import command as plan_command
-from tests.household.shared_plan_fixtures import create, money, request, scene
-from tests.household.test_shared_planning_departure import accept, invitation, leave
 from tests.test_guest_cleanup_postgres import _seed_complete_expired_guest_graph
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")

@@ -22,11 +22,6 @@ class HouseholdClosed(HouseholdError):
     detail = "This household is closed."
 
 
-class NotAMember(HouseholdError):
-    code = "not_a_member"
-    detail = "You are not an active member of this household."
-
-
 class AdminRequired(HouseholdError):
     code = "household_admin_required"
     detail = "Only the household administrator can do that."
@@ -72,13 +67,6 @@ class GrantNotFound(HouseholdError):
     detail = "No such account grant."
 
 
-class HouseholdRule(HouseholdError):
-    def __init__(self, code: str):
-        self.code = code
-        self.detail = "The household changed. Refresh and try again."
-        super().__init__()
-
-
 class BetaQuotaExhausted(HouseholdError):
     code = "beta_invite_quota_exhausted"
     detail = "You have used all of your beta invites."
@@ -97,11 +85,6 @@ class BetaInviteRequired(HouseholdError):
 class GroupLinkFull(HouseholdError):
     code = "group_link_full"
     detail = "This invite link is full. You are on the waitlist."
-
-
-class HouseholdInvitationKind(HouseholdError):
-    code = "household_invitation_requires_accept"
-    detail = "This is a household invitation. Accept it from Household."
 
 
 class InviteRuleViolation(HouseholdError):

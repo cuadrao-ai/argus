@@ -1,9 +1,4 @@
-"""Exposure gate for household membership and account grants.
-
-Default-off behind ``CUADRAO_HOUSEHOLDS_ENABLED``. While off, or when durable mode
-has no database, routes answer 404 so the surface does not exist. Household sharing requires financial accounts in
-memory mode so grants can resolve owned accounts.
-"""
+"""Lifecycle and dependencies for the beta invite surface."""
 
 from __future__ import annotations
 
@@ -17,22 +12,11 @@ from argus.api import state as api_state
 from argus.api.dependencies import current_user, problem
 from argus.api.schemas import User
 from argus.domain.household.errors import HouseholdError
-from argus.domain.household.service import HouseholdService
 
-FLAG = "CUADRAO_HOUSEHOLDS_ENABLED"
 INVITES_FLAG = "CUADRAO_BETA_INVITES_ENABLED"
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
-_service: HouseholdService | None = None
 _invites = None
-
-
-def households_enabled() -> bool:
-    return os.getenv(FLAG, "").strip().lower() in TRUE_VALUES
-
-
-def households_service() -> HouseholdService | None:
-    return _service
 
 
 def invites_enabled() -> bool:
@@ -48,7 +32,7 @@ def configure_invites_store(store) -> None:  # noqa: ANN001
     _invites = store
 
 
-def start_invites(app) -> None:  # noqa: ANN001
+def start_invites() -> None:
     """Beta invites, the group link and the gate. Postgres only; memory stays off."""
     configure_invites_store(None)
     if not invites_enabled():
@@ -86,100 +70,8 @@ def _code_secret_ready(surface: str) -> bool:
     return False
 
 
-def configure_households_service(service: HouseholdService | None) -> None:
-    global _service
-    _service = service
-
-
-def start_households(app) -> None:  # noqa: ANN001
-    start_invites(app)
-    if not households_enabled():
-        configure_households_service(None)
-        return
-    if not _code_secret_ready("Households"):
-        configure_households_service(None)
-        return
-    from argus.api.financial_accounts import financial_accounts_service
-    from argus.domain.household.repository import (
-        FinancialAccountLookup,
-        InMemoryHouseholdRepository,
-    )
-    from argus.domain.recording.repository import InMemoryFinancialAccountRepository
-
-    accounts_service = financial_accounts_service()
-    try:
-        if api_state.PERSISTENCE_MODE == "supabase":
-            if not api_state.DATABASE_URL:
-                logger.warning(
-                    "Households need DATABASE_URL in supabase mode; surface stays off"
-                )
-                configure_households_service(None)
-                return
-            if accounts_service is None:
-                logger.warning(
-                    "Households need financial accounts enabled; surface stays off"
-                )
-                configure_households_service(None)
-                return
-            from argus.api.business_database import business_pool
-            from argus.domain.household.postgres import PostgresHouseholdRepository
-
-            pool = business_pool(api_state.DATABASE_URL)
-            lookup = FinancialAccountLookup(accounts_service._repository)  # noqa: SLF001
-            configure_households_service(
-                HouseholdService(PostgresHouseholdRepository(pool, lookup))
-            )
-            return
-
-        # Memory mode: share the financial accounts in-memory repository when
-        # present; otherwise attach a private twin so grant tests can inject one.
-        if accounts_service is not None:
-            repository = accounts_service._repository  # noqa: SLF001
-        else:
-            repository = InMemoryFinancialAccountRepository()
-            app.state.households_private_accounts = repository
-        lookup = FinancialAccountLookup(repository)
-        configure_households_service(
-            HouseholdService(InMemoryHouseholdRepository(lookup))
-        )
-    except Exception:
-        logger.exception("Household surface failed to start; leaving off")
-        configure_households_service(None)
-
-
-def stop_households(app) -> None:  # noqa: ANN001
-    configure_households_service(None)
+def stop_invites() -> None:
     configure_invites_store(None)
-
-
-def unavailable_problem(request: Request) -> HTTPException:
-    return problem(
-        request,
-        status_code=404,
-        code="households_unavailable",
-        title="Not Found",
-        detail="Households are not available.",
-    )
-
-
-def require_households_surface(request: Request) -> HouseholdService:
-    service = households_service()
-    if not households_enabled() or service is None:
-        raise unavailable_problem(request)
-    return service
-
-
-@dataclass(frozen=True)
-class HouseholdsContext:
-    service: HouseholdService
-    user_id: str
-
-
-def require_households_context(
-    service: HouseholdService = Depends(require_households_surface),  # noqa: B008
-    user: User = Depends(current_user),  # noqa: B008
-) -> HouseholdsContext:
-    return HouseholdsContext(service=service, user_id=user.id)
 
 
 def require_invites_surface(request: Request):  # noqa: ANN201
@@ -209,9 +101,6 @@ def require_invites_context(
 
 
 _STATUS = {
-    "account_not_owned": 403,
-    "household_admin_required": 403,
-    "not_a_member": 403,
     "founder_required": 403,
     "beta_invite_required": 403,
     "invite_request_invalid": 422,

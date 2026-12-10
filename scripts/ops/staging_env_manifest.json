@@ -536,17 +536,6 @@
           }
         },
         {
-          "name": "CUADRAO_HOUSEHOLDS_ENABLED",
-          "kind": "plain",
-          "value": "true",
-          "requires": [
-            "CUADRAO_INVITE_CODE_SECRET"
-          ],
-          "production": {
-            "value": "false"
-          }
-        },
-        {
           "name": "CUADRAO_BETA_INVITES_ENABLED",
           "kind": "plain",
           "value": "true",

@@ -1,4 +1,4 @@
-"""Fixtures for household API acceptance with two registered identities."""
+"""Synthetic signed-in identities for beta invite tests."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
 
-from tests.household.financial_fixtures import lane as lane
+from tests.household.financial_fixtures import TEST_CODE_SECRET as TEST_CODE_SECRET
 from tests.signed_in_support import SignedInAccounts
 
 ALICE = "registered-alice"
@@ -38,9 +38,6 @@ def _profile(user_id: str, email: str | None) -> User:
         created_at=now,
         updated_at=now,
     )
-
-
-TEST_CODE_SECRET = "household-tests-invite-code-secret-0123456789"
 
 
 @pytest.fixture(autouse=True)
@@ -86,8 +83,6 @@ def gateway(identities: dict[str, dict[str, Any]], signed_in: SignedInAccounts) 
 
 @pytest.fixture
 def surface_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ARGUS_FINANCIAL_ACCOUNTS_ENABLED", "true")
-    monkeypatch.setenv("CUADRAO_HOUSEHOLDS_ENABLED", "true")
     monkeypatch.setenv("CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED", "true")
     monkeypatch.setenv("NEXT_PUBLIC_MOCK_AUTH", "false")
     monkeypatch.setenv("CUADRAO_MOCK_AUTH", "false")
@@ -103,64 +98,12 @@ def client(surface_env: None, gateway: MagicMock) -> Iterator[TestClient]:
         yield test_client
 
 
-class HouseholdApi:
+class InviteApi:
     def __init__(self, client: TestClient, token: str, user_id: str) -> None:
         self._client = client
         self.user_id = user_id
         self._headers = {"Authorization": f"Bearer {token}"}
 
-    def write(self, path, body=None, *, method="POST", key=None, version_household=None):
-        value = dict(body or {})
-        if version_household and "expected_version" not in value:
-            result = self.get_household(version_household)
-            value["expected_version"] = result.json().get("version", 1)
-        return self._client.request(
-            method,
-            "/api/v1" + path,
-            json=value,
-            headers=self._headers | {"Idempotency-Key": key or str(uuid4())},
-        )
-
-    def create_household(self, body=None, key=None):
-        return self.write("/households", body, key=key)
-
-    def list_households(self):
-        return self._client.get("/api/v1/households", headers=self._headers)
-
-    def get_household(self, hid):
-        return self._client.get("/api/v1/households/" + hid, headers=self._headers)
-
-    def invite(self, hid):
-        return self.write(f"/households/{hid}/invitations", version_household=hid)
-
-    def accept(self, token):
-        return self.write(
-            "/household-invitations/accept", {"token": token, "display_name": "Recipient"}
-        )
-
-    def shared_accounts(self, hid):
-        return self._client.get(
-            f"/api/v1/households/{hid}/accounts", headers=self._headers
-        )
-
-    def share(self, hid, aid, mid, permission="view"):
-        return self.write(
-            f"/households/{hid}/account-grants",
-            {"account_id": aid, "recipient_membership_id": mid, "permission": permission},
-            version_household=hid,
-        )
-
-    def create_account(self, body: dict, *, key: str | None = None):
-        headers = dict(self._headers)
-        headers["Idempotency-Key"] = key or str(uuid4())
-        return self._client.post("/api/v1/financial-accounts", json=body, headers=headers)
-
-
 @pytest.fixture
-def alice(client: TestClient, identities: dict[str, dict[str, Any]]) -> HouseholdApi:
-    return HouseholdApi(client, ALICE, identities[ALICE]["id"])
-
-
-@pytest.fixture
-def bob(client: TestClient, identities: dict[str, dict[str, Any]]) -> HouseholdApi:
-    return HouseholdApi(client, BOB, identities[BOB]["id"])
+def alice(client: TestClient, identities: dict[str, dict[str, Any]]) -> InviteApi:
+    return InviteApi(client, ALICE, identities[ALICE]["id"])

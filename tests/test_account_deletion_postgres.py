@@ -22,8 +22,6 @@ from argus.domain.account_deletion.service import (
     AccountDeletionService,
     subject_hash,
 )
-from argus.domain.household.planning import SharedPlanningService
-from argus.domain.household.schemas import CreateHouseholdRequest
 from argus.domain.ingestion.connections_postgres import PostgresConnectionRepository
 from argus.domain.owner_scope import PERSONAL
 from argus.observability.analytics_deletion import RecordingAnalyticsDeletion
@@ -34,9 +32,10 @@ from tests.account_deletion_census import sweep
 from tests.household.financial_fixtures import DSN, NOW, account, database_now, key
 from tests.household.financial_fixtures import command as household_command
 from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixture
+from tests.household.planning import SharedPlanningService
+from tests.household.schemas import CreateHouseholdRequest
 from tests.household.shared_cleanup import cleanup
-from tests.household.shared_plan_fixtures import money, request
-from tests.household.test_shared_planning_departure import accept, invitation, leave
+from tests.household.shared_plan_fixtures import accept, invitation, leave, money, request
 from tests.test_account_deletion_fk_census_postgres import (
     HANDOFF_BLOCKERS,
     _bill,

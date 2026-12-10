@@ -80,16 +80,16 @@ async def lifespan(app: FastAPI):
         from argus.api.email_intake import start_email_intake, stop_email_intake
 
         start_email_intake(app)
-        from argus.api.households import start_households, stop_households
+        from argus.api.beta_invites import start_invites, stop_invites
 
-        start_households(app)
+        start_invites()
         from argus.api.apple_sign_in import start_apple_sign_in, stop_apple_sign_in
 
         start_apple_sign_in(app)
         try:
             yield
         finally:
-            stop_households(app)
+            stop_invites()
             stop_apple_sign_in(app)
             await stop_email_intake(app)
             stop_ingestion(app)
