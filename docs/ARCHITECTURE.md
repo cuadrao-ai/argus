@@ -1831,54 +1831,19 @@ Deploy the API before the web app. The web app works in either order:
 `web/lib/identity-picture-cache.ts` downloads a picture on each page load when
 the response has no version, and an older web build ignores the version.
 
-## Guest Identity and Policy Boundary
+## Registered-account boundary
 
-Supabase Auth owns both permanent and anonymous identities. Anonymous users
-receive the ordinary `authenticated` Postgres role; verified Auth truth
-(`is_anonymous`) plus an active `guest_workspaces` row determines guest status.
-Editable profile metadata, browser state, and the frontend flag never determine
-authorization.
+The API accepts registered sessions only. The request identity check in
+`src/argus/api/request_identity.py` refuses anonymous identities, including ones
+created before #2170. Production sets
+`CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false`, so the allowlist and qualifying
+Business invitations or grants admit registered accounts, not the retired guest
+switch. The [API contract](API_CONTRACT.md#7-authentication-endpoints) owns the
+admission behavior.
 
-One request-scoped typed account context is the server policy owner for guest
-capabilities, fixed expiry, and lifetime allowances. The existing conversation,
-LangGraph, message settlement, and backtest-admission paths remain the only
-runtime and accounting owners.
-
-Two server flags own separate policy boundaries:
-
-- `CUADRAO_GUEST_ACCESS_ENABLED` defaults on; explicit `false` is the emergency
-  bootstrap kill switch.
-- `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false` in production separately
-  controls ordinary permanent-account access, so production is invite only.
-  Staging sets it to `true` for internal use. Unlike the guest flag it fails
-  closed when unset, so an environment that omits it denies public registration.
-  The production rule in `scripts/ops/staging_env_manifest.json` owns the value.
-
-`NEXT_PUBLIC_GUEST_ACCESS_ENABLED` also defaults on and selects presentation
-only; explicit `false` restores the preserved auth-first landing. An explicit
-client/server disagreement fails closed. With the flag false, as in
-production, the allowlist owns signup and login admission: only an email with an
-active row enters, and a disabled row still refuses it. When the flag is true,
-the allowlist owns role elevation and explicit denial only, and an absent row no
-longer blocks. With the flag false and `CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED`
-true (default false; staging and production set it to true), the Business invitation and grant tables admit exactly the email a live
-invitation or grant on an open Business names; a disabled allowlist row still
-refuses it, and an email admitted only that way cannot start a Business or
-invite anyone.
-Turning the server guest flag off stops bootstrap only: active verified guests
-drain through their fixed expiry or conversion instead of being abruptly
-deauthorized.
-
-Cleanup is a bounded privileged database operation. It locks the Auth identity
-and workspace, removes an eligible conversation graph, guest feedback text,
-and matching LangGraph checkpoint thread, then deletes the anonymous Auth row
-inside that same transaction. Claimed source identities receive a
-reconciliation grace and are deleted only after the transferred graph has zero
-remaining source owners. This closes the cross-system check/delete race and
-cannot delete a converted or permanent account.
-Append-only cost and route/security evidence may remain only with privacy-safe
-nullable attribution. No hosted Supabase setting is changed by the feature
-branch.
+Stored guest data is retained for bounded expiry and account erasure. The
+[operator-run maintenance procedure](PRIVATE_LAUNCH_RUNBOOK.md#operator-run-maintenance)
+and [data model](DATA_MODEL.md#51-guest_workspaces) describe the retention path.
 
 # 19. Failure Handling Standards
 

@@ -52,7 +52,6 @@
     "tests/test_chat_turn_lifecycle_postgres.py": 1568,
     "tests/test_chat_turn_route_matrix.py": 1279,
     "tests/test_environment_scripts.py": 1161,
-    "tests/test_guest_auth_local_supabase.py": 1465,
     "tests/test_guest_cleanup_postgres.py": 1778,
     "tests/test_guest_handoff_postgres.py": 1177,
     "tests/test_history_postgres.py": 1425,
