@@ -64,6 +64,10 @@ services:
         value: "200"
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
         sync: false
+      - key: CUADRAO_MIGRATION_DATABASE_URL
+        sync: false
+      - key: CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
@@ -390,6 +394,10 @@ services:
         sync: false
       - key: CUADRAO_WHATSAPP_OUTBOUND_ENABLED
         value: "true"
+      - key: CUADRAO_MIGRATION_DATABASE_URL
+        sync: false
+      - key: CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: POSTHOG_PROJECT_TOKEN

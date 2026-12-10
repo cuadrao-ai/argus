@@ -35,6 +35,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from pydantic import SecretStr
+
 try:
     from scripts.ops import production_migration_gate as gate
 except ImportError:  # run as a script from the repository root
@@ -608,8 +610,21 @@ def apply_steps(
     return done
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+@dataclass(frozen=True)
+class HostedJobTarget:
+    project_ref: str
+    database_url: SecretStr
+    ssl_root_cert: Path
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    repo_root: Path | None = None,
+    job_target: HostedJobTarget | None = None,
+) -> int:
+    root = Path.cwd() if repo_root is None else repo_root
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=job_target is None)
     parser.add_argument("--candidate-sha", required=True)
     parser.add_argument(
         "--approved-file", required=True, help="JSON list of versions to apply and record"
@@ -632,7 +647,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         help="approved version to record without running, once every archived version ran",
     )
-    parser.add_argument("--database-url-env", default="ARGUS_APPLY_DATABASE_URL")
+    if job_target is None:
+        parser.add_argument("--database-url-env", default="ARGUS_APPLY_DATABASE_URL")
     parser.add_argument("--allow-host", action="append", required=True)
     parser.add_argument("--allow-database", action="append", required=True)
     parser.add_argument(
@@ -642,24 +658,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--hosted-approval",
+        required=job_target is not None,
         help="repository path of the committed hosted approval record (hosted targets only)",
     )
-    parser.add_argument(
-        "--ssl-root-cert",
-        help="CA bundle used to verify the hosted server (hosted targets only, verify-full)",
-    )
+    if job_target is None:
+        parser.add_argument(
+            "--ssl-root-cert",
+            type=Path,
+            help="CA bundle used to verify the hosted server (hosted targets only, verify-full)",
+        )
     parser.add_argument(
         "--hosted-confirm",
         help="the approval record's id, repeated; required to execute on a hosted target",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-only", action="store_true", help="check and print the plan")
+    mode.add_argument(
         "--execute", action="store_true", help="apply; the default only prints the plan"
     )
     args = parser.parse_args(argv)
 
-    url = _without_surrounding_quotes(os.environ.get(args.database_url_env, ""))
+    if job_target is None:
+        url = os.environ.get(args.database_url_env, "")
+        if not url:
+            raise ApplyError(f"{args.database_url_env} is not set")
+        ssl_root_cert = args.ssl_root_cert
+    else:
+        url = job_target.database_url.get_secret_value()
+        ssl_root_cert = job_target.ssl_root_cert
+    url = _without_surrounding_quotes(url)
     if not url:
-        raise ApplyError(f"{args.database_url_env} is not set")
+        raise ApplyError("the database URL is empty")
     if url != url.strip() or any(unicodedata.category(char) == "Cc" for char in url):
         raise ApplyError(
             "the database URL must not contain surrounding whitespace or control characters"
@@ -670,7 +699,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ApplyError(
                 f"unrecorded version {version} has no effect probe, so a repeat could not be detected"
             )
-    approved = json.loads(Path(args.approved_file).read_text())
+    approved_text = (
+        Path(args.approved_file).read_text()
+        if job_target is None
+        else read_committed_record(root, args.approved_file, args.candidate_sha)
+    )
+    approved = json.loads(approved_text)
     if not isinstance(approved, list) or not all(
         isinstance(value, str) for value in approved
     ):
@@ -678,11 +712,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     hosted: HostedApproval | None = None
     if args.hosted_approval:
         hosted = parse_hosted_approval(
-            read_committed_record(Path.cwd(), args.hosted_approval, args.candidate_sha),
+            read_committed_record(root, args.hosted_approval, args.candidate_sha),
             args.candidate_sha, approved, args.unrecorded, datetime.now(timezone.utc),
             args.allow_mid_file_commit, args.record_only,
         )  # fmt: skip
-        if not args.ssl_root_cert or not Path(args.ssl_root_cert).is_file():
+        if job_target is not None and hosted.project_ref != job_target.project_ref:
+            raise ApplyError("the hosted approval does not match the service's project")
+        if ssl_root_cert is None or not ssl_root_cert.is_file():
             raise ApplyError(
                 "a hosted target needs --ssl-root-cert pointing at the CA bundle"
             )
@@ -691,7 +727,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "--hosted-confirm must repeat the hosted approval record's id to execute"
             )
     check_target(url, args.allow_host, args.allow_database, hosted=hosted)
-    candidates = gate.read_candidate_migrations(Path.cwd(), args.candidate_sha)
+    candidates = gate.read_candidate_migrations(root, args.candidate_sha)
 
     import psycopg
 
@@ -702,7 +738,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 url,
                 autocommit=True,
                 sslmode="verify-full",
-                sslrootcert=args.ssl_root_cert,
+                sslrootcert=str(ssl_root_cert),
             )
         else:
             connection_context = psycopg.connect(url, autocommit=True)
@@ -720,7 +756,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         check_ledger_table(connection)
         ledger = read_ledger_versions(connection)
         if args.record_only:
-            check_history_recorded(ledger, archived_versions(Path.cwd(), args.candidate_sha))
+            check_history_recorded(ledger, archived_versions(root, args.candidate_sha))
         steps = plan_steps(
             candidates,
             ledger,
@@ -750,8 +786,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             done = apply_steps(connection, steps, lock_timeout, report, report_segment)
         except Exception as error:
+            detail = str(error) if job_target is None else type(error).__name__
             raise ApplyError(
-                f"stopped: {error}. Everything reported as committed stays applied, including "
+                f"stopped: {detail}. Everything reported as committed stays applied, including "
                 "the first transactions of a file that commits inside itself. Recorded files can "
                 "be read from the ledger; NO-LEDGER steps leave no trace, so take every one that "
                 "was reported committed out of the retry command"
