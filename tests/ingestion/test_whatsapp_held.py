@@ -13,7 +13,7 @@ from argus.domain.business.read_budget import (
     ReadBudgetSettings,
 )
 from argus.domain.ingestion.documents.service import DocumentServiceError
-from argus.domain.ingestion.whatsapp.held import HeldFileExpiry, held_files, is_held
+from argus.domain.ingestion.whatsapp.held import HeldFileExpiry, held_files
 from argus.domain.owner_scope import PERSONAL
 
 from tests.ingestion import test_read_budget as budgets
@@ -338,38 +338,3 @@ async def test_measured_worker_idle_hour(monkeypatch, idle, before, intake_on, o
     expected = 4 + 120 * int(outbound) if intake_on else 0
     assert whatsapp == expected + 7 * int(intake_on and not before)
     assert sum(pool.statements.values()) == 324 + expected + int(intake_on and not before)
-
-
-@pytest.mark.asyncio
-async def test_held_drafts_hidden_before_pagination_even_when_off(rig, monkeypatch):
-    from argus.api.documents import DocumentContext, require_saved_document_context
-    from argus.api.routers.financial_documents import router
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    service, _, _ = rig
-    row = await capture(rig)
-    visible = await service.upload(
-        user_id="owner",
-        content=b"%PDF-visible",
-        filename="visible.pdf",
-        media_type="application/pdf",
-        consent=False,
-        scope=PERSONAL,
-    )
-    app = FastAPI()
-    app.include_router(router, prefix="/api/v1")
-    app.dependency_overrides[require_saved_document_context] = lambda: DocumentContext(
-        service, "owner"
-    )
-    monkeypatch.setenv("CUADRAO_WHATSAPP_INTAKE_ENABLED", "false")
-    with TestClient(app) as client:
-        response = client.get("/api/v1/financial-documents?limit=1")
-    assert response.status_code == 200, response.text
-    assert [item["connection_id"] for item in response.json()["items"]] == [
-        visible.connection_id
-    ]
-    assert response.json()["next_offset"] is None
-    assert is_held(
-        service.get(user_id="owner", connection_id=row.connection_id, scope=PERSONAL)
-    )

@@ -28,6 +28,7 @@ from argus.domain.ingestion.documents.jobs import (
     MAX_ATTEMPTS,
     PreparationJobs,
 )
+from argus.domain.ingestion.documents.models import DocumentDraft
 from argus.domain.ingestion.documents.service import DocumentServiceError
 from argus.domain.ingestion.documents.worker import DocumentWorker
 from argus.domain.owner_scope import PERSONAL
@@ -40,7 +41,6 @@ from tests.personal_documents_support import prepare_personal, save_personal
 
 rig = support.rig
 
-DOCUMENTS = "/api/v1/financial-documents"
 IMPORTS = "/api/v1/financial-imports"
 RECEIPT = Path(__file__).parents[1] / "document_extraction_fixtures/receipt-dop.png"
 
@@ -178,8 +178,8 @@ def upload(client, owner: str) -> str:
     return saved.connection_id
 
 
-def document(client, connection: str) -> dict:
-    return client.get(f"{DOCUMENTS}/{connection}", headers=bearer(ALICE)).json()
+def document(owner: str, connection: str) -> DocumentDraft:
+    return documents_service().get(user_id=owner, connection_id=connection, scope=PERSONAL)
 
 
 def imports(client) -> list[dict]:
@@ -228,8 +228,23 @@ def gate(jobs_client, monkeypatch):
         holder["gate"].release.set()
 
 
-def retry_with_consent(client, owner: str, connection: str, consent: bool = True):
-    return prepare_personal(client, owner, connection, consent=consent, read=False)
+@pytest.fixture
+def retry_with_consent(jobs_client, owner, monkeypatch):
+    # The offline fixture queues a Personal draft and records its attempt in
+    # separate calls. Do not let the sweep see that synthetic intermediate state.
+    guard = threading.Lock()
+    sweep = PreparationJobs.sweep
+
+    def guarded_sweep(self, *, limit: int = 50):
+        with guard:
+            return sweep(self, limit=limit)
+
+    def retry(connection: str, *, consent: bool = True):
+        with guard:
+            return prepare_personal(jobs_client, owner, connection, consent=consent, read=False)
+
+    monkeypatch.setattr(PreparationJobs, "sweep", guarded_sweep)
+    return retry
 
 
 def stale_attempts(reader: DocumentWorker):
@@ -244,7 +259,7 @@ def test_kill_before_the_provider_marker_recovers_with_one_provider_call(
     held = gate()
     connection = upload(jobs_client, owner)
     wait_for(lambda: held.entered == 1)
-    assert document(jobs_client, connection)["status"] == "preparing"
+    assert document(owner, connection).status == "preparing"
     assert job(connection).provider_call_started_at is None
 
     clock.offset = DISPATCH_WINDOW - timedelta(seconds=1)
@@ -252,19 +267,19 @@ def test_kill_before_the_provider_marker_recovers_with_one_provider_call(
     assert job(connection).attempt == 1, "a live lease is never superseded"
 
     clock.offset = DISPATCH_WINDOW + timedelta(seconds=1)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 1
     assert job(connection).attempt == 2
     assert job(connection).provider_call_started_at is not None
     assert len(imports(jobs_client)) == 1
 
-    before = document(jobs_client, connection)
+    before = document(owner, connection)
     [stale] = stale_attempts(reader)
     held.release.set()
     wait_for(stale.done)
     assert stale.result() == "document_lease_lost"
     assert provider.calls == 1, "the superseded attempt never reaches the provider"
-    assert document(jobs_client, connection) == before
+    assert document(owner, connection) == before
 
 
 def test_a_read_cut_off_after_the_provider_marker_is_read_once_more(
@@ -279,8 +294,8 @@ def test_a_read_cut_off_after_the_provider_marker_is_read_once_more(
 
     running.cancel()
 
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
-    assert document(jobs_client, connection)["error_code"] is None
+    wait_for(lambda: document(owner, connection).status == "review_ready")
+    assert document(owner, connection).error_code is None
     assert provider.calls == 2, "the rerun is one more paid call"
     assert (job(connection).attempt, job(connection).reruns) == (2, 1)
     assert len(imports(jobs_client)) == 1
@@ -294,23 +309,26 @@ def test_both_completions_of_one_receipt_save_once(jobs_client, reader, monkeypa
     assert job(connection).provider_call_started_at is not None
 
     clock.offset = DISPATCH_WINDOW + timedelta(seconds=1)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 2
     assert (job(connection).attempt, job(connection).reruns) == (2, 1)
     assert len(imports(jobs_client)) == 1
 
-    before = document(jobs_client, connection)
+    before = document(owner, connection)
     wait_for(lambda: len(stale_attempts(reader)) == 1)
     [stale] = stale_attempts(reader)
     provider.release.set()
     wait_for(stale.done)
     assert stale.result() == "document_lease_lost"
-    assert document(jobs_client, connection) == before
-    assert [c["amount"] for c in before["preparation"]["candidates"]] == ["250.5"]
+    assert document(owner, connection) == before
+    batch = documents_service().store.get(user_id=owner, connection_id=connection)
+    assert [str(candidate.amount) for candidate in batch.candidates] == ["250.5"]
     assert len(imports(jobs_client)) == 1
 
 
-def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(jobs_client, reader, monkeypatch, owner):
+def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(
+    jobs_client, reader, monkeypatch, owner, retry_with_consent
+):
     provider = Provider("hang", "hang", "succeed")
     install(monkeypatch, provider)
     connection = upload(jobs_client, owner)
@@ -320,19 +338,19 @@ def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(jobs_client, read
         [running] = stale_attempts(reader)
         running.cancel()
 
-    wait_for(lambda: document(jobs_client, connection)["status"] == "needs_attention")
-    settled = document(jobs_client, connection)
-    assert settled["error_code"] == "document_preparation_outcome_unknown"
+    wait_for(lambda: document(owner, connection).status == "needs_attention")
+    settled = document(owner, connection)
+    assert settled.error_code == "document_preparation_outcome_unknown"
     time.sleep(0.2)
     assert provider.calls == 2, "one paid rerun, then the owner decides"
     assert (job(connection).attempt, job(connection).reruns) == (2, 1)
 
     with pytest.raises(DocumentServiceError, match="document_extraction_consent_required"):
-        retry_with_consent(jobs_client, owner, connection, consent=False)
+        retry_with_consent(connection, consent=False)
     assert provider.calls == 2
 
-    retry_with_consent(jobs_client, owner, connection)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    retry_with_consent(connection)
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 3
     assert job(connection).attempt == 1, "an owner retry starts a new preparation"
     assert len(imports(jobs_client)) == 1
@@ -350,25 +368,27 @@ def test_cancelled_worker_before_the_marker_recovers_on_the_next_sweep(
 
     worker.cancel()
 
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 1
     assert len(imports(jobs_client)) == 1
 
 
-def test_reported_provider_failure_is_not_retried_automatically(jobs_client, monkeypatch, owner):
+def test_reported_provider_failure_is_not_retried_automatically(
+    jobs_client, monkeypatch, owner, retry_with_consent
+):
     provider = Provider("fail", "succeed")
     install(monkeypatch, provider)
     connection = upload(jobs_client, owner)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "needs_attention")
-    assert document(jobs_client, connection)["error_code"] == (
+    wait_for(lambda: document(owner, connection).status == "needs_attention")
+    assert document(owner, connection).error_code == (
         "extraction_provider_failed"
     )
     time.sleep(0.2)
     assert provider.calls == 1
     assert job(connection).retry is False
 
-    retry_with_consent(jobs_client, owner, connection)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    retry_with_consent(connection)
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 2
 
 
@@ -376,8 +396,8 @@ def test_a_timed_out_read_is_read_once_more_and_shown_as_one(jobs_client, monkey
     provider = Provider("timeout", "succeed")
     install(monkeypatch, provider)
     connection = upload(jobs_client, owner)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
-    assert document(jobs_client, connection)["error_code"] is None
+    wait_for(lambda: document(owner, connection).status == "review_ready")
+    assert document(owner, connection).error_code is None
     assert provider.calls == 2
     assert job(connection).retry is False
     assert len(imports(jobs_client)) == 1
@@ -390,20 +410,20 @@ def test_a_second_timeout_waits_in_the_queue_and_the_worker_reads_it_again(
     clock = install(monkeypatch, provider)
     connection = upload(jobs_client, owner)
     wait_for(lambda: job(connection).not_before is not None)
-    waiting = document(jobs_client, connection)
-    assert (waiting["status"], waiting["error_code"]) == ("queued", None)
+    waiting = document(owner, connection)
+    assert (waiting.status, waiting.error_code) == ("queued", None)
     time.sleep(0.2)
     assert provider.calls == job(connection).provider_calls == 2
     assert job(connection).retry is False
 
     clock.offset += job(connection).not_before - clock()
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 3
     assert len(imports(jobs_client)) == 1
 
 
 def test_attempts_dying_before_the_marker_stop_at_the_bound(
-    jobs_client, gate, monkeypatch, owner
+    jobs_client, reader, gate, monkeypatch, owner, retry_with_consent
 ):
     provider = Provider("succeed")
     clock = install(monkeypatch, provider)
@@ -412,17 +432,21 @@ def test_attempts_dying_before_the_marker_stop_at_the_bound(
     for attempt in range(1, MAX_ATTEMPTS + 1):
         wait_for(lambda attempt=attempt: held.entered == attempt)
         clock.offset += DISPATCH_WINDOW + timedelta(seconds=1)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "needs_attention")
-    assert document(jobs_client, connection)["error_code"] == (
+    wait_for(lambda: document(owner, connection).status == "needs_attention")
+    assert document(owner, connection).error_code == (
         "document_preparation_interrupted"
     )
     time.sleep(0.2)
     assert held.entered == MAX_ATTEMPTS
     assert provider.calls == 0
 
+    stale = stale_attempts(reader)
     held.release.set()
-    retry_with_consent(jobs_client, owner, connection)
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    wait_for(lambda: all(read.done() for read in stale))
+    assert [read.result() for read in stale] == ["document_lease_lost"] * MAX_ATTEMPTS
+
+    retry_with_consent(connection)
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 1
 
 
@@ -459,7 +483,7 @@ def test_the_api_starts_no_document_worker_and_no_sweep(
         install(monkeypatch, provider)
         connection = upload(client, owner)
         time.sleep(0.2)
-        assert document(client, connection)["status"] == "queued"
+        assert document(owner, connection).status == "queued"
         assert job(connection).dispatched_at is None, "no puller took it"
 
     assert (started, sweeps, provider.calls) == ([], [], 0)
@@ -686,7 +710,7 @@ def test_no_setting_turns_the_queue_off(jobs_client, monkeypatch, owner):
     install(monkeypatch, provider)
     connection = upload(jobs_client, owner)
     assert job(connection).attempt == 1, "the read is an attempt on the row"
-    wait_for(lambda: document(jobs_client, connection)["status"] == "review_ready")
+    wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 1
 
 

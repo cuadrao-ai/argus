@@ -4445,6 +4445,9 @@ bucket. Only the service role reaches the bucket. Same-owner connections may
 share an object. Writes never overwrite bytes; identical retries are no-ops.
 Existing `{user_id}/{connection_id}/{sha256}` objects remain in place.
 
+Retiring the Personal document API does not move or erase saved sources. The
+owner disconnect and account-erasure paths still clean up those references.
+
 The row retains `source_bucket`, `source_path`, `source_media_type`,
 `source_size_bytes` and `source_sha256`, all set or all null. The additive
 migration accepts legacy and sealed paths. New `rebuilt_bucket`, `rebuilt_path`,
@@ -4456,7 +4459,7 @@ and is verified against the draft digest on reads. Non-image legacy sources may
 still download from inline bytes; images require a rebuilt copy. No existing
 objects or inline bytes move in this migration.
 
-User downloads and attachment exports select verified originals for PDF, text,
+Business downloads and attachment exports select verified originals for PDF, text,
 CSV, XLSX, XML and EML, and verified rebuilt JPEGs for PNG/JPEG images. Lane 06C's
 bounded helper builds a missing image on its first download; later downloads
 reuse the stored copy. Originals always remain retained. There is no bulk rebuild

@@ -1,8 +1,4 @@
-"""A saved Personal document stays readable and removable while intake is off.
-
-Turning document extraction or ingestion off stops new intake only: the owner
-can still list, open, download and disconnect what they already saved.
-"""
+"""A saved Personal document remains removable while intake is off."""
 
 import asyncio
 import os
@@ -20,8 +16,8 @@ from argus.domain.owner_scope import PERSONAL
 from fastapi.testclient import TestClient
 
 from tests.ingestion.conftest import ALICE, bearer
-from tests.ingestion.test_documents_api import DOCUMENTS, extraction  # noqa: F401
-from tests.personal_documents_support import RECEIPT, save_personal
+from tests.ingestion.test_documents_api import extraction  # noqa: F401
+from tests.personal_documents_support import save_personal
 
 CONNECTIONS = "/api/v1/financial-connections"
 
@@ -41,7 +37,7 @@ def _code(response) -> tuple[int, str]:
     return response.status_code, response.json()["code"]
 
 
-def test_extraction_off_keeps_reading_and_removal(
+def test_extraction_off_keeps_document_removal(
     client,
     extraction,  # noqa: F811
     identities,
@@ -52,24 +48,13 @@ def test_extraction_off_keeps_reading_and_removal(
     assert _stored(alice) == 1
     monkeypatch.setenv("ARGUS_DOCUMENT_EXTRACTION_ENABLED", "false")
 
-    listed = client.get(DOCUMENTS, headers=bearer(ALICE))
-    assert listed.status_code == 200, listed.text
-    assert [item["connection_id"] for item in listed.json()["items"]] == [document]
-    opened = client.get(f"{DOCUMENTS}/{document}", headers=bearer(ALICE))
-    assert (opened.status_code, opened.json()["status"]) == (200, "saved")
-    source = client.get(f"{DOCUMENTS}/{document}/source", headers=bearer(ALICE))
-    assert source.status_code == 200
-    assert source.headers["content-type"] == "image/jpeg"
-    assert source.content.startswith(b"\xff\xd8") and source.content != RECEIPT
-
     removed = client.post(f"{CONNECTIONS}/{document}/disconnect", headers=bearer(ALICE))
     assert removed.status_code == 200, removed.text
     assert _stored(alice) == 0
-    assert client.get(DOCUMENTS, headers=bearer(ALICE)).json()["items"] == []
     assert extraction.await_count == 0
 
 
-def test_ingestion_off_still_reads_and_removes_only_a_document(
+def test_ingestion_off_still_removes_only_a_document(
     client,
     extraction,  # noqa: F811
     identities,
@@ -87,10 +72,6 @@ def test_ingestion_off_still_reads_and_removes_only_a_document(
     )
     monkeypatch.setenv("ARGUS_INGESTION_ENABLED", "false")
 
-    source = client.get(f"{DOCUMENTS}/{document}/source", headers=bearer(ALICE))
-    assert source.status_code == 200
-    assert source.headers["content-type"] == "image/jpeg"
-    assert source.content.startswith(b"\xff\xd8") and source.content != RECEIPT
     assert _code(client.get(CONNECTIONS, headers=bearer(ALICE))) == (
         404,
         "financial_connections_unavailable",
@@ -114,7 +95,7 @@ def test_ingestion_off_still_reads_and_removes_only_a_document(
     assert extraction.await_count == 0
 
 
-def test_ingestion_off_at_start_serves_reading_and_removal_only(
+def test_ingestion_off_at_start_keeps_document_removal_available(
     surface_env, gateway, monkeypatch
 ):
     monkeypatch.setenv("ARGUS_INGESTION_ENABLED", "false")
@@ -125,14 +106,13 @@ def test_ingestion_off_at_start_serves_reading_and_removal_only(
     ):
         assert ingestion_hub() is None
         assert documents_service() is not None
-        listed = client.get(DOCUMENTS, headers=bearer(ALICE))
-        assert (listed.status_code, listed.json()["items"]) == (200, [])
         missing = client.post(
             f"{CONNECTIONS}/00000000-0000-4000-8000-000000000000/disconnect",
             headers=bearer(ALICE),
         )
         assert _code(missing) == (404, "financial_connection_not_found")
-        assert client.get(DOCUMENTS).status_code == 401
+        unsigned = client.post(f"{CONNECTIONS}/00000000-0000-4000-8000-000000000000/disconnect")
+        assert unsigned.status_code == 401
 
 
 @pytest.mark.asyncio

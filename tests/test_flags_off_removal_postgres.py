@@ -2,7 +2,7 @@
 
 Each case restarts the real API on the disposable local Supabase stack, the
 way a flag change restarts a deployed service: data is written with the flags
-on, then read, unlinked or deleted with them off. Storage objects are counted
+on, then unlinked or deleted with them off. Storage objects are counted
 by name prefix; their content is never read. Needs the local Supabase proof
 variables and ``ARGUS_DISPOSABLE_DATABASE_URL``.
 """
@@ -43,7 +43,6 @@ pytestmark = pytest.mark.skipif(
 RECEIPT = (
     Path(__file__).parent / "document_extraction_fixtures/receipt-dop.png"
 ).read_bytes()
-DOCUMENTS = "/api/v1/financial-documents"
 CONNECTIONS = "/api/v1/financial-connections"
 ON = {
     "ARGUS_FINANCIAL_ACCOUNTS_ENABLED": "true",
@@ -148,7 +147,7 @@ def _upload(api: Api, client: TestClient) -> str:
     ],
     ids=["extraction-off", "ingestion-off"],
 )
-def test_a_saved_document_is_read_and_deleted_with_intake_off(
+def test_a_saved_document_is_deleted_with_intake_off(
     api: Api, off: dict[str, str]
 ) -> None:
     with api.running() as client:
@@ -156,25 +155,12 @@ def test_a_saved_document_is_read_and_deleted_with_intake_off(
     assert (_objects(api.person), _extractions(api.person)) == (1, 1)
 
     with api.running(**off) as client:
-        listed = client.get(DOCUMENTS, headers=api.headers)
-        assert [item["connection_id"] for item in listed.json()["items"]] == [document]
-        source = client.get(f"{DOCUMENTS}/{document}/source", headers=api.headers)
-        assert source.status_code == 200
-        assert source.headers["content-type"] == "image/jpeg"
-        assert source.content.startswith(b"\xff\xd8") and source.content != RECEIPT
-        assert _objects(api.person) == 2
-        from argus.api.documents import documents_service
-
-        assert documents_service().store.source(user_id=api.person, connection_id=document) == RECEIPT
-        assert client.get(f"{DOCUMENTS}/{document}/source", headers=api.headers).content == source.content
-        assert _objects(api.person) == 2
         for _attempt in range(2):
             removed = client.post(
                 f"{CONNECTIONS}/{document}/disconnect", headers=api.headers
             )
             assert removed.status_code == 200, removed.text
             assert removed.json()["connection"]["status"] == "disconnected"
-        assert client.get(DOCUMENTS, headers=api.headers).json()["items"] == []
 
     assert (_objects(api.person), _extractions(api.person)) == (0, 0)
 
