@@ -1,0 +1,15 @@
+{
+  "id": "staging-apply-2026-12-10-retire-household-helper",
+  "project_ref": "skedzwocnmrhfigiwyzi",
+  "hosts": [
+    "db.skedzwocnmrhfigiwyzi.supabase.co",
+    "aws-0-us-east-1.pooler.supabase.com"
+  ],
+  "database": "postgres",
+  "candidate_sha": "89100dd4eb64034047d34e8be4be4793458c989c",
+  "versions_sha256": "be7c4ff9e6217eaee41b8ff35b96c2cd8ceb591b7965f7a34e6f99d7d694427d",
+  "issued_at": "2026-12-10T23:27:44Z",
+  "expires_at": "2026-12-11T23:27:44Z",
+  "approved_by": "Lucas",
+  "approval_reference": "Lucas approved on 2026-12-10 using this migration for the first Render operator job run on staging (\"Yes, use it\"): check-only first, then a real apply. Applies 20261209011151 (retire_household_member_helper: drops three household SELECT policies and public.is_active_household_member; no table, row or grant change), merged in integration (1e964204a, #2807). No running code uses the dropped helper or policies. Standing rule 2026-10-21: staging only, committed record, dry run first. Does not authorize production."
+}
