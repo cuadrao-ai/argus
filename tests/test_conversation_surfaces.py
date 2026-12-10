@@ -1,4 +1,4 @@
-"""Business conversations remain scoped; Personal conversation access is retired."""
+"""Retired conversation and artifact paths do not touch stored records."""
 
 from __future__ import annotations
 
@@ -48,8 +48,7 @@ def _user(request: Request) -> User:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    monkeypatch.setenv("CUADRAO_BUSINESS_CHAT_ENABLED", "true")
+def client() -> Iterator[TestClient]:
     previous_spaces = business_spaces()
     previous_access = business_access()
     api_state.store.reset()
@@ -174,3 +173,16 @@ def test_retired_artifact_actions_stay_closed_for_business(client, suffix):
         f"/api/v1/conversations/{business}{suffix}", json={}, headers=_as(ALICE)
     )
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("persistence", ["memory", "supabase"])
+@pytest.mark.parametrize("method", ["GET", "POST", "PATCH", "DELETE"])
+def test_retired_evidence_path_is_unmatched_without_auth_or_storage(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, persistence: str, method: str
+) -> None:
+    monkeypatch.setattr(api_state, "supabase_gateway", None)
+    monkeypatch.setattr(api_state, "PERSISTENCE_MODE", persistence)
+    unknown = client.request(method, "/api/v1/not-an-operation")
+    retired = client.request(method, f"/api/v1/evidence-artifacts/{ALICE}/decision")
+    assert retired.status_code == unknown.status_code == 404
+    assert retired.json() == unknown.json()

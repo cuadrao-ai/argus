@@ -18,7 +18,7 @@ if (git("status", "--porcelain", "--untracked-files=no")) throw new Error("Evide
 const output = resolve(process.env.EVIDENCE_OUTPUT ?? "../temp/duplicate-resolution-evidence");
 mkdirSync(output, { recursive: true });
 const screenshots: { state: string; width: number; file: string; sha256: string; writes: number }[] = [];
-const source = createFixtureBusinessDataSource({ chatAvailable: false });
+const source = createFixtureBusinessDataSource();
 const owner = (await source.spaces())[0];
 const base = await source.dossier(dossierFixtureIds.ready);
 

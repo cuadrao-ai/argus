@@ -62,7 +62,7 @@ test("the Invitar form stays open with its typed email when the workspace reload
  let holdDirectory=false;
  let allowInvites=true;
  // Every directory answer is a fresh object for the same Business, as parsed from the server.
- const source={...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live",spaces:async()=>[{...owner}],spaceDirectory:async()=>{
+ const source={...createFixtureBusinessDataSource(),mode:"live",spaces:async()=>[{...owner}],spaceDirectory:async()=>{
   answers+=1;
   if(holdDirectory) await new Promise<void>(resolve=>{release=resolve;});
   return {spaces:[{...owner}],closed_spaces:[],invitations_available:allowInvites};
@@ -113,7 +113,7 @@ test.each([
  const {BusinessContext}=await import("@/components/business-app/BusinessWorkspace");
  const {createFixtureBusinessDataSource}=await import("@/components/business-app/fixture-data");
  const {default:Access}=await import("@/app/design-workspace/BusinessAccessPreview");
- const context={source:{...createFixtureBusinessDataSource({chatAvailable:false}),mode:"live"},chosen:owner,reload:()=>{}} as never;
+ const context={source:{...createFixtureBusinessDataSource(),mode:"live"},chosen:owner,reload:()=>{}} as never;
  const page=await render(<BusinessContext.Provider value={context}><Access/></BusinessContext.Provider>);
  const group=()=>page.host.querySelector('[data-testid="business-access-pending"]');
  const {useToasts,clearToasts}=await import("@/components/business-app/foundation/toasts");

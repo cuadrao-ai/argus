@@ -171,7 +171,6 @@ describe("Argus Alpha frontend contract", () => {
     // in Ajustes. The menu still keeps the deletion command's language.
     expect(detailsDialog).not.toContain("ENABLED_LANGUAGES");
     expect(detailsDialog).not.toContain("argus-profile-language-trigger");
-    expect(profileMenu).toContain("localeForLanguage");
     // Lane 6: the delete button runs the deletion command; with the command
     // off (404) it falls back to the support ticket. Success or in_progress
     // signs out on the result; Done leaves. See account-deletion-api.test.ts.

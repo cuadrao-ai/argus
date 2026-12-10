@@ -855,7 +855,6 @@ function BusinessWorkspaceContent({
     return {
       id: "business",
       conversationSurface: "business",
-      chatAvailable: false,
       initialView: "workspace",
       // The person's account sits at the top right on a desktop; the rail keeps the business and its screens.
       profileInHeader: true,

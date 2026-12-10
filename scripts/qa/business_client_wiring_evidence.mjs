@@ -29,7 +29,7 @@ const allowedWrite=(method,path)=>[
 ].some(pattern=>pattern.test(method+" "+path));
 
 import { createFixtureBusinessDataSource } from "../../web/components/business-app/fixture-data.ts";
-const source = createFixtureBusinessDataSource({ chatAvailable: false });
+const source = createFixtureBusinessDataSource();
 const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
 const grants = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
 const permissions = ["read", "prepare", "approve", "manage", "download", "export", "assign_owner"];

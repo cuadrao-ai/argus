@@ -6,7 +6,7 @@ declare const Bun: {
   serve: (options: { hostname: string; port: number; fetch: (request: Request) => Promise<Response> }) => unknown;
   sleep: (milliseconds: number) => Promise<void>;
 };
-const source = createFixtureBusinessDataSource({ chatAvailable: false });
+const source = createFixtureBusinessDataSource();
 type Preview = {
   scenario: 'slow' | 'fast' | 'consent' | 'error';
   language: 'es-419' | 'en';

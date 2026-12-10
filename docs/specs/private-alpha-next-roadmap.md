@@ -287,14 +287,6 @@ and the core loop, not building further ahead of evidence.
    compounding-loop items already named above. Paused pending founder
    resume; sequenced by the signal-driven rule above once resumed, not
    built in isolation from usage data.
-3. **Memory** — the incubation lane (`codex/personalization-
-   memory-incubation-persistence-v1` and its planned successors), tracked
-   separately in
-   [`docs/specs/lanes/personalization-memory-contract.md`](lanes/personalization-memory-contract.md).
-   Continues independently in the background regardless of interim/P2
-   status — it is not gated on promotion or on P2 resumption, and should
-   not be redispatched with either's urgency.
-
 **Options-capability idea (2026-08-01, founder-raised): deferred, not
 roadmap work.** Real user interest in options strategies surfaced in the
 same feedback pass. Reliable options backtesting needs historical option

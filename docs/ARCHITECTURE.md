@@ -105,7 +105,6 @@ bounded runtime contract and its migration plan.
 | --- | --- | --- |
 | Render Workflows | Proposed import and export tasks are separate from the retired backtest engine. Receipt reads run in a plain background worker instead, as recorded below. | Separate task families, persisted product state, duplicate-safe effects, bounded retries and recovery after interruption. This extension is not already delivered. |
 | LangGraph | Start from the existing orchestration and checkpointing foundation. | Define Cuadrao's state and action contract. Preserve the active Argus runtime until its authorized transition; do not start a second chat brain per client. |
-| Mem0 and pgvector | Reuse the existing semantic-recall integration; retain Supabase/Postgres as the storage foundation rather than adding a second memory database. | Define Cuadrao recall scope, consent, correction, revocation, deletion and first-release availability in #826. The current adapter configures pgvector and returns canonical record IDs; this is code evidence, not hosted enablement evidence. |
 | On-demand context injection | Retrieve the permitted records and memories needed for the current request. | Resolve retrieved IDs through current authorization and canonical records before model dispatch. Define bounded context selection and stale/deleted/revoked-result handling; similarity is not authority or financial truth. |
 | Supabase and financial services | Keep identity, storage and canonical financial operations under existing owners. | Complete the approved space contract and share the same actions across manual and conversational entry points. |
 | OpenRouter, Perplexity and Grok voice | Retain the [selected provider direction](specs/argus-decision-log.md#ai-providers). | Connect only assigned capabilities with shared consent and server-side credentials. Voice selection does not settle first-release inclusion. |
@@ -115,7 +114,7 @@ React Email and react-pdf are candidates for their assigned template and busines
 PDF work, not new consumer launch dependencies. Specialist OCR needs evidence of
 lower total correction effort and cost against the existing vision path.
 
-Founder-locked clarification, October 4: LangGraph, Mem0/pgvector, scoped
+Founder-locked clarification, October 4: LangGraph, scoped
 on-demand context injection and Render Workflows are the starting stack for
 Cuadrao's continuous agentic chat. Temporal, Inngest, Trigger.dev and Novu are
 not additional launch dependencies. Evaluate a replacement or addition only
@@ -123,9 +122,7 @@ against a demonstrated unmet requirement in the assigned slice, including
 recovery, approval waits or scheduling. Braintrust is optional evaluation and
 tracing tooling; quality evaluation remains required without selecting it.
 Reconcile any external trace content and retention before transmitting user data.
-This lock supersedes the earlier blanket pgvector deferral for Cuadrao memory;
-it does not authorize a general vector-search rewrite, provider activation or a
-new runtime. No library license or copied application-code rights are established
+This lock does not authorize provider activation or a new runtime. No library license or copied application-code rights are established
 by this reuse map.
 
 Founder decision, November 1, 2026: receipt reads leave the API for a plain
@@ -140,7 +137,7 @@ Retirement inventories describe old tasks and configuration, not blanket deletio
 of these foundations. Before removal, name current callers, the replacement
 owner, retained state and migration evidence. A retired backtest task does not
 retire Render Workflows; a retired chat route does not authorize deletion of
-checkpoints or memory infrastructure needed by its successor. Preserve current
+checkpoints needed by its successor. Preserve current
 behavior until its authorized transition and verify secret consumers before
 revocation or renaming.
 
@@ -1479,20 +1476,9 @@ stays blank and the input revision advances with the result. Public sharing
 freezes a computed answer's card as its own `calculation` leaf through the
 shipped selected-turn contract.
 
-A computed answer is an artifact without a run. The answering model, the
-research provider or the no-search voicing answer, returns its prose and one
-typed calculation request with each input's source; the runtime holds every
-input to that source, computes in process, fills the prose's figures from the
-card and publishes it, and the one marker owner
-(`argus.domain.computation_marker`) writes `metadata.computation` from it. Every
-later reader derives from that pair and nothing else: a decision stores its
-inputs and re-runs the declaration's one compute function, Search projects an
-answer dossier and counts results under an asset, the conversation rail ticks a
-result, comparison lines up two cards' typed facts in Python, continuing copies
-the card into a new chat, and sharing freezes it. None of these creates a
-backtest run, a job, an evidence artifact or a strategy. The only paid read is
-a refresh of cited inputs the user starts, which goes through the research
-allowance and the cost ledger like a turn.
+Older stored shares can still contain a computed answer and its inputs. The
+snapshot reader validates that stored shape; the removed chat and calculator
+fixture paths no longer write message metadata or generate shared receipts.
 
 ### Registered in-process calculations
 
@@ -1500,11 +1486,7 @@ allowance and the cost ledger like a turn.
 `src/argus/domain/calculations/__init__.py` is the only catalog of free
 calculations. Do not restate that inventory here: names, count, and modules
 belong to that owner. Each registered calculation is local, never confirmed,
-and recomputes in process through its own compute function. CI derives the
-live set from the same owner (for example
-`tests/domain/calculations/test_web_fixture.py` reads
-`get_calculation_declarations()`), so a new registration cannot leave a
-hand-maintained doc table behind.
+and recomputes in process through its own compute function.
 
 Open product work that is not yet registered in that catalog, including
 candidates under PR #634, is out of scope for this architecture summary until

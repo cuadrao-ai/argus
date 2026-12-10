@@ -37,7 +37,7 @@ async function mount(change: (source: BusinessDataSource) => Partial<BusinessDat
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { setChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const source = { ...fixture, ...change(fixture) } as BusinessDataSource;
   let api: ReturnType<typeof useBusiness> | null = null;
   function Probe() {

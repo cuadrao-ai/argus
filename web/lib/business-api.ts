@@ -374,7 +374,6 @@ export type BusinessWorkspaceInfo = {
   accounts: BusinessAccount[];
   currencies: CurrencyCode[];
   /** Whether Business conversations can be started or continued at all. */
-  chat_available: boolean;
   /** Whether the server offers Facturación to this person; the one switch. */
   invoicing_available: boolean;
   /** Whether the server offers Por cobrar and Por pagar; the one switch. Absent in older payloads. */

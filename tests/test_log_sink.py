@@ -5,7 +5,6 @@ from __future__ import annotations
 import hmac
 import importlib
 import io
-import subprocess
 import sys
 from typing import Any
 
@@ -161,34 +160,6 @@ def test_argus_package_import_installs_safe_handler() -> None:
 
     importlib.reload(argus)
     _assert_handlers_are_safe()
-
-
-def test_memory_import_installs_safe_handler_without_observability() -> None:
-    script = """
-import sys
-import argus.memory
-from loguru import logger
-blocked = sorted(
-    name for name in sys.modules
-    if name == "argus.observability" or name.startswith("argus.observability.")
-)
-if blocked:
-    raise SystemExit("loaded " + ",".join(blocked))
-handlers = logger._core.handlers
-if not handlers:
-    raise SystemExit("no handlers")
-for handler in handlers.values():
-    formatter = handler._exception_formatter
-    if formatter._diagnose or formatter._backtrace:
-        raise SystemExit("unsafe handler")
-"""
-    completed = subprocess.run(
-        [sys.executable, "-c", script],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
 def test_api_app_import_installs_safe_handler() -> None:

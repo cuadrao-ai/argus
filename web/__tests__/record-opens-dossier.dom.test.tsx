@@ -192,7 +192,7 @@ describe("the sample's saved records", () => {
   test("each opens its dossier, with its facts, from Registros' own id", async () => {
     const { act } = await import("react");
     const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-    const source = createFixtureBusinessDataSource({ chatAvailable: true });
+    const source = createFixtureBusinessDataSource();
     const saved: BusinessExpense[] = await source.expenses("2000-01-01", null);
     assert.ok(saved.length >= 4, "the sample has saved records");
     const page = await mountRecord(source);
@@ -219,7 +219,7 @@ test("receipt, draft, expense, search and deep links show the dossier's own orig
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
   const { formatTimestamp } = await import("@/components/business-app/business-format");
   const { dossierFileSize } = await import("@/components/business-app/dossier/DossierAnnotations");
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const record = (await fixture.expenses("2000-01-01", null)).find(row => row.draft_id && row.receipt_id)!;
   const receipt = { ...await fixture.receipt(record.receipt_id!), channel: "email" as const };
   const expense = await fixture.expense(record.id);

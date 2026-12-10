@@ -44,14 +44,3 @@ def get_calculation_declarations() -> tuple[ToolDeclaration, ...]:
         get_ranked_comparison_declaration(),
         get_valuation_scenarios_declaration(),
     )
-
-
-def is_free_calculation(declaration: ToolDeclaration) -> bool:
-    """The declaration shape a computed answer, a kernel and a rail result share."""
-    policy = declaration.policy
-    return (
-        policy.execution == "local"
-        and policy.confirmation == "never"
-        and policy.external_calls == 0
-        and bool(policy.editable_fields)
-    )

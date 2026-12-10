@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { Brain, CircleUser, Globe, MapPin, Palette, PanelLeft, type LucideIcon } from "lucide-react";
+import { CircleUser, Globe, MapPin, Palette, PanelLeft, type LucideIcon } from "lucide-react";
 
 import { CHANNEL_ICON } from "@/components/business-app/foundation/channel-icons";
 import AccountSettings, { type AccountActions } from "@/components/settings/AccountSettings";
@@ -9,7 +9,6 @@ import BusinessNameSettings from "@/components/settings/BusinessNameSettings";
 import AppearanceModal from "@/components/settings/AppearanceModal";
 import LanguageModal from "@/components/settings/LanguageModal";
 import HomeCountryModal from "@/components/settings/HomeCountryModal";
-import MemoryControlsModal from "@/components/settings/MemoryControlsModal";
 import WhatsAppLinkModal from "@/components/settings/WhatsAppLinkModal";
 import SidebarPreferenceModal, { type SidebarMode } from "@/components/settings/SidebarPreferenceModal";
 import type { ApiUser } from "@/lib/argus-api";
@@ -22,9 +21,6 @@ import type { ApiUser } from "@/lib/argus-api";
 export type SettingsPanelParent = "settings" | "data";
 
 type SettingsPanelContext = {
-  locale: "en-US" | "es-419";
-  /** Where focus returns when a panel that took it closes. */
-  anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   /** Only a sheet has a way back; above the panel line this is undefined. */
   onBack: (() => void) | undefined;
@@ -115,19 +111,6 @@ const SETTINGS_PANELS = {
         />
       ) : null,
   },
-  memory: {
-    parent: "data",
-    nav: { label: ["settings.data.personalization.menu", "Personalization"], icon: Brain },
-    render: ({ locale, onClose, onBack, backLabel, anchorRef }) => (
-      <MemoryControlsModal
-        locale={locale}
-        onClose={onClose}
-        onBack={onBack}
-        backLabel={backLabel}
-        returnFocusRef={anchorRef}
-      />
-    ),
-  },
   account: {
     parent: "data",
     nav: { label: ["settings.account.title", "Account"], icon: CircleUser },
@@ -144,7 +127,6 @@ export const SETTINGS_WINDOW_ORDER: readonly SettingsPanel[] = [
   "country",
   "sidebar",
   "whatsapp",
-  "memory",
   "account",
 ];
 
@@ -162,8 +144,6 @@ type ProfileSettingsPanelsProps = {
   panel: SettingsPanel;
   /** Below the panel line a panel is a sheet, which is the only case with a way back. */
   asSheet: boolean;
-  locale: "en-US" | "es-419";
-  anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   onBack: (parent: SettingsPanelParent) => void;
   onHistoryMutated?: () => void;
@@ -177,8 +157,6 @@ type ProfileSettingsPanelsProps = {
 export default function ProfileSettingsPanels({
   panel,
   asSheet,
-  locale,
-  anchorRef,
   onClose,
   onBack,
   onHistoryMutated,
@@ -193,8 +171,6 @@ export default function ProfileSettingsPanels({
   const [titleKey, titleFallback] = SETTINGS_GROUP_TITLE[parent];
 
   return render({
-    locale,
-    anchorRef,
     onClose,
     onBack: asSheet ? () => onBack(parent) : undefined,
     backLabel: t(titleKey, titleFallback),

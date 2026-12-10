@@ -28,6 +28,7 @@ from argus.domain.recording.service import FinancialAccountService
 from psycopg_pool import ConnectionPool
 
 from tests.account_deletion_census import PROTECTED_HISTORY, sweep, user_columns
+from tests.account_deletion_retained_rows import seed_retired_memory_state
 from tests.financial_accounts.test_assets import create as create_asset
 from tests.household.conftest import TEST_CODE_SECRET
 from tests.household.financial_fixtures import DSN, NOW, account, key, share
@@ -36,9 +37,6 @@ from tests.household.financial_fixtures import lane as lane  # noqa: F401 - fixt
 from tests.household.shared_plan_fixtures import command as plan_command
 from tests.household.shared_plan_fixtures import create, money, request, scene
 from tests.household.test_shared_planning_departure import accept, invitation, leave
-from tests.memory.test_postgres_reconciliation_deletion import (
-    _seed_complete_memory_state,
-)
 from tests.test_guest_cleanup_postgres import _seed_complete_expired_guest_graph
 
 pytestmark = pytest.mark.skipif(not DSN, reason="Disposable PostgreSQL required")
@@ -337,7 +335,7 @@ def build_world(services, pool):  # noqa: ANN001
             (a, json.dumps({"account_email": f"household-{a}@example.test"})),
         )
     with psycopg.connect(DSN, autocommit=True) as conn:
-        _seed_complete_memory_state(conn, a, "pending")
+        seed_retired_memory_state(conn, a)
 
     # Same-owner keys that RESTRICT or NO ACTION inside A's own cascade: an
     # asset linked to one debt and then re-linked to another, and a full

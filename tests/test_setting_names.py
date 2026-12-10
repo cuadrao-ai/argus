@@ -9,7 +9,6 @@ from argus.api.financial_accounts import financial_accounts_enabled
 from argus.api.ingestion import ingestion_enabled
 from argus.domain.business.config import (
     business_bank_matching_enabled,
-    business_chat_enabled,
 )
 from argus.domain.ingestion.documents.config import (
     load_document_extraction_settings,
@@ -22,7 +21,6 @@ from argus.settings_names import setting_aliases, setting_names, setting_value
 
 NAMES = (
     "BUSINESS_BANK_MATCHING_ENABLED",
-    "BUSINESS_CHAT_ENABLED",
     "INGESTION_ENABLED",
     "INGESTION_SECRET_KEY",
     "DOCUMENT_EXTRACTION_ENABLED",
@@ -104,11 +102,6 @@ def test_business_bank_matching_uses_its_own_switch(
 ) -> None:
     monkeypatch.setenv("CUADRAO_BUSINESS_BANK_MATCHING_ENABLED", "true")
     assert business_bank_matching_enabled() is True
-
-
-def test_business_chat_uses_its_own_switch(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CUADRAO_BUSINESS_CHAT_ENABLED", "true")
-    assert business_chat_enabled() is True
 
 
 def test_valued_settings_follow_the_same_rule(monkeypatch: pytest.MonkeyPatch) -> None:

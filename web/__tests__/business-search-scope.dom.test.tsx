@@ -57,7 +57,7 @@ async function mount(list: SearchableList | null, search: (query: string, signal
       listScope: list ? { list, apply: list === "activity" ? undefined : (query) => applied.push(query) } : null,
     });
     const [open, setOpen] = useState(false);
-    const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search: workspaceSearch } as unknown as ChatWorkspace;
+    const workspace = { id: "business", conversationSurface: "business", search: workspaceSearch } as unknown as ChatWorkspace;
     return (
       <ChatWorkspaceProvider value={workspace}>
         <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Buscar</button>

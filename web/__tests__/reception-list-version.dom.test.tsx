@@ -18,7 +18,7 @@ async function mount(paged: boolean, listVersion: string | null = "version-1") {
   const { I18nextProvider } = await import("react-i18next");
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
   const Reception = (await import("@/components/business-app/recepcion/ReceptionPreview")).default;
-  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const i18n = (await import("i18next")).default.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: (await import("@/public/locales/es-419/common.json")).default } } });
   const seed = (await fixture.receipts("all"))[0];

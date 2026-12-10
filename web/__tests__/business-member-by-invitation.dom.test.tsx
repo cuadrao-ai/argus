@@ -28,7 +28,7 @@ async function openSwitcher(canStartBusiness: boolean) {
   setChosenGrant(null);
   let starts = 0;
   const source = {
-    ...createFixtureBusinessDataSource({ chatAvailable: false }),
+    ...createFixtureBusinessDataSource(),
     mode: "live",
     ensureSpace: async () => { starts += 1; throw Object.assign(new Error("API error 403"), { status: 403, code: "private_alpha_access_required" }); },
     spaces: async () => [joined],

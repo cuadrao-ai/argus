@@ -81,7 +81,7 @@ describe("Business stays in Spanish for an en-US browser", () => {
     }
 
     setChosenGrant(null);
-    const base = createFixtureBusinessDataSource({ chatAvailable: false });
+    const base = createFixtureBusinessDataSource();
     const i18n = i18next.createInstance();
     await i18n.init({
       lng: language,

@@ -79,7 +79,7 @@ export async function fulfillSyntheticBusinessFallback(
     }) });
   }
 
-  const source = context.source ?? createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { can_change: false } });
+  const source = context.source ?? createFixtureBusinessDataSource({ receiptReading: { can_change: false } });
   const owner = context.owner ?? (await source.spaces())[0];
 
   if (path === "spaces") {

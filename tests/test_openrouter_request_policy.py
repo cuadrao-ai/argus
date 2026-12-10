@@ -201,7 +201,6 @@ _TASK_REASONING_EFFORT = {
     "discovery_model_knowledge": "none",
     "knowledge_route": "none",
     "knowledge_voicing": "none",
-    "memory_sensitivity": "none",
 }
 
 

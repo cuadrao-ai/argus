@@ -56,7 +56,7 @@ async function mount({ width = 800, overrides = () => ({}), panel }: { width?: n
   clearToasts();
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   const source = { ...fixture, captures: async () => ({ items: [] }), ...overrides(fixture) };
   let api: ReturnType<typeof useBusiness> | null = null;
   function Probe() {

@@ -39,7 +39,7 @@ async function mount(canExport = true, canManage = true) {
     const visibleSettings = useVisibleBusinessSettings(grant, { live: false, invitations: false, emailAvailable: true });
     const search = useBusinessSearch({ visibleSettings, source, openPanel: (panel) => opened.push(panel), actions, canAdd: true, scope: "own", canExport, openExport: () => opened.push("export") });
     const [open, setOpen] = useState(false);
-    const workspace = { id: "business", conversationSurface: "business", chatAvailable: false, search } as unknown as ChatWorkspace;
+    const workspace = { id: "business", conversationSurface: "business", search } as unknown as ChatWorkspace;
     return (
       <ChatWorkspaceProvider value={workspace}>
         <button type="button" data-testid="opener" onClick={() => setOpen(true)}>Buscar</button>

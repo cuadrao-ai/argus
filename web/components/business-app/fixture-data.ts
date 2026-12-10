@@ -450,7 +450,7 @@ function matches(query: string, text: string): boolean {
 const delay = (ms = 240) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** `accounts: "none"` starts a Business that has no account yet, as a new one does. `receiptReading` is the workspace's reading setting; without it the server offers none. */
-export type FixtureOptions = Readonly<{ chatAvailable: boolean; accounts?: "none"; inbox?: "empty" | "loading" | "failed"; receiptReading?: Partial<ReceiptReading> }>;
+export type FixtureOptions = Readonly<{ accounts?: "none"; inbox?: "empty" | "loading" | "failed"; receiptReading?: Partial<ReceiptReading> }>;
 
 /** The synthetic server's reading setting: off, available and the owner's to change, unless a caller names otherwise. */
 export function fixtureReceiptReading(over: Partial<ReceiptReading> = {}): ReceiptReading {
@@ -470,7 +470,7 @@ const access: { grants: BusinessAccessGrant[]; invites: BusinessAccessInvite[] }
 const seenGrants = new Set<string>();
 
 export function createFixtureBusinessDataSource(
-  { chatAvailable, accounts: start, inbox, receiptReading }: FixtureOptions = { chatAvailable: true },
+  { accounts: start, inbox, receiptReading }: FixtureOptions = {},
 ): BusinessDataSource & {
   saveReview: (
     id: string,
@@ -593,7 +593,6 @@ export function createFixtureBusinessDataSource(
         records_default_currency: "DOP",
         accounts: [...accounts],
         currencies: [...new Set(accounts.map((item) => item.currency))].sort(),
-        chat_available: chatAvailable,
         invoicing_available: false,
         // The server's default: Por cobrar and Por pagar are off.
         settlement_available: false,

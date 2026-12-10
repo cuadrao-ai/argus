@@ -3772,12 +3772,8 @@ inspection, not a new hosted verification.
   openings/accounts only. The database migration is
   the landed first slice.
   It is not an activity ledger, household or planning implementation.
-- Agent API,
-  [conversation API](../../src/argus/api/routers/conversations.py),
-  [search API](../../src/argus/api/routers/search.py),
-  [profile API](../../src/argus/api/routers/profile.py) and
-  [personalization API](../../src/argus/api/routers/personalization_memory.py)
-  anchor inherited services. Existing web settings are behavioral references,
+- Inherited services are recorded in the [API contract](../API_CONTRACT.md).
+  The [profile API](../../src/argus/api/routers/profile.py) remains active. Existing web settings are behavioral references,
   not permission to resume the web remake.
 - [Architecture voice/chart direction](../ARCHITECTURE.md#voice-and-chart-direction)
   selects xAI and Swift Charts. It does not supply implemented production voice,

@@ -149,14 +149,9 @@ def test_deleted_source_refuses_new_fork_and_preserves_created_copy(seeded, dele
         )
 
 
-def test_imports_charge_no_usage_or_runs_and_cannot_be_memory_sources(seeded):
-    from uuid import UUID
-
-    from argus.memory.contracts import MemorySourceKind
-    from argus.memory.postgres_store import PostgresCanonicalMemoryStore
-
+def test_imports_charge_no_usage_or_runs(seeded):
     pool, data = seeded
-    chat, _ = fork(pool, data)
+    fork(pool, data)
     with pool.connection() as c:
         for table in (
             "usage_counters",
@@ -171,13 +166,6 @@ def test_imports_charge_no_usage_or_runs_and_cannot_be_memory_sources(seeded):
                     (data["receiver"],),
                 ).fetchone()[0]
                 == 0
-            )
-        message_ids = c.execute(
-            "select id from public.messages where conversation_id=%s", (chat.id,)
-        ).fetchall()
-        for (message_id,) in message_ids:
-            assert not PostgresCanonicalMemoryStore._source_is_owned(
-                c.cursor(), UUID(data["receiver"]), MemorySourceKind.MESSAGE, message_id
             )
 
 

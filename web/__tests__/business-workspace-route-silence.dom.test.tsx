@@ -32,15 +32,14 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-for (const chatAvailable of [false, true]) for (const query of ["", `?conversation=${id}`]) {
-  test(`/biz${query} opens Inicio without conversation requests (legacy flag ${chatAvailable})`, async () => {
+for (const query of ["", `?conversation=${id}`]) {
+  test(`/biz${query} opens Inicio without conversation or Memory requests`, async () => {
     const { default: BusinessApp } = await import("@/components/business-app/BusinessApp");
     const requested: string[] = [];
     globalThis.fetch = async input => {
       const path = new URL(String(input), "http://localhost").pathname;
       requested.push(path);
       if (path.endsWith("/me")) return Response.json({ user: { id, kind: "registered", language: "es" } });
-      if (path.endsWith("/messages")) return Response.json({ surface: "business", items: [], next_cursor: null });
       return Response.json({}, { status: 404 });
     };
     window.history.replaceState(null, "", `/biz${query}`);
@@ -49,14 +48,14 @@ for (const chatAvailable of [false, true]) for (const query of ["", `?conversati
     document.body.append(host);
     const root = createRoot(host);
     try {
-      await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessApp sample={{ chatAvailable }} /></I18nextProvider>));
+      await act(async () => root.render(<I18nextProvider i18n={i18n}><BusinessApp sample={{}} /></I18nextProvider>));
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       for (let attempt = 0; attempt < 40 && !host.querySelector('[data-testid="home-overview"]'); attempt++) {
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
       }
       assert.ok(host.querySelector('[data-testid="home-overview"]') !== null, "Inicio is mounted");
       assert.equal(document.title, "Cuadrao");
-      assert.deepEqual(requested.filter(path => /^\/api\/v1\/(?:conversations|history)(?:\/|$)/.test(path)), []);
+      assert.deepEqual(requested.filter(path => /^\/api\/v1\/(?:conversations|history|memory)(?:\/|$)/.test(path)), []);
     } finally {
       await act(async () => root.unmount());
       host.remove();

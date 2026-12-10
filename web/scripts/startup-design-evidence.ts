@@ -28,7 +28,7 @@ try {
         const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme });
         const directory = gate();
         const consent = gate();
-        const source = createFixtureBusinessDataSource({ chatAvailable: false });
+        const source = createFixtureBusinessDataSource();
         const unexpected: string[] = [];
         const errors: string[] = [];
         let directoryReads = 0;

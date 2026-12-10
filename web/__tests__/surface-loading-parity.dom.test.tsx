@@ -64,7 +64,7 @@ const OWNER: GrantedSpace = { space_id: fixtureId(3400), grant_id: fixtureId(340
 async function mountScreen(width: number, screen: ReactNode, context: (base: BusinessContextValue) => Partial<BusinessContextValue>) {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 900 });
   const { BusinessContext } = await import("@/components/business-app/BusinessWorkspace");
-  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const base = {
     source: { ...fixture, mode: "live" }, userId: "synthetic-person", chosen: OWNER, spaces: [OWNER], chooseBusiness: () => {}, markAccessSeen: async () => {},
     receivingChannels: { email: { available: true }, whatsapp: { available: true } },

@@ -71,7 +71,7 @@ test("Recepción opens on Correo then Remitentes and names no channel it cannot 
   const { default: BusinessReception } = await import("@/components/business-app/BusinessReception");
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   const workspace = await source.workspace();
   const receivingChannels = { email: { available: true }, whatsapp: { available: true } };
   function Reception({ chosen }: { chosen: GrantedSpace | null }) {

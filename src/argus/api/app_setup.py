@@ -65,12 +65,6 @@ async def lifespan(app: FastAPI):
     with ExitStack() as resources:
         resources.callback(stop_financial_accounts, app)
         start_financial_accounts(app)
-        from argus.api.personalization_memory import (
-            start_personalization_memory,
-            stop_personalization_memory,
-        )
-
-        start_personalization_memory(app)
         from argus.api.fiscal_operations import start_fiscal, stop_fiscal
 
         start_fiscal(app)
@@ -95,7 +89,6 @@ async def lifespan(app: FastAPI):
         try:
             yield
         finally:
-            stop_personalization_memory(app)
             stop_households(app)
             stop_apple_sign_in(app)
             await stop_email_intake(app)

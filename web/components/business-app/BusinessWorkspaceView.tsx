@@ -13,7 +13,6 @@ import { getMe, logoutFromApi } from "@/lib/argus-api";
 import { commitShellLanguage } from "@/lib/language-features";
 import { activeProfilePhoto } from "@/lib/account-types";
 import { profileAvatarName } from "@/lib/account-profile";
-import { memoryAvailable } from "@/lib/memory-privacy";
 import { WEB_APP_NAME } from "@/lib/app-brand";
 import { currentAuthLoginPath } from "@/lib/landing-intent";
 import type { LogoutOptions } from "@/lib/account-deletion-api";
@@ -50,8 +49,6 @@ export default function BusinessWorkspaceView() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     document.title = WEB_APP_NAME;
-    // Warm the account setting while the workspace opens.
-    void memoryAvailable();
     let active = true;
     async function loadProfile() {
       const me = await getMe();

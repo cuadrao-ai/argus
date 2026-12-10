@@ -40,12 +40,6 @@ The order puts the smallest backend gap first. Rows 4 to 6 also depend on chat f
 - **Exists.** Supabase Auth (GoTrue) owns passwords and sessions. `POST /api/v1/auth/logout` clears Argus's mirrored cookies only, and the [contract](../../API_CONTRACT.md#post-authlogout) says it does not choose a revocation scope. Argus reads `auth.sessions` only to check that the caller's own session is live (`src/argus/api/auth_sessions.py`); it never lists sessions.
 - **Missing.** A session list that names devices: Argus has no route for it. The native client must call Supabase Auth for a password change and for sign-out with the `others` or `global` scope. A person who signed in only with Apple or Google has no password, so the row needs that state.
 
-## Memory (`.memory`)
-
-- **Needs.** A list of remembered context, with edit, pause and reset. The Personalization screen also links here.
-- **Exists.** The memory API ([API contract 17.2](../../API_CONTRACT.md#172-memory-registered-role-gated)) in `src/argus/api/routers/personalization_memory.py`: `GET /memory/availability`, `/memory/settings`, `/memory/records` and `/memory/export`; `PATCH` and `DELETE /memory/records/{record_id}`; and `POST /memory/enable`, `/memory/disable`, `/memory/reset`, `/memory/candidates` and `/memory/retrieval`. Tables: `memory_settings`, `memory_consent_actions` and `memory_records` (`20260729225600_add_personalization_memory_persistence.sql`). `ARGUS_ENABLE_PERSONALIZATION_MEMORY` is `"true"` in `render.yaml`, but every endpoint except `GET /memory/availability` also needs an `admin` or `developer` role in `private_alpha_allowlist`, so ordinary accounts get `404 personalization_memory_unavailable`. `GET /memory/availability` answers them `available: false`.
-- **Missing.** A native client. Memory candidates come from conversations, so chat comes first. Opening memory to ordinary accounts is a rollout decision that [PRODUCT.md](../../PRODUCT.md#current-production-availability-and-planned-changes) owns. The temporary-chat copy that mentions memory (`ios/ArgusFoundation/Cuadrao/CuadraoTemporaryChatSettings.swift`) has to follow the same gate.
-
 ## Shared conversations (`.shared`)
 
 - **Needs.** The person's share links, each with a revoke action. The screen says: "Links you share will appear here."
@@ -56,7 +50,7 @@ The order puts the smallest backend gap first. Rows 4 to 6 also depend on chat f
 
 - **Needs.** Response length (automatic, brief, detailed), tone (natural, direct, educational) and free-text instructions the person writes. The screen says these are preferences the person chooses, not memories.
 - **Exists.** Nothing stores them. `PATCH /me` accepts names, language, locale, avatar theme, country and currency only. `src/argus/agent_runtime/response_style.py` holds one fixed style for every account.
-- **Missing.** Storage on the profile and a `PATCH /me` contract for the three fields, then a way for chat to use them. Using them changes model-facing text, so it needs the committed scorecard that AGENTS.md Never-Violate Standard 12 requires. The free-text field also needs a sensitivity rule, as memory has.
+- **Missing.** Storage on the profile and a `PATCH /me` contract for the three fields, then a way for chat to use them. Using them changes model-facing text, so it needs the committed scorecard that AGENTS.md Never-Violate Standard 12 requires. The free-text field also needs a sensitivity rule.
 
 ## Removed activity (`.removed`)
 

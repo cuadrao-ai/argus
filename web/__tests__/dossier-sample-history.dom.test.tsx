@@ -14,7 +14,7 @@ afterAll(async () => {
 /** Every read sample receipt with its dossier. */
 async function readSamples() {
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   const receipts = (await Promise.all((await source.receipts("all")).map((listed) => source.receipt(listed.id)))).filter((receipt) => receipt.draft_id);
   assert.ok(receipts.length > 3, "the sample has read receipts");
   return Promise.all(receipts.map(async (receipt) => ({ receipt, dossier: await source.dossier!(receipt.draft_id!) as BusinessDossier })));

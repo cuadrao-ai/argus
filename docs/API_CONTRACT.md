@@ -36,7 +36,7 @@ Every operation below was removed from `docs/api/openapi.yaml` when the legacy
 conversation routers were unmounted. None is served, including when its former
 feature flag is enabled. Historical payloads, examples and behavior below are
 retained as history only; this retirement ledger supersedes those descriptions.
-Conversation catch-all refusals do not implement the retired operations.
+Retired conversation and evidence-artifact paths return the same 404 as an unknown path. They do not check storage or load a conversation.
 
 The web chat stream and starter-prompt operations were also retired in #2001.
 Their endpoint descriptions have been removed below. Historical investing
@@ -4878,72 +4878,6 @@ Deferred surfaces:
 
 ---
 
-# 17.2 Memory (registered, role-gated)
-
-User-confirmed memory for registered accounts. Assisted, not
-automatic: Argus proposes, the user confirms, and only confirmed content
-becomes a durable `MemoryRecord`. Memory never influences interpretation,
-routing, or simulation truth; it may only inform post-interpretation surfaces
-such as explanations and recall notes.
-
-Exposure model, checked in this order on every endpoint:
-
-1. A verified registered session is required before any memory code runs.
-2. The default-off `ARGUS_ENABLE_PERSONALIZATION_MEMORY` flag, a wired
-   process service, and a `private_alpha_allowlist` role of `admin` or
-   `developer` are all required. Any missing piece returns
-   `404 personalization_memory_unavailable`, so ordinary registered accounts
-   see exactly the flag-off state. Current production rollout (flag, roles,
-   semantic recall) is owned by
-   [PRODUCT.md Current production availability and planned changes](PRODUCT.md#current-production-availability-and-planned-changes);
-   this section owns only the request exposure checks.
-
-`GET /memory/availability` is a presentation probe returning
-`{"available": bool}` so clients can hide the surface entirely; it never
-touches the memory subsystem.
-
-Sensitivity is backend truth:
-- No request accepts a sensitivity claim; any attempt is a 422.
-- The backend classifies candidate content with one structured LLM call
-  against the nine canonical sensitivity flags. Any flag forces restriction;
-  `broker_credential` and `raw_conversation` are never storable regardless of
-  claimed status or user confirmation.
-- Classifier failure returns `503 memory_assessment_unavailable` and nothing
-  is stored. Restricted edits return `400 memory_sensitivity_restricted`.
-
-Endpoints (all under `/api/v1`):
-
-- `POST /memory/enable` `{categories[], idempotency_key?}` -> consent settings.
-- `GET /memory/settings` -> `{enabled, enabled_categories[]}`.
-- `POST /memory/candidates` -> propose an explicit-request candidate;
-  `{created, candidate?}`; suppressed proposals return `created: false`.
-- `POST /memory/candidates/saved-decision` -> propose remembering a saved
-  decision (the first earned opt-in moment).
-- `POST /memory/candidates/{id}/confirm` `{context?}` -> mints one record and
-  one consent receipt from exactly the assessed content that was proposed.
-- `POST /memory/candidates/{id}/decline` -> `{declined}`.
-- `GET /memory/records` -> inspectable records with provenance and consent.
-- `GET /memory/records/{id}/explanation` -> why and where it was stored.
-- `PATCH /memory/records/{id}` `{label?, value?}` -> re-assessed edit.
-- `DELETE /memory/records/{id}` -> delete with provider reconciliation state.
-- `POST /memory/retrieval` `{query, purpose, limit?}` -> bounded recall.
-- `POST /memory/disable` -> off, existing records kept.
-- `POST /memory/reset` -> everything deleted.
-- `GET /memory/export` -> readable portable
-  `argus.personalization-memory-export/v1` document as an attachment.
-
-Stored chat metadata compatibility (no live chat endpoint):
-- Completed ordinary turns may carry `memory_recalls` (record id, label,
-  value, category) in the final stream payload and assistant message
-  metadata. It is an annotation added after the turn finishes; it never
-  feeds back into a request.
-- Try next rows in `next_experiments` may carry `label_short` and
-  `label_short_key` beside `label` and `label_key`. The short form is the
-  same ask written for a narrow screen; the backend owns both, and the
-  client never derives one from the other.
-
----
-
 # 17.3 Financial accounts (first slice)
 
 Registered users record the financial accounts that make up their picture:
@@ -9562,7 +9496,7 @@ accept path recorded.
   A writer failure logs a safe classification and never fails the source action.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,
-  currencies, chat_available, invoicing_available,
+  currencies, invoicing_available,
   settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types}, receipt_reading, logo_url}`. `settlement_available` is the
   server's one answer on Por cobrar and Por pagar, true only while `CUADRAO_BUSINESS_SETTLEMENT_ENABLED`
   is on (default off). While it is false the month close carries no settlement state, its net result
@@ -9593,9 +9527,7 @@ accept path recorded.
   the selected currency; switching clears amount bounds without conversion.
   The generic report API retains its broader currency-array contract. `accounts` lists unarchived cash, checking, savings and credit
   card accounts. `currencies` lists their currencies. The limits come from the
-  document settings. `chat_available` is true only while
-  `ARGUS_BUSINESS_CHAT_ENABLED` is on; while it is false `/biz` shows no
-  composer, no New chat and no Business Recents. `invoicing_available` is the
+  document settings. `invoicing_available` is the
   server's one answer on Facturación: true only while
   `CUADRAO_BUSINESS_INVOICING_ENABLED` is on (default off) and the fiscal
   provider is wired in this process (`CUADRAO_FISCAL_SANDBOX_*` complete), so
