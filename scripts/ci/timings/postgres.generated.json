@@ -223,7 +223,6 @@
   "tests/test_household_invites_postgres.py": 0.973629,
   "tests/test_ingestion_connections_postgres.py": 0.931178,
   "tests/test_ingestion_gmail_postgres.py": 0.336796,
-  "tests/test_ingestion_plaid_postgres.py": 0.547511,
   "tests/test_ingestion_reconcile_postgres.py": 4.405837,
   "tests/test_ingestion_shortcuts_postgres.py": 0.22221,
   "tests/test_invite_code_security_postgres.py": 0.832207,

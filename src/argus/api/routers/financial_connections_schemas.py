@@ -27,12 +27,6 @@ class FinancialConnectionResponse(BaseModel):
     disconnected_at: datetime | None
 
 
-class FinancialConnectionListResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    items: list[FinancialConnectionResponse]
-
-
 class DisconnectResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

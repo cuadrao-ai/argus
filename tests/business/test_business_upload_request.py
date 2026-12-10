@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from argus.api.documents import documents_service
-from argus.domain.ingestion.gmail.attachments import MAX_ATTACHMENT_BYTES
+from argus.domain.ingestion.documents.config import SOURCE_MAX_BYTES
 
 from tests.business.receipt_stub import ReceiptStub
 from tests.business.test_business_api import BASE, RECEIPT, Owner, alice  # noqa: F401
@@ -55,7 +55,7 @@ def test_upload_answers_are_never_cached(alice: Owner) -> None:  # noqa: F811
 def test_upload_size_is_bounded_before_extraction(alice: Owner, stub: ReceiptStub) -> None:  # noqa: F811
     alice.reading(True)
     before = len(stub.calls)
-    response = _post(alice, content=b"x" * (MAX_ATTACHMENT_BYTES + 1))
+    response = _post(alice, content=b"x" * (SOURCE_MAX_BYTES + 1))
     assert (response.status_code, response.json()["code"]) == (413, "document_too_large")
     assert len(stub.calls) == before
     assert alice.get("/receipts", view="all").json()["items"] == []
