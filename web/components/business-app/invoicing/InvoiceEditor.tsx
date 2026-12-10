@@ -33,7 +33,7 @@ function fieldSnapshot(invoice: InvoicePreview): Record<string, unknown> {
     terms: invoice.terms, instructions: invoice.instructions, notes: invoice.notes,
     payment_type: invoice.fiscalInput?.payment_type ?? null, income_type: invoice.fiscalInput?.income_type ?? null, tax_inclusion: invoice.fiscalInput?.tax_inclusion ?? null,
   };
-  for (const item of invoice.items) for (const [key, value] of Object.entries({ description: item.description, quantity: item.quantity, price: item.price, discount: item.discount ?? "", tax: item.tax, classification: item.classification ?? null, tax_treatment: item.taxTreatment ?? null })) fields[`items.${item.id}.${key}`] = value;
+  for (const item of invoice.items) for (const [key, value] of Object.entries({ description: item.description, quantity: item.quantity, price: item.price, discount: item.discount ?? "", tax: item.tax, classification: item.classification ?? null, unit_measure: item.unitMeasure ?? null, tax_treatment: item.taxTreatment ?? null })) fields[`items.${item.id}.${key}`] = value;
   return fields;
 }
 
@@ -74,6 +74,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
     const reason = reportedErrors[field];
     return reason ? t(`business.invoicing.${reason === "required" ? "field_required" : reason === "customer_invalid" ? "customer_field_invalid" : "field_unsupported"}`) : null;
   };
+  const showFiscalBuyer = draft.documentType === "E31" || reportedErrors["customer_input.tax_id"] === "required";
   const errorOf = (key: string) => serverError(key) || checks.errorOf(key) || ((attempted.has(stepForField(key)) || draft.items.some(item => checkedItems.has(item.id) && key.startsWith(`${item.id}-`))) && errors[key] ? word(`error_${errors[key]}`) : null);
   const feedback = (key: string) => ({ id: `invoice-${key}`, error: errorOf(key), onBlur: () => checks.blur(key), reserveMessages: [word(`error_${errors[key] ?? (key === "name" || key.endsWith("description") ? "required" : "date")}`)] });
   const goTo = (next: EditorStep) => { setStep(next); setView("edit"); };
@@ -183,21 +184,25 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
             <h3 ref={stepHeading} tabIndex={-1} className={`${styles.editorStepTitle} ${step === "review" ? styles.reviewHeading : ""}`}>{word(step === "customer" ? "editor_customer_heading" : step === "review" ? "editor_review_heading" : `editor_step_${step}`)}</h3>
             {step === "items" ? <ToolbarPicker label={word("currency")} value={draft.currency}>{close => CURRENCIES.map(currency => <button key={currency} type="button" className={styles.option} onClick={() => { setDraft(current => ({ ...current, currency })); close(); }}>{currency}</button>)}</ToolbarPicker> : null}
           </div>
-          {step === "review" ? <p className={styles.muted}>{word(`editor_help_${step}`)}</p> : null}
+          {step === "review" ? <p className={styles.muted}>{connection ? t("business.invoicing.saved_review_help") : word(`editor_help_${step}`)}</p> : null}
         </div>
         {step === "customer" ? <>
+        {connection ? <div className={fieldLabelClass}><span>{word("document_type")}</span>
+        <ToolbarPicker label={word("document_type")} value={word(`document_${draft.documentType}`)}>{close => (["E32", "E31"] as const).map(documentType => <button type="button" key={documentType} className={styles.option} onClick={() => { setDraft(current => ({ ...current, documentType })); close(); }}>{word(`document_${documentType}`)}</button>)}</ToolbarPicker>
+        </div> : null}
         <InvoiceCustomerField nameLimit={connection ? customerInputLimits.name : undefined} searchStatus={connection?.customerSearchStatus} onSearch={connection ? value => { connection.onCustomerSearch?.(value); if (!draft.customer.id) customer("name", value); } : undefined} customers={customers} selectedId={draft.customer.id} selectedName={draft.customer.name} error={errorOf("id") || errorOf("name")} onNameChange={name => customer("name", name)} onBlur={() => checks.blur(draft.customer.id ? "name" : "id")} onChoose={item => { setDraft(current => ({ ...current, customer: customerSnapshot(item) })); setAddingCustomer(false); }} onAdd={name => { setDraft(current => ({ ...current, customer: { id: crypto.randomUUID(), name, email: "", taxId: "", address: "" } })); setAddingCustomer(true); requestAnimationFrame(() => document.getElementById("invoice-customer-search")?.focus()); }} />
-        {draft.customer.id ? <>
+        {draft.customer.id || (connection && showFiscalBuyer) ? <>
         {!addingCustomer ? <p className={styles.muted}>{word("customers_invoice_snapshot")}</p> : null}
-        <div className={styles.fields}>{(["email", "taxId", "address"] as const).map(key => <FormField key={key} {...feedback(key)} reserveMessages={[word(`error_${key === "email" ? "email" : key === "taxId" ? "tax_id" : "address_length"}`), ...(key === "taxId" ? [word("error_tax_id_length")] : [])]} label={word(key === "taxId" && draft.documentType === "E31" ? "customer_taxId_required" : `customer_${key}`)} value={draft.customer[key]} type={key === "email" ? "email" : "text"} required={key === "taxId" && draft.documentType === "E31"} maxLength={connection ? customerInputLimits[key] : CUSTOMER_FIELD_LIMITS[key]} autoComplete="off" placeholder={word(`placeholder_${key}`)} onBlur={() => { checks.blur(key); if (!connection && key === "taxId") customer(key, formatCustomerTaxId(draft.customer[key])); }} onChange={event => customer(key, event.target.value)} />)}</div>
+        <div className={styles.fields}>{(["email", "taxId", "address"] as const).map(key => <FormField key={key} {...feedback(key)} reserveMessages={[word(`error_${key === "email" ? "email" : key === "taxId" ? "tax_id" : "address_length"}`), ...(key === "taxId" ? [word("error_tax_id_length")] : [])]} label={word(key === "taxId" && showFiscalBuyer ? "customer_taxId_required" : `customer_${key}`)} value={draft.customer[key]} type={key === "email" ? "email" : "text"} required={key === "taxId" && showFiscalBuyer} maxLength={connection ? customerInputLimits[key] : CUSTOMER_FIELD_LIMITS[key]} autoComplete="off" placeholder={word(`placeholder_${key}`)} onBlur={() => { checks.blur(key); if (!connection && key === "taxId") customer(key, formatCustomerTaxId(draft.customer[key])); }} onChange={event => customer(key, event.target.value)} />)}</div>
         </> : null}
         </> : null}
         {step === "terms" ? <>
-        <div className={fieldLabelClass}><span>{word("document_type")}</span>
+        {!connection ? <div className={fieldLabelClass}><span>{word("document_type")}</span>
         <ToolbarPicker label={word("document_type")} value={word(`document_${draft.documentType}`)}>{close => (["E32", "E31"] as const).map(documentType => <button type="button" key={documentType} className={styles.option} onClick={() => { setDraft(current => ({ ...current, documentType })); close(); }}>{word(`document_${documentType}`)}</button>)}</ToolbarPicker>
-        </div>
-        {connection ? <InvoiceTermsFiscalFields value={draft.fiscalInput} errors={reportedErrors} onChange={fiscalInput => setDraft(current => ({ ...current, fiscalInput }))} /> : null}
-        <div className={styles.dateFields}>{(["issuedOn", "dueOn"] as const).map(key => <InvoiceDateField due={key === "dueOn"} key={key} id={`invoice-${key}`} label={word(key === "issuedOn" ? "issue_date" : "due_date")} value={draft[key]} error={errorOf(key)} onBlur={() => checks.blur(key)} onChange={value => field(key, value)} />)}</div>
+        </div> : null}
+        {connection ? <InvoiceTermsFiscalFields value={draft.fiscalInput} errors={reportedErrors} onChange={fiscalInput => setDraft(current => ({ ...current, fiscalInput, dueOn: fiscalInput.payment_type === "cash" ? "" : current.dueOn }))} /> : null}
+        <div className={styles.dateFields}>{(["issuedOn", "dueOn"] as const).filter(key => !connection || key === "issuedOn" || draft.fiscalInput?.payment_type === "credit").map(key => <InvoiceDateField due={key === "dueOn"} key={key} id={`invoice-${key}`} label={word(key === "issuedOn" ? "issue_date" : "due_date")} value={draft[key]} error={errorOf(key)} onBlur={() => checks.blur(key)} onChange={value => field(key, value)} />)}</div>
+        {connection ? <p className={styles.muted}>{t("business.invoicing.private_notes")}</p>:null}
         {(["terms", "instructions"] as const).map(key => <label className={fieldLabelClass} key={key}>{word(key)}<textarea rows={2} className={fieldClass} maxLength={500} value={draft[key]} placeholder={word(`placeholder_${key}`)} onChange={event => field(key, event.target.value)} /><span className={styles.counter}>{draft[key].length}/500</span>{serverError(key) ? <span role="alert" className={styles.error}>{serverError(key)}</span> : null}</label>)}
         </> : null}
         {step === "items" ? <>
@@ -217,7 +222,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
               </button>}
               <button type="button" className={`${styles.iconButton} ${styles.itemRemove}`} disabled={draft.items.length === 1} aria-label={word("remove_item", { count: index + 1 })} onClick={() => removeItem(item.id)}><Trash2 size={17} /></button>
               {expanded ? <div className={styles.itemAdjustment}>
-                {numberField(item, index, "tax")}
+                {connection ? null : numberField(item, index, "tax")}
                 {numberField(item, index, "discount")}
                 <div className={styles.itemTotal}><span>{word("item_total")}</span><strong>{amount ? <InvoiceMoney amount={amount.total} currency={draft.currency} /> : "-"}</strong></div>
               </div> : null}
@@ -226,15 +231,18 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         </div>
         <button type="button" className={`${quietButtonClass} ${styles.addItem}`} disabled={draft.items.length >= 50} onClick={addItem}><Plus size={17} />{word("add_item")}</button>
         {connection ? null : <p className={styles.muted}>{word("tax_note")}</p>}
-        <label className={fieldLabelClass}>{word("notes")}<textarea rows={2} className={fieldClass} maxLength={500} value={draft.notes} placeholder={word("placeholder_notes")} onChange={event => field("notes", event.target.value)} /><span className={styles.counter}>{draft.notes.length}/500</span></label>
+        {connection ? <p className={styles.muted}>{t("business.invoicing.private_notes")}</p>:null}
+        <label className={fieldLabelClass}>{connection ? t("business.invoicing.internal_notes") : word("notes")}<textarea rows={2} className={fieldClass} maxLength={500} value={draft.notes} placeholder={connection ? undefined : word("placeholder_notes")} onChange={event => field("notes", event.target.value)} /><span className={styles.counter}>{draft.notes.length}/500</span></label>
         </> : null}
         {step === "review" ? <>
         <nav className={styles.reviewEditLinks} aria-label={word("edit")}>
           {STEPS.filter(candidate => candidate !== "review").map(candidate => <button type="button" className={quietButtonClass} key={candidate} onClick={() => goTo(candidate)}>{word(`editor_step_${candidate}`)}</button>)}
         </nav>
+        {!connection ? <>
         <FormField id="invoice-email-to" label={word("email_to")} value={email.to} type="email" autoComplete="off" maxLength={254} placeholder={word("placeholder_email")} error={emailChecks.errorOf("to")} onBlur={() => emailChecks.blur("to")} reserveMessages={[word("error_email")]} onChange={event => updateEmail("to", event.target.value)} />
         <FormField id="invoice-email-cc" label={word("email_cc")} value={email.cc} autoComplete="off" maxLength={1274} placeholder={word("email_cc_placeholder")} error={emailChecks.errorOf("cc")} onBlur={() => emailChecks.blur("cc")} reserveMessages={[word("error_email_cc")]} onChange={event => updateEmail("cc", event.target.value)} />
         <label className={fieldLabelClass} htmlFor="invoice-email-message">{word("email_message")}<textarea id="invoice-email-message" rows={3} className={fieldClass} maxLength={500} value={email.message} placeholder={word("email_message_placeholder")} onChange={event => updateEmail("message", event.target.value)} /><span className={styles.counter}>{email.message.length}/500</span></label>
+        </> : null}
         <div className={styles.reviewSubmit}>
           <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word(connection ? "save_draft" : "email_save_preparation")}</button>
           <p className={styles.muted}>{connection ? t("business.invoicing.save_only_note") : word("email_local_boundary")}</p>
@@ -244,7 +252,7 @@ export default function InvoiceEditor({ initial, business, customers, onAddCusto
         <div className={styles.footer}>
           {step !== "review" ? <button className={`${primaryButtonClass} ${styles.editorPrimary}`} type="submit">{word("next")}</button> : null}
           <div className={styles.editorActions}>
-            <button className={quietButtonClass} type="button" onClick={save}>{word("save_draft")}</button>
+            {(!connection || step !== "review") ? <button className={quietButtonClass} type="button" onClick={save}>{word("save_draft")}</button> : null}
             {step !== "customer" ? <button type="button" className={quietButtonClass} onClick={() => goTo(STEPS[STEPS.indexOf(step) - 1])}>{t("common.back")}</button> : null}
           </div>
         </div>

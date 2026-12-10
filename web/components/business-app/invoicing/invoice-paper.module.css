@@ -1,0 +1,115 @@
+/* White paper on both workspaces. Print ink, hierarchy and line weights survive a
+   monochrome printer. The surrounding panel supplies the dark or light canvas. */
+.paper {
+  --ink: #18241e; --muted: #526057; --rule: #cad1cb;
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%; max-width: 215.9mm; margin-inline: auto;
+  padding: clamp(16px, 4%, 36px);
+  color-scheme: light; color: var(--ink); background: white;
+  border: 1px solid var(--rule);
+  box-shadow: 0 1px 2px #17251c0a, 0 5px 24px #17251c0a;
+  font: 400 13px/1.45 var(--font-sans,system-ui),sans-serif;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.paper[data-invoice-paper=letter] { display: flex; flex-direction: column; aspect-ratio: 8.5/11; }
+.paper[data-invoice-paper=letter] .bottom { flex: 1; }
+.paper :is(h2,h3,p,dl,dt,dd) { margin: 0; }
+.paper h2,.paper h3,.paper strong,.paper th { color: inherit; }
+.head { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; align-items: start; }
+.issuer,.type,.fact,.buyer { min-inline-size: 0; }
+.issuer h2 { font-size: 1.42em; line-height: 1.17; font-weight: 700; }
+.issuer p { margin-top: .18em; }
+.issuer strong { display: block; margin-top: .5em; font-size: .9em; }
+.logo { display: block; width: auto; max-width: 30mm; height: auto; max-height: 14mm; margin-bottom: 3mm; object-fit: contain; }
+.type { text-align: right; }
+.type h3 { max-width: 26ch; margin-left: auto; font-size: 1.24em; line-height: 1.18; font-weight: 680; }
+.eyebrow { color: var(--muted); font-size: .82em; font-weight: 600; }
+.type .eyebrow { margin-bottom: .4em; }
+.type dl { margin-block-start: .7em; }
+.fact { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fact dt { color: var(--muted); }
+.fact dd { text-align: end; }
+.type .fact { flex-wrap: wrap; justify-content: flex-end; gap: 0 .45em; }
+.terms { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-block: 14px 0 !important; padding-block: 9px; border-block: 1px solid var(--rule); }
+.terms .fact { display: grid; gap: 1px; font-size: .9em; }
+.terms .fact dd { text-align: start; font-weight: 550; }
+.buyer { padding-block: 12px; border-bottom: 1px solid var(--rule); }
+.buyer .eyebrow { margin-bottom: .28em; }
+.buyer strong { font-weight: 650; }
+.lineArea { margin-block: 12px; }
+.lines { width: 100%; border-collapse: collapse; font-size: .91em; }
+.lines th,.lines td { padding: .6em .4em; text-align: end; vertical-align: top; }
+.lines th { font-size: .92em; font-weight: 620; color: var(--muted); border-bottom: 1px solid var(--ink); }
+.lines td { border-bottom: 1px solid var(--rule); }
+.lines :is(th,td):first-child { padding-left: 0; }
+.lines :is(th,td):last-child { padding-right: 0; }
+.lines [data-cell=description] { min-width: 8ch; width: 38%; text-align: start; }
+.lines td small { display: none; }
+.exempt { margin-inline-end: .5em; font-weight: 680; text-decoration: none; }
+.bottom { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-areas: 'proof totals'; align-items: start; gap: 16px; margin-top: 1em; }
+.documentTotals { grid-area: totals; }
+.documentTotals .fact { padding: .16em 0; }
+.grand { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: .45em; border-top: 1.5px solid var(--ink); padding-top: .5em; font-weight: 720; }
+.grand dd { font-size: 1.24em; text-align: end; }
+.proof { grid-area: proof; align-self: end; font-size: .83em; }
+.proof .fact { display: block; margin-top: .45em; }
+.proof dd { text-align: start; }
+.proof[data-verification=empty] { min-height: 29mm; }
+.stampLink { display: block; color: inherit; }
+.stampLink:focus-visible { outline: 2px solid #226448; outline-offset: 2px; }
+.qr { display: block; box-sizing: content-box; width: 30mm; height: 30mm; padding: 3mm; background: white; image-rendering: pixelated; object-fit: contain; }
+.note { margin-top: 1em; white-space: pre-wrap; }
+.paper[data-editing],.paper [data-editing] { position: relative; }
+.paper[data-editing]::after,.paper [data-editing]::after { content: ""; position: absolute; inset: -2px; border: 1px dashed #38745b; pointer-events: none; }
+.paper[data-invoice-paper^=thermal] { padding: 3mm; font-size: 10.5px; line-height: 1.45; }
+.paper[data-invoice-paper=thermal80] { width: min(100%,80mm); }
+.paper[data-invoice-paper=thermal58] { width: min(100%,58mm); }
+.paper[data-invoice-paper^=thermal] .head { display: block; }
+.paper[data-invoice-paper^=thermal] .issuer,.paper[data-invoice-paper^=thermal] .type { text-align: center; }
+.paper[data-invoice-paper^=thermal] .type { border-top: 1px dashed var(--ink); margin-top: 1em; padding-top: 1em; }
+.paper[data-invoice-paper^=thermal] .type h3,.paper[data-invoice-paper^=thermal] .logo { margin-inline: auto; }
+.paper[data-invoice-paper^=thermal] .type .fact { justify-content: center; }
+.paper[data-invoice-paper^=thermal] .terms,.paper[data-invoice-paper^=thermal] .buyer { border-color: var(--ink); border-style: dashed none; }
+.paper[data-invoice-paper^=thermal] .buyer { border-top: 0; }
+.paper[data-invoice-paper^=thermal] .proof { margin-inline: auto; text-align: center; }
+.paper[data-invoice-paper^=thermal] .proof dd { text-align: center; }
+.paper[data-invoice-paper^=thermal] .qr { margin-inline: auto; width: 32mm; height: 32mm; }
+.paper[data-invoice-paper=thermal58] .proof { width: 100%; }
+.paper[data-invoice-paper=thermal58] .qr { margin-left: auto; margin-right: 0; }
+@container (max-width: 500px) {
+  .head { grid-template-columns: 1fr 1fr; }
+  .lines,.lines tbody { display: block; }
+  .lines thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lines tr { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); column-gap: 8px; padding-block: .55em; border-bottom: 1px solid var(--rule); }
+  .lines td { display: block; padding: .2em 0; border: 0; text-align: start; }
+  .lines [data-cell=description] { grid-row: 1; grid-column: 1/-1; width: auto; font-weight: 650; }
+  .lines td small { display: block; font-size: .88em; font-weight: 400; color: var(--muted); }
+  .lines [data-cell=description] small { display: none; }
+  .lines [data-cell=net] { margin-left: auto; text-align: end; font-weight: 620; }
+}
+@container (max-width: 340px) {
+  .head { grid-template-columns: 1fr; }
+  .type,.type .fact { text-align: start; justify-content: start; }
+  .type h3 { margin: 0; }
+  .terms { gap: 5px 12px; }
+  .bottom { grid-template-columns: 1fr; grid-template-areas: 'totals' 'proof'; }
+}
+:global(body[data-invoice-print=true]) .paper { border: 0; margin: 0; box-shadow: none; font-family: Arial,sans-serif; }
+/* Measure using the same physical box the sheet driver receives. */
+:global(body[data-invoice-print=true]) .paper[data-invoice-paper=letter] {
+  width: 8.5in; min-height: calc(11in - 1px); max-width: none; aspect-ratio: auto;
+  padding: 12mm; font-size: 10pt;
+}
+@page invoiceLetter { size: letter; margin: 0; }
+@page invoiceRoll { margin: 0; }
+@media print {
+  .paper { --ink: #000; --muted: #242424; --rule: #777; max-width: none; padding: 0; margin: 0; border: 0; box-shadow: none; font-family: Arial,sans-serif; }
+  .paper:not([data-print-issued=true]) { display: none; }
+  .paper[data-invoice-paper=letter] { page: invoiceLetter; aspect-ratio: auto; padding: 12mm; min-height: calc(11in - 1px); width: 8.5in; font-size: 10pt; }
+  .paper[data-invoice-paper^=thermal] { page: invoiceRoll; }
+  .paper[data-editing]::after,.paper [data-editing]::after { display: none; }
+  .paper :is(.head,.terms,.buyer,.grand,.proof,tr) { break-inside: avoid; }
+  .paper thead { display: table-header-group; }
+  .paper[data-invoice-paper=letter] .proof { margin-inline-start: 6mm; }
+}

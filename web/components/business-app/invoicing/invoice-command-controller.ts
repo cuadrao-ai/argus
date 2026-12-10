@@ -9,8 +9,6 @@ const commandId = { id: z.string().uuid().nullable(), key: z.string().min(1).max
 export const invoiceCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("invoice"), ...commandId, body: api.invoiceWriteSchema }),
   z.strictObject({ kind: z.literal("customer"), ...commandId, body: api.customerWriteSchema }),
-  z.strictObject({ kind: z.literal("submit"), id: z.string().uuid(), operation_id: z.string().uuid(), payload_digest: z.string().regex(/^[a-f0-9]{64}$/) }),
-  z.strictObject({ kind: z.literal("prepare"), id: z.string().uuid(), expected_version: z.number().int().positive() }),
 ]);
 export type InvoiceCommand = z.infer<typeof invoiceCommandSchema>;
 export type CommandResult = { kind: "invoice"; record: api.SavedInvoice } | { kind: "customer"; record: api.SavedCustomer };
@@ -25,7 +23,10 @@ export type InvoiceCommandJournal = { read: (scope: api.InvoiceScope) => Invoice
 const envelope = z.array(z.strictObject({ scope: identity, command: invoiceCommandSchema }));
 const STORAGE_KEY = "cuadrao:invoice_commands:v1";
 const sameScope = (a: api.InvoiceScope, b: api.InvoiceScope) => a.userId === b.userId && a.businessId === b.businessId && a.grantId === b.grantId;
-const entries = () => envelope.parse(JSON.parse(readSessionStored(STORAGE_KEY) ?? "[]"));
+const entries = () => {
+  const saved: unknown = JSON.parse(readSessionStored(STORAGE_KEY) ?? "[]");
+  return envelope.parse(Array.isArray(saved) ? saved.filter(entry => !["prepare", "submit"].includes(entry?.command?.kind)) : saved);
+};
 export const sessionInvoiceJournal: InvoiceCommandJournal = {
   read: scope => entries().find(entry => sameScope(entry.scope, scope))?.command ?? null,
   write: (scope, command) => {
@@ -39,19 +40,17 @@ export const sessionInvoiceJournal: InvoiceCommandJournal = {
   },
 };
 const MAYBE_APPLIED_CLIENT_STATUSES = new Set([408, 409, 425, 429]);
-function failureOf(error: unknown, command: InvoiceCommand): CommandFailure {
+function failureOf(error: unknown): CommandFailure {
   if (error instanceof api.InvoiceScopeChanged) return "access";
   const status = error instanceof api.InvoiceProblem ? error.status : 0;
   if (status === 401 || status === 403) return "access";
   if (status === 409 && error instanceof api.InvoiceProblem && error.code !== "invoice_idempotency_conflict") return "conflict";
   if (status === 422) return "invalid";
-  const fiscalCommand = command.kind === "prepare" || command.kind === "submit";
-  if (status === 404 && fiscalCommand && error instanceof api.InvoiceProblem && (error.code === "http_error" || error.code === "fiscal_sandbox_unavailable")) return "unavailable";
   if (status >= 400 && status < 500 && !MAYBE_APPLIED_CLIENT_STATUSES.has(status)) return "refused";
   return "uncertain";
 }
-export type InvoiceCommandTransport = { invoice: typeof api.saveInvoice; customer: typeof api.saveCustomer; prepare: typeof api.prepareInvoice; submit: typeof api.submitInvoice };
-const live: InvoiceCommandTransport = { invoice: api.saveInvoice, customer: api.saveCustomer, prepare: api.prepareInvoice, submit: api.submitInvoice };
+export type InvoiceCommandTransport = { invoice: typeof api.saveInvoice; customer: typeof api.saveCustomer };
+const live: InvoiceCommandTransport = { invoice: api.saveInvoice, customer: api.saveCustomer };
 
 export function createInvoiceCommandController(scope: api.InvoiceScope, journal: InvoiceCommandJournal = sessionInvoiceJournal, transport: InvoiceCommandTransport = live) {
   let state: CommandState = { kind: "idle" };
@@ -71,14 +70,14 @@ export function createInvoiceCommandController(scope: api.InvoiceScope, journal:
     try {
       const result: CommandResult = command.kind === "customer"
         ? { kind: "customer", record: await transport.customer(scope, command.id, command.key, command.body, abort.signal) }
-        : { kind: "invoice", record: command.kind === "invoice" ? await transport.invoice(scope, command.id, command.key, command.body, abort.signal) : command.kind === "prepare" ? await transport.prepare(scope, command.id, command.expected_version, abort.signal) : await transport.submit(scope, command.id, command.operation_id, command.payload_digest, abort.signal) };
+        : { kind: "invoice", record: await transport.invoice(scope, command.id, command.key, command.body, abort.signal) };
       if (!active()) { dispose(); return; }
       if (result.record.business_id !== scope.businessId) { dispose(); return; }
       journal.clear(scope);
       publish({ kind: "saved", result });
     } catch (error) {
       if (!active()) { dispose(); return; }
-      const failure = failureOf(error, command);
+      const failure = failureOf(error);
       const retryable = failure === "uncertain";
       if (!retryable) journal.clear(scope);
       publish({ kind: "failed", problem: error, command: failure === "access" ? null : command, failure, retryable, fieldErrors: error instanceof api.InvoiceProblem ? error.fieldErrors : {}, reference: error instanceof api.InvoiceProblem ? error.requestId : undefined });

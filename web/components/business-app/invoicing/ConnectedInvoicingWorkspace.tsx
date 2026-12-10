@@ -3,7 +3,7 @@
 import { businessDateMessage } from "@/lib/business-date-errors";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Plus, Search, SlidersHorizontal, Settings2 } from "lucide-react";
 import * as api from "@/lib/business-invoices-api";
 import { browserAuthGeneration } from "@/lib/browser-auth-generation";
 import { currencySymbol } from "@/lib/money-entry";
@@ -25,11 +25,13 @@ import { pageLinks } from "../transacciones/records-pagination";
 import InvoiceResultsSummary from "./InvoiceResultsSummary";
 import WorkspaceEmptyState from "./WorkspaceEmptyState";
 import InvoiceEditor from "./InvoiceEditor";
-import InvoiceUnavailableBlocks from "./InvoiceUnavailableBlocks";
+import InvoiceIssuePanel, { type IssuanceTransport } from "./InvoiceIssuePanel";
+import InvoiceIssuanceSetup, {type SetupTransport} from "./InvoiceIssuanceSetup";
+import { invoiceStatusKey } from "./invoice-live-state";
 import InvoiceSetupCards from "./InvoiceSetupCards";
 import SchedulesUnavailable from "./SchedulesUnavailable";
 import CustomerForm from "./CustomerForm";
-import InvoiceDocument, { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
+import { InvoiceDate, useInvoiceWords } from "./InvoiceDocument";
 import { invoiceReference } from "./invoice-reference";
 import { createInvoiceCommandController, type CommandState, type InvoiceCommandController } from "./invoice-command-controller";
 import { blankInvoiceDraft, customerForEditor, invoiceForEditor, linkedDraftFromEditor } from "./invoice-editor-adapter";
@@ -38,26 +40,17 @@ import type { InvoicePreview } from "./invoice-preview-model";
 import styles from "./invoicing-preview.module.css";
 
 type PendingInvoiceSave = { id: string | null; version: number | null; base: api.InvoiceDraft; draft: InvoicePreview };
-export type InvoiceCapabilities = { prepare: boolean; issue: boolean; download: boolean };
-export type InvoiceWorkspaceTransport = Pick<typeof api, "listInvoices" | "listCustomers" | "getInvoice" | "getCustomer" | "saveInvoice" | "saveCustomer" | "prepareInvoice" | "submitInvoice" | "getInvoiceOperation" | "downloadInvoiceArtifact">;
+export type InvoiceCapabilities = { prepare: boolean; download: boolean };
+export type InvoiceWorkspaceTransport = Pick<typeof api, "listInvoices" | "listCustomers" | "getInvoice" | "getCustomer" | "saveInvoice" | "saveCustomer" | "getInvoicingSetup"> & SetupTransport & IssuanceTransport;
 const liveTransport: InvoiceWorkspaceTransport = api;
 const scopeKey = (scope: api.InvoiceScope) => JSON.stringify([scope.userId, scope.businessId, scope.grantId]);
 export default function ConnectedInvoicingWorkspace(props: { scope: api.InvoiceScope; business: string; capabilities: InvoiceCapabilities; transport?: InvoiceWorkspaceTransport }) {
   const scope = useMemo(() => ({ userId: props.scope.userId, businessId: props.scope.businessId, grantId: props.scope.grantId }), [props.scope.userId, props.scope.businessId, props.scope.grantId]);
   return <ConnectedInvoiceCanvas key={scopeKey(scope)} {...props} scope={scope} />;
 }
-function statusOf(invoice: api.SavedInvoice) {
-  const operation = invoice.operation;
-  if (!operation) return "draft";
-  if (operation.state.submission === "unknown" || operation.state.reconciliation === "conflict") return "uncertain_stage";
-  if (operation.state.legal === "ACCEPTED" || operation.state.legal === "ACCEPTED_WITH_OBSERVATIONS") return "issued";
-  if (operation.state.legal === "REJECTED") return "rejected";
-  if (operation.state.submission === "prepared") return "prepare_state";
-  return "processing";
-}
 function InvoiceStatusBadge({ invoice }: { invoice: api.SavedInvoice }) {
   const { t } = useTranslation();
-  const state = statusOf(invoice);
+  const state = invoiceStatusKey(invoice);
   return <span className={styles.badge} data-state={state === "uncertain_stage" ? "uncertain" : state}>{t(`business.invoicing.${state}`)}</span>;
 }
 function CommandStatus({ state, retry, reload }: { state: CommandState; retry: () => void; reload: () => void }) {
@@ -104,20 +97,27 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, transport = liv
   const [customerEditing, setCustomerEditing] = useState<{ record: api.SavedCustomer | null; initial: BusinessCustomer } | null>(null);
   const [commandState, setCommandState] = useState<CommandState>({ kind: "idle" });
   const [customerDirty, setCustomerDirty] = useState(false), [leavingCustomer, setLeavingCustomer] = useState(false);
-  const [conflictReviewed, setConflictReviewed] = useState(false), [downloadFailed, setDownloadFailed] = useState(false), [issuanceUnavailable, setIssuanceUnavailable] = useState(false);
+  const [conflictReviewed, setConflictReviewed] = useState(false);
+  const [setup,setSetup] = useState<api.InvoicingSetup|null>(null), [setupOpen,setSetupOpen]=useState(false), [setupFailed,setSetupFailed]=useState(false), [setupRevision, setSetupRevision]=useState(0);
+  useEffect(()=>{
+    const abort=new AbortController();
+    if(scopeActive) void transport.getInvoicingSetup(scope,abort.signal).then(value=>{if(!abort.signal.aborted){setSetup(value);setSetupFailed(false);}}).catch(error=>{if(!abort.signal.aborted){setSetupFailed(true);if(error instanceof api.InvoiceProblem && error.status===401)setAccessLost(true);}});
+    return ()=>abort.abort();
+  },[scope,scopeActive,transport,setupRevision]);
+  const refreshSetup = async (signal:AbortSignal)=>{const current=await transport.getInvoicingSetup(scope,signal);if(!signal.aborted)setSetup(current);};
   const controller = useRef<InvoiceCommandController | null>(null);
   const readAbort = useRef<AbortController | null>(null);
+  const [chooseType,setChooseType]=useState(false);
   const [pendingInvoice, setPendingInvoice] = useState<PendingInvoiceSave | null>(null);
   const [createdCustomer, setCreatedCustomer] = useState<{ localId: string; record: api.SavedCustomer } | null>(null);
   const awaiting = useRef(pendingInvoice);
   useEffect(() => { awaiting.current = pendingInvoice; });
   useEffect(() => {
-    const commands = createInvoiceCommandController(scope, undefined, { invoice: transport.saveInvoice, customer: transport.saveCustomer, prepare: transport.prepareInvoice, submit: transport.submitInvoice });
+    const commands = createInvoiceCommandController(scope, undefined, { invoice: transport.saveInvoice, customer: transport.saveCustomer });
     controller.current = commands; setCommandState(commands.getSnapshot());
     const unsubscribe = commands.subscribe(() => {
       const state = commands.getSnapshot(); setCommandState(state);
       if (state.kind === "failed") setConflictReviewed(false);
-      if (state.kind === "failed" && state.failure === "unavailable") setIssuanceUnavailable(true);
       if (state.kind === "saved") {
         if (state.result.kind === "invoice") { setPendingInvoice(null); setCreatedCustomer(null); setSelected(state.result.record); setEditing(null); }
         else if (awaiting.current) {
@@ -154,7 +154,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, transport = liv
   }, [scope, scopeActive, editing, customerSearch, transport, refresh]);
   const blocked = !scopeActive || accessLost || commandState.kind === "disposed" || commandState.kind === "failed" && (commandState.retryable || commandState.failure === "access" || commandState.failure === "storage" || commandState.failure === "conflict" && !conflictReviewed);
   const busy = commandState.kind === "pending";
-  const issuanceOff = issuanceUnavailable || invoices?.issuance_available !== true;
   const reload = async () => {
     if (customerEditing?.record) {
       const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
@@ -193,14 +192,6 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, transport = liv
     const data: api.CustomerInput = { name: draft.name, email: draft.email, tax_id: draft.taxId, address: draft.address, phone: previous?.data.phone ?? "", notes: previous?.data.notes ?? "" };
     void controller.current?.submit({ kind: "customer", id: previous?.id ?? null, key: crypto.randomUUID(), body: { data, archived: draft.status === "archived", expected_version: previous?.version ?? null } });
   };
-  const download = async (record: api.SavedInvoice, kind: "xml" | "pdf") => {
-    setDownloadFailed(false); const abort = new AbortController(); readAbort.current?.abort(); readAbort.current = abort;
-    try {
-      const blob = await transport.downloadInvoiceArtifact(scope, record, kind, abort.signal);
-      if (abort.signal.aborted || getChosenGrant() !== scope.grantId || browserAuthGeneration() !== generation) return;
-      const url = URL.createObjectURL(blob), anchor = document.createElement("a"); anchor.href = url; anchor.download = `fiscal.${kind}`; anchor.click(); URL.revokeObjectURL(url);
-    } catch (error) { if (!abort.signal.aborted) { setDownloadFailed(true); if (error instanceof api.InvoiceProblem && [401, 403].includes(error.status)) setAccessLost(true); } }
-  };
   if (!scopeActive || accessLost || commandState.kind === "disposed" || commandState.kind === "failed" && commandState.failure === "access") return <p role="alert">{t("business.invoicing.access")}</p>;
   const count = section === "invoices" ? invoices?.total ?? null : section === "customers" ? customers?.total ?? null : null;
   const page = section === "invoices" ? query.page : customerQuery.page;
@@ -212,14 +203,18 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, transport = liv
   const customerFirstEmpty = !loading && !loadError && customers?.total === 0 && !customerQuery.search && !customerQuery.archived && customerQuery.page === 1;
   const editingReference = editing?.id && selected?.id === editing.id ? invoiceReference(selected, t, locale) : "";
   const startCustomer = () => setCustomerEditing({ record: null, initial: { id: "new", name: "", email: "", taxId: "", address: "", status: "active" } });
-  const startInvoice = () => { awaiting.current = null; setPendingInvoice(null); setCreatedCustomer(null); setSelected(null); setEditing({ id: null, version: null, data: blankInvoiceDraft() }); };
+  const startInvoice = () => setChooseType(true);
+  const selectDocumentType = (document_type:api.InvoiceDraft["document_type"]) => { setChooseType(false); awaiting.current = null; setPendingInvoice(null); setCreatedCustomer(null); setSelected(null); setEditing({ id: null, version: null, data: { ...blankInvoiceDraft(), document_type, ...(setup ? setup.defaults : {}) } }); };
   const invoiceCreate = <button className={primaryButtonClass} disabled={!capabilities.prepare || blocked || busy} onClick={startInvoice}><Plus size={18} />{word("create")}</button>;
   const customerCreate = <button className={primaryButtonClass} disabled={!capabilities.prepare || blocked || busy} onClick={startCustomer}><Plus size={18} />{word("customers_add")}</button>;
   return <section className={styles.workspace} data-testid="connected-invoicing-workspace">
-    <div className={styles.workspaceSwitch}><SegmentedControl label={word("title")} value={section} onChange={setSection} segments={[{ key: "invoices", label: word("invoices_tab") }, { key: "customers", label: word("customers_tab") }, { key: "schedules", label: word("schedules_tab") }]} /></div>
+    <div className={styles.workspaceSwitch}><SegmentedControl label={word("title")} value={section} onChange={setSection} segments={[{ key: "invoices", label: word("invoices_tab") }, { key: "customers", label: word("customers_tab") }, { key: "schedules", label: word("schedules_tab") }]} />
+    {section === "invoices" && setup?.permissions.configure ? <button type="button" className={quietButtonClass} onClick={()=>setSetupOpen(true)}><Settings2 size={16}/>{t("business.invoicing.setup_title")}</button> : null}</div>
+    {section==="invoices" && setupFailed ? <p role="alert">{t("business.invoicing.setup_load_failed")} <button type="button" className={quietButtonClass} onClick={()=>setSetupRevision(v=>v+1)}>{t("common.retry")}</button></p> : null}
+    {setupOpen && setup ? <InvoiceIssuanceSetup scope={scope} setup={setup} transport={transport} refresh={refreshSetup} onClose={()=>setSetupOpen(false)} onProfile={()=>{setSetupOpen(false);openPanel({kind:"business",tab:"datos"});}}/> : null}
     {section === "schedules" ? <SchedulesUnavailable /> : <>
     {editing || customerEditing ? null : status}
-    {section === "invoices" ? <div className={styles.stageTabs} role="tablist" aria-label={word("views")}>{stages.map((stage, index) => <button key={stage} id={`${tabsId}-${stage}`} type="button" role="tab" aria-controls={`${tabsId}-results`} tabIndex={query.stage === stage ? 0 : -1} aria-selected={query.stage === stage} onKeyDown={event => { const next = event.key === "Home" ? 0 : event.key === "End" ? stages.length - 1 : event.key === "ArrowRight" ? (index + 1) % stages.length : event.key === "ArrowLeft" ? (index + stages.length - 1) % stages.length : null; if (next === null) return; event.preventDefault(); setQuery(current => ({ ...current, stage: stages[next], page: 1 })); document.getElementById(`${tabsId}-${stages[next]}`)?.focus(); }} onClick={() => setQuery(current => ({ ...current, stage, page: 1 }))}>{t(`business.invoicing.${stage === "uncertain" ? "uncertain_stage" : stage}`)}{stage === "all" ? null : <span>{loading || loadError || !invoices ? "-" : invoices.stage_counts[stage] ?? 0}</span>}</button>)}</div> : null}
+    {section === "invoices" ? <div className={styles.stageTabs} role="tablist" aria-label={word("views")}>{stages.map((stage, index) => <button key={stage} id={`${tabsId}-${stage}`} type="button" role="tab" aria-controls={`${tabsId}-results`} tabIndex={query.stage === stage ? 0 : -1} aria-selected={query.stage === stage} onKeyDown={event => { const next = event.key === "Home" ? 0 : event.key === "End" ? stages.length - 1 : event.key === "ArrowRight" ? (index + 1) % stages.length : event.key === "ArrowLeft" ? (index + stages.length - 1) % stages.length : null; if (next === null) return; event.preventDefault(); setQuery(current => ({ ...current, stage: stages[next], page: 1 })); document.getElementById(`${tabsId}-${stages[next]}`)?.focus(); }} onClick={() => setQuery(current => ({ ...current, stage, page: 1 }))}>{t(`business.invoicing.${stage === "uncertain" ? "uncertain_stage" : stage}`)}{stage === "all" ? null : <span>{loading || loadError || !invoices ? "-" : invoices.stage_counts[stage] ?? 0}</span>}</button>)}{(["outstanding","paid","void"] as const).map(stage => <button key={stage} role="tab" aria-selected={false} disabled title={word("not_available")}>{word(stage)} <span className="sr-only">{word("not_available")}</span></button>)}</div> : null}
     <div className={styles.toolbar}>{searchInBar ? null : <label className={styles.search}><Search size={17} aria-hidden="true" /><input type="search" maxLength={200} aria-label={word(section === "invoices" ? "search" : "customers_search")} placeholder={word(section === "invoices" ? "search" : "customers_search")} value={section === "invoices" ? query.search : customerQuery.search} onChange={event => section === "invoices" ? setQuery(current => ({ ...current, search: event.target.value, page: 1 })) : setCustomerQuery(current => ({ ...current, search: event.target.value, page: 1 }))} /></label>}
       {section === "invoices" ? <><RecordsDatePreview period={period} value={period} onChange={next => { setPeriod(next); setQuery(current => ({ ...current, page: 1, date_from: next.key === "all" ? undefined : next.from, date_to: next.key === "all" ? undefined : next.to ?? undefined })); }} /><ToolbarPicker label={word("currency")} value={query.currency ?? word("all_currencies")}>{close => ([undefined, "DOP", "USD", "EUR"] as const).map(currency => <button type="button" key={currency ?? "all"} className={styles.option} onClick={() => { setQuery(current => ({ ...current, currency, page: 1 })); close(); }}>{currency ?? word("all_currencies")}</button>)}</ToolbarPicker>{invoiceFirstEmpty ? null : <>{invoiceCreate}<ToolbarPicker label={word("settings")} value={word("settings")} icon={<SlidersHorizontal size={16} />} flip wide>{() => <div className={styles.settings}><p>{word("row_height")}</p><SegmentedControl label={word("row_height")} value={density} onChange={setDensity} fill segments={(["compact", "normal", "comfortable"] as const).map(key => ({ key, label: word(key) }))} /><p>{word("sort")}</p><SegmentedControl label={word("sort")} value={query.sort ?? "newest"} onChange={sort => setQuery(current => ({ ...current, sort, page: 1 }))} fill segments={(["newest", "oldest"] as const).map(key => ({ key, label: word(key) }))} /></div>}</ToolbarPicker></>}</> : <><button className={quietButtonClass} onClick={() => setCustomerQuery(current => ({ ...current, archived: !current.archived, page: 1 }))}>{word(customerQuery.archived ? "customers_archived" : "customers_active")}</button>{customerFirstEmpty ? null : customerCreate}</>}
     </div>
@@ -229,15 +224,10 @@ function ConnectedInvoiceCanvas({ scope, business, capabilities, transport = liv
     </div>
     {count !== null && !loading && !loadError ? <footer className={styles.pagination}><span>{word("result_count", { from: count ? (page - 1) * pageSize + 1 : 0, to: Math.min(page * pageSize, count), count })}</span><ToolbarPicker flip label={word("page_size")} value={t("business.transactions.pagination.per_page", { count: pageSize })}>{close => ([25, 50, 100] as const).map(page_size => <button type="button" className={styles.option} key={page_size} onClick={() => { if (section === "invoices") setQuery(current => ({ ...current, page_size, page: 1 })); else setCustomerQuery(current => ({ ...current, page_size, page: 1 })); close(); }}>{t("business.transactions.pagination.per_page", { count: page_size })}</button>)}</ToolbarPicker><nav aria-label={word("pages")}>{pageLinks(page, pages).map((value, index) => value === "gap" ? <span key={`gap${index}`}>…</span> : <button key={value} disabled={loading} aria-current={page === value ? "page" : undefined} onClick={() => setPage(value)}>{value}</button>)}</nav></footer> : null}
     </>}
-    {editing ? <InvoiceEditor key={editing.id ?? "new"} initial={invoiceForEditor(editing.data, editing.id ?? "new", null, editingReference)} business={business} customers={pickerCustomers.map(customerForEditor)} onAddCustomer={() => undefined} onSave={saveDraft} onClose={closeEditor} connection={{ busy, blocked: blocked || !capabilities.prepare || Boolean(selected?.operation), amounts: selected?.amounts ?? null, savedInput: selected ? invoiceForEditor(selected.data, selected.id, null, invoiceReference(selected, t, locale)) : null, errorInput: commandState.kind === "failed" && commandState.command?.kind === "invoice" ? invoiceForEditor(commandState.command.body.data, editing.id ?? "new", null, editingReference) : commandState.kind === "failed" && commandState.command?.kind === "customer" ? pendingInvoice?.draft ?? null : null, fieldErrors: commandState.kind === "failed" ? commandState.command?.kind === "customer" ? Object.fromEntries(Object.entries(commandState.fieldErrors).map(([field]) => [`customer_input.${field}`, "customer_invalid"])) : commandState.fieldErrors : selected?.field_errors ?? {}, status: <>{status}{pickerStatus === "failed" ? <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</button></div> : null}</>, customerSearchStatus: pickerStatus, onCustomerSearch: setCustomerSearch }} /> : null}
+    {chooseType ? <AdaptivePanel title={word("document_type")} summary={business} width="record" onClose={()=>setChooseType(false)} closeLabel={t("common.close")}><div className={styles.panelBody}><div className={styles.setupCards}>{(["E31","E32"] as const).map(kind=><button type="button" key={kind} className={styles.setupCard} onClick={()=>selectDocumentType(kind)}><strong>{word(`document_${kind}`)}</strong><span>{t(`business.invoicing.choose_${kind}`)}</span></button>)}</div></div></AdaptivePanel> : null}
+    {editing ? <InvoiceEditor key={editing.id ?? "new"} initial={invoiceForEditor(editing.data, editing.id ?? "new", null, editingReference)} business={business} customers={pickerCustomers.map(customerForEditor)} onAddCustomer={() => undefined} onSave={saveDraft} onClose={closeEditor} connection={{ busy, blocked: blocked || !capabilities.prepare || Boolean(selected?.operation || selected?.issuance), amounts: selected?.amounts ?? null, savedInput: selected ? invoiceForEditor(selected.data, selected.id, null, invoiceReference(selected, t, locale)) : null, errorInput: commandState.kind === "failed" && commandState.command?.kind === "invoice" ? invoiceForEditor(commandState.command.body.data, editing.id ?? "new", null, editingReference) : commandState.kind === "failed" && commandState.command?.kind === "customer" ? pendingInvoice?.draft ?? null : null, fieldErrors: commandState.kind === "failed" ? commandState.command?.kind === "customer" ? Object.fromEntries(Object.entries(commandState.fieldErrors).map(([field]) => [`customer_input.${field}`, "customer_invalid"])) : commandState.fieldErrors : selected?.field_errors ?? {}, status: <>{status}{pickerStatus === "failed" ? <div role="alert"><p>{t("business.invoicing.load_failed")}</p><button type="button" className={quietButtonClass} onClick={() => setRefresh(value => value + 1)}>{t("common.retry")}</button></div> : null}</>, customerSearchStatus: pickerStatus, onCustomerSearch: setCustomerSearch }} /> : null}
     {customerEditing ? <AdaptivePanel title={word("customers_tab")} summary={business} dismissible={!busy} onClose={() => customerDirty ? setLeavingCustomer(true) : setCustomerEditing(null)} closeLabel={t("common.close")} width="record"><CustomerForm key={`${customerEditing.initial.id}:${customerEditing.initial.updatedAt ?? "new"}`} onDirty={setCustomerDirty} initial={customerEditing.initial} onSave={saveCustomer} connection={{ busy, blocked: blocked || !capabilities.prepare, status, fieldErrors: commandState.kind === "failed" ? commandState.fieldErrors : {}, errorInput: commandState.kind === "failed" && commandState.command?.kind === "customer" ? commandState.command.body.data : null }} />{customerEditing.record ? <button type="button" className={quietButtonClass} disabled={busy || blocked || customerDirty || !capabilities.prepare} onClick={() => { const record = customerEditing.record; if (record) void controller.current?.submit({ kind: "customer", id: record.id, key: crypto.randomUUID(), body: { data: record.data, expected_version: record.version, archived: !record.archived } }); }}>{t(customerEditing.record.archived ? "common.restore" : "common.archive")}</button> : null}</AdaptivePanel> : null}
     {leavingCustomer ? isBelowDesktop ? <AdaptivePanel title={word("unsaved")} closeLabel={t("common.close")} onClose={() => setLeavingCustomer(false)}><div className={styles.panelBody}><p>{word("leave_note")}</p><button className={quietButtonClass} onClick={() => setLeavingCustomer(false)}>{t("common.cancel")}</button><button className={primaryButtonClass} onClick={() => { setLeavingCustomer(false); setCustomerEditing(null); }}>{word("discard")}</button></div></AdaptivePanel> : <ConfirmDialog isOpen tone="primary" title={t("business.settings.profile_discard_title", "Discard your changes?")} description={t("business.settings.profile_discard_detail", "Changes in this section haven't been saved.")} confirmLabel={t("business.settings.profile_discard", "Discard changes")} cancelLabel={t("business.settings.profile_keep_editing", "Keep editing")} onCancel={() => setLeavingCustomer(false)} onConfirm={() => { setLeavingCustomer(false); setCustomerEditing(null); }} /> : null}
-    {selected && !editing ? <AdaptivePanel title={selected.operation?.number ?? word("draft_title")} summary={business} width="record" onClose={() => setSelected(null)} closeLabel={t("common.close")}><div className={styles.panelBody}>
-      {status}<p>{t(`business.invoicing.${statusOf(selected)}`)}</p>
-      <InvoiceDocument invoice={invoiceForEditor(selected.data, selected.id, selected.operation, invoiceReference(selected, t, locale))} business={business} connection={{ amounts: selected.amounts }} />
-      <InvoiceUnavailableBlocks />
-      {!selected.operation ? <><button className={quietButtonClass} disabled={!capabilities.prepare || blocked || busy} onClick={() => setEditing({ id: selected.id, version: selected.version, data: selected.data })}>{word("edit_draft")}</button><button className={primaryButtonClass} disabled={!capabilities.prepare || blocked || busy || issuanceOff || selected.data.currency !== "DOP" || Object.keys(selected.field_errors).length > 0} onClick={() => void controller.current?.submit({ kind: "prepare", id: selected.id, expected_version: selected.version })}>{t("business.invoicing.prepare")}</button>{issuanceOff ? <p>{t("business.invoicing.issuance_unavailable")}</p> : <p>{t("business.invoicing.prepare_warning")}</p>}{selected.data.currency !== "DOP" ? <p>{t("business.invoicing.foreign_save_only")}</p> : Object.keys(selected.field_errors).length ? <p>{t("business.invoicing.prepare_blocked")}</p> : null}</> : <><button className={quietButtonClass} onClick={() => void reload()}>{t("business.invoicing.refresh_state")}</button>{selected.operation.state.submission === "prepared" ? <button className={primaryButtonClass} disabled={!capabilities.issue || blocked || busy || issuanceOff} onClick={() => void controller.current?.submit({ kind: "submit", id: selected.id, operation_id: selected.operation!.id, payload_digest: selected.operation!.payload_digest })}>{t("business.invoicing.submit")}</button> : null}{issuanceOff && selected.operation.state.submission === "prepared" ? <p>{t("business.invoicing.issuance_unavailable")}</p> : null}{(["xml", "pdf"] as const).map(kind => <button className={quietButtonClass} key={kind} disabled={!capabilities.download || selected.operation?.state[kind] !== "available"} onClick={() => void download(selected, kind)}>{word(`official_${kind}`)}</button>)}</>}
-      {downloadFailed ? <p role="alert">{t("business.invoicing.download_failed")}</p> : null}
-    </div></AdaptivePanel> : null}
+    {selected && !editing ? <InvoiceIssuePanel key={`${selected.id}:${selected.version}`} invoice={selected} scope={scope} business={business} setup={setup} prepare={capabilities.prepare} download={capabilities.download} blocked={blocked || busy} transport={transport} status={status} onClose={()=>setSelected(null)} onEdit={()=>setEditing({id:selected.id,version:selected.version,data:selected.data})} onSaved={record=>{setSelected(record);setRefresh(v=>v+1);}} onAccessLost={()=>setAccessLost(true)}/> : null}
   </section>;
 }

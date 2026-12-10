@@ -1,10 +1,11 @@
+import type { InvoiceRepresentation } from "@/lib/invoice-representation";
 import type { InvoiceDraft } from "@/lib/business-invoices-api";
 import { customerErrors } from "./customer-validation";
 import { todayIso } from "../business-format";
 
 export type InvoiceCurrency = "DOP" | "USD" | "EUR";
 export type InvoiceCustomer = { id: string; name: string; email: string; address: string; taxId: string };
-export type InvoiceItem = { id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"] };
+export type InvoiceItem = { unitMeasure?: 19 | 43 | null; id: string; description: string; quantity: string; price: string; tax: string; discount?: string; classification?: InvoiceDraft["items"][number]["classification"]; taxTreatment?: InvoiceDraft["items"][number]["tax_treatment"] };
 export type InvoiceEmailDraft = { to: string; cc: string; message: string };
 export type InvoicePayment = { id: string; amount: number; currency: InvoiceCurrency; date: string; method: "transfer" | "cash" | "other"; reference: string };
 export type InvoiceCorrectionKind = "full_cancellation" | "partial_credit" | "debit_adjustment";
@@ -14,6 +15,7 @@ export type InvoiceCorrection = {
 };
 export type InvoiceFiscalStatus = "not_submitted" | "processing" | "accepted" | "accepted_observations" | "rejected" | "failed" | "uncertain";
 export type InvoicePreview = {
+  samplePaper?: InvoiceRepresentation;
   fiscalInput?: Pick<InvoiceDraft, "payment_type" | "income_type" | "tax_inclusion">;
   documentType: "E31" | "E32";
   fiscal: { status: InvoiceFiscalStatus; documentNumber?: string };
@@ -150,7 +152,8 @@ export function invoiceReducer(invoices: InvoicePreview[], action: InvoiceComman
     if (action.invoice.issuance !== "draft") return invoices;
     const previous = invoices.find(invoice => invoice.id === action.invoice.id);
     if (previous && previous.issuance !== "draft") return invoices;
-    return previous ? invoices.map(invoice => invoice.id === action.invoice.id ? action.invoice : invoice) : [...invoices, action.invoice];
+    const saved = action.invoice.samplePaper ? { ...action.invoice, samplePaper: undefined } : action.invoice;
+    return previous ? invoices.map(invoice => invoice.id === saved.id ? saved : invoice) : [...invoices, saved];
   }
   return invoices.map(invoice => {
     if (invoice.id !== action.id) return invoice;

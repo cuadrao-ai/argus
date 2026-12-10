@@ -14,6 +14,7 @@ import { ToolbarPicker } from "../transacciones/RecordsToolbar";
 import RecordsDatePreview from "../transacciones/RecordsDatePreview";
 import { pageLinks } from "../transacciones/records-pagination";
 import { InvoiceDate, InvoiceMoney, useInvoiceWords } from "./InvoiceDocument";
+import { seedInvoicePaper } from "./invoice-paper-sample";
 import InvoiceEditor from "./InvoiceEditor";
 import InvoiceDossier from "./InvoiceDossier";
 import { CURRENCIES, invoiceSettlement, invoicePreviewSeed, invoiceReducer, invoiceState, matchesInvoice, newInvoice, validDraft, type InvoiceCurrency, type InvoiceFilter, type InvoicePreview } from "./invoice-preview-model";
@@ -46,7 +47,7 @@ function InvoiceWorkspace({ scope, business, variant }: { scope: string; busines
   const { word, locale, t } = useInvoiceWords();
   const { openPanel } = useBusiness();
   const { isBelowTablet: phone } = useResponsiveLayout();
-  const [invoices, dispatch] = useReducer(invoiceReducer, scope, key => sessionInvoices.get(key)?.invoices ?? invoicePreviewSeed(variant, word("fixture_correction_reason")).map(invoice => ({ ...invoice, items: invoice.items.map(item => ({ ...item, description: word("sample_item") })) })));
+  const [invoices, dispatch] = useReducer(invoiceReducer, scope, key => sessionInvoices.get(key)?.invoices ?? invoicePreviewSeed(variant, word("fixture_correction_reason")).map(invoice => seedInvoicePaper(invoice, business, word("sample_item"))));
   const [customers, dispatchCustomer] = useReducer(customerReducer, scope, key => sessionInvoices.get(key)?.customers ?? seedCustomers(invoices));
   const [schedules, dispatchSchedule] = useReducer(scheduleReducer, scope, key => sessionInvoices.get(key)?.schedules ?? []);
   const [section, setSection] = useState<"invoices" | "customers" | "schedules">("invoices");

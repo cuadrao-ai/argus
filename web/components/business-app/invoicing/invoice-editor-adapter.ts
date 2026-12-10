@@ -10,7 +10,7 @@ export function invoiceForEditor(data: InvoiceDraft, id: string, operation: Save
   return {
     id, reference: operation?.number ?? reference, customer: { id: data.customer_id ?? (Object.values(data.customer_input).some(Boolean) ? "inline-customer" : ""), name: data.customer_input.name, email: data.customer_input.email, taxId: data.customer_input.tax_id, address: data.customer_input.address },
     documentType: data.document_type, currency: data.currency, issuedOn: data.issued_on, dueOn: data.due_on,
-    items: data.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount, classification: item.classification, taxTreatment: item.tax_treatment })), terms: data.terms, notes: data.notes, instructions: data.instructions,
+    items: data.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount, classification: item.classification, unitMeasure: item.unit_measure, taxTreatment: item.tax_treatment })), terms: data.terms, notes: data.notes, instructions: data.instructions,
     emailDraft: { ...data.delivery, cc: data.delivery.cc.join(", ") }, fiscalInput: { payment_type: data.payment_type, income_type: data.income_type, tax_inclusion: data.tax_inclusion },
     fiscal: { status: fiscal, documentNumber: operation?.number }, issuance: fiscal === "accepted" || fiscal === "accepted_observations" ? "issued" : "draft", delivery: "not_sent", payments: [], corrections: [],
   };
@@ -23,7 +23,7 @@ export function draftFromEditor(draft: InvoicePreview, base: InvoiceDraft, custo
     customer_id: customerId,
     customer_input: { name: draft.customer.name, email: draft.customer.email, tax_id: draft.customer.taxId, address: draft.customer.address, phone: contact?.phone ?? "", notes: contact?.notes ?? "" },
     document_type: draft.documentType, currency: draft.currency, issued_on: draft.issuedOn, due_on: draft.dueOn,
-    items: draft.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount ?? "", classification: item.classification ?? null, tax_treatment: item.taxTreatment ?? null })),
+    items: draft.items.map(item => ({ id: item.id, description: item.description, quantity: item.quantity, price: item.price, tax: item.tax, discount: item.discount ?? "", classification: item.classification ?? null, ...(item.unitMeasure !== undefined && {unit_measure: item.unitMeasure}), tax_treatment: item.taxTreatment ?? null })),
     terms: draft.terms, notes: draft.notes, instructions: draft.instructions,
     delivery: draft.emailDraft ? { to: draft.emailDraft.to, cc: draft.emailDraft.cc.trim() ? draft.emailDraft.cc.split(/[,;]/).map(value => value.trim()) : [], message: draft.emailDraft.message } : base.delivery,
     payment_type: draft.fiscalInput?.payment_type ?? null, income_type: draft.fiscalInput?.income_type ?? null, tax_inclusion: draft.fiscalInput?.tax_inclusion ?? null,

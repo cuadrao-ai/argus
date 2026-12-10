@@ -1,0 +1,11 @@
+.sectionTabs,.actions,.feedback { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.sectionTabs button[aria-pressed="true"] { background:color-mix(in srgb,var(--fg) 8%,transparent); }
+.setupFields,.card,.rangeList li { display:grid; gap:12px; }
+.setupFields { padding-block:8px; }
+.card,.rangeList li { border:1px solid color-mix(in srgb,var(--fg) 14%,transparent); padding:16px; }
+.card button,.setupFields button { justify-self:start; }
+.rangeList { display:grid; gap:8px; list-style:none; margin:0; padding:0; }
+.rangeList:empty { display:none; }
+.card span,.rangeList span,.rangeList small { color:var(--muted); overflow-wrap:anywhere; }
+.actionArea { display:grid; gap:14px; }
+.actionArea input { min-width:0; }

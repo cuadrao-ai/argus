@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { representationSchema } from "./invoice-representation";
 import { browserAuthGeneration, requireBrowserAuthGeneration } from "./browser-auth-generation";
 import { authenticatedRequestHeaders } from "./chat-auth-ownership";
 import { argusApiRequestHeaders, businessFetch, serverRequestId } from "./argus-api-transport";
@@ -13,7 +14,7 @@ export const customerInputLimits = {
   taxId: customerInputSchema.shape.tax_id.maxLength ?? undefined,
   address: customerInputSchema.shape.address.maxLength ?? undefined,
 } as const;
-const itemSchema = z.strictObject({ id: text(80).min(1), description: text(160), quantity: text(32), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
+const itemSchema = z.strictObject({ unit_measure: z.union([z.literal(19), z.literal(43)]).nullable().optional(), id: text(80).min(1), description: text(160), quantity: text(32), price: text(32), tax: text(32), discount: text(32), classification: z.enum(["goods", "services"]).nullable(), tax_treatment: z.enum(["taxable", "exempt"]).nullable() });
 export const invoiceDraftSchema = z.strictObject({
   customer_id: uuid.nullable(), customer_input: customerInputSchema,
   document_type: z.enum(["E31", "E32"]), currency: z.enum(["DOP", "USD", "EUR"]), issued_on: text(10), due_on: text(10),
@@ -28,7 +29,11 @@ export const operationSchema = z.object({
 });
 export const customerSchema = z.object({ id: uuid, business_id: uuid, version: z.number().int().positive(), data: customerInputSchema, archived: z.boolean(), created_at: z.string(), updated_at: z.string() });
 const amount = z.string().regex(/^\d+\.\d{2}$/);
-export const invoiceSchema = z.object({ id: uuid, business_id: uuid, version: z.number().int().positive(), revision_id: uuid, data: invoiceDraftSchema, field_errors: z.record(z.string(), z.string()), amounts: z.object({ subtotal: amount, discount: amount, tax: amount, total: amount }).nullable(), operation: operationSchema.nullable(), payment_state: z.literal("unknown"), paid_amount: z.null(), outstanding_amount: z.null(), delivery_state: z.literal("not_sent"), created_at: z.string(), updated_at: z.string() });
+const issuanceSchema = z.object({
+  state:z.enum(["sending","waiting","unknown","accepted","accepted_conditional","rejected"]), number:z.string(), diagnostic:z.string().nullable(),
+  representation:representationSchema, artifacts_ready:z.boolean()
+});
+export const invoiceSchema = z.object({issuance:issuanceSchema.nullish(), id: uuid, business_id: uuid, version: z.number().int().positive(), revision_id: uuid, data: invoiceDraftSchema, field_errors: z.record(z.string(), z.string()), amounts: z.object({ subtotal: amount, discount: amount, tax: amount, total: amount }).nullable(), operation: operationSchema.nullable(), payment_state: z.literal("unknown"), paid_amount: z.null(), outstanding_amount: z.null(), delivery_state: z.literal("not_sent"), created_at: z.string(), updated_at: z.string() });
 function invoiceIdentity(value: SavedInvoice): SavedInvoice {
   if (value.operation && (value.operation.business_id !== value.business_id || value.operation.invoice_id !== value.id || value.operation.invoice_revision_id !== value.revision_id)) throw new InvoiceScopeChanged();
   return value;
@@ -64,7 +69,9 @@ async function request<T>(scope: InvoiceScope, path: string, options: RequestIni
     const auth = await authenticatedRequestHeaders(scope.userId);
     check();
     const signals = [abort.signal, AbortSignal.timeout(30_000), ...(options.signal ? [options.signal] : [])];
-    const response = await businessFetch(path, { ...options, cache: "no-store", credentials: "omit", signal: AbortSignal.any(signals), headers: argusApiRequestHeaders(options.headers, auth, scope.grantId) });
+    const headers = argusApiRequestHeaders(options.headers, auth, scope.grantId);
+    if (options.body instanceof FormData) headers.delete("Content-Type");
+    const response = await businessFetch(path, { ...options, cache: "no-store", credentials: "omit", signal: AbortSignal.any(signals), headers });
     check();
     if (!response.ok) {
       const body = z.record(z.string(), z.unknown()).catch({}).parse(await response.json().catch(() => ({})));
@@ -81,10 +88,6 @@ async function request<T>(scope: InvoiceScope, path: string, options: RequestIni
 function scoped<T extends { business_id: string; id: string }>(scope: InvoiceScope, value: T, expectedId?: string | null): T {
   if (value.business_id !== scope.businessId || expectedId && value.id !== expectedId) throw new InvoiceScopeChanged();
   return value;
-}
-function operationIdentity(invoice: SavedInvoice, operation: FiscalOperation): FiscalOperation {
-  if (!invoice.operation || operation.id !== invoice.operation.id || operation.payload_digest !== invoice.operation.payload_digest || operation.business_id !== invoice.business_id || operation.invoice_id !== invoice.id || operation.invoice_revision_id !== invoice.revision_id) throw new InvoiceScopeChanged();
-  return operation;
 }
 const idPath = (id: string) => encodeURIComponent(uuid.parse(id));
 async function json<T>(scope: InvoiceScope, path: string, schema: z.ZodType<T>, options: RequestInit = {}): Promise<T> { return request(scope, path, options, async response => schema.parse(await response.json())); }
@@ -105,26 +108,41 @@ export async function getCustomer(scope: InvoiceScope, id: string, signal?: Abor
 export async function saveCustomer(scope: InvoiceScope, id: string | null, key: string, body: CustomerWrite, signal?: AbortSignal): Promise<SavedCustomer> {
   return scoped(scope, await json(scope, `/business/customers${id ? `/${idPath(id)}` : ""}`, customerSchema, { method: id ? "PUT" : "POST", headers: { "Idempotency-Key": z.string().min(1).max(200).parse(key) }, body: JSON.stringify(customerWriteSchema.parse(body)), signal }), id);
 }
-export async function prepareInvoice(scope: InvoiceScope, id: string, version: number, signal?: AbortSignal): Promise<SavedInvoice> { return invoiceIdentity(scoped(scope, await json(scope, `/business/invoices/${idPath(id)}/prepare`, invoiceSchema, { method: "POST", body: JSON.stringify({ expected_version: z.number().int().positive().parse(version) }), signal }), id)); }
-export async function getInvoiceOperation(scope: InvoiceScope, invoice: SavedInvoice, signal?: AbortSignal): Promise<FiscalOperation> {
-  if (!invoice.operation) throw new Error("Invoice has no operation");
-  const operation = scoped(scope, await json(scope, `/business/fiscal-operations/${idPath(invoice.operation.id)}`, operationSchema, { signal }));
-  return operationIdentity(invoice, operation);
-}
-export async function downloadInvoiceArtifact(scope: InvoiceScope, invoice: SavedInvoice, kind: "xml" | "pdf", signal?: AbortSignal): Promise<Blob> {
-  invoiceIdentity(scoped(scope, invoice));
-  if (!invoice.operation || invoice.operation.state[kind] !== "available") throw new Error("Invoice artifact unavailable");
-  return request(scope, `/business/fiscal-operations/${idPath(invoice.operation.id)}/artifacts/${kind}`, { signal }, async response => {
-    if (response.headers.get("Content-Type")?.split(";")[0] !== (kind === "pdf" ? "application/pdf" : "application/xml")) throw new Error("Invalid invoice artifact");
+const defaultsSchema = z.object({ income_type: z.union([z.literal(1),z.literal(2),z.literal(3),z.literal(4),z.literal(5),z.literal(6)]), payment_type: z.enum(["cash","credit"]) });
+const rangeInputSchema = z.object({ kind: z.enum(["E31","E32"]), authorization_number: z.string(), first_number: z.string(), last_number: z.string(), expires_on: z.string().nullable() });
+const setupSchema = z.object({
+  profile: z.object({ rnc: z.string().nullish(), legal_name: z.string().nullish(), trade_name: z.string().nullish(), branch: z.string().nullish(), address: z.string().nullish(), province_code: z.string().nullish(), municipality_code: z.string().nullish(), logo_url: z.string().nullish() }),
+  email_configured: z.boolean(), defaults: defaultsSchema, certificate: z.object({expires_on:z.string()}).nullable(),
+  permissions: z.object({configure:z.boolean(), issue:z.boolean()}), dispatch_available: z.boolean(),
+  ranges: rangeInputSchema.extend({id:uuid,next_number:z.string().nullable(),remaining:z.number().int().nonnegative()}).array(),
+});
+export type InvoicingSetup = z.infer<typeof setupSchema>;
+export type NumberRangeInput = z.infer<typeof rangeInputSchema>;
+export type SetupInput = z.infer<typeof defaultsSchema> & {branch:string};
+export const getInvoicingSetup = (scope: InvoiceScope, signal?: AbortSignal) => json(scope, "/business/invoices/setup", setupSchema, {signal});
+export const saveInvoicingSetup = (scope: InvoiceScope, input: SetupInput, signal?: AbortSignal) =>
+  request(scope, "/business/invoices/setup", {method:"PUT", body:JSON.stringify(input), signal}, async () => undefined);
+export const addNumberRange = (scope: InvoiceScope, input: NumberRangeInput, signal?: AbortSignal) =>
+  request(scope, "/business/invoices/ranges", {method:"POST", body:JSON.stringify(input), signal}, async () => undefined);
+export const installInvoiceCertificate = (scope: InvoiceScope, file: File, password: string, signal?: AbortSignal) => {
+  const body = new FormData();
+  body.append("file", file); body.append("password", password);
+  return request(scope, "/business/invoices/certificate", {method:"PUT", body, signal}, async () => undefined);
+};
+export const issueReviewedInvoice = async (scope: InvoiceScope, id: string, version: number, digest: string, signal?: AbortSignal) =>
+  invoiceIdentity(scoped(scope, await json(scope, `/business/invoices/${idPath(id)}/issue`, invoiceSchema, {method:"POST", body:JSON.stringify({expected_version:version,digest}), signal}), id));
+export const reconcileInvoice = async (scope: InvoiceScope, id: string, signal?: AbortSignal) =>
+  invoiceIdentity(scoped(scope, await json(scope, `/business/invoices/${idPath(id)}/reconcile`, invoiceSchema, {method:"POST", signal}), id));
+export const deliverInvoice = (scope: InvoiceScope, id: string, email: string, signal?: AbortSignal) =>
+  request(scope, `/business/invoices/${idPath(id)}/deliver`, {method:"POST", body:JSON.stringify({email}), signal}, async () => undefined);
+export const fetchArchivedInvoice = (scope: InvoiceScope, id: string, kind: "pdf" | "xml", signal?: AbortSignal) =>
+  request(scope, `/business/invoices/${idPath(id)}/artifacts/${kind}`, {signal}, async response => {
+    const mime = response.headers.get("Content-Type")?.split(";")[0].trim();
+    if (mime !== (kind === "pdf" ? "application/pdf" : "application/xml") && !(kind === "xml" && mime === "text/xml")) throw new Error("Invalid invoice artifact");
     return response.blob();
   });
-}
 
-export async function submitInvoice(scope: InvoiceScope, id: string, operationId: string, payloadDigest: string, signal?: AbortSignal): Promise<SavedInvoice> {
-  const invoice = await getInvoice(scope, id, signal);
-  if (invoice.operation?.id !== operationId || invoice.operation.payload_digest !== payloadDigest) throw new InvoiceScopeChanged();
-  const current = await getInvoiceOperation(scope, invoice, signal);
-  if (current.state.submission !== "prepared") return { ...invoice, operation: current };
-  const operation = scoped(scope, await json(scope, `/business/fiscal-operations/${idPath(operationId)}/submit`, operationSchema, { method: "POST", body: JSON.stringify({ payload_digest: z.string().regex(/^[a-f0-9]{64}$/).parse(payloadDigest) }), signal }));
-  return invoiceIdentity({ ...invoice, operation: operationIdentity(invoice, operation) });
-}
+const reviewSchema = z.object({digest:z.string().regex(/^[a-f0-9]{64}$/),representation:representationSchema});
+export type SavedInvoiceReview = z.infer<typeof reviewSchema>;
+export const reviewSavedInvoice = (scope: InvoiceScope, id: string, version:number, signal?:AbortSignal) =>
+  json(scope, `/business/invoices/${idPath(id)}/review`, reviewSchema, {method:"POST",body:JSON.stringify({expected_version:version}),signal});
