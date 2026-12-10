@@ -1320,6 +1320,57 @@ poetry run python scripts/ops/apply_approved_migrations.py \
   --allow-host 127.0.0.1 --allow-database rehearsal            # plan only
 ```
 
+#### Run the approved migration tool on Render
+
+1. Start on **staging**, with `cuadrao-api-staging` as the base service. Verify
+   the service has a successful build that contains the operator job entry
+   point. Copy that build's full commit SHA. A job uses the most recent
+   successful build and its environment snapshot, not an arbitrary commit
+   selected in the command. For the first install, deploy the reviewed API
+   build explicitly: an operator-tool-only diff does not select the API
+   in the normal staging deploy workflow.
+2. On the base service, enter `CUADRAO_MIGRATION_DATABASE_URL` (the matching
+   project's session pooler URL on port 5432) and
+   `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM` (that project's database CA certificate
+   in PEM format). The job checks the project against the service's existing
+   `SUPABASE_URL`. Never put the URL or certificate in the job command.
+3. Commit the approval and approved versions files under
+   `docs/release-manifests/` on top of the exact candidate. Merge the approval
+   into `codex/private-alpha-next` before the run. The build runs the tool;
+   the job reads the approval and migration SQL from the named Git commits.
+   It does not run code from the candidate or require deploying it first.
+4. In an authenticated Render CLI, start the job with the base service ID
+   copied from its dashboard. Replace the placeholders in the command below.
+   Use the approved host and database and any options covered by the record.
+
+   ```bash
+   render jobs create <staging-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <build-sha> apply-approved-migrations --approval-sha <approval-commit-sha> --candidate-sha <candidate-sha> --hosted-approval docs/release-manifests/<approval>.json --approved-file docs/release-manifests/<versions>.json --allow-host <approved-host> --allow-database <approved-database> --check-only'
+   ```
+
+5. Open that service's **One-Off Jobs** page and select the returned job ID.
+   Check the logged build and approval SHAs, a successful exit, every planned
+   version, and the final `dry run: ...; nothing applied` line. This run checks
+   the target and TLS, takes the run lock, and reads the ledger. It does not
+   execute migration SQL or record a ledger row. Stop if a check fails or the
+   plan differs.
+6. After the staging check-only succeeds, use the same command with
+   `--execute --hosted-confirm <approval-id>` in place of `--check-only`.
+   Verify a successful exit, all expected `committed` lines and the final
+   `applied ... step(s)` line. If it stops or the outcome is uncertain, check
+   the ledger before retrying. Only after both staging runs work, use the
+   same procedure on `cuadrao-api` with its own approval and credentials.
+
+**Suspended base service:** Starting a new job while its base service is
+already suspended is **not verified**. The [One-Off Jobs
+documentation](https://render.com/docs/one-off-jobs#terminating-a-job)
+confirms only that an already-running job continues after suspension.
+Plan the first staging check on an active service, after a separately approved
+resume if needed.
+
+**Laptop fallback:** Keep the existing command and checks above until both the
+staging check-only and real apply have succeeded on Render. Then remove the
+laptop path in a separate PR.
+
 ## Runtime Tuning Flags
 
 These are optional runtime knobs (not secrets). Defaults are safe for

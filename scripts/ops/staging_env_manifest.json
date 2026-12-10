@@ -402,6 +402,26 @@
           }
         },
         {
+          "name": "CUADRAO_MIGRATION_DATABASE_URL",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production project session pooler connection string (port 5432) for the approved migration job",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production project database CA certificate in PEM format for the approved migration job",
+            "optional": true
+          }
+        },
+        {
           "name": "DATABASE_URL",
           "kind": "secret",
           "keep_current": true,
