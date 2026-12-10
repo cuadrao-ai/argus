@@ -207,7 +207,6 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
   const rowNodes = useRef(new Map<string, HTMLElement>());
   const focused = useRef<string | null>(null);
   const screen = useRef<HTMLElement>(null);
-  const previousRevision = useRef(revision);
   const filter: RecordsFilter = { query: state.request.filters.q, kind: state.request.filters.record_families[0] === "sale" ? "venta" : "gasto" };
   const filters = reportFiltersForUi(state.request.filters);
   const selectedPeriod = periodForUi(state.request.filters.period, periodAnswer);
@@ -226,26 +225,22 @@ export function ConnectedBusinessReports({ scope, transport, initial, defaultCur
     && [answer, scopeData?.answer].some((report) => report?.items.some((row) => row.draft_id === deletedDraftId && row.row_id === state.anchor));
   useEffect(() => {
     if (clearedByDelete) controller.rememberAnchor(null);
-    if (previousRevision.current !== revision) { previousRevision.current = revision; void controller.refresh(); }
-  }, [revision, controller, clearedByDelete]);
-  // The Business's one change check says when something changed; the table reads itself again without leaving the screen.
+  }, [controller, clearedByDelete]);
+  // Local revisions and the existing change check use the same background read.
   const arrivals = useListArrivals(screen, "data-record-key");
   const { hold, arrived } = arrivals;
-  // The table owes a read until one that began after the latest change lands. A read that did not land is asked again on the next answered check.
-  const listChanges = records.listChanges ?? 0;
-  const { begin, owed } = useListFollow(records);
-  const asked = useRef<number | null>(null);
-  useEffect(() => { const stop = controller.subscribe(() => { if (asked.current !== null) hold(); }); return () => { stop(); }; }, [controller, hold]);
+  const { begin, owed } = useListFollow(records, revision);
+  const reading = useRef(false);
+  useEffect(() => { const stop = controller.subscribe(() => { if (reading.current) hold(); }); return () => { stop(); }; }, [controller, hold]);
   useEffect(() => {
-    if (!owed() || asked.current === listChanges) return;
-    asked.current = listChanges;
-    const shown = begin();
+    if (reading.current || !owed() || controller.getSnapshot().load.kind !== "ready") return;
+    reading.current = true;
+    const read = begin();
     void controller.refreshQuietly().then((landed) => {
-      if (!landed) return;
-      shown.lands();
-      arrived(landed);
-    }).finally(() => { if (asked.current === listChanges) asked.current = null; });
-  }, [listChanges, records.listVersion, records.listChecks, controller, arrived, begin, owed]);
+      if (landed === null) read.waitForNextCheck();
+      else if (read.lands()) arrived(landed);
+    }).finally(() => { reading.current = false; });
+  }, [revision, records.listChanges, records.listVersion, records.listChecks, controller, arrived, begin, owed]);
   // A first-version answer from a server that has the current format is asked again in it, so it is not the answer yet.
   const upgrading = state.load.kind === "ready" && state.request.schema_version === 1 && Boolean(state.load.answer.overview && state.load.answer.effective_sort);
   useEffect(() => {

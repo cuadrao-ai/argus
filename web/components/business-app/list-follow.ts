@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-/** How far the Business's lists have moved: the changes the workspace counted, and the version it holds. */
-type ListMark = { changes: number; version: string | null };
+type ListMark = { changes: number; version: string | null; revision: number };
 
 /**
  * How a screen that reads its own rows (Todos, Registros, the open record) follows the workspace's lists. A read
@@ -12,11 +11,12 @@ type ListMark = { changes: number; version: string | null };
  * Reads land in the order they began: once one lands, the answer or failure of a read that began before it is older
  * than the rows on screen and is dropped.
  */
-export function useListFollow(lists: { listChanges?: number; listVersion?: string | null }) {
-  const now: ListMark = { changes: lists.listChanges ?? 0, version: lists.listVersion ?? null };
+export function useListFollow(lists: { listChanges?: number; listVersion?: string | null; listChecks?: number }, revision = 0) {
+  const now = { changes: lists.listChanges ?? 0, version: lists.listVersion ?? null, checks: lists.listChecks ?? 0, revision };
   const latest = useRef(now);
   // The screen's first read begins as it mounts.
-  const shown = useRef<ListMark>({ changes: now.changes, version: null });
+  const shown = useRef<ListMark>({ changes: now.changes, version: null, revision });
+  const failedAtCheck = useRef<number | null>(null);
   useEffect(() => { latest.current = now; });
   const begun = useRef(0);
   const landed = useRef(0);
@@ -25,22 +25,23 @@ export function useListFollow(lists: { listChanges?: number; listVersion?: strin
    * and notes that they did. `stale` says whether a read that began later landed first, for a read that failed.
    */
   const begin = useCallback(() => {
-    const { changes } = latest.current;
+    const { changes, revision } = latest.current;
     const order = (begun.current += 1);
     const stale = () => order < landed.current;
     const lands = (version: string | null = null) => {
       if (stale()) return false;
       landed.current = order;
-      shown.current = { changes, version };
+      shown.current = { changes, version, revision };
       return true;
     };
-    return { lands, stale };
+    return { lands, stale, waitForNextCheck: () => { if (!stale()) failedAtCheck.current = latest.current.checks; } };
   }, []);
-  /** Whether the rows on screen may miss a change the workspace counted. */
+  /** A failed read still owes its change, but only a new check can wake it. */
   const owed = useCallback(() => {
     const rows = shown.current;
     const held = latest.current;
-    return rows.changes !== held.changes && (rows.version === null || rows.version !== held.version);
+    return held.checks !== failedAtCheck.current && (rows.revision !== held.revision
+      || rows.changes !== held.changes && (rows.version === null || rows.version !== held.version));
   }, []);
   return { begin, owed };
 }
