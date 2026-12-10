@@ -16,7 +16,9 @@ class Settings(BaseSettings):
 class LocalProviderSettings(BaseSettings):
     """Only the local sandbox can be wired on this branch."""
 
-    model_config = SettingsConfigDict(extra="ignore", env_prefix="CUADRAO_")
+    model_config = SettingsConfigDict(
+        extra="ignore", env_prefix="CUADRAO_", env_ignore_empty=True
+    )
     fiscal_provider_origin: str = ""
     fiscal_provider_token: SecretStr = SecretStr("")
     fiscal_provider_artifact_host: str = ""

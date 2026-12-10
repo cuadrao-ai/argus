@@ -13,6 +13,7 @@ from argus.domain.business.contracts.invoice_issuance import (
     InvoiceCertificate,
     InvoiceDefaults,
     InvoiceIssuer,
+    InvoiceLedgerAction,
     InvoiceSetupPermissions,
     InvoiceSetupWrite,
 )
@@ -157,7 +158,7 @@ def activity(
     db: Cursor,
     space_id: UUID,
     actor: dict[str, Any],
-    action: str,
+    action: InvoiceLedgerAction,
     subject: UUID,
 ) -> None:
     command = {"action": action}

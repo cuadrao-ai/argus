@@ -17,6 +17,7 @@ from argus.domain.business.contracts.authority import (
     require_shown,
 )
 from argus.domain.business.contracts.facts import Contract
+from argus.domain.business.contracts.invoice_issuance import InvoiceLedgerAction
 from argus.domain.business.roles import BusinessRole
 from argus.domain.profile_images.appearance import AvatarTheme
 
@@ -43,11 +44,7 @@ ActivityAction = Literal[
     "receipt_upload",
     "receipt_review",
     "receipt_confirm",
-    "invoice_setup_saved",
-    "invoice_certificate_saved",
-    "invoice_range_added",
-    "invoice_sent",
-    "invoice_accepted",
+    InvoiceLedgerAction,
     "set_business_rnc",
     "set_business_legal_name",
     "business_propose_activity",

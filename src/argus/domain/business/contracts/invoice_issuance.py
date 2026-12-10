@@ -10,6 +10,13 @@ from argus.domain.business.invoicing.issuance_policy import SendState
 
 InvoiceKind = Literal["E31", "E32"]
 PaymentKind = Literal["cash", "credit"]
+InvoiceLedgerAction = Literal[
+    "invoice_setup_saved",
+    "invoice_certificate_saved",
+    "invoice_range_added",
+    "invoice_sent",
+    "invoice_accepted",
+]
 
 
 class InvoiceIssuer(Strict):
