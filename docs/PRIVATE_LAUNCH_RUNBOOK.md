@@ -71,10 +71,8 @@ vendor claims from research need current evidence before a release relies on the
 ## Launch URLs
 
 - App: `https://arguschat.ai`
-- API: `https://api.arguschat.ai`, moved 2026-08-13 and live. It must stay on a
-  subdomain of the app's registrable domain: the guest handoff cookie is
-  `SameSite=Lax`, so on `onrender.com` it was third-party and every iOS browser
-  dropped it, which broke guest conversion for every user until the move.
+- API: `https://api.arguschat.ai`. Keep it on a subdomain of the app's
+  registrable domain.
   `test_api_and_app_share_a_registrable_domain` pins the two hosts together.
   Changing the host requires a `cuadrao-app` rebuild, because
   `NEXT_PUBLIC_CUADRAO_API_URL` is baked into the web bundle at build time.
@@ -337,7 +335,7 @@ The web app no longer has receipt sharing (#2369). It also no longer reads `NEXT
 
 #### Keys the integration profile adds
 
-Confirm these settings before the service deploys. Code defaults for the three ceilings match these numbers (`src/argus/domain/usage_limits.py`). Only the guest and registered turn ceilings remain profile-managed. The research ceiling and trusted header require separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
+Confirm these settings before the service deploys. The research ceiling and trusted header require separate operator readback. The trusted-header default in code is `CF-Connecting-IP` when the name is absent. The business app is `cuadrao-app` ([item 5](#render-services-and-promotion-day-items)). Do not copy the business-web contract onto dashboard `cuadrao-marketing`.
 
 On `cuadrao-api`, before the API deploy, confirm these
 operator requirements. Active controls removed from the profile require a
@@ -346,7 +344,6 @@ separate readback. They are not app-managed hosted declarations.
 | Name | Required operator readback |
 | --- | --- |
 | `ARGUS_TRUSTED_CLIENT_IP_HEADER` | `CF-Connecting-IP` |
-| `CUADRAO_GUEST_SESSION_DAILY_TURN_CEILING` | `100` |
 | `CUADRAO_REGISTERED_DAILY_TURN_CEILING` | `200` |
 | `ARGUS_REGISTERED_DAILY_RESEARCH_CEILING` | `15` |
 | `CUADRAO_ACCOUNT_DELETION_ENABLED` | `false` |
@@ -465,7 +462,7 @@ The `cuadrao-api` commit matches `ARGUS_RELEASE_SHA`. Read the `cuadrao-document
 1. Health. `GET https://api.arguschat.ai/health` returns HTTP 200. The app origin `https://arguschat.ai` loads. After the subdomain proof, `GET https://argus-ohr5.onrender.com/health` returns HTTP 404.
 2. Smoke. Walk [Smoke Test](#smoke-test) on the deployed SHA with an allowlisted account. Then run both canary surfaces in [Before Tester Sessions](#before-tester-sessions): release coherence and the authenticated browser journey. Both must pass on that SHA.
 3. Forged `CF-Connecting-IP`, issue #694, still open. The test is unchanged. Requests to `api.arguschat.ai` with forged `CF-Connecting-IP`, `True-Client-IP`, and `X-Forwarded-For` values must resolve to the tester's real egress IP (IPv6 to the /64), not to the forged value. Issue #694's ops-gated `GET /internal/client-ip` is not in this tree, and the issue says to build it only for the promotion window and remove it afterward. Do not send the forged-header probe until that endpoint exists. Building it is [open question 6](#open-questions-for-the-founder). A Cloudflare Worker in front of `cuadrao-api` remains forbidden, because Worker subrequests rewrite `CF-Connecting-IP` to one Cloudflare IPv6.
-4. Log watch on `cuadrao-api` through the smoke and both canaries. Stop on a burst of claim failures. The lines are `Guest compute claim failed; returning claim unavailable`, `Registered compute claim failed; returning claim unavailable`, and `Research allowance claim failed; treating capacity as exhausted`. A claim failure is HTTP 503 with `Argus could not start this turn. Please try again.` An ordinary ceiling is HTTP 429 with `Too many conversation turns today.` The canary should not trip the ceiling. One deliberate 429 is recorded; a 429 during the canary stops the promotion.
+4. Log watch on `cuadrao-api` through the smoke and both canaries. Stop on a burst of claim failures. The lines are `Registered compute claim failed; returning claim unavailable` and `Research allowance claim failed; treating capacity as exhausted`. A claim failure is HTTP 503 with `Argus could not start this turn. Please try again.` An ordinary ceiling is HTTP 429 with `Too many conversation turns today.` The canary should not trip the ceiling. One deliberate 429 is recorded; a 429 during the canary stops the promotion.
 5. Vision model. After `CUADRAO_VISION_MODEL` is set and the audit is green, read back that the name is present on dashboard `cuadrao-api` and record the model id in the manifest the same way the other model ids are recorded. A live extraction proof needs Lucas to turn extraction on. `CUADRAO_DOCUMENT_EXTRACTION_ENABLED` defaults off, is not in the release profile, and `ARGUS_INGESTION_ENABLED` is `false`. Until both the allow-list and an approved extraction call exist, the readback is the name and the model id only. That limit is [open question 2](#open-questions-for-the-founder) and [open question 3](#open-questions-for-the-founder).
 
 ### 7. Rollback, in order
@@ -473,8 +470,7 @@ The `cuadrao-api` commit matches `ARGUS_RELEASE_SHA`. Read the `cuadrao-document
 1. Stop tester exposure. Leave the Send Email Hook off.
 2. Emergency-only env flips, used for the incident they match and then recorded:
    - Workflow dispatch and execution controls require a separately approved operator change and readback. The retired `api-safe-off` command cannot perform emergency rollback.
-   - Guest access: set `NEXT_PUBLIC_GUEST_ACCESS_ENABLED=false`, then `CUADRAO_GUEST_ACCESS_ENABLED=false`. Leave `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false`.
-   Sharing flags, the three ceilings, `ARGUS_TRUSTED_CLIENT_IP_HEADER`, and `renderSubdomainPolicy` are not emergency flips.
+   Sharing flags, the registered ceilings, `ARGUS_TRUSTED_CLIENT_IP_HEADER`, and `renderSubdomainPolicy` are not emergency flips.
 3. Revert code, keep migrations. Roll dashboard `cuadrao-api` and `cuadrao-documents-worker` back to the same previous successful deploy. Leave `cuadrao-marketing` on its current marketing deploy. Do not roll `cuadrao-app` back unless this promotion deployed it. A Render rollback restores that deploy's env values as well, so read the env back afterward and re-apply any secret that was rotated since that artifact. Do not reverse, edit, or delete applied SQL. Old code has to tolerate the expanded schema, or Lucas approves a forward fix. The [waitlist rollback floor](#waitlist-rollback-floor) still forbids a code rollback below `061ba50e` while active `requested` rows can exist, until that section's maintenance proof is done.
 4. If the hook was enabled despite section 4, disable production Supabase's Send Email Hook first, then set the web flag false. Restoring the previous Auth SMTP sender is part of that readback.
 5. Code rollback does not change `renderSubdomainPolicy`. Production still has the `cuadrao-api` onrender subdomain enabled. Restoring or disabling `https://argus-ohr5.onrender.com` is a separate founder decision on promotion day.
@@ -505,7 +501,7 @@ renderSubdomainPolicy on cuadrao-api: still enabled / disabled readback / 404 re
 Staging auth From (item 6, A or B, outside this PR):
 Dashboard checks (Auth site URL, redirects, captcha, hook, SMTP; Render env names):
 ARGUS_TRUSTED_CLIENT_IP_HEADER on cuadrao-api and cuadrao-app:
-Ceilings (guest turn / registered turn / registered research):
+Ceilings (registered turn / registered research):
 CUADRAO_VISION_MODEL set on cuadrao-api: yes / blocked, model id:
 MARKETING_POSTAL_ADDRESS: set and matched approved string / not set
 Auth hook: off
@@ -1082,7 +1078,10 @@ Keep true secrets manual in Render:
 - `CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD`
 - `POSTHOG_PROJECT_TOKEN`
 - `PERPLEXITY_API_KEY`
-- `CUADRAO_VISITOR_KEY_SECRET`
+
+The registered production model key must be capped at `$10/week`. Verify the
+cap in the provider console and disable or bound automatic credit top-up before
+promotion. Do not record the key value.
 
 Keep `NEXT_PUBLIC_POSTHOG_KEY` present but empty. Product analytics capture is
 server-side only through the sanitized observability envelope.
@@ -1110,6 +1109,42 @@ That pass runs guest workspace retention first, then the account deletion
 sweep (`scripts/ops/resume_account_deletions.py`). Every job runs even
 when an earlier one fails, so one failure never hides another. The retention
 windows in `DATA_MODEL.md` hold only as often as an operator runs this command.
+
+### Retained guest data
+
+The guest expiry job handles only retained data. An operator must run
+maintenance at least daily for the windows in `DATA_MODEL.md` to hold.
+
+To inspect what the next pass would select, without deleting:
+
+```bash
+DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
+  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --dry-run --limit 25
+```
+
+Run the deleting form by hand only to drain a backlog faster than the daily pass,
+and only against an environment you intend to delete rows in:
+
+```bash
+DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
+  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --limit 25
+```
+
+Record the selected/deleted/preserved/failed counts and oldest eligible expiry
+in the release manifest. A nonzero `auth_delete_failed` result or a failed
+cleanup transaction must alert and retry; never compensate by deleting product
+rows manually.
+
+The same run is the retention boundary for the visitor-keyed tables, which are
+deliberately not foreign-key bound and so have no owner to cascade from. It
+reports `visitor_usage_purged`, `funnel_milestones_purged`, and `purge_failed`.
+A nonzero `purge_failed` also exits nonzero and must alert: while it persists,
+IP-derived visitor digests are being retained past their stated window. A dry
+run deletes nothing and always reports zero for all three. Product deletion,
+anonymous-identity revalidation, and Auth-row deletion are one database
+transaction. Claimed
+source identities use a fifteen-minute reconciliation grace; incomplete
+bootstrap identities use five minutes.
 
 ### Account deletion runs (Lane 6)
 
@@ -1525,34 +1560,7 @@ in each API process; multiple instances or workers multiply the budgets.
 If the worker or instance count cannot be confirmed, keep the flags off.
 This local checklist does not authorize hosted configuration or migration work.
 
-## Guest Staged Rollout
-
-The operational security checklist for later internet-facing Guest exposure is
-[Guest Public Launch Safety](GUEST_PUBLIC_LAUNCH_SAFETY.md). It is a promotion
-and traffic-exposure gate, not a prerequisite for merging the Guest
-implementation into the internal integration branch.
-
-Product defaults:
-
-```bash
-CUADRAO_GUEST_ACCESS_ENABLED=true
-CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false
-NEXT_PUBLIC_GUEST_ACCESS_ENABLED=true
-CUADRAO_VISITOR_KEY_SECRET=<unique high-entropy environment secret>
-ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING=500
-```
-
-Guest access is part of the normal product shape. The two Guest flags are
-default-on emergency kill switches; explicit `false` activates rollback. The
-frontend flag controls presentation only and the API remains authoritative.
-Production sets `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` to `false`, so it is
-invite only: permanent signup and login admit only an email with an active
-allowlist row, and the team adds those rows. A disabled row still refuses the
-email. A Business invitation admits an email only while
-`CUADRAO_BUSINESS_INVITE_ADMISSION_ENABLED` is true, and production sets that
-switch to true. That third flag is the one that fails closed when unset, so it
-must be set explicitly on every service that reads it; omitting it denies
-registration.
+## Registered Auth CAPTCHA
 
 Staging uses Cloudflare Turnstile test keys: the always-pass site key in
 `NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY` (the Cuadrao name; the Argus name
@@ -1563,86 +1571,7 @@ CAPTCHA secret does not start with `1x0000` or `2x0000`. Those are Cloudflare's
 published test patterns. A search of `web`, `src` and `scripts` found no code that
 rejects them, so this is a manual release check, recorded in the release manifest.
 
-Hosted Supabase prerequisites are external operations and must be recorded in
-the release manifest: anonymous Auth enabled, approved CAPTCHA configuration,
-`NEXT_PUBLIC_CUADRAO_TURNSTILE_SITE_KEY` present in the web build, provider
-anonymous-sign-in limits, Argus origin enforcement and per-IP attempt limits,
-no direct anonymous-role access to product tables, migrations applied through
-`20260727230000_add_visitor_usage_counters.sql`, and a founder-approved
-`ARGUS_DISCOVERY_GLOBAL_DAILY_CEILING`. Generate a unique
-`CUADRAO_VISITOR_KEY_SECRET` for each deployed environment so visitor identifiers
-remain opaque and cannot be correlated across environments. Without the public
-site key, non-loopback production preserves the auth landing rather than
-beginning an unusable Guest bootstrap. Do not mutate hosted Auth configuration
-as part of a code promotion.
-
-Guest cleanup is an operator-run step, and nothing runs this deletion
-automatically. The at-least-daily floor is an operator's responsibility, and the
-retention windows in `DATA_MODEL.md` hold exactly as often as someone runs the
-command below.
-
-To inspect what the next scheduled pass would select, without deleting:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --dry-run --limit 25
-```
-
-Run the deleting form by hand only to drain a backlog faster than the schedule,
-and only against an environment you intend to delete rows in:
-
-```bash
-DATABASE_URL=… SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
-  poetry run python scripts/ops/cleanup_expired_guest_workspaces.py --limit 25
-```
-
-Record the selected/deleted/preserved/failed counts and oldest eligible expiry
-in the release manifest. A nonzero `auth_delete_failed` result or a failed
-cleanup transaction must alert and retry; never compensate by deleting product
-rows manually.
-
-The same run is the retention boundary for the visitor-keyed tables, which are
-deliberately not foreign-key bound and so have no owner to cascade from. It
-reports `visitor_usage_purged`, `funnel_milestones_purged`, and `purge_failed`.
-A nonzero `purge_failed` also exits nonzero and must alert: while it persists,
-IP-derived visitor digests are being retained past their stated window. A dry
-run deletes nothing and always reports zero for all three. Product deletion, anonymous-identity
-revalidation, and Auth-row deletion are one database transaction. Claimed
-source identities use a fifteen-minute reconciliation grace; incomplete
-bootstrap identities use five minutes.
-
-Conversion safety is non-negotiable: new accounts use ordinary signup to create
-a different permanent Auth identity, then claim the complete guest graph
-through the workspace-lifetime, email-hash-bound handoff. Existing accounts use
-the short-lived handoff that login claims before returning a permanent session.
-Guest usage never merges into registered hour/day counters. Cleanup
-re-verifies anonymous source truth and must not delete a permanent account or
-the transferred graph.
-
-Product analytics reach PostHog only through the closed wave 1 event registry
-(`docs/DATA_MODEL.md` section 12.1.1); the earlier guest funnel events and the
-browser `POST /api/v1/analytics/guest-events` relay were removed in SPEC 0
-package 0C-1. PostHog keys, autocapture, session replay, prompts, assistant
-prose, amounts, exact capital/dates, email, Auth material, private
-titles/previews, provider/model names, and raw transcripts stay out.
-
-Rollback order:
-
-1. set `NEXT_PUBLIC_GUEST_ACCESS_ENABLED=false`;
-2. set `CUADRAO_GUEST_ACCESS_ENABLED=false`;
-3. leave `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED=false` untouched, because rolling
-   guest access back does not change who may register;
-4. verify the preserved centered auth landing path;
-5. stop new guest creation while retaining existing rows for safe expiry,
-   conversion, or bounded cleanup.
-
-Step 2 is a drain, not an active-session kill switch: already-verified guests
-remain usable until their fixed policy boundary.
-
-Do not roll back by reversing migrations or deleting anonymous users in bulk.
-Authentication continues to land both guest and registered identities directly
-in ordinary chat. Guest behavior differs through verified identity,
-persistence, allowances, and conversion policy, not through onboarding.
+Keep anonymous sign-in disabled. Hosted Auth configuration changes need separate approval.
 
 ### Paid waitlist rollback controls
 
@@ -1688,7 +1617,7 @@ a forward fix. Before any authorized rollback below that commit:
 
 Never front the API with a Cloudflare Worker in the `arguschat.ai` zone.
 Worker subrequests rewrite `CF-Connecting-IP` to a single Cloudflare IPv6
-and would collapse every guest into one rate-limit bucket.
+and collapses per-address rate-limit buckets.
 
 The API `renderSubdomainPolicy` takes effect only when Blueprint or
 dashboard settings are applied at the next `main` promotion, together with

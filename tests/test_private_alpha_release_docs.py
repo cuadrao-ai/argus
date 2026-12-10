@@ -1079,9 +1079,8 @@ def test_public_alpha_load_and_cost_evidence_is_durable() -> None:
 
 
 def test_registered_provider_spend_cap_is_documented() -> None:
-    safety = " ".join(_source("docs/GUEST_PUBLIC_LAUNCH_SAFETY.md").split())
-    assert "There is no hard provider spending limit." not in safety
-    assert "registered key is not capped at `$10/week`" in safety
+    runbook = " ".join(_source("docs/PRIVATE_LAUNCH_RUNBOOK.md").split())
+    assert "registered production model key must be capped at `$10/week`" in runbook
 
 
 def test_private_launch_runbook_assigns_app_origin_and_smtp_secret_correctly() -> None:

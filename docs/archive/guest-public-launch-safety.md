@@ -1,6 +1,6 @@
 # Guest Public Launch Safety
 
-Status: deferred public-exposure gate
+Status: archived. Guest mode is retired (#2170). This is historical evidence, not a release gate.
 
 Last reviewed: 2026-07-27
 
