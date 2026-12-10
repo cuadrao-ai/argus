@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request
 
 from argus.api.business_invoicing import require_invoicing
 from argus.api.fiscal_operations import fiscal_service, require_fiscal
+from argus.api.invoice_issuance import issue_service
 from argus.api.routers.business_customers import Context, Key, invoice_problem
 from argus.api.routers.business_drafts import _key
 from argus.api.routers.business_fiscal_operations import _actor
@@ -40,7 +41,7 @@ def list_invoices(
             _actor(context),
             context.grant_id,
             query,
-            issuance_available=fiscal is not None,
+            issuance_available=fiscal is not None or issue_service(request) is not None,
         )
     except ActionError as error:
         raise invoice_problem(request, error) from None
@@ -97,6 +98,15 @@ async def prepare_invoice(
     service: Annotated[Service, Depends(require_fiscal)],
 ) -> Invoice:
     from argus.domain.business.invoicing.preparation import prepare
+
+    if issue_service(request) is not None:
+        from fastapi import HTTPException
+
+        from argus.api.documents import NO_STORE
+
+        raise HTTPException(
+            404, detail="business_invoicing_unavailable", headers=NO_STORE
+        )
 
     try:
         return await asyncio.to_thread(

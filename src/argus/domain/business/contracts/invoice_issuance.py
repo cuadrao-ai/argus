@@ -20,6 +20,8 @@ class InvoiceIssuer(Strict):
     address: str = ""
     province_code: str = ""
     municipality_code: str = ""
+    province_name: str = ""
+    municipality_name: str = ""
     logo_url: str | None = None
 
 
@@ -38,6 +40,8 @@ class PrintLine(Strict):
     discount: str
     net: str
     rate: str
+    tax: str
+    indicator: int
 
 
 class PrintTotals(Strict):

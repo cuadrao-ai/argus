@@ -23,6 +23,12 @@ from argus.api.routers.business_fiscal import router as business_fiscal_router
 from argus.api.routers.business_fiscal_operations import (
     router as business_fiscal_operations_router,
 )
+from argus.api.routers.business_invoice_issuance import (
+    router as business_invoice_issuance_router,
+)
+from argus.api.routers.business_invoice_issuance import (
+    webhook as business_invoice_webhook_router,
+)
 from argus.api.routers.business_invoices import router as business_invoices_router
 from argus.api.routers.business_lifecycle import router as business_lifecycle_router
 from argus.api.routers.business_manual import router as business_manual_router
@@ -216,4 +222,6 @@ router.include_router(business_activity_router)
 router.include_router(business_fiscal_router)
 router.include_router(business_fiscal_operations_router)
 router.include_router(business_customers_router)
+router.include_router(business_invoice_issuance_router)
+router.include_router(business_invoice_webhook_router)
 router.include_router(business_invoices_router)

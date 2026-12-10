@@ -121,6 +121,7 @@ class CalculatedLine(Strict):
     subtotal: str
     discount: str
     net: str
+    tax: str
     indicator: int
     rate: str
     unit_measure: MeasurementUnit | None

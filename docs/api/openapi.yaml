@@ -4869,6 +4869,177 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/certificate:
+    put:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceCertificate'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/ranges:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RangeInput'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NumberRange'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/setup:
+    get:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceSetup'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceSetupWrite'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceSetup'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/invoices/{invoice_id}:
     get:
       tags:
@@ -4973,6 +5144,159 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/{invoice_id}/artifacts/{kind}:
+    get:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: invoice_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: kind
+        in: path
+        required: true
+        schema:
+          enum:
+          - pdf
+          - xml
+          type: string
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/{invoice_id}/deliver:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: invoice_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceDelivery'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/{invoice_id}/issue:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: invoice_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceIssue'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/business/invoices/{invoice_id}/prepare:
     post:
       tags:
@@ -5011,6 +5335,104 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/{invoice_id}/reconcile:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: invoice_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/business/invoices/{invoice_id}/review:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: invoice_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: X-Business-Grant
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The caller's own live grant on the Business to work in; absent for
+            the own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+            a live grant on a closed Business answers 403 business_closed.
+        description: The caller's own live grant on the Business to work in; absent for the
+          own Business. A missing, foreign, revoked or expired grant answers 403 business_grant_not_live;
+          a live grant on a closed Business answers 403 business_closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoicePrepare'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceReview'
         '422':
           description: Validation Error
           content:
@@ -14311,6 +14733,39 @@ paths:
           application/json:
             schema:
               type: object
+  /api/v1/webhooks/fiscal/emission:
+    post:
+      tags:
+      - financial-accounts
+      - business
+      parameters:
+      - name: X-Cuadrao-Fiscal-Callback
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AuthSessionVerificationUnavailable'
+        '500':
+          description: An unexpected server error occurred.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/webhooks/resend:
     post:
       tags:
@@ -15070,6 +15525,11 @@ components:
           - receipt_upload
           - receipt_review
           - receipt_confirm
+          - invoice_setup_saved
+          - invoice_certificate_saved
+          - invoice_range_added
+          - invoice_sent
+          - invoice_accepted
           - set_business_rnc
           - set_business_legal_name
           - business_propose_activity
@@ -24371,6 +24831,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/FiscalOperation'
           - type: 'null'
+        issuance:
+          anyOf:
+          - $ref: '#/components/schemas/InvoiceIssuance'
+          - type: 'null'
         payment_state:
           type: string
           const: unknown
@@ -24418,6 +24882,58 @@ components:
       - discount
       - tax
       - total
+    InvoiceBuyer:
+      properties:
+        name:
+          type: string
+          default: ''
+        tax_id:
+          type: string
+          default: ''
+        address:
+          type: string
+          default: ''
+      additionalProperties: false
+      type: object
+    InvoiceCertificate:
+      properties:
+        expires_on:
+          type: string
+          format: date
+      additionalProperties: false
+      type: object
+      required:
+      - expires_on
+    InvoiceDefaults:
+      properties:
+        income_type:
+          type: integer
+          enum:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          default: 1
+        payment_type:
+          type: string
+          enum:
+          - cash
+          - credit
+          default: cash
+      additionalProperties: false
+      type: object
+    InvoiceDelivery:
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          minLength: 3
+      additionalProperties: false
+      type: object
+      required:
+      - email
     InvoiceDraft:
       properties:
         customer_id:
@@ -24507,6 +25023,82 @@ components:
           - type: 'null'
       additionalProperties: false
       type: object
+    InvoiceIssuance:
+      properties:
+        state:
+          type: string
+          enum:
+          - sending
+          - waiting
+          - unknown
+          - accepted
+          - accepted_conditional
+          - rejected
+        number:
+          type: string
+        diagnostic:
+          anyOf:
+          - type: string
+          - type: 'null'
+        representation:
+          $ref: '#/components/schemas/InvoiceRepresentation'
+        artifacts_ready:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - state
+      - number
+      - representation
+    InvoiceIssue:
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1.0
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      additionalProperties: false
+      type: object
+      required:
+      - expected_version
+      - digest
+    InvoiceIssuer:
+      properties:
+        rnc:
+          type: string
+          default: ''
+        legal_name:
+          type: string
+          default: ''
+        trade_name:
+          type: string
+          default: ''
+        branch:
+          type: string
+          default: ''
+        address:
+          type: string
+          default: ''
+        province_code:
+          type: string
+          default: ''
+        municipality_code:
+          type: string
+          default: ''
+        province_name:
+          type: string
+          default: ''
+        municipality_name:
+          type: string
+          default: ''
+        logo_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+      additionalProperties: false
+      type: object
     InvoiceItem:
       properties:
         id:
@@ -24533,6 +25125,13 @@ components:
           type: string
           maxLength: 32
           default: ''
+        unit_measure:
+          anyOf:
+          - type: integer
+            enum:
+            - 19
+            - 43
+          - type: 'null'
         classification:
           anyOf:
           - type: string
@@ -24599,6 +25198,153 @@ components:
       type: object
       required:
       - expected_version
+    InvoiceRepresentation:
+      properties:
+        document_type:
+          type: string
+          enum:
+          - E31
+          - E32
+        currency:
+          type: string
+          const: DOP
+          default: DOP
+        number:
+          anyOf:
+          - type: string
+          - type: 'null'
+        issued_on:
+          type: string
+        due_on:
+          anyOf:
+          - type: string
+          - type: 'null'
+        sequence_expires_on:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        seller:
+          $ref: '#/components/schemas/InvoiceIssuer'
+        buyer:
+          $ref: '#/components/schemas/InvoiceBuyer'
+        payment_type:
+          type: string
+          enum:
+          - cash
+          - credit
+        income_type:
+          type: integer
+          enum:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+        lines:
+          items:
+            $ref: '#/components/schemas/PrintLine'
+          type: array
+        totals:
+          $ref: '#/components/schemas/PrintTotals'
+        tax_buckets:
+          items:
+            $ref: '#/components/schemas/PrintTaxBucket'
+          type: array
+          default: []
+        verification:
+          anyOf:
+          - $ref: '#/components/schemas/PrintVerification'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - document_type
+      - issued_on
+      - due_on
+      - seller
+      - buyer
+      - payment_type
+      - income_type
+      - lines
+      - totals
+    InvoiceReview:
+      properties:
+        digest:
+          type: string
+        representation:
+          $ref: '#/components/schemas/InvoiceRepresentation'
+      additionalProperties: false
+      type: object
+      required:
+      - digest
+      - representation
+    InvoiceSetup:
+      properties:
+        profile:
+          $ref: '#/components/schemas/InvoiceIssuer'
+        email_configured:
+          type: boolean
+        defaults:
+          $ref: '#/components/schemas/InvoiceDefaults'
+        certificate:
+          anyOf:
+          - $ref: '#/components/schemas/InvoiceCertificate'
+          - type: 'null'
+        permissions:
+          $ref: '#/components/schemas/InvoiceSetupPermissions'
+        ranges:
+          items:
+            $ref: '#/components/schemas/NumberRange'
+          type: array
+        dispatch_available:
+          type: boolean
+      additionalProperties: false
+      type: object
+      required:
+      - profile
+      - email_configured
+      - defaults
+      - certificate
+      - permissions
+      - ranges
+      - dispatch_available
+    InvoiceSetupPermissions:
+      properties:
+        configure:
+          type: boolean
+        issue:
+          type: boolean
+      additionalProperties: false
+      type: object
+      required:
+      - configure
+      - issue
+    InvoiceSetupWrite:
+      properties:
+        income_type:
+          type: integer
+          enum:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          default: 1
+        payment_type:
+          type: string
+          enum:
+          - cash
+          - credit
+          default: cash
+        branch:
+          type: string
+          maxLength: 20
+          default: ''
+      additionalProperties: false
+      type: object
     InvoiceStatuses:
       properties:
         pendiente:
@@ -27117,6 +27863,48 @@ components:
       - text
       - highlights
       description: The record's note, as written, and where the query's words are in it.
+    NumberRange:
+      properties:
+        kind:
+          type: string
+          enum:
+          - E31
+          - E32
+        authorization_number:
+          type: string
+          maxLength: 80
+          minLength: 1
+        first_number:
+          type: string
+          pattern: ^E3[12][0-9]{10}$
+        last_number:
+          type: string
+          pattern: ^E3[12][0-9]{10}$
+        expires_on:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        id:
+          type: string
+          format: uuid
+        next_number:
+          anyOf:
+          - type: string
+            pattern: ^E3[12][0-9]{10}$
+          - type: 'null'
+        remaining:
+          type: integer
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - authorization_number
+      - first_number
+      - last_number
+      - id
+      - next_number
+      - remaining
     ObservationQuestion:
       properties:
         observation_id:
@@ -28154,6 +28942,100 @@ components:
       required:
       - state
       - group
+    PrintLine:
+      properties:
+        description:
+          type: string
+        quantity:
+          type: string
+        unit_measure:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        unit_price:
+          type: string
+        subtotal:
+          type: string
+        discount:
+          type: string
+        net:
+          type: string
+        rate:
+          type: string
+        tax:
+          type: string
+        indicator:
+          type: integer
+      additionalProperties: false
+      type: object
+      required:
+      - description
+      - quantity
+      - unit_measure
+      - unit_price
+      - subtotal
+      - discount
+      - net
+      - rate
+      - tax
+      - indicator
+    PrintTaxBucket:
+      properties:
+        indicator:
+          type: integer
+        rate:
+          type: string
+        base:
+          type: string
+        tax:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - indicator
+      - rate
+      - base
+      - tax
+    PrintTotals:
+      properties:
+        subtotal:
+          type: string
+        taxable:
+          type: string
+        exempt:
+          type: string
+        discount:
+          type: string
+        tax:
+          type: string
+        total:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - subtotal
+      - taxable
+      - exempt
+      - discount
+      - tax
+      - total
+    PrintVerification:
+      properties:
+        qr_url:
+          type: string
+        qr_data_url:
+          type: string
+        security_code:
+          type: string
+        signed_on:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - qr_url
+      - qr_data_url
+      - security_code
+      - signed_on
     ProfilePatch:
       properties:
         display_name:
@@ -28744,6 +29626,35 @@ components:
       - id
       - user_id
       - extra
+    RangeInput:
+      properties:
+        kind:
+          type: string
+          enum:
+          - E31
+          - E32
+        authorization_number:
+          type: string
+          maxLength: 80
+          minLength: 1
+        first_number:
+          type: string
+          pattern: ^E3[12][0-9]{10}$
+        last_number:
+          type: string
+          pattern: ^E3[12][0-9]{10}$
+        expires_on:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - authorization_number
+      - first_number
+      - last_number
     ReadNotifications:
       properties:
         ids:

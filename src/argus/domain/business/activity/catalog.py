@@ -109,6 +109,11 @@ CATALOG: Mapping[str, ActionSpec] = MappingProxyType(
         ),
         "receipt_review": ActionSpec("records", "reviews", object=_SUBJECT),
         "receipt_confirm": ActionSpec("records", "approvals", object=_SUBJECT),
+        "invoice_setup_saved": ActionSpec("invoicing", "settings", "manager"),
+        "invoice_certificate_saved": ActionSpec("invoicing", "settings", "manager"),
+        "invoice_range_added": ActionSpec("invoicing", "settings", "manager"),
+        "invoice_sent": ActionSpec("invoicing", "invoices"),
+        "invoice_accepted": ActionSpec("invoicing", "invoices"),
         "set_business_rnc": ActionSpec("business", "settings", "manager"),
         "set_business_legal_name": ActionSpec("business", "settings", "manager"),
         "business_propose_activity": ActionSpec(

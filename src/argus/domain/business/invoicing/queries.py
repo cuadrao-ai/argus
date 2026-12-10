@@ -36,17 +36,23 @@ class Query(CustomerQuery):
 
 _BASE = """
 with base as (
- select i.*,r.data,r.amounts,o.number,
-   case when o.id is null then 'draft'
+ select i.*,r.data,r.amounts,coalesce(f.number,o.number) as number,
+   case when f.state in ('accepted','accepted_conditional') then 'issued'
+        when f.state='unknown' then 'uncertain'
+        when f.state='rejected' then 'rejected'
+        when f.id is not null then 'processing'
+        when o.id is null then 'draft'
         when exists(select 1 from public.business_fiscal_observations e where e.operation_id=o.id
           and (e.source='conflict' or (e.evidence->>'legal'<>'unreported' and e.evidence->>'legal'<>legal.value))) then 'uncertain'
         when legal.value in ('ACCEPTED','ACCEPTED_WITH_OBSERVATIONS') then 'issued'
         when legal.value='REJECTED' then 'rejected'
         when o.contact_token is not null and o.provider_id is null then 'uncertain'
         else 'processing' end as stage,
+   coalesce(f.state,'') as issuance_state,
    coalesce((select max(e.id) from public.business_fiscal_observations e where e.operation_id=o.id),0) as evidence_version
  from public.business_invoices i
  join public.business_invoice_revisions r on r.invoice_id=i.id and r.version=i.version
+ left join public.business_invoice_issues f on f.invoice_id=i.id and f.space_id=i.space_id
  left join public.business_fiscal_operations o on o.id=i.operation_id
  left join lateral (select e.evidence->>'legal' as value from public.business_fiscal_observations e
    where e.operation_id=o.id and e.evidence->>'legal'<>'unreported' order by e.id limit 1) legal on true
@@ -100,7 +106,7 @@ def invoices(
   select data->>'currency' as currency,to_char(sum((amounts->>'total')::numeric),'FM999999999999999999990.00') as billed
   from filtered where stage='issued' group by data->>'currency' order by data->>'currency'
  ) s),'[]'::jsonb) as summaries,
- coalesce((select md5(string_agg(id::text||':'||version::text||':'||coalesce(operation_id::text,'')||':'||evidence_version::text,',' order by id)) from base),md5('')) as query_version
+ coalesce((select md5(string_agg(id::text||':'||version::text||':'||coalesce(operation_id::text,'')||':'||evidence_version::text||':'||issuance_state,',' order by id)) from base),md5('')) as query_version
  """,
             args,
         ).fetchone()

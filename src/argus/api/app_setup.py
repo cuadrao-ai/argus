@@ -74,6 +74,10 @@ async def lifespan(app: FastAPI):
         from argus.api.fiscal_operations import start_fiscal, stop_fiscal
 
         start_fiscal(app)
+        from argus.api.invoice_issuance import start_issuance, stop_issuance
+
+        start_issuance(app)
+        resources.callback(stop_issuance, app)
         from argus.api.profile_images import start_profile_images, stop_profile_images
 
         start_profile_images(app)
@@ -172,9 +176,7 @@ async def validation_exception_handler(  # type: ignore[no-untyped-def]
 
 #: Requests that only read under a method that may write, by method and path.
 #: Each one is proven to write nothing before it is listed here.
-READ_ONLY_REQUESTS = frozenset(
-    {("POST", "/api/v1/business/reports/export/preview")}
-)
+READ_ONLY_REQUESTS = frozenset({("POST", "/api/v1/business/reports/export/preview")})
 
 
 class BusinessRequestAuthorityMiddleware:
@@ -193,7 +195,10 @@ class BusinessRequestAuthorityMiddleware:
         with ExitStack() as request:
             request.enter_context(request_authority())
             # A request that may write reads every fact when it needs it.
-            if method in ("GET", "HEAD") or (method, scope.get("path")) in READ_ONLY_REQUESTS:
+            if (
+                method in ("GET", "HEAD")
+                or (method, scope.get("path")) in READ_ONLY_REQUESTS
+            ):
                 request.enter_context(request_reads())
             await self.app(scope, receive, send)
 

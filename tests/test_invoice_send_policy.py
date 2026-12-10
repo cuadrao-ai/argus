@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-
 from argus.domain.business.invoicing.issuance_policy import observed_state
 
 

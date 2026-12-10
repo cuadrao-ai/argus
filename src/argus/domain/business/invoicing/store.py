@@ -196,6 +196,8 @@ class Store:
 
     @staticmethod
     def invoice_view(db: Cursor, row: dict, *, lock: bool = True) -> Invoice:
+        from .issue_store import issuance_view, issue_row
+
         revision = db.execute(
             "select * from public.business_invoice_revisions where invoice_id=%s and version=%s",
             (row["id"], row["version"]),
@@ -206,6 +208,7 @@ class Store:
             operation = FiscalStore._view(
                 db, FiscalStore._row(db, row["operation_id"], row["space_id"], lock=lock)
             )
+        issuance = issue_row(db, row["id"], row["space_id"])
         return Invoice(
             id=row["id"],
             business_id=row["space_id"],
@@ -218,6 +221,7 @@ class Store:
             if revision["amounts"]
             else None,
             operation=operation,
+            issuance=issuance_view(issuance) if issuance else None,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -259,7 +263,9 @@ class Store:
                 self.check_version(
                     row, body.expected_version, body.model_dump(mode="json")
                 )
-                if row["operation_id"]:
+                from .issue_store import issue_row
+
+                if row["operation_id"] or issue_row(db, invoice_id, actor.space_id):
                     raise InvoiceError(
                         "stale_version",
                         "invoice_already_prepared",

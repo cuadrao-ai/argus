@@ -8709,6 +8709,27 @@ Only an Owner can submit the existing fiscal operation.
 | `GET /business/invoices/{invoice_id}` | none | Complete saved draft, revision, exact amounts, field errors and optional operation |
 | `PUT /business/invoices/{invoice_id}` | `{data,expected_version}` plus `Idempotency-Key` | New immutable revision, or 409 with attempted input and current version |
 | `POST /business/invoices/{invoice_id}/prepare` | `{expected_version}` | Same invoice with one immutable existing fiscal operation |
+| `GET /business/invoices/setup` | none | Confirmed issuer profile, defaults, certificate expiry, ranges, dispatch and allowed actions |
+| `PUT /business/invoices/setup` | branch, income type and payment defaults | Updated setup; requires management |
+| `PUT /business/invoices/certificate` | bounded multipart `file`, `password` | Expiry only; requires management; never stores or returns certificate material |
+| `POST /business/invoices/ranges` | type, authorization, first and last full e-NCFs, expiry where applicable | 201; Business-scoped range with available count and next number; requires management |
+| `POST /business/invoices/{invoice_id}/review` | `{expected_version}` | Server representation plus digest. No number reservation or send. |
+| `POST /business/invoices/{invoice_id}/issue` | `{expected_version,digest}` | 202 saved invoice with issuance result. A repeated confirmation reads the committed result; it cannot contact a second time. |
+| `POST /business/invoices/{invoice_id}/reconcile` | none | Saved invoice after a company-scoped status read. This path never sends. |
+| `GET /business/invoices/{invoice_id}/artifacts/{kind}` | `xml` or `pdf` | Private immutable original once accepted and archived; download permission required |
+| `POST /business/invoices/{invoice_id}/deliver` | `{email}` | 204 after both originals reach the loopback mail catcher; only synthetic recipients |
+| `POST /webhooks/fiscal/emission` | shared header and bounded callback | Correlates by issuer and e-NCF; confirms by company and ID before applying status; callback body is not the verdict |
+
+Incubation only: the issue adapter is sandbox-only and cannot run alongside the
+historical manifest adapter. Owners, administrators and editors can review and
+issue. Only owners and administrators may save setup, load ranges or upload a
+certificate. The provider receives no buyer or Business email. The optional
+`issuance` field is absent in meaning when null, otherwise it holds the server's
+status, verified representation, number and archive readiness. Amounts are
+decimal strings; the range and fiscal verification are initially missing.
+Credit requires a due date. E31 and E32 at or above RD$250,000 require an
+identified buyer. The invoice keeps its original buyer snapshot.
+
 
 Stable invoice/customer/revision IDs are UUIDs. Item IDs remain stable strings.
 Future payment/allocation IDs are Business-scoped UUIDs, with allocations referring

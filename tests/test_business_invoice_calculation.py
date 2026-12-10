@@ -63,6 +63,15 @@ def test_round_once_per_rate_after_item_discounts_not_per_line():
     assert [x.net for x in calc.lines] == ["0.03", "0.03", "10.00", "3.00"]
     assert [line["itemAmount"] for line in outgoing["itemDetails"]] == [0.03, 0.03, 10, 3]
     assert [b.tax for b in calc.tax_buckets] == ["0.01", "1.60", "0.00"]
+    assert [(line.indicator, line.tax) for line in calc.lines] == [
+        (1, "0.01"),
+        (1, "0.00"),
+        (2, "1.60"),
+        (4, "0.00"),
+    ]
+    assert sum((Decimal(line.tax) for line in calc.lines), Decimal(0)) == Decimal(
+        calc.amounts.tax
+    )
     assert outgoing["totals"] == {
         "totalAmount": 14.67,
         "totalTaxedAmount": 10.06,
@@ -78,6 +87,26 @@ def test_round_once_per_rate_after_item_discounts_not_per_line():
     assert sum((Decimal(x.net) for x in calc.lines), Decimal(0)) + Decimal(
         calc.amounts.tax
     ) == Decimal(calc.amounts.total)
+
+
+def test_print_itbis_distributes_rounding_within_each_rate_in_saved_line_order():
+    from argus.domain.business.invoicing.validation import calculate_invoice
+
+    data = draft(
+        item("a", price="0.03"),
+        item("b", price="0.03", rate="16"),
+        item("c", price="0.03"),
+        item("d", price="0.03", rate="16"),
+    )
+    computed = calculate_invoice(data)
+    assert [(line.id, line.tax) for line in computed.lines] == [
+        ("a", "0.01"),
+        ("b", "0.00"),
+        ("c", "0.00"),
+        ("d", "0.01"),
+    ]
+    assert [bucket.tax for bucket in computed.tax_buckets] == ["0.01", "0.01"]
+    assert computed.amounts.tax == "0.02"
 
 
 @pytest.mark.parametrize(
