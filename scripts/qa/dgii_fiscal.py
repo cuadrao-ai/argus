@@ -1479,24 +1479,6 @@ def bank_lines(docs: list[SeedDocument], period: Period) -> list[BankLine]:
     return lines
 
 
-def plaid_transactions(lines: list[BankLine]) -> list[dict]:
-    """Sandbox transactions for the same lines. Positive amount is money out."""
-
-    payload = []
-    for line in lines:
-        signed_amount = line.amount if line.type == "débito" else -line.amount
-        payload.append(
-            {
-                "amount": float(signed_amount),
-                "date_transacted": line.occurred_on.isoformat(),
-                "date_posted": line.occurred_on.isoformat(),
-                "description": line.description,
-                "iso_currency_code": "DOP",
-            }
-        )
-    return payload
-
-
 def build_manifest(
     docs: list[SeedDocument], lines: list[BankLine], period: Period
 ) -> dict:

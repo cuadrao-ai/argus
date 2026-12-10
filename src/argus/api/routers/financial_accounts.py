@@ -42,9 +42,6 @@ from argus.api.routers.financial_imports import router as imports_router
 from argus.api.routers.financial_loop import router as loop_router
 from argus.api.routers.financial_plan import router as plan_router
 from argus.api.routers.financial_search import router as search_router
-from argus.api.routers.ingestion_shortcuts import (
-    intake_router as shortcuts_intake_router,
-)
 from argus.api.routers.whatsapp import link_router as whatsapp_link_router
 from argus.api.routers.whatsapp import webhook_router as whatsapp_webhook_router
 from argus.domain.idempotency import validate_idempotency_key
@@ -195,7 +192,6 @@ router.include_router(search_router)
 router.include_router(connections_router)
 router.include_router(imports_router)
 
-router.include_router(shortcuts_intake_router)
 router.include_router(whatsapp_webhook_router)
 router.include_router(whatsapp_link_router)
 router.include_router(business_router)

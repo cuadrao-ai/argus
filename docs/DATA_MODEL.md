@@ -3340,29 +3340,9 @@ Apple ID settings.
 Capture never writes a row for a code that belongs to another Apple ID: that is
 `409 apple_identity_mismatch`, and the token is revoked at Apple instead.
 
-## Connected financial sources
+## Source connections
 
-Default-off with `ARGUS_INGESTION_ENABLED`. Lane spec:
-[financial-ingestion-connectors](specs/lanes/financial-ingestion-connectors.md).
-
-`financial_source_connections` holds one row per person-authorized connection
-(Plaid Item, Gmail mailbox, Shortcuts device). It owns status, last successful
-and last attempted refresh, the last actionable error code, an attention warning
-(`attention_code`, `attention_at`) that successful syncs do not clear, the provider sync
-cursor, a short sync lease (`lease_holder`, `lease_until`) and the sealed
-provider credential (`secret_ciphertext`, AES-256-GCM bound to
-`source:id`, key `ARGUS_INGESTION_SECRET_KEY`). One live row per
-`(source, external_ref)` across all people, so a Plaid Item or mailbox grant
-never backs two people's connections; webhooks resolve by the same pair.
-Cursor advances are compare-and-set under the lease; failures never clear
-`last_success_at` or the cursor, and recording a failure releases the lease so
-a sync already in flight cannot report success over it. A check constraint keeps disconnected rows free
-of credential, cursor and lease. `secret_key_fingerprint` (Lane 6) names the
-key that sealed `secret_ciphertext` (`SecretBox.key_id`, 32 hex characters,
-non-secret); every sealing path sets it (Plaid link and update-mode reconnect,
-Gmail connect and reconnect), it is null with no credential, and rows sealed
-before Lane 6 have none. Account deletion gives up on a credential that does
-not open only when its fingerprint is the running key's.
+`financial_source_connections` is shared with Business document intake. It retains ownership, source, status, timestamps, lease, cursor and sealed credentials for old personal sources. There is no API to open or sync those old sources. Existing credentials and their key fingerprints remain available for disconnect and account deletion. No rows, indexes, grants or tables are removed.
 
 Registered owners may `SELECT` only the non-secret columns (column grant); no
 client role can read `secret_ciphertext`, `sync_cursor` or the lease, or write
@@ -3372,35 +3352,9 @@ These rows are connection state, never financial records. Imported evidence
 and review state belong to reconciliation; canonical activity remains in the
 existing activity tables written only through `MoneyService`.
 
-### Gmail sender allowlist
+### Retained personal source data
 
-`financial_source_gmail_senders` (migration
-`20261002120100_financial_source_gmail_senders.sql`) holds the senders a person
-chose for one Gmail connection: `(connection_id, sender)` primary key,
-`user_id`, `created_at` and `backfilled_at` (when that sender's lookback window
-was last searched; null means the next sync searches it). `sender` is a
-lowercased address or domain name with no whitespace, quotes, parentheses,
-commas or angle brackets, so it can never inject Gmail search operators. The
-connector reads only messages whose authenticated `From` matches an entry.
-Rows cascade with their connection and their user, and the Gmail adapter's
-`forget` hook deletes them on disconnect. The server writes rows only through the owner's
-live Gmail connection (checked in the same transaction). Registered owners may
-`SELECT` their rows; no client role can write. Rows never hold message content.
-Proven by `tests/test_ingestion_gmail_postgres.py`.
-
-The cursor for a Gmail connection is the mailbox `historyId` in
-`financial_source_connections.sync_cursor`; the sealed credential is the
-Google refresh token. Access tokens are never stored.
-
-`financial_shortcut_device_tokens` holds one row per Shortcuts connection:
-`connection_id` (primary key, cascades from `financial_source_connections`),
-`user_id`, `token_sha256` (32-byte SHA-256 digest of the device token; the
-token itself is never stored) and `created_at`. Disconnect deletes the row, and
-intake also requires the connection to be live. Enrollment counts a person's
-live device digests and inserts the new one in a single transaction under a
-per-person advisory lock, so the five-device limit holds under concurrency. Row level security is enabled
-with no policies and every client grant revoked, so no client role can read or
-write it. Proven by `tests/test_ingestion_shortcuts_postgres.py`.
+`financial_source_gmail_senders` retains sender rules under their original connection and owner. Clients can read only their own rows; they cannot write them. Disconnect clears the sender rules. `financial_shortcut_device_tokens` retains per-device token digests. Clients have no access. Disconnect revokes the digest. Both tables still have their existing cascading foreign keys, RLS and grants. See `tests/test_ingestion_gmail_postgres.py` and `tests/test_ingestion_shortcuts_postgres.py`.
 
 Held WhatsApp files (migration `20261125001000_whatsapp_held_files.sql`) are
 Personal uploads with `financial_source_connections.owner_space_id` null:

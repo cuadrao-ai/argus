@@ -228,7 +228,7 @@ API Control Plane (argus-api / FastAPI / Render)
 ## Existing Alpha web surface
 
 The public website is built from `marketing/` and the signed-in Business web
-app from `web/`. The personal mobile apps are archived.
+app from `web/`. The personal mobile apps are archived. Personal source setup and sync routes are retired. The API retains disconnect and account-erasure adapters for stored grants; Business forwarding, uploads, bank CSV matching and ledger operations do not use those adapters.
 
 **Chosen because:**
 

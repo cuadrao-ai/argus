@@ -5,8 +5,7 @@
 **API:** [Import review queue](../../../API_CONTRACT.md#import-review-queue-default-off).
 **Data:** [Import reconciliation](../../../DATA_MODEL.md#import-reconciliation).
 
-Reconciliation is the single `CandidateSink` behind Plaid, Gmail and Apple
-Shortcuts. It groups observations into events, keeps distinct purchases
+Reconciliation is the single `CandidateSink` for stored source observations. It groups observations into events, keeps distinct purchases
 distinct, holds the review queue and records canonical activity only through
 `MoneyService` after the person confirms. Code:
 `src/argus/domain/ingestion/reconcile/` (model, matching, intake, render,
@@ -34,31 +33,19 @@ service, recording, store, store_postgres), routes in
 | Owner-only reads, no client writes; the database refuses a second import for one activity | Real Postgres | `test_owner_reads_and_no_client_writes`, `test_database_refuses_two_imports_for_one_record` |
 | Household scope is shown before confirming; importing creates no grant | Real Postgres | `test_household_scope_is_shown_and_never_granted_by_importing` |
 | Review regressions: reconnecting a source cannot re-record an accepted purchase; duplicate warnings are two-way and block batches until resolved; the match window follows a person-supplied date; withdrawn-then-replaced evidence returns to review and clears `source_removed`; money refusals stay per batch item; invalid resolutions are refused before storage; evidence after disconnect is ignored; merges check both versions and refuse dismissed events; an interrupted acceptance resumes without a second record; linking waits while an import is being recorded; deleted events leave no dangling duplicate references | Hermetic and real Postgres | `test_reconnected_source_cannot_record_an_accepted_purchase_again` and the eleven tests after it in `tests/ingestion/reconcile_cases.py` |
-| Plaid and Shortcuts evidence reaches the queue over HTTP; drafts change no account; accept records once and replays | Hermetic API | `tests/ingestion/test_imports_api.py` |
-| Live Plaid Sandbox data flows into review: 331 drafts, none in the ledger; one confirmation maps 68 more drafts to the account (the count varies with Sandbox data); one accepted record; re-sync adds nothing; disconnect revokes and removes 330 drafts, keeping the record redacted | **Plaid Sandbox** | [`plaid-sandbox-reconcile.json`](plaid-sandbox-reconcile.json) |
+| Stored source evidence reaches the queue; drafts change no account; accept records once and replays | Hermetic API | `tests/ingestion/test_imports_api.py` |
 
 Gmail evidence in the central case is `unclassified` (no content extraction in
 this lane); the person supplies its facts and confirms the suggested merge.
-That reflects the shipped Gmail connector, not a gap in matching.
+That evidence remains readable after the personal source is retired.
 
 ## Commands
 
 ```bash
 python -m pytest tests/ingestion/test_reconcile.py tests/ingestion/test_imports_api.py -q --no-cov
 ARGUS_DISPOSABLE_DATABASE_URL=... python -m pytest tests/test_ingestion_reconcile_postgres.py -q --no-cov
-PLAID_ENV=sandbox PLAID_CREDENTIALS_INJECTED=true python scripts/ingestion/plaid_sandbox_reconcile.py
 ```
 
 The local Postgres is PostgreSQL 16 with a minimal Supabase shim; four
 unrelated search/vector index migrations do not apply there. CI runs the same
 files against full local Supabase.
-
-## Not covered
-
-- No statement or document importer exists in the repository; the sink
-  accepts `statement` candidates for that future path, and the central case
-  submits them directly.
-- Native review screens (Spanish first, English parity) are for the iPhone
-  delivery owner; this lane provides the API and stable problem codes.
-- Gmail content extraction, Shortcuts physical-device behavior and Plaid
-  production remain as stated in their connector evidence.

@@ -1,42 +1,47 @@
-"""End to end over HTTP: connector evidence reaches the one review queue and is
-recorded only after the person confirms it."""
-
-import base64
 import os
 
-import httpx
 import pytest
 from argus.api.ingestion import ingestion_hub
-from argus.api.plaid import configure_plaid_connector, plaid_connector
-from argus.domain.ingestion.plaid.connector import PlaidConnector
 from argus.domain.ingestion.reconcile.service import ReconciliationService
 from argus.domain.owner_scope import PERSONAL
 
 from tests.ingestion.conftest import ALICE, ANONYMOUS_TOKEN, BOB, bearer
-from tests.ingestion.plaid_fakes import PUBLIC_TOKEN, FakePlaid, page, txn
-from tests.ingestion.shortcuts_support import EVENTS, enroll, tap
 
 IMPORTS = "/api/v1/financial-imports"
 
 
-@pytest.fixture(autouse=True)
-def provider_env(monkeypatch):
-    key = base64.urlsafe_b64encode(os.urandom(32)).decode()
-    monkeypatch.setenv("ARGUS_INGESTION_SECRET_KEY", key)
-    monkeypatch.setenv("PLAID_CLIENT_ID", "client-id")
-    monkeypatch.setenv("PLAID_SECRET", "plaid-secret-value")
-    monkeypatch.setenv("PLAID_ENV", "sandbox")
-
-
 @pytest.fixture
-def plaid(client):  # noqa: ANN001
-    started = plaid_connector()
-    fake = FakePlaid(sync={None: [page(added=[txn("t1", 4.5)], next_cursor="c1")]})
+def saved_source(client, identities, faker):
+    from tests.ingestion.reconcile_cases import cand
+
     hub = ingestion_hub()
-    connector = PlaidConnector(hub, started.config, transport=httpx.MockTransport(fake))
-    hub.register(connector.adapter)
-    configure_plaid_connector(connector)
-    return fake
+    owner = identities[ALICE]["id"]
+    merchant = faker.company()
+    connection = hub.connections.create(
+        user_id=owner,
+        source="plaid",
+        external_ref=faker.uuid4(),
+        label=None,
+        secret=None,
+        now=hub.clock(),
+        scope=PERSONAL,
+    )
+    item = cand(
+        connection.id,
+        faker.uuid4(),
+        source="plaid",
+        status="posted",
+        amount="4.5",
+        currency="USD",
+        occurred_on=hub.clock().date(),
+        direction="outflow",
+        kind_hint="expense",
+        merchant=merchant,
+    )
+    hub.sink.submit(
+        user_id=owner, connection_id=connection.id, candidates=[item], scope=PERSONAL
+    )
+    return merchant
 
 
 def _user(client):  # noqa: ANN001
@@ -60,14 +65,8 @@ def test_reconciliation_is_the_wired_sink(client):  # noqa: ANN001
     assert isinstance(ingestion_hub().sink, ReconciliationService)
 
 
-def test_plaid_import_is_reviewed_then_recorded_once(client, plaid):  # noqa: ANN001, F811
+def test_saved_import_is_reviewed_then_recorded_once(client, saved_source):  # noqa: ANN001, F811
     account = checking_account(client)
-    exchange = client.post(
-        "/api/v1/financial-connections/plaid/exchange",
-        json={"public_token": PUBLIC_TOKEN},
-        headers=bearer(ALICE),
-    )
-    assert exchange.status_code == 201, exchange.text
     [event] = client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
     assert event["observations"][0]["source"] == "plaid"
     assert event["facts"]["amount"] == "4.5" and event["facts"]["currency"] == "USD"
@@ -111,7 +110,7 @@ def test_plaid_import_is_reviewed_then_recorded_once(client, plaid):  # noqa: AN
     assert accepted.status_code == 200, accepted.text
     activity = accepted.json()["activity"]
     assert activity["amount"] == "4.50" and activity["kind"] == "expense"
-    assert activity["note"] == "Blue Bottle Coffee"
+    assert activity["note"] == saved_source
     replay = client.post(f"{IMPORTS}/{event['id']}/accept", json=body, headers=headers)
     assert replay.json()["replayed"] is True
     assert replay.json()["activity"]["activity_id"] == activity["activity_id"]
@@ -143,12 +142,7 @@ def test_plaid_import_is_reviewed_then_recorded_once(client, plaid):  # noqa: AN
     assert done["activity_id"] == activity["activity_id"]
 
 
-def test_imports_are_private_and_versioned(client, plaid):  # noqa: ANN001, F811
-    client.post(
-        "/api/v1/financial-connections/plaid/exchange",
-        json={"public_token": PUBLIC_TOKEN},
-        headers=bearer(ALICE),
-    )
+def test_imports_are_private_and_versioned(client, saved_source):  # noqa: ANN001, F811
     [event] = client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
     assert client.get(IMPORTS, headers=bearer(BOB)).json()["items"] == []
     assert client.get(f"{IMPORTS}/{event['id']}", headers=bearer(BOB)).status_code == 404
@@ -174,24 +168,6 @@ def test_imports_are_private_and_versioned(client, plaid):  # noqa: ANN001, F811
     assert unknown.status_code == 422
 
 
-def test_shortcuts_tap_lands_in_review_and_disconnect_removes_drafts(client):  # noqa: ANN001
-    device = enroll(client)
-    response = client.post(
-        EVENTS, json=tap(amount="US$ 4.50"), headers=bearer(device["device_token"])
-    )
-    assert response.status_code == 200, response.text
-    [event] = client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
-    [observation] = event["observations"]
-    assert observation["source"] == "shortcuts" and observation["status"] == "unknown"
-    assert event["facts"]["currency"] == "USD" and event["facts"]["amount"] == "4.5"
-    ended = client.post(
-        f"/api/v1/financial-connections/{device['connection']['id']}/disconnect",
-        headers=bearer(ALICE),
-    ).json()
-    assert ended["unreviewed_removed"] == 1
-    assert client.get(IMPORTS, headers=bearer(ALICE)).json()["items"] == []
-
-
 def test_flag_off_hides_the_queue(surface_env, gateway):  # noqa: ANN001
     from unittest.mock import patch
 
@@ -210,13 +186,8 @@ def test_flag_off_hides_the_queue(surface_env, gateway):  # noqa: ANN001
             assert response.status_code == 404
 
 
-def test_invalid_review_input_is_a_client_problem(client, plaid):  # noqa: ANN001, F811
+def test_invalid_review_input_is_a_client_problem(client, saved_source):  # noqa: ANN001, F811
     account = checking_account(client)
-    client.post(
-        "/api/v1/financial-connections/plaid/exchange",
-        json={"public_token": PUBLIC_TOKEN},
-        headers=bearer(ALICE),
-    )
     [event] = client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
     event = client.patch(
         f"{IMPORTS}/{event['id']}",

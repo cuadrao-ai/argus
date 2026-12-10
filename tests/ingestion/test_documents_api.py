@@ -188,7 +188,6 @@ def test_bad_document_settings_fail_closed_without_darkening_connectors(
             patch.object(api_state, "supabase_gateway", gateway),
             TestClient(app) as client,
         ):
-            listed = client.get("/api/v1/financial-connections", headers=bearer(ALICE))
             missing = client.post(
                 f"/api/v1/financial-connections/{uuid4()}/disconnect",
                 headers=bearer(ALICE),
@@ -197,8 +196,6 @@ def test_bad_document_settings_fail_closed_without_darkening_connectors(
             assert ingestion_hub() is not None
     finally:
         logger.remove(sink)
-    assert listed.status_code == 200, listed.text
-    assert listed.json()["items"] == []
     assert missing.status_code == 404
     assert missing.json()["code"] == "financial_connection_not_found"
     assert documents.status_code == 404

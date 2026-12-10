@@ -72,10 +72,6 @@ def test_ingestion_off_still_removes_only_a_document(
     )
     monkeypatch.setenv("ARGUS_INGESTION_ENABLED", "false")
 
-    assert _code(client.get(CONNECTIONS, headers=bearer(ALICE))) == (
-        404,
-        "financial_connections_unavailable",
-    )
     refused = client.post(f"{CONNECTIONS}/{mailbox.id}/disconnect", headers=bearer(ALICE))
     assert _code(refused) == (404, "financial_connections_unavailable")
     assert (
