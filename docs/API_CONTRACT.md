@@ -6707,15 +6707,10 @@ uncertain fields, and more than 18 digits leaves the amount unresolved.
 **PR #776 founder clarification, October 2: CAPTURE → SAVE → PREPARE → REVIEW → APPROVE.**
 A successful upload saves the supported source and an owner-scoped durable draft
 before extraction. It creates no expense, balance change, amount owed or sharing
-grant. The same connection ID reopens the draft from Chat or Plan. These are
-backend contracts under implementation in the default-off lane, not hosted or
-native availability claims.
+grant. The Business receipt dossier reopens the saved draft.
 
-No route saves a Personal document or asks for its read. `POST /api/v1/financial-documents`,
-`POST /financial-documents/{connection_id}/prepare`, its `/resume` and
-`PATCH /financial-documents/{connection_id}/proposal` are retired; the three
-`GET` routes below remain, read-only. A read is dispatched only for a Business,
-or for a held WhatsApp file. Each is charged before the provider call: the
+No Personal document capture, preparation, list, detail or download API
+remains. A read is dispatched only for a Business or for a held WhatsApp file. Each is charged before the provider call: the
 Business read budget, or the held daily cap. A dispatch for any other Personal
 draft is refused with `document_reading_not_allowed` and the draft stays saved.
 
@@ -6757,12 +6752,11 @@ negative, or above the 10 MiB cap), also leaves it off, with one warning per
 process. While the document surface is off, intake stops: upload and `prepare`
 answer 404 `financial_connections_unavailable`
 with `Cache-Control: no-store` and no extraction runs; with preparation jobs on,
-a queued draft waits, unchanged, until extraction is back. What the owner already
-saved stays theirs: list, `GET /financial-documents/{connection_id}`, its
-`/source` and disconnect keep working. They also keep working while
-`ARGUS_INGESTION_ENABLED` is off, as long as financial accounts are on; then
-no preparation job starts and no model can be called. Without financial
-accounts every route answers 404 `financial_connections_unavailable`. Plaid,
+a queued draft waits, unchanged, until extraction is back. Disconnect still
+erases the owner's saved document. This also works while `ARGUS_INGESTION_ENABLED`
+is off, as long as financial accounts are on; no preparation job starts and
+no model can be called. Without financial accounts the upload and disconnect
+routes answer 404 `financial_connections_unavailable`. Plaid,
 Gmail, Shortcuts and `GET /api/v1/financial-connections` keep their own gates.
 
 Capture validation and source persistence run in a worker thread. One process
@@ -6790,48 +6784,18 @@ at most 80 characters; an empty result is stored as `document`. A draft's `statu
 is preparation state (`saved|queued|preparing|review_ready|needs_attention`), never
 an approval flag. Approval remains owned by reconciliation events on that connection.
 
-Held WhatsApp files wait privately in the sender's Personal scope. Their
-`resolution.whatsapp_held` provenance marker excludes them from the collection
-before pagination, even while intake is off. A held read creates no import event
-or record. Its daily refusal code is `whatsapp_held_read_budget_day`: the draft
+Held WhatsApp files wait privately in the sender's Personal scope. A held read
+creates no import event or record. Its daily refusal code is
+`whatsapp_held_read_budget_day`: the draft
 stays saved and unread, and the existing resume pass can queue it on the next
 Santo Domingo day while intake is ready. `CUADRAO_WHATSAPP_HELD_READS_PER_DAY`
 defaults to 100. W8 adds no held-file endpoint or webhook caller.
 
-- `GET /financial-documents?limit=50&offset=0` returns bounded draft metadata and
-  `next_offset`; maximum limit is 100. Full preparation is not included in lists.
-- `GET /financial-documents/{connection_id}` returns source metadata, lifecycle,
-  version, consent, proposal and optional `preparation`. Preparation contains typed
-  observations, receipt detail, candidates, completeness/readability and projection
-  issues. Internal provider/route metadata is excluded. The connection ID links to
-  existing import review; no duplicate approval state is stored here.
-  `preparation.receipt.issue_date_printed` (string or null) is the issue date
-  exactly as the receipt prints it, copied before it is interpreted.
-  `preparation.receipt.buyer_rnc` (string or null) is the RNC of the buyer as
-  printed. `preparation.receipt.buyer_name` (string or null) is the name of the
-  buyer as printed. A Business read uses the buyer's RNC and name to type the
-  draft and to name a sale's client; no server code reads the printed issue
-  date. A read saved before any of these existed returns null for it.
-  `preparation.receipt.payment_form` (`01` to `07` or null) and
-  `preparation.receipt.expense_type` (`01` to `11` or null) are the DGII Forma
-  de pago and Tipo de gasto codes the reader read. Null means it read none, and
-  a read saved before they existed returns null for both. A Business dossier
-  offers them in `declaration_suggestions` with the source `receipt` for Forma
-  de pago and `reading` for Tipo de gasto.
-  `preparation.receipt.receipt_kind` (`goods`, `services`, `mixed` or
-  `unknown`) is the reader's kind of the whole purchase, judged from the store
-  and any visible lines. `unknown` means neither made it clear, and a read
-  saved before the field existed returns `unknown`. A Business dossier offers
-  it in `declaration_suggestions.amount_side` with the source `reading`.
-- `GET /financial-documents/{connection_id}/source` returns verified original
-  bytes for PDF, text, CSV, XLSX, XML and EML. PNG/JPEG images return a rebuilt
-  JPEG, made on first download if missing and reused on later downloads. The
-  original remains retained; there is no bulk rebuild or original-image fallback.
-  Responses are attachments with a safe generic filename, their download media
-  type, `Cache-Control: no-store` and `nosniff`. Missing or unreadable images
-  return 422 `document_source_unavailable`. The API proxies private Storage
-  bytes; no signed URL leaves the server. Another person's connection is 404.
-  A Storage outage is a retryable 503 `document_storage_unavailable`.
+The reader saves the printed buyer's RNC and name. Business uses them to type
+the draft and name a sale's client. The printed issue date is retained as
+evidence. The dossier offers printed Forma de pago, Tipo de gasto
+and the reader's purchase kind through `declaration_suggestions`, as described
+in the Business receipt contract.
 
 All draft/source reads are owner-only and `no-store`. Missing retained source on
 an older checkpoint, or a stored object that is gone, is explicit

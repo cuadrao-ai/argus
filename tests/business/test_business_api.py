@@ -299,16 +299,8 @@ def test_business_and_personal_never_see_each_other(alice: Owner) -> None:
     refused = alice.post("/expenses", expense, key=str(uuid4()))
     assert refused.status_code == 404, refused.text
     receipt_id = prepared(alice)
-    documents = client.get("/api/v1/financial-documents", headers=auth).json()
-    assert receipt_id not in {d["connection_id"] for d in documents["items"]}
-    assert (
-        client.get(f"/api/v1/financial-documents/{receipt_id}", headers=auth).status_code
-        == 404
-    )
     personal_document = save_personal(client, alice.person, consent=False).connection_id
     assert personal_document != receipt_id
-    documents = client.get("/api/v1/financial-documents", headers=auth).json()
-    assert [d["connection_id"] for d in documents["items"]] == [personal_document]
     assert [r["id"] for r in alice.get("/receipts", view="all").json()["items"]] == [
         receipt_id
     ]

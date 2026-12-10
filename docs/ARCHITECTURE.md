@@ -482,7 +482,8 @@ health check. A read is recorded only for a Business, or for a held WhatsApp
 file (`read_refusal` in `src/argus/domain/ingestion/documents/read_scope.py`,
 asked by every dispatch and by the sweep before a first attempt). Each is
 charged before the provider call: the Business read budget, or the held daily
-cap. No route saves a Personal document.
+cap. The archived Personal document routes are not mounted. Business receipt
+reads, held-file access and saved-source erasure stay on their existing paths.
 
 **Year check.** The reader often writes the wrong year. An issue date is a year
 to check when the reader wrote it (origin `extracted`) and its year is not the
