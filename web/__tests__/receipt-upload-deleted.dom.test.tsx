@@ -24,7 +24,7 @@ afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); clearTo
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 async function mount({ count = 1, saved = 0, approve = true, available = true, failFirst = false, failRead = false, stillDeleted = false } = {}) {
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const base = await fixture.receipt("rcpt-ferreteria");
   const deletion = { actor: { actor_id: "c93a5c81-2f69-4c0d-932e-1a7c5526c941", display_name: "María Pérez" }, at: "2026-11-12T10:00:00Z", purge_at: "2026-11-19T10:00:00Z", key: "delete", previous_state: { state: "open", group: "attention" as const } };
   const receipts = new Map<string, ReceiptSummary>(Array.from({ length: count + saved }, (_, index) => {
@@ -61,7 +61,7 @@ async function mount({ count = 1, saved = 0, approve = true, available = true, f
   await queue.save("inbox", false);
   const context = {
     source, chosen: { ...chosen, capabilities: approve ? ["read", "approve"] : ["read", "prepare"] },
-    records: { workspace: { accounts: [], currencies: [], chat_available: false, receipt_limits: limits }, error: false },
+    records: { workspace: { accounts: [], currencies: [], receipt_limits: limits }, error: false },
     bridge: null, reload() {}, openPanel: (panel: BusinessPanelState) => panels.push(panel),
   } as unknown as BusinessContextValue;
   const i18n = i18next.createInstance();

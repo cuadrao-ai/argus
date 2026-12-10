@@ -870,9 +870,6 @@ def get_workspace(
             else None
         ),
     }
-    if "assign_owner" not in context.scope.permissions:
-        # Business chat is the owner's: the client's shell shows no composer.
-        workspace = {**workspace, "chat_available": False}
     return {**workspace, **_identity(context.scope)}
 
 

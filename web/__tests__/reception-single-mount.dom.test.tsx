@@ -49,7 +49,7 @@ async function mount(paged = false) {
   const { BusinessWorkspaceProvider, useBusiness } = await import("@/components/business-app/BusinessWorkspace");
   const { BusinessConsentTestProvider } = await import("@/components/business-app/business-consent-context");
   const BusinessPanel = (await import("@/components/business-app/BusinessPanel")).default;
-  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const { setChosenGrant, getChosenGrant } = await import("@/lib/business-grant");
   setChosenGrant(null);
   const i18n = (await import("i18next")).default.createInstance();

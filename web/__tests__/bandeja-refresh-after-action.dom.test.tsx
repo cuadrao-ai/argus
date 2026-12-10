@@ -43,7 +43,7 @@ test("a Bandeja refresh that started before an approval never overwrites the cou
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
 
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   const template = await fixture.receipt("rcpt-ferreteria");
   const ready = await fixture.dossier(dossierFixtureIds.ready);
   const capabilities: ("read" | "prepare" | "approve")[] = ["read", "prepare", "approve"];

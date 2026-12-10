@@ -6,7 +6,7 @@ async function openIntake(page: Page, reading = false) {
   // All external traffic is refused. Every Business request is fixture-only.
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: reading } });
+  const source = createFixtureBusinessDataSource({ receiptReading: { enabled: reading } });
   const attempts: { key: string; consent: string | undefined; bytes: Buffer; documentType?: string }[] = [];
   const state: { status: number; limitOnce?: string; beforeReply?: (filename: string) => Promise<void> } = { status: 422 };
   await page.route("**/api/v1/business/**", async (route) => {

@@ -931,7 +931,6 @@ def test_owner_workspace_uses_existing_live_membership(actions, monkeypatch):
         "argus.api.business.business_access",
         lambda: PostgresAccessStore(service.authority.pool),
     )
-    monkeypatch.setenv("ARGUS_BUSINESS_CHAT_ENABLED", "false")
     hub = SimpleNamespace(
         sink=service.imports, connections=SimpleNamespace(list=lambda **kwargs: [])
     )
@@ -964,7 +963,6 @@ def test_owner_workspace_uses_existing_live_membership(actions, monkeypatch):
             "records_default_currency",
             "accounts",
             "currencies",
-            "chat_available",
             "invoicing_available",
             "settlement_available",
             "typed_notes_available",
@@ -974,7 +972,6 @@ def test_owner_workspace_uses_existing_live_membership(actions, monkeypatch):
             "logo_url",
         }
         assert response.json()["receipt_reading"] is None
-        assert response.json()["chat_available"] is False
         assert [a["id"] for a in response.json()["accounts"]] == [account_ids[0]]
         assert response.headers["cache-control"] == "no-store"
         receipts = client.get("/business/receipts")

@@ -40,7 +40,7 @@ async function mount(waiting: number | null, showReports = true) {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = fixture.request as typeof fetch;
   setChosenGrant(null);
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   let reloads = 0;
   const opened: BusinessContextValue["panel"][] = [];
   let context = {

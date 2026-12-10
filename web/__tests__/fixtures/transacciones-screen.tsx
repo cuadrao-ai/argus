@@ -68,7 +68,7 @@ export async function transaccionesScreenFixture() {
     const { setChosenGrant } = await import("@/lib/business-grant");
     setChosenGrant(null);
     const i18n = await translate(language);
-    const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+    const fixture = createFixtureBusinessDataSource();
     const source = {
       ...fixture,
       ...(expenseRead ? { expense: expenseRead } : {}),

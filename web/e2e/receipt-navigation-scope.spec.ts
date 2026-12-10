@@ -7,7 +7,7 @@ for (const width of [1280, 390]) {
   for (const count of [1, 28]) {
     test(`receipt navigation stays in the ${count}-item tab at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      const source = createFixtureBusinessDataSource({ chatAvailable: false });
+      const source = createFixtureBusinessDataSource();
       const template = await source.receipt("rcpt-ferreteria");
       const receipts: ReceiptDetail[] = Array.from({ length: count + 1 }, (_, index) => ({
         ...template,

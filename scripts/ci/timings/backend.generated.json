@@ -472,7 +472,6 @@
   "tests/test_business_bank_movements_postgres.py": 0.001751,
   "tests/test_business_bank_outcomes_postgres.py": 0.001617,
   "tests/test_business_bound_draft_references_postgres.py": 0.001378,
-  "tests/test_business_chat_flag.py": 0.029214,
   "tests/test_business_chat_reads.py": 0.024882,
   "tests/test_business_close_fiscal_pairs_postgres.py": 0.000245,
   "tests/test_business_close_mail.py": 0.050025,

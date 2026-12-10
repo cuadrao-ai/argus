@@ -29,7 +29,7 @@ async function i18n() {
 const arrived = (minutesAgo: number) => new Date(Date.UTC(2026, 10, 9, 17) - minutesAgo * 60_000).toISOString();
 
 async function receipts(): Promise<ReceiptSummary[]> {
-  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = (await import("@/components/business-app/fixture-data")).createFixtureBusinessDataSource();
   const seed = (await source.receipts("all"))[0];
   const listo = (index: number): ReceiptSummary => ({ ...seed, id: `listo-${index}`, channel: "web", title: `Ferretería ${index}`, merchant: `Ferretería ${index}`, amount: "1180.00", currency: "DOP", status: "review_ready", attention: null, received_at: arrived(index), email_original: false, expense_id: null, bandeja: { por_revisar: true, leyendo: false, con_problema: false }, bandeja_group: { group: "listo", reason: null, label: "ready", draft_id: `d${index}`, version: 1 } });
   return [

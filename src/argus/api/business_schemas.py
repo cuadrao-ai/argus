@@ -174,7 +174,6 @@ class BusinessWorkspace(_Wire):
     currency: str
     accounts: list[BusinessAccount]
     currencies: list[str]
-    chat_available: bool
     #: The server's one answer on Facturación; the client shows no entry point while false.
     invoicing_available: bool
     #: The server's one answer on Por cobrar and Por pagar; the client shows none of it while false.

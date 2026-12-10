@@ -38,7 +38,7 @@ async function mount({ change, overrides = {}, receipt = {}, until = "footer" }:
   setChosenGrant(null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const source: BusinessDataSource = {
     ...fixture,
     receipt: async (id, signal) => ({ ...await fixture.receipt(id, signal), draft_id: dossierFixtureIds.fiscal, ...receipt }),
@@ -134,7 +134,7 @@ describe("a record opened without its receipt", () => {
     const ReceiptReviewPanel = (await import("@/components/business-app/ReceiptReviewPanel")).default;
     const i18n = i18next.createInstance();
     await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-    const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+    const fixture = createFixtureBusinessDataSource();
     for (const state of ["open", "accepting"] as const) {
       const source: BusinessDataSource = { ...fixture, dossier: async (id) => ({ ...structuredClone(await fixture.dossier(id)), review_state: state }) };
       const host = document.createElement("div");
@@ -184,7 +184,7 @@ describe("the footer", () => {
     let release: () => void = () => {};
     let approvals = 0;
     const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-    const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+    const fixture = createFixtureBusinessDataSource();
     const page = await mount({
       change: (dossier) => {
         if (dossier.facts.fiscal) dossier.facts.fiscal.rnc = { state: "known", value: "101123456", origin: "owner_stated", verified: false, source_ids: [] };
@@ -225,7 +225,7 @@ describe("a receipt that will not load", () => {
     const ReceiptReviewPanel = (await import("@/components/business-app/ReceiptReviewPanel")).default;
     const i18n = i18next.createInstance();
     await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-    const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+    const fixture = createFixtureBusinessDataSource();
     const source: BusinessDataSource = {
       ...fixture,
       receipt: async (id, signal) => {

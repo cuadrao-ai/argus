@@ -54,7 +54,7 @@ async function mount({ spaces = [], closed, remembered = null, width = 1440, reo
   };
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = { ...createFixtureBusinessDataSource({ chatAvailable: true }), mode: "live" as const, spaceDirectory: async () => ({ spaces, closed_spaces: closed, invitations_available: false, notifications_available: true }) };
+  const source = { ...createFixtureBusinessDataSource(), mode: "live" as const, spaceDirectory: async () => ({ spaces, closed_spaces: closed, invitations_available: false, notifications_available: true }) };
   const phone = width < 720;
   const shell = { currentView: "workspace", conversationId: null, isBelowTablet: phone, sidebarCollapsed: false, memberEmail: "dueno@example.test", greetingName: "Rosa", openSearch: () => undefined, showWorkspace: () => undefined, newChat: () => undefined, prepareQuestion: () => undefined } as unknown as ChatShellBridge;
   let workspace: ChatWorkspace | null = null;

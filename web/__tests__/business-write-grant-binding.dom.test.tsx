@@ -109,7 +109,7 @@ async function mount(element: () => ReactElement, source: Partial<BusinessContex
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
   const context = {
     source,
-    records: { workspace: { accounts: [], currencies: [], chat_available: false, typed_notes_available: typedNotes, receipt_limits: limits }, inbox: [], notes: [], notesError: false, notesTruncated: false, error: false },
+    records: { workspace: { accounts: [], currencies: [], typed_notes_available: typedNotes, receipt_limits: limits }, inbox: [], notes: [], notesError: false, notesTruncated: false, error: false },
     bridge: null,
   } as unknown as BusinessContextValue;
   const host = document.createElement("div");

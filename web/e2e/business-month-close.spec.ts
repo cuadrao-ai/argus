@@ -10,7 +10,7 @@ test.describe("Inicio with settlement off", () => {
   async function openWire(page: Page, phase: "ready" | "empty" | "failed" | "loading" = "ready") {
     await page.route("**/*", (route) => (["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
     await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-    const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { can_change: false } });
+    const source = createFixtureBusinessDataSource({ receiptReading: { can_change: false } });
     let release = () => {};
     const waiting = new Promise<void>((resolve) => { release = resolve; });
     const state = { openItems: 0, monthReads: 0, phase, release };

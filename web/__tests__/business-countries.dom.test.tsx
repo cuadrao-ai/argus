@@ -175,7 +175,7 @@ async function openSwitcher(countries: string[] | undefined) {
   synchronizeBusinessAccount("owner");
   setChosenGrant(null);
   const source = {
-    ...createFixtureBusinessDataSource({ chatAvailable: false }),
+    ...createFixtureBusinessDataSource(),
     mode: "live",
     spaces: async () => [own],
     spaceDirectory: async () => ({ spaces: [own], closed_spaces: [], invitations_available: false, can_start_business: true, countries }),

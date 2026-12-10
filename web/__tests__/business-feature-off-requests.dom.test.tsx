@@ -81,7 +81,7 @@ async function mountWorkspace(switches: Switches, { workspace, phoneLink, delive
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
 
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: false });
+  const fixture = createFixtureBusinessDataSource();
   const owner = { space_id: "s-own", name: "Ferretería Luna", grant_id: "g-own", role: "owner", business_role: "owner", permissions: ["read", "prepare", "approve", "manage"], capabilities: ["read", "prepare", "approve"] };
   const live = {
     ...fixture,
@@ -268,7 +268,7 @@ test("a phone that opens a receipt link directly with email off shows no See ema
 /** The server's answer with every fact a record reads from it turned on, so an unknown answer cannot pass for it. */
 async function answerWithRecordFeatures(): Promise<BusinessWorkspaceInfo> {
   const { createFixtureBusinessDataSource } = await import("@/components/business-app/fixture-data");
-  const answer = await createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { enabled: true } }).workspace();
+  const answer = await createFixtureBusinessDataSource({ receiptReading: { enabled: true } }).workspace();
   return { ...answer, ...EMAIL_ON, typed_notes_available: true, receipt_limits: { max_bytes: 4_000_000, media_types: ["application/pdf"] } };
 }
 

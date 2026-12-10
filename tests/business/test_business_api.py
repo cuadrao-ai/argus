@@ -331,7 +331,6 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
             {"id": usd, "nickname": "Card", "type": "checking", "currency": "USD"},
         ],
         "currencies": ["DOP", "USD"],
-        "chat_available": False,
         "invoicing_available": False,
         "settlement_available": False,
         "typed_notes_available": False,
@@ -356,13 +355,6 @@ def test_workspace_lists_expense_accounts_and_document_limits(alice: Owner) -> N
             ],
         },
     }
-
-
-def test_workspace_says_whether_business_chat_is_on(alice: Owner, monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setenv("ARGUS_BUSINESS_CHAT_ENABLED", "true")
-    assert alice.get("/workspace").json()["chat_available"] is True
-    monkeypatch.setenv("ARGUS_BUSINESS_CHAT_ENABLED", "false")
-    assert alice.get("/workspace").json()["chat_available"] is False
 
 
 def test_workspace_says_whether_invoicing_is_on(alice: Owner, monkeypatch) -> None:  # noqa: ANN001

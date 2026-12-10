@@ -10,7 +10,7 @@ type CaptureMode = "ok" | "lost" | "denied" | "stale" | "business_action_unsettl
 async function setup(page: Page, draftId?: string, workspaceUnavailable = false, listedDraftId?: string) {
   await page.route("**/*", (route) => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort("blockedbyclient"));
   await installBreakpointFixture(page, { language: "es-419", theme: "light", emptyChat: true });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false });
+  const source = createFixtureBusinessDataSource();
   const state = { mode: "ok" as CaptureMode, notesUnavailable: false, captureQueries: [] as string[], workspaceUnavailable, starts: 0, approvals: 0, workspaceLoads: 0, requests: [] as string[], captures: [] as { input: BusinessCaptureInput; key: string }[] };
   if (listedDraftId) await source.captureNote({ text: LISTED_NOTE, draft: { draft_id: listedDraftId, version: (await source.dossier(listedDraftId)).version } }, "fixture-listed-note");
   await page.route("**/api/v1/business/**", async (route) => {

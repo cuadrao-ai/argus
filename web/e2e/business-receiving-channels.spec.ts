@@ -14,7 +14,7 @@ async function setup(page: Page, available: boolean, history = false, language: 
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => ["localhost", "127.0.0.1"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
   await installBreakpointFixture(page, { language, theme, emptyChat: true, whatsappSettings });
-  const source = createFixtureBusinessDataSource({ chatAvailable: false, receiptReading: { can_change: false } });
+  const source = createFixtureBusinessDataSource({ receiptReading: { can_change: false } });
   await page.route("**/api/v1/whatsapp/**", route => {
     requests.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 404, json: { code: "whatsapp_unavailable" } });

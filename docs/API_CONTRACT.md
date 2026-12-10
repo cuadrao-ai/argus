@@ -36,7 +36,7 @@ Every operation below was removed from `docs/api/openapi.yaml` when the legacy
 conversation routers were unmounted. None is served, including when its former
 feature flag is enabled. Historical payloads, examples and behavior below are
 retained as history only; this retirement ledger supersedes those descriptions.
-Conversation catch-all refusals do not implement the retired operations.
+Retired conversation and evidence-artifact paths return the same 404 as an unknown path. They do not check storage or load a conversation.
 
 The web chat stream and starter-prompt operations were also retired in #2001.
 Their endpoint descriptions have been removed below. Historical investing
@@ -9562,7 +9562,7 @@ accept path recorded.
   A writer failure logs a safe classification and never fails the source action.
 
 - GET `/api/v1/business/workspace` returns `{country, currency, records_default_currency, accounts,
-  currencies, chat_available, invoicing_available,
+  currencies, invoicing_available,
   settlement_available, typed_notes_available, receipt_limits: {max_bytes, media_types}, receipt_reading, logo_url}`. `settlement_available` is the
   server's one answer on Por cobrar and Por pagar, true only while `CUADRAO_BUSINESS_SETTLEMENT_ENABLED`
   is on (default off). While it is false the month close carries no settlement state, its net result
@@ -9593,9 +9593,7 @@ accept path recorded.
   the selected currency; switching clears amount bounds without conversion.
   The generic report API retains its broader currency-array contract. `accounts` lists unarchived cash, checking, savings and credit
   card accounts. `currencies` lists their currencies. The limits come from the
-  document settings. `chat_available` is true only while
-  `ARGUS_BUSINESS_CHAT_ENABLED` is on; while it is false `/biz` shows no
-  composer, no New chat and no Business Recents. `invoicing_available` is the
+  document settings. `invoicing_available` is the
   server's one answer on Facturación: true only while
   `CUADRAO_BUSINESS_INVOICING_ENABLED` is on (default off) and the fiscal
   provider is wired in this process (`CUADRAO_FISCAL_SANDBOX_*` complete), so

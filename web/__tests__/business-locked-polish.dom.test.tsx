@@ -59,7 +59,7 @@ async function mount(
   setChosenGrant(null);
   const i18n = i18next.createInstance();
   await i18n.init({ lng: "es-419", resources: { "es-419": { translation: spanish } }, interpolation: { escapeValue: false } });
-  const source = { ...createFixtureBusinessDataSource({ chatAvailable: true }), ...overrides };
+  const source = { ...createFixtureBusinessDataSource(), ...overrides };
   let business: ReturnType<typeof useBusiness> | null = null;
   function Probe() {
     business = useBusiness();

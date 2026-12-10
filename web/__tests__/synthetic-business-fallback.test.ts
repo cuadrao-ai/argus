@@ -100,7 +100,7 @@ describe("synthetic Business fallback", () => {
   });
 
   test("returns the owner-only spaces fixture and accepts the app query string", async () => {
-    const source = createFixtureBusinessDataSource({ chatAvailable: false });
+    const source = createFixtureBusinessDataSource();
     const owner = (await source.spaces())[0];
     const route = syntheticRoute("spaces?include_closed=false", "GET");
     await fulfillSyntheticBusinessFallback(route, { source, owner });

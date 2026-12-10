@@ -87,7 +87,7 @@ for (const failure of ["invalid-link", "cookie-clear-failed"]) {
 }
 
 test("a fresh account drops persisted old Business context and never creates a Business on load", async ({ page, context, baseURL }) => {
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   const session = { access_token: token(newId), refresh_token: "new-refresh", expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: "bearer", user: user(newId) };
   await context.addCookies([{ name: "sb-127-auth-token", value: `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`, url: baseURL! }]);
   await page.addInitScript((oldId) => {
@@ -133,7 +133,7 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
  * has time to show itself.
  */
 async function businessTabThatEnds(page: Page, context: BrowserContext, baseURL: string, spaces: (typeof ownBusiness)[], shown: typeof ownBusiness, providerSignOut: "answers" | "fails" = "answers") {
-  const fixture = createFixtureBusinessDataSource({ chatAvailable: true });
+  const fixture = createFixtureBusinessDataSource();
   const session = { access_token: token(newId), refresh_token: "new-refresh", expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: "bearer", user: user(newId) };
   await context.addCookies([{ name: "sb-127-auth-token", value: `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`, url: baseURL }]);
   const ending = { started: false, businessRequests: [] as string[], seen: [] as string[], navigations: [] as string[], logout: "not sent" };
