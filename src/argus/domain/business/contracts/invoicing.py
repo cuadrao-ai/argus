@@ -7,9 +7,11 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from argus.domain.business.accepted_dates import DueDate, PastBusinessDate
+from argus.domain.business.contracts.invoice_issuance import InvoiceIssuance
 from argus.domain.business.fiscal_sandbox.contracts import FiscalOperation, Strict
 
 Currency = Literal["DOP", "USD", "EUR"]
+MeasurementUnit = Literal[19, 43]
 
 
 class CustomerInput(Strict):
@@ -44,6 +46,7 @@ class InvoiceItem(Strict):
     price: str = Field(default="", max_length=32)
     tax: str = Field(default="", max_length=32)
     discount: str = Field(default="", max_length=32)
+    unit_measure: MeasurementUnit | None = None
     classification: Literal["goods", "services"] | None = None
     tax_treatment: Literal["taxable", "exempt"] | None = None
 
@@ -94,7 +97,9 @@ class InvoiceWrite(Strict):
 
     @model_validator(mode="after")
     def accepted_dates(self) -> InvoiceWrite:
-        InvoiceDateInput(issued_on=self.data.issued_on or None, due_on=self.data.due_on or None)
+        InvoiceDateInput(
+            issued_on=self.data.issued_on or None, due_on=self.data.due_on or None
+        )
         return self
 
 
@@ -109,6 +114,33 @@ class InvoiceAmounts(Strict):
     total: str
 
 
+class CalculatedLine(Strict):
+    id: str
+    quantity: str
+    unit_price: str
+    subtotal: str
+    discount: str
+    net: str
+    indicator: int
+    rate: str
+    unit_measure: MeasurementUnit | None
+
+
+class TaxBucket(Strict):
+    indicator: int
+    rate: str
+    base: str
+    tax: str
+
+
+class InvoiceCalculation(Strict):
+    lines: tuple[CalculatedLine, ...]
+    tax_buckets: tuple[TaxBucket, ...]
+    taxable_subtotal: str
+    exempt_subtotal: str
+    amounts: InvoiceAmounts
+
+
 class Invoice(Strict):
     id: UUID
     business_id: UUID
@@ -120,6 +152,7 @@ class Invoice(Strict):
     fiscal_blockers: list[Literal["foreign_currency_pending_rate"]] = []
     amounts: InvoiceAmounts | None
     operation: FiscalOperation | None = None
+    issuance: InvoiceIssuance | None = None
     payment_state: Literal["unknown"] = "unknown"
     paid_amount: None = None
     outstanding_amount: None = None

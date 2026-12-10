@@ -10,8 +10,12 @@ from psycopg.types.json import Jsonb
 
 from argus.domain.business.authority import ActionError
 from argus.domain.business.contracts.authority import TrustedActor
-from argus.domain.business.contracts.invoicing import Invoice, InvoiceDraft
-from argus.domain.business.fiscal_identity import client_required
+from argus.domain.business.contracts.invoicing import (
+    Invoice,
+    InvoiceCalculation,
+    InvoiceDraft,
+)
+from argus.domain.business.fiscal_identity import normalized_ncf, normalized_taxpayer_id
 from argus.domain.business.fiscal_sandbox.contracts import Case, digest
 from argus.domain.business.fiscal_sandbox.service import Service
 from argus.domain.business.workspace import DETAIL_LIMITS
@@ -19,11 +23,10 @@ from argus.domain.business.workspace import DETAIL_LIMITS
 from .store import InvoiceError, Store
 from .validation import (
     amounts,
-    decimal_input,
+    calculate_invoice,
     draft_errors,
     fiscal_blockers,
-    line_amounts,
-    money,
+    pdf_note,
 )
 
 
@@ -35,12 +38,151 @@ def number(value: str | Decimal) -> int | float:
     return int(exact) if exact == exact.to_integral_value() else wire
 
 
+def _check_draft(data: InvoiceDraft, errors: dict[str, str]) -> InvoiceCalculation:
+    errors.update(draft_errors(data))
+    for blocker in fiscal_blockers(data):
+        errors["currency"] = blocker
+    if errors:
+        raise InvoiceError("invalid_input", "invoice_not_ready", field_errors=errors)
+    calculated = calculate_invoice(data)
+    assert (
+        calculated is not None
+    )  # Invalid quantities, lines and tax basis have field errors.
+    return calculated
+
+
+def _fiscal_details(data: InvoiceDraft, calc: InvoiceCalculation) -> dict[str, Any]:
+    """Translate calculated values; the wire format does not redo arithmetic."""
+    lines = []
+    for index, (item, line) in enumerate(zip(data.items, calc.lines, strict=True), 1):
+        detail = {
+            "lineNumber": index,
+            "itemName": item.description,
+            "goodServiceIndicator": 1 if item.classification == "goods" else 2,
+            "billingIndicator": line.indicator,
+            "quantityItem": number(line.quantity),
+            "unitPriceItem": number(line.unit_price),
+            "itemAmount": number(line.net),
+        }
+        if line.unit_measure is not None:
+            detail["unitMeasure"] = line.unit_measure
+        if Decimal(line.discount):
+            detail["discountAmount"] = number(line.discount)
+            detail["subDiscounts"] = [
+                {"subDiscountRate": "$", "subDiscountAmount": number(line.discount)}
+            ]
+        lines.append(detail)
+    totals = {"totalAmount": number(calc.amounts.total)}
+    for bucket in calc.tax_buckets:
+        i = bucket.indicator
+        if i == 4:
+            totals["exemptAmount"] = number(calc.exempt_subtotal)
+        else:
+            totals.update(
+                totalTaxedAmount=number(calc.taxable_subtotal),
+                itbisTotal=number(calc.amounts.tax),
+            )
+            totals[f"i{i}AmountTaxed"] = number(bucket.base)
+            totals[f"itbisS{i}"] = number(bucket.rate)
+            totals[f"itbis{i}Total"] = number(bucket.tax)
+    customer = data.customer_input
+    buyer = {
+        k: v
+        for k, v in (
+            ("companyName", customer.name),
+            ("rnc", customer.tax_id),
+            ("address", customer.address),
+        )
+        if v
+    }
+    return {"itemDetails": lines, "totals": totals, **({"buyer": buyer} if buyer else {})}
+
+
+def fiscal_details(data: InvoiceDraft) -> dict[str, Any]:
+    """The reviewed buyer (if present), itemDetails and totals in wire format."""
+    return _fiscal_details(data, _check_draft(data, {}))
+
+
+def issue_payload(
+    data: InvoiceDraft, *, number_value: str, expiry: date | None, sender: dict[str, Any]
+) -> dict[str, Any]:
+    return _issue_payload(data, number_value, expiry, sender, {})
+
+
+def _issue_payload(
+    data: InvoiceDraft,
+    number_value: str,
+    expiry: date | None,
+    sender: dict[str, Any],
+    errors: dict[str, str],
+) -> dict[str, Any]:
+    encf = normalized_ncf(number_value)
+    if not encf or encf != number_value or not encf.startswith(data.document_type):
+        errors["document_type"] = "allocation_unavailable"
+    if data.document_type == "E31" and (
+        expiry is None or expiry.isoformat() < data.issued_on
+    ):
+        errors["document_type"] = "sequence_expiry"
+    if not sender.get("rnc") or normalized_taxpayer_id(sender["rnc"]) != sender["rnc"]:
+        errors["issuer.tax_id"] = "issuer_mismatch"
+    for key, limit in (("companyName", 150), ("address", DETAIL_LIMITS["address"])):
+        value = sender.get(key)
+        if not isinstance(value, str) or not value.strip() or len(value) > limit:
+            errors["issuer.identity"] = "provider_length"
+    for key, limit in (("tradename", 150), ("branchOffice", 20)):
+        if sender.get(key) and (
+            not isinstance(sender[key], str) or len(sender[key]) > limit
+        ):
+            errors["issuer.identity"] = "provider_length"
+    for key in ("province", "municipality"):
+        code = sender.get(key)
+        if code and not (
+            isinstance(code, str)
+            and code.isascii()
+            and code.isdecimal()
+            and len(code) == 6
+        ):
+            errors["issuer." + key] = "jurisdiction"
+    calc = _check_draft(data, errors)
+    id_doc: dict[str, Any] = {
+        "encf": number_value,
+        "incomeType": data.income_type,
+        "paymentType": {"cash": 1, "credit": 2}[data.payment_type],
+        "taxAmountIndicator": 0,
+    }
+    if data.payment_type == "credit":
+        id_doc["paymentDeadline"] = data.due_on
+    if data.terms:
+        id_doc["paymentTerm"] = data.terms
+    if data.document_type == "E31":
+        assert expiry is not None
+        id_doc["sequenceDueDate"] = expiry.isoformat()
+    issuer_keys = (
+        "rnc",
+        "companyName",
+        "tradename",
+        "branchOffice",
+        "address",
+        "municipality",
+        "province",
+        "internalInvoiceNumber",
+    )
+    return {
+        "config": {"pdf": {"type": "generic", "note": pdf_note(data)}},
+        "idDoc": id_doc,
+        "sender": {
+            **{k: sender[k] for k in issuer_keys if sender.get(k)},
+            "stampDate": data.issued_on,
+        },
+        **_fiscal_details(data, calc),
+    }
+
+
 def payload(
     data: InvoiceDraft, allocation: Case, issuer: dict[str, Any]
 ) -> dict[str, Any]:
-    errors = draft_errors(data)
-    for blocker in fiscal_blockers(data):
-        errors["currency"] = blocker
+    """Adapt a proof allocation to the same issue-time fiscal formatter."""
+    errors = {}
     if issuer["country"] != "DO":
         errors["issuer.country"] = "jurisdiction"
     sender = allocation.payload["sender"]
@@ -51,130 +193,18 @@ def payload(
         or issuer["business_provided_details"].get("address") != sender["address"]
     ):
         errors["issuer.identity"] = "issuer_mismatch"
-    address_limit = DETAIL_LIMITS["address"]
-    if (
-        not 1 <= len(sender["companyName"]) <= 150
-        or not 1 <= len(sender["address"]) <= address_limit
-    ):
-        errors["issuer.identity"] = "provider_length"
-    if data.tax_inclusion != "excluded":
-        errors["tax_inclusion"] = "excluded_required"
-    if data.payment_type == "free":
-        errors["payment_type"] = "unsupported_payment_type"
-    if len(data.terms) > 15:
-        errors["terms"] = "provider_max_15"
-    pdf_note = "\n\n".join(value for value in (data.notes, data.instructions) if value)
-    if len(pdf_note) > 250:
-        errors["notes"] = "provider_combined_max_250"
-        errors["instructions"] = "provider_combined_max_250"
-    if len(data.customer_input.name) > 150:
-        errors["customer_input.name"] = "provider_max_150"
-    if len(data.customer_input.address) > address_limit:
-        errors["customer_input.address"] = f"provider_max_{address_limit}"
-    total = amounts(data)
-    if (
-        total
-        and client_required(allocation.number, total.total)
-        and not data.customer_input.tax_id
-    ):
-        errors["customer_input.tax_id"] = "required"
-    for item in data.items:
-        prefix = "items." + item.id + "."
-        if len(item.description) > 80:
-            errors[prefix + "description"] = "provider_max_80"
-        rate = decimal_input(item.tax)
-        if rate not in (Decimal(0), Decimal(16), Decimal(18)):
-            errors[prefix + "tax"] = "unsupported_tax_rate"
-        if item.tax_treatment == "exempt" and rate != 0:
-            errors[prefix + "tax_treatment"] = "exempt_requires_zero"
-    if errors:
-        raise InvoiceError("invalid_input", "invoice_not_ready", field_errors=errors)
-    id_doc = {
-        "encf": allocation.number,
-        "incomeType": data.income_type,
-        "paymentType": {"cash": 1, "credit": 2}[data.payment_type],
-        "taxAmountIndicator": 0,
-    }
-    if data.payment_type == "credit":
-        id_doc["paymentDeadline"] = data.due_on
-    if data.terms:
-        id_doc["paymentTerm"] = data.terms
-    if data.document_type == "E31":
-        raw = allocation.payload["idDoc"].get("sequenceDueDate", "")
-        try:
+    raw = allocation.payload["idDoc"].get("sequenceDueDate") or ""
+    expiry = None
+    if raw and data.document_type == "E31":
+        for fmt in ("%Y-%m-%d", "%d-%m-%Y"):
             try:
-                expiry = date.fromisoformat(raw)
+                expiry = datetime.strptime(raw, fmt).date()
+                break
             except ValueError:
-                expiry = datetime.strptime(raw, "%d-%m-%Y").date()
-            if expiry < date.fromisoformat(data.issued_on):
-                raise ValueError()
-        except ValueError:
-            raise InvoiceError(
-                "invalid_input",
-                "invoice_not_ready",
-                field_errors={"document_type": "sequence_expiry"},
-            ) from None
-        id_doc["sequenceDueDate"] = expiry.isoformat()
-    lines = []
-    bases, taxes = {}, {}
-    for index, item in enumerate(data.items, 1):
-        line = line_amounts(item)
-        rate = decimal_input(item.tax)
-        indicator = 4 if item.tax_treatment == "exempt" else {18: 1, 16: 2, 0: 3}[rate]
-        base = Decimal(line.subtotal) - Decimal(line.discount)
-        bases[indicator] = bases.get(indicator, Decimal(0)) + base
-        taxes[indicator] = taxes.get(indicator, Decimal(0)) + Decimal(line.tax)
-        detail = {
-            "lineNumber": index,
-            "itemName": item.description,
-            "goodServiceIndicator": 1 if item.classification == "goods" else 2,
-            "billingIndicator": indicator,
-            "quantityItem": number(decimal_input(item.quantity)),
-            "unitPriceItem": number(decimal_input(item.price)),
-            "itemAmount": number(base),
-        }
-        if Decimal(line.discount):
-            detail["discountAmount"] = number(line.discount)
-            detail["subDiscounts"] = [
-                {"subDiscountRate": "$", "subDiscountAmount": number(line.discount)}
-            ]
-        lines.append(detail)
-    totals = {"totalAmount": number(total.total)}
-    taxable = sum((value for key, value in bases.items() if key != 4), Decimal(0))
-    if any(key != 4 for key in bases):
-        totals.update(totalTaxedAmount=number(taxable), itbisTotal=number(total.tax))
-    for indicator, base in bases.items():
-        if indicator == 4:
-            totals["exemptAmount"] = number(base)
-            continue
-        rate = {1: 18, 2: 16, 3: 0}[indicator]
-        if Decimal(money(base * rate / 100)) != taxes[indicator]:
-            raise InvoiceError(
-                "invalid_input",
-                "invoice_not_ready",
-                field_errors={"items": "fiscal_rounding_mismatch"},
-            )
-        totals[f"i{indicator}AmountTaxed"] = number(base)
-        totals[f"itbisS{indicator}"] = rate
-        totals[f"itbis{indicator}Total"] = number(taxes[indicator])
-    buyer = {"companyName": data.customer_input.name}
-    if data.customer_input.tax_id:
-        buyer["rnc"] = data.customer_input.tax_id
-    if data.customer_input.address:
-        buyer["address"] = data.customer_input.address
-    return {
-        "config": {"pdf": {"type": "generic", "note": pdf_note}},
-        "idDoc": id_doc,
-        "sender": {
-            "rnc": allocation.issuer,
-            "companyName": sender["companyName"],
-            "address": sender["address"],
-            "stampDate": data.issued_on,
-        },
-        "buyer": buyer,
-        "itemDetails": lines,
-        "totals": totals,
-    }
+                continue
+    return _issue_payload(
+        data, allocation.number, expiry, {**sender, "rnc": allocation.issuer}, errors
+    )
 
 
 def prepare(

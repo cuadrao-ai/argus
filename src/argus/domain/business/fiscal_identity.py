@@ -226,6 +226,12 @@ def consumer_final(value: str | None) -> bool:
 CONSUMER_FINAL_LIMIT = Decimal(250000)
 
 
+def buyer_required_for_type(kind: str | None, total: str | Decimal | None) -> bool:
+    if kind in CONSUMER_FINAL:
+        return total is not None and Decimal(total) >= CONSUMER_FINAL_LIMIT
+    return True
+
+
 def client_required(
     number: str | None,
     total: str | Decimal | None,
@@ -236,12 +242,11 @@ def client_required(
     limit (or with no total yet) can be unnamed, as can a credit note for such
     a sale when the original is known."""
 
-    if consumer_final(number):
-        return total is not None and Decimal(total) >= CONSUMER_FINAL_LIMIT
     if credit_note(number) and original_sale is not None:
         original_number, original_total = original_sale
         return client_required(original_number, original_total)
-    return True
+    normalized = normalized_ncf(number)
+    return buyer_required_for_type(normalized[:3] if normalized else None, total)
 
 
 NoteKind = Literal["credit", "debit"]
