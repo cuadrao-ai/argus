@@ -11,6 +11,8 @@ import hashlib
 import math
 import threading
 import time
+from collections.abc import Iterator
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -20,7 +22,12 @@ from argus.api import state as api_state
 from argus.api.main import app
 from argus.api.routers.ops import _invite_code_check
 from argus.api.shortcuts_limits import WeightedWindow
-from argus.domain.household.errors import InvitationNotFound, InviteCodesUnavailable
+from argus.domain.household.errors import (
+    InvitationConsumed,
+    InvitationNotFound,
+    InviteCodesUnavailable,
+    VerifiedUserRequired,
+)
 from argus.domain.household.invite_codes import (
     CODE_ALPHABET,
     CODE_LENGTH,
@@ -30,6 +37,8 @@ from argus.domain.household.invite_codes import (
     new_code,
     normalize_code,
 )
+from argus.domain.household.invite_schemas import InvitePreview, RedeemResult
+from argus.domain.household.invites import verified_user
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -90,6 +99,8 @@ def test_missing_or_short_secret_fails_closed(secret, monkeypatch):
         monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", secret)
     with pytest.raises(InviteCodesUnavailable):
         CodeHasher.from_env()
+
+
 def test_skewed_secret_fails_the_entropy_floor():
     """Ten distinct characters cannot substitute for the 96-bit estimate."""
     secret = "a" * 23 + "bcdefghij"
@@ -147,12 +158,30 @@ def test_code_has_sixty_bits_in_a_typeable_shape():
     assert normalize_code("ABCD-EFGH") is None  # #788's 8-character shape
 
 
+def test_beta_codes_normalize_typing_and_reject_malformed_codes():
+    assert normalize_code(" abcd-efgh-jkmn ") == "ABCDEFGHJKMN"
+    assert normalize_code("oiLu-0000-0000") == "011V00000000"
+    assert normalize_code("ABC") is None
+    assert normalize_code("ABCD-EFGH-JKM!") is None
+
+
+def test_beta_caller_requires_a_verified_uuid():
+    founder_id = "c00da001-0000-4000-8000-000000000000"
+    assert verified_user(founder_id.upper()) == founder_id
+    for missing in (None, "", "  ", "not-a-uuid", ALICE):
+        with pytest.raises(VerifiedUserRequired):
+            verified_user(missing)
+    for settings in (InviteSettings(), InviteSettings(founder_user_id="")):
+        assert not settings.is_founder(founder_id)
+        assert not settings.is_founder(None)
+
+
 # -- Fail closed at startup and readiness -------------------------------------
 
 
 def test_readiness_fails_when_a_code_flag_is_on_without_the_secret(monkeypatch):
     for flag in (
-            "CUADRAO_BETA_INVITES_ENABLED",
+        "CUADRAO_BETA_INVITES_ENABLED",
         "CUADRAO_BETA_INVITE_GATE_ENABLED",
     ):
         monkeypatch.delenv(flag, raising=False)
@@ -239,58 +268,157 @@ def test_readiness_runs_the_invite_code_check(monkeypatch):
 # -- Lookup rate limits -------------------------------------------------------
 
 
-def _ip(address: str) -> dict[str, str]:
-    return {"CF-Connecting-IP": address}
-
-
-def _post(api, path, body, *, ip):  # noqa: ANN001, ANN202
-    return api._client.post(  # noqa: SLF001
-        "/api/v1" + path,
-        json=body,
-        headers=api._headers | _ip(ip) | {"Idempotency-Key": new_code()},  # noqa: SLF001
-    )
-
-
 class _FakeInviteStore:
-    """Beta preview and redeem without Postgres: every lookup misses."""
+    """Synthetic open, consumed and missing beta invites."""
 
     def __init__(self, founder: str) -> None:
         self.settings = InviteSettings(founder_user_id=founder)
+        self.open_code = format_code(new_code())
+        self.closed_code = format_code(new_code())
+        self.codes = {self.open_code, self.closed_code}
         self.calls = 0
 
-    def preview(self, *, token, code):  # noqa: ANN001, ANN201
+    def _lookup(self, code: str | None) -> bool:
         self.calls += 1
-        raise InvitationNotFound()
+        if code not in self.codes:
+            raise InvitationNotFound()
+        return code == self.open_code
 
-    def redeem(self, *, user_id, token, code):  # noqa: ANN001, ANN201
-        self.calls += 1
-        raise InvitationNotFound()
+    def preview(self, *, token: str | None, code: str | None) -> InvitePreview:
+        return InvitePreview(
+            kind="beta",
+            available=self._lookup(code),
+            expires_at=datetime(2035, 1, 1, tzinfo=timezone.utc),
+        )
+
+    def redeem(
+        self, *, user_id: str, token: str | None, code: str | None
+    ) -> RedeemResult:
+        if not self._lookup(code):
+            raise InvitationConsumed()
+        return RedeemResult(admitted=True, outcome="admitted", kind="beta")
 
 
-@pytest.mark.parametrize("path", ["/invites/preview", "/invites/redeem"])
-def test_beta_lookups_are_limited_with_no_founder_bypass(
-    client, alice, identities, monkeypatch, path
-):
+@pytest.fixture
+def beta_store(client, identities, monkeypatch) -> Iterator[_FakeInviteStore]:
     monkeypatch.setenv("CUADRAO_BETA_INVITES_ENABLED", "true")
-    # Alice is the founder; the limit still applies to her.
     store = _FakeInviteStore(founder=identities[ALICE]["id"])
     surface.configure_invites_store(store)
     try:
-        limit = invite_limits.FAILED_PER_ACCOUNT[0][0]
-        for _ in range(limit):
-            assert (
-                _post(
-                    alice, path, {"code": format_code(new_code())}, ip="192.0.2.20"
-                ).status_code
-                == 404
-            )
-        refused = _post(alice, path, {"code": format_code(new_code())}, ip="192.0.2.21")
-        assert (
-            refused.status_code == 429 and refused.json()["code"] == "invite_rate_limited"
-        )
-        assert store.calls == limit  # the refused attempt never reached the store
+        yield store
     finally:
         surface.configure_invites_store(None)
+
+
+@pytest.fixture(params=["/invites/preview", "/invites/redeem"], ids=["preview", "redeem"])
+def lookup_path(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
+def _expect_rate_limit(response, within: int) -> None:  # noqa: ANN001
+    assert response.status_code == 429
+    assert response.json()["code"] == "invite_rate_limited"
+    assert 0 < int(response.headers["Retry-After"]) <= within
+
+
+def test_beta_lookups_are_limited_with_no_founder_bypass(
+    alice, bob, beta_store, lookup_path
+):
+    # Alice is the founder; the account limit still applies to her on a new IP.
+    limit, window, _ = invite_limits.FAILED_PER_ACCOUNT[0]
+    for _ in range(limit):
+        assert (
+            alice.write(
+                lookup_path, {"code": format_code(new_code())}, ip="192.0.2.20"
+            ).status_code
+            == 404
+        )
+    valid = {"code": beta_store.open_code}
+    _expect_rate_limit(alice.write(lookup_path, valid, ip="192.0.2.21"), window)
+    assert beta_store.calls == limit
+    assert bob.write(lookup_path, valid, ip="192.0.2.20").status_code == 200
+
+
+def test_failed_guesses_trip_the_ip_limit_and_spare_other_ips(
+    alice, bob, beta_store, lookup_path, monkeypatch
+):
+    limit, window, _ = invite_limits.FAILED_PER_IP[0]
+    monkeypatch.setattr(
+        invite_limits, "FAILED_PER_ACCOUNT", ((limit + 2, window, WeightedWindow()),)
+    )
+    for _ in range(limit):
+        assert (
+            bob.write(
+                lookup_path, {"code": format_code(new_code())}, ip="203.0.113.7"
+            ).status_code
+            == 404
+        )
+    valid = {"code": beta_store.open_code}
+    _expect_rate_limit(bob.write(lookup_path, valid, ip="203.0.113.7"), window)
+    _expect_rate_limit(alice.write(lookup_path, valid, ip="203.0.113.7"), window)
+    assert beta_store.calls == limit
+    assert bob.write(lookup_path, valid, ip="203.0.113.8").status_code == 200
+
+
+def test_token_guesses_count_too(bob, beta_store, lookup_path):
+    limit, window, _ = invite_limits.FAILED_PER_ACCOUNT[0]
+    for _ in range(limit):
+        response = bob.write(lookup_path, {"token": "x" * 43}, ip="198.51.100.2")
+        assert response.status_code == 404
+    _expect_rate_limit(
+        bob.write(lookup_path, {"token": "y" * 43}, ip="198.51.100.3"), window
+    )
+    assert beta_store.calls == limit
+
+
+def _expect_closed(response, path: str) -> None:  # noqa: ANN001
+    if path == "/invites/preview":
+        assert response.status_code == 200 and response.json()["available"] is False
+    else:
+        assert (
+            response.status_code == 409
+            and response.json()["code"] == "invitation_consumed"
+        )
+
+
+def test_found_but_closed_invites_cost_no_failure(bob, beta_store, lookup_path):
+    tries = invite_limits.FAILED_PER_ACCOUNT[0][0] + 2
+    for _ in range(tries):
+        _expect_closed(
+            bob.write(lookup_path, {"code": beta_store.closed_code}, ip="198.51.100.4"),
+            lookup_path,
+        )
+    assert beta_store.calls == tries
+    assert (
+        bob.write(
+            lookup_path, {"code": beta_store.open_code}, ip="198.51.100.4"
+        ).status_code
+        == 200
+    )
+
+
+def test_request_budget_caps_lookups_of_any_outcome(alice, bob, beta_store, lookup_path):
+    ip = "192.0.2.10"
+    limit = invite_limits.REQUESTS_PER_MINUTE
+    valid = {"code": beta_store.open_code}
+    assert (
+        bob.write(lookup_path, {"code": format_code(new_code())}, ip=ip).status_code
+        == 404
+    )
+    _expect_closed(
+        bob.write(lookup_path, {"code": beta_store.closed_code}, ip=ip), lookup_path
+    )
+    for _ in range(limit - 2):
+        assert bob.write(lookup_path, valid, ip=ip).status_code == 200
+    _expect_rate_limit(bob.write(lookup_path, valid, ip="192.0.2.11"), 60)
+    _expect_rate_limit(alice.write(lookup_path, valid, ip=ip), 60)
+    assert beta_store.calls == limit
+
+
+@pytest.mark.parametrize("body", [{}, {"token": "x" * 43, "code": "ABCD-EFGH-JKMN"}])
+def test_beta_lookup_requires_exactly_one_secret(bob, beta_store, lookup_path, body):
+    assert bob.write(lookup_path, body).status_code == 422
+    assert beta_store.calls == 0
 
 
 def test_limiter_keys_use_the_trusted_client_ip_helper():

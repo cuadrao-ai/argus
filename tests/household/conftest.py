@@ -15,6 +15,7 @@ from argus.api.schemas import OnboardingState, User
 from argus.domain.store import utcnow
 from argus.domain.supabase_gateway import SupabaseGateway
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from tests.household.financial_fixtures import TEST_CODE_SECRET as TEST_CODE_SECRET
 from tests.signed_in_support import SignedInAccounts
@@ -68,7 +69,9 @@ def identities() -> dict[str, dict[str, Any]]:
 
 
 @pytest.fixture
-def gateway(identities: dict[str, dict[str, Any]], signed_in: SignedInAccounts) -> MagicMock:
+def gateway(
+    identities: dict[str, dict[str, Any]], signed_in: SignedInAccounts
+) -> MagicMock:
     for token, identity in identities.items():
         signed_in.add(token, user_id=identity["id"], email=identity["email"])
 
@@ -104,6 +107,28 @@ class InviteApi:
         self.user_id = user_id
         self._headers = {"Authorization": f"Bearer {token}"}
 
+    def write(
+        self,
+        path: str,
+        body: dict[str, Any],
+        *,
+        key: str | None = None,
+        ip: str | None = None,
+    ) -> Response:
+        headers = self._headers | {"Idempotency-Key": key or str(uuid4())}
+        if ip is not None:
+            headers["CF-Connecting-IP"] = ip
+        return self._client.post("/api/v1" + path, json=body, headers=headers)
+
+    def get(self, path: str) -> Response:
+        return self._client.get("/api/v1" + path, headers=self._headers)
+
+
 @pytest.fixture
 def alice(client: TestClient, identities: dict[str, dict[str, Any]]) -> InviteApi:
     return InviteApi(client, ALICE, identities[ALICE]["id"])
+
+
+@pytest.fixture
+def bob(client: TestClient, identities: dict[str, dict[str, Any]]) -> InviteApi:
+    return InviteApi(client, BOB, identities[BOB]["id"])

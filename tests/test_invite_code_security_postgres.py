@@ -133,6 +133,8 @@ def test_without_a_secret_nothing_is_written_and_codes_are_refused(lane, monkeyp
     with pytest.raises(InviteCodesUnavailable):
         unkeyed.redeem(user_id=lane.users[2], token=None, code=existing.code)
     assert unkeyed.preview(token=existing.token, code=None).kind == "beta"
+
+
 def test_no_client_role_can_ever_read_a_code_digest(lane):
     owner = lane.users[1]
     lane.beta(owner)
