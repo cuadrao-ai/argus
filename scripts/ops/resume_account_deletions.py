@@ -1,72 +1,58 @@
-"""Resume account deletion runs still in flight (Lane 6, operator-run sweep).
-
-A run stays in flight while a third party (Apple, Plaid, Gmail, PostHog) hasn't
-confirmed; the account is locked meanwhile and its auth delete waits. This pass
-resumes each idle run through the same command the route runs, so the sweep
-and a person's own retry can't diverge. A run another pass holds is counted
-``busy`` and left alone. It runs inside scheduled_maintenance.py, which an
-operator runs (PRIVATE_LAUNCH_RUNBOOK.md has the cadence); nothing schedules it.
-"""
+"""Plan or resume pending account deletions from the Render operator job."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from typing import Sequence
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from typing import Any
 
-if __package__:
-    from scripts.ops.destructive_database_target import (
-        DestructiveDatabaseTargetError,
-        announce_destructive_database_target,
-        pin_destructive_database_target,
-        resolve_destructive_database_target,
-    )
-else:
-    from destructive_database_target import (  # type: ignore[no-redef]
-        DestructiveDatabaseTargetError,
-        announce_destructive_database_target,
-        pin_destructive_database_target,
-        resolve_destructive_database_target,
-    )
+from psycopg import Connection
 
 
-def _parser() -> argparse.ArgumentParser:
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Resume account deletion runs waiting on a third party.",
+        description=__doc__,
+        prog="resume-account-deletions",
+        allow_abbrev=False,
     )
     parser.add_argument("--limit", type=int, default=25, choices=range(1, 101))
-    return parser
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-only", action="store_true", help="default; write nothing")
+    mode.add_argument("--apply", action="store_true", help="resume the eligible work")
+    return parser.parse_args(argv)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    from argus.log_sink import configure_logging
+def check(connection: Connection, *, limit: int) -> int:
+    from argus.domain.account_deletion.service import resume_candidates
+    from argus.domain.business.close_mail import purge_reminder_candidates
+    from argus.domain.business.purge import purge_candidates
 
-    configure_logging()
-    parser = _parser()
-    args = parser.parse_args(argv)
-    try:
-        target = resolve_destructive_database_target()
-    except DestructiveDatabaseTargetError as exc:
-        parser.error(str(exc))
-    pin_destructive_database_target(target)
-    announce_destructive_database_target(target, stream=sys.stderr)
+    with connection.transaction():
+        connection.execute("SET TRANSACTION READ ONLY")
+        now = datetime.now(timezone.utc)
+        plan = {
+            "check_only": True,
+            "would_resume_accounts": len(
+                resume_candidates(connection, now=now, limit=limit)
+            ),
+            "would_attempt_business_purges": len(
+                purge_candidates(connection, limit=limit)
+            ),
+            "businesses_in_reminder_window": len(purge_reminder_candidates(connection)),
+        }
+    sys.stdout.write(json.dumps(plan, sort_keys=True) + "\n")
+    return 0
 
-    import os
 
-    from argus.api.account_deletion_runtime import build_service
-    from argus.domain.supabase_gateway import SupabaseGateway
-
-    service = build_service(
-        database_url=os.environ["DATABASE_URL"],
-        supabase_client=SupabaseGateway.from_env().client,
-    )
-    result = service.resume_pending(limit=args.limit)
-    print(json.dumps(result, sort_keys=True))
-    # A run still waiting on a third party is expected, not a failure; a run
-    # that raised something else is, so it never looks handled when it isn't.
+def apply(service: Any, *, limit: int) -> int:
+    result = service.resume_pending(limit=limit)
+    sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
     return 1 if result["failed"] else 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    sys.stderr.write("Use resume-account-deletions in the Render operator job.\n")
+    raise SystemExit(2)

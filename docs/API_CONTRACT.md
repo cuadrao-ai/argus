@@ -3023,8 +3023,7 @@ sources, which is ours to fix and never operator-forced); it is empty when the d
 itself is being retried. Every third-party step (Sign in with Apple through
 #793, Google/Gmail and Plaid tokens, PostHog personless event deletion) runs before the
 auth delete. A repeat request resumes the run, and so does the operator-run
-sweep (`scripts/ops/resume_account_deletions.py` inside
-`scheduled_maintenance.py`; nothing runs it on a schedule, see
+sweep (Render `resume-account-deletions`; nothing runs it on a schedule, see
 PRIVATE_LAUNCH_RUNBOOK.md for the cadence). `pending` is also empty when
 another request holds the run at that moment. Clients sign out as soon as
 this response (or `200`) arrives, keep showing "deletion in progress" as the

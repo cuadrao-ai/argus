@@ -30,7 +30,7 @@ _VERSIONS = "docs/release-manifests/versions.json"
 _SQL = "create table example_migration (id integer);"
 _CA = "synthetic-CA"
 _REMOVED_LOGIN_VAR = "CUADRAO_MIGRATION_" + "DATABASE_URL"
-_DSN = f"postgresql://postgres.{REF}:fixture-password@{POOLER}:5432/postgres"
+_DSN = f"postgresql://postgres.{REF}:fixture-password%3A6543%40tag@{POOLER}:5432/postgres"
 
 
 def _head(repo: Path) -> str:
@@ -101,14 +101,17 @@ class _HostedServer(_Server):
         return super().execute(sql, params)
 
 
+@pytest.mark.parametrize("port", [5432, 6543])
 @pytest.mark.parametrize("execute", [False, True], ids=["check-only", "apply"])
 def test_job_runs_one_checked_plan_with_the_service_database_url(
     job: tuple[Path, list[str]],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     execute: bool,
+    port: int,
 ) -> None:
     _, argv = job
+    monkeypatch.setenv("DATABASE_URL", _DSN.replace(":5432/", f":{port}/"))
     server = _HostedServer()
     cert_paths: list[Path] = []
 
@@ -128,8 +131,9 @@ def test_job_runs_one_checked_plan_with_the_service_database_url(
         else ["--check-only"]
     )
     assert jobs.main([*argv, *mode]) == 0
-    log = capsys.readouterr().out
-    assert "fixture-password" not in log
+    output = capsys.readouterr()
+    log = output.out
+    assert "fixture-password" not in output.out + output.err
     assert f"RECORD    {_VERSION} example" in log
     assert (
         "applied 1 step(s)" if execute else "dry run: 1 step(s); nothing applied"
@@ -159,10 +163,11 @@ def test_job_runs_one_checked_plan_with_the_service_database_url(
         ("uncommitted approval", "not tracked"),
         ("bad build", "build SHA"),
         ("off branch approval", "git merge-base"),
-        ("wrong project URL", "approved project ref"),
+        ("wrong project URL", "project ref"),
         ("retired login only", "refused: DATABASE_URL is not set"),
         ("wrong service project", "service's project"),
-        ("transaction port", "port 5432"),
+        ("query string", "query or fragment"),
+        ("wrong port", "port 5432"),
         ("direct connection", "DATABASE_URL must use the session pooler"),
         ("different list", "different list of versions"),
         ("no confirmation", "hosted-confirm"),
@@ -199,8 +204,11 @@ def test_job_refuses_before_opening_database(
         monkeypatch.setenv(_REMOVED_LOGIN_VAR, _DSN)
     elif change == "wrong service project":
         monkeypatch.setenv("SUPABASE_URL", f"https://{'z' * 20}.supabase.co")
-    elif change == "transaction port":
-        monkeypatch.setenv("DATABASE_URL", _DSN.replace(":5432", ":6543"))
+        monkeypatch.setenv("DATABASE_URL", _DSN.replace(REF, "z" * 20))
+    elif change == "wrong port":
+        monkeypatch.setenv("DATABASE_URL", _DSN.replace(":5432/", ":6432/"))
+    elif change == "query string":
+        monkeypatch.setenv("DATABASE_URL", _DSN + "?sslmode=disable")
     elif change == "direct connection":
         monkeypatch.setenv(
             "DATABASE_URL",

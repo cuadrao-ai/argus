@@ -34,7 +34,7 @@ Order, matching ``docs/specs/lanes/account-deletion-fk-census.md``:
    which also takes any object a crashed capture left unreferenced. A transient failure
    leaves that step pending: the run stays ``data_deleted``, the account stays
    locked, the auth delete waits, and the operator-run resume sweep
-   (``scripts/ops/resume_account_deletions.py`` inside scheduled_maintenance)
+   (``resume-account-deletions`` in the Render operator job)
    or the person's own retry resumes it. A step pending for 7 days raises an
    operator alert; only an operator can force-complete it, with a reason kept
    in the run record (``force_complete_step``). There is no user-facing
@@ -196,6 +196,59 @@ def _uuid(value: str) -> str:
 
 def _value(outcome: Any) -> str:
     return str(getattr(outcome, "value", outcome))
+
+
+def resume_candidates(
+    connection: Any, *, now: datetime, limit: int, idle_seconds: int = SWEEP_IDLE_SECONDS
+) -> list[str]:
+    return [
+        str(uid)
+        for (uid,) in connection.execute(
+            "select user_id from argus_private.account_deletion_runs"
+            " where status in ('started', 'data_deleted') and updated_at < %s"
+            "   and (claim_id is null or claimed_until < %s)"
+            " order by updated_at limit %s",
+            (now - timedelta(seconds=idle_seconds), now, limit),
+        ).fetchall()
+    ]
+
+
+def validate_force_request(
+    user_id: str, step: str, reason: str, operator: str
+) -> tuple[str, str, str]:
+    user_id = _uuid(user_id)
+    if step not in FORCEABLE_STEPS:
+        raise ValueError(f"step must be one of {', '.join(FORCEABLE_STEPS)}")
+    reason = (reason or "").strip()
+    operator = (operator or "").strip()
+    if not reason or len(reason) > 200:
+        raise ValueError("a reason of 1 to 200 characters is required")
+    if not operator or len(operator) > 80:
+        raise ValueError("the operator's name is required")
+    return user_id, reason, operator
+
+
+def force_step_plan(
+    connection: Any, *, user_id: str, step: str, now: datetime
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    row = connection.execute(
+        "select status, steps from argus_private.account_deletion_runs where subject_hash = %s",
+        (subject_hash(user_id),),
+    ).fetchone()
+    if row is None or row[0] != "data_deleted":
+        raise AccountDeletionRejected("no_run_awaiting_third_parties")
+    steps = row[1] or {}
+    since = (steps.get("pending_since") or {}).get(step)
+    if since is None:
+        raise AccountDeletionRejected("step_not_pending")
+    waited = now - datetime.fromisoformat(since)
+    if waited < ESCALATE_AFTER:
+        raise AccountDeletionRejected("step_pending_under_7_days")
+    return steps, {
+        "step": step,
+        "pending_days": waited.days,
+        "last_error": (steps.get("last_error") or {}).get(step),
+    }
 
 
 class AccountDeletionService:
@@ -438,19 +491,10 @@ class AccountDeletionService:
         sweep and a person's own retry can't diverge. A run another pass
         claimed meanwhile is counted ``busy`` and left alone."""
 
-        now = self._clock()
-        cutoff = now - timedelta(seconds=idle_seconds)
         with self._households.connection() as connection:
-            user_ids = [
-                str(uid)
-                for (uid,) in connection.execute(
-                    "select user_id from argus_private.account_deletion_runs"
-                    " where status in ('started', 'data_deleted') and updated_at < %s"
-                    "   and (claim_id is null or claimed_until < %s)"
-                    " order by updated_at limit %s",
-                    (cutoff, now, limit),
-                ).fetchall()
-            ]
+            user_ids = resume_candidates(
+                connection, now=self._clock(), limit=limit, idle_seconds=idle_seconds
+            )
         result = {"resumed": 0, "done": 0, "pending": 0, "failed": 0, "busy": 0}
         for uid in user_ids:
             try:
@@ -496,8 +540,7 @@ class AccountDeletionService:
         """Close one third-party step an operator has decided can't complete
         (Apple ``invalid_request`` after the person revoked the app, a provider
         down for good, a token sealed under a key no process holds any more).
-        Only ``scripts/ops/force_account_deletion_step.py`` calls this; no route
-        does.
+        Only the Render operator force tool calls this; no route does.
 
         Refused unless the step has been pending for ``ESCALATE_AFTER`` (7
         days). Without ``confirm`` nothing changes: the plan is returned. With
@@ -507,37 +550,12 @@ class AccountDeletionService:
         operator kept in the run record. The next pass then finishes the
         deletion."""
 
-        user_id = _uuid(user_id)
-        if step not in FORCEABLE_STEPS:
-            raise ValueError(f"step must be one of {', '.join(FORCEABLE_STEPS)}")
-        reason = (reason or "").strip()
-        operator = (operator or "").strip()
-        if not reason or len(reason) > 200:
-            raise ValueError("a reason of 1 to 200 characters is required")
-        if not operator or len(operator) > 80:
-            raise ValueError("the operator's name is required")
+        user_id, reason, operator = validate_force_request(user_id, step, reason, operator)
         subject = subject_hash(user_id)
-        now = self._clock()
         with self._households.connection() as connection:
-            row = connection.execute(
-                "select status, steps from argus_private.account_deletion_runs"
-                " where subject_hash = %s",
-                (subject,),
-            ).fetchone()
-        if row is None or row[0] != "data_deleted":
-            raise AccountDeletionRejected("no_run_awaiting_third_parties")
-        steps = row[1] or {}
-        since = (steps.get("pending_since") or {}).get(step)
-        if since is None:
-            raise AccountDeletionRejected("step_not_pending")
-        waited = now - datetime.fromisoformat(since)
-        if waited < ESCALATE_AFTER:
-            raise AccountDeletionRejected("step_pending_under_7_days")
-        plan: dict[str, Any] = {
-            "step": step,
-            "pending_days": waited.days,
-            "last_error": (steps.get("last_error") or {}).get(step),
-        }
+            steps, plan = force_step_plan(
+                connection, user_id=user_id, step=step, now=self._clock()
+            )
         if not confirm:
             return {**plan, "dry_run": True, "forced": False}
         run = self._claim(user_id, subject, origin="force")

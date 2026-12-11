@@ -250,7 +250,8 @@ def test_a_rebuild_repairs_the_index_and_repeats_to_the_same_rows(
     web,  # noqa: ANN001, F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts.ops import rebuild_business_search_index as script
+    from scripts.ops import render_operator_job as jobs
+    from tests.test_apply_approved_migrations import POOLER, REF, SHA
 
     account = _account(web)
     _upload(web, SUPPLIER_RNC)
@@ -268,10 +269,18 @@ def test_a_rebuild_repairs_the_index_and_repeats_to_the_same_rows(
         )
         db.commit()
         assert search_index.drift(db, [space]) == 3
-    monkeypatch.setenv("SEARCH_INDEX_TEST_DATABASE_URL", shared.DSN)
-    arguments = ["--database-url-env", "SEARCH_INDEX_TEST_DATABASE_URL"]
-    assert script.main([*arguments, "--check", "--space", space]) == 1
-    assert script.main([*arguments, "--space", space]) == 0
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("RENDER_GIT_COMMIT", SHA)
+    monkeypatch.setenv("SUPABASE_URL", f"https://{REF}.supabase.co")
+    monkeypatch.setenv("DATABASE_URL", f"postgres://postgres.{REF}:synthetic@{POOLER}:5432/postgres")
+    monkeypatch.setenv("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM", "synthetic CA")
+    monkeypatch.setattr(jobs, "_open_job_db", lambda *_: psycopg.connect(shared.DSN, autocommit=True))
+    arguments = ["--build-sha", SHA, "rebuild-business-search-index"]
+    assert jobs.main([*arguments, "--check-only", "--space", space]) == 1
+    assert jobs.main([*arguments, "--space", space]) == 1
+    with psycopg.connect(shared.DSN) as db:
+        assert search_index.drift(db, [space]) == 3
+    assert jobs.main([*arguments, "--apply", "--space", space]) == 0
     with psycopg.connect(shared.DSN) as db:
         assert search_index.drift(db) == 0
         first = db.execute(
@@ -279,8 +288,8 @@ def test_a_rebuild_repairs_the_index_and_repeats_to_the_same_rows(
             " order by kind, record_id",
             (space,),
         ).fetchall()
-    assert script.main([*arguments, "--all"]) == 0
-    assert script.main([*arguments, "--check", "--all"]) == 0
+    assert jobs.main([*arguments, "--apply", "--all"]) == 0
+    assert jobs.main([*arguments, "--check-only", "--all"]) == 0
     with psycopg.connect(shared.DSN) as db:
         again = db.execute(
             "select * from public.business_search_index where space_id = %s"
