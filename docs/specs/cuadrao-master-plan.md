@@ -698,7 +698,7 @@ The server is the real boundary in both flavors. A consumer build that called bu
 | `SUPABASE_JWT_SECRET` | `api/account_deletion_auth.py` | Supabase | Keep | Deletion re-auth |
 | `DATABASE_URL` | Render `resume-account-deletions`, `force-account-deletion-step` | Supabase | Keep | Deletion sweep (manual, §B4) |
 | `ARGUS_PRODUCTION_DATABASE_URL`, `ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT` | `scripts/ops/production_migration_gate.py` | Supabase | Keep →C | Migration gate |
-| `SUPABASE_POSTGRES_DIRECT_URL`, `_SESSION_POOLER_URL`, `_TRANSACTION_POOLER_URL` | `.github/qa.sh`, `scripts/qa/*`, `scripts/benchmarks/run_turn_latency.py` | Supabase | Keep | QA and ops |
+| `SUPABASE_POSTGRES_DIRECT_URL`, `_TRANSACTION_POOLER_URL` | `.github/qa.sh`, `scripts/qa/*`, `scripts/benchmarks/run_turn_latency.py` | Supabase | Keep | QA and ops |
 | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` | `.env.example` only; the Supabase CLI reads them itself | Supabase | Keep | CLI |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `web/lib/supabase-client.ts`, `supabase-server.ts` | Supabase | Keep | Web auth, recovery, business web |
 | `ARGUS_SUPABASE_URL`, `ARGUS_SUPABASE_ANON_KEY` | `ios/Config/Info.plist`, `ios/ArgusFoundation/Auth/NativeAuthConfiguration.swift` | Supabase | Keep →C | iOS auth |

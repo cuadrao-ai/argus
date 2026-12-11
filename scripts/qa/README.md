@@ -1,8 +1,8 @@
 # Local real-auth QA setup
 
 These scripts prepare a worktree for QA against real Supabase Auth. Everything
-here targets the worktree-local Supabase stack (or one approved QA branch) and is
-blocked from production by `assert-nonprod-target.sh`.
+here uses a disposable local database. For real-auth HTTPS tools,
+`assert-nonprod-target.sh` also permits an explicitly approved QA branch.
 
 ## Setup
 
@@ -79,11 +79,16 @@ needs no Docker access.
 `--teardown` removes users, profiles, and the credential file. Passwords are
 generated per setup run and never committed.
 
-## Hosted QA branch mode
+## Staging and local QA
 
-Export `ARGUS_QA_APPROVED_SUPABASE_REF=<branch project ref>` and point the
-generated env files at that branch before running; the guard then admits
-exactly that ref and still hard-fails on any production reference.
+Run `.github/qa.sh` with the disposable stack. Its database URL is
+`DATABASE_URL`, populated from local stack discovery. If a local store uses
+the retired name, change it to `DATABASE_URL` with the local stack URL. Or unset
+`CUADRAO_LOCAL_ENV_STORE` and rerun `write-local-env.sh` to rediscover the stack.
+
+Use the deployed app and API over HTTPS for staging browser checks. There
+is no separate database-only parity job. An approved QA branch reference
+allows only its HTTPS endpoint, not a remote database connection.
 
 ## Backend tests
 

@@ -419,7 +419,7 @@
             "enter": "the production database project (lgdhvepyrzbnscqssgqq) settings: the transaction pooler connection string (port 6543)"
           },
           "local": {
-            "copy_from": "SUPABASE_POSTGRES_SESSION_POOLER_URL"
+            "enter": "the disposable local database URL"
           }
         },
         {
@@ -436,14 +436,6 @@
         {
           "name": "SUPABASE_ANON_PUBLIC_KEY",
           "kind": "plain",
-          "local_only": true,
-          "local": {
-            "enter": "the selected local store"
-          }
-        },
-        {
-          "name": "SUPABASE_POSTGRES_SESSION_POOLER_URL",
-          "kind": "secret",
           "local_only": true,
           "local": {
             "enter": "the selected local store"

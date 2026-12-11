@@ -18,8 +18,7 @@ if ! argus_load_root_env; then
 fi
 
 argus_export_dev_mode
-# Dev mode is intentionally memory-only even if .env contains typed Supabase
-# Postgres URLs such as SUPABASE_POSTGRES_SESSION_POOLER_URL.
+# Dev mode ignores DATABASE_URL and uses only memory.
 
 echo "🔵 Dev Mode activated:"
 echo "   - Persistence: Memory (ephemeral)"
