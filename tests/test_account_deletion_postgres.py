@@ -13,6 +13,7 @@ import uuid
 from datetime import timedelta
 from hashlib import sha256
 
+import httpx
 import psycopg
 import pytest
 from argus.domain.account_deletion.auth_admin import PLACEHOLDER_BAN, PLACEHOLDER_DOMAIN
@@ -196,6 +197,18 @@ def _service(  # noqa: ANN201
         profile_images=profile_images,
         clock=database_now,
     )
+
+
+def access_granted(respond):  # noqa: ANN001, ANN201
+    """A provider that accepts the deletion permission check, then answers
+    every other request with ``respond``."""
+
+    def handler(request):  # noqa: ANN001, ANN202
+        if request.url.path.endswith("/preview/"):
+            return httpx.Response(200, json={"count": 0})
+        return respond(request)
+
+    return httpx.MockTransport(handler)
 
 
 def _run_id(user_id: str) -> str:
