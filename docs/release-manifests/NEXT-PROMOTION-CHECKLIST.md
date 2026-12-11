@@ -56,18 +56,10 @@ section
   After PR #1267 is deployed to `cuadrao-web-staging`, replace the recovery,
   email_change, and invite staging templates with the token-hash versions.
   Rerun the same password-reset smoke test on staging.
-- The hosted staging cron `cuadrao-dgii-rnc-staging` in `render.yaml` is the
-  only scheduled DGII RNC loader. It runs daily at 07:00 UTC from
-  `codex/private-alpha-next`, with automatic deploys off. Promotion to `main`
-  does not start the schedule. The workflow `.github/workflows/dgii-rnc-import.yml`
-  only downloads and parses on matching pull requests or manual dispatch.
-  It has no schedule or database credential and never loads.
-  Follow [DGII RNC schedule](../PRIVATE_LAUNCH_RUNBOOK.md#dgii-rnc-schedule)
-  for the separate staging approval, migration and size checks, and first-load
-  verification. This promotion does not enable loading. Keep
-  `DGII_RNC_LOAD_ENABLED` and `SUPABASE_STAGING_DB_URL` unset on the cron until
-  Lucas explicitly approves the first staging load. Set those values on the
-  cron service only, never as repository variables or secrets.
+- The registry has no scheduled loader. For the separate approval, migration
+  and size checks, and first-load verification, follow
+  [DGII RNC refresh](../PRIVATE_LAUNCH_RUNBOOK.md#dgii-rnc-refresh).
+  The workflow only downloads and parses and never loads.
 
 This file remains the historical preparation checklist for eval identity,
 local rehearsal, and spending records.

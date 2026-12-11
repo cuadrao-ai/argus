@@ -276,7 +276,7 @@ def test_job_settings_are_manual_and_only_on_the_api_services() -> None:
     root = Path(__file__).resolve().parents[1]
     names = {
         name
-        for name in jobs.MigrationSettings.model_fields
+        for name in jobs.OperatorSettings.model_fields
         if name.startswith("CUADRAO_")
     }
     blueprint = yaml.safe_load((root / "render.yaml").read_text())

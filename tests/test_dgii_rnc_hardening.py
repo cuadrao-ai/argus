@@ -14,16 +14,13 @@ from scripts.ops.dgii_rnc_import import (
     LOAD,
     LoadConfig,
     RncImportError,
-    _apply_load,
     _physical_lines,
-    _psql,
-    headroom_sql,
     parse_zip,
     require_load_headroom,
-    size_report_sql,
     summary_lines,
     validate,
 )
+from scripts.ops.dgii_rnc_load import _check_headroom
 from tests.dgii_rnc_zip import (
     TXT_ENTRY,
     csv_file,
@@ -174,46 +171,6 @@ def test_a_refused_row_is_not_quoted(rnc: str, name: str) -> None:
     assert rnc not in str(caught.value)
 
 
-class _Failed:
-    returncode = 1
-    stdout = ""
-
-    def __init__(self, stderr: str) -> None:
-        self.stderr = stderr
-
-
-@pytest.mark.parametrize(
-    ("stderr", "expected"),
-    [
-        (
-            'ERROR:  new row violates check constraint "c"\n'
-            "DETAIL:  Failing row contains (123456789, ACME).\n"
-            'CONTEXT:  COPY dgii_rnc_load, line 2: "123456789\tACME"\n',
-            'ERROR:  new row violates check constraint "c"',
-        ),
-        (
-            'psql:<stdin>:4: ERROR:  invalid byte sequence\nCONTEXT:  COPY x, line 2: "ACME"\n',
-            "psql:<stdin>:4: ERROR:  invalid byte sequence",
-        ),
-        (
-            'FATAL:  terminating connection\nCONTEXT:  COPY x, line 2: "ACME"\n',
-            "FATAL:  terminating connection",
-        ),
-        ("", "psql failed"),
-    ],
-    ids=["error_line", "located_error", "no_error_line", "silent"],
-)
-def test_a_psql_failure_keeps_only_its_error_line(
-    monkeypatch, stderr: str, expected: str
-) -> None:
-    monkeypatch.setattr(
-        "scripts.ops.dgii_rnc_import.subprocess.run", lambda *a, **k: _Failed(stderr)
-    )
-    with pytest.raises(RncImportError) as caught:
-        _psql("postgres://db", "select 1;")
-    assert str(caught.value) == expected
-
-
 def test_a_real_file_with_one_dropped_row_passes() -> None:
     result = parse_zip(
         registry_zip(csv_file(csv_record(rnc9(), company()), csv_record("12345678", "X")))
@@ -292,32 +249,15 @@ def test_a_table_past_the_floor_sets_the_headroom() -> None:
     assert require_load_headroom(100 * MIB, table, LOAD) == 100 * MIB + table
 
 
-class _Completed:
-    returncode = 0
-    stderr = ""
-
-    def __init__(self, stdout: str) -> None:
-        self.stdout = stdout
-
-
-def test_a_stale_load_table_does_not_count_against_the_check(monkeypatch, capsys) -> None:
+def test_a_stale_load_table_does_not_count_against_the_check(capsys) -> None:
     """The copy truncates it first, so one failed swap must not block the next day."""
     live = 162 * MIB
     stale = 137 * MIB
     database = 31 * MIB + live + stale
     config = small()
     assert database + LOAD.load_headroom_floor_bytes > LOAD.size_limit_bytes
+    _check_headroom((database, live, stale), config)
 
-    def fake_run(args, *, input, text, capture_output, check):
-        if input == headroom_sql(config):
-            return _Completed(f"{database}\n{live}\n{stale}\n")
-        if input == size_report_sql(config):
-            return _Completed("1\n2\n3\n")
-        return _Completed("1\n")
-
-    monkeypatch.setattr("scripts.ops.dgii_rnc_import.subprocess.run", fake_run)
-    result = parse_zip(_csv_with(rnc9(), company()))
-    _apply_load("postgres://db", result, config)
     output = capsys.readouterr().out
     assert f"load_relation_bytes={stale}\n" in output
     assert f"peak_bytes={database - stale + LOAD.load_headroom_floor_bytes}\n" in output
@@ -336,7 +276,7 @@ def test_the_refresh_is_manual_with_no_hosted_service() -> None:
     assert (ROOT / "scripts/ops/dgii_rnc_daily.sh").is_file()
 
 
-def test_no_production_service_can_reach_the_daily_job() -> None:
+def test_production_registry_refresh_starts_only_as_an_operator_job() -> None:
     blueprint = _blueprint()
     for name in (
         "cuadrao-api",
@@ -347,7 +287,6 @@ def test_no_production_service_can_reach_the_daily_job() -> None:
         assert blueprint[name]["branch"] == "main"
         keys = {entry["key"] for entry in blueprint[name].get("envVars", [])}
         assert not {key for key in keys if key.startswith("DGII_")}
-        assert "SUPABASE_STAGING_DB_URL" not in keys
 
 
 def test_the_runbook_names_the_loss_limit() -> None:

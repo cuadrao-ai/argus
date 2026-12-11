@@ -414,17 +414,13 @@ Do the production steps in this order.
 
 Staging currently sends interim templates that use `{{ .ConfirmationURL }}`. After PR #1267 is deployed to `cuadrao-app-staging`, replace the recovery, email_change, and invite staging templates with the token-hash versions. Rerun the same password-reset smoke test on staging.
 
-### DGII RNC schedule
+### DGII RNC refresh
 
-No hosted service refreshes the registry. Lucas runs `scripts/ops/dgii_rnc_daily.sh` by hand from `codex/private-alpha-next`, as [Run the refresh by hand](runbooks/dgii-rnc-import.md#run-the-refresh-by-hand) describes. That manual run is the only loader. The workflow `.github/workflows/dgii-rnc-import.yml` only downloads and parses on matching pull requests or manual dispatch. It has no schedule or database credential and never loads.
-
-This promotion does not enable loading. Keep `DGII_RNC_LOAD_ENABLED` and `SUPABASE_STAGING_DB_URL` unset until Lucas explicitly approves the first staging load. Set those values only in the shell that runs the script, never as repository variables or secrets. Do not point the script at the production database.
-
-Before the separately approved first load, confirm these steps.
-
-1. Confirm the manual run uses a checkout of `codex/private-alpha-next`. Promotion to `main` starts no schedule.
-2. Confirm the required migrations and size gate in [Import the DGII RNC registry](runbooks/dgii-rnc-import.md#wait-for-the-migration) and [Watch the database size](runbooks/dgii-rnc-import.md#watch-the-database-size). Keep the load disabled until Lucas approves.
-3. After approval, confirm the first manual run succeeds using [Verify a load](runbooks/dgii-rnc-import.md#verify-a-load). A successful workflow parse is not evidence of a database load.
+Run the registry refresh as a manual one-off job on the existing API build.
+Follow [Run the refresh on Render](runbooks/dgii-rnc-import.md#run-the-refresh-on-render).
+Run check-only on staging first and wait for its success before a separately
+approved staging apply. Production follows only after both staging runs succeed.
+The workflow only downloads and parses. Neither this change nor a promotion starts a schedule.
 
 ### 5. Deploy order
 
