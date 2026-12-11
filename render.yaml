@@ -30,8 +30,6 @@ services:
         value: "false"
       - key: CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED
         value: "false"
-      - key: CUADRAO_HOUSEHOLDS_ENABLED
-        value: "false"
       - key: CUADRAO_BETA_INVITES_ENABLED
         value: "false"
       - key: CUADRAO_BETA_INVITE_GATE_ENABLED
@@ -419,8 +417,6 @@ services:
       - key: RESEND_BUSINESS_API_KEY
         sync: false
       # Live staging turns these on. The manifest records that. The blueprint stays false.
-      - key: CUADRAO_HOUSEHOLDS_ENABLED
-        value: "false"
       - key: CUADRAO_BETA_INVITES_ENABLED
         value: "false"
       - key: CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED

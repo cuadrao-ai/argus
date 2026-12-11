@@ -1,13 +1,12 @@
 """Actual canonical services, isolated UUID records and reviewed shared commands."""
 
-from argus.domain.household import planning_schemas as wire
-from argus.domain.household.planning import SharedPlanningService
-from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.money_schemas import MoneyRequest
-from argus.domain.recording.money_service import MoneyService
-from argus.domain.recording.service import FinancialAccountService
 
 from tests.household.financial_fixtures import NOW, account, key, setup
+from tests.household.financial_fixtures import command as household_command
+
+from . import planning_schemas as wire
+from .planning import SharedPlanningService
 
 
 def scene(lane):
@@ -151,34 +150,32 @@ def request(kind, source, amount="20", destination=None, **fields):
     )
 
 
-def personal(s, actor, body):
-    service = MoneyService(FinancialAccountService(s["records"], clock=lambda: NOW))
-    preview = service.preview(user_id=actor, request=body, scope=PERSONAL)
-    assert preview["ready"]
-    return service.write(
-        user_id=actor,
-        request=MoneyRequest.model_validate(
-            preview["reviewed_request"] | {"preview_token": preview["preview_token"]}
-        ),
-        idempotency_key=key(),
-        scope=PERSONAL,
-    )
-
-
-def link(s, actor, p, receipt, purpose, oid=None, treatment="add", k=None):
-    actual = receipt["activity"]
-    body = command(
-        s,
+def leave(s, actor):
+    household_command(
+        s["households"],
         actor,
-        p,
-        wire.ContributionLink,
-        activity_id=actual["activity_id"],
-        activity_revision=actual["revision"],
-        purpose=purpose,
-        occurrence_id=oid,
-        treatment=treatment,
-        expected_account_versions={a.id: a.version for a in receipt["accounts"]},
+        "leave",
+        lambda: s["households"].leave(user_id=actor, household_id=s["hid"]),
+        s["hid"],
     )
-    return s["plans"].link(
-        actor, s["hid"], p["ref"]["kind"], str(p["ref"]["id"]), body, k or key()
-    )
+
+
+def invitation(s, actor):
+    return household_command(
+        s["households"],
+        actor,
+        "invite",
+        lambda: s["households"].invite(user_id=actor, household_id=s["hid"]),
+        s["hid"],
+    ).invitation.token
+
+
+def accept(s, actor, token):
+    return household_command(
+        s["households"],
+        actor,
+        "accept",
+        lambda: s["households"].accept(
+            user_id=actor, token=token, display_name="Returned member"
+        ),
+    ).membership_id

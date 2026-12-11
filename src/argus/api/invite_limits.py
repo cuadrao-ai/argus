@@ -1,6 +1,6 @@
 """Rate limits for looking up invites by code or link (#789).
 
-Applies to household preview and accept and to beta preview and redeem, for a
+Applies to beta preview and redeem, for a
 code or a token alike, per client IP (``resolve_client_ip``) and per account.
 There is no founder or admin bypass.
 

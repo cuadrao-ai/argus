@@ -1,8 +1,7 @@
 """Builds the account deletion command from durable dependencies only.
 
-Deletion borrows the process business pool regardless of which features
-are switched on: households, financial accounts, ingestion and Apple capture
-all being off doesn't stop a person from deleting their account. The running
+Deletion borrows the process Business pool independently of product flags.
+Stored Household data is still cleaned up by account erasure. The running
 surfaces are reused when they're up (the ingestion hub, #793's Apple service);
 when they're off, revoke-only stand-ins are built from the same environment, so
 a token stored while a feature was on is still revoked rather than stranded.

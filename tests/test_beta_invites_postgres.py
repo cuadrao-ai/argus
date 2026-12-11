@@ -1,4 +1,4 @@
-"""Real-Postgres proof for the Household lane invites (decisions 1-5, 12, 13).
+"""Real-Postgres proof for beta invites, group links and legacy erasure.
 
 Set ``ARGUS_DISPOSABLE_DATABASE_URL`` only to an isolated Supabase Postgres
 database with every checked-in migration applied. Proves what the in-memory
@@ -30,12 +30,10 @@ psycopg_pool = pytest.importorskip("psycopg_pool")
 pydantic = pytest.importorskip("pydantic")
 
 from argus.domain.household.errors import (  # noqa: E402
-    AdminRequired,
     BetaInviteRequired,
     BetaQuotaExhausted,
     FounderRequired,
     GroupLinkFull,
-    HouseholdInvitationKind,
     InvitationConsumed,
     InvitationExpired,
     InvitationNotFound,
@@ -49,14 +47,15 @@ from argus.domain.household.invite_schemas import (  # noqa: E402
     QuotaGrantRequest,
 )
 from argus.domain.household.invites import PostgresInviteStore  # noqa: E402
-from argus.domain.household.postgres import PostgresHouseholdRepository  # noqa: E402
 from argus.domain.household.repository import FinancialAccountLookup  # noqa: E402
-from argus.domain.household.schemas import CreateHouseholdRequest  # noqa: E402
-from argus.domain.household.service import HouseholdService  # noqa: E402
 from argus.domain.recording.errors import IdempotencyConflict  # noqa: E402
 from argus.domain.recording.postgres_repository import (  # noqa: E402
     PostgresFinancialAccountRepository,
 )
+
+from tests.household.legacy_rows import LegacyHouseholdRows  # noqa: E402
+from tests.household.legacy_service import HouseholdService  # noqa: E402
+from tests.household.schemas import CreateHouseholdRequest  # noqa: E402
 
 NEW_TABLES = (
     "beta_invitations",
@@ -90,13 +89,11 @@ class Lane:
             pool, settings=settings, clock=clock, code_hasher=hasher
         )
         self.households = HouseholdService(
-            PostgresHouseholdRepository(
+            LegacyHouseholdRows(
                 pool,
                 FinancialAccountLookup(PostgresFinancialAccountRepository(pool)),
                 clock=clock,
-                code_hasher=hasher,
             ),
-            invite_settings=settings,
         )
         self.invitation_ids: set[str] = set()
         self.referral_ids: set[str] = set()
@@ -209,7 +206,9 @@ def _cleanup(lane: Lane) -> None:
 
 
 @pytest.fixture
-def lane():
+def lane(monkeypatch):
+    monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
+    monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET_PREVIOUS", raising=False)
     value = _make_lane()
     try:
         yield value
@@ -218,7 +217,9 @@ def lane():
 
 
 @pytest.fixture
-def gated():
+def gated(monkeypatch):
+    monkeypatch.setenv("CUADRAO_INVITE_CODE_SECRET", TEST_CODE_SECRET)
+    monkeypatch.delenv("CUADRAO_INVITE_CODE_SECRET_PREVIOUS", raising=False)
     value = _make_lane(gate_enabled=True)
     try:
         yield value
@@ -229,90 +230,17 @@ def gated():
 # -- Household invitations: link, code, single use, record, beta admission ---
 
 
-def test_household_invite_link_and_code_resolve_to_one_single_use_invitation(lane):
-    admin, member, other, outsider = lane.users[1:5]
-    hid = lane.household(admin)
-    quota_before = lane.store.sent(user_id=admin).quota
-    invite = lane.households.invite(user_id=admin, household_id=hid)
-    assert invite.code and len(invite.code) == 14 and invite.code[4::5] == "--"
-    assert invite.link == "argus-household://invite#" + invite.token
-
-    by_token = lane.households.preview_invitation(user_id=member, token=invite.token)
-    by_code = lane.households.preview_invitation(user_id=member, code=invite.code)
-    typed = invite.code.lower().replace("-", " ")
-    assert (
-        by_token
-        == by_code
-        == lane.households.preview_invitation(user_id=member, code=typed)
-    )
-    assert by_code.available and by_code.name == "Casa"
-    assert lane.store.preview(token=None, code=invite.code).kind == "household"
-
-    accepted = lane.households.accept(user_id=member, code=invite.code)
-    # A lost response retried by link token or code gives the same membership.
-    assert lane.households.accept(user_id=member, token=invite.token) == accepted
-    assert lane.households.accept(user_id=member, code=invite.code) == accepted
-    with pytest.raises(InvitationConsumed):
-        lane.households.accept(user_id=other, code=invite.code)
-    with pytest.raises(InvitationNotFound):
-        lane.households.accept(user_id=other, code="ZZZZ-ZZZZ-ZZZZ")
-    with pytest.raises(HouseholdInvitationKind):
-        lane.store.redeem(user_id=other, token=None, code=invite.code)
-
-    # Household invites do not use the 10, and they let the invitee into the beta.
-    assert lane.store.sent(user_id=admin).quota == quota_before
-    assert lane.row(
-        "select via from public.beta_admissions where user_id=%s", member
-    ) == ("household_invitation",)
-    referral = lane.row(
-        "select kind,sender_user_id,acceptor_user_id,accepted_at is not null"
-        " from public.invite_referrals where household_invitation_id=%s",
-        invite.id,
-    )
-    assert referral[0] == "household"
-    assert str(referral[1]) == admin and str(referral[2]) == member and referral[3]
-    sent = lane.store.sent(user_id=admin).invitations
-    assert [(s.kind, s.state) for s in sent] == [("household", "accepted")]
-    assert sent[0].accepted_at is not None  # the inviter's "accepted" record
-
-    # Only the current admin creates household invites; a third user sees 404.
-    with pytest.raises(AdminRequired):
-        lane.households.invite(user_id=member, household_id=hid)
-    from argus.domain.household.errors import HouseholdNotFound
-
-    with pytest.raises(HouseholdNotFound):
-        lane.households.get(user_id=outsider, household_id=hid)
-
-
-def test_household_revoke_and_expiry_keep_existing_errors_by_code(lane):
-    admin, member = lane.users[1:3]
-    hid = lane.household(admin)
-    revoked = lane.households.invite(user_id=admin, household_id=hid)
-    lane.households.revoke_invitation(
-        user_id=admin, household_id=hid, invitation_id=revoked.id
-    )
-    with pytest.raises(InvitationRevoked):
-        lane.households.accept(user_id=member, code=revoked.code)
-    expiring = lane.households.invite(user_id=admin, household_id=hid)
-    lane.clock.now += timedelta(days=8)
-    with pytest.raises(InvitationExpired):
-        lane.households.accept(user_id=member, code=expiring.code)
-
-
-def test_universal_link_flag_builds_cuadrao_link_with_secret_in_fragment():
-    lane = _make_lane(universal_link_enabled=True)
-    try:
-        admin = lane.users[1]
-        hid = lane.household(admin)
-        invite = lane.households.invite(user_id=admin, household_id=hid)
-        assert invite.link == "https://cuadrao.ai/invite#" + invite.token
-        beta = lane.beta(admin).invitation
-        assert beta.link == "https://cuadrao.ai/invite#" + beta.token
-    finally:
-        _cleanup(lane)
-
-
 # -- Beta invites: single use, quota, revoke, expiry, idempotency ------------
+
+
+def test_beta_link_uses_fragment_only_when_universal_links_are_enabled(gated):
+    from argus.domain.household.invite_codes import invite_link
+
+    token = "synthetic-token"
+    assert invite_link(token, settings=InviteSettings()) is None
+    assert invite_link(
+        token, settings=InviteSettings(universal_link_enabled=True)
+    ) == "https://cuadrao.ai/invite#" + token
 
 
 def test_beta_invite_single_use_and_already_admitted_keeps_it_unused(lane):
@@ -608,7 +536,13 @@ def test_numbers_split_kinds_and_survive_account_deletion(lane):
     # Household invite, counted apart from beta.
     hid = lane.household(admin)
     hinv = lane.households.invite(user_id=admin, household_id=hid)
-    lane.households.accept(user_id=d, code=hinv.code)
+    for token, code in ((hinv.token, None), (None, hinv.code)):
+        with pytest.raises(InvitationNotFound):
+            lane.store.preview(token=token, code=code)
+        with pytest.raises(InvitationNotFound):
+            lane.store.redeem(user_id=d, token=token, code=code)
+    assert lane.store.sent(user_id=admin).invitations == []
+    lane.households.accept(user_id=d, token=hinv.token)
     link = lane.group_link(3, label="Primos")
     lane.store.redeem(user_id=c, token=link.token, code=None)
 

@@ -1,4 +1,4 @@
-"""Invite codes, links and settings shared by household and beta invites.
+"""Invite codes, links and settings for beta invites.
 
 A code is 12 Crockford base32 characters (60 bits), shown as XXXX-XXXX-XXXX.
 Only a keyed digest is stored, in ``argus_private.invite_code_digests``, never
@@ -24,17 +24,18 @@ import re
 import secrets
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from argus.domain.household.errors import InviteCodesUnavailable
+from argus.domain.household.errors import InvitationNotFound, InviteCodesUnavailable
 
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CODE_LENGTH = 12
 CODE_GROUP = 4
 UNIVERSAL_LINK_BASE = "https://cuadrao.ai/invite#"
-LEGACY_HOUSEHOLD_LINK_BASE = "argus-household://invite#"
+INVITE_TTL = timedelta(days=7)
 BETA_INVITE_QUOTA = 10
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _CONFUSABLE = str.maketrans({"O": "0", "I": "1", "L": "1", "U": "V"})
@@ -53,7 +54,6 @@ DIGEST_VERSION = "v2"
 DIGEST_PATTERN = re.compile(r"^v2\.[0-9a-f]{8}\.[0-9a-f]{64}$")
 # Flags that turn on a surface which makes or looks up codes.
 CODE_FLAGS = (
-    "CUADRAO_HOUSEHOLDS_ENABLED",
     "CUADRAO_BETA_INVITES_ENABLED",
     "CUADRAO_BETA_INVITE_GATE_ENABLED",
 )
@@ -215,11 +215,8 @@ class InviteSettings:
         return self.founder_user_id.strip().lower() == str(user_id).strip().lower()
 
 
-def invite_link(token: str, *, household: bool, settings: InviteSettings) -> str | None:
-    """The share link. Off keeps today's household scheme; beta has no link yet."""
-    if settings.universal_link_enabled:
-        return UNIVERSAL_LINK_BASE + token
-    return LEGACY_HOUSEHOLD_LINK_BASE + token if household else None
+def invite_link(token: str, *, settings: InviteSettings) -> str | None:
+    return UNIVERSAL_LINK_BASE + token if settings.universal_link_enabled else None
 
 
 def unique_code(connection, hasher: CodeHasher) -> tuple[str, str]:  # noqa: ANN001
@@ -235,22 +232,15 @@ def unique_code(connection, hasher: CodeHasher) -> tuple[str, str]:  # noqa: ANN
     raise RuntimeError("Could not allocate a unique invite code.")
 
 
-def store_code(
-    connection,  # noqa: ANN001
-    digest: str,
-    *,
-    household_invitation_id: str | None = None,
-    beta_invitation_id: str | None = None,
-) -> None:
+def store_code(connection, digest: str, *, beta_invitation_id: str) -> None:  # noqa: ANN001
     connection.execute(
-        "insert into argus_private.invite_code_digests"
-        "(digest,household_invitation_id,beta_invitation_id) values(%s,%s,%s)",
-        (digest, household_invitation_id, beta_invitation_id),
+        "insert into argus_private.invite_code_digests(digest,beta_invitation_id) values(%s,%s)",
+        (digest, beta_invitation_id),
     )
 
 
 def find_code(connection, code: str | None, hasher: CodeHasher) -> str | None:  # noqa: ANN001
-    """The invitation id a typed code names, household or beta, or None.
+    """The beta invitation id a typed code names, or None.
 
     A code found under the previous secret is re-hashed to the current one, so
     long-lived group-link codes move to the new secret as they are used.
@@ -260,9 +250,9 @@ def find_code(connection, code: str | None, hasher: CodeHasher) -> str | None:  
         return None
     candidates = hasher.candidates(normalized)
     row = connection.execute(
-        "select digest,coalesce(household_invitation_id,beta_invitation_id)"
+        "select digest,beta_invitation_id"
         " from argus_private.invite_code_digests where digest=any(%s)"
-        " order by digest=%s desc limit 1",
+        " and beta_invitation_id is not null order by digest=%s desc limit 1",
         (candidates, candidates[0]),
     ).fetchone()
     if row is None:
@@ -274,3 +264,31 @@ def find_code(connection, code: str | None, hasher: CodeHasher) -> str | None:  
             (candidates[0], row[0]),
         )
     return str(row[1])
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def code_hasher(hasher: CodeHasher | None) -> CodeHasher:
+    """The injected hasher, or the one the environment configures (fail closed)."""
+    return hasher if hasher is not None else CodeHasher.from_env()
+
+
+def locate_secret(
+    connection,  # noqa: ANN001
+    token: str | None,
+    code: str | None,
+    hasher: CodeHasher | None,
+) -> tuple[str, str]:
+    """Which column to match and its value, for a link token or a typed code.
+
+    A token matches its SHA-256 digest. A code is resolved through the private
+    digest table to the invitation id, so no client-readable table holds it.
+    """
+    if token is not None:
+        return "token_hash", hash_token(token)
+    found = find_code(connection, code, code_hasher(hasher))
+    if found is None:
+        raise InvitationNotFound()
+    return "id", found

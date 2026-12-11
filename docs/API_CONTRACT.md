@@ -5894,108 +5894,29 @@ Unknown assets and debts may link. Omission never withdraws a known estimate.
 
 ---
 
-# 17.4 Households (canonical membership and financial adapters)
+# 17.4 Beta invites, founder group link and code gate
 
-Registered-only, default-off `CUADRAO_HOUSEHOLDS_ENABLED`. The landed
-`households`, `household_members`, `household_invitations`, and
-`household_account_grants` remain the only Household authority. Personal
-financial endpoints remain strict-owner. While disabled, Household routes
-return `404 households_unavailable` before authentication. Responses are
-`Cache-Control: no-store`. The [permission policy](specs/lanes/household-permission-policy.md)
-owns member powers; local links are synthetic and never deliver messages.
-
-Native availability derives from the server response, without a client feature
-flag. Discovery must succeed before Household controls or destinations appear.
-The typed `households_unavailable` problem hides Household controls, returns to
-Personal, dismisses management/editors and clears protected in-memory reads. It
-preserves the actor's saved selection and exact pending command journal; it is
-not membership loss. Foreground and authenticated identity changes re-probe the
-surface. Re-enabling restores accessible selection and exposes explicit retry;
-it never automatically submits a pending command. Failed network discovery
-shows a scoped retry on Personal without claiming access ended. Actual scoped
-membership/access failures clear the saved selection; an invalid invitation or
-an unrelated 403/404 does not imply departure.
-
-## Lifecycle commands and recovery
-
-All lifecycle mutations require `Idempotency-Key` (1–128 visible ASCII
-characters), and commands against an existing household require body
-`expected_version` >= 1. The existing default-off #763 wire is extended here;
-mutations now return a `CommandResult`, including leave/revoke/remove:
-
-```json
-{"household_id":"uuid","membership_id":"uuid","state":"active",
- "replayed":false,"invitation":null}
-```
-
-`state` is `active` or `departed` for the original membership. A receipt replay
-never creates another household or membership, never reactivates a departed
-membership, and returns no protected household snapshot. Key reuse with another
-body returns `409 idempotency_conflict`; stale versions return `409` through
-Recording's canonical stale-version error. Exact bytes are retained by the
-native actor-partitioned journal until a definite response. Invitation creation
-returns `invitation: {id,household_id,expires_at,state,token,code,link}`; token,
-code and link appear only in the first response. Lost-response retry returns metadata with `token:null`:
-revoke and replace that invitation to obtain a usable link. Receipts do not
-store token plaintext or financial payloads.
-
-| Endpoint | Body in addition to `expected_version` when scoped |
-| --- | --- |
-| `POST /api/v1/households` | `name` optional <=80; `display_name` 1–60; no version |
-| `POST /api/v1/households/{id}/invitations` | none; current admin only |
-| `POST /api/v1/households/{id}/invitations/{invitation_id}/revoke` | none; current admin only |
-| `POST /api/v1/household-invitations/preview` | exactly one of `token` or `code`; no version/key or consumption |
-| `POST /api/v1/household-invitations/accept` | exactly one of `token` or `code`, `display_name`; no version |
-| `POST /api/v1/households/{id}/leave` | none; admin must explicitly transfer or close first |
-| `POST /api/v1/households/{id}/members/{user_id}/remove` | none; admin removes another current member |
-| `POST /api/v1/households/{id}/transfer-admin` | `user_id` of a current member |
-| `POST /api/v1/households/{id}/close` | none; admin only |
-
-Preview returns `{name,expires_at,available}`. Invitations expire after seven
-UTC days, can be revoked, and have one acceptor. Same-recipient acceptance
-retries return their original membership outcome even after departure/closure
-or later rejoin. A fresh invitation creates a new membership incarnation.
-
-The `code` is 12 Crockford base32 characters (60 bits) shown as
-`XXXX-XXXX-XXXX`; input ignores case, spaces and dashes and folds look-alike
-letters. Only a keyed digest is stored, outside every client-readable table,
-with the same single use, expiry and revoke rules (see
-[Invite code security](#invite-code-security)). `link` is
-`https://cuadrao.ai/invite#<token>` when `CUADRAO_INVITE_UNIVERSAL_LINK_ENABLED`
-is on, otherwise today's `argus-household://invite#<token>`. The QR is drawn on
-the device from `link`; no QR image is stored. Accepting a household invitation
-also admits the person to the beta and marks the who-invited-whom record
-accepted. Household invitations never use the beta invite quota.
-
-`GET /api/v1/households` returns `{households:[HouseholdRecord]}`; GET by ID
-returns one current authorized record, otherwise 404. A HouseholdRecord retains
-`id,name,status,admin_user_id,created_by,created_at,closed_at,members` and adds
-`version,membership_id,admin_membership_id,invitations,shares`. Each current
-member contains `user_id,membership_id,display_name,role,joined_at,is_self,is_admin`.
-Only admins receive invitation metadata. `shares` contains only the caller's
-own account consent, grouped as `{account_id,recipients:[{membership_id,permission}]}`.
-
-## Beta invites, founder group link and code gate
+The Household membership, invitation and planning routes are retired and return 404.
+Stored history and account-erasure behavior are unchanged.
 
 Registered-only, default-off `CUADRAO_BETA_INVITES_ENABLED`, durable PostgreSQL
 only. While disabled, or in memory mode, every `/api/v1/invites` route returns
 `404 invites_unavailable` before authentication. Responses are
-`Cache-Control: no-store`. Decisions: [October 2 lane locks](specs/argus-decision-log.md#october-2-2026-cuadrao-lane-locks);
-lane: [Household invitations](specs/lanes/mvee-five-lane-handoff.md#lane-1-household-invitations).
+`Cache-Control: no-store`. Decisions: [October 2 lane locks](specs/argus-decision-log.md#october-2-2026-cuadrao-lane-locks).
 
 | Endpoint | Who | Body / result |
 | --- | --- | --- |
 | `GET /api/v1/invites/access` | any registered | `{gate_enabled,admitted,waitlist_url,testflight_url}`. Gate off means `admitted:true` |
-| `GET /api/v1/invites` | sender | `{quota:{limit,used,remaining},invitations:[{id,kind,invitation_id,state,sent_at,expires_at,accepted_at}]}`; beta and household invites the caller sent. `accepted_at` is the in-app "invitation accepted" record |
+| `GET /api/v1/invites` | sender | `{quota:{limit,used,remaining},invitations:[{id,kind,invitation_id,state,sent_at,expires_at,accepted_at}]}`; beta invites the caller sent. `accepted_at` is the in-app "invitation accepted" record |
 | `POST /api/v1/invites` | any registered | `Idempotency-Key`; `{}`. Returns `{invitation:{id,kind,expires_at,token,code,link},quota}`. Secrets appear once; a replay returns `replayed:true` and none |
 | `POST /api/v1/invites/{id}/revoke` | sender | `204`; an accepted invite answers `409 invitation_consumed` |
-| `POST /api/v1/invites/preview` | any registered | exactly one of `token` or `code`; `{kind,available,expires_at,household_name}` |
-| `POST /api/v1/invites/redeem` | any registered | exactly one of `token` or `code`; `{admitted,outcome,kind,replayed}`. A household code answers `409 household_invitation_requires_accept` |
+| `POST /api/v1/invites/preview` | any registered | exactly one of `token` or `code`; `{kind,available,expires_at}` |
+| `POST /api/v1/invites/redeem` | any registered | exactly one of `token` or `code`; `{admitted,outcome,kind,replayed}`. Retired Household links and codes are not found |
 | `POST /api/v1/invites/group-links` | founder | `Idempotency-Key`; `{source_label,cap,expires_at}` with expiry inside a year |
 | `GET /api/v1/invites/group-links` | founder | `{links:[{id,source_label,cap,redeemed,overflow,expires_at,revoked_at,state}]}` |
 | `POST /api/v1/invites/group-links/{id}/revoke` | founder | `204` |
 | `POST /api/v1/invites/quota-grants` | founder | `Idempotency-Key`; `{user_id,extra}` adds beta invites |
-| `GET /api/v1/invites/network` | founder | the three numbers for `beta` and `household` separately, and per group link |
+| `GET /api/v1/invites/network` | founder | beta and historical Household referral counts, separately, and counts per group link |
 
 Each user has 10 beta invites; a live or accepted invite uses one, a revoked or
 expired unaccepted invite returns it. The eleventh answers
@@ -6008,7 +5929,7 @@ answer is `409 group_link_full`, the overflow is counted, and redeem failures
 carry `context.waitlist_url` when `CUADRAO_WAITLIST_URL` is set. A group link is
 beta-only and never creates a household membership; its record rows name the
 link, not a person, as the inviter. With `CUADRAO_BETA_INVITE_GATE_ENABLED` on, a
-caller who has not redeemed a beta code, a household invitation or a group link
+caller who has no stored admission from a beta code, a historical Household invitation or a group link
 gets `admitted:false` from access and `403 beta_invite_required` when sending a
 beta invite. The gate is read by the native app; it does not change
 `CUADRAO_PUBLIC_ACCOUNT_ACCESS_ENABLED` or web sign-up. Accounts that existed when
@@ -6019,9 +5940,9 @@ the new tables likewise matches no row when `auth.uid()` is null.
 
 ## Invite code security
 
-Applies to household invitation codes and to beta and group-link codes (#789).
-Without it, none of `CUADRAO_HOUSEHOLDS_ENABLED`, `CUADRAO_BETA_INVITES_ENABLED` or
-`CUADRAO_BETA_INVITE_GATE_ENABLED` may be turned on in a hosted environment.
+Applies to beta and group-link codes (#789). Neither
+`CUADRAO_BETA_INVITES_ENABLED` nor `CUADRAO_BETA_INVITE_GATE_ENABLED` may be
+turned on in a hosted environment without the invite code secret.
 
 **Keyed digests.** A code is stored only as HMAC-SHA-256 under
 `CUADRAO_INVITE_CODE_SECRET` (at least 32 characters, and not an obvious
@@ -6036,9 +5957,8 @@ expose a digest. A database check refuses any other digest shape. Link tokens
 are 256 random bits and stay plain SHA-256 digests on the invitation rows; a
 key would add nothing to that much entropy.
 
-**Fail closed.** With any of those three flags on and the secret missing,
-shorter than 32 characters or a placeholder, the surface does not start (households answer
-`404 households_unavailable`, invites `404 invites_unavailable`), and
+**Fail closed.** With either flag on and the secret missing,
+shorter than 32 characters or a placeholder, invites answer `404 invites_unavailable`, and
 `/internal/readiness` reports an `invite_codes` check as `degraded` (503), so
 the release warmup (`.github/warmup-render.sh`) fails. `/health` is unchanged. If the secret disappears while running, making or
 looking up a code answers `503 invite_codes_unavailable`. There is no unkeyed
@@ -6060,7 +5980,7 @@ argus_private.invite_code_digests group by 1`. The 8-character `v1` digests of
 its code), so migration `20261003150100` drops them. Those invitations keep
 their links.
 
-**Lookup limits.** Household preview and accept and beta preview and redeem,
+**Lookup limits.** Beta preview and redeem,
 by code or token, are limited per client IP (`resolve_client_ip`, the trusted
 `CF-Connecting-IP` header) and per account, with no founder or admin bypass:
 
@@ -6085,340 +6005,10 @@ at its daily failure cap on 4 processes for a year: about 8.8 x 10^8 guesses.
 Against 100,000 live codes the expected number of hits is about 8 x 10^-5 a
 year. With #788's 8 characters (40 bits) the same attack would expect about 80
 hits; with 10 characters (50 bits), about 0.08. Hitting one particular
-seven-day household code that way has odds of about 1.5 x 10^-11. Even with no
+seven-day beta code that way has odds of about 1.5 x 10^-11. Even with no
 limiter at all, 1,000 guesses a second for a year expects about 0.003 hits. So
 the limiter is defense in depth, and per-process counting is enough. The shape
 stays in the `XXXX-XXXX` family as three groups of four.
-
-## Explicit account consent
-
-Each grant names one current recipient membership and binds its original owner
-membership. `permission` is `view` by default or explicit `edit`. This one stored
-permission authorizes activity editing, never account metadata, ownership,
-membership administration, or resharing. Joining/rejoining alone grants nothing.
-Departure withdraws outbound shares and recipient access immediately; closure
-ends all grants without deleting financial records or legitimate activity.
-
-- `POST /api/v1/households/{id}/account-grants`: owner body
-  `{expected_version,account_id,recipient_membership_id,permission}`.
-- `PATCH /api/v1/households/{id}/account-grants/{grant_id}`: owner body
-  `{expected_version,permission}`.
-- `DELETE /api/v1/households/{id}/account-grants/{grant_id}`: owner/admin body
-  `{expected_version}`.
-- `PUT /api/v1/households/{id}/accounts/{account_id}/grants`: owner atomically
-  replaces chosen recipients with `{expected_version,recipients:[{membership_id,permission}]}`.
-  Empty recipients withdraws sharing. This is separate from account creation.
-- `GET /api/v1/households/{id}/accounts`: authorized identification rows only,
-  deduplicated per account even when several recipient grants exist.
-
-## Financial scope and projections
-
-Financial adapters require durable PostgreSQL authorization; the memory-only
-lifecycle test adapter answers 404 on these financial routes.
-
-`GET /api/v1/households/{id}/snapshot` returns
-`{household_id,membership_id,authorization_version,accounts,activities,positions}`.
-Archived authorized accounts remain in positions and unknown counts; archive
-changes organization only.
-An account wraps the canonical account projection with `owner_name,permission,is_owner`.
-An activity wraps canonical activity with `author_name,can_edit,private_counterpart`.
-Hidden counterpart IDs, linked private purchases/reversals, private primary
-amount/note, and private payment breakdowns are redacted after full canonical
-owner rendering. Historical reads, Search, and receipts use that same projection.
-Raw author IDs are null in Household projections; Personal author fields retain
-their existing contract. Household asset change authors are likewise nullable.
-
-Positions contain `currency,currency_fraction_digits,amount_minor,unknown_count`.
-Only granted recorded owner shares contribute, once per account, without FX.
-An incomplete currency shows Balance unknown primarily and its canonical Known
-subtotal separately. No private plan data is included.
-
-- GET `/{id}/accounts/{account_id}` returns `{account,activities}`.
-- GET `/{id}/activities/{activity_id}/history` returns `{items}`.
-- GET `/{id}/search?q=&cursor=&limit=` returns `{items,next_cursor}`; each hit
-  has `id,kind,title,account_id,activity_id`. Cursor identity binds actor,
-  membership, current authorization version, query and visible records.
-- GET `/{id}/activity-options` derives eligible editable accounts and canonical
-  categories/sources/activity rules from Recording.
-- POST `/{id}/activities/preview` and POST `/{id}/activities/{activity_id}/preview`
-  accept `{membership_id,expected_version,activity:<MoneyRequest>}`.
-- POST `/{id}/activities` and PATCH `/{id}/activities/{activity_id}` accept that
-  same envelope with the reviewed request/token and `Idempotency-Key`.
-
-The service locks Household authorization, then canonical owner/account locks.
-It checks all old/new/reverse refund or reversal dependencies before the money
-planner and before replay. Every participating account needs a live edit grant
-and one original owner. An exact committed receipt replays after those live
-checks even if an unrelated Household command advanced the authorization
-generation; stale generations still reject new previews and writes. Recording
-owns calculations and owner-qualified rows;
-`recorded_by` is the actual authenticated actor. Receipt identity includes actor,
-household and membership incarnation. Native changes of identity, membership,
-permission generation or scope discard protected reads; denied reads return to
-Personal, preserving uncertain command recovery. The landed account-sharing
-package did not expose Household Plan or Argus. The worker extension below
-adds shared Plan; Household Argus remains outside its scope.
-
-## Shared Household planning contract sketch
-
-**Status:** Worker implementation contract for the [assigned shared planning lane](specs/argus-execution-board.md#connected-shared-household-planning-lane), October 1, 2026, published in [PR #773](https://github.com/lagarcess/argus/pull/773). The connected four-kind native journey, committed-response-loss recovery, three identities and disabled-feature checks passed against real isolated local Auth/API/Postgres at source `41cd27ac`; independent affected review is clean. Publication CI gates remain on the PR. This is local verification, not hosted enablement or physical-iPhone delivery. The manifest owns the exact verification state.
-
-The canonical Recording resolver owns complete original transaction revisions
-before disclosure. The scoped shared adapter composes independent plan consent
-with original account/activity authority. Household exposure remains server
-default-off; the isolated synthetic local stack alone enables it for acceptance.
-
-### Canonical definitions and consent
-
-A shared plan references one existing owner-qualified budget, bill expectation,
-savings goal, or debt plan. It retains that definition's ID, owner, version,
-currency, archive state, and recurrence. Sharing does not copy the definition,
-create another ledger, transfer ownership, or grant access to funding accounts.
-Creation in Household creates the canonical definition and its sharing binding
-atomically. Sharing an existing Personal definition binds that same record.
-
-The `PlanRef` is `{kind:"budget"|"bill"|"goal"|"debt",id:uuid}`.
-The server resolves its original owner. Clients cannot supply another owner's
-identity to impersonate that owner. One canonical definition has at most one
-active Household binding. The binding is authorization metadata, not another
-editable financial definition.
-
-Named recipients use their current `membership_id`. The plan owner alone
-chooses or replaces recipients. A recipient's sole stored permission is `view`
-or `edit`; the owner's edit and sharing powers derive from ownership. Account
-grants never grant plan editing. A plan editor never gains account editing,
-private activity correction, ownership, membership administration, or resharing.
-A named view-only participant may record/link and correct their own
-contributions. This grants neither definition editing nor another participant's
-contribution or private funding account access. The server enforces these
-separate powers; original activity/account authorization remains mandatory.
-
-Responsibilities contain `{membership_id,amount:decimal-string|null}` and
-exactly one scope: `period` (YYYY-MM), `occurrence_id`, `schedule_id`, or
-`agreed_date` (YYYY-MM-DD). Amounts
-are explicit, may be unequal, and describe intentions only. Null is unassigned,
-not zero. A bill or debt responsibility belongs to a stable occurrence. A goal
-responsibility belongs to its contribution schedule or explicit agreed date. A
-budget responsibility belongs to its calendar month. Responsibilities do not
-force equal shares or change the canonical amount. Existing domain rules still
-validate actual partial and extra payments. A budget limit remains a spending
-cap, not an expected cash movement. Responsibility changes use the plan version
-and preserve linked occurrence snapshots and safe schedule cutovers.
-
-### Safe shared projection
-
-The response is a dedicated discriminated `SharedPlan`, never a
-Personal `GoalProgress`, debt progress, Home response, or Plan receipt with
-fields removed afterward:
-
-```text
-{ref:PlanRef,version,household_id,membership_id,authorization_version,
- owner:{membership_id,display_name},permission:"view"|"edit",is_owner,
- definition:<SharedBudget|SharedBill|SharedGoal|SharedDebt>,
- participants:[{membership_id,display_name,is_self,permission}],
- responsibilities:[{person,amount_minor,period?,occurrence_id?,schedule_id?,agreed_date?}],
- occurrences:[SharedOccurrence],contributions:[SharedContribution],
- progress:<kind-specific shared progress>,archived,read_only,archive_reason,can_restore}
-```
-
-Shared definitions expose only deliberately shared name, currency/exponent,
-limit or target or agreed payment, dates, categories when relevant, and
-schedule. Account references appear only when the caller has a live independent
-account grant. Private funding setup is absent. A debt definition does not
-implicitly share the debt account balance, terms, or payoff model. Those facts
-require their own explicit account visibility. Missing backing or debt facts
-produce unknown progress, not zero or a reconstructed Personal dashboard.
-
-Every definition includes `earliest_effective_date` (YYYY-MM-DD), computed by
-the canonical scheduling owner. Scheduled edit forms use this cutoff for their
-apply-from date and may choose a later date. Recorded occurrences remain
-preserved; clients never infer a cutoff from visible contributions. An existing
-goal schedule may edit its separate `planned_contribution_amount` alongside
-its schedule. This changes intentions only and grants no private funding setup.
-
-`SharedContribution` is `{id,person:{membership_id,display_name},amount_minor,
-applied_minor,currency,currency_fraction_digits,date,status,purpose,occurrence_id,
-can_correct,can_release,original:null|AuthorizedOriginal}`.
-Its full amount derives from the current canonical activity; `applied_minor`
-separately reports the canonical value counted by this purpose. It is not a
-second editable total. Unknown current/support facts remain null. `AuthorizedOriginal`
-contains the typed activity destination only when the caller can currently
-inspect that original. Other callers receive null, not an activity ID or a
-private account ID. Source, destination, note, category detail, coverage,
-revisions, original history, pools, private goal IDs, and private totals are
-absent from this public contribution projection.
-
-Shared goal credit uses only explicitly consented canonical claims. A fully
-supported claim discloses its agreed current amount. Unsupported backing
-produces null support and `needs_review`; it never discloses a partial value
-such as `min(private_balance,claim)`, a shortfall amount, or affected private
-goals. A reached state requires all counted claims to have resolved support.
-Private allocations that were not shared never enter shared totals. This
-public rule does not change Personal's existing partial-support projection.
-
-Goal claim amounts retain the existing destination ownership-share rounding.
-The full recorded transfer and its supported allocation are distinct facts.
-Other plan purposes retain their existing canonical full-activity or explicit
-principal/cost treatment; a shared projection cannot choose another amount from
-a partial visible leg.
-
-Shared budgets derive actual spending through Recording's existing spending
-reducer using explicitly shared account scope and consented spending claims.
-An activity reached by both paths counts once. Expenses, received-period
-refunds, and explicit loan interest/fees retain their canonical rules. Shared
-bill and debt progress derive linked current actuals, with partial payments
-and residual obligations exposed separately from responsibility intentions.
-Transfers never become spending, income, bill fulfillment, or debt principal
-payment merely because they are contributions.
-
-### Routes and commands
-
-All routes reuse registered-only `CUADRAO_HOUSEHOLDS_ENABLED`, server discovery,
-`Cache-Control: no-store`, and live membership checks. They are additive under
-`/api/v1/households/{household_id}/plan`:
-
-| Route | Request and result |
-| --- | --- |
-| `GET /` | One authorized snapshot for Household Home, Plan, and Search detail, with scope identity, shared definitions, occurrences, and currency-separated progress. No Personal dashboard totals. |
-| `GET /options` | Actor-private eligible Money options, live named members and existing owned definitions; `owned_account_ids` distinguishes canonical definition setup from separate account edit grants. |
-| `GET /{kind}/{id}` | One current `SharedPlan`; missing, private, and unauthorized IDs all return the same 404. |
-| `POST /{kind}` | Scoped command with the canonical kind-specific create fields and explicit recipients/responsibilities. Canonical definition and consent commit together. |
-| `POST /{kind}/{id}/share` | Owner-only explicit binding of an existing canonical definition. Explicit sharing retains the canonical definition and previews named recipients/rights; only consented definition history becomes readable. |
-| `PATCH /{kind}/{id}` | `expected_plan_version` plus allowed definition or responsibility edits. Canonical CAS; archive/restore preserves activity and claims. |
-| `PUT /{kind}/{id}/participants` | Owner-only named recipient replacement. Empty recipients withdraws sharing. Permission and responsibility are distinct fields. |
-| `GET /{kind}/{id}/contributions/candidates` | Only the caller's authorized current activity candidates, subject to canonical claim conflicts. Private candidates are visible only to that caller. |
-| `POST /{kind}/{id}/contributions/link` | Current plan version, original activity ID/revision, explicit purpose and optional occurrence. Links canonical activity without posting money. |
-| `POST /{kind}/{id}/contributions/preview` | Current plan version, explicit purpose/occurrence, and canonical `MoneyRequest`. Only the recording actor receives its private Money review. |
-| `POST /{kind}/{id}/contributions` | The exact reviewed Money request and token. Activity, claim, scope receipt, and plan CAS commit atomically. |
-| `POST /{kind}/{id}/contributions/{claim_id}/release` | Current plan version. Stops the explicit attribution without deleting or reversing original money. |
-| `GET /{kind}/{id}/history` | Definition history within the caller's consent bounds, using the same safe projection. Private pre-sharing revisions are excluded. |
-| `POST /{kind}/{id}/contributions/{claim_id}/preview` and `PATCH /{kind}/{id}/contributions/{claim_id}` | Own-contribution correction through the same original Money review/token, revision and account versions; view permission alone never authorizes another person's activity. |
-| `PUT /{kind}/{id}/allocations` | Explicit own known savings allocation, account version and amount; uses the same canonical Personal/shared account pool and never posts Money activity. |
-
-Every scoped write includes `{membership_id,expected_authorization_version,
-expected_plan_version?}` and requires `Idempotency-Key`. Contribution purpose
-is explicit. `funding` links a real transfer but fulfills no expense or debt;
-`spending`, `bill_payment`, `goal_saving`, and `debt_payment` require the matching
-canonical activity kind and direction. A goal transfer can also fulfill its own
-scheduled occurrence through the same claim, never another credit.
-
-Mutation receipts retain command hash and canonical result identities, never a
-full Personal result or reusable financial snapshot. Replay rechecks live
-membership, binding, permission, and every original dependency before returning
-the current safe projection. A committed exact retry may precede stale-version
-rejection after those checks. Revocation, departure, or feature unavailability
-cannot turn an old receipt into access. New writes require current versions.
-An ordinary archived plan may restore only with `can_restore`; owner-departure
-archives never restore through remaining recipients. Released unscheduled
-extras may be reassigned under canonical active-claim uniqueness while released
-history remains retained; occurrence-bound claims preserve existing lifecycle.
-Corrections require the original activity authorization, its revision CAS, and
-all affected account versions. Existing correction controls retain the actor
-and append-only revision history. Current originals determine progress; accepted
-amounts are provenance only.
-
-### Canonical extension required for private-source posting
-
-Linking a caller-owned same-owner transfer already has a valid Recording fact.
-Recording a transfer from B's private account to A's authorized shared account
-requires the additive multi-owner Recording extension described in
-[DATA_MODEL.md](DATA_MODEL.md#shared-household-planning-storage-sketch).
-One logical transfer posts source and destination legs under their actual
-owners. It uses the existing Money planner, explicit preview/coverage, sorted
-owner locks, sorted account locks, and atomic revision/claim persistence.
-The actor must own or hold a live edit grant for every affected account. Plan
-permission alone is insufficient. A contribution link may disclose only the
-consented amount while its source stays private.
-
-Household Search adds typed `budget`, `bill`, `goal`, and `debt` destinations.
-Account IDs are nullable for plan hits. Query/cursor identity binds actor,
-household, membership incarnation, authorization version, and the authorized
-visible snapshot. Private funding values never participate in matching, count,
-ordering, summaries, or cursor content. Detail reopen rechecks current access.
-Native protected reads and navigation origins bind the same scope plus the
-authenticated session generation. Scope changes clear protected reads. Exact
-pending command bytes remain actor-partitioned for explicit recovery and never
-auto-submit under another membership or after access loss.
-
-### Founder-approved permissions and departure
-
-Approved October 1, 2026. The existing detail's People & permissions controls
-use named recipients, view by default, explicit edit, and unequal optional
-planned amounts. A participant reviews the person, amount, currency, date and
-status they disclose when recording/linking their own contribution. Their
-private source account, balance, notes and history stay private. View-only
-participation allows their own contribution commands and correction through
-original authorized activity; it does not permit plan editing or another
-participant's contribution commands.
-
-Before an owner leaves, the native flow explains that their shared plans become
-archived and read-only for remaining authorized members. Those members retain
-previously shared history and linked transactions through the safe projection.
-Archived plans contribute no future forecast movement. Departure never deletes
-financial activity, exposes private funding, or transfers ownership. The owner
-retains their original records. Remaining members still need live membership
-and their existing explicit plan consent; removal or revocation ends access.
-Rejoining creates no automatic consent or ownership transfer.
-
-A contributing member's departure also ends access to that person's future
-private financial changes, even when another member owns the active plan. Pin
-the last authorized original and related activity revisions for previously
-shared history; later Personal corrections must not alter another person's
-disclosed history. Remaining current members' contributions continue to update.
-Historical expenses and payments do not disappear or reverse on departure.
-Retained savings assignments do not establish current backing after consent
-ends: current supported credit is unknown and `needs_review`, while last
-authorized amounts remain history. No private withdrawal, correction or pool
-shortfall may be inferred from later changes. New membership and consent cannot
-overwrite the old authorized history.
-
-Allocation/schema/RLS source, migration/backfill code and synthetic tests on a
-new isolated disposable local database are expressly authorized. Remove legacy
-JSON allocations only after complete validated backfill and migration of all
-readers/writers to the canonical allocation owner. No fallback may hide an
-incomplete cutover. Production, shared hosted databases and existing demos are
-not migration targets. The implementation must prove that boundary and preserve
-Personal behavior.
-
-### Recording consumer handoff for ingestion, October 1
-
-The ingestion owner consumes these contracts from its own branch; this lane
-does not edit ingestion. Migration versions `20261002120000`–`20261002120300`
-are reserved for ingestion and unused here. The older #772 migration version
-`20261001190000` collided with this lane's allocation cutover. Its owner
-renumbered all four ingestion migrations into this reserved range at verified
-#772 head `5608a83ef7a28c3359195e947acc12c428cbe4f0`; no collision remains.
-
-- `MoneyService.preview`, `write`, `detail` and `history` keep their existing
-  keyword signatures, including optional `activity_id` and the write's
-  `idempotency_key`. Personal writes remain same-owner; plan participation
-  grants no account editing or automatic posting authority.
-- `MoneyActivityResponse.amount_minor` and `amount` may be null for an
-  authorized destination-only view of a cross-owner transaction. Private
-  primary notes, reason, source/category, authors and cost breakdown remain
-  redacted; only authorized legs are disclosed. Null is unknown, never zero.
-  Do not reconstruct the full transaction from one visible leg.
-- `PostgresRepository.list_accounts`, `money_reads.activity` and
-  `current_activities` retain their signatures. Current-group resolution
-  precedes visibility. Returned accounts remain list-compatible; `.canonical`
-  and `_canonical_*`, `_shared_links`, `_pool_external` are internal protected
-  facts and must never be serialized to an import candidate or client.
-- `money_postgres.persist` adds optional `leg_owners` keyed by account ID.
-  Its default retains same-owner posting. Only the authorized Household Money
-  adapter uses cross-owner legs; ingestion continues through Recording rather
-  than writing legs or memberships directly. Canonical `Membership` adds
-  optional `record_owner_id`; `ResolvedGroups` retains original group owners.
-- Keep exact reviewed request bytes, idempotency key, actor and account CAS
-  across retries. Committed exact retries return the original outcome; changed
-  content conflicts. Household adapters additionally bind membership and
-  recheck live account/plan authority before replay; leaving, removal or
-  revocation never resurrects access through a receipt.
-  Shared-plan history pins ended contributors at their last authorized facts;
-  this does not change ingestion's owner-authorized current activity reads.
-- Goal allocation load/persist signatures remain unchanged and use the
-  normalized relation, with stable consent IDs. Shared and Personal savings
-  consume the same `pool_assignments` / `pool_facts` owner. Import intake does
-  not create another allocation, spending total or financial ledger.
 
 ## Saved source removal
 
