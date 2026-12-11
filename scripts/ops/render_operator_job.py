@@ -97,27 +97,22 @@ def _apply_migrations(argv: Sequence[str]) -> int:
 
 def _service_target(root: Path) -> applier.HostedJobTarget:
     settings = OperatorSettings()
-    raw = settings.DATABASE_URL.get_secret_value()
-    if not raw:
-        raise applier.ApplyError("DATABASE_URL is not set")
-    try:
-        host = urlsplit(applier._without_surrounding_quotes(raw)).hostname
-    except ValueError:
-        raise applier.ApplyError("DATABASE_URL could not be parsed") from None
-    if not applier._plain_host(host or "").endswith(".pooler.supabase.com"):
-        raise applier.ApplyError("DATABASE_URL must use the session pooler on port 5432")
+    project_ref = gate._project_ref_from_supabase_url(settings.SUPABASE_URL)
+    database_url = _session_url(settings.DATABASE_URL, project_ref)
     ca = settings.CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM.get_secret_value()
     if not ca.strip():
         raise applier.ApplyError("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM is not set")
-    project_ref = gate._project_ref_from_supabase_url(settings.SUPABASE_URL)
     cert = root / "root.pem"
     cert.write_text(ca, encoding="utf-8")
     cert.chmod(0o600)
-    return applier.HostedJobTarget(project_ref, settings.DATABASE_URL, cert)
+    return applier.HostedJobTarget(project_ref, database_url, cert)
 
 
-def _session_url(target: applier.HostedJobTarget) -> str:
-    url = applier._without_surrounding_quotes(target.database_url.get_secret_value())
+def _session_url(database_url: SecretStr, project_ref: str) -> SecretStr:
+    """Derive session mode without changing the service's connection settings."""
+    url = applier._without_surrounding_quotes(database_url.get_secret_value())
+    if not url:
+        raise applier.ApplyError("DATABASE_URL is not set")
     if url != url.strip() or any(unicodedata.category(char) == "Cc" for char in url):
         raise applier.ApplyError("DATABASE_URL contains whitespace or control characters")
     for name in (*applier._REFUSED_ENVIRONMENT, "PGOPTIONS"):
@@ -126,21 +121,27 @@ def _session_url(target: applier.HostedJobTarget) -> str:
     try:
         parts = urlsplit(url)
         port = parts.port
+        host = applier._plain_host(parts.hostname or "")
     except ValueError:
         raise applier.ApplyError("DATABASE_URL could not be parsed") from None
     if parts.scheme not in {"postgres", "postgresql"} or "," in parts.netloc:
         raise applier.ApplyError("DATABASE_URL must name one PostgreSQL target")
-    if parts.query or parts.fragment:
+    if "?" in url or "#" in url:
         raise applier.ApplyError("DATABASE_URL must not carry a query or fragment")
-    if port != 5432:
-        raise applier.ApplyError("DATABASE_URL must use the session pooler on port 5432")
-    if parts.username != f"postgres.{target.project_ref}":
+    if not host.endswith(".pooler.supabase.com"):
+        raise applier.ApplyError("DATABASE_URL must use the session pooler host")
+    if port not in (5432, 6543):
+        raise applier.ApplyError("DATABASE_URL must name port 5432 or 6543 explicitly")
+    if parts.username != f"postgres.{project_ref}":
         raise applier.ApplyError("DATABASE_URL does not carry the service project ref")
     if parts.path != "/postgres" or not parts.password:
         raise applier.ApplyError(
             "DATABASE_URL must name the postgres database and its credentials"
         )
-    return url
+    if port == 6543:
+        authority, _, _ = parts.netloc.rpartition(":")
+        url = parts._replace(netloc=f"{authority}:5432").geturl()
+    return SecretStr(url)
 
 
 def _download_registry(root: Path) -> None:
@@ -171,7 +172,7 @@ def _open_job_db(url: str, cert: Path) -> psycopg.Connection:
     info = connection.info
     if (
         applier._plain_host(info.host) != applier._plain_host(expected.hostname or "")
-        or info.port != 5432
+        or info.port != expected.port
         or info.user != expected.username
         or info.dbname != "postgres"
     ):
@@ -191,9 +192,10 @@ def _refresh_dgii_registry(argv: Sequence[str]) -> int:
     with TemporaryDirectory(prefix="operator-job-") as scratch:
         root = Path(scratch)
         target = _service_target(root)
-        url = _session_url(target)
         _download_registry(root)
-        with _open_job_db(url, target.ssl_root_cert) as connection:
+        with _open_job_db(
+            target.database_url.get_secret_value(), target.ssl_root_cert
+        ) as connection:
             dgii_rnc_load.refresh(
                 connection, root / "rnc-csv.zip", root / "rnc-txt.zip", apply=args.apply
             )
@@ -204,8 +206,9 @@ def _refresh_dgii_registry(argv: Sequence[str]) -> int:
 def _job_database() -> Iterator[tuple[psycopg.Connection, applier.HostedJobTarget]]:
     with TemporaryDirectory(prefix="operator-job-") as scratch:
         target = _service_target(Path(scratch))
-        url = _session_url(target)
-        with _open_job_db(url, target.ssl_root_cert) as connection:
+        with _open_job_db(
+            target.database_url.get_secret_value(), target.ssl_root_cert
+        ) as connection:
             yield connection, target
 
 
@@ -227,7 +230,7 @@ def _deletion_service(
 
     configure_logging()
     database_url = make_conninfo(
-        _session_url(target), **_tls_options(target.ssl_root_cert)
+        target.database_url.get_secret_value(), **_tls_options(target.ssl_root_cert)
     )
     # Build only the existing deletion command, without the product gateway's
     # unrelated readers and without another environment lookup for the target.

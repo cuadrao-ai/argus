@@ -1101,6 +1101,13 @@ poetry run python scripts/ops/scheduled_maintenance.py
 Account deletion and search repair use one-off jobs on the existing API build.
 No maintenance service or schedule is added.
 
+All Render operator jobs derive a session-mode connection from the service's
+existing `DATABASE_URL`. Port 6543 becomes 5432; port 5432 stays as is. The
+pooler host, login and database stay the same, and the API setting is not
+changed. The job accepts only those ports, a pooler host and the
+`postgres.<ref>` user for the project in `SUPABASE_URL`. It refuses a query
+or fragment and never logs the URL.
+
 ### Retained guest data
 
 The guest expiry job handles only retained data. An operator must run
@@ -1359,12 +1366,11 @@ poetry run python scripts/ops/apply_approved_migrations.py \
    selected in the command. For the first install, deploy the reviewed API
    build explicitly: an operator-tool-only diff does not select the API
    in the normal staging deploy workflow.
-2. The job reads the base service's existing `DATABASE_URL`. It must already
-   use the approved project's session pooler on port 5432. If it does not, stop:
-   the job refuses that connection. Add only `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`
-   (the project's database CA certificate in PEM format). The job checks the
-   project against the service's `SUPABASE_URL`. Never put the URL or certificate
-   in the job command.
+2. The job derives session mode from the base service's existing
+   `DATABASE_URL` as described in Operator-Run Maintenance. The applier
+   still verifies port 5432 and the committed approval target. Add only
+   `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM` (the project's database CA certificate
+   in PEM format). Never put the URL or certificate in the job command.
 3. Commit the approval and approved versions files under
    `docs/release-manifests/` on top of the exact candidate. Merge the approval
    into `codex/private-alpha-next` before the run. The build runs the tool;

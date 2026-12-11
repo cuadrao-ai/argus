@@ -65,6 +65,11 @@ def test_apply_reuses_deletion_service_with_the_same_tls_and_project(
     from argus.api import account_deletion_runtime, business_database
     from argus.domain import supabase_gateway
 
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        f"postgresql://postgres.{REF}:fixture-password%3A6543%40tag"
+        "@ops-fixture.pooler.supabase.com:6543/postgres",
+    )
     db = Mock()
     monkeypatch.setattr(jobs, "_open_job_db", lambda *_: nullcontext(db))
     service = Mock()
@@ -85,10 +90,14 @@ def test_apply_reuses_deletion_service_with_the_same_tls_and_project(
     assert dsn["sslmode"] == "verify-full"
     assert dsn["port"] == "5432"
     assert dsn["user"] == f"postgres.{REF}"
+    assert dsn["host"] == "ops-fixture.pooler.supabase.com"
+    assert dsn["password"] == "fixture-password:6543@tag"
+    assert dsn["dbname"] == "postgres"
     assert "root.pem" in dsn["sslrootcert"]
     assert build.call_args.kwargs["supabase_client"] is client
     service.resume_pending.assert_called_once_with(limit=7)
     close_pool.assert_called_once()
-    out = capsys.readouterr().out
-    assert "synthetic-role-key" not in out
-    assert json.loads(out.splitlines()[-1]) == result
+    log = capsys.readouterr()
+    assert "synthetic-role-key" not in log.out + log.err
+    assert "fixture-password" not in log.out + log.err
+    assert json.loads(log.out.splitlines()[-1]) == result

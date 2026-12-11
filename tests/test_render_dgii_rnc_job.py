@@ -10,7 +10,7 @@ import pytest
 from scripts.ops import render_operator_job as jobs
 from tests.test_apply_approved_migrations import POOLER, REF, SHA
 
-_DSN = f"postgresql://postgres.{REF}:fixture-password@{POOLER}:5432/postgres"
+_DSN = f"postgresql://postgres.{REF}:fixture-password%3A6543%40tag@{POOLER}:5432/postgres"
 _CA_VAR = "CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM"
 _ARGS = ["--build-sha", SHA, "refresh-dgii-registry"]
 
@@ -33,7 +33,7 @@ def render_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ("RENDER_GIT_COMMIT", "b" * 40, "build SHA"),
         ("DATABASE_URL", "", "DATABASE_URL is not set"),
         ("DATABASE_URL", _DSN.replace(POOLER, "local.example"), "session pooler"),
-        ("DATABASE_URL", _DSN.replace(":5432", ":6543"), "port 5432"),
+        ("DATABASE_URL", _DSN.replace(":5432/", ":6432/"), "port 5432"),
         ("DATABASE_URL", _DSN.replace(REF, "z" * 20), "project ref"),
         ("DATABASE_URL", _DSN + "?sslmode=disable", "query or fragment"),
         ("PGHOSTADDR", "127.0.0.1", "could redirect"),
@@ -58,9 +58,11 @@ def test_registry_refuses_bad_targets_before_download_or_connect(
     assert reason in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("port", [5432, 6543])
 def test_registry_connects_with_the_service_ca_and_no_secret_in_errors(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], port: int
 ) -> None:
+    monkeypatch.setenv("DATABASE_URL", _DSN.replace(":5432/", f":{port}/"))
     certs: list[Path] = []
 
     def refuse(dsn: str, *, sslmode: str, sslrootcert: str, **options: object) -> None:

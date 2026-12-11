@@ -12,7 +12,7 @@ import pytest
 from scripts.ops import render_operator_job as jobs
 from tests.test_apply_approved_migrations import POOLER, REF, SHA
 
-_DB = f"postgresql://postgres.{REF}:fixture-password@{POOLER}:5432/postgres"
+_DB = f"postgresql://postgres.{REF}:fixture-password%3A6543%40tag@{POOLER}:5432/postgres"
 _CA = "CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM"
 _FORCE_ARGS = [
     "--user-id",
@@ -38,14 +38,36 @@ def render_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        ["resume-account-deletions", "--apply"],
-        ["rebuild-business-search-index", "--apply", "--all"],
-        ["force-account-deletion-step", "--confirm", *_FORCE_ARGS],
-    ],
-)
+_MAINTENANCE_COMMANDS = [
+    ["resume-account-deletions", "--apply"],
+    ["rebuild-business-search-index", "--apply", "--all"],
+    ["force-account-deletion-step", "--confirm", *_FORCE_ARGS],
+]
+
+
+@pytest.mark.parametrize("command", _MAINTENANCE_COMMANDS)
+@pytest.mark.parametrize("port", [5432, 6543])
+def test_maintenance_connects_in_session_mode_without_printing_the_url(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    port: int,
+) -> None:
+    raw = _DB.replace(":5432/", f":{port}/")
+    monkeypatch.setenv("DATABASE_URL", raw)
+    connect = Mock(side_effect=psycopg.OperationalError(_DB))
+    monkeypatch.setattr(psycopg, "connect", connect)
+
+    assert jobs.main(["--build-sha", SHA, *command]) == 2
+    connect.assert_called_once()
+    assert connect.call_args.args == (_DB,)
+    assert connect.call_args.kwargs["sslmode"] == "verify-full"
+    log = capsys.readouterr()
+    assert "OperationalError" in log.err
+    assert "fixture-password" not in log.err + log.out
+
+
+@pytest.mark.parametrize("command", _MAINTENANCE_COMMANDS)
 @pytest.mark.parametrize(
     ("name", "value", "reason"),
     [
@@ -53,7 +75,8 @@ def render_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ("RENDER_GIT_COMMIT", "b" * 40, "build SHA"),
         ("DATABASE_URL", _DB.replace(POOLER, "wrong.example"), "session pooler"),
         ("DATABASE_URL", _DB.replace(REF, "z" * 20), "project ref"),
-        ("DATABASE_URL", _DB.replace(":5432", ":6543"), "port 5432"),
+        ("DATABASE_URL", _DB.replace(":5432/", ":6432/"), "port 5432"),
+        ("DATABASE_URL", _DB + "?sslmode=disable", "query or fragment"),
         (_CA, "", _CA),
     ],
 )
