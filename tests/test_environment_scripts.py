@@ -211,27 +211,22 @@ def _contract_array(name: str) -> list[str]:
     return result.stdout.splitlines()
 
 
-def test_env_example_uses_typed_supabase_postgres_urls() -> None:
+def test_env_example_declares_local_qa_database_url() -> None:
     env_example = (ROOT / ".env.example").read_text()
 
     assert "SUPABASE_POSTGRES_DIRECT_URL=" in env_example
-    assert "SUPABASE_POSTGRES_SESSION_POOLER_URL=" in env_example
     assert "SUPABASE_POSTGRES_TRANSACTION_POOLER_URL=" in env_example
-    assert "\nDATABASE_URL=" not in env_example
+    assert "\nDATABASE_URL=YOUR_LOCAL_DATABASE_URL\n" in env_example
     assert "DATABASE_URL values" not in env_example
 
 
-def test_qa_script_derives_internal_database_url_from_session_pooler() -> None:
+def test_qa_requires_canonical_database_url_from_local_manifest() -> None:
     qa_script = _source(".github/qa.sh")
-    env_contract = ENV_CONTRACT.read_text()
-    combined = qa_script + "\n" + env_contract
 
-    assert "SUPABASE_POSTGRES_SESSION_POOLER_URL" in env_contract
-    assert 'argus_require_env "$name"' in env_contract
-    assert 'require_env "DATABASE_URL"' not in combined
-    assert 'export DATABASE_URL="$SUPABASE_POSTGRES_SESSION_POOLER_URL"' in env_contract
-    assert "SUPABASE_POSTGRES_DIRECT_URL" in combined
-    assert "Session Pooler -> internal DATABASE_URL" in qa_script
+    assert "DATABASE_URL" in _contract_array("ARGUS_QA_REQUIRED_ENV")
+    assert qa_script.index("assert-nonprod-target.sh") < qa_script.index(
+        "argus_export_qa_mode"
+    )
 
 
 def test_only_the_postgres_mode_runs_the_document_worker() -> None:
@@ -249,10 +244,7 @@ def test_only_the_postgres_mode_runs_the_document_worker() -> None:
 def test_dev_script_ignores_database_urls_even_when_env_contains_them() -> None:
     dev_script = _source(".github/dev.sh")
     env_contract = ENV_CONTRACT.read_text()
-    combined = dev_script + "\n" + env_contract
-
     assert "unset DATABASE_URL" in env_contract
-    assert "SUPABASE_POSTGRES_SESSION_POOLER_URL" in combined
     assert "Database URLs: Ignored" in dev_script
 
 

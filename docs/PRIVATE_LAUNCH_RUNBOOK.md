@@ -1408,6 +1408,13 @@ resume if needed.
 staging check-only and real apply have succeeded on Render. Then remove the
 laptop path in a separate PR.
 
+### Parity checks
+
+Run database-backed parity tests on a disposable local stack using
+[`.github/qa.sh`](../scripts/qa/README.md). For staging browser checks, use
+the deployed app and API over HTTPS. There is no separate Render job for
+database-only parity QA.
+
 ## Runtime Tuning Flags
 
 These are optional runtime knobs (not secrets). Defaults are safe for
