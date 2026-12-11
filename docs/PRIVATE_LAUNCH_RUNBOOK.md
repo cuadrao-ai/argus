@@ -1092,18 +1092,14 @@ Set `CUADRAO_OPS_TOKEN` manually in Render for `cuadrao-api`; it is intentionall
 
 ## Operator-Run Maintenance
 
-Maintenance is not a Render service and is not part of the deployed release
-topology. An operator runs the retained entry point from a laptop against an
-explicit target:
+The guest retention pass remains a separate operator-run command:
 
 ```bash
 poetry run python scripts/ops/scheduled_maintenance.py
 ```
 
-That pass runs guest workspace retention first, then the account deletion
-sweep (`scripts/ops/resume_account_deletions.py`). Every job runs even
-when an earlier one fails, so one failure never hides another. The retention
-windows in `DATA_MODEL.md` hold only as often as an operator runs this command.
+Account deletion and search repair use one-off jobs on the existing API build.
+No maintenance service or schedule is added.
 
 ### Retained guest data
 
@@ -1143,29 +1139,30 @@ bootstrap identities use five minutes.
 
 ### Account deletion runs (Lane 6)
 
-The account deletion sweep resumes runs still waiting on a third party (Apple,
-Plaid, Gmail, PostHog). Those accounts are locked meanwhile (signed out, every
-route but `POST /account/delete` refuses them) and their auth delete waits, so
-they finish only when the person retries or an operator runs this pass. Nothing
-runs it on a schedule: retries stay manual (this operator-run sweep, no cron),
-as Lucas decided at 2:04 AM CT on Oct 3, 2026, to be revisited before an
-external beta. **Cadence: while any run is in flight, run
-`scheduled_maintenance.py` at least daily.** To see whether any is:
+Run the sweep manually on the existing Render API build while any deletion is
+in flight, at least daily. A run can also resume when the person retries.
+Use `cuadrao-api-staging` first; use `cuadrao-api` only for an approved production
+operation. On the selected service, verify the deployed build and copy its full
+40-character SHA. Create a one-off job and replace the placeholder in its
+start command:
 
-```sql
-select status, count(*), min(created_at)
-  from argus_private.account_deletion_runs
- where status <> 'done'
- group by status;
+```sh
+poetry run python -m scripts.ops.render_operator_job --build-sha '<deployed-build-sha>' resume-account-deletions --check-only --limit 25
 ```
 
-`--deletion-limit` (1-100, default 25) bounds how many runs one pass resumes,
-apart from `--guest-limit`. The sweep prints
-`resumed`/`done`/`pending`/`failed`/`busy`: `pending` is a step still owed,
-`busy` a run another pass or request holds right now (left alone), and `failed`
-exits nonzero. To revoke, the operator process also needs
-`ARGUS_INGESTION_SECRET_KEY`, the `PLAID_*` keys and the `ARGUS_APPLE_*` keys;
-without them those revocations stay pending, never done.
+In the service's **One-Off Jobs** tab, verify the build and find the plan JSON.
+It counts eligible accounts, due Business purges, and Businesses in the reminder
+window. It does not revoke, send, purge or change stored state. Check-only is the
+default. The job uses the service's existing `DATABASE_URL`, `SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY` and `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`; it accepts no
+target override. Its database connection requires the session pooler on port
+5432 and verify-full TLS. Start with a staging check after deploying the reviewed build.
+
+Use `--apply` instead of `--check-only` only after the check and approval to act.
+`--limit` is 1–100, default 25, separately bounding the account and Business
+batches. The existing service retries pending steps and sends eligible reminders.
+Read the final `resumed`/`done`/`pending`/`failed`/`busy` counts. Busy runs are
+left alone; a pending provider step can be retried; failures exit nonzero.
 
 What the logs and run record tell you:
 
@@ -1232,17 +1229,16 @@ What the logs and run record tell you:
   id). Decide whether it can still finish. If it can't (Apple keeps answering
   `invalid_request` because the person removed the app, a provider is gone for
   good, a token sealed under a key nobody holds any more), force it. Run it
-  first without `--confirm`: that is a dry run that prints the step, how many
-  days it has waited and its last error, and changes nothing. Then add
-  `--confirm`:
+  with `--check-only` first to print the step, wait time and last error.
+  Then run a separately approved job with `--confirm`.
 - **storage** (`account_deletion.storage_failing`, retained document sources,
   #778): fix Storage; the next resume finishes it; not forceable.
 
 ```bash
-poetry run python scripts/ops/force_account_deletion_step.py \
-  --user-id <uuid> --step apple|plaid|gmail|analytics \
-  --reason "Apple invalid_request for 7 days; app removed" --operator <your name> \
-  [--confirm]
+poetry run python -m scripts.ops.render_operator_job \
+  --build-sha '<deployed-build-sha>' force-account-deletion-step \
+  --check-only --user-id '<account-uuid>' --step analytics \
+  --reason 'synthetic provider unavailable' --operator '<operator>'
 ```
 
 It refuses a step pending for less than 7 days (`step_pending_under_7_days`)
@@ -1256,19 +1252,23 @@ and your name in the run record, which outlives the deletion, then resumes the
 run. **The reason must
 not contain personal data**: no name, email or account details (the script
 refuses an `@`). There is no route for this. Get the user id from the support
-request or the person's account, never from logs (they carry none).
+request or the person's account, never from logs. Keep the start command private; it names
+one account. Do not copy the account ID into operator reports.
 
-The pass exits nonzero if any job fails, and prints a final JSON summary line
-with `status`, `failed_count`, and `failed_jobs`. Alert on a nonzero exit or on
-`"status": "degraded"`. Keep the per-job output: guest cleanup prints its
-`selected`/`auth_deleted`/`auth_delete_failed`/`purge_failed` counts, and the
-reconciler prints its scan report.
+### Repair the Business search index
 
-Provide `DATABASE_URL`, `SUPABASE_URL` or `SUPABASE_PROJECT_URL`,
-`SUPABASE_SERVICE_ROLE_KEY`, and `RENDER_API_KEY` only in the operator process.
-Do not copy production deletion credentials into CI. Record the command target,
-timestamp, final summary line, and selected or purged counts in operator
-evidence.
+On the same service and build, create a one-off job with this start command:
+
+```sh
+poetry run python -m scripts.ops.render_operator_job --build-sha '<deployed-build-sha>' rebuild-business-search-index --check-only --space '<business-uuid>'
+```
+
+Use one or more `--space` flags, or explicitly choose `--all`. Read
+`differing_rows` in the job log. Zero is current; a nonzero difference
+exits 1 and still writes nothing. Exit 2 means the job was refused or failed
+before reporting a result. If repair is approved, run again with `--apply`
+instead of `--check-only`. Confirm `rebuilt_rows` and run check-only again
+for zero drift. A rebuild takes the existing index write lock until commit.
 
 ### Applying an approved migration list
 

@@ -749,7 +749,7 @@ def _run_render_job(
         return connection
 
     monkeypatch.setattr(render_operator_job, "_download_registry", download)
-    monkeypatch.setattr(render_operator_job, "_open_registry_db", connect)
+    monkeypatch.setattr(render_operator_job, "_open_job_db", connect)
     monkeypatch.setattr(dgii_rnc_import.tempfile, "tempdir", str(tmp_path))
     return render_operator_job.main(
         ["--build-sha", build, "refresh-dgii-registry", *flags]

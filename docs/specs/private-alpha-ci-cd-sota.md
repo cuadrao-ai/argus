@@ -153,9 +153,9 @@ only API and web would increase workflow skew.
 Workflow deploy proof comes from the ready Render version id and its Git commit
 prefix, not from mutable env markers that an automatic release cannot refresh.
 
-Guest retention and stale-job reconciliation remain operator-run jobs through
-`scripts/ops/scheduled_maintenance.py`. They are not a fourth deployed release
-surface.
+Guest retention remains operator-run through `scripts/ops/scheduled_maintenance.py`.
+The account deletion sweep runs as a one-off job on the existing Render API build.
+Neither is a fourth deployed release surface.
 
 The workflow surface has two explicit tasks, not two separate services:
 

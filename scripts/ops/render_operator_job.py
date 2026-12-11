@@ -8,12 +8,15 @@ import re
 import subprocess
 import sys
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from urllib.parse import urlsplit
 
 import psycopg
+from psycopg.conninfo import make_conninfo
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -39,6 +42,12 @@ class OperatorSettings(BaseSettings):
     SUPABASE_URL: str = ""
     DATABASE_URL: SecretStr = SecretStr("")
     CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM: SecretStr = SecretStr("")
+
+
+class DeletionSettings(BaseSettings):
+    model_config = SettingsConfigDict(case_sensitive=True, env_file=None)
+
+    SUPABASE_SERVICE_ROLE_KEY: SecretStr = SecretStr("")
 
 
 def _git(root: Path, *args: str) -> None:
@@ -107,7 +116,7 @@ def _service_target(root: Path) -> applier.HostedJobTarget:
     return applier.HostedJobTarget(project_ref, settings.DATABASE_URL, cert)
 
 
-def _registry_url(target: applier.HostedJobTarget) -> str:
+def _session_url(target: applier.HostedJobTarget) -> str:
     url = applier._without_surrounding_quotes(target.database_url.get_secret_value())
     if url != url.strip() or any(unicodedata.category(char) == "Cc" for char in url):
         raise applier.ApplyError("DATABASE_URL contains whitespace or control characters")
@@ -147,15 +156,17 @@ def _download_registry(root: Path) -> None:
         raise dgii_rnc_import.RncImportError("registry download failed")
 
 
-def _open_registry_db(url: str, cert: Path) -> psycopg.Connection:
-    connection = psycopg.connect(
-        url,
-        autocommit=True,
-        sslmode="verify-full",
-        sslrootcert=str(cert),
-        gssencmode="disable",
-        connect_timeout=10,
-    )
+def _tls_options(cert: Path) -> dict[str, str | int]:
+    return {
+        "sslmode": "verify-full",
+        "sslrootcert": str(cert),
+        "gssencmode": "disable",
+        "connect_timeout": 10,
+    }
+
+
+def _open_job_db(url: str, cert: Path) -> psycopg.Connection:
+    connection = psycopg.connect(url, autocommit=True, **_tls_options(cert))
     expected = urlsplit(url)
     info = connection.info
     if (
@@ -180,18 +191,97 @@ def _refresh_dgii_registry(argv: Sequence[str]) -> int:
     with TemporaryDirectory(prefix="operator-job-") as scratch:
         root = Path(scratch)
         target = _service_target(root)
-        url = _registry_url(target)
+        url = _session_url(target)
         _download_registry(root)
-        with _open_registry_db(url, target.ssl_root_cert) as connection:
+        with _open_job_db(url, target.ssl_root_cert) as connection:
             dgii_rnc_load.refresh(
                 connection, root / "rnc-csv.zip", root / "rnc-txt.zip", apply=args.apply
             )
     return 0
 
 
+@contextmanager
+def _job_database() -> Iterator[tuple[psycopg.Connection, applier.HostedJobTarget]]:
+    with TemporaryDirectory(prefix="operator-job-") as scratch:
+        target = _service_target(Path(scratch))
+        url = _session_url(target)
+        with _open_job_db(url, target.ssl_root_cert) as connection:
+            yield connection, target
+
+
+def _deletion_key() -> SecretStr:
+    key = DeletionSettings().SUPABASE_SERVICE_ROLE_KEY
+    if not key.get_secret_value().strip():
+        raise applier.ApplyError("SUPABASE_SERVICE_ROLE_KEY is not set")
+    return key
+
+
+@contextmanager
+def _deletion_service(
+    target: applier.HostedJobTarget, role_key: SecretStr
+) -> Iterator[Any]:
+    from argus.api.account_deletion_runtime import build_service
+    from argus.api.business_database import close_business_pool
+    from argus.domain.supabase_gateway import _supabase_client_options, create_client
+    from argus.log_sink import configure_logging
+
+    configure_logging()
+    database_url = make_conninfo(
+        _session_url(target), **_tls_options(target.ssl_root_cert)
+    )
+    # Build only the existing deletion command, without the product gateway's
+    # unrelated readers and without another environment lookup for the target.
+    client = create_client(
+        f"https://{target.project_ref}.supabase.co",
+        role_key.get_secret_value(),
+        options=_supabase_client_options(),
+    )
+    try:
+        yield build_service(database_url=database_url, supabase_client=client)
+    finally:
+        close_business_pool()
+
+
+def _resume_account_deletions(argv: Sequence[str]) -> int:
+    from scripts.ops import resume_account_deletions as resume
+
+    args = resume.parse_args(argv)
+    key = _deletion_key()
+    with _job_database() as (connection, target):
+        if not args.apply:
+            return resume.check(connection, limit=args.limit)
+        connection.close()
+        with _deletion_service(target, key) as service:
+            return resume.apply(service, limit=args.limit)
+
+
+def _force_account_deletion_step(argv: Sequence[str]) -> int:
+    from scripts.ops import force_account_deletion_step as force
+
+    args = force.parse_args(argv)
+    key = _deletion_key()
+    with _job_database() as (connection, target):
+        if not args.confirm:
+            return force.check(connection, args)
+        connection.close()
+        with _deletion_service(target, key) as service:
+            return force.apply(service, args)
+
+
+def _rebuild_business_search_index(argv: Sequence[str]) -> int:
+    from scripts.ops import rebuild_business_search_index as rebuild
+
+    args = rebuild.parse_args(argv)
+    with _job_database() as (connection, _target):
+        return rebuild.run(connection, args)
+
+
 _TOOLS: dict[str, Callable[[Sequence[str]], int]] = {
     "apply-approved-migrations": _apply_migrations,
     "refresh-dgii-registry": _refresh_dgii_registry,
+    "resume-account-deletions": _resume_account_deletions,
+    "force-account-deletion-step": _force_account_deletion_step,
+    "rebuild-business-search-index": _rebuild_business_search_index,
 }
 
 
@@ -218,7 +308,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         gate.MigrationGateError,
     ) as exc:
         sys.stderr.write(f"refused: {exc}\n")
-    except (OSError, ValueError, subprocess.TimeoutExpired, psycopg.Error) as exc:
+    except Exception as exc:
         sys.stderr.write(f"refused: operator job failed ({type(exc).__name__})\n")
     return 2
 

@@ -1084,7 +1084,7 @@ fails waits for the next pass. Each pass writes one `Purge pass` log line with
 the counts of both purges. The pace is held in the worker's memory, so a worker
 that restarts runs the pass again at start. The purges are idempotent. The
 closed-Business purge and the account deletion retries are not in this pass.
-An operator runs them by hand with `scripts/ops/scheduled_maintenance.py`
+An operator runs them by hand with the Render `resume-account-deletions` job
 (see PRIVATE_LAUNCH_RUNBOOK.md).
 
 **Off means gone.** `WhatsAppSettings` in
