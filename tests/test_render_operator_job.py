@@ -14,6 +14,7 @@ import yaml
 from scripts.ops import apply_approved_migrations as applier
 from scripts.ops import render_operator_job as jobs
 from tests.test_apply_approved_migrations import (
+    DIRECT,
     POOLER,
     REF,
     SHA,
@@ -28,6 +29,7 @@ _APPROVAL = "docs/release-manifests/approval.json"
 _VERSIONS = "docs/release-manifests/versions.json"
 _SQL = "create table example_migration (id integer);"
 _CA = "synthetic-CA"
+_REMOVED_LOGIN_VAR = "CUADRAO_MIGRATION_" + "DATABASE_URL"
 _DSN = f"postgresql://postgres.{REF}:fixture-password@{POOLER}:5432/postgres"
 
 
@@ -69,7 +71,8 @@ def job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, list[str
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("RENDER_GIT_COMMIT", SHA)
     monkeypatch.setenv("SUPABASE_URL", f"https://{REF}.supabase.co")
-    monkeypatch.setenv("CUADRAO_MIGRATION_DATABASE_URL", _DSN)
+    monkeypatch.delenv(_REMOVED_LOGIN_VAR, raising=False)
+    monkeypatch.setenv("DATABASE_URL", _DSN)
     monkeypatch.setenv("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM", _CA)
     return repo, [
         "--build-sha", SHA, "apply-approved-migrations",
@@ -99,7 +102,7 @@ class _HostedServer(_Server):
 
 
 @pytest.mark.parametrize("execute", [False, True], ids=["check-only", "apply"])
-def test_job_runs_one_checked_plan_from_the_candidate(
+def test_job_runs_one_checked_plan_with_the_service_database_url(
     job: tuple[Path, list[str]],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -157,8 +160,10 @@ def test_job_runs_one_checked_plan_from_the_candidate(
         ("bad build", "build SHA"),
         ("off branch approval", "git merge-base"),
         ("wrong project URL", "approved project ref"),
+        ("retired login only", "refused: DATABASE_URL is not set"),
         ("wrong service project", "service's project"),
         ("transaction port", "port 5432"),
+        ("direct connection", "DATABASE_URL must use the session pooler"),
         ("different list", "different list of versions"),
         ("no confirmation", "hosted-confirm"),
         ("use laptop flag", "unrecognized arguments"),
@@ -188,13 +193,20 @@ def test_job_refuses_before_opening_database(
     elif change == "bad build":
         monkeypatch.setenv("RENDER_GIT_COMMIT", "b" * 40)
     elif change == "wrong project URL":
-        monkeypatch.setenv("CUADRAO_MIGRATION_DATABASE_URL", _DSN.replace(REF, "z" * 20))
+        monkeypatch.setenv("DATABASE_URL", _DSN.replace(REF, "z" * 20))
+    elif change == "retired login only":
+        monkeypatch.delenv("DATABASE_URL")
+        monkeypatch.setenv(_REMOVED_LOGIN_VAR, _DSN)
     elif change == "wrong service project":
         monkeypatch.setenv("SUPABASE_URL", f"https://{'z' * 20}.supabase.co")
     elif change == "transaction port":
+        monkeypatch.setenv("DATABASE_URL", _DSN.replace(":5432", ":6543"))
+    elif change == "direct connection":
         monkeypatch.setenv(
-            "CUADRAO_MIGRATION_DATABASE_URL", _DSN.replace(":5432", ":6543")
+            "DATABASE_URL",
+            f"postgresql://postgres:fixture-password@{DIRECT}:5432/postgres",
         )
+        argv[argv.index("--allow-host") + 1] = DIRECT
     elif change == "different list":
         (repo / _VERSIONS).write_text("[]")
         _git(repo, "commit", "-qam", "different versions")

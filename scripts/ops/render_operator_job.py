@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 import psycopg
 from pydantic import SecretStr
@@ -33,7 +34,7 @@ class MigrationSettings(BaseSettings):
     model_config = SettingsConfigDict(case_sensitive=True, env_file=None)
 
     SUPABASE_URL: str = ""
-    CUADRAO_MIGRATION_DATABASE_URL: SecretStr = SecretStr("")
+    DATABASE_URL: SecretStr = SecretStr("")
     CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM: SecretStr = SecretStr("")
 
 
@@ -73,8 +74,15 @@ def _apply_migrations(argv: Sequence[str]) -> int:
     if not _FULL_SHA.fullmatch(args.approval_sha):
         raise applier.ApplyError("--approval-sha must be a full commit SHA")
     settings = MigrationSettings()
-    if not settings.CUADRAO_MIGRATION_DATABASE_URL.get_secret_value():
-        raise applier.ApplyError("CUADRAO_MIGRATION_DATABASE_URL is not set")
+    database_url = settings.DATABASE_URL.get_secret_value()
+    if not database_url:
+        raise applier.ApplyError("DATABASE_URL is not set")
+    try:
+        host = urlsplit(applier._without_surrounding_quotes(database_url)).hostname
+    except ValueError:
+        raise applier.ApplyError("DATABASE_URL could not be parsed") from None
+    if not applier._plain_host(host or "").endswith(".pooler.supabase.com"):
+        raise applier.ApplyError("DATABASE_URL must use the session pooler on port 5432")
     ca = settings.CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM.get_secret_value()
     if not ca.strip():
         raise applier.ApplyError("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM is not set")
@@ -91,9 +99,7 @@ def _apply_migrations(argv: Sequence[str]) -> int:
         return applier.main(
             apply_args,
             repo_root=approval,
-            job_target=applier.HostedJobTarget(
-                project_ref, settings.CUADRAO_MIGRATION_DATABASE_URL, cert
-            ),
+            job_target=applier.HostedJobTarget(project_ref, settings.DATABASE_URL, cert),
         )
 
 
