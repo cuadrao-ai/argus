@@ -3050,8 +3050,8 @@ add expected records and derived occurrences without copying actual balances.
 The new delivery checkout is isolated from the retained demos. No other MVEE
 batch is activated and no new product deferral is introduced.
 
-September 29 contract checkpoint: the [connected Plan API contract](../API_CONTRACT.md#connected-personal-plan-and-home-september-29-2026)
-uses derived dated occurrences and one durable link to an existing canonical
+September 29 historical checkpoint: the now-[archived Personal finance routes](../API_CONTRACT.md#173-archived-personal-finance-routes) used
+derived dated occurrences and one durable link to an existing canonical
 activity. Fulfillment composes with the recording transaction under the same
 owner lock. Activity amount/date corrections retain fulfillment; a changed
 account or currency requires link review. Refunds never reopen a bill.
@@ -3249,9 +3249,8 @@ assignment, not a claim that this slice completes the ecosystem.
 Current checkpoint: #747 is landed. All five recording kinds, inspection, corrections, balance-check
 coverage and recovery passed assembled simulator acceptance against real local
 Auth/API/Postgres. The [recording, retained accounts and restart guide](../reports/evidence/personal-money-recording/ios/README.md)
-make the demonstration repeatable. The shared
-[API contract](../API_CONTRACT.md#personal-money-activities-authorized-september-29-2026)
-and additive storage contract are committed. The isolated 585xx stack and Argus
+record that historical demonstration. The [API archive note](../API_CONTRACT.md#173-archived-personal-finance-routes)
+describes what is no longer mounted; the additive storage contract remains. The isolated 585xx stack and Argus
 Personal Money simulator remain running; the earlier 584xx demo is preserved.
 Workers have completed their bounded assignments and released the simulator to
 the captain. This is local synthetic-user evidence, not physical-phone delivery.

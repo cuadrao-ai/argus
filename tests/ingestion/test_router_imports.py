@@ -10,7 +10,6 @@ import pytest
 ROUTERS = [
     "argus.api.routers.financial_connections",
     "argus.api.routers.financial_connections_schemas",
-    "argus.api.routers.financial_imports",
 ]
 
 

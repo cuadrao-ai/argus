@@ -5,11 +5,12 @@ from uuid import uuid4
 
 import pytest
 from argus.api.documents import documents_service
+from argus.domain.owner_scope import PERSONAL
+from argus.domain.recording.money_schemas import MoneyRequest
 
 from tests.ingestion.conftest import ALICE, BOB, bearer
-from tests.personal_documents_support import save_personal
+from tests.personal_documents_support import personal_checking_account, save_personal
 
-IMPORTS = "/api/v1/financial-imports"
 BUSINESS_RECEIPTS = "/api/v1/business/receipts"
 
 
@@ -61,11 +62,8 @@ def test_save_review_accept_and_duplicate_remain_one_activity(
     client, extraction, identities
 ):
     alice = identities[ALICE]["id"]
-    account = client.post(
-        "/api/v1/financial-accounts",
-        json={"type": "checking", "currency": "DOP", "nickname": "Personal"},
-        headers={**bearer(ALICE), "Idempotency-Key": str(uuid4())},
-    ).json()
+    account = personal_checking_account(alice).account
+    sink = documents_service().hub.sink
     result = save_personal(client, alice)
     assert result.status == "queued"
     batch = documents_service().store.get(user_id=alice, connection_id=result.connection_id)
@@ -74,45 +72,36 @@ def test_save_review_accept_and_duplicate_remain_one_activity(
     assert duplicate.replayed is True
     assert duplicate.connection_id == result.connection_id
     assert extraction.await_count == 1
-    current = client.get(
-        f"/api/v1/financial-accounts/{account['id']}", headers=bearer(ALICE)
-    ).json()
-    assert current["version"] == account["version"]
-    [event] = client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
-    resolved = client.patch(
-        f"{IMPORTS}/{event['id']}",
-        headers=bearer(ALICE),
-        json={
-            "version": event["version"],
-            "changes": {"account_id": account["id"]},
-        },
-    ).json()
-    preview = client.post(
-        f"{IMPORTS}/{event['id']}/preview", json={}, headers=bearer(ALICE)
-    ).json()["preview"]
+    current = sink.money.accounts.get(user_id=alice, account_id=account.id, scope=PERSONAL)
+    assert current.account.version == account.version
+    [event] = sink.list(states=("open", "accepting"), user_id=alice, scope=PERSONAL)
+    event_args = dict(user_id=alice, event_id=event["id"], scope=PERSONAL)
+    resolved = sink.resolve(
+        **event_args, version=event["version"], changes={"account_id": account.id}
+    )
+    preview = sink.preview(**event_args)["preview"]
     assert preview["ready"] is True
-    body = {
-        "version": resolved["version"],
-        "request": {
-            **preview["reviewed_request"],
-            "preview_token": preview["preview_token"],
-        },
-    }
-    headers = {**bearer(ALICE), "Idempotency-Key": str(uuid4())}
-    accepted = client.post(f"{IMPORTS}/{event['id']}/accept", json=body, headers=headers)
-    assert accepted.status_code == 200, accepted.text
-    activity = accepted.json()["activity"]
+    acceptance = dict(
+        **event_args,
+        version=resolved["version"],
+        request=MoneyRequest.model_validate(
+            {**preview["reviewed_request"], "preview_token": preview["preview_token"]}
+        ),
+        idempotency_key=str(uuid4()),
+    )
+    accepted = sink.accept(**acceptance)
+    activity = accepted["activity"]
     assert activity["amount"] == "250.50"
     assert activity["currency"] == "DOP"
-    replay = client.post(f"{IMPORTS}/{event['id']}/accept", json=body, headers=headers)
-    assert replay.json()["activity"]["activity_id"] == activity["activity_id"]
-    assert replay.json()["replayed"] is True
-    assert client.get(IMPORTS, headers=bearer(ALICE)).json()["items"] == []
+    replay = sink.accept(**acceptance)
+    assert replay["activity"]["activity_id"] == activity["activity_id"]
+    assert replay["replayed"] is True
+    assert sink.list(states=("open", "accepting"), user_id=alice, scope=PERSONAL) == []
 
 
 def test_drafts_are_owner_scoped(client, extraction, identities):
     first = save_personal(client, identities[ALICE]["id"])
-    assert client.get(IMPORTS, headers=bearer(BOB)).json()["items"] == []
+    assert documents_service().hub.sink.list(states=("open", "accepting"), user_id=identities[BOB]["id"], scope=PERSONAL) == []
     second = save_personal(client, identities[BOB]["id"])
     assert second.connection_id != first.connection_id
     assert extraction.await_count == 2

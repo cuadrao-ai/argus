@@ -1917,8 +1917,8 @@ the registered user later completes a fresh scoped opt-in.
 
 ## 12.1.4 Financial accounts (first slice)
 
-Registered-only, behind `ARGUS_FINANCIAL_ACCOUNTS_ENABLED`. Spec:
-[`docs/specs/lanes/financial-accounts-first-slice.md`](specs/lanes/financial-accounts-first-slice.md).
+The shared ledger and saved Personal accounts remain in storage. The
+[archived Personal finance routes](API_CONTRACT.md#173-archived-personal-finance-routes) are no longer mounted.
 Migration `20260928200000_financial_accounts_first_slice.sql`. Ownership is one
 fact, `financial_accounts.user_id`; records and revisions carry a copy for
 indexed RLS, and composite foreign keys `(account_id, user_id)` and
@@ -1980,8 +1980,7 @@ them over `DATABASE_URL`; there is no client write path.
 ### Complete financial loop extension
 
 Migration `20260929090000_financial_loop.sql` extends these same records with
-`expense` and `balance_check`; it does not add a parallel ledger. The canonical
-wire and review behavior is [the complete financial loop contract](API_CONTRACT.md#complete-financial-loop-authorized-september-29-2026).
+`expense` and `balance_check`; it does not add a parallel ledger.
 
 `financial_record_revisions.details` holds typed kind-specific facts. Expense
 revisions store optional note/category beside the existing signed amount/date,

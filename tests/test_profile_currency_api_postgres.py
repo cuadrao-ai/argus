@@ -9,8 +9,7 @@ from argus.api.main import app
 from argus.api.routers import auth as auth_router
 from fastapi.testclient import TestClient
 
-from tests.local_supabase_support import local_supabase_gateway
-from tests.test_financial_accounts_api_postgres import ORIGIN, _login
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway, login_local_user
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="isolated local Supabase required"
@@ -33,7 +32,7 @@ def test_currency_roundtrip_preserves_concurrent_preference(monkeypatch):
             ),
             TestClient(app, base_url="http://localhost:3000") as client,
         ):
-            headers = _login(client, gateway, "currency", created)
+            headers = login_local_user(client, gateway, "currency", created)
             user_id = created[0]
             initial = client.patch(
                 "/api/v1/me", json={"country": "DO"}, headers={**headers, **ORIGIN}

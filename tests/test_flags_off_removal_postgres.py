@@ -31,10 +31,9 @@ from psycopg_pool import ConnectionPool
 from tests.document_sources_support import stored_paths
 from tests.ingestion.whatsapp_link_support import NOTICE, prepare_phone_business
 from tests.ingestion.whatsapp_support import ENV as WHATSAPP_TEST_ENV
-from tests.local_supabase_support import local_supabase_gateway
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway, login_local_user
 from tests.personal_documents_support import save_personal
 from tests.test_conversation_surfaces_postgres import DSN
-from tests.test_financial_accounts_api_postgres import ORIGIN, _login
 
 pytestmark = pytest.mark.skipif(
     not (DSN and os.getenv("ARGUS_LOCAL_SUPABASE_URL")),
@@ -74,7 +73,7 @@ class Api:
         ):
             if not self.headers:
                 self.headers = {
-                    **_login(client, self.gateway, "whileoff", self.created),
+                    **login_local_user(client, self.gateway, "whileoff", self.created),
                     **ORIGIN,
                 }
             yield client

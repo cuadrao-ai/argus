@@ -16,8 +16,7 @@ from argus.api.routers import auth as auth_router
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
-from tests.local_supabase_support import local_supabase_gateway
-from tests.test_financial_accounts_api_postgres import ORIGIN, _login
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway, login_local_user
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("ARGUS_LOCAL_SUPABASE_URL"), reason="isolated local Supabase required"
@@ -42,8 +41,8 @@ def test_density_is_normal_until_chosen_and_kept_per_person(monkeypatch) -> None
             patch.object(api_state, "DATABASE_URL", dsn),
             TestClient(app, base_url="http://localhost:3000") as client,
         ):
-            headers = {**_login(client, gateway, "density", created), **ORIGIN}
-            other = {**_login(client, gateway, "density-other", created), **ORIGIN}
+            headers = {**login_local_user(client, gateway, "density", created), **ORIGIN}
+            other = {**login_local_user(client, gateway, "density-other", created), **ORIGIN}
             first = client.get("/api/v1/me", headers=headers).json()["user"]
             assert first["table_density"] == "normal"
             client.patch("/api/v1/me", json={"country": "DO"}, headers=headers)

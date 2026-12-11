@@ -32,8 +32,7 @@ from argus.domain.business.spaces import PostgresSpaceStore
 from fastapi.testclient import TestClient
 from psycopg_pool import ConnectionPool
 
-from tests.local_supabase_support import local_supabase_gateway
-from tests.test_financial_accounts_api_postgres import ORIGIN, _login
+from tests.local_supabase_support import ORIGIN, local_supabase_gateway, login_local_user
 
 DSN = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
@@ -116,8 +115,8 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
             ):
                 configure_business_spaces(PostgresSpaceStore(pool))
                 configure_business_access(PostgresAccessStore(pool))
-                alice_headers = {**_login(client, gateway, "chats-a", created), **ORIGIN}
-                bob_headers = {**_login(client, gateway, "chats-b", created), **ORIGIN}
+                alice_headers = {**login_local_user(client, gateway, "chats-a", created), **ORIGIN}
+                bob_headers = {**login_local_user(client, gateway, "chats-b", created), **ORIGIN}
                 alice = Person(created[0], alice_headers)
                 bob = Person(created[1], bob_headers)
                 for headers in (alice_headers, bob_headers):

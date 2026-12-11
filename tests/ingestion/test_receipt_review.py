@@ -18,10 +18,8 @@ from argus.domain.ingestion.receipt_review import (
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.recording.money_schemas import MoneyRequest
 
-from tests.ingestion.conftest import ALICE, bearer
-from tests.personal_documents_support import save_personal
-
-IMPORTS = "/api/v1/financial-imports"
+from tests.ingestion.conftest import ALICE
+from tests.personal_documents_support import personal_checking_account, save_personal
 
 PURCHASE = {
     "page": 1,
@@ -95,45 +93,32 @@ def _receipt_ids(identities, activity_ids):
         return receipt_ids(tx, service.store, user, activity_ids)
 
 
-def _account(client):
-    return client.post(
-        "/api/v1/financial-accounts",
-        json={"type": "checking", "currency": "DOP", "nickname": "Caja"},
-        headers={**bearer(ALICE), "Idempotency-Key": str(uuid4())},
-    ).json()["id"]
-
-
-def _resolve(client, event_id, version, changes):
-    response = client.patch(
-        f"{IMPORTS}/{event_id}",
-        headers=bearer(ALICE),
-        json={"version": version, "changes": changes},
+def _resolve(user, event_id, version, changes):
+    return documents_service().hub.sink.resolve(
+        user_id=user, event_id=event_id, version=version, changes=changes, scope=PERSONAL
     )
-    assert response.status_code == 200, response.text
-    return response.json()
 
 
-def _accept(client, event_id, version):
-    preview = client.post(
-        f"{IMPORTS}/{event_id}/preview", json={}, headers=bearer(ALICE)
-    ).json()["preview"]
-    accepted = client.post(
-        f"{IMPORTS}/{event_id}/accept",
-        json={
-            "version": version,
-            "request": {
-                **preview["reviewed_request"],
-                "preview_token": preview["preview_token"],
-            },
-        },
-        headers={**bearer(ALICE), "Idempotency-Key": str(uuid4())},
-    )
-    assert accepted.status_code == 200, accepted.text
-    return accepted.json()["activity"]
+def _accept(user, event_id, version):
+    sink = documents_service().hub.sink
+    event_args = dict(user_id=user, event_id=event_id, scope=PERSONAL)
+    preview = sink.preview(**event_args)["preview"]
+    return sink.accept(
+        **event_args,
+        version=version,
+        request=MoneyRequest.model_validate(
+            {**preview["reviewed_request"], "preview_token": preview["preview_token"]}
+        ),
+        idempotency_key=str(uuid4()),
+    )["activity"]
 
 
-def _only_import(client):
-    [event] = client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
+def _open_imports(user):
+    return documents_service().hub.sink.list(states=("open", "accepting"), user_id=user, scope=PERSONAL)
+
+
+def _only_import(user):
+    [event] = _open_imports(user)
     return event
 
 
@@ -148,7 +133,7 @@ def test_line_items_make_one_purchase_at_the_receipt_total(
         None,
         ("account_id",),
     )
-    assert review.event_id == _only_import(client)["id"]
+    assert review.event_id == _only_import(identities[ALICE]["id"])["id"]
     assert Decimal(review.fields.amount) == Decimal("1180.00")
     assert (review.fields.note, review.fields.currency) == ("Ferreteria Ochoa", "DOP")
     assert [item["total"] for item in review.evidence["receipt"]["items"]] == [
@@ -166,7 +151,7 @@ def test_line_items_reported_as_purchases_are_ambiguous(client, monkeypatch, ide
     _extract(monkeypatch, rows)
     receipt_id = _upload(client, identities)
     review = _review(identities, receipt_id)
-    assert client.get(IMPORTS, headers=bearer(ALICE)).json()["items"] == []
+    assert _open_imports(identities[ALICE]["id"]) == []
     assert (review.status, review.error_code, review.blocker) == (
         "needs_attention",
         "receipt_purchase_ambiguous",
@@ -188,7 +173,7 @@ def test_one_row_that_disagrees_with_the_receipt_is_ambiguous(
     _extract(monkeypatch, [{**PURCHASE, **mismatch}])
     receipt_id = _upload(client, identities)
     review = _review(identities, receipt_id)
-    assert client.get(IMPORTS, headers=bearer(ALICE)).json()["items"] == []
+    assert _open_imports(identities[ALICE]["id"]) == []
     assert review.evidence["issues"] == ["receipt_purchase_ambiguous"]
     assert (review.error_code, review.blocker, review.fields) == (
         "receipt_purchase_ambiguous",
@@ -210,7 +195,7 @@ def test_a_receipt_with_two_activity_rows_has_several_purchases(
     }
     _extract(monkeypatch, [PURCHASE, notice])
     receipt_id = _upload(client, identities)
-    assert len(client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]) == 2
+    assert len(_open_imports(identities[ALICE]["id"])) == 2
     review = _review(identities, receipt_id)
     assert (review.blocker, review.error_code, review.fields) == (
         "several_purchases_found",
@@ -239,11 +224,12 @@ def test_review_corrects_and_confirms_without_rewriting_evidence(
     review = _review(identities, receipt_id)
     assert review.expense_id is None
 
+    user = identities[ALICE]["id"]
     corrected_event = _resolve(
-        client,
+        user,
         review.event_id,
         review.event_version,
-        {"account_id": _account(client), "note": "Ochoa Hardware", "amount": "1100.00"},
+        {"account_id": personal_checking_account(user).account.id, "note": "Ochoa Hardware", "amount": "1100.00"},
     )
     corrected = _review(identities, receipt_id)
     assert corrected.fields.note == "Ochoa Hardware"
@@ -253,7 +239,7 @@ def test_review_corrects_and_confirms_without_rewriting_evidence(
     assert corrected.evidence["receipt"]["merchant"] == "Ferreteria Ochoa"
     assert corrected.evidence["receipt"]["total"] == "1180.00"
 
-    activity = _accept(client, review.event_id, corrected_event["version"])
+    activity = _accept(user, review.event_id, corrected_event["version"])
     assert activity["note"] == "Ochoa Hardware"
     assert Decimal(activity["amount"]) == Decimal("1100.00")
 
@@ -275,11 +261,12 @@ def test_review_corrects_and_confirms_without_rewriting_evidence(
 def test_a_statement_row_is_not_a_receipt(client, monkeypatch, identities):
     _extract(monkeypatch, [PURCHASE], receipt=None)
     statement_id = _upload(client, identities)
-    event = _only_import(client)
+    event = _only_import(identities[ALICE]["id"])
+    user = identities[ALICE]["id"]
     event = _resolve(
-        client, event["id"], event["version"], {"account_id": _account(client)}
+        user, event["id"], event["version"], {"account_id": personal_checking_account(user).account.id}
     )
-    activity = _accept(client, event["id"], event["version"])
+    activity = _accept(user, event["id"], event["version"])
     assert _receipt_ids(identities, [activity["activity_id"]]) == {}
     assert _review(identities, statement_id).blocker == "no_purchase_found"
 
@@ -291,7 +278,7 @@ def test_activity_recorded_by_hand_has_a_receipt_only_once_linked(
     is linked to it."""
 
     user = identities[ALICE]["id"]
-    account = _account(client)
+    account = personal_checking_account(user).account.id
     money = documents_service().hub.sink.money
     preview = money.preview(
         user_id=user,
@@ -315,13 +302,11 @@ def test_activity_recorded_by_hand_has_a_receipt_only_once_linked(
 
     _extract(monkeypatch, [PURCHASE])
     receipt_id = _upload(client, identities)
-    event = _only_import(client)
-    linked = client.post(
-        f"{IMPORTS}/{event['id']}/link-activity",
-        json={"version": event["version"], "activity_id": manual},
-        headers=bearer(ALICE),
+    event = _only_import(identities[ALICE]["id"])
+    documents_service().hub.sink.link_activity(
+        user_id=user, event_id=event["id"], version=event["version"],
+        activity_id=manual, scope=PERSONAL,
     )
-    assert linked.status_code == 200, linked.text
     assert _receipt_ids(identities, [manual]) == {manual: receipt_id}
     assert _review(identities, receipt_id).expense_id == manual
 

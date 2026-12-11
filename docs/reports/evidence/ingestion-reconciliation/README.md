@@ -2,7 +2,7 @@
 
 **Date:** October 1, 2026. **Branch:** `claude/ingestion-reconciliation`.
 **Lane spec:** [financial-ingestion-connectors](../../../specs/lanes/financial-ingestion-connectors.md).
-**API:** [Import review queue](../../../API_CONTRACT.md#import-review-queue-default-off).
+**API:** [Personal finance archive note](../../../API_CONTRACT.md#173-archived-personal-finance-routes).
 **Data:** [Import reconciliation](../../../DATA_MODEL.md#import-reconciliation).
 
 Reconciliation is the single `CandidateSink` for stored source observations. It groups observations into events, keeps distinct purchases
