@@ -138,7 +138,7 @@ are operator-supplied values verified from Git and retained evidence. Use full
 | 14 | **Production-read boundary:** after explicit approval, run the production migration CLI below before any production deploy-capable operation. | Exact candidate, verified production project/TLS, full ledger comparison, safety classification, historical reconciliation fingerprints. | Operator reads; founder approves handling. Nonzero exit stops promotion. No production Blueprint sync, env sync or service deploy first. |
 | 15 | Human applies only approved missing files in repository order, under the approved maintenance/compatibility plan; read back ledger and affected objects; rerun the same gate. | Before/after statement arrays and hashes, classification decision, backup/readback and rollback plan. | Founder/operator. Gate must return `status=pass`; no production code deployment while a required function/check is missing. Do not narrow receipt checks after new-kind/readout rows exist. |
 | 16 | Refresh integration; reconcile one way, inspect overlap and run modularity against the would-be merged tree. Get all required CI green and a clean Codex review at the final head, with zero unresolved threads. | Original/current integration SHA, reconciliation SHA, retained/invalidated evidence, exact PR head, terminal checks/review link. | Captain. Do not rebase published evidence or re-request unchanged-head reviews. This preparation lane stops here, without merging. |
-| 17 | For the later authorized promotion only: founder lands the pinned candidate; rerun migration gate with `--verify-landed-ref origin/main`. | Gate proves exact landed SHA and repeats production ledger parity. | Founder/operator. Any new merge/squash/rebase/conflict edit or concurrent main movement invalidates the prior exact-SHA migration report. Regate the landed commit before deploy. Eval carry-forward remains the separate shared identity decision. |
+| 17 | For the later authorized promotion only: founder lands the pinned candidate; rerun migration gate in `landed` mode. | Gate proves exact landed SHA and repeats production ledger parity. | Founder/operator. Any new merge/squash/rebase/conflict edit or concurrent main movement invalidates the prior exact-SHA migration report. Regate the landed commit before deploy. Eval carry-forward remains the separate shared identity decision. |
 | 18 | Only after schema pass: reconcile approved config if necessary, deploy `argus-api`, then `argus-app`, then `argus-backtests`; run status, audit, warmup and both canaries again for production. | Exact service commits/ready workflow version, manual triggers, effective live-provider proof, sanitized artifacts. | Founder/operator. No partial-service success; branch-harness dispatch against old production is not candidate deployment proof. |
 | 19 | Finish every TEMPLATE section and the post-deploy decision; preserve failures and cleanup proof. Check the first scheduled canary after promotion for #614. | Candidate, live eval, migration, deploy, environment, gate, release decision and privacy fields; tester-exposure approval. | Founder gives go/no-go. Missing acceptance or a red scheduled follow-up remains owned; no automatic tester invitation. |
 
@@ -284,23 +284,11 @@ dependency, not permission to improvise a paid run mid-promotion.
 
 ## Production commands: outside this preparation lane
 
-After explicit authorization, use the operator's existing session-pooler URL
-and an absolute readable production CA. Do not print credentials or pass the
-DSN on the command line. Keep the exact candidate checked out and tracked-clean.
-
-```bash
-poetry run python scripts/ops/production_migration_gate.py \
-  --candidate-sha "$CANDIDATE_SHA" --output temp/release-evidence/migration-gate.json
-# After the founder lands that exact commit:
-poetry run python scripts/ops/production_migration_gate.py \
-  --candidate-sha "$CANDIDATE_SHA" --verify-landed-ref origin/main \
-  --output temp/release-evidence/migration-gate-landed.json
-```
-
-Required environment: `ARGUS_PRODUCTION_DATABASE_URL` and
-`ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT`. Exit 0 means comparison passed;
-exit 1 means parity blocked; exit 2 means execution/evidence-write failure.
-All are read-only, verified TLS, no migration application. Preserve each report.
+After explicit authorization, use the
+[production migration gate](../PRIVATE_LAUNCH_RUNBOOK.md#production-migration-ledger-on-render).
+Prepare and verify the open promotion PR, then repeat in `landed` mode after
+it lands. Preserve each report. The operator job reads the ledger on Render
+with verified TLS; the gate never applies migrations.
 
 After approved deployment, use:
 

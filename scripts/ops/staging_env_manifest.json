@@ -402,12 +402,32 @@
           }
         },
         {
+          "name": "CUADRAO_MIGRATION_LEDGER_SIGNING_KEY",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production ledger job signing key",
+            "optional": true
+          }
+        },
+        {
           "name": "CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM",
           "kind": "secret",
           "keep_current": true,
           "optional": true,
           "production": {
             "enter": "the production project database CA certificate in PEM format for the approved migration job",
+            "optional": true
+          }
+        },
+        {
+          "name": "CUADRAO_PRODUCTION_LEDGER_READ_URL",
+          "kind": "secret",
+          "keep_current": true,
+          "optional": true,
+          "production": {
+            "enter": "the production operator job restricted ledger reader connection",
             "optional": true
           }
         },

@@ -697,7 +697,7 @@ The server is the real boundary in both flavors. A consumer build that called bu
 | `SUPABASE_ANON_KEY`, `SUPABASE_ANON_PUBLIC_KEY` (alias) | `supabase_gateway.py`, `mobile/android/app/build.gradle.kts` | Supabase | Keep | Public client key |
 | `SUPABASE_JWT_SECRET` | `api/account_deletion_auth.py` | Supabase | Keep | Deletion re-auth |
 | `DATABASE_URL` | Render `resume-account-deletions`, `force-account-deletion-step` | Supabase | Keep | Deletion sweep (manual, §B4) |
-| `ARGUS_PRODUCTION_DATABASE_URL`, `ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT` | `scripts/ops/production_migration_gate.py` | Supabase | Keep →C | Migration gate |
+| `CUADRAO_PRODUCTION_LEDGER_READ_URL` | `scripts/ops/render_operator_job.py` | Supabase | Keep →C | Read-only migration ledger job |
 | `SUPABASE_POSTGRES_DIRECT_URL`, `_TRANSACTION_POOLER_URL` | `.github/qa.sh`, `scripts/qa/*`, `scripts/benchmarks/run_turn_latency.py` | Supabase | Keep | QA and ops |
 | `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` | `.env.example` only; the Supabase CLI reads them itself | Supabase | Keep | CLI |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `web/lib/supabase-client.ts`, `supabase-server.ts` | Supabase | Keep | Web auth, recovery, business web |
