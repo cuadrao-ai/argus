@@ -1364,11 +1364,12 @@ poetry run python scripts/ops/apply_approved_migrations.py \
    selected in the command. For the first install, deploy the reviewed API
    build explicitly: an operator-tool-only diff does not select the API
    in the normal staging deploy workflow.
-2. On the base service, enter `CUADRAO_MIGRATION_DATABASE_URL` (the matching
-   project's session pooler URL on port 5432) and
-   `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM` (that project's database CA certificate
-   in PEM format). The job checks the project against the service's existing
-   `SUPABASE_URL`. Never put the URL or certificate in the job command.
+2. The job reads the base service's existing `DATABASE_URL`. It must already
+   use the approved project's session pooler on port 5432. If it does not, stop:
+   the job refuses that connection. Add only `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`
+   (the project's database CA certificate in PEM format). The job checks the
+   project against the service's `SUPABASE_URL`. Never put the URL or certificate
+   in the job command.
 3. Commit the approval and approved versions files under
    `docs/release-manifests/` on top of the exact candidate. Merge the approval
    into `codex/private-alpha-next` before the run. The build runs the tool;
