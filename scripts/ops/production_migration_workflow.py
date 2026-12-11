@@ -57,7 +57,6 @@ class WorkflowSettings(BaseSettings):
     LEDGER_RECEIPT: str = ""
     CUADRAO_MIGRATION_LEDGER_VERIFY_KEY: str = ""
     CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA: str = ""
-    CUADRAO_MIGRATION_LEDGER_STAGING_PROJECT_REF: str = ""
     CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY: str = ""
     CUADRAO_MIGRATION_LEDGER_STAGING_RENDER_BUILD_SHA: str = ""
 
@@ -339,10 +338,7 @@ def run_promotion(settings: WorkflowSettings, *, repo_root: Path | None = None) 
         ):
             raise ValueError("production ledger build is not on protected main")
         target = gate.load_gate_contract(
-            root,
-            settings.GITHUB_SHA,
-            target=settings.GATE_TARGET,
-            staging_project_ref=settings.CUADRAO_MIGRATION_LEDGER_STAGING_PROJECT_REF,
+            root, settings.GITHUB_SHA, target=settings.GATE_TARGET
         )
         key = settings.ledger_key()
         identities = {

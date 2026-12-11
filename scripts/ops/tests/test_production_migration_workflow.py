@@ -9,6 +9,7 @@ import pytest
 
 from scripts.ops import production_migration_gate as gate
 from scripts.ops.tests.test_production_ledger_receipt import keys
+from scripts.ops.tests.test_production_migration_gate import _candidate_repo
 
 
 @pytest.fixture
@@ -52,6 +53,7 @@ def fixture(tmp_path, monkeypatch):
         repo=tmp_path,
         workflow=workflow,
         artifact_token=workflow._artifact_token,
+        real_gate_contract=gate.load_gate_contract,
         protocol=protocol,
         moved=False,
         prepare_conclusion="success",
@@ -85,7 +87,7 @@ def fixture(tmp_path, monkeypatch):
                 "status": "completed",
                 "conclusion": state.prepare_conclusion,
                 "event": "workflow_dispatch",
-                "head_sha": "b" * 40,
+                "head_sha": state.settings["GITHUB_SHA"],
                 "head_branch": "main",
                 "path": state.path,
                 "head_repository": {"full_name": repository},
@@ -339,46 +341,44 @@ def test_candidate_fetch_is_authenticated_only_for_the_known_origin(fixture, mon
     assert "GIT_CONFIG_VALUE_0" not in resolved[1]
 
 
-@pytest.mark.parametrize(
-    "production_verify,missing",
-    [(False, False), (False, True), (True, False)],
-)
+@pytest.mark.parametrize("case", ["matching", "missing", "production", "wrong_project"])
 def test_staging_challenge_uses_staging_identity_and_is_report_only(
-    production_verify, missing, fixture, monkeypatch
+    case, fixture, monkeypatch
 ):
+    staging_ref = "r" * 20
+    fixture.repo, fixture.main = _candidate_repo(
+        fixture.repo, project_ref="d" * 20, staging_ref=staging_ref
+    )
     fixture.settings.update(
         GATE_TARGET="staging",
-        CUADRAO_MIGRATION_LEDGER_STAGING_PROJECT_REF="s" * 20,
+        GITHUB_SHA=fixture.main,
+        RUNNER_TEMP=fixture.repo,
+        GITHUB_STEP_SUMMARY=fixture.repo / "summary",
         CUADRAO_MIGRATION_LEDGER_STAGING_RENDER_BUILD_SHA="e" * 40,
     )
     key, verifier = keys()
     fixture.settings["CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY"] = verifier
-
-    def target_contract(_root, _sha, *, target="production", staging_project_ref=""):
-        if target == "staging":
-            return SimpleNamespace(
-                project_ref=staging_project_ref, service_name="fixture-stage-api"
-            )
-        return SimpleNamespace(project_ref="d" * 20, service_name="fixture-prod-api")
-
-    monkeypatch.setattr(gate, "load_gate_contract", target_contract)
+    monkeypatch.setattr(gate, "load_gate_contract", fixture.real_gate_contract)
     assert run(fixture) == 0
     fixture.challenge = (
         (fixture.repo / "production-ledger-challenge.txt").read_text().strip()
     )
     expected = fixture.protocol.Challenge.decode(fixture.challenge)
     assert fixture.posts == []
-    assert expected.project_ref == "s" * 20
+    assert expected.project_ref == staging_ref
     assert expected.build_sha == "e" * 40
     assert expected.service_name == "fixture-stage-api"
     assert expected.target == "staging"
     assert expected.service_name in fixture.settings["GITHUB_STEP_SUMMARY"].read_text()
+    if case == "wrong_project":
+        expected = expected.model_copy(update={"project_ref": "f" * 20})
+        fixture.challenge = expected.encode()
     row = fixture.candidate[0]
     receipt = fixture.protocol.sign_receipt(
         expected,
         expected.service_name,
         []
-        if missing
+        if case == "missing"
         else [gate.AppliedMigration(row.version, row.name, row.statements).snapshot()],
         key,
         read_at=fixture.now,
@@ -389,7 +389,7 @@ def test_staging_challenge_uses_staging_identity_and_is_report_only(
         LEDGER_RECEIPT=receipt,
         GITHUB_RUN_ID="333",
     )
-    if production_verify:
+    if case == "production":
         fixture.settings["GATE_TARGET"] = "production"
         # Make a production pending record exist so rejection is the target check.
         fixture.pending = {
@@ -399,12 +399,16 @@ def test_staging_challenge_uses_staging_identity_and_is_report_only(
         }
         assert run(fixture) != 0
         assert all(state != "success" for _, state, _ in fixture.posts)
+    elif case == "wrong_project":
+        assert run(fixture) != 0
+        assert fixture.posts == []
+        assert not (fixture.repo / "production-migration-gate.json").exists()
     else:
         assert run(fixture) == 0
         report = json.loads((fixture.repo / "production-migration-gate.json").read_text())
         assert report["publication_status"] == "report_only"
         assert report["gate_target"] == "staging"
-        assert report["status"] == ("blocked" if missing else "pass")
+        assert report["status"] == ("blocked" if case == "missing" else "pass")
         assert "production_target" not in report
         assert report["staging_target"]["project_ref"] == expected.project_ref
         assert fixture.posts == []

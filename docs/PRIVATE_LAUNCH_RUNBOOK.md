@@ -1219,14 +1219,14 @@ write mode, SQL argument, or user-supplied command.
    reviewed, deployed API build SHA on `main`. The Render signing key and
    GitHub verification key are base64 of their respective 32 raw Ed25519
    key bytes. Never put the private key on GitHub. In the same protected
-   environment, set `CUADRAO_MIGRATION_LEDGER_STAGING_PROJECT_REF`,
-   `CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY`, and
+   environment, set `CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY` and
    `CUADRAO_MIGRATION_LEDGER_STAGING_RENDER_BUILD_SHA` for the staging
    rehearsal. Use a separate staging key pair, and pin the full reviewed SHA
    actually deployed to staging. The expected production project comes from
-   the trusted Render blueprint. Both service names come from the environment
-   manifest. The job checks its own service and `SUPABASE_URL` against the
-   challenge before connecting.
+   the trusted Render blueprint. The staging project comes from the
+   environment manifest's existing `CUADRAO_AUTH_EMAIL_PROJECT_REF` staging
+   value. Both service names come from that manifest. The job checks its own
+   service and `SUPABASE_URL` against the challenge before connecting.
 3. Dispatch **Production migration gate** on `main` with the PR number,
    `gate_target=production`, `gate_action=prepare`, and `gate_mode=promotion`
    (or `landed` for readback). Rehearse first with `gate_target=staging`.

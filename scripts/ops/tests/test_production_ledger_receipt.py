@@ -190,6 +190,7 @@ def test_workflow_no_longer_receives_the_database_credentials():
         ("production", "service"),
         ("staging", None),
         ("staging", "service"),
+        ("staging", "project"),
     ],
 )
 def test_render_command_reads_once_or_refuses_before_connecting(

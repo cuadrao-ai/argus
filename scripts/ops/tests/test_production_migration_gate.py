@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -908,18 +909,16 @@ def test_gate_uses_the_cuadrao_api_ref_when_an_earlier_service_declares_another(
 
 @pytest.mark.parametrize("stage_ref", ["b" * 20, "a" * 20, ""])
 def test_gate_uses_pinned_staging_project_and_manifest_service(tmp_path, stage_ref):
-    repo, trusted_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
+    repo, trusted_sha = _candidate_repo(
+        tmp_path, project_ref="a" * 20, staging_ref=stage_ref
+    )
     if stage_ref == "b" * 20:
-        target = load_gate_contract(
-            repo, trusted_sha, target="staging", staging_project_ref=stage_ref
-        )
+        target = load_gate_contract(repo, trusted_sha, target="staging")
         assert target.project_ref == stage_ref
         assert target.service_name == "fixture-stage-api"
     else:
         with pytest.raises(MigrationGateError, match="staging project"):
-            load_gate_contract(
-                repo, trusted_sha, target="staging", staging_project_ref=stage_ref
-            )
+            load_gate_contract(repo, trusted_sha, target="staging")
 
 
 def test_gate_refuses_a_render_yaml_with_no_cuadrao_api_block(
@@ -1352,6 +1351,7 @@ def _candidate_repo(
     *,
     project_ref: str,
     render_text: str | None = None,
+    staging_ref: str = "s" * 20,
 ) -> tuple[Path, str]:
     repo = tmp_path / "candidate-repo"
     migration_path = (
@@ -1378,8 +1378,26 @@ def _candidate_repo(
     manifest_path = repo / "scripts" / "ops" / "staging_env_manifest.json"
     manifest_path.parent.mkdir(parents=True)
     manifest_path.write_text(
-        '{"services":{"api":{"service_name":"fixture-stage-api",'
-        '"production":{"service_name":"cuadrao-api"}}}}',
+        json.dumps(
+            {
+                "services": {
+                    "api": {
+                        "service_name": "fixture-stage-api",
+                        "production": {"service_name": "cuadrao-api"},
+                    },
+                    "web": {
+                        "entries": [
+                            {
+                                "name": "CUADRAO_AUTH_EMAIL_PROJECT_REF",
+                                "kind": "plain",
+                                "value": staging_ref,
+                                "production": {"value": project_ref},
+                            }
+                        ]
+                    },
+                }
+            }
+        ),
         encoding="utf-8",
     )
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)

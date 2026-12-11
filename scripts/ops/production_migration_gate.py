@@ -257,14 +257,12 @@ def load_gate_contract(
     trusted_sha: str,
     *,
     target: GateTarget = "production",
-    staging_project_ref: str = "",
 ) -> MigrationGateContract:
-    """Read canonical service names and the production project from trusted Git."""
+    """Read canonical service and project identities from trusted Git."""
 
     _verify_candidate_sha(repo_root, trusted_sha)
-    services = ledger_service_names(
-        _read_git_file(repo_root, trusted_sha, _ENV_MANIFEST_PATH)
-    )
+    manifest = _read_git_file(repo_root, trusted_sha, _ENV_MANIFEST_PATH)
+    services = ledger_service_names(manifest)
     raw = _read_git_file(repo_root, trusted_sha, _RENDER_PATH)
     try:
         render_source = raw.decode("utf-8")
@@ -289,14 +287,31 @@ def load_gate_contract(
     production_ref = _project_ref_from_supabase_url(supabase_url.group(1).strip("'\""))
     if target == "production":
         return MigrationGateContract(production_ref, services[target])
-    if (
-        not _PROJECT_REF.fullmatch(staging_project_ref)
-        or staging_project_ref == production_ref
-    ):
-        raise MigrationGateError(
-            "staging project is missing, invalid or is the production project"
-        )
+    staging_project_ref = _manifest_staging_project_ref(manifest)
+    if staging_project_ref == production_ref:
+        raise MigrationGateError("staging project matches the production project")
     return MigrationGateContract(staging_project_ref, services[target])
+
+
+def _manifest_staging_project_ref(manifest: bytes) -> str:
+    try:
+        (entry,) = (
+            value
+            for value in json.loads(manifest)["services"]["web"]["entries"]
+            if value["name"] == "CUADRAO_AUTH_EMAIL_PROJECT_REF"
+        )
+        project_ref = entry["value"]
+        if (
+            entry["kind"] != "plain"
+            or not isinstance(project_ref, str)
+            or not _PROJECT_REF.fullmatch(project_ref)
+        ):
+            raise ValueError("invalid project reference")
+    except (TypeError, KeyError, ValueError) as exc:
+        raise MigrationGateError(
+            "staging project is missing or invalid in the manifest"
+        ) from exc
+    return project_ref
 
 
 def read_candidate_migrations(
