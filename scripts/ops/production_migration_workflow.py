@@ -1,60 +1,75 @@
-"""Verify a promotion with trusted checkout code and publish its exact-head status."""
+"""Prepare and verify production migration evidence from trusted main only."""
 
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
+import secrets
 import subprocess
-import sys
+import time
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from loguru import logger
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from scripts.ops import production_ledger_receipt as ledger
+from scripts.ops import production_migration_gate as gate
+
 STATUS_CONTEXT = "production-migration-gate"
+_WORKFLOW_PATH = ".github/workflows/production-migration-gate.yml"
 _EXACT_SHA = re.compile(r"[0-9a-f]{40}")
+_GITHUB_API = "https://api.github.com"
+_GITHUB_SERVER = "https://github.com"
+_CHALLENGE_FILE = "production-ledger-challenge.txt"
+_ARCHIVE_LIMIT = 8_192
+_ARTIFACT_ORIGINS = (".blob.core.windows.net", ".actions.githubusercontent.com")
 
 
 class WorkflowSettings(BaseSettings):
-    """Read only the workflow's explicit environment, without dotenv discovery."""
-
     model_config = SettingsConfigDict(
-        case_sensitive=True,
-        env_file=None,
-        hide_input_in_errors=True,
+        case_sensitive=True, env_file=None, hide_input_in_errors=True
     )
 
     GITHUB_REF: str
     GITHUB_SHA: str
     GITHUB_REPOSITORY: str
     GITHUB_RUN_ID: str
+    GITHUB_RUN_ATTEMPT: str
     GITHUB_SERVER_URL: str
     GITHUB_API_URL: str
+    GITHUB_STEP_SUMMARY: Path
     GH_TOKEN: SecretStr
     PR_NUMBER: str
     RUNNER_TEMP: Path
     PATH: str
-    ARGUS_PRODUCTION_DATABASE_URL: SecretStr = SecretStr("")
-    CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT: str = ""
+    GATE_ACTION: Literal["prepare", "verify"]
+    GATE_MODE: Literal["promotion", "landed"]
+    PREPARE_RUN_ID: str = ""
+    LEDGER_RECEIPT: str = ""
+    CUADRAO_MIGRATION_LEDGER_VERIFY_KEY: str = ""
+    CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA: str = ""
+
+
+def _headers(settings: WorkflowSettings) -> dict[str, str]:
+    return {"Authorization": f"Bearer {settings.GH_TOKEN.get_secret_value()}"}
 
 
 def request_json(
-    settings: WorkflowSettings,
-    route: str,
-    body: dict[str, object] | None = None,
+    settings: WorkflowSettings, route: str, body: dict[str, object] | None = None
 ) -> dict[str, Any]:
-    """Use the trusted API endpoint without following credential-bearing redirects."""
-
-    url = f"{settings.GITHUB_API_URL}/repos/{settings.GITHUB_REPOSITORY}/{route}"
-    with httpx.Client(timeout=30, follow_redirects=False) as client:
+    with httpx.Client(timeout=30, follow_redirects=False, trust_env=False) as client:
         response = client.request(
             "POST" if body is not None else "GET",
-            url,
-            headers={"Authorization": f"Bearer {settings.GH_TOKEN.get_secret_value()}"},
+            f"{_GITHUB_API}/repos/{settings.GITHUB_REPOSITORY}/{route}",
+            headers=_headers(settings),
             json=body,
         )
         response.raise_for_status()
@@ -64,18 +79,45 @@ def request_json(
     return payload
 
 
-def _current_head(settings: WorkflowSettings, number: int) -> str:
+def _number(value: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]{0,15}", value) or int(value) > 2**53 - 1:
+        raise ValueError("invalid dispatch number")
+    return int(value)
+
+
+def _candidate(settings: WorkflowSettings, number: int) -> str:
+    main = request_json(settings, "git/ref/heads/main")["object"]
+    if main["type"] != "commit" or main["sha"] != settings.GITHUB_SHA:
+        raise ValueError("protected main changed")
     pr = request_json(settings, f"pulls/{number}")
+    sha = pr["head"]["sha"]
     if (
         pr["number"] != number
-        or pr["state"] != "open"
         or pr["base"]["ref"] != "main"
         or pr["base"]["repo"]["full_name"] != settings.GITHUB_REPOSITORY
-        or not isinstance(pr["head"]["sha"], str)
-        or not _EXACT_SHA.fullmatch(pr["head"]["sha"])
+        or not isinstance(sha, str)
+        or not _EXACT_SHA.fullmatch(sha)
     ):
         raise ValueError("invalid promotion")
-    return str(pr["head"]["sha"])
+    if settings.GATE_MODE == "promotion":
+        if pr["state"] != "open":
+            raise ValueError("promotion is not open")
+        return sha
+    if pr["merged"] is not True or pr["merge_commit_sha"] != settings.GITHUB_SHA:
+        raise ValueError("landed main does not match the promotion merge")
+    return settings.GITHUB_SHA
+
+
+def _status_context(settings: WorkflowSettings) -> str:
+    return (
+        STATUS_CONTEXT
+        if settings.GATE_MODE == "promotion"
+        else f"{STATUS_CONTEXT}-landed"
+    )
+
+
+def _run_url(settings: WorkflowSettings, run_id: int) -> str:
+    return f"{_GITHUB_SERVER}/{settings.GITHUB_REPOSITORY}/actions/runs/{run_id}"
 
 
 def _publish(settings: WorkflowSettings, sha: str, state: str) -> None:
@@ -84,24 +126,19 @@ def _publish(settings: WorkflowSettings, sha: str, state: str) -> None:
         f"statuses/{sha}",
         {
             "state": state,
-            "context": STATUS_CONTEXT,
+            "context": _status_context(settings),
             "description": f"Production migration verification: {state}",
-            "target_url": (
-                f"{settings.GITHUB_SERVER_URL}/{settings.GITHUB_REPOSITORY}"
-                f"/actions/runs/{settings.GITHUB_RUN_ID}"
-            ),
+            "target_url": _run_url(settings, _number(settings.GITHUB_RUN_ID)),
         },
     )
 
 
 def _run(
-    command: list[str],
-    repo_root: Path,
-    environ: dict[str, str],
+    command: list[str], root: Path, environ: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
-        cwd=repo_root,
+        cwd=root,
         env=environ,
         capture_output=True,
         text=True,
@@ -110,141 +147,256 @@ def _run(
     )
 
 
-def _write_evidence(
-    output: Path,
-    report: dict[str, Any],
+def _fetch_candidate(
+    settings: WorkflowSettings, root: Path, number: int, sha: str
+) -> None:
+    public_env = {"PATH": settings.PATH, "GIT_TERMINAL_PROMPT": "0"}
+    origin = f"{_GITHUB_SERVER}/{settings.GITHUB_REPOSITORY}.git"
+    authorization = base64.b64encode(
+        f"x-access-token:{settings.GH_TOKEN.get_secret_value()}".encode()
+    ).decode("ascii")
+    # Do not put the one-shot header in argv or a persisted git config.
+    fetch_env = {
+        **public_env,
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": f"http.{origin}.extraheader",
+        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {authorization}",
+        "GIT_CONFIG_KEY_1": "http.followRedirects",
+        "GIT_CONFIG_VALUE_1": "false",
+    }
+    fetched = _run(
+        ["git", "fetch", "--no-tags", origin, f"refs/pull/{number}/head"], root, fetch_env
+    )
+    resolved = _run(
+        ["git", "rev-parse", "--verify", "FETCH_HEAD^{commit}"], root, public_env
+    )
+    if (
+        fetched.returncode != 0
+        or resolved.returncode != 0
+        or resolved.stdout.strip() != sha
+    ):
+        raise ValueError("candidate fetch did not resolve the expected head")
+
+
+def _artifact_token(settings: WorkflowSettings, artifact_id: int) -> str:
+    url = f"{_GITHUB_API}/repos/{settings.GITHUB_REPOSITORY}/actions/artifacts/{artifact_id}/zip"
+    with httpx.Client(timeout=30, follow_redirects=False, trust_env=False) as client:
+        response = client.get(url, headers=_headers(settings))
+        if response.status_code != 302:
+            raise ValueError("challenge artifact redirect missing")
+        redirect = urlsplit(response.headers["location"])
+        if (
+            redirect.scheme != "https"
+            or redirect.username is not None
+            or redirect.password is not None
+            or redirect.port not in (None, 443)
+            or not (redirect.hostname or "").endswith(_ARTIFACT_ORIGINS)
+        ):
+            raise ValueError("unexpected challenge artifact origin")
+        archive = bytearray()
+        with client.stream("GET", redirect.geturl()) as download:
+            download.raise_for_status()
+            for chunk in download.iter_bytes(chunk_size=1024):
+                archive.extend(chunk)
+                if len(archive) > _ARCHIVE_LIMIT:
+                    raise ValueError("challenge artifact is too large")
+    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        (info,) = bundle.infolist()
+        if info.filename != _CHALLENGE_FILE or not 0 < info.file_size <= 1025:
+            raise ValueError("invalid challenge artifact contents")
+        return bundle.read(info).decode("ascii").strip()
+
+
+def _trusted_challenge(settings: WorkflowSettings, prepare_id: int) -> ledger.Challenge:
+    run = request_json(settings, f"actions/runs/{prepare_id}")
+    if (
+        run["id"] != prepare_id
+        or run["path"] != _WORKFLOW_PATH
+        or run["head_sha"] != settings.GITHUB_SHA
+        or run["head_branch"] != "main"
+        or run["head_repository"]["full_name"] != settings.GITHUB_REPOSITORY
+        or run["event"] != "workflow_dispatch"
+        or run["status"] != "completed"
+        or run["conclusion"] != "success"
+    ):
+        raise ValueError("untrusted prepare run")
+    attempt = _number(str(run["run_attempt"]))
+    name = f"production-ledger-challenge-{attempt}"
+    artifacts = request_json(settings, f"actions/runs/{prepare_id}/artifacts?name={name}")
+    (artifact,) = artifacts["artifacts"]
+    if artifact["name"] != name or artifact["expired"] is not False:
+        raise ValueError("trusted challenge artifact is unavailable")
+    return ledger.Challenge.decode(
+        _artifact_token(settings, _number(str(artifact["id"])))
+    )
+
+
+def _require_pending(settings: WorkflowSettings, sha: str, prepare_id: int) -> None:
+    statuses = request_json(settings, f"commits/{sha}/status")["statuses"]
+    current = next(
+        (status for status in statuses if status["context"] == _status_context(settings)),
+        None,
+    )
+    if (
+        current is None
+        or current["state"] != "pending"
+        or current["target_url"] != _run_url(settings, prepare_id)
+    ):
+        raise ValueError("challenge is no longer the pending check")
+
+
+def _write_report(
+    path: Path,
     sha: str,
-    trusted: str,
+    settings: WorkflowSettings,
+    report: dict[str, object],
     state: str,
 ) -> None:
     evidence = {
         **report,
         "candidate_sha": sha,
-        "trusted_sha": trusted,
-        "status": "blocked" if state == "error" else report.get("status"),
+        "trusted_sha": settings.GITHUB_SHA,
         "publication_status": state,
+        "checked_at": datetime.fromtimestamp(time.time(), timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
     }
-    output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
 
 
 def run_promotion(settings: WorkflowSettings, *, repo_root: Path | None = None) -> int:
-    """Fail closed on stale metadata, gate errors, or evidence identity mismatch."""
-
     root = repo_root or Path(__file__).resolve().parents[2]
     output = settings.RUNNER_TEMP / "production-migration-gate.json"
-    certificate = settings.RUNNER_TEMP / "production-ledger-ca.crt"
-    trusted = settings.GITHUB_SHA
-    sha: str | None = None
-    report: dict[str, Any] = {}
+    sha = None
+    owned_pending = False
     try:
         if (
             settings.GITHUB_REF != "refs/heads/main"
-            or not _EXACT_SHA.fullmatch(trusted)
-            or not re.fullmatch(r"[1-9][0-9]*", settings.PR_NUMBER)
-            or int(settings.PR_NUMBER) > 2**53 - 1
-            or settings.GITHUB_SERVER_URL != "https://github.com"
+            or settings.GITHUB_SERVER_URL != _GITHUB_SERVER
+            or settings.GITHUB_API_URL != _GITHUB_API
+            or not _EXACT_SHA.fullmatch(settings.GITHUB_SHA)
             or not re.fullmatch(
-                r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+",
-                settings.GITHUB_REPOSITORY,
+                r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", settings.GITHUB_REPOSITORY
             )
             or settings.GITHUB_REPOSITORY.split("/")[-1] in {".", ".."}
             or not settings.GH_TOKEN.get_secret_value()
         ):
-            raise ValueError("invalid dispatch")
-        number = int(settings.PR_NUMBER)
-        sha = _current_head(settings, number)
-        _publish(settings, sha, "pending")
-        output.unlink(missing_ok=True)
-        database_url = settings.ARGUS_PRODUCTION_DATABASE_URL.get_secret_value()
-        if not database_url or not settings.CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT:
-            raise ValueError("ledger configuration missing")
-        certificate.write_text(
-            settings.CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT,
-            encoding="utf-8",
-        )
-        public_env = {"PATH": settings.PATH, "GIT_TERMINAL_PROMPT": "0"}
-        origin = f"{settings.GITHUB_SERVER_URL}/{settings.GITHUB_REPOSITORY}.git"
-        authorization = base64.b64encode(
-            f"x-access-token:{settings.GH_TOKEN.get_secret_value()}".encode("utf-8")
-        ).decode("ascii")
-        fetched = _run(
-            [
-                "git",
-                "-c",
-                f"http.{origin}.extraheader=AUTHORIZATION: basic {authorization}",
-                "-c",
-                "http.followRedirects=false",
-                "fetch",
-                "--no-tags",
-                origin,
-                f"refs/pull/{number}/head",
-            ],
-            root,
-            public_env,
-        )
-        if fetched.returncode != 0:
-            raise ValueError("candidate fetch failed")
-        resolved = _run(
-            ["git", "rev-parse", "--verify", "FETCH_HEAD^{commit}"],
-            root,
-            public_env,
-        )
-        if resolved.returncode != 0 or resolved.stdout.strip() != sha:
-            raise ValueError("candidate changed")
-        result = _run(
-            [
-                sys.executable,
-                str(root / "scripts/ops/production_migration_gate.py"),
-                "--candidate-sha",
-                sha,
-                "--trusted-sha",
-                trusted,
-                "--output",
-                str(output),
-            ],
-            root,
-            {
-                **public_env,
-                "ARGUS_PRODUCTION_DATABASE_URL": database_url,
-                "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(certificate),
-            },
-        )
-        loaded = json.loads(output.read_text(encoding="utf-8"))
-        if not isinstance(loaded, dict):
-            raise ValueError("invalid report")
-        report = loaded
-        if report.get("candidate_sha") != sha or report.get("trusted_sha") != trusted:
-            raise ValueError("evidence identity mismatch")
-        if result.returncode == 0 and report.get("status") == "pass":
-            state = "success"
-        elif result.returncode == 1 and report.get("status") == "blocked":
-            state = "failure"
+            raise ValueError("untrusted deployment dispatch")
+        number = _number(settings.PR_NUMBER)
+        run_id = _number(settings.GITHUB_RUN_ID)
+        _number(settings.GITHUB_RUN_ATTEMPT)
+        gate._verify_checkout_head(root, settings.GITHUB_SHA)
+        sha = _candidate(settings, number)
+        build = settings.CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA
+        if settings.GATE_ACTION == "prepare":
+            (settings.RUNNER_TEMP / _CHALLENGE_FILE).unlink(missing_ok=True)
+            _publish(settings, sha, "pending")
+            owned_pending = True
         else:
-            raise ValueError("gate execution failed")
-        if _current_head(settings, number) != sha:
+            prepare_id = _number(settings.PREPARE_RUN_ID)
+            _require_pending(settings, sha, prepare_id)
+            owned_pending = True
+
+        if (
+            not _EXACT_SHA.fullmatch(build)
+            or _run(
+                ["git", "merge-base", "--is-ancestor", build, settings.GITHUB_SHA],
+                root,
+                {"PATH": settings.PATH},
+            ).returncode
+            != 0
+        ):
+            raise ValueError("ledger build is not on protected main")
+        project_ref = gate.load_gate_contract(
+            root, settings.GITHUB_SHA
+        ).production_supabase_project_ref
+        if settings.GATE_MODE == "promotion":
+            _fetch_candidate(settings, root, number, sha)
+        migrations = gate.read_candidate_migrations(root, sha)
+        if _candidate(settings, number) != sha:
             raise ValueError("candidate changed")
-        _write_evidence(output, report, sha, trusted, state)
+        identities = {
+            "repository": settings.GITHUB_REPOSITORY,
+            "pull_request": number,
+            "mode": settings.GATE_MODE,
+            "candidate_sha": sha,
+            "workflow_sha": settings.GITHUB_SHA,
+            "build_sha": build,
+            "project_ref": project_ref,
+        }
+        if settings.GATE_ACTION == "prepare":
+            nonce = secrets.token_hex(32)
+            challenge = ledger.Challenge.model_validate(
+                {**identities, "nonce": nonce, "issued_at": int(time.time())}
+            )
+            token = challenge.encode()
+            (settings.RUNNER_TEMP / _CHALLENGE_FILE).write_text(
+                token + "\n", encoding="ascii"
+            )
+            with settings.GITHUB_STEP_SUMMARY.open("a", encoding="utf-8") as summary:
+                summary.write(
+                    f"Start this one-off on {ledger.PRODUCTION_SERVICE}. "
+                    f"Then verify using prepare run {run_id} and its signed receipt.\n\n"
+                    "    poetry run python -m scripts.ops.render_operator_job "
+                    f"--build-sha {build} read-production-migration-ledger --challenge {token}\n"
+                )
+            return 0
+
+        challenge = _trusted_challenge(settings, prepare_id)
+        if any(
+            getattr(challenge, field) != expected
+            for field, expected in identities.items()
+        ):
+            raise ValueError("challenge is for a different candidate or build")
+        rows = ledger.verify_receipt(
+            settings.LEDGER_RECEIPT,
+            challenge,
+            settings.CUADRAO_MIGRATION_LEDGER_VERIFY_KEY,
+            now=int(time.time()),
+        )
+        report = gate.build_migration_report(
+            candidate_sha=sha,
+            target=gate.ProductionDatabaseTarget(project_ref, "not_exported"),
+            candidate_migrations=migrations,
+            applied_migrations=rows,
+            reconciled_candidate_catalog_sha256=gate._RECONCILED_CANDIDATE_CATALOG_SHA256,
+            reconciled_production_ledger_sha256s=gate._RECONCILED_PRODUCTION_LEDGER_SHA256S,
+        )
+        report["render_build_sha"] = build
+        report["prepare_run_id"] = prepare_id
+        report["landing_verification"] = (
+            {"status": "verified", "remote_ref": "refs/heads/main", "resolved_sha": sha}
+            if settings.GATE_MODE == "landed"
+            else {"status": "not_requested_pre_landing"}
+        )
+        state = "success" if report["status"] == "pass" else "failure"
+        if _candidate(settings, number) != sha:
+            raise ValueError("candidate changed before publication")
+        _require_pending(settings, sha, prepare_id)
+        challenge.require_fresh(int(time.time()))
+        _write_report(output, sha, settings, report, state)
         _publish(settings, sha, state)
-        return 0 if state == "success" else 1
+        return int(state != "success")
     except Exception:
-        if sha is not None:
+        if owned_pending and sha is not None:
             try:
-                _write_evidence(output, report, sha, trusted, "error")
-            except Exception:
-                pass
-            try:
+                _write_report(
+                    output,
+                    sha,
+                    settings,
+                    {"status": "blocked", "stop_reasons": ["gate_execution_failed"]},
+                    "error",
+                )
+                _require_pending(
+                    settings,
+                    sha,
+                    run_id if settings.GATE_ACTION == "prepare" else prepare_id,
+                )
                 _publish(settings, sha, "error")
             except Exception:
                 pass
-        logger.error(
-            "Promotion verification failed; no successful result was established."
-        )
+        logger.error("Promotion verification did not establish a successful result.")
         return 1
-    finally:
-        try:
-            certificate.unlink(missing_ok=True)
-        except OSError:
-            logger.warning("Temporary public certificate cleanup failed.")
 
 
 def main() -> int:

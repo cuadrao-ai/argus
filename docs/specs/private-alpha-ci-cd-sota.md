@@ -234,23 +234,10 @@ This progression is the commit, schema, and deploy discipline that checklist fol
    the immutable commit that will land and deploy, not merely the worker or
    integration head. Record its SHA and parents. Any rebase, squash, conflict
    edit, new merge, or concurrent target-branch change invalidates it.
-5. Check out that exact promotion commit and run the read-only production
-   migration gate before any service deploy. Supply the production Postgres URL
-   explicitly from the operator secret store; the gate does not discover dotenv
-   files. Use a query- and fragment-free URI; the gate rejects libpq connection
-   parameters that could override the validated host or user. Supply the
-   current production Supabase root CA by absolute path. The gate forces
-   `sslmode=verify-full`, disables alternate GSS transport selection, and never
-   falls back to plaintext.
-
-   ```bash
-   export ARGUS_PRODUCTION_DATABASE_URL="<production direct or session-pooler URL>"
-   export ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT="<absolute path to production Supabase CA>"
-   ARGUS_CANDIDATE_SHA="$(git rev-parse HEAD)"
-   poetry run python scripts/ops/production_migration_gate.py \
-     --candidate-sha "$ARGUS_CANDIDATE_SHA" \
-     --output temp/release-evidence/production-migration-gate.json
-   ```
+5. Run the [production migration gate](../PRIVATE_LAUNCH_RUNBOOK.md#production-migration-ledger-on-render)
+   against the exact promotion PR before any service deploy. Only the Render
+   job runs the ledger query with a read-only role and TLS `verify-full`.
+   GitHub checks the signed ledger for the exact candidate.
 
    Inspect the report's full candidate, applied, missing, unexpected,
    name-drift, and content-drift lists. Candidate and applied records include
@@ -267,25 +254,13 @@ This progression is the commit, schema, and deploy discipline that checklist fol
    Attach the final report to the release manifest as durable evidence.
 6. Record the release manifest, including the migration-gate report, workflow
    task selection, and env fingerprint.
-7. Land only the gated candidate on `main`, without rewriting it, then fetch
-   and prove `origin/main` resolves to the recorded gate candidate SHA by
-   rerunning the executable gate in landed-ref mode:
+7. Land only the gated candidate on `main`. Repeat prepare and verify in
+   `landed` mode. The workflow requires current `main` to be the exact result
+   of landing the promotion PR. If the landed `origin/main` SHA differs,
+   the previous report is invalid. Stop every deploy-capable action and
+   rerun the gate against that landed SHA before deploy. When `checksPass` is live, use a landing
+   method that preserves the gated SHA.
 
-   ```bash
-   poetry run python scripts/ops/production_migration_gate.py \
-     --candidate-sha "$ARGUS_CANDIDATE_SHA" \
-     --verify-landed-ref origin/main \
-     --output temp/release-evidence/production-migration-gate.json
-   ```
-
-   This mode fetches the remote branch itself and fails before database access
-   if the fetch or exact-SHA comparison fails. It then repeats schema parity, so
-   the final report binds both proofs. If the landed `origin/main` SHA differs,
-   the report is invalid: stop every deploy-capable action, keep autodeploy
-   manual, check out the landed commit, and rerun the gate against that landed
-   SHA. Replace the manifest evidence before continuing. When `checksPass` is
-   already live, only a landing method that preserves the pre-gated SHA is
-   allowed.
 8. Update the release/config contract for the target environment.
 9. Promote the live environment so `argus-backtests` runs the intended task
    (`workflow_proof` for proof validation or `run_backtest_job` for real

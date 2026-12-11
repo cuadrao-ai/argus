@@ -62,7 +62,11 @@ services:
         value: "200"
       - key: CUADRAO_APPROVAL_EMAIL_SMTP_PASSWORD
         sync: false
+      - key: CUADRAO_MIGRATION_LEDGER_SIGNING_KEY
+        sync: false
       - key: CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM
+        sync: false
+      - key: CUADRAO_PRODUCTION_LEDGER_READ_URL
         sync: false
       - key: DATABASE_URL
         sync: false
@@ -390,7 +394,11 @@ services:
         sync: false
       - key: CUADRAO_WHATSAPP_OUTBOUND_ENABLED
         value: "true"
+      - key: CUADRAO_MIGRATION_LEDGER_SIGNING_KEY
+        sync: false
       - key: CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM
+        sync: false
+      - key: CUADRAO_PRODUCTION_LEDGER_READ_URL
         sync: false
       - key: DATABASE_URL
         sync: false

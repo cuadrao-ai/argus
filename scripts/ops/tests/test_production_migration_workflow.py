@@ -1,417 +1,334 @@
 from __future__ import annotations
 
-import importlib
 import json
 import subprocess
-from copy import deepcopy
-from pathlib import Path
-from types import ModuleType, SimpleNamespace
-from typing import Any
+from importlib import import_module
+from types import SimpleNamespace
 
-import httpx
 import pytest
+
+from scripts.ops import production_migration_gate as gate
+from scripts.ops.tests.test_production_ledger_receipt import keys
 
 
 @pytest.fixture
-def promotion(tmp_path: Path, faker: Any) -> SimpleNamespace:
-    sha, trusted = faker.sha1(), faker.sha1()
-    repository = "fixture/repository"
-    pr = {
-        "number": 12,
-        "state": "open",
-        "draft": True,
-        "base": {"ref": "main", "repo": {"full_name": repository}},
-        "head": {"sha": sha},
-    }
-    return SimpleNamespace(
-        sha=sha,
-        trusted=trusted,
-        repo=tmp_path,
-        env={
+def fixture(tmp_path, monkeypatch):
+    workflow = import_module("scripts.ops.production_migration_workflow")
+    protocol = import_module("scripts.ops.production_ledger_receipt")
+    key, verifier = keys()
+    state = SimpleNamespace(
+        settings={
             "GITHUB_REF": "refs/heads/main",
-            "GITHUB_SHA": trusted,
-            "GITHUB_REPOSITORY": repository,
-            "GITHUB_RUN_ID": "123",
+            "GITHUB_SHA": "b" * 40,
+            "GITHUB_REPOSITORY": "cuadrao-ai/argus",
+            "GITHUB_RUN_ID": "222",
+            "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_SERVER_URL": "https://github.com",
-            "GITHUB_API_URL": "https://api.example.invalid",
-            "GH_TOKEN": faker.password(),
+            "GITHUB_API_URL": "https://api.github.com",
+            "GH_TOKEN": "fixture-github-token",
             "PR_NUMBER": "12",
-            "RUNNER_TEMP": str(tmp_path),
+            "RUNNER_TEMP": tmp_path,
+            "GITHUB_STEP_SUMMARY": tmp_path / "summary",
             "PATH": "/usr/bin:/bin",
-            "ARGUS_PRODUCTION_DATABASE_URL": "postgresql://reader:synthetic@db.invalid/postgres",
-            "CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT": "synthetic public CA",
+            "CUADRAO_MIGRATION_LEDGER_VERIFY_KEY": verifier,
+            "CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA": "c" * 40,
+            "GATE_ACTION": "prepare",
+            "GATE_MODE": "promotion",
         },
-        initial=pr,
-        final=deepcopy(pr),
-        reads=0,
+        head="a" * 40,
+        main="b" * 40,
+        pending=None,
         posts=[],
         commands=[],
-        gate_code=0,
-        fetch_code=0,
-        fetched_sha=sha,
-        api_error=False,
-        report={"candidate_sha": sha, "trusted_sha": trusted, "status": "pass"},
+        path=".github/workflows/production-migration-gate.yml",
+        candidate=[
+            gate.CandidateMigration.from_source(
+                "supabase/migrations/20261110000000_marker.sql", "select 1;"
+            )
+        ],
+        now=1_000,
+        key=key,
+        repo=tmp_path,
+        workflow=workflow,
+        artifact_token=workflow._artifact_token,
+        protocol=protocol,
+        moved=False,
     )
+    repository = state.settings["GITHUB_REPOSITORY"]
 
-
-def install_boundaries(
-    module: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-) -> None:
-    def request_json(
-        _settings: object,
-        route: str,
-        body: dict[str, object] | None = None,
-    ) -> dict[str, Any]:
+    def github(_settings, route, body=None):
         if body is not None:
-            promotion.posts.append((route, body))
+            state.posts.append((route, body["state"], body["context"]))
+            state.pending = body
             return {}
-        promotion.reads += 1
-        if promotion.api_error and promotion.reads > 1:
-            raise RuntimeError(promotion.env["GH_TOKEN"])
-        assert route == "pulls/12"
-        return promotion.initial if promotion.reads == 1 else promotion.final
+        if route == "git/ref/heads/main":
+            return {"object": {"type": "commit", "sha": state.main}}
+        if route == "pulls/12":
+            return {
+                "number": 12,
+                "state": "open"
+                if state.settings["GATE_MODE"] == "promotion"
+                else "closed",
+                "merged": state.settings["GATE_MODE"] == "landed",
+                "merge_commit_sha": state.main,
+                "base": {"ref": "main", "repo": {"full_name": repository}},
+                "head": {"sha": state.head},
+            }
+        if route.startswith("commits/") and route.endswith("/status"):
+            return {"statuses": [state.pending]}
+        if route == "actions/runs/222":
+            return {
+                "id": 222,
+                "run_attempt": 1,
+                "status": "completed",
+                "conclusion": "success",
+                "event": "workflow_dispatch",
+                "head_sha": "b" * 40,
+                "head_branch": "main",
+                "path": state.path,
+                "head_repository": {"full_name": repository},
+            }
+        if route == "actions/runs/222/artifacts?name=production-ledger-challenge-1":
+            return {
+                "artifacts": [
+                    {"id": 444, "name": "production-ledger-challenge-1", "expired": False}
+                ]
+            }
+        pytest.fail(f"Unexpected API request {route}")
 
-    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        promotion.commands.append((command, kwargs))
-        assert promotion.env["ARGUS_PRODUCTION_DATABASE_URL"] not in str(command)
-        if command[0] == "git":
-            assert "ARGUS_PRODUCTION_DATABASE_URL" not in kwargs["env"]
-            assert "GH_TOKEN" not in kwargs["env"]
-            assert promotion.env["ARGUS_PRODUCTION_DATABASE_URL"] not in str(kwargs)
-            assert promotion.env["GH_TOKEN"] not in str(kwargs)
-            if "fetch" in command:
-                if getattr(promotion, "fetch_exception", False):
-                    raise subprocess.TimeoutExpired(command, 120, output=str(command))
-                return subprocess.CompletedProcess(
-                    command,
-                    promotion.fetch_code,
-                    str(command),
-                    str(command),
-                )
-            assert command == ["git", "rev-parse", "--verify", "FETCH_HEAD^{commit}"]
-            return subprocess.CompletedProcess(command, 0, promotion.fetched_sha, "")
-        assert Path(command[1]).name == "production_migration_gate.py"
-        assert command[2:6] == [
-            "--candidate-sha",
-            promotion.sha,
-            "--trusted-sha",
-            promotion.trusted,
-        ]
-        assert (
-            kwargs["env"]["ARGUS_PRODUCTION_DATABASE_URL"]
-            == promotion.env["ARGUS_PRODUCTION_DATABASE_URL"]
-        )
-        assert "GH_TOKEN" not in kwargs["env"]
-        Path(command[command.index("--output") + 1]).write_text(
-            json.dumps(promotion.report)
-        )
-        return subprocess.CompletedProcess(command, promotion.gate_code, "", "")
-
-    monkeypatch.setattr(module, "request_json", request_json)
-    monkeypatch.setattr(module.subprocess, "run", run)
-
-
-def execute(monkeypatch: pytest.MonkeyPatch, promotion: SimpleNamespace) -> int:
-    module = importlib.import_module("scripts.ops.production_migration_workflow")
-    install_boundaries(module, monkeypatch, promotion)
-    return module.run_promotion(
-        module.WorkflowSettings(**promotion.env), repo_root=promotion.repo
-    )
-
-
-@pytest.mark.parametrize(
-    "code,status,expected",
-    [
-        (0, "pass", "success"),
-        (1, "blocked", "failure"),
-        (2, "blocked", "error"),
-        (7, "pass", "error"),
-        (-9, "pass", "error"),
-        (0, "blocked", "error"),
-        (1, "pass", "error"),
-    ],
-)
-def test_gate_exit_controls_status_on_the_exact_head(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    code: int,
-    status: str,
-    expected: str,
-) -> None:
-    promotion.gate_code = code
-    promotion.report["status"] = status
-    result = execute(monkeypatch, promotion)
-    assert result == (0 if expected == "success" else 1)
-    assert [body["state"] for _, body in promotion.posts] == ["pending", expected]
-    assert all(route == f"statuses/{promotion.sha}" for route, _ in promotion.posts)
-    assert all(
-        body["context"] == "production-migration-gate" for _, body in promotion.posts
-    )
-    assert all(
-        body["target_url"].endswith("/actions/runs/123") for _, body in promotion.posts
-    )
-    report = json.loads((promotion.repo / "production-migration-gate.json").read_text())
-    assert report["publication_status"] == expected
-    assert report["candidate_sha"] == promotion.sha
-    assert report["trusted_sha"] == promotion.trusted
-    assert not (promotion.repo / "production-ledger-ca.crt").exists()
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        "closed",
-        "missing_state",
-        "wrong_base",
-        "wrong_repo",
-        "invalid_sha",
-        "wrong_number",
-    ],
-)
-def test_non_open_or_invalid_promotion_never_reads_ledger_or_posts_success(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    change: str,
-) -> None:
-    if change == "closed":
-        promotion.initial["state"] = "closed"
-    elif change == "missing_state":
-        promotion.initial.pop("state")
-    elif change == "wrong_base":
-        promotion.initial["base"]["ref"] = "other"
-    elif change == "wrong_repo":
-        promotion.initial["base"]["repo"]["full_name"] = "fixture/other"
-    elif change == "wrong_number":
-        promotion.initial["number"] = 13
-    else:
-        promotion.initial["head"]["sha"] = "main"
-    assert execute(monkeypatch, promotion) == 1
-    assert promotion.posts == []
-    assert promotion.commands == []
-
-
-@pytest.mark.parametrize("change", ["head", "closed", "base", "api_error"])
-def test_metadata_is_rechecked_before_publication(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    change: str,
-) -> None:
-    if change == "head":
-        promotion.final["head"]["sha"] = promotion.trusted
-    elif change == "closed":
-        promotion.final["state"] = "closed"
-    elif change == "base":
-        promotion.final["base"]["ref"] = "other"
-    else:
-        promotion.api_error = True
-    assert execute(monkeypatch, promotion) == 1
-    assert promotion.reads == 2
-    assert [body["state"] for _, body in promotion.posts] == ["pending", "error"]
-    report = json.loads((promotion.repo / "production-migration-gate.json").read_text())
-    assert report["status"] == "blocked"
-    assert report["publication_status"] == "error"
-
-
-@pytest.mark.parametrize("identity", ["candidate_sha", "trusted_sha"])
-def test_report_identity_mismatch_cannot_publish_success(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    identity: str,
-) -> None:
-    promotion.report[identity] = "c" * 40
-    assert execute(monkeypatch, promotion) == 1
-    assert promotion.posts[-1][1]["state"] == "error"
-
-
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("GITHUB_REF", "refs/heads/other"),
-        ("GITHUB_REF", "refs/tags/main"),
-        ("GITHUB_SHA", "main"),
-        ("PR_NUMBER", "0"),
-        ("PR_NUMBER", "12;anything"),
-    ],
-)
-def test_dispatch_validation_happens_before_api_or_git(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    field: str,
-    value: str,
-) -> None:
-    promotion.env[field] = value
-    assert execute(monkeypatch, promotion) == 1
-    assert promotion.reads == 0
-    assert promotion.posts == promotion.commands == []
-
-
-@pytest.mark.parametrize("failure", ["fetch", "fetched_sha", "missing_url", "missing_ca"])
-def test_preflight_failures_cannot_publish_success(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    failure: str,
-) -> None:
-    if failure == "fetch":
-        promotion.fetch_code = 1
-    elif failure == "fetched_sha":
-        promotion.fetched_sha = promotion.trusted
-    elif failure == "missing_url":
-        promotion.env["ARGUS_PRODUCTION_DATABASE_URL"] = ""
-    else:
-        promotion.env["CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT"] = ""
-    assert execute(monkeypatch, promotion) == 1
-    assert promotion.posts[-1][1]["state"] == "error"
-    assert all(command[0] == "git" for command, _ in promotion.commands)
-
-
-def test_ledger_secret_is_sent_only_to_gate_not_git_or_logs(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    capfd: pytest.CaptureFixture[str],
-) -> None:
-    assert execute(monkeypatch, promotion) == 0
-    assert len(promotion.commands) == 3
-    for command, kwargs in promotion.commands[:2]:
+    def run(command, *_args, **_kwargs):
+        state.commands.append(command)
         assert command[0] == "git"
-        assert set(kwargs["env"]) == {"PATH", "GIT_TERMINAL_PROMPT"}
-    contents = (promotion.repo / "production-migration-gate.json").read_text()
-    captured = capfd.readouterr()
-    for name in ("ARGUS_PRODUCTION_DATABASE_URL", "GH_TOKEN"):
-        assert promotion.env[name] not in captured.out + captured.err + contents
+        stdout = state.head if "FETCH_HEAD^{commit}" in command else ""
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    def tree(_root, _sha):
+        if state.moved and state.settings["GATE_ACTION"] == "verify":
+            state.head = "f" * 40
+        return state.candidate
+
+    monkeypatch.setattr(workflow, "request_json", github)
+    monkeypatch.setattr(workflow, "_run", run)
+    monkeypatch.setattr(workflow.time, "time", lambda: state.now)
+    monkeypatch.setattr(workflow.gate, "_verify_checkout_head", lambda *_args: None)
+    monkeypatch.setattr(
+        workflow.gate,
+        "load_gate_contract",
+        lambda *_args: gate.MigrationGateContract("d" * 20),
+    )
+    monkeypatch.setattr(workflow.gate, "read_candidate_migrations", tree)
+    monkeypatch.setattr(workflow, "_artifact_token", lambda *_args: state.challenge)
+    monkeypatch.setattr(
+        gate,
+        "read_applied_migrations",
+        lambda *_a, **_k: pytest.fail("GitHub cannot read DB"),
+    )
+    return state
 
 
-def test_cli_loads_existing_env_contract_without_dotenv_discovery(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-) -> None:
-    module = importlib.import_module("scripts.ops.production_migration_workflow")
-    for key, value in promotion.env.items():
-        monkeypatch.setenv(key, value)
-    install_boundaries(module, monkeypatch, promotion)
-    assert module.main() == 0
-    assert promotion.posts[-1][1]["state"] == "success"
-    assert module.WorkflowSettings.model_config.get("env_file") is None
-
-
-def test_api_adapter_uses_authenticated_bounded_requests(
-    promotion: SimpleNamespace,
-    respx_mock: Any,
-) -> None:
-    module = importlib.import_module("scripts.ops.production_migration_workflow")
-    route = respx_mock.get(
-        "https://api.example.invalid/repos/fixture/repository/pulls/12"
-    ).mock(return_value=httpx.Response(200, json=promotion.initial))
-    settings = module.WorkflowSettings(**promotion.env)
-    assert module.request_json(settings, "pulls/12") == promotion.initial
-    assert (
-        route.calls.last.request.headers["Authorization"]
-        == "Bearer " + promotion.env["GH_TOKEN"]
+def run(fixture):
+    module = fixture.workflow
+    return module.run_promotion(
+        module.WorkflowSettings(**fixture.settings), repo_root=fixture.repo
     )
 
 
-_FETCH_TOKEN = "synthetic-workflow-token"
-_FETCH_ENCODING = "eC1hY2Nlc3MtdG9rZW46c3ludGhldGljLXdvcmtmbG93LXRva2Vu"
+def prepare_and_sign(fixture, *, missing=False):
+    assert run(fixture) == 0
+    challenge_file = fixture.repo / "production-ledger-challenge.txt"
+    fixture.challenge = challenge_file.read_text().strip()
+    expected = fixture.protocol.Challenge.decode(fixture.challenge)
+    rows = (
+        []
+        if missing
+        else [
+            gate.AppliedMigration(
+                fixture.candidate[0].version,
+                fixture.candidate[0].name,
+                fixture.candidate[0].statements,
+            ).snapshot()
+        ]
+    )
+    receipt = fixture.protocol.sign_receipt(
+        expected, "cuadrao-api", rows, fixture.key, read_at=fixture.now
+    )
+    fixture.settings.update(
+        {
+            "GATE_ACTION": "verify",
+            "PREPARE_RUN_ID": "222",
+            "LEDGER_RECEIPT": receipt,
+            "GITHUB_RUN_ID": "333",
+        }
+    )
 
 
-def test_candidate_fetch_authentication_is_one_shot_and_origin_scoped(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-) -> None:
-    promotion.env["GH_TOKEN"] = _FETCH_TOKEN
-    promotion.initial["head"]["repo"] = {
-        "clone_url": "https://untrusted.invalid/other/repository.git",
-    }
-    assert execute(monkeypatch, promotion) == 0
-    fetch, fetch_options = promotion.commands[0]
-    assert fetch == [
+@pytest.mark.parametrize("mode", ["promotion", "landed"])
+@pytest.mark.parametrize("missing", [True, False])
+def test_only_github_compares_the_signed_rows_and_publishes(mode, missing, fixture):
+    fixture.settings["GATE_MODE"] = mode
+    if mode == "landed":
+        fixture.head = fixture.main
+    prepare_and_sign(fixture, missing=missing)
+    assert run(fixture) == int(missing)
+    context = "production-migration-gate" + ("-landed" if mode == "landed" else "")
+    assert fixture.posts == [
+        ("statuses/" + fixture.head, "pending", context),
+        ("statuses/" + fixture.head, "failure" if missing else "success", context),
+    ]
+    report = json.loads((fixture.repo / "production-migration-gate.json").read_text())
+    assert report["status"] == ("blocked" if missing else "pass")
+    assert report["candidate_sha"] == fixture.head
+    assert report["trusted_sha"] == fixture.main
+    if mode == "landed":
+        assert report["landing_verification"]["resolved_sha"] == fixture.main
+        assert not any("refs/pull/12/head" in entry for entry in fixture.commands)
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        "old",
+        "untrusted_artifact",
+        "empty",
+        "main_changed",
+        "candidate_changed",
+        "candidate_moved_during_compare",
+        "superseded",
+        "wrong_receipt",
+    ],
+)
+def test_invalid_evidence_never_sets_success(defect, fixture):
+    prepare_and_sign(fixture)
+    if defect == "old":
+        fixture.now += 601
+    if defect == "untrusted_artifact":
+        fixture.path = ".github/workflows/other.yml"
+    if defect == "empty":
+        fixture.settings["LEDGER_RECEIPT"] = ""
+    if defect == "main_changed":
+        fixture.main = "f" * 40
+    if defect == "candidate_changed":
+        fixture.head = "f" * 40
+    if defect == "candidate_moved_during_compare":
+        fixture.moved = True
+    if defect == "superseded":
+        fixture.pending["target_url"] += "1"
+    if defect == "wrong_receipt":
+        fixture.settings["LEDGER_RECEIPT"] = "nothing-signed"
+    assert run(fixture) != 0
+    assert not any(state == "success" for _, state, _ in fixture.posts)
+
+
+def test_successful_receipt_cannot_be_replayed(fixture):
+    prepare_and_sign(fixture)
+    assert run(fixture) == 0
+    posts = fixture.posts[:]
+    assert run(fixture) != 0
+    assert fixture.posts == posts
+
+
+def test_wrong_workflow_ref_stops_before_fetch_or_publication(fixture):
+    fixture.settings["GITHUB_REF"] = "refs/heads/untrusted"
+    assert run(fixture) != 0
+    assert fixture.posts == fixture.commands == []
+
+
+def test_prepare_requires_a_reviewed_ancestor_build(fixture, monkeypatch):
+    def refuse(command, *_args, **_kwargs):
+        assert "merge-base" in command
+        return subprocess.CompletedProcess(command, 1, "", "")
+
+    monkeypatch.setattr(fixture.workflow, "_run", refuse)
+    assert run(fixture) != 0
+    assert not any(state == "success" for _, state, _ in fixture.posts)
+
+
+def test_landed_mode_requires_new_proof_of_the_actual_squash_sha(fixture):
+    fixture.settings["GATE_MODE"] = "landed"
+    assert fixture.head != fixture.main
+    prepare_and_sign(fixture)
+    assert run(fixture) == 0
+    assert fixture.posts[-1] == (
+        "statuses/" + fixture.main,
+        "success",
+        "production-migration-gate-landed",
+    )
+
+
+def test_evidence_write_failure_cannot_publish_success(fixture):
+    prepare_and_sign(fixture)
+    (fixture.repo / "production-migration-gate.json").mkdir()
+    assert run(fixture) != 0
+    assert not any(state == "success" for _, state, _ in fixture.posts)
+
+
+@pytest.mark.parametrize("valid_origin", [False, True])
+def test_challenge_download_does_not_forward_the_github_token(
+    valid_origin, fixture, monkeypatch
+):
+    import io
+    import zipfile
+
+    import httpx
+
+    real = httpx.Client
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(
+            zipfile.ZipInfo("production-ledger-challenge.txt"), "fixture-token"
+        )
+    hosts = []
+
+    def handle(request):
+        host = request.url.host
+        hosts.append(host)
+        if host == "api.github.com":
+            assert request.headers["Authorization"] == "Bearer fixture-github-token"
+            redirect = (
+                "fixtures.blob.core.windows.net" if valid_origin else "fixture.invalid"
+            )
+            return httpx.Response(302, headers={"Location": f"https://{redirect}/test"})
+        assert "Authorization" not in request.headers
+        return httpx.Response(200, content=data.getvalue())
+
+    monkeypatch.setattr(
+        fixture.workflow.httpx,
+        "Client",
+        lambda **kwargs: real(transport=httpx.MockTransport(handle), **kwargs),
+    )
+    settings = fixture.workflow.WorkflowSettings(**fixture.settings)
+    if valid_origin:
+        assert fixture.artifact_token(settings, 444) == "fixture-token"
+        assert hosts == ["api.github.com", "fixtures.blob.core.windows.net"]
+    else:
+        with pytest.raises(ValueError, match="unexpected challenge artifact origin"):
+            fixture.artifact_token(settings, 444)
+        assert hosts == ["api.github.com"]
+
+
+def test_candidate_fetch_is_authenticated_only_for_the_known_origin(fixture, monkeypatch):
+    calls = []
+
+    def run(command, _root, environment):
+        calls.append((command, environment))
+        assert "fixture-github-token" not in " ".join(command)
+        output = "" if "fetch" in command else fixture.head
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(fixture.workflow, "_run", run)
+    settings = fixture.workflow.WorkflowSettings(**fixture.settings)
+    fixture.workflow._fetch_candidate(settings, fixture.repo, 12, fixture.head)
+    fetch, resolved = calls
+    assert fetch[0] == [
         "git",
-        "-c",
-        "http.https://github.com/fixture/repository.git.extraheader="
-        "AUTHORIZATION: basic " + _FETCH_ENCODING,
-        "-c",
-        "http.followRedirects=false",
         "fetch",
         "--no-tags",
-        "https://github.com/fixture/repository.git",
+        "https://github.com/cuadrao-ai/argus.git",
         "refs/pull/12/head",
     ]
-    assert fetch_options["env"] == {"PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0"}
-    assert fetch_options["capture_output"] is True
-    assert fetch_options["check"] is False
-    assert promotion.commands[1][0] == [
-        "git",
-        "rev-parse",
-        "--verify",
-        "FETCH_HEAD^{commit}",
-    ]
-    gate, gate_options = promotion.commands[2]
-    assert Path(gate[1]).name == "production_migration_gate.py"
-    assert gate[2:] == [
-        "--candidate-sha",
-        promotion.sha,
-        "--trusted-sha",
-        promotion.trusted,
-        "--output",
-        str(promotion.repo / "production-migration-gate.json"),
-    ]
-    assert gate_options["env"] == {
-        "PATH": "/usr/bin:/bin",
-        "GIT_TERMINAL_PROMPT": "0",
-        "ARGUS_PRODUCTION_DATABASE_URL": promotion.env["ARGUS_PRODUCTION_DATABASE_URL"],
-        "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(
-            promotion.repo / "production-ledger-ca.crt"
-        ),
-    }
-    for command, options in promotion.commands[1:]:
-        assert _FETCH_TOKEN not in str((command, options))
-        assert _FETCH_ENCODING not in str((command, options))
-        assert "extraheader" not in str((command, options))
-
-
-@pytest.mark.parametrize("failure", ["exit", "timeout"])
-def test_authenticated_fetch_failures_never_expose_credentials(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    capfd: pytest.CaptureFixture[str],
-    failure: str,
-) -> None:
-    promotion.env["GH_TOKEN"] = _FETCH_TOKEN
-    promotion.fetch_code = 128
-    promotion.fetch_exception = failure == "timeout"
-    assert execute(monkeypatch, promotion) == 1
-    assert len(promotion.commands) == 1
-    assert _FETCH_ENCODING in str(promotion.commands[0][0])
-    assert promotion.posts[-1][1]["state"] == "error"
-    captured = capfd.readouterr()
-    evidence = (promotion.repo / "production-migration-gate.json").read_text()
-    for value in [
-        _FETCH_TOKEN,
-        _FETCH_ENCODING,
-        promotion.env["ARGUS_PRODUCTION_DATABASE_URL"],
-    ]:
-        assert value not in captured.out + captured.err + evidence
-
-
-@pytest.mark.parametrize(
-    "key,value",
-    [
-        ("GITHUB_SERVER_URL", "https://untrusted.invalid"),
-        ("GITHUB_SERVER_URL", "https://github.com@untrusted.invalid"),
-        ("GITHUB_SERVER_URL", "http://github.com"),
-        ("GITHUB_REPOSITORY", "fixture/../other"),
-        ("GITHUB_REPOSITORY", "fixture/repository?override"),
-        ("GH_TOKEN", ""),
-    ],
-)
-def test_invalid_fetch_origin_or_missing_token_never_starts_git(
-    monkeypatch: pytest.MonkeyPatch,
-    promotion: SimpleNamespace,
-    key: str,
-    value: str,
-) -> None:
-    promotion.env[key] = value
-    assert execute(monkeypatch, promotion) == 1
-    assert promotion.commands == []
-    assert not any(body["state"] == "success" for _, body in promotion.posts)
+    assert (
+        fetch[1]["GIT_CONFIG_KEY_0"]
+        == "http.https://github.com/cuadrao-ai/argus.git.extraheader"
+    )
+    assert fetch[1]["GIT_CONFIG_VALUE_1"] == "false"
+    assert "GIT_CONFIG_VALUE_0" not in resolved[1]

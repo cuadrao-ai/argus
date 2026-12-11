@@ -181,7 +181,7 @@ Render env tab, production, names and non-secret flags:
 3. An independent Eval verdict covers that same SHA. The verdict comes from someone who did not write the code, and it says `PASS` or `PASS+NOTES`. Green CI and an approving bot review are not that verdict. Record who wrote it and the SHA it names. A `FAIL`, a missing verdict, or a verdict for a different SHA stops the window.
 4. Lucas approves the promotion window in writing: the candidate SHA, the maintenance posture for destructive migrations, and who may touch production. That approval is the sign-off's first line. It is not implied by this checklist.
 5. Promotion onto `main` follows the Shipping playbook. Land one promotion PR at a time with a squash (`gh pr merge <pr> --squash` on GitHub, or `origin pr merge <pr>` when the Origin CLI resolves this repository). Read the PR back and require it merged with `main` as its base. A queued merge is not a landed tip. After each squash, `git fetch origin main` and require `origin/main` to be that squash commit before the next squash starts. Recheck that the Eval verdict still describes the patch. A squash creates a new SHA, so the earlier migration-gate report does not carry forward.
-6. Resolve the exact would-be `main` commit and run the production migration gate on it before it is published, using the command in [Before Tester Sessions](#before-tester-sessions). Keep every autodeploy trigger manual (`off`). After the squash lands, check out that landed SHA and rerun the gate with `--verify-landed-ref origin/main`. `status=pass` on the landed SHA is the only schema proof that authorizes a deploy. Any new squash, rebase, or concurrent main movement sends the operator back to this step.
+6. Resolve the exact would-be `main` commit and run the production migration gate on it before it is published, using the command in [Before Tester Sessions](#before-tester-sessions). Keep every autodeploy trigger manual (`off`). After the squash lands, rerun prepare and verify in `landed` mode. `status=pass` on the landed SHA is the only schema proof that authorizes a deploy. Any new squash, rebase, or concurrent main movement sends the operator back to this step.
 
 ### 2. Supabase, before the code deploy
 
@@ -576,8 +576,7 @@ git rev-parse HEAD
 ```
 
 The status command must show no tracked changes, and the SHA must be the exact
-candidate. The migration gate enforces both before it opens a database
-connection.
+candidate. The migration gate enforces both before GitHub reads the candidate's migration objects.
 
 2. Run the local predeploy smoke gate before any internet-facing canary:
 
@@ -585,79 +584,13 @@ connection.
 .github/local-smoke.sh --expected-sha "$(git rev-parse HEAD)"
 ```
 
-3. After selecting production as the target and recording the intended config
-   and deploy mode without changing it, run the production migration gate
-   before any operation that can deploy a service, including a Blueprint sync
-   or a change to autodeploy configuration. Export the production direct or
-   session-pooler URL from the operator secret store under the gate-only name
-   below. The URL must not contain query parameters or a fragment because libpq
-   can use them to override the validated host or user. Do not put it on the
-   command line, and the gate deliberately does not discover dotenv files, so
-   the values must be exported into the running process. The gate forces
-   `sslmode=verify-full`; it cannot fall back to a plaintext connection, which
-   is why it needs the production root CA by absolute path.
-
-```bash
-export ARGUS_PRODUCTION_DATABASE_URL="$CUADRAO_PRODUCTION_LEDGER_READ_URL"
-export ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT="$HOME/.argus/prod-ca-2021.crt"
-ARGUS_CANDIDATE_SHA="$(git rev-parse HEAD)"
-poetry run python scripts/ops/production_migration_gate.py \
-  --candidate-sha "$ARGUS_CANDIDATE_SHA" \
-  --output temp/release-evidence/production-migration-gate.json
-```
-
-The founder provisions `CUADRAO_PRODUCTION_LEDGER_READ_URL` separately. Use a
-session-pooler URL with user `<role>.<project-ref>`. The role must have only
-USAGE on `supabase_migrations` and SELECT on its `schema_migrations` table,
-with no ownership, privileged memberships or inherited write permissions.
-The founder must prove a write is denied by the role's grants, independently
-of the gate's read-only transaction. Never substitute the operator write URL.
-The gate rejects superuser, bypass-RLS, ledger INSERT and public-schema CREATE
-privileges before reading the ledger. Unknown privilege results also block.
-
-For the manual promotion check, the founder first bootstraps
-`.github/workflows/production-migration-gate.yml`, the gate and its tests onto
-protected `main`. Configure environment `production-migration-ledger` to allow
-only the `main` branch, with no PR refs or tags. Store the read URL there as
-secret `CUADRAO_PRODUCTION_LEDGER_READ_URL`, never as a repository-level secret.
-Store the public CA PEM in that environment's variable
-`CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT`; the workflow writes it to a temporary
-file and supplies the gate's existing CA-path variable. Keep the default
-workflow token read-only. Only the trusted publishing job requests status writes.
-Require commit status `production-migration-gate` on `main`.
-
-Dispatch the workflow from `main` with the open promotion PR number, including
-draft PRs. Repeat manually after every push. It runs trusted tests and dependencies,
-uses production identity from trusted `main`, and reads candidate migration Git
-objects without checking out or executing candidate code or configuration. It
-rechecks the PR's open state, target and exact head before publishing a result.
-Missing credentials, errors and changed heads cannot establish success.
-
-The default read-only token is defense in depth, not status authenticity.
-Same-repository collaborators can change explicit workflow `permissions` and
-publish a status with the same name. Before merging, verify that the status links
-to this protected-main workflow run and that its report identifies the current
-PR head and trusted checkout SHA. The founder alone performs the live proof:
-a draft promotion with one unapplied dummy migration must fail, then pass after
-that migration is removed and the workflow is rerun. These steps do not apply
-migrations or authorize a deployment.
-
-**Keep the CA at `~/.argus/prod-ca-2021.crt`, not in `~/Downloads`.** The
-certificate is public, the same file Supabase serves at a public URL, so it is
-a path and not a credential. But `~/Downloads` is TCC-protected on macOS and a
-freshly downloaded copy carries `com.apple.quarantine`, so an agent process is
-denied even though the file is world-readable and a normal shell reads it
-fine. The gate then reports `must be an absolute readable file`, which reads
-like a missing file and is not. One-time setup:
-
-```bash
-mkdir -p ~/.argus
-cp ~/Downloads/prod-ca-2021.crt ~/.argus/prod-ca-2021.crt
-xattr -c ~/.argus/prod-ca-2021.crt
-```
+3. Run the [production migration gate](#production-migration-ledger-on-render)
+   before any deploy-capable operation, including a Blueprint sync or a
+   change to autodeploy. Use the open promotion PR and require the report's
+   `status=pass` before proceeding. The gate never applies migrations.
 
 The gate reads every migration from the exact candidate Git tree, verifies the
-production Supabase project, opens a read-only database session, and compares
+production project and requires a signed, read-only Render snapshot. GitHub compares
 the full candidate list with the version, name, and parsed statement arrays in
 `supabase_migrations.schema_migrations`. Read the candidate, applied, missing,
 unexpected, name-drift, and content-drift lists in the JSON. Candidate and
@@ -699,25 +632,12 @@ in production.
 State the intended order explicitly in the manifest for any promotion carrying
 a migration, so the operator cannot get it backwards from the checklist alone.
 
-4. Land or read back the candidate on `main` without rewriting the gated
-   commit. Keep the checkout on the gated candidate and rerun the same
-   executable gate in landed-ref mode:
-
-```bash
-poetry run python scripts/ops/production_migration_gate.py \
-  --candidate-sha "$ARGUS_CANDIDATE_SHA" \
-  --verify-landed-ref origin/main \
-  --output temp/release-evidence/production-migration-gate.json
-```
-
-The option fetches `origin/main` inside the gate and blocks before database
-access if the fetch, ref resolution, or exact-SHA comparison fails. It then
-repeats schema parity and records the landing proof in the final JSON. Do not
-continue on any nonzero result. A squash, rebase, conflict edit, new merge
-commit, or concurrent `main` update invalidates the earlier report. Keep every
-live trigger manual, check out the exact landed commit, rerun steps 1 and
-2, then rerun the gate against the landed SHA as described in step 3 and replace
-the manifest evidence. When `checksPass` is already live, use only a landing
+4. Land or read back the candidate without rewriting the gated commit. Run the same
+   workflow in `landed` mode with a fresh signed receipt. GitHub verifies the
+   merge result for that PR is the current `main` SHA and reruns parity.
+   Preserve the report. If landing changes the SHA, rerun the gate against
+   the landed SHA before any deploy. A concurrent `main` change invalidates
+   the proof. When `checksPass` is already live, use only a landing
 method that preserves the pre-gated commit SHA; otherwise code can deploy before
 the landed tree is verified.
 
@@ -1276,6 +1196,81 @@ exits 1 and still writes nothing. Exit 2 means the job was refused or failed
 before reporting a result. If repair is approved, run again with `--apply`
 instead of `--check-only`. Confirm `rebuilt_rows` and run check-only again
 for zero drift. A rebuild takes the existing index write lock until commit.
+
+### Production migration ledger on Render
+
+The required `production-migration-gate` status and approval stay in GitHub.
+Only the ledger read runs on Render. There is no laptop database fallback,
+write mode, SQL argument, or user-supplied command.
+
+1. On `cuadrao-api`, set `CUADRAO_PRODUCTION_LEDGER_READ_URL` and
+   `CUADRAO_MIGRATION_LEDGER_SIGNING_KEY`. Reuse `SUPABASE_URL` and
+   `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`. Do not change `DATABASE_URL`.
+   Use a session-pooler login `<reader-role>.<project-ref>` for `postgres`.
+   Independently prove the role has schema USAGE and ledger SELECT, no
+   other application-table access, ownership, memberships, or write grants.
+   The job verifies the project, session role and TLS `verify-full` and
+   uses a read-only transaction. Use separate credentials and keys on staging.
+2. In the protected `production-migration-ledger` GitHub environment, add
+   `CUADRAO_MIGRATION_LEDGER_VERIFY_KEY` and
+   `CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA`. The latter is the full
+   reviewed, deployed API build SHA on `main`. The Render signing key and
+   GitHub verification key are base64 of their respective 32 raw Ed25519
+   key bytes. Never put the private key on GitHub.
+3. Dispatch **Production migration gate** on `main` with the PR number,
+   `gate_action=prepare`, and `gate_mode=promotion` (or `landed` for readback).
+   The summary shows the fixed command. Start it on the approved service:
+
+   ```sh
+   render jobs create <production-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
+   ```
+
+4. Check the Render job exited successfully. Copy all lines following
+   `Signed ledger receipt` into a temporary text file, without log prefixes.
+   Dispatch the same workflow with the same PR and mode, `gate_action=verify`,
+   the prepare run ID, and the receipt. For a promotion:
+
+   ```sh
+   gh workflow run production-migration-gate.yml --ref main \
+     -f pull_request=<pr-number> -f gate_action=verify -f gate_mode=promotion \
+     -f prepare_run_id=<prepare-run-id> -F receipt=@<receipt-file>
+   ```
+
+   Require the protected workflow run and its report to show `status=pass` for
+   the exact head. The receipt expires ten minutes from prepare. Start over
+   after a push, a migration apply, or a changed build pin. GitHub statuses
+   do not expire, so rerun if the proof is no longer current at merge. Use
+   `landed` for the final comparison without overwriting the original required
+   promotion status. Delete the copied receipt when finished.
+5. Bootstrap with the existing protected gate for the promotion that installs
+   the new workflow; deploy the reviewed API reader build. Rehearse on staging
+   before cutover, then confirm the expected production read-only report before
+   removing the old GitHub `CUADRAO_PRODUCTION_LEDGER_READ_URL` secret and
+   `CUADRAO_PRODUCTION_DATABASE_SSL_ROOT_CERT` variable. The new gate fails
+   closed until its reviewed reader is deployed. Leave `ARGUS_APPLY_DATABASE_URL`
+   for the independent apply fallback.
+
+**Staging check-only rehearsal.** On a reviewed checkout generate a staging-only
+challenge with the staging API build SHA and project ref:
+
+```sh
+poetry run python - '<staging-build-sha>' '<staging-project-ref>' <<'PY'
+from secrets import token_hex
+from sys import argv
+from time import time
+from scripts.ops.production_ledger_receipt import Challenge
+
+build, project = argv[1:]
+print(Challenge(repository='cuadrao-ai/argus', pull_request=1, mode='promotion',
+                candidate_sha=build, workflow_sha=build, build_sha=build,
+                project_ref=project, nonce=token_hex(32), issued_at=int(time())).encode())
+PY
+render jobs create <staging-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <staging-build-sha> read-production-migration-ledger --challenge <staging-challenge>'
+```
+
+Require successful exit and the complete signed receipt. Test copying the
+full receipt from job logs and check that it fits the workflow input before
+cutover. Staging evidence is never accepted by the production gate.
 
 ### Applying an approved migration list
 

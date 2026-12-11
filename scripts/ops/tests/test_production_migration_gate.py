@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 from pathlib import Path
@@ -17,11 +16,8 @@ from scripts.ops.production_migration_gate import (
     build_migration_report,
     classify_migration,
     load_gate_contract,
-    main,
     read_applied_migrations,
     read_candidate_migrations,
-    resolve_production_target,
-    verify_landed_ref,
 )
 
 
@@ -100,7 +96,9 @@ def test_exact_version_and_name_parity_passes() -> None:
                 version=candidate.version,
                 name=candidate.name,
                 statements=(candidate.source,),
-            ).statements_sha256,
+            )
+            .snapshot()
+            .statements_sha256,
         }
     ]
 
@@ -147,7 +145,9 @@ def test_post_reconciliation_applied_only_and_name_drift_both_block() -> None:
                 version="20260813000000",
                 name="production_only",
                 statements=("select 1",),
-            ).statements_sha256,
+            )
+            .snapshot()
+            .statements_sha256,
         }
     ]
     assert report["name_drift"] == [
@@ -387,7 +387,9 @@ def _history_through_reconciliation() -> list[CandidateMigration]:
     # The reconciled history now lives in the archive the baseline replaced (#1890).
     root = Path(__file__).resolve().parents[3]
     return [
-        CandidateMigration.from_source(f"supabase/migrations/{path.name}", path.read_text())
+        CandidateMigration.from_source(
+            f"supabase/migrations/{path.name}", path.read_text()
+        )
         for path in sorted((root / "supabase" / "migrations_archive").glob("*.sql"))
         if path.name[:14] <= migration_gate._LEDGER_RECONCILIATION_THROUGH
     ]
@@ -486,8 +488,12 @@ def test_a_ledger_that_recorded_exactly_the_reconciled_history_passes() -> None:
     )
 
     assert report["status"] == "pass"
-    assert report["historical_ledger_variance"]["candidate_catalog_matches_reconciliation"]
-    assert report["historical_ledger_variance"]["production_ledger_matches_reconciliation"]
+    assert report["historical_ledger_variance"][
+        "candidate_catalog_matches_reconciliation"
+    ]
+    assert report["historical_ledger_variance"][
+        "production_ledger_matches_reconciliation"
+    ]
 
 
 @pytest.mark.parametrize("change", ["drop_row", "edit_statements", "rename"])
@@ -499,8 +505,12 @@ def test_any_other_history_still_breaks_the_production_fingerprint(change: str) 
     last = applied[-1]
     applied[-1:] = {
         "drop_row": [],
-        "edit_statements": [AppliedMigration(last.version, last.name, (*last.statements, "select 1"))],
-        "rename": [AppliedMigration(last.version, f"{last.name}_renamed", last.statements)],
+        "edit_statements": [
+            AppliedMigration(last.version, last.name, (*last.statements, "select 1"))
+        ],
+        "rename": [
+            AppliedMigration(last.version, f"{last.name}_renamed", last.statements)
+        ],
     }[change]
 
     report = _history_report(applied)
@@ -574,7 +584,7 @@ def test_same_version_and_name_with_different_statements_blocks() -> None:
             "candidate_statement_count": 1,
             "candidate_statements_sha256": candidate.statements_sha256,
             "applied_statement_count": 1,
-            "applied_statements_sha256": applied.statements_sha256,
+            "applied_statements_sha256": applied.snapshot().statements_sha256,
         }
     ]
 
@@ -612,7 +622,7 @@ def test_reconciled_historical_content_drift_is_reported_without_blocking() -> N
             "candidate_statement_count": len(candidate.statements),
             "candidate_statements_sha256": candidate.statements_sha256,
             "applied_statement_count": 1,
-            "applied_statements_sha256": applied.statements_sha256,
+            "applied_statements_sha256": applied.snapshot().statements_sha256,
         }
     ]
 
@@ -703,7 +713,9 @@ end""",
     [("begin atomic", True), ("BEGIN\n\t  Atomic", True), ("xbegin atomic", False),
      ("_begin atomic", False), ("beginatomic", False)],
 )  # fmt: skip
-def test_only_a_whole_begin_atomic_opens_an_atomic_body(opening: str, atomic: bool) -> None:
+def test_only_a_whole_begin_atomic_opens_an_atomic_body(
+    opening: str, atomic: bool
+) -> None:
     candidate = CandidateMigration.from_source(
         "supabase/migrations/20260812000000_add_release_marker.sql",
         f"{opening}\n  select 1;\n  select 2;\nend;\nselect 3;",
@@ -937,66 +949,6 @@ def test_candidate_and_contract_are_read_from_exact_git_commit(
         read_candidate_migrations(repo, candidate_sha[:8])
 
 
-@pytest.mark.parametrize(
-    "database_url",
-    (
-        "postgresql://postgres:secret@db.{ref}.supabase.co:5432/postgres",
-        (
-            "postgresql://postgres.{ref}:secret@"
-            "aws-0-us-east-1.pooler.supabase.com:6543/postgres"
-        ),
-    ),
-)
-def test_production_target_requires_the_checked_in_project_ref(
-    database_url: str,
-) -> None:
-    project_ref = "a" * 20
-
-    target = resolve_production_target(
-        database_url.format(ref=project_ref),
-        expected_project_ref=project_ref,
-    )
-
-    assert target.project_ref == project_ref
-    assert "secret" not in repr(target)
-
-
-def test_production_target_rejects_a_different_pooler_project_without_leaking() -> None:
-    database_url = (
-        "postgresql://postgres."
-        f"{'b' * 20}:do-not-print@aws-0-us-east-1.pooler.supabase.com:6543/postgres"
-    )
-
-    with pytest.raises(MigrationGateError) as exc_info:
-        resolve_production_target(
-            database_url,
-            expected_project_ref="a" * 20,
-        )
-
-    assert "does not match" in str(exc_info.value)
-    assert "do-not-print" not in str(exc_info.value)
-
-
-@pytest.mark.parametrize(
-    "suffix",
-    (
-        "?host=db.evil.example",
-        "?user=postgres.evil",
-        "?options=-csearch_path%3Devil",
-        "#host=db.evil.example",
-    ),
-)
-def test_production_target_rejects_uri_target_overrides(suffix: str) -> None:
-    project_ref = "a" * 20
-    database_url = (
-        f"postgresql://postgres:do-not-print@db.{project_ref}.supabase.co/postgres"
-        f"{suffix}"
-    )
-
-    with pytest.raises(MigrationGateError, match="query parameters or fragments"):
-        resolve_production_target(database_url, expected_project_ref=project_ref)
-
-
 def test_applied_migrations_are_read_in_one_verified_read_only_transaction() -> None:
     calls: dict[str, Any] = {}
 
@@ -1068,20 +1020,17 @@ def test_applied_migrations_are_read_in_one_verified_read_only_transaction() -> 
         "sslmode": "verify-full",
         "sslrootcert": "/operator/production-supabase-ca.crt",
     }
-    assert connection.cursor_instance.queries == [
+    queries = connection.cursor_instance.queries
+    assert queries[:3] == [
         "begin transaction read only",
         "show transaction_read_only",
-        (
-            "select rolsuper, rolbypassrls, "
-            "has_table_privilege(current_user, "
-            "'supabase_migrations.schema_migrations', 'INSERT'), "
-            "has_schema_privilege(current_user, 'public', 'CREATE') "
-            "from pg_catalog.pg_roles where rolname = current_user"
-        ),
-        (
-            "select version, coalesce(name, ''), statements "
-            "from supabase_migrations.schema_migrations order by version"
-        ),
+        "set local statement_timeout = '10s'",
+    ]
+    assert "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'" in queries[3]
+    assert "pg_catalog.pg_auth_members" in queries[3]
+    assert queries[4:] == [
+        "select version, coalesce(name, ''), statements "
+        "from supabase_migrations.schema_migrations order by version",
         "rollback",
     ]
     assert connection.closed is True
@@ -1254,255 +1203,6 @@ def test_gate_fails_closed_when_real_postgres_cannot_begin_read_only() -> None:
     assert isinstance(error.value.__cause__, psycopg.errors.InFailedSqlTransaction)
 
 
-def test_cli_writes_a_complete_blocking_report_without_leaking_credentials(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    output_path = tmp_path / "evidence" / "migration-gate.json"
-    ssl_root_cert = _ssl_root_cert(tmp_path)
-    connection = _FakeConnection([])
-
-    exit_code = main(
-        ["--candidate-sha", candidate_sha, "--output", str(output_path)],
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                "postgresql://postgres."
-                f"{'a' * 20}:do-not-print@"
-                "aws-0-us-east-1.pooler.supabase.com:6543/postgres"
-            ),
-            "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(ssl_root_cert),
-        },
-        repo_root=repo,
-        connect_factory=lambda *_args, **_kwargs: connection,
-        reconciled_candidate_catalog_sha256=None,
-        reconciled_production_ledger_sha256s=None,
-    )
-
-    report = json.loads(output_path.read_text(encoding="utf-8"))
-    captured = capsys.readouterr()
-    assert exit_code == 1
-    assert json.loads(captured.out) == report
-    assert report["status"] == "blocked"
-    assert report["candidate_sha"] == candidate_sha
-    assert report["counts"] == {
-        "applied": 0,
-        "candidate": 1,
-        "content_drift": 0,
-        "missing": 1,
-        "name_drift": 0,
-        "unexpected": 0,
-        "historical_candidate_without_ledger_identity": 0,
-        "historical_applied_without_candidate_identity": 0,
-        "applied_row_surplus": 0,
-    }
-    assert report["database_access"] == "read_only"
-    assert report["database_transport"] == "tls_verify_full"
-    assert report["migration_apply"] == "never"
-    assert "do-not-print" not in captured.out
-    assert "do-not-print" not in output_path.read_text(encoding="utf-8")
-
-
-def test_cli_passes_only_when_the_production_ledger_matches(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    remote = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
-    subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "push", "-q", "origin", "HEAD:main"],
-        cwd=repo,
-        check=True,
-    )
-    output_path = tmp_path / "migration-gate.json"
-    ssl_root_cert = _ssl_root_cert(tmp_path)
-    connection = _FakeConnection(
-        [
-            (
-                "20260812000000",
-                "add_release_marker",
-                ["create table public.release_marker (id uuid primary key)"],
-            ),
-        ]
-    )
-
-    exit_code = main(
-        [
-            "--candidate-sha",
-            candidate_sha,
-            "--verify-landed-ref",
-            "origin/main",
-            "--output",
-            str(output_path),
-        ],
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                "postgresql://postgres:do-not-print@"
-                f"db.{'a' * 20}.supabase.co:5432/postgres"
-            ),
-            "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(ssl_root_cert),
-        },
-        repo_root=repo,
-        connect_factory=lambda *_args, **_kwargs: connection,
-        reconciled_candidate_catalog_sha256=None,
-        reconciled_production_ledger_sha256s=None,
-    )
-
-    report = json.loads(capsys.readouterr().out)
-    assert exit_code == 0
-    assert report["status"] == "pass"
-    assert report["missing_migrations"] == []
-    assert report["landing_verification"] == {
-        "status": "verified",
-        "remote_ref": "origin/main",
-        "resolved_sha": candidate_sha,
-    }
-    assert json.loads(output_path.read_text(encoding="utf-8")) == report
-
-
-def test_cli_requires_a_readable_absolute_production_ca_before_connecting(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    empty_ca = tmp_path / "empty-ca.crt"
-    empty_ca.touch()
-
-    for ssl_root_cert in (
-        "",
-        "relative-ca.crt",
-        str(tmp_path / "missing-ca.crt"),
-        str(empty_ca),
-    ):
-        exit_code = main(
-            [
-                "--candidate-sha",
-                candidate_sha,
-                "--output",
-                str(tmp_path / "migration-gate.json"),
-            ],
-            environ={
-                "ARGUS_PRODUCTION_DATABASE_URL": (
-                    "postgresql://postgres:do-not-print@"
-                    f"db.{'a' * 20}.supabase.co:5432/postgres"
-                ),
-                "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": ssl_root_cert,
-            },
-            repo_root=repo,
-            connect_factory=lambda *_args, **_kwargs: pytest.fail(
-                "database access must not start"
-            ),
-        )
-
-        report = json.loads(capsys.readouterr().out)
-        assert exit_code == 2
-        assert report["error"] == (
-            "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT must be an absolute " "readable file"
-        )
-
-
-def test_verify_landed_ref_fetches_the_remote_before_comparing(tmp_path: Path) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    remote = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
-    subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "push", "-q", "origin", "HEAD:main"],
-        cwd=repo,
-        check=True,
-    )
-
-    assert verify_landed_ref(repo, candidate_sha, "origin/main") == candidate_sha
-
-
-def test_cli_blocks_when_the_fresh_landed_ref_differs(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    remote = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
-    subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "push", "-q", "origin", "HEAD:main"],
-        cwd=repo,
-        check=True,
-    )
-    (repo / "README.md").write_text("advanced remote\n", encoding="utf-8")
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-qm", "advance remote"], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "push", "-q", "origin", "HEAD:main"],
-        cwd=repo,
-        check=True,
-    )
-    subprocess.run(["git", "checkout", "-q", candidate_sha], cwd=repo, check=True)
-
-    exit_code = main(
-        [
-            "--candidate-sha",
-            candidate_sha,
-            "--verify-landed-ref",
-            "origin/main",
-            "--output",
-            str(tmp_path / "migration-gate.json"),
-        ],
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                "postgresql://postgres:do-not-print@"
-                f"db.{'a' * 20}.supabase.co:5432/postgres"
-            )
-        },
-        repo_root=repo,
-        connect_factory=lambda *_args, **_kwargs: pytest.fail(
-            "database access must not start"
-        ),
-    )
-
-    report = json.loads(capsys.readouterr().out)
-    assert exit_code == 2
-    assert report["error"] == "landed ref does not match the candidate SHA"
-
-
-def test_cli_blocks_when_the_landed_ref_cannot_be_fetched(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    subprocess.run(
-        ["git", "remote", "add", "origin", str(tmp_path / "missing.git")],
-        cwd=repo,
-        check=True,
-    )
-
-    exit_code = main(
-        [
-            "--candidate-sha",
-            candidate_sha,
-            "--verify-landed-ref",
-            "origin/main",
-            "--output",
-            str(tmp_path / "migration-gate.json"),
-        ],
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                "postgresql://postgres:do-not-print@"
-                f"db.{'a' * 20}.supabase.co:5432/postgres"
-            )
-        },
-        repo_root=repo,
-        connect_factory=lambda *_args, **_kwargs: pytest.fail(
-            "database access must not start"
-        ),
-    )
-
-    report = json.loads(capsys.readouterr().out)
-    assert exit_code == 2
-    assert report["error"] == "Git candidate read failed: git fetch"
-
-
 class DriverError(Exception):
     def __init__(self, message: str, sqlstate: str) -> None:
         super().__init__(message)
@@ -1594,128 +1294,41 @@ def _ledger_failures() -> list[Any]:
 
 
 @pytest.mark.parametrize("failure,detail", _ledger_failures())
-def test_cli_names_the_ledger_failure_kind_without_leaking_secrets(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    faker: Any,
-    failure: Any,
-    detail: str,
+def test_read_names_the_ledger_failure_kind_without_leaking_secrets(
+    faker: Any, failure: Any, detail: str
 ) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    output_path = tmp_path / "migration-gate.json"
-    ssl_root_cert = _ssl_root_cert(tmp_path)
-    secret = faker.password(length=24, special_chars=False)
+    secret = faker.password()
     host = faker.hostname()
 
     def fail_connect(*_args: object, **_kwargs: object) -> _FakeConnection:
         raise failure(secret, host)
 
-    exit_code = main(
-        ["--candidate-sha", candidate_sha, "--output", str(output_path)],
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                f"postgresql://postgres:{secret}@"
-                f"db.{'a' * 20}.supabase.co:5432/postgres"
-            ),
-            "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(ssl_root_cert),
-        },
-        repo_root=repo,
-        connect_factory=fail_connect,
-    )
+    with pytest.raises(MigrationGateError) as exc:
+        read_applied_migrations(
+            "postgresql://reader:placeholder@db.invalid/postgres",
+            ssl_root_cert="/synthetic/ca.crt",
+            connect_factory=fail_connect,
+        )
 
-    rendered = capsys.readouterr().out
-    report = json.loads(rendered)
-    assert exit_code == 2
-    assert report["status"] == "blocked"
-    assert report["stop_reasons"] == ["gate_execution_failed"]
-    assert report["error"] == f"production migration ledger read failed ({detail})"
-    assert report["migration_apply"] == "never"
-    assert output_path.read_text(encoding="utf-8") == rendered
-    assert secret not in rendered
-    assert host not in rendered
-    assert "supabase.co" not in rendered
+    assert str(exc.value) == f"production migration ledger read failed ({detail})"
+    assert secret not in str(exc.value)
+    assert host not in str(exc.value)
 
 
-def test_cli_names_the_evidence_write_failure_kind(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_checkout_guard_rejects_head_changes(tmp_path: Path) -> None:
     repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    output_path = tmp_path / "occupied-by-a-directory"
-    output_path.mkdir()
-
-    exit_code = main(
-        ["--candidate-sha", candidate_sha, "--output", str(output_path)],
-        environ={},
-        repo_root=repo,
-    )
-
-    report = json.loads(capsys.readouterr().out)
-    assert exit_code == 2
-    assert report["stop_reasons"] == ["evidence_write_failed"]
-    assert report["error"] == (
-        "migration gate evidence could not be written (IsADirectoryError)"
-    )
-
-
-def test_cli_rejects_a_candidate_that_is_not_the_clean_checkout_head(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    (repo / "README.md").write_text("new head\n", encoding="utf-8")
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
     subprocess.run(
-        ["git", "commit", "-qm", "advance fixture"],
-        cwd=repo,
-        check=True,
+        ["git", "commit", "--allow-empty", "-qm", "new head"], cwd=repo, check=True
     )
-    output_path = tmp_path / "migration-gate.json"
-
-    exit_code = main(
-        ["--candidate-sha", candidate_sha, "--output", str(output_path)],
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                "postgresql://postgres:do-not-print@"
-                f"db.{'a' * 20}.supabase.co:5432/postgres"
-            )
-        },
-        repo_root=repo,
-        connect_factory=lambda *_args, **_kwargs: pytest.fail(
-            "database access must not start"
-        ),
-    )
-
-    report = json.loads(capsys.readouterr().out)
-    assert exit_code == 2
-    assert report["error"] == "checkout HEAD does not match the candidate SHA"
+    with pytest.raises(MigrationGateError, match="checkout HEAD does not match"):
+        migration_gate._verify_checkout_head(repo, candidate_sha)
 
 
-def test_cli_rejects_tracked_changes_before_database_access(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_checkout_guard_rejects_tracked_changes(tmp_path: Path) -> None:
     repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-    (repo / "render.yaml").write_text("dirty checkout\n", encoding="utf-8")
-    output_path = tmp_path / "migration-gate.json"
-
-    exit_code = main(
-        ["--candidate-sha", candidate_sha, "--output", str(output_path)],
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                "postgresql://postgres:do-not-print@"
-                f"db.{'a' * 20}.supabase.co:5432/postgres"
-            )
-        },
-        repo_root=repo,
-        connect_factory=lambda *_args, **_kwargs: pytest.fail(
-            "database access must not start"
-        ),
-    )
-
-    report = json.loads(capsys.readouterr().out)
-    assert exit_code == 2
-    assert report["error"] == "checkout has tracked changes outside the candidate"
+    (repo / "render.yaml").write_text("modified")
+    with pytest.raises(MigrationGateError, match="checkout has tracked changes"):
+        migration_gate._verify_checkout_head(repo, candidate_sha)
 
 
 def _candidate_repo(
@@ -1773,12 +1386,6 @@ def _candidate_repo(
     return repo, candidate_sha
 
 
-def _ssl_root_cert(tmp_path: Path) -> Path:
-    certificate = tmp_path / "production-supabase-ca.crt"
-    certificate.write_text("test-only production CA\n", encoding="utf-8")
-    return certificate
-
-
 class _FakeCursor:
     def __init__(self, rows: list[tuple[object, ...]]) -> None:
         self._rows = rows
@@ -1814,17 +1421,6 @@ class _FakeConnection:
         return None
 
 
-@pytest.mark.parametrize("role", ["ledger_reader", "release_audit"])
-def test_limited_pooler_role_is_accepted(role: str, faker: Any) -> None:
-    project_ref = faker.lexify("?" * 20, letters="abcdefghijklmnopqrstuvwxyz")
-    target = resolve_production_target(
-        f"postgresql://{role}.{project_ref}:placeholder@"
-        "aws-0-us-east-1.pooler.supabase.com:5432/postgres",
-        expected_project_ref=project_ref,
-    )
-    assert target.project_ref == project_ref
-
-
 @pytest.fixture
 def privilege_connection() -> _FakeConnection:
     return _FakeConnection([])
@@ -1844,26 +1440,25 @@ def privilege_connection() -> _FakeConnection:
     ],
 )
 def test_role_privileges_are_proven_before_ledger_read(
-    tmp_path: Path,
     privilege_connection: _FakeConnection,
     privileges: tuple[object, ...] | None,
     expected_exit: int,
 ) -> None:
-    repo, sha = _candidate_repo(tmp_path, project_ref="a" * 20)
     cursor = privilege_connection._cursor
     cursor.privileges = privileges
-    code = main(
-        ["--candidate-sha", sha, "--output", str(tmp_path / "report.json")],
-        repo_root=repo,
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                f"postgresql://reader:placeholder@db.{'a' * 20}.supabase.co/postgres"
-            ),
-            "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(_ssl_root_cert(tmp_path)),
-        },
-        connect_factory=lambda *_args, **_kwargs: privilege_connection,
-    )
-    assert code == expected_exit
+
+    def read():
+        return read_applied_migrations(
+            "postgresql://reader:placeholder@db.invalid/postgres",
+            ssl_root_cert="/synthetic/ca.crt",
+            connect_factory=lambda *_args, **_kwargs: privilege_connection,
+        )
+
+    if expected_exit == 1:
+        assert read() == []
+    else:
+        with pytest.raises(MigrationGateError, match="not proven least-privilege"):
+            read()
     ledger_queries = [q for q in cursor.queries if "order by version" in q]
     assert bool(ledger_queries) is (expected_exit == 1)
     assert cursor.queries[-1] == "rollback"
@@ -1891,31 +1486,20 @@ def test_trusted_checkout_reads_only_candidate_migration_objects(
         text=True,
     ).strip()
     subprocess.run(["git", "checkout", "--detach", trusted_sha], cwd=repo, check=True)
-    output = tmp_path / "report.json"
-    code = main(
-        [
-            "--candidate-sha",
-            candidate_sha,
-            "--trusted-sha",
-            trusted_sha,
-            "--output",
-            str(output),
-        ],
-        repo_root=repo,
-        environ={
-            "ARGUS_PRODUCTION_DATABASE_URL": (
-                f"postgresql://reader:placeholder@db.{'a' * 20}.supabase.co/postgres"
-            ),
-            "ARGUS_PRODUCTION_DATABASE_SSL_ROOT_CERT": str(_ssl_root_cert(tmp_path)),
-        },
-        connect_factory=lambda *_args, **_kwargs: _FakeConnection(
-            [(baseline.version, baseline.name, list(baseline.statements))]
+    migration_gate._verify_checkout_head(repo, trusted_sha)
+    contract = load_gate_contract(repo, trusted_sha)
+    report = build_migration_report(
+        candidate_sha=candidate_sha,
+        target=ProductionDatabaseTarget(
+            contract.production_supabase_project_ref, "not_exported"
         ),
+        candidate_migrations=read_candidate_migrations(repo, candidate_sha),
+        applied_migrations=[
+            AppliedMigration(baseline.version, baseline.name, baseline.statements)
+        ],
     )
-    report = json.loads(output.read_text())
-    assert code == (1 if pending else 0)
+    assert report["status"] == ("blocked" if pending else "pass")
     assert report["candidate_sha"] == candidate_sha
-    assert report["trusted_sha"] == trusted_sha
     assert not (repo / "candidate_only.txt").exists()
     assert (
         subprocess.check_output(
@@ -1942,7 +1526,6 @@ def operator_git_environment(
     for key, value in allowed.items():
         monkeypatch.setenv(key, value)
     for key in (
-        "ARGUS_PRODUCTION_DATABASE_URL",
         "CUADRAO_PRODUCTION_LEDGER_READ_URL",
         "GH_TOKEN",
         "GITHUB_TOKEN",
@@ -1979,77 +1562,3 @@ def test_gate_git_commands_do_not_inherit_ledger_credentials(
     monkeypatch.setattr(migration_gate.subprocess, "run", run)
     assert migration_gate._run_git(tmp_path, *args) == b"fixture"
     assert environments == [{"GIT_TERMINAL_PROMPT": "0"}]
-
-
-@pytest.mark.parametrize("config_location", ["home", "xdg", "explicit"])
-def test_landed_ref_fetch_discovers_only_operator_credentials(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    faker: Any,
-    operator_git_environment: dict[str, str],
-    config_location: str,
-) -> None:
-    # Set up the local remote before installing synthetic operator configuration.
-    real_run = subprocess.run
-    with monkeypatch.context() as setup:
-        setup.delenv("GIT_CONFIG_PARAMETERS")
-        repo, candidate_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
-        remote = tmp_path / "remote.git"
-        real_run(["git", "init", "--bare", "-q", str(remote)], check=True)
-        real_run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True)
-        real_run(["git", "push", "-q", "origin", "HEAD:main"], cwd=repo, check=True)
-    allowed = operator_git_environment.copy()
-    if config_location != "explicit":
-        monkeypatch.delenv("GIT_CONFIG_GLOBAL")
-        allowed.pop("GIT_CONFIG_GLOBAL")
-    config = {
-        "home": Path(allowed["HOME"]) / ".gitconfig",
-        "xdg": Path(allowed["XDG_CONFIG_HOME"]) / "git/config",
-        "explicit": Path(operator_git_environment["GIT_CONFIG_GLOBAL"]),
-    }[config_location]
-    config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text("[credential]\n\thelper = fixture\n", encoding="utf-8")
-    helper = tmp_path / "operator-bin/git-credential-fixture"
-    helper.parent.mkdir()
-    username, password = faker.user_name(), faker.lexify("????????????????")
-    helper.write_text(
-        "#!/bin/sh\n" f"printf 'username={username}\\npassword={password}\\n'\n",
-        encoding="utf-8",
-    )
-    helper.chmod(0o700)
-    fetches: list[list[str]] = []
-
-    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        environment = kwargs["env"]
-        if command[1] == "fetch":
-            fetches.append(command[1:])
-            # Exercise helper discovery with no HTTP request or real credentials.
-            credentials = real_run(
-                [command[0], "credential", "fill"],
-                cwd=repo,
-                env=environment,
-                input=b"protocol=https\nhost=fixture.invalid\n\n",
-                capture_output=True,
-                check=False,
-            )
-            assert credentials.returncode == 0, "operator helper was not discovered"
-            assert (
-                f"username={username}\npassword={password}\n".encode()
-                in credentials.stdout
-            )
-            assert environment == {**allowed, "GIT_TERMINAL_PROMPT": "0"}
-        else:
-            assert environment == {"GIT_TERMINAL_PROMPT": "0"}
-        return real_run(command, **kwargs)
-
-    monkeypatch.setattr(migration_gate.subprocess, "run", run)
-    assert verify_landed_ref(repo, candidate_sha, "origin/main") == candidate_sha
-    assert fetches == [
-        [
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "origin",
-            "+refs/heads/main:refs/remotes/origin/main",
-        ]
-    ]

@@ -12,6 +12,8 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from textwrap import wrap
+from time import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -22,6 +24,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from scripts.ops import apply_approved_migrations as applier
 from scripts.ops import dgii_rnc_import, dgii_rnc_load
+from scripts.ops import production_ledger_receipt as ledger
 from scripts.ops import production_migration_gate as gate
 
 APPROVAL_REPO = "https://github.com/cuadrao-ai/argus.git"
@@ -34,14 +37,26 @@ class RenderBuild(BaseSettings):
 
     RENDER: str = ""
     RENDER_GIT_COMMIT: str = ""
+    RENDER_GIT_REPO_SLUG: str = ""
+    RENDER_SERVICE_NAME: str = ""
 
 
-class OperatorSettings(BaseSettings):
-    model_config = SettingsConfigDict(case_sensitive=True, env_file=None)
+class _TargetSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        case_sensitive=True, env_file=None, hide_input_in_errors=True
+    )
 
     SUPABASE_URL: str = ""
-    DATABASE_URL: SecretStr = SecretStr("")
     CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM: SecretStr = SecretStr("")
+
+
+class OperatorSettings(_TargetSettings):
+    DATABASE_URL: SecretStr = SecretStr("")
+
+
+class LedgerSettings(_TargetSettings):
+    CUADRAO_PRODUCTION_LEDGER_READ_URL: SecretStr = SecretStr("")
+    CUADRAO_MIGRATION_LEDGER_SIGNING_KEY: SecretStr = SecretStr("")
 
 
 class DeletionSettings(BaseSettings):
@@ -99,22 +114,30 @@ def _service_target(root: Path) -> applier.HostedJobTarget:
     settings = OperatorSettings()
     project_ref = gate._project_ref_from_supabase_url(settings.SUPABASE_URL)
     database_url = _session_url(settings.DATABASE_URL, project_ref)
-    ca = settings.CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM.get_secret_value()
+    cert = _ca_file(root, settings.CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM)
+    return applier.HostedJobTarget(project_ref, database_url, cert)
+
+
+def _ca_file(root: Path, certificate: SecretStr) -> Path:
+    ca = certificate.get_secret_value()
     if not ca.strip():
         raise applier.ApplyError("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM is not set")
     cert = root / "root.pem"
     cert.write_text(ca, encoding="utf-8")
     cert.chmod(0o600)
-    return applier.HostedJobTarget(project_ref, database_url, cert)
+    return cert
 
 
-def _session_url(database_url: SecretStr, project_ref: str) -> SecretStr:
+def _session_url(
+    database_url: SecretStr, project_ref: str, *, ledger_reader: bool = False
+) -> SecretStr:
     """Derive session mode without changing the service's connection settings."""
+    setting = "CUADRAO_PRODUCTION_LEDGER_READ_URL" if ledger_reader else "DATABASE_URL"
     url = applier._without_surrounding_quotes(database_url.get_secret_value())
     if not url:
-        raise applier.ApplyError("DATABASE_URL is not set")
+        raise applier.ApplyError(f"{setting} is not set")
     if url != url.strip() or any(unicodedata.category(char) == "Cc" for char in url):
-        raise applier.ApplyError("DATABASE_URL contains whitespace or control characters")
+        raise applier.ApplyError(f"{setting} contains whitespace or control characters")
     for name in (*applier._REFUSED_ENVIRONMENT, "PGOPTIONS"):
         if os.getenv(name):
             raise applier.ApplyError(f"{name} is set and could redirect the connection")
@@ -123,20 +146,28 @@ def _session_url(database_url: SecretStr, project_ref: str) -> SecretStr:
         port = parts.port
         host = applier._plain_host(parts.hostname or "")
     except ValueError:
-        raise applier.ApplyError("DATABASE_URL could not be parsed") from None
+        raise applier.ApplyError(f"{setting} could not be parsed") from None
     if parts.scheme not in {"postgres", "postgresql"} or "," in parts.netloc:
-        raise applier.ApplyError("DATABASE_URL must name one PostgreSQL target")
+        raise applier.ApplyError(f"{setting} must name one PostgreSQL target")
     if "?" in url or "#" in url:
-        raise applier.ApplyError("DATABASE_URL must not carry a query or fragment")
+        raise applier.ApplyError(f"{setting} must not carry a query or fragment")
     if not host.endswith(".pooler.supabase.com"):
-        raise applier.ApplyError("DATABASE_URL must use the session pooler host")
+        raise applier.ApplyError(f"{setting} must use the session pooler host")
     if port not in (5432, 6543):
-        raise applier.ApplyError("DATABASE_URL must name port 5432 or 6543 explicitly")
-    if parts.username != f"postgres.{project_ref}":
-        raise applier.ApplyError("DATABASE_URL does not carry the service project ref")
+        raise applier.ApplyError(f"{setting} must name port 5432 or 6543 explicitly")
+    user = parts.username or ""
+    if ledger_reader:
+        if user == f"postgres.{project_ref}" or not re.fullmatch(
+            rf"[a-z_][a-z0-9_-]*\.{project_ref}", user
+        ):
+            raise applier.ApplyError(
+                f"{setting} must name a distinct project ledger reader"
+            )
+    elif user != f"postgres.{project_ref}":
+        raise applier.ApplyError(f"{setting} does not carry the service project ref")
     if parts.path != "/postgres" or not parts.password:
         raise applier.ApplyError(
-            "DATABASE_URL must name the postgres database and its credentials"
+            f"{setting} must name the postgres database and its credentials"
         )
     if port == 6543:
         authority, _, _ = parts.netloc.rpartition(":")
@@ -167,7 +198,11 @@ def _tls_options(cert: Path) -> dict[str, str | int]:
 
 
 def _open_job_db(url: str, cert: Path) -> psycopg.Connection:
-    connection = psycopg.connect(url, autocommit=True, **_tls_options(cert))
+    return _connect_job_db(url, autocommit=True, **_tls_options(cert))
+
+
+def _connect_job_db(url: str, **options: Any) -> psycopg.Connection:
+    connection = psycopg.connect(url, **options)
     expected = urlsplit(url)
     info = connection.info
     if (
@@ -279,8 +314,57 @@ def _rebuild_business_search_index(argv: Sequence[str]) -> int:
         return rebuild.run(connection, args)
 
 
+def _read_production_ledger(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="read-production-migration-ledger", allow_abbrev=False
+    )
+    parser.add_argument("--challenge", required=True)
+    args = parser.parse_args(argv)
+    challenge = ledger.Challenge.decode(args.challenge)
+    challenge.require_fresh(int(time()))
+    build = RenderBuild()
+    if (
+        build.RENDER_SERVICE_NAME
+        not in (ledger.PRODUCTION_SERVICE, ledger.STAGING_SERVICE)
+        or build.RENDER_GIT_REPO_SLUG != challenge.repository
+        or build.RENDER_GIT_COMMIT != challenge.build_sha
+    ):
+        raise gate.MigrationGateError(
+            "ledger challenge does not match this service build"
+        )
+
+    settings = LedgerSettings()
+    project = gate._project_ref_from_supabase_url(settings.SUPABASE_URL)
+    if challenge.project_ref != project:
+        raise gate.MigrationGateError("ledger challenge does not match this project")
+    source = _session_url(
+        settings.CUADRAO_PRODUCTION_LEDGER_READ_URL, project, ledger_reader=True
+    )
+    signer = ledger.signing_key(
+        settings.CUADRAO_MIGRATION_LEDGER_SIGNING_KEY.get_secret_value()
+    )
+    with TemporaryDirectory(prefix="operator-ledger-") as scratch:
+        cert = _ca_file(Path(scratch), settings.CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM)
+        rows = gate.read_applied_migrations(
+            source.get_secret_value(),
+            ssl_root_cert=str(cert),
+            connect_factory=_connect_job_db,
+        )
+    proof = ledger.sign_receipt(
+        challenge,
+        build.RENDER_SERVICE_NAME,
+        [row.snapshot() for row in rows],
+        signer,
+        read_at=int(time()),
+    )
+    sys.stdout.write("Signed ledger receipt (all following lines):\n")
+    sys.stdout.write("\n".join(wrap(proof, width=768)) + "\n")
+    return 0
+
+
 _TOOLS: dict[str, Callable[[Sequence[str]], int]] = {
     "apply-approved-migrations": _apply_migrations,
+    "read-production-migration-ledger": _read_production_ledger,
     "refresh-dgii-registry": _refresh_dgii_registry,
     "resume-account-deletions": _resume_account_deletions,
     "force-account-deletion-step": _force_account_deletion_step,
