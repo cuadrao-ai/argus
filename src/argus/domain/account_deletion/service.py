@@ -661,6 +661,7 @@ class AccountDeletionService:
                 if blockers:
                     raise AccountDeletionRejected("placeholder")
                 require_admission(apple_state, self._apple)
+                self._require_analytics_access(user_id)
                 # A concurrent first request waits here on the unique keys,
                 # then inserts nothing and locks the row the other one made.
                 connection.execute(
@@ -695,6 +696,18 @@ class AccountDeletionService:
             "claim": claim,
             "origin": origin,
         }
+
+    def _require_analytics_access(self, user_id: str) -> None:
+        """Only a first request asks. A refusal found after the data is gone
+        would leave the run with nothing to finish it."""
+        if not isinstance(self._analytics, EventAnalyticsDeletion):
+            return
+        access = self._analytics.check_access(actor_hash_for_user(user_id))
+        if access != "accepted":
+            logger.error(
+                "Account deletion not started: analytics deletion access {}", access
+            )
+            raise AccountDeletionAdmissionError("account_deletion_unavailable")
 
     def _lock_live_claim(self, connection: Any, run: dict[str, Any]) -> dict[str, Any]:
         held = connection.execute(

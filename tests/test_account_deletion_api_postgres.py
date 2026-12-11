@@ -611,6 +611,9 @@ def test_forcing_the_analytics_step_without_the_token_keeps_it_pending(
 class _SubmittedAtPostHog:
     """The deletion adapter after PostHog accepted the request."""
 
+    def check_access(self, distinct_id):
+        return "accepted"
+
     def advance(self, distinct_id, submission_id, request_id):
         return EventDeletionResult(
             outcome="pending",
@@ -692,6 +695,9 @@ def test_sweep_with_adapter_records_origin_and_bounded_attempts(
     calls = []
 
     class Adapter:
+        def check_access(self, distinct_id):
+            return "accepted"
+
         def advance(self, distinct_id, submission_id, request_id):
             calls.append((distinct_id, submission_id, request_id))
             return EventDeletionResult(outcome=outcome)
