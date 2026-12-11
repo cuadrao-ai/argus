@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +18,7 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from scripts.ops import apply_approved_migrations as applier
+from scripts.ops import dgii_rnc_import, dgii_rnc_load
 from scripts.ops import production_migration_gate as gate
 
 APPROVAL_REPO = "https://github.com/cuadrao-ai/argus.git"
@@ -30,7 +33,7 @@ class RenderBuild(BaseSettings):
     RENDER_GIT_COMMIT: str = ""
 
 
-class MigrationSettings(BaseSettings):
+class OperatorSettings(BaseSettings):
     model_config = SettingsConfigDict(case_sensitive=True, env_file=None)
 
     SUPABASE_URL: str = ""
@@ -73,12 +76,23 @@ def _apply_migrations(argv: Sequence[str]) -> int:
     args, apply_args = selector.parse_known_args(argv)
     if not _FULL_SHA.fullmatch(args.approval_sha):
         raise applier.ApplyError("--approval-sha must be a full commit SHA")
-    settings = MigrationSettings()
-    database_url = settings.DATABASE_URL.get_secret_value()
-    if not database_url:
+    with TemporaryDirectory(prefix="operator-job-") as scratch:
+        root = Path(scratch)
+        target = _service_target(root)
+        approval = root / "approval"
+        approval.mkdir()
+        _checkout_approval(approval, args.approval_sha)
+        sys.stdout.write(f"approval commit: {args.approval_sha}\n")
+        return applier.main(apply_args, repo_root=approval, job_target=target)
+
+
+def _service_target(root: Path) -> applier.HostedJobTarget:
+    settings = OperatorSettings()
+    raw = settings.DATABASE_URL.get_secret_value()
+    if not raw:
         raise applier.ApplyError("DATABASE_URL is not set")
     try:
-        host = urlsplit(applier._without_surrounding_quotes(database_url)).hostname
+        host = urlsplit(applier._without_surrounding_quotes(raw)).hostname
     except ValueError:
         raise applier.ApplyError("DATABASE_URL could not be parsed") from None
     if not applier._plain_host(host or "").endswith(".pooler.supabase.com"):
@@ -87,24 +101,97 @@ def _apply_migrations(argv: Sequence[str]) -> int:
     if not ca.strip():
         raise applier.ApplyError("CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM is not set")
     project_ref = gate._project_ref_from_supabase_url(settings.SUPABASE_URL)
+    cert = root / "root.pem"
+    cert.write_text(ca, encoding="utf-8")
+    cert.chmod(0o600)
+    return applier.HostedJobTarget(project_ref, settings.DATABASE_URL, cert)
+
+
+def _registry_url(target: applier.HostedJobTarget) -> str:
+    url = applier._without_surrounding_quotes(target.database_url.get_secret_value())
+    if url != url.strip() or any(unicodedata.category(char) == "Cc" for char in url):
+        raise applier.ApplyError("DATABASE_URL contains whitespace or control characters")
+    for name in (*applier._REFUSED_ENVIRONMENT, "PGOPTIONS"):
+        if os.getenv(name):
+            raise applier.ApplyError(f"{name} is set and could redirect the connection")
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise applier.ApplyError("DATABASE_URL could not be parsed") from None
+    if parts.scheme not in {"postgres", "postgresql"} or "," in parts.netloc:
+        raise applier.ApplyError("DATABASE_URL must name one PostgreSQL target")
+    if parts.query or parts.fragment:
+        raise applier.ApplyError("DATABASE_URL must not carry a query or fragment")
+    if port != 5432:
+        raise applier.ApplyError("DATABASE_URL must use the session pooler on port 5432")
+    if parts.username != f"postgres.{target.project_ref}":
+        raise applier.ApplyError("DATABASE_URL does not carry the service project ref")
+    if parts.path != "/postgres" or not parts.password:
+        raise applier.ApplyError(
+            "DATABASE_URL must name the postgres database and its credentials"
+        )
+    return url
+
+
+def _download_registry(root: Path) -> None:
+    down = Path(__file__).with_name("dgii_rnc_daily.sh").resolve()
+    completed = subprocess.run(
+        ["bash", str(down), "download"],
+        cwd=root,
+        env={"PATH": os.environ.get("PATH", os.defpath)},
+        timeout=390,
+        check=False,
+    )
+    if completed.returncode:
+        raise dgii_rnc_import.RncImportError("registry download failed")
+
+
+def _open_registry_db(url: str, cert: Path) -> psycopg.Connection:
+    connection = psycopg.connect(
+        url,
+        autocommit=True,
+        sslmode="verify-full",
+        sslrootcert=str(cert),
+        gssencmode="disable",
+        connect_timeout=10,
+    )
+    expected = urlsplit(url)
+    info = connection.info
+    if (
+        applier._plain_host(info.host) != applier._plain_host(expected.hostname or "")
+        or info.port != 5432
+        or info.user != expected.username
+        or info.dbname != "postgres"
+    ):
+        connection.close()
+        raise applier.ApplyError(
+            "the connection differs from the service database target"
+        )
+    return connection
+
+
+def _refresh_dgii_registry(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(prog="refresh-dgii-registry", allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-only", action="store_true", help="default; write nothing")
+    mode.add_argument("--apply", action="store_true", help="publish the checked registry")
+    args = parser.parse_args(argv)
     with TemporaryDirectory(prefix="operator-job-") as scratch:
         root = Path(scratch)
-        approval = root / "approval"
-        approval.mkdir()
-        cert = root / "root.pem"
-        cert.write_text(ca, encoding="utf-8")
-        cert.chmod(0o600)
-        _checkout_approval(approval, args.approval_sha)
-        sys.stdout.write(f"approval commit: {args.approval_sha}\n")
-        return applier.main(
-            apply_args,
-            repo_root=approval,
-            job_target=applier.HostedJobTarget(project_ref, settings.DATABASE_URL, cert),
-        )
+        target = _service_target(root)
+        url = _registry_url(target)
+        _download_registry(root)
+        with _open_registry_db(url, target.ssl_root_cert) as connection:
+            dgii_rnc_load.refresh(
+                connection, root / "rnc-csv.zip", root / "rnc-txt.zip", apply=args.apply
+            )
+    return 0
 
 
 _TOOLS: dict[str, Callable[[Sequence[str]], int]] = {
     "apply-approved-migrations": _apply_migrations,
+    "refresh-dgii-registry": _refresh_dgii_registry,
 }
 
 
@@ -125,7 +212,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise applier.ApplyError("the Render build SHA does not match --build-sha")
         sys.stdout.write(f"operator job: {args.tool}; build: {args.build_sha}\n")
         return _TOOLS[args.tool](args.tool_args)
-    except (applier.ApplyError, gate.MigrationGateError) as exc:
+    except (
+        applier.ApplyError,
+        dgii_rnc_import.RncImportError,
+        gate.MigrationGateError,
+    ) as exc:
         sys.stderr.write(f"refused: {exc}\n")
     except (OSError, ValueError, subprocess.TimeoutExpired, psycopg.Error) as exc:
         sys.stderr.write(f"refused: operator job failed ({type(exc).__name__})\n")

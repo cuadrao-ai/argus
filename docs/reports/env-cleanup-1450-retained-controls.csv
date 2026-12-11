@@ -413,7 +413,6 @@ D10_WEB_PORT,active_control,Direct reader in a checked-in executable QA/evidence
 DAILY_BYTE_LIMIT,alias_in_use,Pydantic populate_by_name=True accepts this case-insensitive bare field environment name.,src/argus/domain/ingestion/email_intake/config.py:40
 DAILY_MESSAGE_LIMIT,alias_in_use,Pydantic populate_by_name=True accepts this case-insensitive bare field environment name.,src/argus/domain/ingestion/email_intake/config.py:35
 DEVELOPER_DIR,active_control,Toolchain selection consumed by native build tools.,.github/workflows/cuadrao-ios-age-confirmation.yml:20
-DGII_RNC_LOAD_ENABLED,active_control,Staging cron activation gate passed to the import CLI.,scripts/ops/dgii_rnc_daily.sh:48; render.yaml:331
 DGII_RNC_LOAD_HEADROOM_FLOOR,active_control,"test/CI only, not a hosted setting",scripts/ops/dgii_rnc_import.py:299
 DGII_RNC_SIZE_LIMIT,active_control,"test/CI only, not a hosted setting",scripts/ops/dgii_rnc_import.py:302
 DGII_RNC_STATEMENT_TIMEOUT,active_control,"test/CI only, not a hosted setting",scripts/ops/dgii_rnc_import.py:296
@@ -606,7 +605,6 @@ SUPABASE_POSTGRES_SESSION_POOLER_URL,active_control,"test/CI only, not a hosted 
 SUPABASE_POSTGRES_TRANSACTION_POOLER_URL,active_control,"dead, no runtime read site (docs/history only)",.github/render-env-sync.sh:56; tests/test_environment_scripts.py:266
 SUPABASE_PROJECT_REF,active_control,Connector authorization and project-selector configuration expanded from process environment.,.mcp.json:5
 SUPABASE_PROJECT_URL,alias_in_use,Approved DELETE alias still has a runtime reader; latest behavior-preservation exception applies.,.github/canary-render.sh:25
-SUPABASE_STAGING_DB_URL,active_control,"test/CI only, not a hosted setting",scripts/ops/dgii_rnc_import.py:86
 SWEEP_SECONDS,alias_in_use,Pydantic populate_by_name=True accepts this case-insensitive bare field environment name.,src/argus/domain/ingestion/documents/config.py:122
 TICKER_MENTION_EVIDENCE_DIR,active_control,legacy Argus family,web/e2e/ticker-mention-tokens.spec.ts:6
 TMPDIR,active_control,platform-provided/reserved (not ours to set),.github/local-smoke.sh:87; scripts/qa/reception_checkpoint_evidence.mjs:36

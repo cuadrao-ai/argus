@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import io
 import os
 import subprocess
 import sys
@@ -17,24 +16,14 @@ from scripts.ops.dgii_rnc_import import (
     ParseResult,
     RncImportError,
     RncRow,
-    _apply_load,
     _config_from_env,
-    _copy_header,
-    _psql_copy,
-    _write_copy,
+    _require_min_rows,
     copy_text,
-    headroom_sql,
-    load_action,
-    load_script,
-    main,
     parse_zip,
     parsed_byte_estimate,
     require_load_headroom,
     require_swap_count,
-    size_report_sql,
     summary_lines,
-    swap_row_count,
-    swap_script,
     validate,
 )
 from tests.dgii_rnc_zip import (
@@ -325,7 +314,9 @@ def test_finds_the_csv_by_pattern_whatever_its_date(entry: str) -> None:
     assert len(result.rows) == 1
 
 
-@pytest.mark.parametrize("entry", ["DGII_RNC.csv", "TMP/._RNC_Contribuyentes_Actualizado_1.csv"])
+@pytest.mark.parametrize(
+    "entry", ["DGII_RNC.csv", "TMP/._RNC_Contribuyentes_Actualizado_1.csv"]
+)
 def test_a_zip_without_the_csv_refuses_the_file_and_names_its_entries(entry: str) -> None:
     payload = registry_zip(csv_file(), csv_entry=entry)
     with pytest.raises(RncImportError, match="must contain one") as caught:
@@ -454,74 +445,17 @@ def test_copy_text_escapes_backslash_tab_cr_and_lf() -> None:
     )
 
 
-def test_load_script_sets_the_session_timeout_and_calls_swap() -> None:
-    row = RncRow(
-        "123456789",
-        "ACME",
-        trade_name=None,
-        status="ACTIVO",
-        file_date=date(2026, 10, 18),
-    )
-    result = ParseResult(
-        rows=(row,),
-        file_date=date(2026, 10, 18),
-        entry_name="DGII_RNC.TXT",
-        anomaly_count=0,
-    )
-    sql = load_script(result, LOAD)
-    assert sql.startswith("SET statement_timeout = '5min';\n")
-    assert "TRUNCATE public.dgii_rnc_load;\n" in sql
-    assert (
-        "COPY public.dgii_rnc_load (rnc, name, trade_name, status, file_date, "
-        "activity, start_date, regime) FROM STDIN WITH (FORMAT text);\n"
-    ) in sql
-    assert "123456789\tACME\t\\N\tACTIVO\t2026-10-18\t\\N\t\\N\t\\N\n" in sql
-    assert "dgii_rnc_swap" not in sql
-    assert "dgii_rnc_lookup" not in sql
-    assert sql.endswith("\\.\n")
-    swap = swap_script(LOAD)
-    assert swap == (
-        "SET statement_timeout = '5min';\n" "SELECT public.dgii_rnc_swap(700000);\n"
-    )
-    assert "TRUNCATE" not in swap
-    assert "COPY" not in swap
-    assert "dgii_rnc_lookup" not in swap
+@pytest.mark.parametrize("minimum", [0, None])
+def test_swap_requires_a_positive_minimum(minimum) -> None:
     with pytest.raises(RncImportError, match="min_rows must be at least 1"):
-        swap_script(LoadConfig(min_rows=0))
-    with pytest.raises(RncImportError, match="min_rows must be at least 1"):
-        swap_script(LoadConfig(min_rows=None))
-    with pytest.raises(RncImportError):
-        load_script(result, LoadConfig(statement_timeout="5min; drop table t"))
+        _require_min_rows(minimum)
 
 
 def test_timeout_env_changes_the_session_setting(monkeypatch) -> None:
-    row = RncRow(
-        "123456789",
-        "ACME",
-        trade_name=None,
-        status="ACTIVO",
-        file_date=date(2026, 10, 18),
-    )
-    result = ParseResult(
-        rows=(row,),
-        file_date=date(2026, 10, 18),
-        entry_name="DGII_RNC.TXT",
-        anomaly_count=0,
-    )
     monkeypatch.setenv("DGII_RNC_STATEMENT_TIMEOUT", "10min")
-    assert load_script(result, _config_from_env()).startswith(
-        "SET statement_timeout = '10min';\n"
-    )
-    assert swap_script(_config_from_env()).startswith(
-        "SET statement_timeout = '10min';\n"
-    )
+    assert _config_from_env().statement_timeout == "10min"
     monkeypatch.setenv("DGII_RNC_STATEMENT_TIMEOUT", "")
-    assert load_script(result, _config_from_env()).startswith(
-        "SET statement_timeout = '5min';\n"
-    )
-    assert swap_script(_config_from_env()) == (
-        "SET statement_timeout = '5min';\n" "SELECT public.dgii_rnc_swap(700000);\n"
-    )
+    assert _config_from_env().statement_timeout == "5min"
     monkeypatch.setenv("DGII_RNC_STATEMENT_TIMEOUT", "5min; drop table t")
     with pytest.raises(RncImportError):
         _config_from_env()
@@ -580,29 +514,11 @@ def test_a_350_mib_database_fails_the_450_mib_gate() -> None:
     )
 
 
-def test_size_sql_reads_sizes_and_does_not_truncate_or_copy() -> None:
-    gate_sql = headroom_sql(LOAD)
-    assert gate_sql == (
-        "SET statement_timeout = '5min';\n"
-        "SELECT pg_database_size(current_database());\n"
-        "SELECT COALESCE(pg_total_relation_size(to_regclass('public.dgii_rnc')), 0);\n"
-        "SELECT COALESCE(pg_total_relation_size(to_regclass('public.dgii_rnc_load')), 0);\n"
-    )
-    assert "TRUNCATE" not in gate_sql
-    assert "COPY" not in gate_sql
-    report_sql = size_report_sql(LOAD)
-    assert "pg_total_relation_size('public.dgii_rnc'::regclass)" in report_sql
-    assert "pg_total_relation_size('public.dgii_rnc_load'::regclass)" in report_sql
-    assert "TRUNCATE" not in report_sql
-    assert "COPY" not in report_sql
-
-
 def test_size_env_changes_headroom_and_rejects_injected_sql(monkeypatch) -> None:
     monkeypatch.setenv("DGII_RNC_STATEMENT_TIMEOUT", "10min")
     monkeypatch.setenv("DGII_RNC_LOAD_HEADROOM_FLOOR", "80MB")
     monkeypatch.setenv("DGII_RNC_SIZE_LIMIT", "200MB")
     config = _config_from_env()
-    assert headroom_sql(config).startswith("SET statement_timeout = '10min';\n")
     assert require_load_headroom(120 * 1024 * 1024, 0, config) == 200 * 1024 * 1024
     with pytest.raises(RncImportError):
         require_load_headroom(150 * 1024 * 1024, 0, config)
@@ -632,140 +548,10 @@ def test_size_units_scale_by_1024(monkeypatch) -> None:
     assert require_load_headroom(1024**3 - 1024 * 1024, 0, _config_from_env()) == 1024**3
 
 
-def test_apply_load_stops_before_truncate_when_the_peak_is_over(
-    monkeypatch, capsys
-) -> None:
-    calls: list[str] = []
-
-    def fake_run(args, *, input, text, capture_output, check):
-        calls.append(input)
-        assert args == [
-            "psql",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-X",
-            "-q",
-            "-t",
-            "-A",
-            "postgres://user:secret@db/postgres",
-        ]
-        if input == headroom_sql(LOAD):
-            return _Completed(stdout="500000000\n0\n0\n")
-        raise AssertionError("load ran after the size check failed")
-
-    monkeypatch.setattr("scripts.ops.dgii_rnc_import.subprocess.run", fake_run)
-    with pytest.raises(RncImportError) as caught:
-        _apply_load("postgres://user:secret@db/postgres", _one_row(), LOAD)
-    assert len(calls) == 1
-    assert calls[0] == headroom_sql(LOAD)
-    assert "peak 678257920" in str(caught.value)
-    assert "secret" not in str(caught.value)
-    assert capsys.readouterr().out == ""
-
-
-def test_apply_load_prints_sizes_around_the_swap(monkeypatch, capsys) -> None:
-    calls: list[str] = []
-    url = "postgres://user:secret@db/postgres"
-
-    def fake_run(args, *, input, text, capture_output, check):
-        calls.append(input)
-        assert args[-1] == url
-        if input == headroom_sql(LOAD):
-            return _Completed(stdout="1000\n0\n0\n")
-        if input == load_script(_one_row(), LOAD):
-            return _Completed(stdout="")
-        if input == swap_script(LOAD):
-            return _Completed(stdout="700000\n")
-        if input == size_report_sql(LOAD):
-            return _Completed(stdout="100\n200\n300\n")
-        raise AssertionError(input)
-
-    monkeypatch.setattr("scripts.ops.dgii_rnc_import.subprocess.run", fake_run)
-    _apply_load(url, _one_row(), LOAD)
-    assert calls == [
-        headroom_sql(LOAD),
-        load_script(_one_row(), LOAD),
-        swap_script(LOAD),
-        size_report_sql(LOAD),
-    ]
-    sent = "\n".join(calls).lower()
-    assert "dgii_rnc_lookup" not in sent
-    assert "authenticated" not in sent
-    assert "set role" not in sent
-    assert capsys.readouterr().out == (
-        "database_bytes=1000\n"
-        "live_relation_bytes=0\n"
-        "load_relation_bytes=0\n"
-        "headroom_bytes=178257920\n"
-        "peak_bytes=178258920\n"
-        "swap_rows=700000\n"
-        "database_bytes_after=100\n"
-        "relation_bytes public.dgii_rnc=200\n"
-        "relation_bytes public.dgii_rnc_load=300\n"
-    )
-
-
-def test_apply_load_redacts_the_database_url(monkeypatch) -> None:
-    url = "postgres://user:secret@db/postgres"
-
-    def fake_run(args, *, input, text, capture_output, check):
-        return _Completed(returncode=1, stderr=f"password failed {url}")
-
-    monkeypatch.setattr("scripts.ops.dgii_rnc_import.subprocess.run", fake_run)
-    with pytest.raises(RncImportError) as caught:
-        _apply_load(url, _one_row(), LOAD)
-    assert url not in str(caught.value)
-    assert str(caught.value) == "password failed [redacted]"
-
-
-class _Completed:
-    def __init__(self, stdout: str = "", stderr: str = "", returncode: int = 0) -> None:
-        self.stdout = stdout
-        self.stderr = stderr
-        self.returncode = returncode
-
-
-def _one_row() -> ParseResult:
-    return ParseResult(
-        rows=(
-            RncRow(
-                "123456789",
-                "ACME",
-                trade_name=None,
-                status="ACTIVO",
-                file_date=date(2026, 10, 18),
-            ),
-        ),
-        file_date=date(2026, 10, 18),
-        entry_name="DGII_RNC.TXT",
-        anomaly_count=0,
-    )
-
-
-def test_swap_row_count_reads_one_integer_and_rejects_a_short_swap() -> None:
-    assert swap_row_count("795000\n") == 795000
-    with pytest.raises(RncImportError):
-        swap_row_count("SET\n795000\n")
+def test_short_swap_is_rejected() -> None:
     require_swap_count(700000, LOAD)
     with pytest.raises(RncImportError, match="swap returned 699999"):
         require_swap_count(699999, LOAD)
-
-
-def test_load_action_literals() -> None:
-    assert load_action(enabled="true", dry_run="false", secret_present="true") == "load"
-    assert (
-        load_action(enabled="true", dry_run="true", secret_present="true")
-        == "load skipped: dry run"
-    )
-    assert (
-        load_action(enabled="", dry_run="false", secret_present="true")
-        == "load skipped: DGII_RNC_LOAD_ENABLED is not true"
-    )
-    assert (
-        load_action(enabled="true", dry_run="false", secret_present="false")
-        == "load skipped: SUPABASE_STAGING_DB_URL is absent"
-    )
-    assert load_action(enabled="true", dry_run="", secret_present="true") == "load"
 
 
 def test_validate_rejects_a_kept_short_rnc() -> None:
@@ -785,32 +571,6 @@ def test_validate_rejects_a_kept_short_rnc() -> None:
     )
     with pytest.raises(RncImportError):
         validate(result, LoadConfig(min_rows=1, anomaly_limit=25))
-
-
-def test_gate_cli_reads_env_when_flags_are_omitted(monkeypatch, capsys) -> None:
-    monkeypatch.setenv("ENABLED", "true")
-    monkeypatch.setenv("DRY_RUN", "false")
-    monkeypatch.setenv("SECRET_PRESENT", "true")
-    assert main(["gate"]) == 0
-    assert capsys.readouterr().out == "load\n"
-
-
-def test_gate_cli_prints_the_decision(capsys) -> None:
-    assert (
-        main(
-            [
-                "gate",
-                "--enabled",
-                "true",
-                "--dry-run",
-                "false",
-                "--secret-present",
-                "true",
-            ]
-        )
-        == 0
-    )
-    assert capsys.readouterr().out == "load\n"
 
 
 def test_leading_zeros_keep_nine_and_eleven_apart() -> None:
@@ -878,45 +638,6 @@ def test_unretained_parse_reports_the_same_summary() -> None:
         assert Path(result.spill_path).read_text(encoding="utf-8") == expected_copy
     finally:
         os.unlink(result.spill_path)
-
-
-def test_copy_session_reaps_a_real_child(tmp_path: Path, monkeypatch) -> None:
-    payload = tmp_path / "copy.txt"
-    payload.write_bytes(b"123456789\tACME\t\\N\tACTIVO\t2026-10-18\n")
-    real_popen = subprocess.Popen
-
-    def popen(args, **kwargs):
-        assert kwargs["stdin"] is subprocess.PIPE
-        assert kwargs["stdout"] is subprocess.PIPE
-        assert kwargs["stderr"] is subprocess.PIPE
-        return real_popen(["sh", "-c", "cat >/dev/null"], **kwargs)
-
-    monkeypatch.setattr("scripts.ops.dgii_rnc_import.subprocess.Popen", popen)
-    assert (
-        _psql_copy(
-            "postgres://user:secret@db/postgres",
-            _copy_header(LOAD),
-            str(payload),
-        )
-        == ""
-    )
-
-
-def test_copy_stream_writes_header_rows_and_terminator(tmp_path: Path) -> None:
-    payload = tmp_path / "copy.txt"
-    body = b"123456789\tACME\t\\N\tACTIVO\t2026-10-18\n" * 30_000
-    payload.write_bytes(body)
-    sink = io.BytesIO()
-    _write_copy(sink, _copy_header(LOAD).encode("ascii"), payload)
-    assert sink.getvalue() == (
-        b"SET statement_timeout = '5min';\n"
-        b"SET client_encoding = 'UTF8';\n"
-        b"TRUNCATE public.dgii_rnc_load;\n"
-        b"COPY public.dgii_rnc_load (rnc, name, trade_name, status, file_date, "
-        b"activity, start_date, regime) FROM STDIN WITH (FORMAT text);\n"
-        + body
-        + b"\\.\n"
-    )
 
 
 @pytest.mark.parametrize("platform", ["darwin", "win32"])

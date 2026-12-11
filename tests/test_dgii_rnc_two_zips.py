@@ -112,21 +112,6 @@ def test_parse_cli_joins_the_names_from_the_second_zip(
     assert "trade_name_filled=1\n" in capsys.readouterr().out
 
 
-def test_load_cli_keeps_going_when_the_txt_zip_is_missing(
-    tmp_path, capsys, monkeypatch
-) -> None:
-    monkeypatch.setattr(
-        "scripts.ops.dgii_rnc_import.LOAD", replace(LOAD, min_rows=1)
-    )
-    monkeypatch.delenv("SUPABASE_STAGING_DB_URL", raising=False)
-    path = tmp_path / "rnc-csv.zip"
-    path.write_bytes(registry_zip(csv_file(csv_record(rnc9(), company()))))
-    assert main(["load", str(path), str(tmp_path / "rnc-txt.zip")]) == 0
-    output = capsys.readouterr().out
-    assert "rows=1\n" in output
-    assert output.endswith("load skipped: SUPABASE_STAGING_DB_URL is absent\n")
-
-
 DAILY_SCRIPT = Path(__file__).resolve().parents[1] / "scripts/ops/dgii_rnc_daily.sh"
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/dgii-rnc-import.yml"
 FAKE_CURL = """#!/bin/bash
@@ -180,8 +165,7 @@ def test_the_workflow_downloads_through_the_daily_script() -> None:
 def test_the_workflow_never_sees_a_database_credential_or_loads() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "secrets." not in text
-    assert "SUPABASE_STAGING_DB_URL" not in text
-    assert "DGII_RNC_LOAD_ENABLED" not in text
+    assert "DATABASE_URL" not in text
     assert "dgii_rnc_import.py load" not in text
     assert "dgii_rnc_import.py gate" not in text
     triggers = yaml.safe_load(text)["on"]
@@ -213,45 +197,14 @@ def test_both_downloads_keep_their_files(tmp_path: Path) -> None:
     assert (tmp_path / "rnc-txt.zip").exists()
 
 
-@pytest.mark.parametrize(
-    ("env", "decision"),
-    [
-        ({}, "load skipped: DGII_RNC_LOAD_ENABLED is not true"),
-        (
-            {"DGII_RNC_LOAD_ENABLED": "false", "SUPABASE_STAGING_DB_URL": "postgres://db"},
-            "load skipped: DGII_RNC_LOAD_ENABLED is not true",
-        ),
-        (
-            {"DGII_RNC_LOAD_ENABLED": "true"},
-            "load skipped: SUPABASE_STAGING_DB_URL is absent",
-        ),
-    ],
-)
-def test_the_daily_job_downloads_nothing_until_it_may_load(
-    tmp_path: Path, env: dict[str, str], decision: str
-) -> None:
-    completed = _run_daily(tmp_path, **env)
-    assert completed.returncode == 0
-    assert completed.stdout.strip() == decision
+def test_the_download_helper_can_no_longer_load(tmp_path: Path) -> None:
+    completed = _run_daily(tmp_path)
+    assert completed.returncode == 2
+    assert "only downloads" in completed.stderr
     assert not (tmp_path / "curl.log").exists()
 
 
-def test_the_daily_job_runs_the_load_and_leaves_no_file_behind(tmp_path: Path) -> None:
-    csv_zip = tmp_path / "source-csv.zip"
-    csv_zip.write_bytes(registry_zip(csv_file(csv_record(rnc9(), company()))))
-    txt = tmp_path / "source-txt.zip"
-    txt.write_bytes(txt_zip(txt_record(rnc9(), company())))
-    before = sorted(path.name for path in tmp_path.iterdir())
-    completed = _run_daily(
-        tmp_path,
-        DGII_RNC_LOAD_ENABLED="true",
-        SUPABASE_STAGING_DB_URL="postgres://db",
-        CSV_BODY=str(csv_zip),
-        TXT_BODY=str(txt),
-        TMPDIR=str(tmp_path),
-    )
-    assert completed.returncode == 1
-    assert "rows=1\n" in completed.stdout
-    assert completed.stderr == "rows 1 below minimum 700000\n"
-    after = {path.name for path in tmp_path.iterdir()} - {"bin", "curl.log"}
-    assert sorted(after) == [name for name in before if name != "bin"]
+def test_the_parser_cli_refuses_the_removed_load_command() -> None:
+    with pytest.raises(SystemExit) as exit_code:
+        main(["load", "fixture.csv.zip", "fixture.txt.zip"])
+    assert exit_code.value.code == 2
