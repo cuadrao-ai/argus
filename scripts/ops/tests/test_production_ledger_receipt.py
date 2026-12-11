@@ -30,6 +30,8 @@ def challenge(protocol):
         repository="cuadrao-ai/argus",
         pull_request=32,
         mode="promotion",
+        target="production",
+        service_name="cuadrao-api",
         candidate_sha="a" * 40,
         workflow_sha="b" * 40,
         build_sha="c" * 40,
@@ -75,7 +77,7 @@ def test_missing_or_unbound_ledger_evidence_does_not_verify(defect):
     if defect == "staging":
         service = "cuadrao-api-staging"
     if defect == "stale":
-        now += 601
+        now = expected.issued_at + protocol.CHALLENGE_TTL + 1
     if defect == "duplicate":
         rows *= 2
     with pytest.raises(gate.MigrationGateError):
@@ -177,18 +179,37 @@ def test_workflow_no_longer_receives_the_database_credentials():
 
 
 @pytest.mark.parametrize(
-    "defect", [None, "build", "project", "ca", "pooler", "privileged"]
+    "target,defect",
+    [
+        ("production", None),
+        ("production", "build"),
+        ("production", "project"),
+        ("production", "ca"),
+        ("production", "pooler"),
+        ("production", "privileged"),
+        ("production", "service"),
+        ("staging", None),
+        ("staging", "service"),
+    ],
 )
 def test_render_command_reads_once_or_refuses_before_connecting(
-    defect, monkeypatch, capsys
+    target, defect, monkeypatch, capsys
 ):
     protocol = import_module("scripts.ops.production_ledger_receipt")
     expected = challenge(protocol)
+    if target == "staging":
+        expected = expected.model_copy(
+            update={
+                "target": target,
+                "service_name": "cuadrao-api-staging",
+                "project_ref": "s" * 20,
+            }
+        )
     private, public = keys()
     config = {
         "RENDER": "true",
         "RENDER_GIT_COMMIT": expected.build_sha,
-        "RENDER_SERVICE_NAME": "cuadrao-api",
+        "RENDER_SERVICE_NAME": expected.service_name,
         "RENDER_GIT_REPO_SLUG": expected.repository,
         "SUPABASE_URL": f"https://{expected.project_ref}.supabase.co",
         "DATABASE_URL": "must-not-be-read",
@@ -199,6 +220,10 @@ def test_render_command_reads_once_or_refuses_before_connecting(
         "CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM": "fixture certificate",
         "CUADRAO_MIGRATION_LEDGER_SIGNING_KEY": private,
     }
+    if defect == "service":
+        config["RENDER_SERVICE_NAME"] = (
+            "cuadrao-api-staging" if target == "production" else "cuadrao-api"
+        )
     if defect == "build":
         config["RENDER_GIT_COMMIT"] = "f" * 40
     if defect == "project":
@@ -300,5 +325,61 @@ def test_configured_postgres_role_has_no_write_or_application_table_access():
                         gate._assert_ledger_reader_privileges(cursor)
         finally:
             admin.execute("drop table public.fixture_ledger_private")
+            admin.execute("drop schema supabase_migrations cascade")
+            admin.execute(sql.SQL("drop role {}").format(role))
+
+
+@pytest.mark.parametrize("grant_to", ["public", "reader"])
+def test_database_refuses_reader_with_security_definer_execute(grant_to):
+    import os
+
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    dsn = os.getenv("ARGUS_DISPOSABLE_DATABASE_URL")
+    if not dsn:
+        pytest.skip("disposable PostgreSQL is not configured")
+    assert conninfo_to_dict(dsn)["host"] in ("127.0.0.1", "localhost")
+    role_name = "fixture_definer_check_reader"
+    role = sql.Identifier(role_name)
+    table = "supabase_migrations.schema_migrations"
+    with psycopg.connect(dsn, autocommit=True) as admin:
+        admin.execute("create schema supabase_migrations")
+        admin.execute(
+            f"create table {table} (version text, name text, statements text[])"
+        )
+        admin.execute(sql.SQL("create role {} login noinherit").format(role))
+        admin.execute("create schema fixture_ledger_access")
+        try:
+            admin.execute(
+                sql.SQL(
+                    "grant usage on schema supabase_migrations, "
+                    "fixture_ledger_access to {}"
+                ).format(role)
+            )
+            admin.execute(sql.SQL("grant select on " + table + " to {}").format(role))
+            admin.execute(
+                "create function fixture_ledger_access.marker() returns integer "
+                "language sql security definer as $$select 1$$"
+            )
+            admin.execute(
+                "revoke execute on function fixture_ledger_access.marker() from public"
+            )
+            with psycopg.connect(make_conninfo(dsn, user=role_name)) as reader:
+                with reader.cursor() as cursor:
+                    gate._assert_ledger_reader_privileges(cursor)
+                    grantee = sql.SQL("public") if grant_to == "public" else role
+                    admin.execute(
+                        sql.SQL(
+                            "grant execute on function fixture_ledger_access.marker() to {}"
+                        ).format(grantee)
+                    )
+                    with pytest.raises(
+                        gate.MigrationGateError, match="not proven least-privilege"
+                    ):
+                        gate._assert_ledger_reader_privileges(cursor)
+        finally:
+            admin.execute("drop schema fixture_ledger_access cascade")
             admin.execute("drop schema supabase_migrations cascade")
             admin.execute(sql.SQL("drop role {}").format(role))

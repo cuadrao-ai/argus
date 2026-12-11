@@ -323,9 +323,11 @@ def _read_production_ledger(argv: Sequence[str]) -> int:
     challenge = ledger.Challenge.decode(args.challenge)
     challenge.require_fresh(int(time()))
     build = RenderBuild()
+    manifest = Path(__file__).resolve().with_name("staging_env_manifest.json")
+    service = gate.ledger_service_names(manifest.read_bytes())[challenge.target]
     if (
-        build.RENDER_SERVICE_NAME
-        not in (ledger.PRODUCTION_SERVICE, ledger.STAGING_SERVICE)
+        build.RENDER_SERVICE_NAME != service
+        or challenge.service_name != service
         or build.RENDER_GIT_REPO_SLUG != challenge.repository
         or build.RENDER_GIT_COMMIT != challenge.build_sha
     ):

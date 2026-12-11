@@ -15,14 +15,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from scripts.ops.production_migration_gate import LedgerMigration, MigrationGateError
+from scripts.ops.production_migration_gate import (
+    GateTarget,
+    LedgerMigration,
+    MigrationGateError,
+)
 
 MAX_RECEIPT = 60_000
-CHALLENGE_TTL = 600
+CHALLENGE_TTL = 900
 CLOCK_SKEW = 30
 _SCHEMA = "cuadrao.migration-ledger.v1"
-PRODUCTION_SERVICE = "cuadrao-api"
-STAGING_SERVICE = "cuadrao-api-staging"
 _SHA = r"^[0-9a-f]{40}$"
 
 
@@ -34,6 +36,8 @@ class Challenge(BaseModel):
     repository: str = Field(pattern=r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", max_length=200)
     pull_request: int = Field(gt=0, le=2**53 - 1)
     mode: Literal["promotion", "landed"]
+    target: GateTarget
+    service_name: str = Field(pattern=r"^[a-z0-9-]+$", max_length=100)
     candidate_sha: str = Field(pattern=_SHA)
     workflow_sha: str = Field(pattern=_SHA)
     build_sha: str = Field(pattern=_SHA)
@@ -65,7 +69,6 @@ class Receipt(BaseModel):
 
     schema_id: Literal["cuadrao.migration-ledger.v1"]
     challenge: Challenge
-    service: Literal["cuadrao-api", "cuadrao-api-staging"]
     read_at: int = Field(gt=0)
     rows: list[LedgerMigration] = Field(max_length=400)
 
@@ -117,6 +120,8 @@ def sign_receipt(
     *,
     read_at: int,
 ) -> str:
+    if service != challenge.service_name:
+        raise MigrationGateError("ledger receipt cannot be signed by a different service")
     challenge.require_fresh(read_at)
     _require_unique_versions(rows)
     key = signing_key(private_key) if isinstance(private_key, str) else private_key
@@ -124,7 +129,6 @@ def sign_receipt(
         {
             "schema_id": _SCHEMA,
             "challenge": challenge,
-            "service": service,
             "read_at": read_at,
             "rows": sorted(rows, key=lambda row: row.version),
         }
@@ -151,7 +155,7 @@ def verify_receipt(
         receipt = Receipt.model_validate(_parse_json(payload))
     except (InvalidSignature, ValueError, ValidationError):
         raise MigrationGateError("ledger receipt could not be authenticated") from None
-    if receipt.challenge != challenge or receipt.service != PRODUCTION_SERVICE:
+    if receipt.challenge != challenge:
         raise MigrationGateError("ledger receipt does not match the trusted challenge")
     challenge.require_fresh(receipt.read_at)
     if receipt.read_at > now + CLOCK_SKEW:

@@ -1203,12 +1203,14 @@ The required `production-migration-gate` status and approval stay in GitHub.
 Only the ledger read runs on Render. There is no laptop database fallback,
 write mode, SQL argument, or user-supplied command.
 
-1. On `cuadrao-api`, set `CUADRAO_PRODUCTION_LEDGER_READ_URL` and
+1. On each API service, set `CUADRAO_PRODUCTION_LEDGER_READ_URL` and
    `CUADRAO_MIGRATION_LEDGER_SIGNING_KEY`. Reuse `SUPABASE_URL` and
    `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`. Do not change `DATABASE_URL`.
    Use a session-pooler login `<reader-role>.<project-ref>` for `postgres`.
    Independently prove the role has schema USAGE and ledger SELECT, no
    other application-table access, ownership, memberships, or write grants.
+   It must have no EXECUTE grant on owner-privileged functions outside
+   `pg_catalog` and `information_schema`, including grants through PUBLIC.
    The job verifies the project, session role and TLS `verify-full` and
    uses a read-only transaction. Use separate credentials and keys on staging.
 2. In the protected `production-migration-ledger` GitHub environment, add
@@ -1216,28 +1218,40 @@ write mode, SQL argument, or user-supplied command.
    `CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA`. The latter is the full
    reviewed, deployed API build SHA on `main`. The Render signing key and
    GitHub verification key are base64 of their respective 32 raw Ed25519
-   key bytes. Never put the private key on GitHub.
+   key bytes. Never put the private key on GitHub. In the same protected
+   environment, set `CUADRAO_MIGRATION_LEDGER_STAGING_PROJECT_REF`,
+   `CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY`, and
+   `CUADRAO_MIGRATION_LEDGER_STAGING_RENDER_BUILD_SHA` for the staging
+   rehearsal. Use a separate staging key pair, and pin the full reviewed SHA
+   actually deployed to staging. The expected production project comes from
+   the trusted Render blueprint. Both service names come from the environment
+   manifest. The job checks its own service and `SUPABASE_URL` against the
+   challenge before connecting.
 3. Dispatch **Production migration gate** on `main` with the PR number,
-   `gate_action=prepare`, and `gate_mode=promotion` (or `landed` for readback).
-   The summary shows the fixed command. Start it on the approved service:
+   `gate_target=production`, `gate_action=prepare`, and `gate_mode=promotion`
+   (or `landed` for readback). Rehearse first with `gate_target=staging`.
+   The summary shows the service name and fixed command. Start it there:
 
    ```sh
-   render jobs create <production-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
+   render jobs create <target-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <reviewed-build-sha> read-production-migration-ledger --challenge <challenge-from-run-summary>'
    ```
 
 4. Check the Render job exited successfully. Copy all lines following
    `Signed ledger receipt` into a temporary text file, without log prefixes.
-   Dispatch the same workflow with the same PR and mode, `gate_action=verify`,
-   the prepare run ID, and the receipt. For a promotion:
+   Dispatch the same workflow with the same target, PR and mode,
+   `gate_action=verify`, the prepare run ID, and the receipt. For a promotion:
 
    ```sh
    gh workflow run production-migration-gate.yml --ref main \
-     -f pull_request=<pr-number> -f gate_action=verify -f gate_mode=promotion \
+     -f pull_request=<pr-number> -f gate_target=production \
+     -f gate_action=verify -f gate_mode=promotion \
      -f prepare_run_id=<prepare-run-id> -F receipt=@<receipt-file>
    ```
 
-   Require the protected workflow run and its report to show `status=pass` for
-   the exact head. The receipt expires ten minutes from prepare. Start over
+   For production, require the protected workflow run and report to show
+   `status=pass` for the exact head. Verify reuses the successful prepare on the
+   same workflow SHA rather than running the tests again. The receipt expires
+   fifteen minutes from prepare. Start over
    after a push, a migration apply, or a changed build pin. GitHub statuses
    do not expire, so rerun if the proof is no longer current at merge. Use
    `landed` for the final comparison without overwriting the original required
@@ -1250,27 +1264,13 @@ write mode, SQL argument, or user-supplied command.
    closed until its reviewed reader is deployed. Leave `ARGUS_APPLY_DATABASE_URL`
    for the independent apply fallback.
 
-**Staging check-only rehearsal.** On a reviewed checkout generate a staging-only
-challenge with the staging API build SHA and project ref:
-
-```sh
-poetry run python - '<staging-build-sha>' '<staging-project-ref>' <<'PY'
-from secrets import token_hex
-from sys import argv
-from time import time
-from scripts.ops.production_ledger_receipt import Challenge
-
-build, project = argv[1:]
-print(Challenge(repository='cuadrao-ai/argus', pull_request=1, mode='promotion',
-                candidate_sha=build, workflow_sha=build, build_sha=build,
-                project_ref=project, nonce=token_hex(32), issued_at=int(time())).encode())
-PY
-render jobs create <staging-api-service-id> --start-command 'poetry run python -m scripts.ops.render_operator_job --build-sha <staging-build-sha> read-production-migration-ledger --challenge <staging-challenge>'
-```
-
-Require successful exit and the complete signed receipt. Test copying the
-full receipt from job logs and check that it fits the workflow input before
-cutover. Staging evidence is never accepted by the production gate.
+**Staging check-only rehearsal.** Use `gate_target=staging` for both dispatches.
+Check that the job exits successfully, that its complete receipt fits the
+workflow input, and that verify returns an artifact with `gate_target=staging`
+and `publication_status=report_only`. Review any migration differences in the
+report. The rehearsal never publishes a commit status and does not count as
+production evidence. Record the elapsed times from prepare, including job
+startup, receipt handoff and verification, before cutover.
 
 ### Applying an approved migration list
 

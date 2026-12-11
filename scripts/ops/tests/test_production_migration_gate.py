@@ -903,7 +903,23 @@ def test_gate_uses_the_cuadrao_api_ref_when_an_earlier_service_declares_another(
 
     contract = load_gate_contract(repo, candidate_sha)
 
-    assert contract.production_supabase_project_ref == production_ref
+    assert contract.project_ref == production_ref
+
+
+@pytest.mark.parametrize("stage_ref", ["b" * 20, "a" * 20, ""])
+def test_gate_uses_pinned_staging_project_and_manifest_service(tmp_path, stage_ref):
+    repo, trusted_sha = _candidate_repo(tmp_path, project_ref="a" * 20)
+    if stage_ref == "b" * 20:
+        target = load_gate_contract(
+            repo, trusted_sha, target="staging", staging_project_ref=stage_ref
+        )
+        assert target.project_ref == stage_ref
+        assert target.service_name == "fixture-stage-api"
+    else:
+        with pytest.raises(MigrationGateError, match="staging project"):
+            load_gate_contract(
+                repo, trusted_sha, target="staging", staging_project_ref=stage_ref
+            )
 
 
 def test_gate_refuses_a_render_yaml_with_no_cuadrao_api_block(
@@ -944,7 +960,7 @@ def test_candidate_and_contract_are_read_from_exact_git_commit(
     assert [migration.source for migration in migrations] == [
         "create table public.release_marker (id uuid primary key);\n"
     ]
-    assert contract.production_supabase_project_ref == "a" * 20
+    assert contract.project_ref == "a" * 20
     with pytest.raises(MigrationGateError, match="40-character"):
         read_candidate_migrations(repo, candidate_sha[:8])
 
@@ -1359,6 +1375,13 @@ def _candidate_repo(
         ),
         encoding="utf-8",
     )
+    manifest_path = repo / "scripts" / "ops" / "staging_env_manifest.json"
+    manifest_path.parent.mkdir(parents=True)
+    manifest_path.write_text(
+        '{"services":{"api":{"service_name":"fixture-stage-api",'
+        '"production":{"service_name":"cuadrao-api"}}}}',
+        encoding="utf-8",
+    )
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(
         ["git", "config", "user.email", "migration-gate@example.test"],
@@ -1490,9 +1513,7 @@ def test_trusted_checkout_reads_only_candidate_migration_objects(
     contract = load_gate_contract(repo, trusted_sha)
     report = build_migration_report(
         candidate_sha=candidate_sha,
-        target=ProductionDatabaseTarget(
-            contract.production_supabase_project_ref, "not_exported"
-        ),
+        target=ProductionDatabaseTarget(contract.project_ref, "not_exported"),
         candidate_migrations=read_candidate_migrations(repo, candidate_sha),
         applied_migrations=[
             AppliedMigration(baseline.version, baseline.name, baseline.statements)

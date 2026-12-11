@@ -36,6 +36,8 @@ _MIGRATION_PATH = re.compile(
 _EXACT_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 _PROJECT_REF = re.compile(r"^[a-z0-9]{20}$")
 _RENDER_PATH = "render.yaml"
+_ENV_MANIFEST_PATH = "scripts/ops/staging_env_manifest.json"
+GateTarget = Literal["production", "staging"]
 _MIGRATION_APPLY = "never"
 # Production history was hand-reconciled through this pre-gate migration.
 _LEDGER_RECONCILIATION_THROUGH = "20260811210000"
@@ -117,9 +119,10 @@ class ProductionDatabaseTarget:
 
 @dataclass(frozen=True)
 class MigrationGateContract:
-    """Production identity derived from the candidate release contract."""
+    """Expected identity from the protected release configuration."""
 
-    production_supabase_project_ref: str
+    project_ref: str
+    service_name: str
 
 
 @dataclass(frozen=True)
@@ -228,36 +231,72 @@ class CandidateMigration:
 MigrationT = TypeVar("MigrationT", CandidateMigration, AppliedMigration, LedgerMigration)
 
 
+def ledger_service_names(manifest: bytes) -> dict[GateTarget, str]:
+    """Read the two API service names from the staging environment manifest."""
+
+    try:
+        api = json.loads(manifest)["services"]["api"]
+        services: dict[GateTarget, str] = {
+            "staging": api["service_name"],
+            "production": api["production"]["service_name"],
+        }
+    except (TypeError, KeyError, ValueError) as exc:
+        raise MigrationGateError(
+            "API services are missing from the environment manifest"
+        ) from exc
+    if services["staging"] == services["production"] or any(
+        not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]+", name)
+        for name in services.values()
+    ):
+        raise MigrationGateError("API service identities are not distinct and valid")
+    return services
+
+
 def load_gate_contract(
     repo_root: Path,
-    candidate_sha: str,
+    trusted_sha: str,
+    *,
+    target: GateTarget = "production",
+    staging_project_ref: str = "",
 ) -> MigrationGateContract:
-    """Read the target contract from the exact candidate commit."""
+    """Read canonical service names and the production project from trusted Git."""
 
-    _verify_candidate_sha(repo_root, candidate_sha)
-    raw = _read_git_file(repo_root, candidate_sha, _RENDER_PATH)
+    _verify_candidate_sha(repo_root, trusted_sha)
+    services = ledger_service_names(
+        _read_git_file(repo_root, trusted_sha, _ENV_MANIFEST_PATH)
+    )
+    raw = _read_git_file(repo_root, trusted_sha, _RENDER_PATH)
     try:
         render_source = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise MigrationGateError(f"candidate {_RENDER_PATH} must be valid UTF-8") from exc
+        raise MigrationGateError(f"trusted {_RENDER_PATH} must be valid UTF-8") from exc
+    production_service = re.escape(services["production"])
     api_block = re.search(
-        r"(?ms)^  - type:[^\n]*\n(?:(?!^  - type:).)*?^    name: cuadrao-api\s*$(?:(?!^  - type:).)*",
+        r"(?ms)^  - type:[^\n]*\n(?:(?!^  - type:).)*?"
+        rf"^    name: {production_service}\s*$(?:(?!^  - type:).)*",
         render_source,
     )
     if api_block is None:
-        raise MigrationGateError("candidate render.yaml does not declare cuadrao-api")
+        raise MigrationGateError(
+            f"trusted render.yaml does not declare {services['production']}"
+        )
     supabase_url = re.search(
         r"(?m)^      - key: SUPABASE_URL\s*$\n" r"^        value:\s*([^\s#]+)\s*$",
         api_block.group(0),
     )
     if supabase_url is None:
+        raise MigrationGateError("production API does not declare a literal SUPABASE_URL")
+    production_ref = _project_ref_from_supabase_url(supabase_url.group(1).strip("'\""))
+    if target == "production":
+        return MigrationGateContract(production_ref, services[target])
+    if (
+        not _PROJECT_REF.fullmatch(staging_project_ref)
+        or staging_project_ref == production_ref
+    ):
         raise MigrationGateError(
-            "candidate cuadrao-api does not declare a literal SUPABASE_URL"
+            "staging project is missing, invalid or is the production project"
         )
-    project_ref = _project_ref_from_supabase_url(
-        supabase_url.group(1).strip("'\""),
-    )
-    return MigrationGateContract(production_supabase_project_ref=project_ref)
+    return MigrationGateContract(staging_project_ref, services[target])
 
 
 def read_candidate_migrations(
@@ -471,6 +510,13 @@ def _assert_ledger_reader_privileges(cursor: DatabaseCursor) -> None:
                                    c.oid, 'SELECT,USAGE,UPDATE'
                                )
                                else false end))
+                   )
+                   or exists (
+                       select 1 from pg_catalog.pg_proc p
+                       join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+                       where p.prosecdef
+                         and n.nspname not in ('pg_catalog', 'information_schema')
+                         and has_function_privilege(p.oid, 'EXECUTE')
                    )
           from pg_catalog.pg_roles r where r.rolname = current_user
         """.strip()

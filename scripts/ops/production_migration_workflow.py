@@ -52,10 +52,34 @@ class WorkflowSettings(BaseSettings):
     PATH: str
     GATE_ACTION: Literal["prepare", "verify"]
     GATE_MODE: Literal["promotion", "landed"]
+    GATE_TARGET: gate.GateTarget
     PREPARE_RUN_ID: str = ""
     LEDGER_RECEIPT: str = ""
     CUADRAO_MIGRATION_LEDGER_VERIFY_KEY: str = ""
     CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA: str = ""
+    CUADRAO_MIGRATION_LEDGER_STAGING_PROJECT_REF: str = ""
+    CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY: str = ""
+    CUADRAO_MIGRATION_LEDGER_STAGING_RENDER_BUILD_SHA: str = ""
+
+    @property
+    def production(self) -> bool:
+        return self.GATE_TARGET == "production"
+
+    def ledger_build(self) -> str:
+        if self.production:
+            return self.CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA
+        return self.CUADRAO_MIGRATION_LEDGER_STAGING_RENDER_BUILD_SHA
+
+    def ledger_key(self) -> str:
+        production = self.CUADRAO_MIGRATION_LEDGER_VERIFY_KEY
+        staging = self.CUADRAO_MIGRATION_LEDGER_STAGING_VERIFY_KEY
+        if production and production == staging:
+            raise ValueError("staging and production verification keys must differ")
+        key = production if self.production else staging
+        decoded = base64.b64decode(key, validate=True)
+        if len(decoded) != 32 or base64.b64encode(decoded).decode("ascii") != key:
+            raise ValueError("target verification key is missing or invalid")
+        return key
 
 
 def _headers(settings: WorkflowSettings) -> dict[str, str]:
@@ -121,6 +145,8 @@ def _run_url(settings: WorkflowSettings, run_id: int) -> str:
 
 
 def _publish(settings: WorkflowSettings, sha: str, state: str) -> None:
+    if not settings.production:
+        raise ValueError("staging rehearsal cannot publish a promotion status")
     request_json(
         settings,
         f"statuses/{sha}",
@@ -256,6 +282,7 @@ def _write_report(
         **report,
         "candidate_sha": sha,
         "trusted_sha": settings.GITHUB_SHA,
+        "gate_target": settings.GATE_TARGET,
         "publication_status": state,
         "checked_at": datetime.fromtimestamp(time.time(), timezone.utc)
         .isoformat()
@@ -287,34 +314,37 @@ def run_promotion(settings: WorkflowSettings, *, repo_root: Path | None = None) 
         _number(settings.GITHUB_RUN_ATTEMPT)
         gate._verify_checkout_head(root, settings.GITHUB_SHA)
         sha = _candidate(settings, number)
-        build = settings.CUADRAO_MIGRATION_LEDGER_RENDER_BUILD_SHA
+        build = settings.ledger_build()
         if settings.GATE_ACTION == "prepare":
             (settings.RUNNER_TEMP / _CHALLENGE_FILE).unlink(missing_ok=True)
-            _publish(settings, sha, "pending")
-            owned_pending = True
+            if settings.production:
+                _publish(settings, sha, "pending")
+                owned_pending = True
         else:
             prepare_id = _number(settings.PREPARE_RUN_ID)
-            _require_pending(settings, sha, prepare_id)
-            owned_pending = True
+            if settings.production:
+                _require_pending(settings, sha, prepare_id)
+                owned_pending = True
 
+        if not _EXACT_SHA.fullmatch(build):
+            raise ValueError("target ledger build pin is missing or invalid")
         if (
-            not _EXACT_SHA.fullmatch(build)
-            or _run(
+            settings.production
+            and _run(
                 ["git", "merge-base", "--is-ancestor", build, settings.GITHUB_SHA],
                 root,
                 {"PATH": settings.PATH},
             ).returncode
             != 0
         ):
-            raise ValueError("ledger build is not on protected main")
-        project_ref = gate.load_gate_contract(
-            root, settings.GITHUB_SHA
-        ).production_supabase_project_ref
-        if settings.GATE_MODE == "promotion":
-            _fetch_candidate(settings, root, number, sha)
-        migrations = gate.read_candidate_migrations(root, sha)
-        if _candidate(settings, number) != sha:
-            raise ValueError("candidate changed")
+            raise ValueError("production ledger build is not on protected main")
+        target = gate.load_gate_contract(
+            root,
+            settings.GITHUB_SHA,
+            target=settings.GATE_TARGET,
+            staging_project_ref=settings.CUADRAO_MIGRATION_LEDGER_STAGING_PROJECT_REF,
+        )
+        key = settings.ledger_key()
         identities = {
             "repository": settings.GITHUB_REPOSITORY,
             "pull_request": number,
@@ -322,8 +352,28 @@ def run_promotion(settings: WorkflowSettings, *, repo_root: Path | None = None) 
             "candidate_sha": sha,
             "workflow_sha": settings.GITHUB_SHA,
             "build_sha": build,
-            "project_ref": project_ref,
+            "project_ref": target.project_ref,
+            "service_name": target.service_name,
+            "target": settings.GATE_TARGET,
         }
+        if settings.GATE_ACTION == "verify":
+            challenge = _trusted_challenge(settings, prepare_id)
+            if any(
+                getattr(challenge, field) != expected
+                for field, expected in identities.items()
+            ):
+                raise ValueError(
+                    "challenge is for a different target, candidate or build"
+                )
+            rows = ledger.verify_receipt(
+                settings.LEDGER_RECEIPT, challenge, key, now=int(time.time())
+            )
+
+        if settings.GATE_MODE == "promotion":
+            _fetch_candidate(settings, root, number, sha)
+        migrations = gate.read_candidate_migrations(root, sha)
+        if _candidate(settings, number) != sha:
+            raise ValueError("candidate changed")
         if settings.GATE_ACTION == "prepare":
             nonce = secrets.token_hex(32)
             challenge = ledger.Challenge.model_validate(
@@ -335,48 +385,53 @@ def run_promotion(settings: WorkflowSettings, *, repo_root: Path | None = None) 
             )
             with settings.GITHUB_STEP_SUMMARY.open("a", encoding="utf-8") as summary:
                 summary.write(
-                    f"Start this one-off on {ledger.PRODUCTION_SERVICE}. "
+                    f"Start this one-off on {target.service_name}. "
                     f"Then verify using prepare run {run_id} and its signed receipt.\n\n"
                     "    poetry run python -m scripts.ops.render_operator_job "
                     f"--build-sha {build} read-production-migration-ledger --challenge {token}\n"
                 )
             return 0
 
-        challenge = _trusted_challenge(settings, prepare_id)
-        if any(
-            getattr(challenge, field) != expected
-            for field, expected in identities.items()
-        ):
-            raise ValueError("challenge is for a different candidate or build")
-        rows = ledger.verify_receipt(
-            settings.LEDGER_RECEIPT,
-            challenge,
-            settings.CUADRAO_MIGRATION_LEDGER_VERIFY_KEY,
-            now=int(time.time()),
-        )
         report = gate.build_migration_report(
             candidate_sha=sha,
-            target=gate.ProductionDatabaseTarget(project_ref, "not_exported"),
+            target=gate.ProductionDatabaseTarget(target.project_ref, "not_exported"),
             candidate_migrations=migrations,
             applied_migrations=rows,
-            reconciled_candidate_catalog_sha256=gate._RECONCILED_CANDIDATE_CATALOG_SHA256,
-            reconciled_production_ledger_sha256s=gate._RECONCILED_PRODUCTION_LEDGER_SHA256S,
+            reconciled_candidate_catalog_sha256=(
+                gate._RECONCILED_CANDIDATE_CATALOG_SHA256 if settings.production else None
+            ),
+            reconciled_production_ledger_sha256s=(
+                gate._RECONCILED_PRODUCTION_LEDGER_SHA256S
+                if settings.production
+                else None
+            ),
         )
         report["render_build_sha"] = build
         report["prepare_run_id"] = prepare_id
-        report["landing_verification"] = (
-            {"status": "verified", "remote_ref": "refs/heads/main", "resolved_sha": sha}
-            if settings.GATE_MODE == "landed"
-            else {"status": "not_requested_pre_landing"}
-        )
+        if not settings.production:
+            report["staging_target"] = report.pop("production_target")
+            report["landing_verification"] = {"status": "not_applicable_staging"}
+        elif settings.GATE_MODE == "landed":
+            report["landing_verification"] = {
+                "status": "verified",
+                "remote_ref": "refs/heads/main",
+                "resolved_sha": sha,
+            }
+        else:
+            report["landing_verification"] = {"status": "not_requested_pre_landing"}
         state = "success" if report["status"] == "pass" else "failure"
         if _candidate(settings, number) != sha:
             raise ValueError("candidate changed before publication")
-        _require_pending(settings, sha, prepare_id)
+        if settings.production:
+            _require_pending(settings, sha, prepare_id)
         challenge.require_fresh(int(time.time()))
-        _write_report(output, sha, settings, report, state)
-        _publish(settings, sha, state)
-        return int(state != "success")
+        _write_report(
+            output, sha, settings, report, state if settings.production else "report_only"
+        )
+        if settings.production:
+            _publish(settings, sha, state)
+            return int(state != "success")
+        return 0
     except Exception:
         if owned_pending and sha is not None:
             try:
