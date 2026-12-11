@@ -10,18 +10,28 @@ from argus.domain.household.invite_codes import InviteSettings
 from argus.domain.household.invites import PostgresInviteStore
 from psycopg_pool import ConnectionPool
 
-from tests.household.conftest import ALICE, BOB
+from tests.household.conftest import (  # noqa: F401 - shared pytest fixtures
+    ALICE,
+    BOB,
+    alice,
+    bob,
+    client,
+    gateway,
+    identities,
+    invite_code_secret,
+    surface_env,
+)
 from tests.test_beta_invites_postgres import DSN
 
 
-def test_invites_surface_is_off_by_default_before_auth(client, monkeypatch):
+def test_invites_surface_is_off_by_default_before_auth(client, monkeypatch):  # noqa: F811
     monkeypatch.delenv("CUADRAO_BETA_INVITES_ENABLED", raising=False)
     response = client.get("/api/v1/invites/access")
     assert response.status_code == 404
     assert response.json()["code"] == "invites_unavailable"
 
 
-def test_invites_surface_stays_off_in_memory_mode(monkeypatch, alice):
+def test_invites_surface_stays_off_in_memory_mode(monkeypatch, alice):  # noqa: F811
     monkeypatch.setenv("CUADRAO_BETA_INVITES_ENABLED", "true")
     response = alice.get("/invites/access")
     assert response.json()["code"] == "invites_unavailable"
@@ -29,7 +39,7 @@ def test_invites_surface_stays_off_in_memory_mode(monkeypatch, alice):
 
 
 @pytest.fixture
-def beta_http_store(client, identities, monkeypatch) -> Iterator[ConnectionPool]:
+def beta_http_store(client, identities, monkeypatch) -> Iterator[ConnectionPool]:  # noqa: F811
     if not DSN:
         pytest.skip("Disposable PostgreSQL required")
     monkeypatch.setenv("CUADRAO_BETA_INVITES_ENABLED", "true")
@@ -67,7 +77,7 @@ def beta_http_store(client, identities, monkeypatch) -> Iterator[ConnectionPool]
                 c.execute("delete from auth.users where id=any(%s::uuid[])", (ids,))
 
 
-def test_beta_invite_routes_over_postgres(client, alice, bob, beta_http_store):
+def test_beta_invite_routes_over_postgres(client, alice, bob, beta_http_store):  # noqa: F811
     assert bob.write("/invites", {}).status_code == 201
     missing_key = client.post(
         "/api/v1/invites", json={}, headers={"Authorization": f"Bearer {BOB}"}
@@ -124,7 +134,10 @@ def test_beta_invite_routes_over_postgres(client, alice, bob, beta_http_store):
 
 
 def test_beta_code_paths_refuse_when_secret_is_removed(
-    alice, bob, beta_http_store, monkeypatch
+    alice,  # noqa: F811
+    bob,  # noqa: F811
+    beta_http_store,
+    monkeypatch,
 ):
     created = alice.write("/invites", {})
     assert created.status_code == 201

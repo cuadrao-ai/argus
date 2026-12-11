@@ -14,6 +14,7 @@ from scripts.ops.staging_env import (
     Rule,
     compute_plan,
     load_manifest,
+    names_to_delete,
     rule_for,
 )
 
@@ -369,3 +370,14 @@ def test_staging_web_flags_match_the_20261029_decision(
         for entry in manifest["services"]["web"]["entries"]
         if entry["name"] == name
     )["value"] == expected
+
+
+def test_staging_cleanup_lists_retired_household_switch() -> None:
+    now, later = names_to_delete(
+        load_manifest(),
+        "staging",
+        "api",
+        {"CUADRAO_HOUSEHOLDS_ENABLED", "CUADRAO_BETA_INVITES_ENABLED"},
+    )
+    assert now == ["CUADRAO_HOUSEHOLDS_ENABLED"]
+    assert later == []

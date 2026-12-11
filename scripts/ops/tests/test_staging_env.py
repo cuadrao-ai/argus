@@ -138,17 +138,6 @@ def test_plan_api_adds_deletes_and_holds(manifest):
     }
 
 
-def test_staging_cleanup_lists_retired_household_switch(manifest):
-    now, later = se.names_to_delete(
-        manifest,
-        "staging",
-        "api",
-        {"CUADRAO_HOUSEHOLDS_ENABLED", "CUADRAO_BETA_INVITES_ENABLED"},
-    )
-    assert now == ["CUADRAO_HOUSEHOLDS_ENABLED"]
-    assert later == []
-
-
 def test_removal_blocked_when_twin_unset(manifest):
     manifest["services"]["web"]["remove"].append(
         {
