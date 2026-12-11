@@ -257,18 +257,3 @@ def test_durable_direct_business_expense_requires_approval():
     )
     with pytest.raises(ReconcileError, match="human_approval_required"):
         service.record_expense(None, {}, "creator-is-not-authority")
-
-
-@pytest.mark.parametrize("path", ["/preview", ""])
-def test_personal_money_http_cannot_submit_owner_funds(client, path):
-    from tests.financial_accounts.conftest import ALICE
-
-    response = client.post(
-        "/api/v1/financial-activities" + path,
-        headers={
-            "Authorization": f"Bearer {ALICE}",
-            "Idempotency-Key": "browser-owner-funds",
-        },
-        json=entered(BusinessSpace(str(uuid4()))).model_dump(mode="json"),
-    )
-    assert response.status_code == 404

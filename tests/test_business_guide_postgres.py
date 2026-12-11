@@ -17,7 +17,7 @@ from starlette.requests import Request
 
 from tests import test_business_scope_switch_routes_postgres as scope
 from tests import test_financial_accounts_postgres as shared
-from tests.test_financial_accounts_api_postgres import ORIGIN
+from tests.local_supabase_support import ORIGIN
 
 API = scope.API
 GRANT = scope.GRANT

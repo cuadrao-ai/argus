@@ -36,12 +36,11 @@ from fastapi.testclient import TestClient
 
 from tests.document_extractor_support import admit
 from tests.ingestion import test_document_jobs_recharge as support
-from tests.ingestion.conftest import ALICE, bearer
+from tests.ingestion.conftest import ALICE
 from tests.personal_documents_support import prepare_personal, save_personal
 
 rig = support.rig
 
-IMPORTS = "/api/v1/financial-imports"
 RECEIPT = Path(__file__).parents[1] / "document_extraction_fixtures/receipt-dop.png"
 
 
@@ -182,8 +181,8 @@ def document(owner: str, connection: str) -> DocumentDraft:
     return documents_service().get(user_id=owner, connection_id=connection, scope=PERSONAL)
 
 
-def imports(client) -> list[dict]:
-    return client.get(IMPORTS, headers=bearer(ALICE)).json()["items"]
+def imports(owner: str) -> list[dict]:
+    return documents_service().hub.sink.list(states=("open", "accepting"), user_id=owner, scope=PERSONAL)
 
 
 def job(connection: str):
@@ -271,7 +270,7 @@ def test_kill_before_the_provider_marker_recovers_with_one_provider_call(
     assert provider.calls == 1
     assert job(connection).attempt == 2
     assert job(connection).provider_call_started_at is not None
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
     before = document(owner, connection)
     [stale] = stale_attempts(reader)
@@ -298,7 +297,7 @@ def test_a_read_cut_off_after_the_provider_marker_is_read_once_more(
     assert document(owner, connection).error_code is None
     assert provider.calls == 2, "the rerun is one more paid call"
     assert (job(connection).attempt, job(connection).reruns) == (2, 1)
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
 
 def test_both_completions_of_one_receipt_save_once(jobs_client, reader, monkeypatch, owner):
@@ -312,7 +311,7 @@ def test_both_completions_of_one_receipt_save_once(jobs_client, reader, monkeypa
     wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 2
     assert (job(connection).attempt, job(connection).reruns) == (2, 1)
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
     before = document(owner, connection)
     wait_for(lambda: len(stale_attempts(reader)) == 1)
@@ -323,7 +322,7 @@ def test_both_completions_of_one_receipt_save_once(jobs_client, reader, monkeypa
     assert document(owner, connection) == before
     batch = documents_service().store.get(user_id=owner, connection_id=connection)
     assert [str(candidate.amount) for candidate in batch.candidates] == ["250.5"]
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
 
 def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(
@@ -353,7 +352,7 @@ def test_a_rerun_cut_off_after_its_marker_is_one_clear_failure(
     wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 3
     assert job(connection).attempt == 1, "an owner retry starts a new preparation"
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
 
 def test_cancelled_worker_before_the_marker_recovers_on_the_next_sweep(
@@ -370,7 +369,7 @@ def test_cancelled_worker_before_the_marker_recovers_on_the_next_sweep(
 
     wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 1
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
 
 def test_reported_provider_failure_is_not_retried_automatically(
@@ -400,7 +399,7 @@ def test_a_timed_out_read_is_read_once_more_and_shown_as_one(jobs_client, monkey
     assert document(owner, connection).error_code is None
     assert provider.calls == 2
     assert job(connection).retry is False
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
 
 def test_a_second_timeout_waits_in_the_queue_and_the_worker_reads_it_again(
@@ -419,7 +418,7 @@ def test_a_second_timeout_waits_in_the_queue_and_the_worker_reads_it_again(
     clock.offset += job(connection).not_before - clock()
     wait_for(lambda: document(owner, connection).status == "review_ready")
     assert provider.calls == 3
-    assert len(imports(jobs_client)) == 1
+    assert len(imports(owner)) == 1
 
 
 def test_attempts_dying_before_the_marker_stop_at_the_bound(
