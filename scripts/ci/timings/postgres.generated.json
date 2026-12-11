@@ -206,7 +206,6 @@
   "tests/test_document_worker_postgres.py": 5.466919,
   "tests/test_dropped_refusal_observations_postgres.py": 0.026392,
   "tests/test_email_daily_budget_postgres.py": 0.750493,
-  "tests/test_financial_accounts_api_postgres.py": 1.016498,
   "tests/test_financial_accounts_postgres.py": 0.42801,
   "tests/test_financial_assets_postgres.py": 0.130528,
   "tests/test_financial_loop_postgres.py": 0.368707,
