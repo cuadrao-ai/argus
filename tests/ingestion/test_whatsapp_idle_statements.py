@@ -127,10 +127,10 @@ def stub_api_dependencies(
     from argus.api import (
         apple_sign_in,
         bank_matching,
+        beta_invites,
         email_intake,
         financial_accounts,
         fiscal_operations,
-        households,
         ingestion,
         profile_images,
     )
@@ -141,7 +141,7 @@ def stub_api_dependencies(
         (email_intake, "email_intake"),
         (financial_accounts, "financial_accounts"),
         (fiscal_operations, "fiscal"),
-        (households, "households"),
+        (beta_invites, "invites"),
         (profile_images, "profile_images"),
     ):
         monkeypatch.setattr(module, f"start_{name}", Mock())

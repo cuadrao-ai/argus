@@ -201,7 +201,7 @@ Live requirement from the classifier:
 - `contract-replacing`: an expand/contract plan or a maintenance window.
 - `destructive`: a maintenance window, a backup and readback plan, and Lucas's approval for that file.
 
-`20261003150100_invite_code_digests_private` is destructive. Set `CUADRAO_INVITE_CODE_SECRET` on dashboard `cuadrao-api` before the API deploy that follows it, using `openssl rand -base64 48` as in the [household hosted gate](#household-and-beta-invite-hosted-gate). Keep `CUADRAO_HOUSEHOLDS_ENABLED`, `CUADRAO_BETA_INVITES_ENABLED`, and `CUADRAO_BETA_INVITE_GATE_ENABLED` false until that secret is installed and readiness has passed. Do not put the secret in the manifest.
+`20261003150100_invite_code_digests_private` is destructive. Set `CUADRAO_INVITE_CODE_SECRET` on dashboard `cuadrao-api` before the API deploy that follows it, using `openssl rand -base64 48` as in the [beta invite hosted gate](#beta-invite-hosted-gate). Keep `CUADRAO_BETA_INVITES_ENABLED` and `CUADRAO_BETA_INVITE_GATE_ENABLED` false until that secret is installed and readiness has passed. Do not put the secret in the manifest.
 
 These three files are on `main`. Apply one only when the landed gate lists it as missing, and apply it in version order with the 63:
 
@@ -352,7 +352,6 @@ separate readback. They are not app-managed hosted declarations.
 | `CUADRAO_BETA_INVITE_GATE_ENABLED` | `false` |
 | `CUADRAO_CROSS_CURRENCY_TRANSFERS_ENABLED` | `false` |
 | `ARGUS_FINANCIAL_ACCOUNTS_ENABLED` | `false` |
-| `CUADRAO_HOUSEHOLDS_ENABLED` | `false` |
 | `ARGUS_INGESTION_ENABLED` | `false` |
 | `PLAID_ENV` | `sandbox` |
 | `PLAID_CREDENTIALS_INJECTED` | `false` |
@@ -1588,7 +1587,7 @@ extraction, start-date preservation, and discovery routing in three unrelated
 places. No unit test sends a message through a model, so nothing but the paid
 eval could have caught it, and that ran after the merge.
 
-## Household and beta invite hosted gate
+## Beta invite hosted gate
 
 Before any hosted activation, generate a separate secret for that environment
 with `openssl rand -base64 48`, as defined in
@@ -1599,7 +1598,7 @@ evidence and logs. That migration discards old unkeyed codes; existing links
 remain valid. Follow the destructive-migration gate above, including the
 maintenance window, backup/readback plan, and explicit founder approval.
 
-Keep `CUADRAO_HOUSEHOLDS_ENABLED`, `CUADRAO_BETA_INVITES_ENABLED`, and
+Keep `CUADRAO_BETA_INVITES_ENABLED` and
 `CUADRAO_BETA_INVITE_GATE_ENABLED` false until the secret is installed and the
 approved migration deployment has passed readiness. Enable a flag only through
 an explicit, reviewed hosted change.

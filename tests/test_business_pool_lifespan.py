@@ -16,7 +16,7 @@ from fastapi import FastAPI
 async def test_lifespan_shares_pool_with_invites_apple_and_deletion(
     monkeypatch: pytest.MonkeyPatch, accounts_enabled: bool
 ) -> None:
-    from argus.api import account_deletion_runtime, apple_sign_in, households
+    from argus.api import account_deletion_runtime, apple_sign_in, beta_invites
 
     pools = []
 
@@ -31,7 +31,6 @@ async def test_lifespan_shares_pool_with_invites_apple_and_deletion(
     monkeypatch.setattr(api_state, "DATABASE_URL", "postgresql://localhost/pool-test")
     monkeypatch.setenv("CUADRAO_FINANCIAL_ACCOUNTS_ENABLED", str(accounts_enabled))
     monkeypatch.setenv("CUADRAO_BETA_INVITES_ENABLED", "true")
-    monkeypatch.setenv("CUADRAO_HOUSEHOLDS_ENABLED", "true")
     monkeypatch.setenv(
         "CUADRAO_INVITE_CODE_SECRET", "pool-tests-invite-secret-0123456789"
     )
@@ -53,12 +52,8 @@ async def test_lifespan_shares_pool_with_invites_apple_and_deletion(
     app = FastAPI()
     async with app_setup.lifespan(app):
         pool = app.state.financial_accounts_pool
-        assert households.invites_store()._pool is pool
+        assert beta_invites.invites_store()._pool is pool
         assert apple_sign_in.apple_credentials_service().repository._pool is pool
-        if accounts_enabled:
-            assert households.households_service()._repository._pool is pool
-        else:
-            assert households.households_service() is None
         assert account_deletion_runtime.deletion_pool(api_state.DATABASE_URL) is pool
         assert len(pools) == 1
         assert pool.max_size == budget_for(api_state.DATABASE_URL).business.max_size

@@ -3,28 +3,19 @@
 from contextlib import contextmanager
 from uuid import uuid4
 
+from argus.domain.household import planning_projection as projection
+from argus.domain.household.access import resolve
+from argus.domain.household.errors import HouseholdNotFound
 from argus.domain.idempotency import canonical_hash
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.planning import model, storage
 from argus.domain.recording import canonical_groups
 from argus.domain.recording.errors import IdempotencyConflict, StaleVersion
-from argus.domain.recording.loop_schemas import CATEGORY_IDS
 from argus.domain.recording.money_postgres import load_owner, owner_lock
-from argus.domain.recording.money_schemas import (
-    DESTINATION_ELIGIBILITY,
-    ELIGIBILITY,
-    SOURCE_IDS,
-)
-from argus.domain.recording.schemas import account_response
 
-from . import planning_definitions as definitions
-from . import planning_projection as projection
-from . import planning_store as store
-from .access import resolve
-from .errors import HouseholdNotFound
-from .financial import HouseholdFinancialService
+from . import legacy_definitions as definitions
+from . import legacy_plan_store as store
 from .planning_schemas import PlanSnapshot
-from .projection import account as scoped_account
 
 PURPOSES = dict(
     budget=["spending", "funding"],
@@ -37,8 +28,7 @@ PURPOSES = dict(
 class SharedPlanningService:
     def __init__(self, households):
         self.households = households
-        self.financial = HouseholdFinancialService(households)
-        self.repository = self.financial.repository
+        self.repository = households._repository._accounts._repository
         self.clock = households._repository._clock
 
     @contextmanager
@@ -88,59 +78,6 @@ class SharedPlanningService:
             canonical,
             self.clock().date(),
         )
-
-    def options(self, actor, hid):
-        with self.context(actor, hid) as ctx:
-            c, h, mid, people, access, canonical = ctx
-            accounts = [
-                s
-                for s in canonical.records
-                if s.account.id in access and access[s.account.id][1] == "edit"
-            ]
-            refs = []
-            for kind, (table, _, __) in store.TABLES.items():
-                for identifier, body in c.execute(
-                    f"select id,body from public.{table} where user_id=%s order by id",
-                    (actor,),
-                ).fetchall():
-                    if kind == "bill" and body["kind"] != "bill":
-                        continue
-                    refs.append(
-                        dict(
-                            ref=dict(kind=kind, id=str(identifier)),
-                            name=body.get("name", body.get("title")),
-                            version=body["version"],
-                            currency=body["currency"],
-                        )
-                    )
-            account_scope = resolve(c, actor, h, {"id": mid})
-            money = dict(
-                accounts=[
-                    account_response(s).model_dump(mode="json")
-                    if s.account.user_id == actor
-                    else scoped_account(account_scope, s)["account"]
-                    for s in accounts
-                ],
-                eligibility={kind: list(types) for kind, types in ELIGIBILITY.items()},
-                destination_eligibility={
-                    kind: list(types) for kind, types in DESTINATION_ELIGIBILITY.items()
-                },
-                categories=list(CATEGORY_IDS),
-                sources=list(SOURCE_IDS),
-            )
-            return dict(
-                membership_id=mid,
-                authorization_version=h["version"],
-                people=[
-                    projection.person(people, p) for p in people if people[p]["active"]
-                ],
-                money=money,
-                owned_account_ids=[
-                    s.account.id for s in accounts if s.account.user_id == actor
-                ],
-                existing_definitions=refs,
-                purposes=PURPOSES,
-            )
 
     def get(self, actor, hid, kind, identifier):
         with self.context(actor, hid) as ctx:
@@ -339,100 +276,6 @@ class SharedPlanningService:
             ),
         )
         return store.binding(c, actor, hid, mid, kind, identifier)
-
-    def edit(self, actor, hid, kind, identifier, body, key):
-        def action(ctx, b, current):
-            c, _, __, people, *_ = ctx
-            owner_accounts = load_owner(self.repository, c, b["owner_id"], scope=PERSONAL)
-            state = storage.load(c, b["owner_id"], self.repository)
-            state["links"].update(
-                {
-                    cid: link
-                    for cid, link in projection.links(c, b).items()
-                    if link["occurrence_id"]
-                }
-            )
-            state[store.table(kind)[1]][identifier] = current
-            if body.definition is not None:
-                definitions.edit(
-                    kind,
-                    current,
-                    body.definition,
-                    owner_accounts,
-                    state,
-                    self.clock().date(),
-                )
-            return None, False
-
-        restore = (
-            body.definition is not None
-            and body.definition.archived is False
-            and body.definition.model_fields_set == {"archived"}
-        )
-        return self.mutation(
-            actor, hid, kind, identifier, body, key, "edit", action, restore=restore
-        )
-
-    def replace_participants(self, actor, hid, kind, identifier, body, key):
-        def action(ctx, b, current):
-            c, _, __, people, *_ = ctx
-            store.replace_participants(
-                c, b, body.participants, people, self.clock(), current["version"] + 1
-            )
-            if body.publish_budget_scope is not None:
-                if kind != "budget":
-                    model.fail(
-                        "plan_scope_invalid",
-                        "Account spending consent belongs to budgets.",
-                    )
-                c.execute(
-                    "update public.household_plan_bindings set publish_budget_scope=%s where id=%s",
-                    (body.publish_budget_scope, b["id"]),
-                )
-                b["publish_budget_scope"] = body.publish_budget_scope
-            return None, True
-
-        return self.mutation(
-            actor, hid, kind, identifier, body, key, "participants", action, owner=True
-        )
-
-    def history(self, actor, hid, kind, identifier):
-        with self.context(actor, hid) as ctx:
-            c, _, mid, *_ = ctx
-            b = store.binding(c, actor, hid, mid, kind, identifier)
-            floor = b["first_shared_revision"] if b["is_owner"] else b["granted_revision"]
-            revisions = c.execute(
-                "select body from public.financial_plan_definition_revisions where kind=%s and definition_id=%s and owner_id=%s and revision>=%s and (%s::integer is null or revision<=%s) order by revision desc",
-                (
-                    kind,
-                    identifier,
-                    b["owner_id"],
-                    floor,
-                    b["retained_revision"],
-                    b["retained_revision"],
-                ),
-            ).fetchall()
-            return dict(items=[self.project(ctx, actor, b, row[0]) for row in revisions])
-
-    def link(self, *args):
-        from .planning_contributions import link
-
-        return link(self, *args)
-
-    def share(self, *args):
-        from .planning_sharing import share
-
-        return share(self, *args)
-
-    def release(self, *args):
-        from .planning_contributions import release
-
-        return release(self, *args)
-
-    def candidates(self, *args):
-        from .planning_contributions import candidates
-
-        return candidates(self, *args)
 
     def money(self, *args, **kwargs):
         from .planning_contributions import money

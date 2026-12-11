@@ -1289,7 +1289,7 @@ they do not modify its canonical services. Versions `20261002120000` through
 collision is resolved: #772 head `5608a83ef7a28c3359195e947acc12c428cbe4f0`
 uses all four reserved versions. Its owner renumbered ingestion on its own
 branch; this lane did not edit ingestion or its infrastructure. The consumer handoff lives in
-the existing [API contract](../API_CONTRACT.md#recording-consumer-handoff-for-ingestion-october-1).
+the existing [retired handoff in the historical API contract](https://github.com/cuadrao-ai/argus/blob/89100dd4eb64034047d34e8be4be4793458c989c/docs/API_CONTRACT.md#recording-consumer-handoff-for-ingestion-october-1).
 
 ### Published review and assembled acceptance, October 1
 
@@ -1468,8 +1468,8 @@ checkpoint. The founder restart above settles permissions and departure; depende
 now follows those rules.
 
 The proposed technical shape is preserved in the existing
-[API contract](../API_CONTRACT.md#shared-household-planning-contract-sketch) and
-[data model](../DATA_MODEL.md#shared-household-planning-storage-sketch). It is
+[historical API contract](https://github.com/cuadrao-ai/argus/blob/89100dd4eb64034047d34e8be4be4793458c989c/docs/API_CONTRACT.md#shared-household-planning-contract-sketch) and
+[retained data model](../DATA_MODEL.md#retained-shared-household-planning-storage). It is
 not implemented or enabled. The architecture check identified a required
 complete-transaction/current-revision resolver, actual leg owners, safe read
 projections, global claim uniqueness, one normalized savings allocation owner,

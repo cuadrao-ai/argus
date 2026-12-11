@@ -38,13 +38,6 @@ def running(handler_type):
         ("POST", "/api/v1/financial-accounts/example/asset-estimates", 503),
         ("GET", "/api/v1/financial-accounts/example", 200),
         ("POST", "/api/v1/financial-accounts-unrelated", 201),
-        ("GET", "/api/v1/households", 200),
-        ("POST", "/api/v1/households/example/activities/preview", 200),
-        ("POST", "/api/v1/household-invitations/preview", 200),
-        ("POST", "/api/v1/households", 409),
-        ("DELETE", "/api/v1/households/example", 200),
-        ("POST", "/api/v1/households-unrelated", 201),
-        ("POST", "/api/v1/household-invitations/accept-other", 200),
     ],
 )
 def test_fault_ignores_reads_previews_and_failed_writes(method, path, status):
@@ -58,14 +51,6 @@ def test_fault_ignores_reads_previews_and_failed_writes(method, path, status):
     "method,path",
     [
         ("POST", "/api/v1/financial-activities"),
-        ("POST", "/api/v1/households"),
-        ("POST", "/api/v1/households/example/invitations"),
-        ("POST", "/api/v1/household-invitations/accept"),
-        ("PUT", "/api/v1/households/example/accounts/account/grants"),
-        ("POST", "/api/v1/households/example/leave"),
-        ("POST", "/api/v1/households/example/activities"),
-        ("PATCH", "/api/v1/households/example/activities/activity"),
-        ("DELETE", "/api/v1/households/example/account-grants/grant"),
         ("POST", "/api/v1/financial-accounts"),
         ("PATCH", "/api/v1/financial-accounts/example"),
         ("POST", "/api/v1/financial-accounts/example/asset-estimates"),

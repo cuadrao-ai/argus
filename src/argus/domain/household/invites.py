@@ -18,7 +18,6 @@ from argus.domain.household.errors import (
     BetaQuotaExhausted,
     FounderRequired,
     GroupLinkFull,
-    HouseholdInvitationKind,
     InvitationConsumed,
     InvitationExpired,
     InvitationNotFound,
@@ -27,10 +26,14 @@ from argus.domain.household.errors import (
     VerifiedUserRequired,
 )
 from argus.domain.household.invite_codes import (
+    INVITE_TTL,
     CodeHasher,
     InviteSettings,
+    code_hasher,
     format_code,
+    hash_token,
     invite_link,
+    locate_secret,
     store_code,
     unique_code,
 )
@@ -50,12 +53,6 @@ from argus.domain.household.invite_schemas import (
     RedeemResult,
     SentInvite,
     SentInvitesResponse,
-)
-from argus.domain.household.repository import (
-    INVITE_TTL,
-    code_hasher,
-    hash_token,
-    locate_secret,
 )
 from argus.domain.recording.errors import IdempotencyConflict
 
@@ -240,7 +237,7 @@ class PostgresInviteStore:
             expires_at=expires_at,
             token=token,
             code=format_code(code),
-            link=invite_link(token, household=False, settings=self.settings),
+            link=invite_link(token, settings=self.settings),
             source_label=source_label,
             cap=max_uses if kind == "group_link" else None,
         )
@@ -250,13 +247,12 @@ class PostgresInviteStore:
         now = self._clock()
         with self._pool.connection() as c:
             rows = c.execute(
-                "select r.id,r.kind,coalesce(r.beta_invitation_id,r.household_invitation_id),"
-                " r.sent_at,r.accepted_at,coalesce(b.revoked_at,h.revoked_at),"
-                " coalesce(b.expires_at,h.expires_at)"
+                "select r.id,r.kind,r.beta_invitation_id,"
+                " r.sent_at,r.accepted_at,b.revoked_at,"
+                " b.expires_at"
                 " from public.invite_referrals r"
                 " left join public.beta_invitations b on b.id=r.beta_invitation_id"
-                " left join public.household_invitations h on h.id=r.household_invitation_id"
-                " where r.sender_user_id=%s and r.kind in ('beta','household')"
+                " where r.sender_user_id=%s and r.kind='beta'"
                 " order by r.sent_at desc limit 200",
                 (user_id,),
             ).fetchall()
@@ -305,28 +301,12 @@ class PostgresInviteStore:
                 f" from public.beta_invitations where {column}=%s",
                 (digest,),
             ).fetchone()
-            if row is not None:
-                return InvitePreview(
-                    kind=row[0],
-                    expires_at=row[1],
-                    available=row[2] is None and row[1] > now and row[3] < row[4],
-                )
-            row = c.execute(
-                f"select h.name,i.expires_at,i.revoked_at,i.accepted_at,h.status"  # noqa: S608
-                f" from public.household_invitations i"
-                f" join public.households h on h.id=i.household_id where i.{column}=%s",
-                (digest,),
-            ).fetchone()
         if row is None:
             raise InvitationNotFound()
         return InvitePreview(
-            kind="household",
-            household_name=row[0],
+            kind=row[0],
             expires_at=row[1],
-            available=row[2] is None
-            and row[3] is None
-            and row[4] == "active"
-            and row[1] > now,
+            available=row[2] is None and row[1] > now and row[3] < row[4],
         )
 
     def redeem(
@@ -342,11 +322,7 @@ class PostgresInviteStore:
                 (digest,),
             ).fetchone()
             if row is None:
-                household = c.execute(
-                    f"select 1 from public.household_invitations where {column}=%s",  # noqa: S608
-                    (digest,),
-                ).fetchone()
-                raise HouseholdInvitationKind() if household else InvitationNotFound()
+                raise InvitationNotFound()
             iid, kind = str(row[0]), row[1]
             if kind == "beta":
                 return self._redeem_single(c, user_id, iid)

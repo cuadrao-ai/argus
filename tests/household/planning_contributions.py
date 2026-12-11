@@ -2,8 +2,9 @@
 
 from uuid import uuid4
 
-from psycopg.types.json import Jsonb
-
+from argus.domain.household import planning_projection as projection
+from argus.domain.household.access import dependencies
+from argus.domain.household.errors import HouseholdNotFound
 from argus.domain.owner_scope import PERSONAL
 from argus.domain.planning import goal_commands, goal_projection, model
 from argus.domain.recording.canonical_groups import VisibleAccounts
@@ -12,12 +13,10 @@ from argus.domain.recording.errors import StaleVersion
 from argus.domain.recording.money_plan import plan, selected
 from argus.domain.recording.money_postgres import persist
 from argus.domain.recording.money_reads import activity_in_currency, render_activity
+from psycopg.types.json import Jsonb
 
-from . import planning_definitions as definitions
-from . import planning_projection as projection
-from . import planning_store as store
-from .access import dependencies
-from .errors import HouseholdNotFound
+from . import legacy_definitions as definitions
+from . import legacy_plan_store as store
 
 
 def require_original(ctx, b, cid, actor, *, correct=False):
@@ -177,74 +176,6 @@ def attach(service, ctx, b, current, actual, body):
                 "Review known available money before increasing an allocation.",
             )
     return cid
-
-
-def link(service, actor, hid, kind, identifier, body, key):
-    def action(ctx, b, current):
-        canonical = ctx[-1]
-        aid = str(body.activity_id)
-        revision = canonical.current.get(aid)
-        if revision is None:
-            raise HouseholdNotFound()
-        actual = render_activity(aid, canonical.history[aid], revision)
-        require_activity_access(ctx, actual, actor)
-        if revision != body.activity_revision:
-            raise StaleVersion()
-        ids = {leg["account_id"] for leg in actual["legs"]}
-        goal_commands.account_versions(
-            canonical.records, body.expected_account_versions, ids
-        )
-        return attach(service, ctx, b, current, actual, body), False
-
-    return service.mutation(
-        actor, hid, kind, identifier, body, key, "link", action, own=True
-    )
-
-
-def release(service, actor, hid, kind, identifier, cid, body, key):
-    def action(ctx, b, current):
-        link, _ = require_original(ctx, b, cid, actor)
-        ctx[0].execute(
-            "update public.financial_plan_links set released_at=%s,attribution=jsonb_set(attribution,'{counting}','false') where user_id=%s and claim_id=%s",
-            (service.clock(), b["owner_id"], cid),
-        )
-        return cid, False
-
-    return service.mutation(
-        actor, hid, kind, identifier, body, key, "release:" + cid, action, own=True
-    )
-
-
-def candidates(service, actor, hid, kind, identifier):
-    with service.context(actor, hid) as ctx:
-        c, _, mid, *_ = ctx
-        b = store.binding(c, actor, hid, mid, kind, identifier)
-        body = store.definition(
-            c, kind, identifier, b["owner_id"], b["retained_revision"]
-        )
-        if b["departed_at"] or body["archived"]:
-            return dict(items=[])
-        claimed = {
-            str(aid)
-            for (aid,) in c.execute(
-                "select activity_id from public.financial_plan_links where released_at is null or occurrence_id is not null"
-            ).fetchall()
-        }
-        result = []
-        canonical = ctx[-1]
-        for aid, revision in canonical.current.items():
-            if aid in claimed:
-                continue
-            actual = render_activity(aid, canonical.history[aid], revision)
-            if not activity_in_currency(actual, body["currency"]):
-                continue
-            try:
-                require_activity_access(ctx, actual, actor)
-            except HouseholdNotFound:
-                continue
-            result.append(actual)
-        result.sort(key=lambda a: (a["occurred_at"], a["activity_id"]), reverse=True)
-        return dict(items=result)
 
 
 def money(service, actor, hid, kind, identifier, body, key=None, cid=None):

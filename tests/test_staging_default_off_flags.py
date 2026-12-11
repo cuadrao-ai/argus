@@ -14,6 +14,7 @@ from scripts.ops.staging_env import (
     Rule,
     compute_plan,
     load_manifest,
+    names_to_delete,
     rule_for,
 )
 
@@ -35,10 +36,6 @@ APPROVED_STAGING_OVERRIDES: dict[str, str] = {
     "CUADRAO_BETA_INVITES_ENABLED": (
         "Staging tests the invite flow end to end (7-day invite expiry from "
         "#1228; invite email under #1226/#1267). Prod stays false."
-    ),
-    "CUADRAO_HOUSEHOLDS_ENABLED": (
-        "The Consumer staging proof uses households ahead of the iOS beta "
-        "build. Prod stays false."
     ),
     "CUADRAO_BUSINESS_EMAIL_CAPTURE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
     "CUADRAO_BUSINESS_EMAIL_INTAKE_ENABLED": _EMAIL_OFF_IN_PRODUCTION,
@@ -373,3 +370,14 @@ def test_staging_web_flags_match_the_20261029_decision(
         for entry in manifest["services"]["web"]["entries"]
         if entry["name"] == name
     )["value"] == expected
+
+
+def test_staging_cleanup_lists_retired_household_switch() -> None:
+    now, later = names_to_delete(
+        load_manifest(),
+        "staging",
+        "api",
+        {"CUADRAO_HOUSEHOLDS_ENABLED", "CUADRAO_BETA_INVITES_ENABLED"},
+    )
+    assert now == ["CUADRAO_HOUSEHOLDS_ENABLED"]
+    assert later == []
