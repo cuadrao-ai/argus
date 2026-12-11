@@ -83,7 +83,8 @@ generated per setup run and never committed.
 
 Run `.github/qa.sh` with the disposable stack. Its database URL is
 `DATABASE_URL`, populated from local stack discovery. If a local store uses
-the retired name, generate a fresh pair of worktree files as described above.
+the retired name, change it to `DATABASE_URL` with the local stack URL. Or unset
+`CUADRAO_LOCAL_ENV_STORE` and rerun `write-local-env.sh` to rediscover the stack.
 
 Use the deployed app and API over HTTPS for staging browser checks. There
 is no separate database-only parity job. An approved QA branch reference
