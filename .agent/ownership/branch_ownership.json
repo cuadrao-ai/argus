@@ -3573,7 +3573,6 @@
         "tests/test_age_confirmation_postgres.py",
         "tests/test_alpha_api_supabase.py",
         "tests/test_business_accountant_path_routes_postgres.py",
-        "tests/test_financial_accounts_api_postgres.py",
         "tests/test_guest_auth.py",
         "tests/test_guest_auth_local_supabase.py",
         "tests/test_guest_conversion.py",

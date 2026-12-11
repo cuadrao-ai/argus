@@ -294,6 +294,7 @@ def test_business_and_personal_never_see_each_other(alice: Owner) -> None:
     }
     refused = alice.post("/expenses", expense, key=str(uuid4()))
     assert refused.status_code == 404, refused.text
+    assert refused.json()["code"] == "financial_account_not_found"
     receipt_id = prepared(alice)
     personal_document = save_personal(alice.client, alice.person, consent=False).connection_id
     assert personal_document != receipt_id
