@@ -494,17 +494,12 @@ def _assert_ledger_reader_privileges(cursor: DatabaseCursor) -> None:
         select rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication
                    or not rolcanlogin or session_user <> current_user,
                exists (select 1 from pg_catalog.pg_auth_members where member = r.oid),
-               not has_schema_privilege('supabase_migrations', 'USAGE')
-                   or not has_table_privilege(
-                       'supabase_migrations.schema_migrations', 'SELECT'
-                   )
+               not coalesce(has_schema_privilege(ledger_schema.oid, 'USAGE'), false)
+                   or not coalesce(has_table_privilege(ledger.oid, 'SELECT'), false)
                    or has_table_privilege(
-                       'supabase_migrations.schema_migrations',
-                       'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'
+                       ledger.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'
                    )
-                   or has_any_column_privilege(
-                       'supabase_migrations.schema_migrations', 'INSERT,UPDATE,REFERENCES'
-                   ),
+                   or has_any_column_privilege(ledger.oid, 'INSERT,UPDATE,REFERENCES'),
                has_database_privilege(current_database(), 'CREATE')
                    or exists (
                        select 1 from pg_catalog.pg_namespace n
@@ -516,8 +511,17 @@ def _assert_ledger_reader_privileges(cursor: DatabaseCursor) -> None:
                        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
                        where left(n.nspname, 3) <> 'pg_' and n.nspname <> 'information_schema'
                          and (c.relowner = r.oid
-                           or (c.oid <> 'supabase_migrations.schema_migrations'::regclass
-                               and case when c.relkind in ('r','p','v','m','f')
+                           or (c.oid is distinct from ledger.oid and case
+                               when c.relkind = 'v' and n.nspname = 'extensions'
+                                 and c.relname in ('pg_stat_statements', 'pg_stat_statements_info')
+                               then exists (
+                                   select 1 from pg_catalog.aclexplode(c.relacl) acl
+                                   where acl.grantee in (0, r.oid)
+                                     and (acl.privilege_type <> 'SELECT' or acl.is_grantable)
+                               ) or has_any_column_privilege(
+                                   c.oid, 'INSERT,UPDATE,REFERENCES,SELECT WITH GRANT OPTION'
+                               )
+                               when c.relkind in ('r','p','v','m','f')
                                then has_table_privilege(
                                    c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'
                                ) or has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
@@ -533,16 +537,22 @@ def _assert_ledger_reader_privileges(cursor: DatabaseCursor) -> None:
                          and n.nspname not in ('pg_catalog', 'information_schema')
                          and has_function_privilege(p.oid, 'EXECUTE')
                    )
-          from pg_catalog.pg_roles r where r.rolname = current_user
+          from pg_catalog.pg_roles r
+          left join pg_catalog.pg_namespace ledger_schema
+            on ledger_schema.nspname = 'supabase_migrations'
+          left join pg_catalog.pg_class ledger
+            on ledger.relnamespace = ledger_schema.oid and ledger.relname = 'schema_migrations'
+         where r.rolname = current_user
         """.strip()
     )
     privileges = cursor.fetchone()
-    if (
-        privileges is None
-        or len(privileges) != 4
-        or any(value is not False for value in privileges)
-    ):
-        raise MigrationGateError("production ledger role is not proven least-privilege")
+    checks = ("role attributes", "memberships", "ledger grant", "other object access")
+    refusal = "production ledger role is not proven least-privilege"
+    if privileges is None or len(privileges) != len(checks):
+        raise MigrationGateError(f"{refusal}: privilege checks unavailable")
+    failed = [name for name, value in zip(checks, privileges, strict=True) if value is not False]
+    if failed:
+        raise MigrationGateError(f"{refusal}: {', '.join(failed)}")
 
 
 def _begin_read_only_transaction(cursor: DatabaseCursor) -> None:

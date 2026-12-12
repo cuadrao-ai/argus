@@ -1207,8 +1207,21 @@ write mode, SQL argument, or user-supplied command.
    `CUADRAO_MIGRATION_LEDGER_SIGNING_KEY`. Reuse `SUPABASE_URL` and
    `CUADRAO_MIGRATION_SSL_ROOT_CERT_PEM`. Do not change `DATABASE_URL`.
    Use a session-pooler login `<reader-role>.<project-ref>` for `postgres`.
-   Independently prove the role has schema USAGE and ledger SELECT, no
-   other application-table access, ownership, memberships, or write grants.
+   In the matching project's SQL editor, replace the password placeholder
+   with a fresh password and run only these statements. Keep the password
+   out of the repo. Create a separate login on staging and production.
+
+   ```sql
+   CREATE ROLE cuadrao_ledger_reader LOGIN PASSWORD '<choose-a-unique-password>';
+   GRANT USAGE ON SCHEMA supabase_migrations TO cuadrao_ledger_reader;
+   GRANT SELECT ON TABLE supabase_migrations.schema_migrations TO cuadrao_ledger_reader;
+   ```
+
+   Outside the ledger, the privilege check permits only the existing SELECT
+   grants on `extensions.pg_stat_statements` and
+   `extensions.pg_stat_statements_info`. Do not grant anything on those views.
+   The role must have no other application-table access, ownership,
+   memberships, or write grants.
    It must have no EXECUTE grant on owner-privileged functions outside
    `pg_catalog` and `information_schema`, including grants through PUBLIC.
    The job verifies the project, session role and TLS `verify-full` and
