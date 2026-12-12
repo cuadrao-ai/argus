@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from uuid import uuid4
 
 import psycopg
@@ -21,57 +21,63 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture(scope="module")
-def ledger_database() -> Iterator[psycopg.Connection]:
-    name = f"ledger_test_{uuid4().hex}"
-    database = sql.Identifier(name)
+@pytest.fixture
+def ledger_reader() -> (
+    Iterator[tuple[psycopg.Connection, str, str, Callable[[], psycopg.Connection]]]
+):
+    suffix = uuid4().hex
+    database = f"ledger_test_{suffix}"
+    reader = f"ledger_reader_{suffix}"
+    group = f"ledger_group_{suffix}"
+    password = uuid4().hex
+
+    def connect_reader() -> psycopg.Connection:
+        return psycopg.connect(DSN, dbname=database, user=reader, password=password)
+
     with psycopg.connect(DSN, autocommit=True) as admin:
-        admin.execute(sql.SQL("create database {} template template0").format(database))
+        admin.execute(
+            sql.SQL("create database {} template template0").format(
+                sql.Identifier(database)
+            )
+        )
         try:
-            with psycopg.connect(DSN, dbname=name) as connection:
-                connection.execute("create schema supabase_migrations")
-                connection.execute(
+            with psycopg.connect(DSN, dbname=database) as owner:
+                owner.execute("create schema supabase_migrations")
+                owner.execute(
                     "create table supabase_migrations.schema_migrations (version text)"
                 )
-                connection.execute("create schema extensions")
-                connection.execute(
+                owner.execute("create schema extensions")
+                owner.execute(
                     "create extension pg_stat_statements with schema extensions"
                 )
-                connection.execute("grant usage on schema extensions to public")
-                connection.commit()
-                yield connection
+                owner.execute("grant usage on schema extensions to public")
+                owner.execute(
+                    sql.SQL("create role {} login password {}").format(
+                        sql.Identifier(reader), sql.Literal(password)
+                    )
+                )
+                owner.execute(
+                    sql.SQL(
+                        "grant usage on schema supabase_migrations to {reader};"
+                        "grant select on supabase_migrations.schema_migrations to {reader}"
+                    ).format(reader=sql.Identifier(reader))
+                )
+                owner.commit()
+                yield owner, reader, group, connect_reader
         finally:
-            admin.execute(sql.SQL("drop database {}").format(database))
-
-
-@pytest.fixture
-def ledger_reader(
-    ledger_database: psycopg.Connection,
-) -> Iterator[tuple[psycopg.Connection, str]]:
-    name = f"ledger_reader_{uuid4().hex}"
-    with ledger_database.transaction(force_rollback=True):
-        ledger_database.execute(
-            sql.SQL("create role {} login").format(sql.Identifier(name))
-        )
-        ledger_database.execute(
-            sql.SQL(
-                "grant usage on schema supabase_migrations to {reader};"
-                "grant select on supabase_migrations.schema_migrations to {reader}"
-            ).format(reader=sql.Identifier(name))
-        )
-        yield ledger_database, name
-
-
-def _as_reader(cursor: psycopg.Cursor, name: str) -> None:
-    cursor.execute(sql.SQL("set session authorization {}").format(sql.Identifier(name)))
+            admin.execute(sql.SQL("drop database {}").format(sql.Identifier(database)))
+            admin.execute(
+                sql.SQL("drop role if exists {}, {}").format(
+                    sql.Identifier(reader), sql.Identifier(group)
+                )
+            )
 
 
 def test_ledger_reader_accepts_public_extension_view_select(
-    ledger_reader: tuple[psycopg.Connection, str],
+    ledger_reader: tuple[psycopg.Connection, str, str, Callable[[], psycopg.Connection]],
 ) -> None:
-    connection, reader = ledger_reader
-    with connection.cursor() as cursor:
-        _as_reader(cursor, reader)
+    _, _, _, connect_reader = ledger_reader
+    with connect_reader() as connection, connection.cursor() as cursor:
         cursor.execute(
             "select current_user = session_user,"
             " has_table_privilege('extensions.pg_stat_statements', 'SELECT'),"
@@ -95,7 +101,7 @@ def test_ledger_reader_accepts_public_extension_view_select(
             id="missing-ledger-select",
         ),
         pytest.param(
-            "grant pg_read_all_stats to {reader}",
+            "create role {group}; grant {group} to {reader}",
             "memberships",
             id="role-membership",
         ),
@@ -153,14 +159,16 @@ def test_ledger_reader_accepts_public_extension_view_select(
     ],
 )
 def test_ledger_reader_names_failed_checks(
-    ledger_reader: tuple[psycopg.Connection, str],
+    ledger_reader: tuple[psycopg.Connection, str, str, Callable[[], psycopg.Connection]],
     grant: str,
     failed_checks: str,
 ) -> None:
-    connection, reader = ledger_reader
-    connection.execute(sql.SQL(grant).format(reader=sql.Identifier(reader)))
-    with connection.cursor() as cursor:
-        _as_reader(cursor, reader)
+    owner, reader, group, connect_reader = ledger_reader
+    owner.execute(
+        sql.SQL(grant).format(reader=sql.Identifier(reader), group=sql.Identifier(group))
+    )
+    owner.commit()
+    with connect_reader() as connection, connection.cursor() as cursor:
         with pytest.raises(MigrationGateError) as error:
             _assert_ledger_reader_privileges(cursor)
     assert (
